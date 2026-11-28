@@ -78,7 +78,8 @@ internal object OrbitConnectorTools {
                     val result = JSONObject().put("card", "placed")
                         .put("note", "A card to ${if (account != null) "sign in to $account again" else "connect ${connector.name}"} " +
                             "is now in the chat; the user signs in from it. " +
-                            "You are not told when they finish. End this turn with one short line.")
+                            "You get a note here once they have signed in from it; nothing if they skip it. " +
+                            "End this turn with one short line.")
                         .put(OrbitChatCards.KEY, OrbitChatCards.openPage(orbit.id, OrbitChatCards.PAGE_CONNECTORS)
                             .put("connector", connector.id).apply { account?.let { put("account", it) } })
                     ToolResult(tool.name, true, StringResultData(result.toString()))

@@ -91,7 +91,8 @@ private fun failureChain(e: Throwable): String =
 /**
  * Settings → Connectors: the accounts connected, and every connector to search and sign in to.
  * [startConnector] (a catalog id, from a chat card) opens that connector's sign-in once, for
- * [startAccount] when it is one to sign in to again; [onStarted] clears the request.
+ * [startAccount] when it is one to sign in to again; [onStarted] clears the request. Orbit hears in
+ * [startChat], the card's chat, once that sign-in succeeds.
  */
 @Composable
 internal fun OrbitConnectorsPage(
@@ -99,6 +100,7 @@ internal fun OrbitConnectorsPage(
     onBack: () -> Unit,
     startConnector: String? = null,
     startAccount: String? = null,
+    startChat: String? = null,
     isOnTop: () -> Boolean = { true },
     onStarted: () -> Unit = {},
 ) {
@@ -113,17 +115,28 @@ internal fun OrbitConnectorsPage(
     var job by remember { mutableStateOf<Job?>(null) }
     var disconnect by remember { mutableStateOf<OrbitMailAccount?>(null) }
     var disconnecting by remember { mutableStateOf(false) }
+    // The chat whose card started the sign-in on screen; a sign-in the user starts here tells no one.
+    var cardChat by remember { mutableStateOf<String?>(null) }
     val cardColor = settingsCardColor(false)
 
     fun stop() {
         job?.cancel()
         job = null
         signIn = null
+        cardChat = null
     }
 
     fun finished(account: OrbitMailAccount?) {
         Toast.makeText(context, if (account != null) context.getString(R.string.orbit_connectors_done, account.email)
             else context.getString(R.string.orbit_connectors_cancelled), Toast.LENGTH_SHORT).show()
+        val chat = cardChat
+        cardChat = null
+        if (account != null && chat != null) {
+            OrbitConnectorCatalog.forMail(account.provider)?.let { connector ->
+                com.ai.assistance.operit.features.orbit.OrbitVaultNotice
+                    .sendConnectorConnected(context, orbit, chat, connector, account)
+            }
+        }
         signIn = null
         job = null
     }
@@ -132,6 +145,7 @@ internal fun OrbitConnectorsPage(
     fun choose(provider: OrbitMailProvider, expected: String?) {
         job?.cancel()
         job = null
+        cardChat = null
         signIn = MailSignIn.Choose(provider, expected)
     }
 
@@ -219,12 +233,15 @@ internal fun OrbitConnectorsPage(
     // first drops the request.
     val latestOnStarted by rememberUpdatedState(onStarted)
     DisposableEffect(Unit) { onDispose { latestOnStarted() } }
-    LaunchedEffect(startConnector, startAccount) {
+    LaunchedEffect(startConnector, startAccount, startChat) {
         if (startConnector == null) return@LaunchedEffect
         val scale = android.provider.Settings.Global.getFloat(context.contentResolver,
             android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f).coerceIn(0f, 10f)
         kotlinx.coroutines.delay((OrbitMotion.PUSH_MS * scale).toLong() + 50)
-        if (isOnTop()) OrbitConnectorCatalog.byId(startConnector)?.let { connect(it, startAccount) }
+        if (isOnTop()) OrbitConnectorCatalog.byId(startConnector)?.let {
+            connect(it, startAccount)
+            cardChat = startChat.orEmpty()
+        }
         onStarted()
     }
 
