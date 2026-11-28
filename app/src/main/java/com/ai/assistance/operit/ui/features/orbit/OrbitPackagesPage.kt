@@ -166,7 +166,7 @@ private fun filtered(folders: List<PackageFolder>, needle: String): List<Package
  * user picks which of the main app's packages to import; nothing follows the main app afterwards.
  */
 @Composable
-internal fun OrbitPackagesPage(orbit: OrbitProfile, onBack: () -> Unit) {
+internal fun OrbitPackagesPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenMcp: () -> Unit) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
@@ -285,6 +285,8 @@ internal fun OrbitPackagesPage(orbit: OrbitProfile, onBack: () -> Unit) {
         val state = result.getOrNull()
         if (state == null) {
             item(key = "failed") { OrbitLoadFailed { reload++ } }
+            // MCP servers are read apart from the packages, so they stay reachable.
+            item(key = "mcp") { OrbitMcpSection(orbit, onManage = onOpenMcp) }
             return@LazyColumn
         }
         fun isOn(name: String) = overrides[name] ?: (name in state.enabled)
@@ -316,8 +318,8 @@ internal fun OrbitPackagesPage(orbit: OrbitProfile, onBack: () -> Unit) {
                 }
             }
         }
-        // The app's MCP servers, with Orbit's own switch for each; hidden while searching packages.
-        if (query.isBlank()) item(key = "mcp") { OrbitMcpSection(orbit) }
+        // The MCP servers, with Orbit's own switch for each; hidden while searching packages.
+        if (query.isBlank()) item(key = "mcp") { OrbitMcpSection(orbit, onManage = onOpenMcp) }
         if (state.total == 0 && state.missing.isEmpty()) {
             item(key = "none") {
                 Text(
