@@ -1464,7 +1464,22 @@ open class StandardFileSystemTools(protected val context: Context) {
     }
 
     /** Write content to a file */
-    open suspend fun writeFile(tool: AITool): ToolResult {
+    open suspend fun writeFile(tool: AITool): ToolResult = writeFileAsRead(tool, null)
+
+    /** A notebook as read goes through the check; every other write through [writeFile] as before. */
+    private suspend fun writeChecked(
+        asRead: com.ai.assistance.operit.features.orbit.OrbitFiles.AsRead?,
+        tool: AITool
+    ): ToolResult = if (asRead != null) writeFileAsRead(tool, asRead) else writeFile(tool)
+
+    /**
+     * [writeFile]; with [asRead], what an Orbit notebook every chat carries (LESSONS.md...) looked like when
+     * the calling tool read it, so a change made meanwhile (a memory review saving it) is not overwritten.
+     */
+    protected suspend fun writeFileAsRead(
+        tool: AITool,
+        asRead: com.ai.assistance.operit.features.orbit.OrbitFiles.AsRead?
+    ): ToolResult {
         val path = tool.parameters.find { it.name == "path" }?.value ?: ""
         val environment = tool.parameters.find { it.name == "environment" }?.value
         val content = tool.parameters.find { it.name == "content" }?.value ?: ""
@@ -1495,7 +1510,9 @@ open class StandardFileSystemTools(protected val context: Context) {
             )
         }
 
-        return withContext(Dispatchers.IO) {
+        // A notebook every chat carries in full (an Orbit's LESSONS.md...) keeps to its size: checked
+        // against the new text before it is written, under the lock the Orbit's notes share.
+        val write: suspend () -> ToolResult = { withContext(Dispatchers.IO) {
             try {
                 val file = File(path)
 
@@ -1599,7 +1616,19 @@ open class StandardFileSystemTools(protected val context: Context) {
                     error = errorMessage
                 )
             }
-        }
+        } }
+        val notebook = com.ai.assistance.operit.features.orbit.OrbitFolderGuard.promptFileAt(context, path)
+            ?: return write()
+        return com.ai.assistance.operit.features.orbit.OrbitFiles.of(context, notebook.first)
+            .checkedToolWrite(notebook.second, content, append, asRead, refused = { reason ->
+                ToolResult(
+                    toolName = tool.name,
+                    success = false,
+                    result = FileOperationData(operation = if (append) "append" else "write", path = path,
+                        successful = false, details = reason),
+                    error = reason
+                )
+            }, write = write)
     }
 
     /** Write base64 encoded content to a binary file */
@@ -3600,6 +3629,8 @@ open class StandardFileSystemTools(protected val context: Context) {
                 return@flow
             }
 
+            // An Orbit notebook every chat carries is written only if it still holds what was read here.
+            val notebook = com.ai.assistance.operit.features.orbit.OrbitFolderGuard.promptFileAt(context, path) != null
             ToolProgressBus.update(tool.name, 0.05f, "Checking file...")
             val fileExistsResult =
                 fileExists(
@@ -3656,7 +3687,7 @@ open class StandardFileSystemTools(protected val context: Context) {
                 AppLogger.d(TAG, "File does not exist. Creating new file '$path'...")
 
                 val writeResult =
-                    writeFile(
+                    writeChecked(if (notebook) com.ai.assistance.operit.features.orbit.OrbitFiles.AsRead(null) else null,
                         AITool(
                             name = "write_file",
                             parameters =
@@ -3876,7 +3907,7 @@ open class StandardFileSystemTools(protected val context: Context) {
 
             ToolProgressBus.update(tool.name, 0.85f, "Writing file...")
             val writeResult =
-                writeFile(
+                writeChecked(if (notebook) com.ai.assistance.operit.features.orbit.OrbitFiles.AsRead(originalContent) else null,
                     AITool(
                         name = "write_file",
                         parameters =
