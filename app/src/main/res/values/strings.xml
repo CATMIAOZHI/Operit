@@ -9929,6 +9929,13 @@
     <string name="orbit_section_privacy">隐私与数据</string>
     <string name="orbit_section_display">显示</string>
     <string name="orbit_section_messages">消息与语音</string>
+    <string name="orbit_section_favorites">常用</string>
+    <string name="orbit_section_models">模型与上下文</string>
+    <string name="orbit_favorites_edit">编辑</string>
+    <string name="orbit_favorites_empty">点「编辑」，把你常用的设置放到这里</string>
+    <string name="orbit_favorites_sheet_title">编辑常用</string>
+    <string name="orbit_favorites_sheet_hint">勾选的设置会放到最上面；取消勾选，它会回到原来的分组。</string>
+    <string name="orbit_favorites_reset">恢复默认</string>
     <string name="orbit_section_tools">工具与连接</string>
     <string name="orbit_section_data">数据</string>
     <string name="orbit_section_developer">开发者</string>
@@ -10005,7 +10012,6 @@
     <string name="orbit_hook_vault_detail">后台检查「%1$s」每次运行时会拿到这些密钥的真实值：%2$s。\n脚本里出现的网址：%3$s\n脚本文件：%4$s\n只允许这次：只放行这个脚本，脚本改了还会再问。始终允许：以后任何 hook 用这些密钥都不再问。</string>
     <string name="orbit_hook_vault_separator">、</string>
     <string name="orbit_vault_usage_title">密钥使用记录</string>
-    <string name="orbit_vault_usage_more">显示其余密钥（还有 %1$d 个）</string>
     <string name="orbit_vault_usage_meta">用了 %1$d 次 · 最近 %2$s</string>
     <string name="orbit_vault_usage_more_callers">等 %1$d 处</string>
     <string name="orbit_vault_usage_caller">%1$s · %2$d 次 · %3$s</string>
@@ -10014,7 +10020,6 @@
     <string name="orbit_vault_usage_hook">hook「%1$s」</string>
     <string name="orbit_vault_usage_hook_unnamed">后台检查</string>
     <string name="orbit_vault_usage_package">工具包 %1$s</string>
-    <string name="orbit_profile_approval_more">显示更早的记录（还有 %1$d 条）</string>
     <string name="orbit_vault_hook_always">hook 始终可用</string>
     <string name="orbit_vault_hook_always_desc">开着时，后台检查（hook）要用这把密钥的真实值不用再问你。关掉后，新建或改过的 hook 会重新问。</string>
     <string name="orbit_vault_hook_always_failed">没保存上，再试一次</string>
