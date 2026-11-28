@@ -169,7 +169,7 @@ data class OrbitSettings(
         const val MAX_ALL_SIDE_CHATS = 100
         const val MAX_SIDE_CHAT_TITLE = 40
         /** What "Frequently used" holds until the user changes it. */
-        val DEFAULT_FAVORITE_SETTINGS = listOf("models", "context", "speech", "vault", "notifications")
+        val DEFAULT_FAVORITE_SETTINGS = listOf("vault", "phone_permissions", "models", "connectors", "speech")
         const val MAX_FAVORITE_SETTINGS = 5
     }
 }
