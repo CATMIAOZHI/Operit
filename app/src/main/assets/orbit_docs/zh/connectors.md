@@ -30,6 +30,15 @@ Ubuntu 终端（`terminal`、`terminal_wait` 等）是应用内置工具，不�
 其他包按需导入；Orbit 的包清单和开关独立于主程序，不跟随主程序之后的开关变化。
 `extended_chat` 和 `operit_editor` 不向 Orbit 开放：自己的聊天使用 `orbit_chat`，模型、语音、包和密钥用 Orbit 自己的工具。
 
+## 连接器
+
+连接器是用户登录授权后才能用的外部服务（现在有 Gmail、Outlook 的邮件、日历和通讯录）。每个连接器就是一个内置工具包，不出现在 `orbit_packages` 的清单里，也不用导入：
+
+- 用 `orbit_connectors action=search` 按名字或用途找，结果给出 `package`（如 `orbit_gmail`）、是否已连接和账号。
+- 已连接的，用 `use_package` 加载这个包，再按返回的说明调用里面的工具（如 `orbit_gmail:mail`）。
+- 没连接时，用 `request_connect` 放这个连接器的卡片，用户点它自己登录；账号要重新登录时，再填上 `account`。
+- 发邮件和改日程每次都会先放确认卡片，只能在和用户的主聊天里做；子代理和后台任务不能发邮件或改日程。
+
 ## 查看和导入
 
 用 `orbit_packages action=list` 查看 `imported` 与 `available`，可用 `query` 按名称或描述筛选。

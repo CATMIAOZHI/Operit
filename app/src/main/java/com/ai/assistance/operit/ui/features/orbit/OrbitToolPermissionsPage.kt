@@ -98,7 +98,8 @@ internal fun OrbitToolPermissionsPage(onBack: () -> Unit) {
     val folders = remember(storedKeys, internalTitle, builtinTitle) {
         val names = (toolHandler.getAllToolNames().filterNot {
             it == "package_proxy" || it in PermissionReviewInternalTools.names
-        } + storedKeys.orEmpty() + FOLLOW_UP_TOOLS).distinct().sortedBy { it.lowercase() }
+        } + storedKeys.orEmpty() + FOLLOW_UP_TOOLS + com.ai.assistance.operit.core.tools.OrbitConnectorPackages.toolNames)
+            .distinct().sortedBy { it.lowercase() }
         val internal = names.filter(::isOrbitInternalTool)
         val rest = names.filterNot(::isOrbitInternalTool)
         val byPackage = rest.filter { ':' in it }.groupBy { it.substringBefore(':') }.toSortedMap()
@@ -113,7 +114,11 @@ internal fun OrbitToolPermissionsPage(onBack: () -> Unit) {
         { name -> com.ai.assistance.operit.ui.permissions.isBuiltInPackageTool(toolHandler, name) }
     }
     fun levelOf(name: String): PermissionLevel =
-        orbitPermissionLevel(stored?.get(name), orbitDefaultPermissionLevel(name, fullAccess, isBuiltIn))
+        orbitPermissionLevel(
+            stored?.get(name) ?: com.ai.assistance.operit.core.tools.OrbitConnectorPackages.alias(name)
+                ?.let { stored?.get(it.kind.canonical) },
+            orbitDefaultPermissionLevel(name, fullAccess, isBuiltIn),
+        )
 
     LazyColumn(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)

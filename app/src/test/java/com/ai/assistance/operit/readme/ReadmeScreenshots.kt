@@ -303,6 +303,7 @@ abstract class ReadmeScreenshots internal constructor(private val demo: Demo, pr
                     orbit = orbit, visible = true, onClose = {}, onOpenSettings = {}, onOpenTask = {},
                     onOpenAllTasks = {}, onOpenSystemTasks = {}, onOpenProcess = {}, onOpenSoul = {},
                     onOpenMemory = {}, onOpenMemoryLibrary = {}, onOpenIdentity = {}, onOpenUser = {}, onOpenFiles = {},
+                    onOpenKeyUse = {}, onOpenApprovalRecords = {},
                 )
             }
         }

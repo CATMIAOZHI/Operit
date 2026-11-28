@@ -109,8 +109,6 @@ internal object OrbitMailTools {
         return text
     }
 
-    fun execute(context: Context, tool: AITool): ToolResult = runBlockingIoPreservingToolRuntimeContext { run(context, tool) }
-
     suspend fun run(context: Context, tool: AITool): ToolResult = try {
         val a = args(tool)
         val orbitId = orbitOf(context).id
@@ -267,8 +265,6 @@ internal object OrbitMailTools {
         val array = value?.let { runCatching { JSONArray(it) }.getOrNull() } ?: return emptyList()
         return (0 until array.length()).map { array.getString(it) }
     }
-
-    fun executeSend(context: Context, tool: AITool): ToolResult = runBlockingIoPreservingToolRuntimeContext { runSend(context, tool) }
 
     /**
      * The tool the model calls. It never sends: whatever called it (the model, a package, a task, a

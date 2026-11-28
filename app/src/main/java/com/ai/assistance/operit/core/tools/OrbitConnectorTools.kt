@@ -20,17 +20,19 @@ internal object OrbitConnectorTools {
 
     val prompt = ToolPrompt(
         name = NAME,
-        description = "搜索可连接的外部服务（连接器，例如 Gmail、Outlook 的邮件、日历、通讯录），看哪些已经连上；放一张卡片带用户去连接。",
+        description = "搜索可连接的外部服务（连接器，例如 Gmail、Outlook 的邮件、日历、通讯录），看哪些已经连上；放一张某个连接器的卡片，让用户去连接。",
         parametersStructured = listOf(
-            ToolParameterSchema("action", description = "search / open_page", required = true),
+            ToolParameterSchema("action", description = "search / request_connect", required = true),
             ToolParameterSchema("query", description = "search：服务名或要做的事，例如 gmail、邮件、日历、通讯录；不填列出全部", required = false),
             ToolParameterSchema("limit", "integer", "search：最多几个，1-$MAX_LIMIT，默认$DEFAULT_LIMIT", false),
-            ToolParameterSchema("connector", description = "open_page：要连接的连接器 id（来自 search），可不填", required = false),
+            ToolParameterSchema("connector", description = "request_connect：要连接的连接器 id（来自 search）", required = false),
+            ToolParameterSchema("account", description = "request_connect：要重新登录的账号（search 里标着 needs_sign_in 的邮箱）；连新账号不填", required = false),
         ),
         details = """
   - 连接器很多，不会都列在这里；用户提到邮件、日历、通讯录或其他外部服务时，先用 search 按名字或用途找。
-  - 结果里 connected=true 的，用 tools 列出的工具直接做事；没连上的，这些工具你看不到。
-  - 没连上而用户想用时，用 open_page 放一张卡片，用户点它进入连接器页，自己登录授权。你不能替他登录。放完用一句话结束这一轮；连上后下一轮就能看到对应工具。
+  - 每个连接器就是一个工具包：connected=true 的，用 use_package 加载结果里的 package，再按它给的说明调用里面的工具。同一轮对话里加载过就不用再加载。
+  - 账号标着 needs_sign_in 的要用户重新登录：用 request_connect 并填 account，卡片会请用户登录这个账号。
+  - 没连上而用户想用时，用 request_connect 放这个连接器的卡片，用户点它直接开始登录授权，你不能替他登录。不确定用户要哪个服务（比如只说「连邮箱」）就先问一句。放完用一句话结束这一轮。
 """,
     )
 
@@ -49,28 +51,39 @@ internal object OrbitConnectorTools {
                         list.put(JSONObject().put("id", c.id).put("name", c.name).put("summary", c.summary)
                             .put("capabilities", JSONArray(c.capabilities))
                             .put("connected", accounts.isNotEmpty())
-                            .put("accounts", JSONArray(accounts))
-                            .put("tools", JSONArray(c.tools)))
+                            .put("accounts", JSONArray().apply {
+                                accounts.forEach { a ->
+                                    put(JSONObject().put("email", a.email).apply { if (a.needsSignIn) put("needs_sign_in", true) })
+                                }
+                            })
+                            .put("package", c.packageName))
                     }
                     val result = JSONObject().put("connectors", list).put("matched", found.size)
                         .put("catalog_size", OrbitConnectorCatalog.all.size)
                     if (found.isEmpty()) result.put("note", "No connector matches; try another name or what it is for.")
                     ToolResult(tool.name, true, StringResultData(result.toString()))
                 }
-                "open_page" -> {
+                "request_connect" -> {
                     check(com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(context).current()
-                        .orbitForChat(caller) != null) { "Cards only work in a chat with the user" }
-                    val connector = param("connector")?.takeIf { it.isNotEmpty() }?.let { id ->
-                        requireNotNull(OrbitConnectorCatalog.byId(id)) { "Unknown connector \"$id\"; use an id from search" }
+                        .orbitForChat(caller)?.id == orbit.id) { "Cards only work in a chat with the user" }
+                    val id = param("connector").orEmpty()
+                    require(id.isNotEmpty()) { "connector is required: the id of one connector from search" }
+                    val connector = requireNotNull(OrbitConnectorCatalog.byId(id)) { "Unknown connector \"$id\"; use an id from search" }
+                    val account = param("account")?.takeIf { it.isNotEmpty() }?.let { wanted ->
+                        val match = connector.accounts(context, orbit.id).firstOrNull { it.email.equals(wanted, ignoreCase = true) }
+                        requireNotNull(match) { "$wanted is not a ${connector.name} account here; leave account empty to connect a new one" }
+                        require(match.needsSignIn) { "$wanted is connected and working; it does not need signing in again" }
+                        match.email
                     }
                     val result = JSONObject().put("card", "placed")
-                        .put("note", "A card that opens the connectors page is now in the chat; the user signs in there. " +
-                            "End this turn with one short line.")
+                        .put("note", "A card to ${if (account != null) "sign in to $account again" else "connect ${connector.name}"} " +
+                            "is now in the chat; the user signs in from it. " +
+                            "You are not told when they finish. End this turn with one short line.")
                         .put(OrbitChatCards.KEY, OrbitChatCards.openPage(orbit.id, OrbitChatCards.PAGE_CONNECTORS)
-                            .apply { connector?.let { put("connector", it.id) } })
+                            .put("connector", connector.id).apply { account?.let { put("account", it) } })
                     ToolResult(tool.name, true, StringResultData(result.toString()))
                 }
-                else -> error("Unknown action \"${param("action").orEmpty()}\". Use search or open_page.")
+                else -> error("Unknown action \"${param("action").orEmpty()}\". Use search or request_connect.")
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

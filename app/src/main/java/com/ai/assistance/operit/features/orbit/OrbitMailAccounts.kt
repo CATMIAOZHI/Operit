@@ -174,8 +174,42 @@ internal object OrbitMailAccounts {
     suspend fun connected(context: Context, orbitId: String?): Boolean =
         orbitId != null && withContext(Dispatchers.IO) { store(context, orbitId).exists() }
 
-    suspend fun list(context: Context, orbitId: String): List<OrbitMailAccount> = withContext(Dispatchers.IO) {
-        lock.withLock { readLocked(context, orbitId).mapNotNull(::account) }
+    /**
+     * Limits the accounts [list] (and so [pick] and [byId]) sees to one service, while a connector
+     * package's tool runs: the Gmail package never reaches an Outlook mailbox.
+     */
+    class Scope(val provider: OrbitMailProvider) : kotlin.coroutines.AbstractCoroutineContextElement(Scope) {
+        companion object Key : kotlin.coroutines.CoroutineContext.Key<Scope>
+    }
+
+    /** The accounts as last read (no tokens), with the store's [version] and file stamp then. */
+    private class Snapshot(val version: Int, val stamp: Long, val accounts: List<OrbitMailAccount>)
+    private val snapshots = ConcurrentHashMap<String, Snapshot>()
+
+    /** The accounts last read, while nothing has changed since; null when they have to be read again. */
+    fun cached(orbitId: String): List<OrbitMailAccount>? =
+        snapshots[orbitId]?.takeIf { it.version == version.value }?.accounts
+
+    /** Drops what was read for [orbitId], once that Orbit is deleted. */
+    fun forgetCached(orbitId: String) { snapshots.remove(orbitId) }
+
+    suspend fun list(context: Context, orbitId: String): List<OrbitMailAccount> {
+        val only = kotlin.coroutines.coroutineContext[Scope]?.provider
+        val all = withContext(Dispatchers.IO) {
+            val file = store(context, orbitId)
+            fun fresh(): List<OrbitMailAccount>? =
+                snapshots[orbitId]?.takeIf { it.version == version.value && it.stamp == file.stamp() }?.accounts
+            // Reused while no write went through here and the file itself is unchanged (a restore).
+            fresh() ?: lock.withLock {
+                // Another caller waiting on the lock may have read it meanwhile.
+                fresh() ?: run {
+                    val seen = version.value
+                    val stamp = file.stamp()
+                    readLocked(context, orbitId).mapNotNull(::account).also { snapshots[orbitId] = Snapshot(seen, stamp, it) }
+                }
+            }
+        }
+        return if (only == null) all else all.filter { it.provider == only }
     }
 
     /**

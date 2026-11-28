@@ -4,25 +4,34 @@ import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.preferences.OrbitProfile
 import com.ai.assistance.operit.features.orbit.OrbitBrowserWatch
+import com.ai.assistance.operit.features.orbit.OrbitConnectorCatalog
 import com.ai.assistance.operit.features.orbit.OrbitMailAccount
 import com.ai.assistance.operit.features.orbit.OrbitMailAccounts
 import com.ai.assistance.operit.features.orbit.OrbitMailAuth
@@ -79,9 +88,20 @@ private fun failureChain(e: Throwable): String =
     generateSequence(e) { it.cause.takeIf { cause -> cause !== it } }.take(5)
         .joinToString(" <- ") { "${it.javaClass.simpleName}: ${it.message.orEmpty().take(300)}" }
 
-/** Settings → Connectors: the connected mailboxes, and connecting Gmail or Outlook. */
+/**
+ * Settings → Connectors: the accounts connected, and every connector to search and sign in to.
+ * [startConnector] (a catalog id, from a chat card) opens that connector's sign-in once, for
+ * [startAccount] when it is one to sign in to again; [onStarted] clears the request.
+ */
 @Composable
-internal fun OrbitConnectorsPage(orbit: OrbitProfile, onBack: () -> Unit) {
+internal fun OrbitConnectorsPage(
+    orbit: OrbitProfile,
+    onBack: () -> Unit,
+    startConnector: String? = null,
+    startAccount: String? = null,
+    isOnTop: () -> Boolean = { true },
+    onStarted: () -> Unit = {},
+) {
     OrbitPageBack(onBack = onBack)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -189,43 +209,91 @@ internal fun OrbitConnectorsPage(orbit: OrbitProfile, onBack: () -> Unit) {
         }
     }
 
+    /** Starts signing in to [connector] ([expected]: an account to sign in to again); all so far are mailboxes. */
+    fun connect(connector: OrbitConnectorCatalog.Connector, expected: String? = null) {
+        connector.mail?.let { choose(it, expected) }
+    }
+
+    // A chat card asked to sign in to one connector: opened once the page has slid in (at the
+    // phone's animation speed), only if it is still the page on top, then cleared. Leaving the page
+    // first drops the request.
+    val latestOnStarted by rememberUpdatedState(onStarted)
+    DisposableEffect(Unit) { onDispose { latestOnStarted() } }
+    LaunchedEffect(startConnector, startAccount) {
+        if (startConnector == null) return@LaunchedEffect
+        val scale = android.provider.Settings.Global.getFloat(context.contentResolver,
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f).coerceIn(0f, 10f)
+        kotlinx.coroutines.delay((OrbitMotion.PUSH_MS * scale).toLong() + 50)
+        if (isOnTop()) OrbitConnectorCatalog.byId(startConnector)?.let { connect(it, startAccount) }
+        onStarted()
+    }
+
+    var query by rememberSaveable(orbit.id) { mutableStateOf("") }
+    val found = remember(query) { OrbitConnectorCatalog.search(query) }
+    // The search finds connectors; the accounts shown are those of the connectors found.
+    val connected = remember(accounts, found) {
+        val ids = found.mapTo(hashSetOf()) { it.id }
+        accounts.orEmpty().filter { OrbitConnectorCatalog.forMail(it.provider)?.id in ids }
+    }
+    val counts = remember(accounts) { accounts.orEmpty().groupingBy { it.provider }.eachCount() }
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Column(
-            Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp).navigationBarsPadding().padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        LazyColumn(
+            Modifier.fillMaxSize().statusBarsPadding().imePadding(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottom + 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OrbitPageHeader(stringResource(R.string.orbit_connectors_title), onBack, Modifier.padding(start = 4.dp))
-            Text(
-                stringResource(R.string.orbit_connectors_intro, orbit.name),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
-            val connected = accounts.orEmpty()
+            item(key = "header") {
+                OrbitPageHeader(stringResource(R.string.orbit_connectors_title), onBack, Modifier.padding(start = 4.dp))
+            }
+            item(key = "intro") {
+                Text(
+                    stringResource(R.string.orbit_connectors_intro, orbit.name),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
+            item(key = "search") {
+                SearchField(query, onChange = { query = it }, Modifier.padding(top = 4.dp))
+            }
             if (connected.isNotEmpty()) {
-                SectionLabel(stringResource(R.string.orbit_connectors_connected))
-                SettingsCard(backgroundColor = cardColor, contentPadding = PaddingValues(0.dp)) {
-                    connected.forEachIndexed { index, account ->
-                        if (index > 0) SettingsRowDivider(inset = false)
-                        AccountRow(account, onSignInAgain = { choose(account.provider, account.email) }, onDisconnect = { disconnect = account })
+                item(key = "connected_label") { SectionLabel(stringResource(R.string.orbit_connectors_connected)) }
+                item(key = "connected") {
+                    SettingsCard(backgroundColor = cardColor, contentPadding = PaddingValues(0.dp)) {
+                        connected.forEachIndexed { index, account ->
+                            if (index > 0) SettingsRowDivider(inset = false)
+                            AccountRow(account, onSignInAgain = { choose(account.provider, account.email) },
+                                onDisconnect = { disconnect = account })
+                        }
                     }
                 }
             }
-            SectionLabel(stringResource(if (connected.isEmpty()) R.string.orbit_connectors_add else R.string.orbit_connectors_add_more))
-            SettingsCard(backgroundColor = cardColor, contentPadding = PaddingValues(0.dp)) {
-                ServiceRow("Gmail", stringResource(R.string.orbit_connectors_gmail_desc)) { choose(OrbitMailProvider.GMAIL, null) }
-                SettingsRowDivider(inset = false)
-                ServiceRow(stringResource(R.string.orbit_connectors_outlook), stringResource(R.string.orbit_connectors_outlook_desc)) {
-                    choose(OrbitMailProvider.OUTLOOK, null)
+            item(key = "all_label") { SectionLabel(stringResource(R.string.orbit_connectors_all)) }
+            if (found.isEmpty()) {
+                item(key = "none") {
+                    Text(
+                        stringResource(R.string.orbit_connectors_no_match, query.trim()),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            } else {
+                items(found, key = { "c_" + it.id }) { connector ->
+                    ConnectorRow(connector, connector.mail?.let { counts[it] } ?: 0, cardColor) { connect(connector) }
                 }
             }
-            Text(
-                stringResource(R.string.orbit_connectors_privacy) + "\n\n" + stringResource(R.string.orbit_connectors_client_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-            )
+            item(key = "privacy") {
+                Text(
+                    stringResource(R.string.orbit_connectors_privacy) + "\n\n" + stringResource(R.string.orbit_connectors_client_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
+                )
+            }
         }
     }
 
@@ -397,25 +465,74 @@ private fun SectionLabel(text: String) = Text(
 )
 
 @Composable
-private fun MailMark() = Box(
+private fun ConnectorMark(icon: String) = Box(
     Modifier.size(40.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)),
     contentAlignment = Alignment.Center,
 ) {
-    Icon(orbitIcon("mail"), contentDescription = null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    Icon(orbitIcon(icon), contentDescription = null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+/** The search field at the top of the page. */
 @Composable
-private fun ServiceRow(title: String, subtitle: String, onClick: () -> Unit) {
-    Surface(onClick = onClick, color = Color.Transparent, shape = RoundedCornerShape(20.dp)) {
+private fun SearchField(query: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val label = stringResource(R.string.orbit_connectors_search_hint)
+    Surface(
+        modifier = modifier.fillMaxWidth().height(48.dp),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Row(Modifier.fillMaxSize().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(orbitIcon("search"), contentDescription = null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (query.isEmpty()) {
+                    Text(stringResource(R.string.orbit_connectors_search_hint), style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { keyboard?.hide() }),
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+                )
+            }
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onChange("") }) {
+                    Icon(orbitIcon("x"), contentDescription = stringResource(R.string.clear_search),
+                        Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            } else {
+                Spacer(Modifier.width(12.dp))
+            }
+        }
+    }
+}
+
+/** One connector in the list: what it is, and how many accounts are connected to it. */
+@Composable
+private fun ConnectorRow(connector: OrbitConnectorCatalog.Connector, connected: Int, color: Color, onClick: () -> Unit) {
+    Surface(onClick = onClick, color = color, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            MailMark()
+            ConnectorMark(connector.icon)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(connector.name, style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(connector.description), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(orbitIcon("plus"), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            if (connected > 0) {
+                Text(stringResource(R.string.orbit_connectors_count, connected), style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary)
+            } else {
+                Icon(orbitIcon("plus"), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp))
+            }
         }
     }
 }
@@ -424,15 +541,16 @@ private fun ServiceRow(title: String, subtitle: String, onClick: () -> Unit) {
 private fun AccountRow(account: OrbitMailAccount, onSignInAgain: () -> Unit, onDisconnect: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        MailMark()
+        val connector = OrbitConnectorCatalog.forMail(account.provider)
+        ConnectorMark(connector?.icon ?: "mail")
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(account.email, style = MaterialTheme.typography.titleMedium)
             Text(
                 when {
                     account.needsSignIn -> stringResource(R.string.orbit_connectors_needs_sign_in)
-                    !account.calendar -> account.provider.label + " · " + stringResource(R.string.orbit_connectors_old_scopes)
-                    else -> account.provider.label
+                    !account.calendar -> (connector?.name ?: account.provider.label) + " · " + stringResource(R.string.orbit_connectors_old_scopes)
+                    else -> connector?.name ?: account.provider.label
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = if (account.needsSignIn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,

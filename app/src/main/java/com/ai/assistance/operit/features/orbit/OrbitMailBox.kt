@@ -74,9 +74,10 @@ internal object OrbitMailBox {
     /** A few mail actions at a time; more wait their turn (and a cancelled one never starts). */
     private val threads = Executors.newFixedThreadPool(4) { r -> Thread(r, "orbit-mail").apply { isDaemon = true } }
 
-    /** The sockets one action opened, so cancelling it can close them and end any blocked read at once. */
+    /** The sockets and HTTP calls one action opened, so cancelling it ends any blocked read at once. */
     private class Sockets {
         private val open = CopyOnWriteArrayList<Socket>()
+        private val calls = CopyOnWriteArrayList<okhttp3.Call>()
         @Volatile private var closed = false
 
         fun <S : Socket> track(socket: S): S {
@@ -85,9 +86,16 @@ internal object OrbitMailBox {
             return socket
         }
 
+        fun track(call: okhttp3.Call): okhttp3.Call {
+            calls += call
+            if (closed) call.cancel()
+            return call
+        }
+
         fun closeAll() {
             closed = true
             open.forEach { runCatching { it.close() } }
+            calls.forEach { it.cancel() }
         }
 
         /**
@@ -161,13 +169,17 @@ internal object OrbitMailBox {
 
     /** Signs in once over IMAP and SMTP with a fresh token, so a wrong account never looks connected. */
     suspend fun verify(provider: OrbitMailProvider, email: String, accessToken: String, consumer: Boolean) = offThread { sockets ->
-        if (provider == OrbitMailProvider.GMAIL) probeGmailApi(accessToken)
         val session = session(email, sockets)
         val store = session.getStore("imaps")
         try {
             store.connect(imapHost(provider), 993, email, accessToken)
         } catch (e: AuthenticationFailedException) {
             throw OrbitMailAuthError(OrbitMailAuthError.Kind.IMAP_REFUSED, email, e)
+        } catch (e: javax.mail.MessagingException) {
+            // The mail port could not be reached: note whether Gmail's HTTPS API would have worked.
+            // Not after the sign-in was cancelled, which closes the socket the same way.
+            if (provider == OrbitMailProvider.GMAIL && !Thread.currentThread().isInterrupted) probeGmailApi(accessToken, sockets)
+            throw e
         } finally {
             runCatching { store.close() }
         }
@@ -184,13 +196,16 @@ internal object OrbitMailBox {
 
     /**
      * Diagnostic: whether this sign-in may use the Gmail API over HTTPS (port 443), for networks that
-     * close the mail ports. Logs only the status and Google's error reason, never the token or mail.
+     * close the mail ports. Run only after IMAP failed, capped at a few seconds. Logs only the status
+     * and Google's error reason, never the token or mail.
      */
-    private fun probeGmailApi(accessToken: String) {
+    private fun probeGmailApi(accessToken: String, sockets: Sockets) {
         val outcome = runCatching {
             val request = okhttp3.Request.Builder().url("https://gmail.googleapis.com/gmail/v1/users/me/profile")
                 .header("Authorization", "Bearer $accessToken").build()
-            OrbitMailAccounts.http.newCall(request).execute().use { response ->
+            val call = OrbitMailAccounts.http.newBuilder().callTimeout(8, java.util.concurrent.TimeUnit.SECONDS).build()
+                .newCall(request)
+            sockets.track(call).execute().use { response ->
                 val body = response.body?.string().orEmpty().take(4000)
                 val error = runCatching { JSONObject(body).optJSONObject("error") }.getOrNull()
                 val reason = error?.optJSONArray("errors")?.optJSONObject(0)?.optString("reason").orEmpty()

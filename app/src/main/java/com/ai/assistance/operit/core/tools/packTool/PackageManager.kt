@@ -3212,6 +3212,10 @@ private constructor(private val context: Context, private val aiToolHandler: AIT
     fun usePackage(packageName: String, callerChatId: String? =
         com.ai.assistance.operit.api.chat.enhance.ToolExecutionManager.currentToolRuntimeContext()?.callerChatId): String {
         ensureInitialized()
+        // A connector (Gmail, Outlook) is one of Orbit's own packages, under a reserved name that
+        // no other package, container or alias can take.
+        com.ai.assistance.operit.core.tools.OrbitConnectorPackages.useBlocking(context, packageName.trim(), callerChatId)
+            ?.let { return it.text }
         val normalizedPackageName = normalizePackageName(packageName)
 
         val containerRuntime = toolPkgContainers[normalizedPackageName]
@@ -3383,6 +3387,12 @@ private constructor(private val context: Context, private val aiToolHandler: AIT
             )
         }
 
+        // A connector (Gmail, Outlook) is one of Orbit's own packages, under a reserved name that
+        // no other package, container or alias can take.
+        com.ai.assistance.operit.core.tools.OrbitConnectorPackages.use(context, packageName.trim(), callerChatId)?.let {
+            return ToolResult(toolName = toolName, success = it.ok,
+                result = StringResultData(if (it.ok) it.text else ""), error = if (it.ok) null else it.text)
+        }
         val normalizedPackageName = normalizePackageName(packageName)
         if (isToolPkgContainer(normalizedPackageName)) {
             return ToolResult(

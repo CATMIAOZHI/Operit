@@ -83,14 +83,11 @@ internal object OrbitTools {
         }?.let { it.chatId == it.rootChatId } == true
         // Any other chat the Orbit owns is one its agents opened: a subagent of the chat or a task.
         val isOrbitSubagent = hasOrbitSkills && !isOrbitChat && !isTaskRoot
-        val hasMail = runCatching { com.ai.assistance.operit.features.orbit.OrbitMailAccounts.connected(context, owner?.id) }
-            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrDefault(false)
-        return visibilityFor(isOrbitChat, hasOrbitSkills, isTaskRoot, isOrbitSubagent, hasMail)
+        return visibilityFor(isOrbitChat, hasOrbitSkills, isTaskRoot, isOrbitSubagent)
     }
 
     private fun visibilityFor(
         isOrbitChat: Boolean, hasOrbitSkills: Boolean, isTaskRoot: Boolean, isOrbitSubagent: Boolean,
-        hasMail: Boolean = true,
     ): Map<String, Boolean> =
         mapOf(SET_NAME to isOrbitChat, OrbitSkillTools.NAME to hasOrbitSkills,
             OrbitTaskTools.NAME to (isOrbitChat || isTaskRoot), OrbitSoulTools.NAME to (isOrbitChat || isTaskRoot),
@@ -99,7 +96,7 @@ internal object OrbitTools {
             OrbitBoardTools.FEED to (isOrbitChat || isTaskRoot), OrbitBoardTools.IDEA to (isOrbitChat || isTaskRoot),
             OrbitBoardTools.TRACKING to (isOrbitChat || isTaskRoot),
             com.ai.assistance.operit.features.orbit.OrbitTaskRunner.FINISH to false) +
-            OrbitExtraTools.visibility(isOrbitChat, isTaskRoot, isOrbitSubagent, hasMail) +
+            OrbitExtraTools.visibility(isOrbitChat, isTaskRoot, isOrbitSubagent) +
             // Browsing is mostly left to subagents, and they are the ones who meet a password page.
             mapOf(OrbitBrowserHandoffTools.NAME to hasOrbitSkills, OrbitBrowserShowTools.NAME to hasOrbitSkills)
 
@@ -111,6 +108,21 @@ internal object OrbitTools {
      * know every Orbit tool; the ones not shown to them stay with the main agent.
      */
     suspend fun subagentDenial(context: Context, chatId: String?, toolName: String): String? {
+        // A connector's tools work only in an Orbit's chats. Its mail or calendar change needs the
+        // user's OK on a card, so only the main Orbit chat makes it; the Orbit's subagents and tasks
+        // hand it back, as with its own tools. Refused here, before any permission prompt.
+        val connectorTool = OrbitConnectorPackages.alias(toolName)
+        if (connectorTool != null) {
+            if (OrbitPreferences.getInstance(context).current().orbitForChat(chatId) != null) return null
+            val owner = runCatching { com.ai.assistance.operit.features.orbit.OrbitMemoryScope.owner(context, chatId) }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
+            return when {
+                owner == null -> "$toolName is part of an Orbit connector and only works in an Orbit's chats."
+                !connectorTool.kind.acts -> null
+                else -> "$toolName needs the user's OK on a card in the main Orbit chat; a subagent or background " +
+                    "task cannot use it. Say exactly what to send or change in your result, and the main agent will do it."
+            }
+        }
         if (toolName !in toolNames) return null
         if (OrbitPreferences.getInstance(context).current().orbitForChat(chatId) != null) return null
         val owner = runCatching { com.ai.assistance.operit.features.orbit.OrbitMemoryScope.owner(context, chatId) }
