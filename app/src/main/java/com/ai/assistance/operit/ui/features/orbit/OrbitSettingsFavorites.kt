@@ -22,6 +22,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
@@ -61,8 +62,8 @@ internal fun OrbitFavoritesTitle(onEdit: () -> Unit) {
 }
 
 /**
- * Picks what "Frequently used" holds. A checked row moves to the top and leaves its own group;
- * unchecked, it goes back there. Rows are added at the end, in the order they are checked.
+ * Picks what "Frequently used" holds, up to [OrbitSettings.MAX_FAVORITE_SETTINGS] rows. A checked row
+ * is repeated at the top and stays in its own group; rows are added at the end, in the order checked.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -95,7 +96,7 @@ internal fun OrbitFavoritesSheet(
                     }
                 }
                 Text(
-                    stringResource(R.string.orbit_favorites_sheet_hint),
+                    stringResource(R.string.orbit_favorites_sheet_hint, favorites.size, OrbitSettings.MAX_FAVORITE_SETTINGS),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 8.dp),
@@ -103,11 +104,14 @@ internal fun OrbitFavoritesSheet(
             }
             items(links, key = { it.key }) { link ->
                 val checked = link.key in favorites
+                // Once five are chosen, the others wait until one is taken off.
+                val enabled = checked || favorites.size < OrbitSettings.MAX_FAVORITE_SETTINGS
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                        .clickable(role = Role.Checkbox) {
+                        .clickable(enabled = enabled, role = Role.Checkbox) {
                             onChange(if (checked) favorites - link.key else favorites + link.key)
                         }
+                        .alpha(if (enabled) 1f else 0.4f)
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -119,7 +123,7 @@ internal fun OrbitFavoritesSheet(
                         modifier = Modifier.weight(1f),
                     )
                     // The row takes the tap; the box only shows the state.
-                    Checkbox(checked = checked, onCheckedChange = null)
+                    Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
                 }
             }
         }

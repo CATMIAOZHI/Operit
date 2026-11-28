@@ -166,7 +166,7 @@ internal object OrbitMailBox {
         try {
             store.connect(imapHost(provider), 993, email, accessToken)
         } catch (e: AuthenticationFailedException) {
-            throw OrbitMailAuthError(OrbitMailAuthError.Kind.IMAP_REFUSED, email)
+            throw OrbitMailAuthError(OrbitMailAuthError.Kind.IMAP_REFUSED, email, e)
         } finally {
             runCatching { store.close() }
         }
@@ -175,7 +175,7 @@ internal object OrbitMailBox {
         try {
             transport.connect(smtpHost(provider, consumer), 587, email, accessToken)
         } catch (e: AuthenticationFailedException) {
-            throw OrbitMailAuthError(OrbitMailAuthError.Kind.SMTP_REFUSED, email)
+            throw OrbitMailAuthError(OrbitMailAuthError.Kind.SMTP_REFUSED, email, e)
         } finally {
             runCatching { transport.close() }
         }

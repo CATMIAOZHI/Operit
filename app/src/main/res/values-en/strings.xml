@@ -9959,7 +9959,7 @@
     <string name="orbit_favorites_edit">Edit</string>
     <string name="orbit_favorites_empty">Tap Edit to keep the settings you use most here</string>
     <string name="orbit_favorites_sheet_title">Edit frequently used</string>
-    <string name="orbit_favorites_sheet_hint">Checked settings move to the top. Uncheck one to put it back in its own group.</string>
+    <string name="orbit_favorites_sheet_hint">Settings added here also stay in their own group. Up to %2$d; %1$d chosen.</string>
     <string name="orbit_favorites_reset">Restore defaults</string>
     <string name="orbit_section_tools">Tools and connections</string>
     <string name="orbit_section_data">Data</string>

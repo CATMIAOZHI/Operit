@@ -9934,7 +9934,7 @@
     <string name="orbit_favorites_edit">编辑</string>
     <string name="orbit_favorites_empty">点「编辑」，把你常用的设置放到这里</string>
     <string name="orbit_favorites_sheet_title">编辑常用</string>
-    <string name="orbit_favorites_sheet_hint">勾选的设置会放到最上面；取消勾选，它会回到原来的分组。</string>
+    <string name="orbit_favorites_sheet_hint">加进常用的设置也会留在原来的位置。最多 %2$d 个，已选 %1$d 个。</string>
     <string name="orbit_favorites_reset">恢复默认</string>
     <string name="orbit_section_tools">工具与连接</string>
     <string name="orbit_section_data">数据</string>

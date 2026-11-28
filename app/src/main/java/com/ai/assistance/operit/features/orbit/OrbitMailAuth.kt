@@ -29,7 +29,8 @@ import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicReference
 
 /** Why connecting a mailbox failed, in a form the settings page turns into its own words. */
-internal class OrbitMailAuthError(val kind: Kind, val email: String? = null) : IllegalStateException(kind.message) {
+internal class OrbitMailAuthError(val kind: Kind, val email: String? = null, cause: Throwable? = null) :
+    IllegalStateException(kind.message, cause) {
     enum class Kind(val message: String) {
         TIMEOUT("The sign-in took too long"),
         CODE_EXPIRED("The sign-in code ran out"),
@@ -167,7 +168,7 @@ internal object OrbitMailAuth {
         val tokens = try {
             OrbitMailAccounts.tokenCall(if (gmail) OrbitMailClients.GOOGLE_TOKEN else OrbitMailClients.MS_TOKEN, form.build())
         } catch (e: OrbitMailSignInNeeded) {
-            throw OrbitMailAuthError(OrbitMailAuthError.Kind.REFUSED)
+            throw OrbitMailAuthError(OrbitMailAuthError.Kind.REFUSED, cause = e)
         }
         return save(context, orbitId, provider, expected, tokens, revokes)
     }

@@ -168,8 +168,9 @@ data class OrbitSettings(
         /** Archived side chats keep their history; this only keeps the list from growing without end. */
         const val MAX_ALL_SIDE_CHATS = 100
         const val MAX_SIDE_CHAT_TITLE = 40
-        /** What "Frequently used" holds until the user changes it: the rows the page put first before. */
-        val DEFAULT_FAVORITE_SETTINGS = listOf("models", "context", "speech", "notifications", "appearance")
+        /** What "Frequently used" holds until the user changes it. */
+        val DEFAULT_FAVORITE_SETTINGS = listOf("models", "context", "speech", "vault", "notifications")
+        const val MAX_FAVORITE_SETTINGS = 5
     }
 }
 
@@ -277,7 +278,7 @@ class OrbitPreferences private constructor(context: Context) {
     }
 
     suspend fun setFavoriteSettings(keys: List<String>) {
-        dataStore.edit { it[FAVORITE_SETTINGS] = keys.distinct().joinToString(",") }
+        dataStore.edit { it[FAVORITE_SETTINGS] = keys.distinct().take(OrbitSettings.MAX_FAVORITE_SETTINGS).joinToString(",") }
     }
 
     suspend fun setWebWaitSeconds(seconds: Int) {
