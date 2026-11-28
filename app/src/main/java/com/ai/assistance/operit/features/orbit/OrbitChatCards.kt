@@ -409,12 +409,14 @@ internal object OrbitVaultNotice {
     }
 
     /** Another note or reply can take the chat at the same moment; wait for it and try again. */
-    private suspend fun deliver(app: Context, orbit: OrbitProfile, chatId: String, notice: String) {
+    private suspend fun deliver(app: Context, orbit: OrbitProfile, chatId: String, notice: String,
+        wanted: (suspend () -> Boolean)? = null) {
         val deadline = android.os.SystemClock.elapsedRealtime() + IDLE_WAIT_MS
         while (true) {
             val left = deadline - android.os.SystemClock.elapsedRealtime()
             if (left <= 0) break
-            val told = OrbitWake.tell(app, orbit, chatId, notice, left, left)
+            val told = if (wanted == null) OrbitWake.tell(app, orbit, chatId, notice, left, left)
+                else OrbitWake.tell(app, orbit, chatId, notice, left, left, ready = wanted, stillWanted = wanted)
             if (told != OrbitWake.Told.BUSY) break
             kotlinx.coroutines.delay(1_500)
         }
@@ -512,6 +514,51 @@ internal object OrbitVaultNotice {
                 throw e
             } catch (e: Exception) {
                 AppLogger.w("OrbitVaultNotice", "Could not tell Orbit about the account login: ${e.message}")
+            }
+        }
+    }
+
+    /**
+     * The user connected [account] to [connector] from a card in [chatId]; Orbit hears it once the
+     * chat is free, as long as that chat is still this Orbit's and the account still works.
+     */
+    fun sendConnectorConnected(context: Context, orbit: OrbitProfile, chatId: String,
+        connector: OrbitConnectorCatalog.Connector, account: OrbitMailAccount) {
+        val target = chatId.ifBlank { orbit.chatId }
+        if (target.isBlank()) return
+        val app = context.applicationContext
+        val pkg = connector.packageName
+        val email = account.email
+        // Signed in a way that allowed mail but not calendar and contacts (Outlook's code sign-in).
+        val mailOnly = !account.calendar
+        val wanted: suspend () -> Boolean = {
+            com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(app).current()
+                .orbitForChat(target)?.id == orbit.id &&
+                OrbitMailAccounts.list(app, orbit.id).any { it.id == account.id && !it.needsSignIn }
+        }
+        val notice = if (LocaleUtils.usesEnglishPrompt(app)) {
+            "$MARKER ${connector.name} connected\n" +
+                "The user signed in to ${connector.name} as $email from your card. This is not a message from the user and they cannot see this note.\n" +
+                "Its tools work now: use_package $pkg gives them, and they are called as $pkg:… . " +
+                (if (mailOnly) "This sign-in allowed mail only. For calendar and contacts, ask the user to open " +
+                    "Settings → Connectors, tap \"Sign in again\" on $email and choose Orbit's browser. " else "") +
+                "If you were in the middle of something that needed it, carry on now; " +
+                "otherwise reply with one short line, or call ${OrbitReactionNotice.NOTHING_TO_DO}. Do not mention hidden notes."
+        } else {
+            "$MARKER 已连接 ${connector.name}\n" +
+                "用户用你放的卡片登录了 ${connector.name}，账号 $email。这不是用户发的消息，用户也看不到这段话。\n" +
+                "它的工具现在能用了：用 use_package $pkg 拿到工具说明，调用时写成 $pkg:… 。" +
+                (if (mailOnly) "这次登录只允许了邮件；要用日历和通讯录，请用户打开 设置 → 连接器，" +
+                    "在 $email 上点「重新登录」，选 Orbit 浏览器。" else "") +
+                "刚才有事情正等着它的话现在接着做；没有就简短回一句，或者调用 ${OrbitReactionNotice.NOTHING_TO_DO}。不要提“隐藏消息”这些内部说法。"
+        }
+        scope.launch {
+            try {
+                deliver(app, orbit, target, notice, wanted)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.w("OrbitVaultNotice", "Could not tell Orbit about the connector sign-in: ${e.message}")
             }
         }
     }

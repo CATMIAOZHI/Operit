@@ -70,7 +70,8 @@ internal val LocalOrbitOpenPage = compositionLocalOf<((OrbitCardPage) -> Unit)?>
  * Opens the connectors page straight into signing in to one connector, by its catalog id, and for
  * one account when it has to be signed in to again.
  */
-internal val LocalOrbitOpenConnector = compositionLocalOf<((String, String?) -> Unit)?> { null }
+/** Opens a connector's sign-in: connector id, the account to sign in to again, the card's chat. */
+internal val LocalOrbitOpenConnector = compositionLocalOf<((String, String?, String?) -> Unit)?> { null }
 
 /** A card's title row: its tile, a title and one line under it. */
 @Composable
@@ -323,6 +324,8 @@ internal fun OrbitConnectorCard(card: JSONObject) {
     val connector = catalog.byId(card.optString("connector")) ?: return
     val open = LocalOrbitOpenConnector.current
     val inApp = LocalOrbitCardsInApp.current
+    // The chat this card is shown in, as the Orbit chat says: Orbit hears there once the user signs in.
+    val chatId = LocalOrbitMessageHost.current?.chatId.orEmpty()
     val context = LocalContext.current
     val orbitId = card.optString("orbit_id")
     val wanted = card.optString("account").trim().takeIf { it.isNotEmpty() }
@@ -369,7 +372,7 @@ internal fun OrbitConnectorCard(card: JSONObject) {
             },
             enabled = inApp != null || (open != null && accounts != null),
         ) {
-            if (inApp != null) inApp() else open?.invoke(connector.id, wanted.takeIf { relogin })
+            if (inApp != null) inApp() else open?.invoke(connector.id, wanted.takeIf { relogin }, chatId)
         }
     }
 }

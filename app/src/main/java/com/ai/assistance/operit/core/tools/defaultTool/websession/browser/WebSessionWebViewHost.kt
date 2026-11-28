@@ -23,6 +23,13 @@ internal class WebSessionWebViewHost {
     private var userZoom = 1f
     private var userOffsetX = 0f
     private var userOffsetY = 0f
+    /**
+     * Where the page fits in [fitTarget] when not zoomed (the strip between a screen's bars); a
+     * zoomed picture may then spread over the whole container, under those bars. Null: the whole
+     * container. Only a view transform: the page's own size never changes with it.
+     */
+    private var fitArea: android.graphics.Rect? = null
+    private var fitTarget: FrameLayout? = null
     private val containerLayoutChangeListener =
         View.OnLayoutChangeListener { view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
             if (
@@ -41,6 +48,33 @@ internal class WebSessionWebViewHost {
         }
         container = target
         reattach()
+    }
+
+    /** Fits the unzoomed page into [area] of [target] (its own pixels); null for the whole of it. */
+    fun setFitArea(target: FrameLayout, area: android.graphics.Rect?) {
+        if (fitTarget === target && fitArea == area) return
+        fitTarget = target
+        fitArea = area
+        if (container === target) applyWebViewLayout(target)
+    }
+
+    /**
+     * The strip the unzoomed page fits in, in [target]'s pixels. Cut to the container first: right
+     * after a turn or resize the container has its new size before the strip is measured again.
+     */
+    private fun fitBounds(target: FrameLayout): android.graphics.Rect {
+        val whole = android.graphics.Rect(0, 0, target.width, target.height)
+        return strip(target) ?: whole
+    }
+
+    /** The strip set for [target], cut to its current size, or null without a usable one. */
+    private fun strip(target: FrameLayout): android.graphics.Rect? {
+        val area = fitArea?.takeIf { fitTarget === target }?.let { android.graphics.Rect(it) } ?: return null
+        // Not laid out yet (just attached): the strip as measured, so the page never starts out full size.
+        if (target.width <= 0 || target.height <= 0) return area.takeIf { it.width() > 0 && it.height() > 0 }
+        return area.takeIf {
+            it.intersect(0, 0, target.width, target.height) && it.width() > 0 && it.height() > 0
+        }
     }
 
     fun detachContainer(target: FrameLayout) {
@@ -110,6 +144,8 @@ internal class WebSessionWebViewHost {
         activePage = null
         viewportWidthCssPx = null
         viewportHeightCssPx = null
+        fitTarget = null
+        fitArea = null
         resetUserZoom()
     }
 
@@ -158,16 +194,19 @@ internal class WebSessionWebViewHost {
         val requestedWidth = viewportWidthCssPx
         val requestedHeight = viewportHeightCssPx
         if (requestedWidth == null || requestedHeight == null) {
+            // A page that takes its size from the view: given the strip itself, so the size the
+            // site sees stays the strip's however large the container is.
+            val strip = strip(target)
             webView.pivotX = 0f
             webView.pivotY = 0f
             webView.scaleX = 1f
             webView.scaleY = 1f
-            webView.translationX = 0f
-            webView.translationY = 0f
+            webView.translationX = strip?.left?.toFloat() ?: 0f
+            webView.translationY = strip?.top?.toFloat() ?: 0f
             updateLayoutParams(
                 webView,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
+                strip?.width() ?: FrameLayout.LayoutParams.MATCH_PARENT,
+                strip?.height() ?: FrameLayout.LayoutParams.MATCH_PARENT
             )
             return
         }
@@ -181,26 +220,34 @@ internal class WebSessionWebViewHost {
             return
         }
 
+        val fit = fitBounds(target)
         val previewScale =
             min(
-                availableWidth.toFloat() / layoutWidth.toFloat(),
-                availableHeight.toFloat() / layoutHeight.toFloat()
+                fit.width().toFloat() / layoutWidth.toFloat(),
+                fit.height().toFloat() / layoutHeight.toFloat()
             ) * userZoom
         val shownWidth = layoutWidth * previewScale
         val shownHeight = layoutHeight * previewScale
-        // Smaller than the screen it stays centered; larger, it may move but never leaves a gap.
-        userOffsetX =
-            if (shownWidth <= availableWidth) (availableWidth - shownWidth) / 2f
-            else userOffsetX.coerceIn(availableWidth - shownWidth, 0f)
-        userOffsetY =
-            if (shownHeight <= availableHeight) (availableHeight - shownHeight) / 2f
-            else userOffsetY.coerceIn(availableHeight - shownHeight, 0f)
+        userOffsetX = place(userOffsetX, shownWidth, fit.left, fit.right, availableWidth)
+        userOffsetY = place(userOffsetY, shownHeight, fit.top, fit.bottom, availableHeight)
         webView.pivotX = 0f
         webView.pivotY = 0f
         webView.scaleX = previewScale
         webView.scaleY = previewScale
         webView.translationX = userOffsetX
         webView.translationY = userOffsetY
+    }
+
+    /**
+     * Where a picture [shown] long starts along one side. Smaller than the strip it stays centered
+     * there; larger, it always covers the strip and may spread past it up to the container's edges
+     * (no margin left inside the strip), and once larger than the container it moves but never
+     * leaves a gap.
+     */
+    private fun place(offset: Float, shown: Float, start: Int, end: Int, length: Int): Float = when {
+        shown <= end - start -> start + (end - start - shown) / 2f
+        shown <= length -> offset.coerceIn(maxOf(0f, end - shown), minOf(start.toFloat(), length - shown))
+        else -> offset.coerceIn(length - shown, 0f)
     }
 
     /**
@@ -223,9 +270,10 @@ internal class WebSessionWebViewHost {
         val cssHeight = viewportHeightCssPx ?: return null
         if (target.width <= 0 || target.height <= 0) return null
         val (layoutWidth, layoutHeight) = layoutSize(webView, cssWidth, cssHeight)
+        val fit = fitBounds(target)
         return min(
-            target.width.toFloat() / layoutWidth.toFloat(),
-            target.height.toFloat() / layoutHeight.toFloat()
+            fit.width().toFloat() / layoutWidth.toFloat(),
+            fit.height().toFloat() / layoutHeight.toFloat()
         )
     }
 

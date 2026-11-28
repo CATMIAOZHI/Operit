@@ -13,6 +13,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.captionBar
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,6 +50,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -92,67 +98,95 @@ internal fun WebSessionWatchScreen(
     androidx.compose.runtime.LaunchedEffect(watch.controlling) {
         if (!watch.controlling && isEditingUrl) onEditingUrlChange(false)
     }
-    BrowserKeyboardLayout(
-        modifier = Modifier.fillMaxSize().background(colors.background).onSizeChanged { onTotalHeight(it.height) },
-        body = {
-            Column(Modifier.fillMaxSize()) {
-                Row(
-                    Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    WatchCloseButton(watch)
-                    WatchTitle(watch, Modifier.weight(1f).padding(horizontal = 8.dp))
-                    Spacer(Modifier.size(48.dp))
-                }
-                // Once the user drives the page, they get a browser's own controls.
-                if (watch.controlling) {
-                    WatchControls(
-                        url,
-                        isEditingUrl,
-                        onEditingUrlChange,
-                        backMotion,
-                        isLoading,
-                        canGoBack,
-                        canGoForward,
-                        onNavigate,
-                        onBack,
-                        onForward,
-                        onRefreshOrStop,
+    // Where the unzoomed page sits (between the bars), in this screen's own pixels.
+    val screen = androidx.compose.runtime.remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    var strip by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<android.graphics.Rect?>(null) }
+    Box(
+        Modifier.fillMaxSize().background(colors.background).onSizeChanged { onTotalHeight(it.height) }
+            .onGloballyPositioned { screen[0] = it },
+    ) {
+        // The page picture lies under the bars: unzoomed it fits the strip between them as before; zoomed
+        // in, it may spread under them instead of being cut off by blank bands.
+        // It ends at the keyboard like the strip does, so a zoomed page can still be moved above it.
+        val keyboard = WindowInsets.ime.exclude(WindowInsets.captionBar)
+        val followsKeyboard = LocalBrowserFollowsKeyboard.current
+        WatchBrowserArea(watch, webViewHost, hasSession, strip,
+            Modifier.fillMaxSize().layout { measurable, constraints ->
+                val height = (constraints.maxHeight - if (followsKeyboard) keyboard.getBottom(this) else 0).coerceAtLeast(0)
+                val picture = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
+                layout(constraints.maxWidth, constraints.maxHeight) { picture.place(0, 0) }
+            })
+        BrowserKeyboardLayout(
+            modifier = Modifier.fillMaxSize(),
+            body = {
+                Column(Modifier.fillMaxSize()) {
+                    Row(
+                        Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        WatchCloseButton(watch)
+                        WatchTitle(watch, Modifier.weight(1f).padding(horizontal = 8.dp))
+                        Spacer(Modifier.size(48.dp))
+                    }
+                    // Once the user drives the page, they get a browser's own controls.
+                    if (watch.controlling) {
+                        WatchControls(
+                            url,
+                            isEditingUrl,
+                            onEditingUrlChange,
+                            backMotion,
+                            isLoading,
+                            canGoBack,
+                            canGoForward,
+                            onNavigate,
+                            onBack,
+                            onForward,
+                            onRefreshOrStop,
+                        )
+                    }
+                    // Only measures: the page's size still follows this strip, so zooming never changes it.
+                    Box(
+                        Modifier.weight(1f).fillMaxWidth()
+                            .onSizeChanged { onBrowserArea(it.width, it.height) }
+                            .onGloballyPositioned {
+                                val at = screen[0]?.takeIf { root -> root.isAttached }
+                                    ?.localPositionOf(it, androidx.compose.ui.geometry.Offset.Zero) ?: return@onGloballyPositioned
+                                strip = android.graphics.Rect(at.x.toInt(), at.y.toInt(),
+                                    at.x.toInt() + it.size.width, at.y.toInt() + it.size.height)
+                            },
                     )
                 }
-                WatchBrowserArea(watch, webViewHost, hasSession, onBrowserArea, Modifier.weight(1f).fillMaxWidth())
-            }
-        },
-        bottomBar = {
-            Column(
-                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                WatchActions(watch)
-            }
-        },
-    )
+            },
+            bottomBar = {
+                Column(
+                    Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    WatchActions(watch)
+                }
+            },
+        )
+    }
 }
 
 /**
- * The page picture. Margins around it take the screen's own background. Two fingers zoom and move
- * the picture; until the user takes control, one finger moves a zoomed picture too, and every
- * other touch stops at a layer over the page.
+ * The page picture, over the whole screen and under its bars; unzoomed it fits [strip]. Margins
+ * around it take the screen's own background. Two fingers zoom and move the picture; until the
+ * user takes control, one finger moves a zoomed picture too, and every other touch stops at a
+ * layer over the page.
  */
 @Composable
 private fun WatchBrowserArea(
     watch: BrowserWatchUi,
     webViewHost: WebSessionWebViewHost,
     hasSession: Boolean,
-    onBrowserArea: (width: Int, height: Int) -> Unit,
+    strip: android.graphics.Rect?,
     modifier: Modifier,
 ) {
     val margin = MaterialTheme.colorScheme.background.toArgb()
     Box(
         modifier
-            // A zoomed picture is bigger than its area; it must not draw over the bars above and below.
             .clipToBounds()
-            .onSizeChanged { onBrowserArea(it.width, it.height) }
             .pointerInput(webViewHost, watch.controlling) {
                 // Seen before the page: once a second finger lands the gesture is the picture's,
                 // and the page gets a cancel for the first finger, until every finger lifts.
@@ -178,18 +212,22 @@ private fun WatchBrowserArea(
                 }
             },
     ) {
-        if (hasSession) {
+        // Shown once the strip is known, so the page never first fits the whole screen and then jumps.
+        if (hasSession && strip != null && !strip.isEmpty) {
             AndroidView(
                 factory = { context ->
                     FrameLayout(context).apply {
                         setBackgroundColor(margin)
                         clipChildren = true
+                        // The strip first, so the page is first laid out at its size.
+                        webViewHost.setFitArea(this, strip)
                         webViewHost.attachContainer(this)
                     }
                 },
                 update = { container ->
                     container.setBackgroundColor(margin)
                     webViewHost.attachContainer(container)
+                    webViewHost.setFitArea(container, strip)
                 },
                 modifier = Modifier.fillMaxSize(),
             )
@@ -233,7 +271,14 @@ private fun WatchRoundButton(icon: ImageVector, label: String, iconDp: Int, onCl
 @Composable
 private fun WatchTitle(watch: BrowserWatchUi, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    // A zoomed page may lie under the title: a backing just around the words keeps them readable,
+    // and on the plain background it does not show.
+    Box(modifier, contentAlignment = Alignment.Center) {
+    Column(
+        Modifier.background(colors.background.copy(alpha = 0.85f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 10.dp, vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Text(
             stringResource(when {
                 watch.controlling -> R.string.orbit_browser_watch_yours
@@ -250,6 +295,7 @@ private fun WatchTitle(watch: BrowserWatchUi, modifier: Modifier) {
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
+    }
     }
 }
 
@@ -399,7 +445,11 @@ private fun WatchControls(
 
 @Composable
 private fun WatchIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
-    androidx.compose.material3.IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(40.dp)) {
+    // Backed like the title, for a zoomed page under it.
+    androidx.compose.material3.IconButton(
+        onClick = onClick, enabled = enabled,
+        modifier = Modifier.size(40.dp).background(MaterialTheme.colorScheme.background.copy(alpha = 0.85f), CircleShape),
+    ) {
         Icon(icon, label, modifier = Modifier.size(22.dp))
     }
 }
