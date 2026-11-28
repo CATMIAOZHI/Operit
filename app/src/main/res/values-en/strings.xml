@@ -9950,6 +9950,8 @@
     <string name="orbit_access_full_desc">Tools run right away with no review. Fastest; only use it if you trust Orbit. Sending messages out through a connector still asks you in the chat first, until you choose \"Always allow\".</string>
     <string name="orbit_access_review_desc">Orbit\'s own tools run right away; general tools like terminal, files and browser get a quick automatic review first.</string>
     <string name="orbit_vault_desc">Passwords, API keys and OAuth logins used by %1$s. Tap an entry to see, change or delete it. OAuth credential values are never displayed; %1$s never sees any saved value.</string>
+    <string name="orbit_vault_search_hint">Search sites, accounts or key names</string>
+    <string name="orbit_vault_no_match">No matching entries</string>
     <string name="orbit_vault_empty">No passwords, keys or OAuth logins saved yet. When one is needed, %1$s shows a secure card.</string>
     <string name="orbit_vault_delete_title">Delete this sign-in or key?</string>
     <string name="orbit_vault_delete_confirm">This item for %1$s will be deleted for good.</string>

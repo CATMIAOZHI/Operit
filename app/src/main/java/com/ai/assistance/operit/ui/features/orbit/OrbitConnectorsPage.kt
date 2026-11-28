@@ -273,7 +273,8 @@ internal fun OrbitConnectorsPage(
                 )
             }
             item(key = "search") {
-                SearchField(query, onChange = { query = it }, Modifier.padding(top = 4.dp))
+                OrbitSearchField(query, onChange = { query = it }, stringResource(R.string.orbit_connectors_search_hint),
+                    Modifier.padding(top = 4.dp))
             }
             if (connected.isNotEmpty()) {
                 item(key = "connected_label") { SectionLabel(stringResource(R.string.orbit_connectors_connected)) }
@@ -489,11 +490,11 @@ private fun ConnectorMark(icon: String) = Box(
     Icon(orbitIcon(icon), contentDescription = null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-/** The search field at the top of the page. */
+/** A search field at the top of a settings page (connectors, the vault), [hint] shown while empty. */
 @Composable
-private fun SearchField(query: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun OrbitSearchField(query: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    val label = stringResource(R.string.orbit_connectors_search_hint)
+    val label = hint
     Surface(
         modifier = modifier.fillMaxWidth().height(48.dp),
         shape = RoundedCornerShape(24.dp),
@@ -504,7 +505,7 @@ private fun SearchField(query: String, onChange: (String) -> Unit, modifier: Mod
             Spacer(Modifier.width(10.dp))
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (query.isEmpty()) {
-                    Text(stringResource(R.string.orbit_connectors_search_hint), style = MaterialTheme.typography.bodyLarge,
+                    Text(hint, style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 BasicTextField(
