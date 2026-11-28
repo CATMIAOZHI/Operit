@@ -9954,6 +9954,13 @@
     <string name="orbit_section_privacy">Privacy and data</string>
     <string name="orbit_section_display">Display</string>
     <string name="orbit_section_messages">Messages and voice</string>
+    <string name="orbit_section_favorites">Frequently used</string>
+    <string name="orbit_section_models">Models and context</string>
+    <string name="orbit_favorites_edit">Edit</string>
+    <string name="orbit_favorites_empty">Tap Edit to keep the settings you use most here</string>
+    <string name="orbit_favorites_sheet_title">Edit frequently used</string>
+    <string name="orbit_favorites_sheet_hint">Checked settings move to the top. Uncheck one to put it back in its own group.</string>
+    <string name="orbit_favorites_reset">Restore defaults</string>
     <string name="orbit_section_tools">Tools and connections</string>
     <string name="orbit_section_data">Data</string>
     <string name="orbit_section_developer">Developer</string>
@@ -10030,7 +10037,6 @@
     <string name="orbit_hook_vault_detail">Each time the background check \"%1$s\" runs, it gets the real values of these keys: %2$s.\nAddresses in the script: %3$s\nScript file: %4$s\nAllow once: only this script; you are asked again if it changes. Always allow: any hook may use these keys without asking.</string>
     <string name="orbit_hook_vault_separator">", "</string>
     <string name="orbit_vault_usage_title">Key use</string>
-    <string name="orbit_vault_usage_more">Show other keys (%1$d more)</string>
     <string name="orbit_vault_usage_meta">Used %1$d× · last %2$s</string>
     <string name="orbit_vault_usage_more_callers">" and %1$d more"</string>
     <string name="orbit_vault_usage_caller">%1$s · %2$d× · %3$s</string>
@@ -10039,7 +10045,6 @@
     <string name="orbit_vault_usage_hook">Hook \"%1$s\"</string>
     <string name="orbit_vault_usage_hook_unnamed">background check</string>
     <string name="orbit_vault_usage_package">Package %1$s</string>
-    <string name="orbit_profile_approval_more">Show older records (%1$d more)</string>
     <string name="orbit_vault_hook_always">Always allow for hooks</string>
     <string name="orbit_vault_hook_always_desc">While on, background checks (hooks) can use this key\'s real value without asking you. Turned off, new or changed hooks ask again.</string>
     <string name="orbit_vault_hook_always_failed">Could not save; try again</string>

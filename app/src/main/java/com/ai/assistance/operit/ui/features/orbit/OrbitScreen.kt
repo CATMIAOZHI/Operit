@@ -1091,6 +1091,8 @@ private fun OrbitChatPage(
                 else LaunchedEffect(Unit) { back() }
             }
             OrbitSubPage.TOOL_ACCESS -> OrbitToolAccessPage(onBack = back)
+            OrbitSubPage.KEY_USE -> OrbitKeyUsePage(orbit, onBack = back)
+            OrbitSubPage.APPROVAL_RECORDS -> OrbitApprovalRecordsPage(orbit, onBack = back)
             OrbitSubPage.FILES -> OrbitFilesPage(orbit.id, onBack = back, onDraft = ::draftToChat)
             // No id opens the grouped list of every task.
             OrbitSubPage.TASK -> OrbitTasksPage(orbit.id, onBack = back, initialTaskId = openTaskId,
@@ -1514,6 +1516,8 @@ private fun OrbitChatPage(
                             openProcess = it
                             push(OrbitSubPage.PROCESS)
                         },
+                        onOpenKeyUse = { push(OrbitSubPage.KEY_USE) },
+                        onOpenApprovalRecords = { push(OrbitSubPage.APPROVAL_RECORDS) },
                         onOpenSoul = { push(OrbitSubPage.SOUL) },
                         onOpenMemory = { push(OrbitSubPage.MEMORY) },
                         onOpenMemoryLibrary = { push(OrbitSubPage.MEMORY_LIBRARY) },
@@ -1709,7 +1713,7 @@ private fun OrbitChatPage(
     }
 }
 
-private enum class OrbitSubPage { SETTINGS, TASK, PROCESS, SOUL, MEMORY, MEMORY_LIBRARY, IDENTITY, USER, PROMPTS, PROMPT, ALIGNMENT, FILES, PACKAGES, TOOL_PERMISSIONS, TOOL_ACCESS, VAULT, VAULT_ENTRY, USAGE, USAGE_TRENDS, APPEARANCE, PET, MODELS, CONTEXT, MODEL_CONFIG, PHONE_PERMISSIONS, DEVICE_ACCESS, NOTIFICATION_SETTINGS, SPEECH_SETTINGS, CHANNELS, CONNECTORS, WEIXIN, TEXT_SETTINGS, AUTOMATION_SETTINGS, BACKUP, ABOUT, UPDATE_HISTORY, LANGUAGE, STORAGE, COMPONENTS, MCP_CONFIG, TERMINAL_STARTUP, HELP, AGREEMENT, APP_COSTS, APP_PRICING, APP_GROUPS, ROLE_CARDS, LESSONS }
+private enum class OrbitSubPage { SETTINGS, TASK, PROCESS, SOUL, MEMORY, MEMORY_LIBRARY, IDENTITY, USER, PROMPTS, PROMPT, ALIGNMENT, FILES, PACKAGES, TOOL_PERMISSIONS, TOOL_ACCESS, VAULT, VAULT_ENTRY, USAGE, USAGE_TRENDS, APPEARANCE, PET, MODELS, CONTEXT, MODEL_CONFIG, PHONE_PERMISSIONS, DEVICE_ACCESS, NOTIFICATION_SETTINGS, SPEECH_SETTINGS, CHANNELS, CONNECTORS, WEIXIN, TEXT_SETTINGS, AUTOMATION_SETTINGS, BACKUP, ABOUT, UPDATE_HISTORY, LANGUAGE, STORAGE, COMPONENTS, MCP_CONFIG, TERMINAL_STARTUP, HELP, AGREEMENT, APP_COSTS, APP_PRICING, APP_GROUPS, ROLE_CARDS, LESSONS, KEY_USE, APPROVAL_RECORDS }
 
 /** iOS-like timing: a quick start that settles softly (UIKit's default presentation curve). */
 internal object OrbitMotion {
@@ -2373,22 +2377,14 @@ private fun OrbitSettingsPage(
                 }
             }
 
-            // What is opened most, right under the allowance.
-            Group(null, "") {
-                Nav(R.string.orbit_models_title, "brain", onOpenModels)
-                SettingsRowDivider(inset = false)
-                Nav(R.string.orbit_context_title, "archive", onOpenContext)
-                SettingsRowDivider(inset = false)
-                Nav(R.string.orbit_speech_card_title, "audio-lines", onOpenSpeech)
-                SettingsRowDivider(inset = false)
-                Nav(R.string.orbit_notification_settings, "bell", onOpenNotificationSettings)
-                SettingsRowDivider(inset = false)
-                Nav(R.string.orbit_appearance_title, "paintbrush", onOpenAppearance)
-            }
-
-            // What Orbit can use and reach.
-            Group(R.string.orbit_section_tools, "package") {
-                Nav(R.string.orbit_access_title, "shield", onOpenToolAccess, trailing = {
+            // Every page row and the group it lives in. A row the user keeps under "Frequently used"
+            // shows only there, at the top; taken out, it is back in its group.
+            val links = listOf(
+                OrbitSettingsLink("models", R.string.orbit_models_title, "brain", onOpenModels),
+                OrbitSettingsLink("context", R.string.orbit_context_title, "archive", onOpenContext),
+                OrbitSettingsLink("speech", R.string.orbit_speech_card_title, "audio-lines", onOpenSpeech),
+                OrbitSettingsLink("notifications", R.string.orbit_notification_settings, "bell", onOpenNotificationSettings),
+                OrbitSettingsLink("access", R.string.orbit_access_title, "shield", onOpenToolAccess, trailing = {
                     fullAccess?.let { full ->
                         Text(
                             text = stringResource(orbitAccessLabel(full)),
@@ -2396,36 +2392,87 @@ private fun OrbitSettingsPage(
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
-                })
-                SettingsRowDivider(inset = false)
-                Nav(R.string.orbit_packages_title, "package", onOpenPackages)
-                SettingsRowDivider(inset = false)
-                Nav(R.string.orbit_mcp_config_title, "server-cog", onOpenMcp)
-                SettingsRowDivider(inset = false)
-                Nav(R.string.orbit_channels_title, "message-circle", onOpenChannels)
-                SettingsRowDivider(inset = false)
-                Nav(R.string.orbit_connectors_title, "mail", onOpenConnectors)
+                }),
+                OrbitSettingsLink("packages", R.string.orbit_packages_title, "package", onOpenPackages),
+                OrbitSettingsLink("mcp", R.string.orbit_mcp_config_title, "server-cog", onOpenMcp),
+                OrbitSettingsLink("channels", R.string.orbit_channels_title, "message-circle", onOpenChannels),
+                OrbitSettingsLink("connectors", R.string.orbit_connectors_title, "mail", onOpenConnectors),
+                OrbitSettingsLink("phone_permissions", R.string.orbit_phone_permissions, "hand", onOpenPhonePermissions),
+                OrbitSettingsLink("automation", R.string.orbit_automation_settings_title, "scan-line", onOpenAutomation),
+                OrbitSettingsLink("components", R.string.components_title, "boxes", onOpenComponents),
+                OrbitSettingsLink("appearance", R.string.orbit_appearance_title, "paintbrush", onOpenAppearance),
+                OrbitSettingsLink("pet", R.string.pet_title, "paw-print", onOpenPet),
+                OrbitSettingsLink("text", R.string.orbit_text_settings_title, "type", onOpenText),
+                OrbitSettingsLink("language", R.string.language_settings, "languages", onOpenLanguage),
+                OrbitSettingsLink("vault", R.string.orbit_vault_row, "key-round", onOpenVault),
+                OrbitSettingsLink("import", R.string.orbit_import_row, "download", onOpenImport),
+                OrbitSettingsLink("backup", R.string.orbit_backup_title, "database-backup", onOpenBackup),
+                OrbitSettingsLink("storage", R.string.storage_title, "hard-drive", onOpenStorage),
+                OrbitSettingsLink("help", R.string.nav_help, "life-buoy", onOpenHelp),
+                OrbitSettingsLink("about", R.string.nav_about, "info", onOpenAbout),
+                OrbitSettingsLink("agreement", R.string.agreement_title, "scroll-text", onOpenAgreement),
+                OrbitSettingsLink("prompts", R.string.orbit_prompt_layers, "layers", onOpenPrompts),
+            )
+            val linkByKey = links.associateBy { it.key }
+            val favorites = settings.favoriteSettings.filter { it in linkByKey }
+            /** The rows of [keys] that are not under "Frequently used". */
+            fun rest(vararg keys: String) = keys.filter { it !in favorites }.map(linkByKey::getValue)
+            @Composable
+            fun Rows(rows: List<OrbitSettingsLink>, dividerFirst: Boolean = false) {
+                rows.forEachIndexed { index, link ->
+                    if (index > 0 || dividerFirst) SettingsRowDivider(inset = false)
+                    Nav(link.title, link.icon, link.onClick, trailing = link.trailing)
+                }
+            }
+            @Composable
+            fun LinkGroup(title: Int, icon: String, rows: List<OrbitSettingsLink>) {
+                if (rows.isNotEmpty()) Group(title, icon) { Rows(rows) }
             }
 
-            Group(R.string.orbit_section_device, "smartphone") {
-                Nav(R.string.orbit_phone_permissions, "hand", onOpenPhonePermissions)
-                SettingsRowDivider(inset = false)
-                Nav(R.string.orbit_automation_settings_title, "scan-line", onOpenAutomation)
-                SettingsRowDivider(inset = false)
-                Nav(R.string.components_title, "boxes", onOpenComponents)
+            // What the user opens most, right under the allowance; they choose what it holds.
+            var editFavorites by rememberSaveable { mutableStateOf(false) }
+            Column {
+                OrbitFavoritesTitle(onEdit = { editFavorites = true })
+                SettingsCard(backgroundColor = cardColor) {
+                    if (favorites.isEmpty()) {
+                        Text(
+                            stringResource(R.string.orbit_favorites_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                        )
+                    } else {
+                        Rows(favorites.map(linkByKey::getValue))
+                    }
+                }
             }
+            if (editFavorites) {
+                OrbitFavoritesSheet(
+                    links = links,
+                    favorites = favorites,
+                    onChange = { keys -> scope.launch { preferences.setFavoriteSettings(keys) } },
+                    onDismiss = { editFavorites = false },
+                )
+            }
+
+            LinkGroup(R.string.orbit_section_models, "brain", rest("models", "context"))
+            LinkGroup(R.string.orbit_section_messages, "audio-lines", rest("speech", "notifications"))
+
+            // What Orbit can use and reach.
+            LinkGroup(R.string.orbit_section_tools, "package", rest("access", "packages", "mcp", "channels", "connectors"))
+
+            LinkGroup(R.string.orbit_section_device, "smartphone", rest("phone_permissions", "automation", "components"))
 
             // How Orbit opens and reads.
             Group(R.string.orbit_section_display, "paintbrush") {
+                rest("appearance").forEach { link ->
+                    Nav(link.title, link.icon, link.onClick)
+                    SettingsRowDivider(inset = false)
+                }
                 Box(anchor(SWITCH_LAUNCH_MODE)) {
                     com.ai.assistance.operit.ui.features.settings.components.LaunchModeSettingsRow(searchable = false)
                 }
-                SettingsRowDivider(inset = false)
-                Nav(R.string.pet_title, "paw-print", onOpenPet)
-                SettingsRowDivider(inset = false)
-                Nav(R.string.orbit_text_settings_title, "type", onOpenText)
-                SettingsRowDivider(inset = false)
-                Nav(R.string.language_settings, "languages", onOpenLanguage)
+                Rows(rest("pet", "text", "language"), dividerFirst = true)
             }
 
             // Locks, passwords and logins, then what Orbit keeps.
@@ -2466,8 +2513,7 @@ private fun OrbitSettingsPage(
                         }
                     },
                 )
-                SettingsRowDivider(inset = false)
-                Nav(R.string.orbit_vault_row, "key-round", onOpenVault)
+                Rows(rest("vault"), dividerFirst = true)
                 val separateLoginsSupported = remember {
                     com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserProfiles.isSupported()
                 }
@@ -2524,12 +2570,7 @@ private fun OrbitSettingsPage(
                         },
                     )
                 }
-                SettingsRowDivider(inset = false)
-                Nav(R.string.orbit_import_row, "download", onOpenImport)
-                SettingsRowDivider(inset = false)
-                Nav(R.string.orbit_backup_title, "database-backup", onOpenBackup)
-                SettingsRowDivider(inset = false)
-                Nav(R.string.storage_title, "hard-drive", onOpenStorage)
+                Rows(rest("import", "backup", "storage"), dividerFirst = true)
             }
 
             // Help, the logs to send when something goes wrong, and about.
@@ -2539,14 +2580,13 @@ private fun OrbitSettingsPage(
                     title = stringResource(R.string.orbit_section_help),
                     icon = lucide("life-buoy"),
                     before = {
-                        Nav(R.string.nav_help, "life-buoy", onOpenHelp)
-                        SettingsRowDivider(inset = false)
+                        rest("help").forEach { link ->
+                            Nav(link.title, link.icon, link.onClick)
+                            SettingsRowDivider(inset = false)
+                        }
                     },
                     after = {
-                        SettingsRowDivider(inset = false)
-                        Nav(R.string.nav_about, "info", onOpenAbout)
-                        SettingsRowDivider(inset = false)
-                        Nav(R.string.agreement_title, "scroll-text", onOpenAgreement)
+                        Rows(rest("about", "agreement"), dividerFirst = true)
                     },
                     // Each export is found at its own row.
                     appLogModifier = anchor(ROW_LOGS),
@@ -2556,8 +2596,10 @@ private fun OrbitSettingsPage(
 
             Group(R.string.orbit_section_developer, "code-xml") {
                 // What Orbit reads before each reply; open to everyone, it sits with the inner workings.
-                Nav(R.string.orbit_prompt_layers, "layers", onOpenPrompts)
-                SettingsRowDivider(inset = false)
+                rest("prompts").forEach { link ->
+                    Nav(link.title, link.icon, link.onClick)
+                    SettingsRowDivider(inset = false)
+                }
                 SettingsSwitchRow(
                     modifier = anchor(SWITCH_DEVELOPER),
                     title = stringResource(R.string.orbit_developer_switch),
@@ -2642,7 +2684,8 @@ private fun orbitSettingsEntries(
     onOpenHelp: () -> Unit,
     onOpenAgreement: () -> Unit,
 ): List<OrbitSettingsEntry> {
-    val settingsTitle = stringResource(R.string.orbit_settings)
+    val models = stringResource(R.string.orbit_section_models)
+    val messages = stringResource(R.string.orbit_section_messages)
     val display = stringResource(R.string.orbit_section_display)
     val device = stringResource(R.string.orbit_section_device)
     val tools = stringResource(R.string.orbit_section_tools)
@@ -2656,14 +2699,14 @@ private fun orbitSettingsEntries(
     fun entry(title: Int, subtitle: Int, icon: String, section: String, onClick: () -> Unit) =
         OrbitSettingsEntry(stringResource(title), stringResource(subtitle), lucide(icon), section, onClick)
     return buildList {
-        add(entry(R.string.orbit_models_title, R.string.orbit_models_entry_note, "brain", settingsTitle, onOpenModels))
-        add(entry(R.string.orbit_context_title, R.string.orbit_context_row, "archive", settingsTitle, onOpenContext))
+        add(entry(R.string.orbit_models_title, R.string.orbit_models_entry_note, "brain", models, onOpenModels))
+        add(entry(R.string.orbit_context_title, R.string.orbit_context_row, "archive", models, onOpenContext))
         add(entry(R.string.orbit_appearance_title, R.string.orbit_appearance_note, "paintbrush", display, onOpenAppearance))
         add(entry(R.string.pet_title, R.string.orbit_pet_row, "paw-print", display, onOpenPet))
         add(entry(R.string.orbit_text_settings_title, R.string.orbit_text_settings_row, "type", display, onOpenText))
         add(entry(R.string.language_settings, R.string.orbit_language_row, "languages", display, onOpenLanguage))
-        add(entry(R.string.orbit_notification_settings, R.string.orbit_phone_notify_note, "bell", settingsTitle, onOpenNotificationSettings))
-        add(entry(R.string.orbit_speech_card_title, R.string.orbit_speech_row, "audio-lines", settingsTitle, onOpenSpeech))
+        add(entry(R.string.orbit_notification_settings, R.string.orbit_phone_notify_note, "bell", messages, onOpenNotificationSettings))
+        add(entry(R.string.orbit_speech_card_title, R.string.orbit_speech_row, "audio-lines", messages, onOpenSpeech))
         add(entry(R.string.orbit_channels_title, R.string.orbit_channels_row, "message-circle", tools, onOpenChannels))
         add(entry(R.string.orbit_connectors_title, R.string.orbit_connectors_row, "mail", tools, onOpenConnectors))
         add(entry(R.string.orbit_phone_permissions, R.string.orbit_phone_permissions_row, "hand", device, onOpenPhonePermissions))
