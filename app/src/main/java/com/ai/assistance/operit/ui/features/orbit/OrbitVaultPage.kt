@@ -76,6 +76,14 @@ private fun vaultEntries(orbitId: String, reload: Int): Result<List<OrbitVault.E
 private fun OrbitVault.Entry.isLogin() = kind == OrbitVault.LOGIN
 
 /**
+ * Whether [query] is part of what the row shows or names: the site, the user name as the list masks it,
+ * or the terminal name. The full user name is shown only on the entry's own page.
+ */
+private fun OrbitVault.Entry.matches(query: String): Boolean =
+    listOf(site, OrbitVault.masked(username), envName).any { it.contains(query, ignoreCase = true) } ||
+        apiHosts.any { it.contains(query, ignoreCase = true) }
+
+/**
  * The password vault as a page: every saved login and API key, newest first. A tap opens the
  * entry. Nothing is added here; Orbit asks with a card in the chat when it needs a login or key.
  */
@@ -83,10 +91,13 @@ private fun OrbitVault.Entry.isLogin() = kind == OrbitVault.LOGIN
 internal fun OrbitVaultPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenEntry: (String) -> Unit) {
     OrbitPageBack(onBack = onBack)
     var reload by remember { mutableStateOf(0) }
+    // Not saved with the page's state: what is typed here may be part of a login.
+    var query by remember(orbit.id) { mutableStateOf("") }
     val loaded = vaultEntries(orbit.id, reload)
-    val list = loaded?.getOrNull()?.sortedByDescending { it.savedAt }
+    val all = loaded?.getOrNull()?.sortedByDescending { it.savedAt }
+    val list = remember(all, query) { query.trim().let { q -> if (q.isEmpty()) all else all?.filter { it.matches(q) } } }
     // A new password keeps the old one, so one user can have two rows; their save time tells them apart.
-    val twins = remember(list) { list.orEmpty().groupingBy { Triple(it.kind, it.site, it.username) }.eachCount() }
+    val twins = remember(all) { all.orEmpty().groupingBy { Triple(it.kind, it.site, it.username) }.eachCount() }
     LazyColumn(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
             .statusBarsPadding().navigationBarsPadding(),
@@ -101,6 +112,11 @@ internal fun OrbitVaultPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenEntry
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 16.dp),
             )
         }
+        // The search shows once there is something to search.
+        if (!all.isNullOrEmpty()) item(key = "search") {
+            OrbitSearchField(query, onChange = { query = it }, stringResource(R.string.orbit_vault_search_hint),
+                Modifier.padding(bottom = 16.dp))
+        }
         when {
             loaded == null -> item(key = "loading") { OrbitDelayedSpinner() }
             list == null -> item(key = "failed") {
@@ -109,7 +125,16 @@ internal fun OrbitVaultPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenEntry
                     OutlinedButton(onClick = { reload++ }) { Text(stringResource(R.string.orbit_vault_retry)) }
                 }
             }
-            list.isEmpty() -> item(key = "empty") { VaultEmpty(orbit.name) }
+            all.isNullOrEmpty() -> item(key = "empty") { VaultEmpty(orbit.name) }
+            list.isEmpty() -> item(key = "no_match") {
+                Text(
+                    stringResource(R.string.orbit_vault_no_match),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(top = 32.dp, start = 24.dp, end = 24.dp),
+                )
+            }
             else -> itemsIndexed(list, key = { _, entry -> entry.id }) { index, entry ->
                 FolderSlice(first = index == 0, last = index == list.lastIndex) {
                     if (index > 0) HorizontalDivider(
