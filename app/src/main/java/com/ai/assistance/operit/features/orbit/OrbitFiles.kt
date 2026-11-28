@@ -912,8 +912,13 @@ class OrbitFiles(private val root: File, englishProvider: () -> Boolean = { fals
         fun promptCapRefusal(p: String, beforeLength: Int, afterLength: Int): String? {
             val cap = promptCap(p) ?: return null
             if (afterLength <= cap || afterLength <= beforeLength) return null
-            return "$p would go over $cap characters, the most every chat carries in full. Nothing was written: " +
-                "merge duplicates and drop outdated entries first, then add."
+            // Freeing just enough for one change means the next one fails again; ask for room at once.
+            val tooBigToRead = afterLength == Int.MAX_VALUE
+            val free = if (tooBigToRead) cap / 4L else maxOf(afterLength.toLong() - cap, cap / 4L)
+            val size = if (tooBigToRead) "" else " (it would be $afterLength, now $beforeLength)"
+            return "$p would go over $cap characters$size, the most every chat carries in full. Nothing was written. " +
+                "First free at least $free characters at once: merge duplicates and drop outdated or minor entries. " +
+                "Then retry this change."
         }
 
         private fun checkPromptCap(p: String, before: String?, after: String) {

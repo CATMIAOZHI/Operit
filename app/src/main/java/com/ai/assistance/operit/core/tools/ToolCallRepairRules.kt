@@ -91,6 +91,8 @@ internal object ToolCallRepairRules {
                 else -> null
             }
         },
+        // Before the finish alias, which then reads the action this moves out.
+        ToolCallRepairRule(ToolCallRepairRouter.MEMORY_ACTION_IN_ARGUMENTS) { call -> liftNestedMemoryAction(call) },
         ToolCallRepairRule(ToolCallRepairRouter.MEMORY_FINISH_ALIAS) { call ->
             if (call.targetName != "memory_learning_action" || call.proxyParameters != null ||
                 call.arguments.any { it.name !in setOf("action","arguments") } ||
@@ -281,6 +283,29 @@ private const val MEMORY_CANONICAL_KEY = "content"
  * `memory_review` is deliberately absent: its parameters are flat, with no `arguments` object.
  */
 private val MEMORY_REVIEW_TOOLS = setOf("memory_learning_action", "learning_manage")
+
+/**
+ * Seen on a device: the action written inside `arguments`, with the tool's own name (or nothing)
+ * as the action, e.g. action=memory_learning_action, arguments={"action":"lesson_change",...}.
+ * The tool then refused an unknown action. Only that shape moves the inner action out; a real
+ * action outside, any other field, a proxy call or a duplicate key leaves the call alone.
+ */
+private fun liftNestedMemoryAction(call: ToolRepairCall): ToolRepairCall? {
+    if (call.targetName !in MEMORY_REVIEW_TOOLS || call.proxyParameters != null) return null
+    if (call.arguments.any { it.name != MEMORY_ACTION_FIELD && it.name != MEMORY_ARGUMENT_FIELD }) return null
+    if (call.arguments.groupBy { it.name }.any { it.value.size != 1 }) return null
+    val outer = call.arguments.singleOrNull { it.name == MEMORY_ACTION_FIELD }
+    if (outer != null && (outer.value as? JsonPrimitive)?.content?.trim() != call.targetName) return null
+    val field = call.arguments.singleOrNull { it.name == MEMORY_ARGUMENT_FIELD } ?: return null
+    val raw = (field.value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
+    val inner = ToolCallRepairRouter.parseStrictJsonObject(raw) ?: return null
+    val action = (inner[MEMORY_ACTION_FIELD] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
+    if (action.isNullOrEmpty() || action in MEMORY_REVIEW_TOOLS) return null
+    return call.copy(arguments = listOf(
+        ToolRepairArgument(MEMORY_ACTION_FIELD, JsonPrimitive(action)),
+        ToolRepairArgument(MEMORY_ARGUMENT_FIELD, JsonPrimitive(JsonObject(inner - MEMORY_ACTION_FIELD).toString())),
+    ))
+}
 
 /** Only these actions read the argument object's `content`, so only these gain from the rename. */
 private val MEMORY_CONTENT_ACTIONS = setOf(

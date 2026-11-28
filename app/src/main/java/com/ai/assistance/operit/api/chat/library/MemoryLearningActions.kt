@@ -79,6 +79,10 @@ class MemoryLearningActions(
         fun userTarget(): Boolean = when (arg("target").trim().lowercase().removeSuffix(".md")) {
             "", "memory" -> false
             "user" -> true
+            // Only an Orbit's background review has the lessons book among its actions.
+            "lesson", "lessons" -> if (background && notesFormat != null) throw IllegalArgumentException(
+                "LESSONS.md is not a memory target: read it with people_read (path=LESSONS.md) and change it with lesson_add or lesson_change")
+                else throw IllegalArgumentException("target must be memory (memory.md) or user (user.md), got \"${arg("target").take(40)}\"")
             else -> throw IllegalArgumentException("target must be memory (memory.md) or user (user.md), got \"${arg("target").take(40)}\"")
         }
         val name = arg("name")
@@ -262,10 +266,9 @@ class MemoryLearningActions(
                 if (book.lines().any { it.trim() == line }) return JSONObject().put("path", p).put("unchanged", true)
                     .put("message", "LESSONS.md already has this lesson; nothing staged")
                 // Every chat carries the book in full, so it stays within what the prompt takes.
-                require(book.trimEnd().length + line.length + 2 <= com.ai.assistance.operit.features.orbit.OrbitFiles.MAX_LESSONS_PROMPT) {
-                    "LESSONS.md is full (at most ${com.ai.assistance.operit.features.orbit.OrbitFiles.MAX_LESSONS_PROMPT} characters, " +
-                        "carried in every chat); read it with people_read and merge duplicates or remove outdated entries with " +
-                        "lesson_change first"
+                val before = book.trimEnd().length
+                com.ai.assistance.operit.features.orbit.OrbitFiles.promptCapRefusal(p, before, before + line.length + 2)?.let {
+                    throw IllegalArgumentException("$it Read it with people_read; merge or remove entries with lesson_change.")
                 }
                 // The record keeps only the appended line; applying it appends that line once.
                 val change = if (stagedOrbitFile(p)?.addition?.isEmpty() == true)

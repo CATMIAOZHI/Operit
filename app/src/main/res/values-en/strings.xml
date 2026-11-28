@@ -8809,6 +8809,7 @@
     <string name="tool_repairs_write_file_new">Renamed new to content in write_file</string>
     <string name="tool_repairs_legacy_terminal">Renamed an old super_admin terminal tool to the built-in terminal tool</string>
     <string name="tool_repairs_builtin_as_package">Changed a package-style call to a direct built-in tool call</string>
+    <string name="tool_repairs_memory_action_in_arguments">Moved a memory action written inside arguments out to action</string>
     <string name="tool_repairs_package">Removed redundant package_name matching the target package</string>
     <string name="tool_repairs_flattened_proxy">Recovered the tool_name that was folded into the params text</string>
     <string name="tool_repairs_memory_argument">Renamed the memory tool\'s new_text argument to content</string>

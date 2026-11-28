@@ -157,6 +157,8 @@ object MemoryLearningCoordinator {
         var pager: Pager? = null
         /** The page read but not committed yet. */
         @Volatile var page: MemoryLearningSource.Batch? = null
+        /** Whether a page was opened; until then history has no page to be checked against. */
+        @Volatile var pageOpened = false
         /** Why reading stopped before the end (busy device, unreadable source); null while reading. */
         @Volatile var stopped: String? = null
         /**
@@ -736,6 +738,7 @@ object MemoryLearningCoordinator {
                     }
                     pages++
                     session.page = batch
+                    session.pageOpened = true
                     session.recordScoreEvidence(batch.text)
                     // A page's changes carry that page's provenance, as a batch's did.
                     session.actions = MemoryLearningActions(context,profileId,chatId,notes,skills,true,staged,
@@ -936,6 +939,11 @@ object MemoryLearningCoordinator {
                             // A change belongs to the page it comes from, so it needs an open page.
                             check(pager == null || session.page != null || actionName !in PAGE_CHANGES) {
                                 "No page is open. Call read_next first; a change is saved with the page it comes from."
+                            }
+                            // Earlier chat is read against a page's reading boundary; before the first
+                            // page there is none, and the read would be refused as outdated.
+                            check(pager == null || session.pageOpened || actionName != "history") {
+                                "No page has been read yet. Call read_next first; history checks earlier chat against the page under review."
                             }
                             session.actions.execute(actionName,params)
                         }

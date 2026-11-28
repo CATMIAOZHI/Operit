@@ -322,6 +322,21 @@ open class StandardFileSystemTools(protected val context: Context) {
         }
     }
 
+    /**
+     * The search path itself is gone (os error 2 naming it): said plainly, with what to do for
+     * page text visit_web saved, which is kept only for the newest pages.
+     */
+    private fun missingGrepPath(path: String, message: String?): String? {
+        val text = message ?: return null
+        // Only the native search's own error for the path it was given, never an echoed pattern.
+        val own = text.startsWith("cannot read $path: ") || text.startsWith("cannot read folder $path: ")
+        if (!own || !text.endsWith("(os error 2)")) return null
+        val savedPage = "/cleanOnExit/visit_web/visit_web_" in path || "/cleanOnExit/visit_web_" in path
+        return "Path does not exist: $path" + if (savedPage)
+            ". Page text saved by visit_web is kept only for the newest pages; visit the page again for a fresh copy."
+        else "."
+    }
+
     protected suspend fun grepCodeWithNativeRipgrep(
         toolName: String,
         path: String,
@@ -390,7 +405,7 @@ open class StandardFileSystemTools(protected val context: Context) {
                 toolName = toolName,
                 success = false,
                 result = StringResultData(""),
-                error = "Error performing native grep search: ${e.message}"
+                error = missingGrepPath(path, e.message) ?: "Error performing native grep search: ${e.message}"
             )
         } catch (e: LinkageError) {
             // Native library loading failures are tool failures, not unrecoverable app failures.
