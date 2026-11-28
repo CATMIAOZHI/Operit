@@ -698,7 +698,7 @@ object OrbitSpeech {
     val CARD_TOOLS = listOf(
         "orbit_vault", "orbit_file", "orbit_request_approval", "orbit_permission_card", "orbit_packages",
         "orbit_models", "orbit_components", "orbit_settings", "orbit_skills", "orbit_voice",
-        "orbit_channel", "orbit_soul", "orbit_mcp", "orbit_task",
+        "orbit_channel", "orbit_soul", "orbit_mcp", "orbit_task", "orbit_connectors",
     )
     // A tool result's opening tag is read once, up to its first `>`: a card tool's name, then a
     // success; or, for a sending tool stopped for the user's OK, an error carrying the approval card.

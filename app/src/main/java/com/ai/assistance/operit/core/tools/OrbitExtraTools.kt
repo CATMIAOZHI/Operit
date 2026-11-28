@@ -54,6 +54,8 @@ internal object OrbitExtraTools {
             Spec(OrbitOptionsTools.prompt, false, OrbitOptionsTools::execute),
             Spec(OrbitPrivacyTools.originPrompt, true, OrbitPrivacyTools::executeOrigin),
             Spec(OrbitPrivacyTools.presendPrompt, true, OrbitPrivacyTools::executePresend),
+            // Always shown, so Orbit can find a connector and offer it before any account is connected.
+            Spec(OrbitConnectorTools.prompt, true, OrbitConnectorTools::execute),
             // Mail and calendar: background tasks and subagents may read them; sending and changing
             // are only offered where the user can confirm them on a card, the Orbit's own chats.
             Spec(OrbitMailTools.prompt, true, OrbitMailTools::execute, OrbitMailTools::run, inSubagents = true),
