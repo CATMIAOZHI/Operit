@@ -74,6 +74,11 @@ private fun describe(context: Context, e: Throwable): String = when {
     else -> context.getString(R.string.orbit_connectors_err_other)
 }
 
+/** Each exception in [e]'s cause chain as "Type: message", for the log; messages are cut short. */
+private fun failureChain(e: Throwable): String =
+    generateSequence(e) { it.cause.takeIf { cause -> cause !== it } }.take(5)
+        .joinToString(" <- ") { "${it.javaClass.simpleName}: ${it.message.orEmpty().take(300)}" }
+
 /** Settings → Connectors: the connected mailboxes, and connecting Gmail or Outlook. */
 @Composable
 internal fun OrbitConnectorsPage(orbit: OrbitProfile, onBack: () -> Unit) {
@@ -111,6 +116,10 @@ internal fun OrbitConnectorsPage(orbit: OrbitProfile, onBack: () -> Unit) {
     }
 
     fun failed(provider: OrbitMailProvider, expected: String?, e: Exception, inOrbit: Boolean) {
+        // The page shows a plain sentence; the log keeps what failed. Messages here never carry tokens
+        // or the provider's full answer, only its error codes and the mail server's reply line.
+        com.ai.assistance.operit.util.AppLogger.w("OrbitConnectors",
+            "Mail sign-in failed: $provider, inOrbit=$inOrbit, ${failureChain(e)}")
         signIn = MailSignIn.Failed(provider, expected, describe(context, e), inOrbit)
     }
 

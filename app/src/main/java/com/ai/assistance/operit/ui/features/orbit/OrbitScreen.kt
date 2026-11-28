@@ -2377,8 +2377,8 @@ private fun OrbitSettingsPage(
                 }
             }
 
-            // Every page row and the group it lives in. A row the user keeps under "Frequently used"
-            // shows only there, at the top; taken out, it is back in its group.
+            // Every page row. "Frequently used" at the top repeats up to five of them; each row also
+            // stays in its own group below, so it is where the user knows it.
             val links = listOf(
                 OrbitSettingsLink("models", R.string.orbit_models_title, "brain", onOpenModels),
                 OrbitSettingsLink("context", R.string.orbit_context_title, "archive", onOpenContext),
@@ -2414,9 +2414,8 @@ private fun OrbitSettingsPage(
                 OrbitSettingsLink("prompts", R.string.orbit_prompt_layers, "layers", onOpenPrompts),
             )
             val linkByKey = links.associateBy { it.key }
-            val favorites = settings.favoriteSettings.filter { it in linkByKey }
-            /** The rows of [keys] that are not under "Frequently used". */
-            fun rest(vararg keys: String) = keys.filter { it !in favorites }.map(linkByKey::getValue)
+            val favorites = settings.favoriteSettings.filter { it in linkByKey }.take(OrbitSettings.MAX_FAVORITE_SETTINGS)
+            fun rowsOf(vararg keys: String) = keys.map(linkByKey::getValue)
             @Composable
             fun Rows(rows: List<OrbitSettingsLink>, dividerFirst: Boolean = false) {
                 rows.forEachIndexed { index, link ->
@@ -2425,9 +2424,7 @@ private fun OrbitSettingsPage(
                 }
             }
             @Composable
-            fun LinkGroup(title: Int, icon: String, rows: List<OrbitSettingsLink>) {
-                if (rows.isNotEmpty()) Group(title, icon) { Rows(rows) }
-            }
+            fun LinkGroup(title: Int, icon: String, rows: List<OrbitSettingsLink>) = Group(title, icon) { Rows(rows) }
 
             // What the user opens most, right under the allowance; they choose what it holds.
             var editFavorites by rememberSaveable { mutableStateOf(false) }
@@ -2455,24 +2452,24 @@ private fun OrbitSettingsPage(
                 )
             }
 
-            LinkGroup(R.string.orbit_section_models, "brain", rest("models", "context"))
-            LinkGroup(R.string.orbit_section_messages, "audio-lines", rest("speech", "notifications"))
+            LinkGroup(R.string.orbit_section_models, "brain", rowsOf("models", "context"))
+            LinkGroup(R.string.orbit_section_messages, "audio-lines", rowsOf("speech", "notifications"))
 
             // What Orbit can use and reach.
-            LinkGroup(R.string.orbit_section_tools, "package", rest("access", "packages", "mcp", "channels", "connectors"))
+            LinkGroup(R.string.orbit_section_tools, "package", rowsOf("access", "packages", "mcp", "channels", "connectors"))
 
-            LinkGroup(R.string.orbit_section_device, "smartphone", rest("phone_permissions", "automation", "components"))
+            LinkGroup(R.string.orbit_section_device, "smartphone", rowsOf("phone_permissions", "automation", "components"))
 
             // How Orbit opens and reads.
             Group(R.string.orbit_section_display, "paintbrush") {
-                rest("appearance").forEach { link ->
+                rowsOf("appearance").forEach { link ->
                     Nav(link.title, link.icon, link.onClick)
                     SettingsRowDivider(inset = false)
                 }
                 Box(anchor(SWITCH_LAUNCH_MODE)) {
                     com.ai.assistance.operit.ui.features.settings.components.LaunchModeSettingsRow(searchable = false)
                 }
-                Rows(rest("pet", "text", "language"), dividerFirst = true)
+                Rows(rowsOf("pet", "text", "language"), dividerFirst = true)
             }
 
             // Locks, passwords and logins, then what Orbit keeps.
@@ -2513,7 +2510,7 @@ private fun OrbitSettingsPage(
                         }
                     },
                 )
-                Rows(rest("vault"), dividerFirst = true)
+                Rows(rowsOf("vault"), dividerFirst = true)
                 val separateLoginsSupported = remember {
                     com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserProfiles.isSupported()
                 }
@@ -2570,7 +2567,7 @@ private fun OrbitSettingsPage(
                         },
                     )
                 }
-                Rows(rest("import", "backup", "storage"), dividerFirst = true)
+                Rows(rowsOf("import", "backup", "storage"), dividerFirst = true)
             }
 
             // Help, the logs to send when something goes wrong, and about.
@@ -2580,13 +2577,13 @@ private fun OrbitSettingsPage(
                     title = stringResource(R.string.orbit_section_help),
                     icon = lucide("life-buoy"),
                     before = {
-                        rest("help").forEach { link ->
+                        rowsOf("help").forEach { link ->
                             Nav(link.title, link.icon, link.onClick)
                             SettingsRowDivider(inset = false)
                         }
                     },
                     after = {
-                        Rows(rest("about", "agreement"), dividerFirst = true)
+                        Rows(rowsOf("about", "agreement"), dividerFirst = true)
                     },
                     // Each export is found at its own row.
                     appLogModifier = anchor(ROW_LOGS),
@@ -2596,7 +2593,7 @@ private fun OrbitSettingsPage(
 
             Group(R.string.orbit_section_developer, "code-xml") {
                 // What Orbit reads before each reply; open to everyone, it sits with the inner workings.
-                rest("prompts").forEach { link ->
+                rowsOf("prompts").forEach { link ->
                     Nav(link.title, link.icon, link.onClick)
                     SettingsRowDivider(inset = false)
                 }
