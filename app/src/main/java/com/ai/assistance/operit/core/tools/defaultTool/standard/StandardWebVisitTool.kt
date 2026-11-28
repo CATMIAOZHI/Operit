@@ -71,6 +71,12 @@ import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.tools.StringResultData
 import com.ai.assistance.operit.core.tools.ToolExecutor
 import com.ai.assistance.operit.core.tools.VisitWebResultData
+import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserEngines
+import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserPage
+import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserPageEvents
+import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserProfiles
+import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.EngineBrowserPage
+import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.WebViewBrowserPage
 import com.ai.assistance.operit.data.preferences.DisplayPreferencesManager
 import com.ai.assistance.operit.data.model.AITool
 import com.ai.assistance.operit.data.model.ToolResult
@@ -99,19 +105,30 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
 
     companion object {
         private const val TAG = "WebVisitTool"
-        private const val USER_AGENT =
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.0.0 Safari/537.36"
-
-        private const val USER_AGENT_MOBILE_ANDROID =
-                "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+        /**
+         * The browser tabs' own user agents, naming the Chrome version that really runs the page.
+         * The desktop one is Chrome on Android's "Desktop site": claiming Windows would contradict
+         * everything else the page sees of a phone, which sites read as a robot.
+         */
+        private val USER_AGENT: String get() = StandardBrowserSessionTools.DEFAULT_USER_AGENT
+        private val USER_AGENT_MOBILE_ANDROID: String get() = StandardBrowserSessionTools.MOBILE_USER_AGENT
 
         private const val MAX_INLINE_VISIT_CONTENT_CHARS = 12_000
         private const val MAX_INLINE_VISIT_CONTENT_PREVIEW_CHARS = 8_000
 
         /** How long a page may take to load before it is read as it is; redirects do not restart it. */
         private const val LOAD_BUDGET_MS = 10_000L
-        /** Quiet time after a page finishes loading before it is read, so quick redirects settle. */
-        private const val SETTLE_MS = 800L
+        /** How often a loaded page is checked for whether its scripts have finished filling it. */
+        private const val SETTLE_POLL_MS = 250L
+        /** The longest a loaded page is waited on for that; then it is read as it is. */
+        private const val SETTLE_CAP_MS = 5_000L
+        /** A page still empty gets this long for its scripts to put something in it. */
+        private const val EMPTY_GRACE_MS = 3_000L
+        /** Quiet the network and the page must keep before the page counts as settled. */
+        private const val NETWORK_QUIET_MS = 350L
+        private const val DOM_QUIET_MS = 300L
+        /** A request open longer than this is a long poll or a stream, not content still coming. */
+        private const val LONG_REQUEST_MS = 1_500L
         /** How long one read of the page may take. */
         private const val JS_TIMEOUT_MS = 3_000L
         /** The longest wait for lazy content the settings can ask for. */
@@ -119,12 +136,66 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
         /** Extra time on top of a visit's own deadline before the tool itself gives up. */
         private const val OUTER_SLACK_MS = 10_000L
 
-        /** The latest a visit can end: loading, two reads, the wait, and a little slack. */
+        /** The latest a visit can end: loading, settling, two reads, the wait, and a little slack. */
         private fun totalBudgetMs(waitSeconds: Int): Long =
-                LOAD_BUDGET_MS + 2 * JS_TIMEOUT_MS + waitSeconds * 1000L + 2_000L
+                LOAD_BUDGET_MS + SETTLE_CAP_MS + 2 * JS_TIMEOUT_MS + waitSeconds * 1000L + 2_000L
 
         /** A failure the tool reports as an error, never as page content. */
         private fun errorJson(message: String): String = JSONObject().put("error", message).toString()
+
+        /**
+         * How far a page is, for [VisitRun]: its ready state, its text length, and how long ago
+         * the page last changed and a request last finished. The first check starts watching;
+         * nothing in the page itself is replaced, so it looks like any visitor's.
+         */
+        private val SETTLE_PROBE_SCRIPT =
+                """
+            (function() {
+                try {
+                    var watch = window.__orbitVisitWatch;
+                    if (!watch) {
+                        watch = { changed: Date.now(), loaded: Date.now() };
+                        try {
+                            new MutationObserver(function() { watch.changed = Date.now(); })
+                                .observe(document, { subtree: true, childList: true, characterData: true });
+                        } catch (e) {}
+                        try {
+                            new PerformanceObserver(function() { watch.loaded = Date.now(); })
+                                .observe({ type: 'resource' });
+                        } catch (e) {}
+                        try { Object.defineProperty(window, '__orbitVisitWatch', { value: watch }); }
+                        catch (e) { window.__orbitVisitWatch = watch; }
+                    }
+                    var now = Date.now();
+                    var body = document.body;
+                    return JSON.stringify({
+                        r: document.readyState,
+                        t: body ? (body.innerText || '').length : 0,
+                        m: now - watch.changed,
+                        n: now - watch.loaded
+                    });
+                } catch (e) {
+                    return JSON.stringify({ r: 'error' });
+                }
+            })();
+        """.trimIndent()
+
+        private val REQUEST_ID = Regex("\"requestId\"\\s*:\\s*\"([^\"]+)\"")
+        /** A fetch or XHR; the initiator's own "type" is never one of these. */
+        private val DATA_REQUEST = Regex("\"type\"\\s*:\\s*\"(XHR|Fetch)\"")
+
+        /** Whether two addresses are on the same site: scheme, host and port. */
+        private fun sameOrigin(a: String, b: String): Boolean {
+            val x = runCatching { android.net.Uri.parse(a) }.getOrNull() ?: return false
+            val y = runCatching { android.net.Uri.parse(b) }.getOrNull() ?: return false
+            fun port(uri: android.net.Uri): Int =
+                    if (uri.port != -1) uri.port else when (uri.scheme?.lowercase()) { "http" -> 80; "https" -> 443; else -> -1 }
+            val host = x.host ?: return false
+            return x.scheme.equals(y.scheme, ignoreCase = true) && host.equals(y.host, ignoreCase = true) && port(x) == port(y)
+        }
+
+        /** The request a DevTools network event is about; read without parsing the whole event. */
+        private fun requestIdOf(params: String): String? = REQUEST_ID.find(params)?.groupValues?.get(1)
 
         // Cache to store visit results
         private val visitCache = ConcurrentHashMap<String, VisitWebResultData>()
@@ -177,8 +248,8 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                     .readTimeout(15, TimeUnit.SECONDS)
                     .build()
 
-    // 存储WebView引用，用于在不同方法间共享
-    private var webViewReference: WebView? = null
+    /** The visit's page, a WebView or an engine tab, kept for cleanup. */
+    private var webViewReference: BrowserPage? = null
     private var overlayWindowManager: WindowManager? = null
     private var overlayComposeView: ComposeView? = null
     private var overlayLayoutParams: WindowManager.LayoutParams? = null
@@ -319,7 +390,9 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
         return try {
             // An Orbit's visit runs without the floating button: Orbit puts nothing on the screen.
             val quiet = isQuietCaller(tool)
-            val pageContent = visitWebPage(targetUrl, headers, resolvedUserAgent, includeImageLinks, quiet)
+            // The visit shares the caller's browser logins, as its browser tabs do: an Orbit's own.
+            val profile = BrowserProfiles.forCurrentCaller(context, tool)
+            val pageContent = visitWebPage(targetUrl, headers, resolvedUserAgent, includeImageLinks, quiet, profile)
             ToolResult(toolName = tool.name, success = true, result = pageContent, error = null)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -492,6 +565,7 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
     /** Visit web page and extract content */
     private suspend fun visitWebPage(
         url: String, headers: Map<String, String>, userAgent: String, includeImageLinks: Boolean, quiet: Boolean = false,
+        profile: String? = null,
     ): VisitWebResultData {
         // Use WebView to visit the page and extract content. The visit ends itself well before this;
         // the outer limit only catches a main thread that never ran it, so the tool can never hang.
@@ -503,7 +577,7 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                 DisplayPreferencesManager.getInstance(context).visitWebWaitSeconds.first()
             }.coerceIn(0, MAX_LAZY_WAIT_SECONDS)
             withTimeoutOrNull(totalBudgetMs(waitSeconds) + OUTER_SLACK_MS) {
-                loadWebPageAndExtractContent(url, headers, userAgent, includeImageLinks, waitSeconds, quiet)
+                loadWebPageAndExtractContent(url, headers, userAgent, includeImageLinks, waitSeconds, quiet, profile)
             } ?: errorJson("The page did not respond in time. Try again later or use another source.")
         }
         webVisitFailure(extractedJson)?.let { throw IOException(it) }
@@ -681,6 +755,7 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
             includeImageLinks: Boolean,
             waitSeconds: Int,
             quiet: Boolean = false,
+            profile: String? = null,
     ): String {
         return suspendCancellableCoroutine { continuation ->
             AppLogger.d(TAG, "Starting to load web page: $url")
@@ -732,6 +807,11 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                                 setViewTreeSavedStateRegistryOwner(lifecycleOwner)
                             }
                     overlayComposeView = composeView
+
+                    // The built-in engine runs the page off screen at the phone's size, so its
+                    // scripts and lazy parts work as in a shown tab; the WebView is the fallback.
+                    val enginePage = profile?.let { openEnginePage(it, userAgent) }
+                    if (enginePage != null) webViewReference = enginePage
 
                     val visit = VisitRun(includeImageLinks, waitSeconds) { content ->
                                     AppLogger.d(TAG, "Content extracted, length: ${content.length}")
@@ -800,10 +880,12 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                                 headers = headers,
                                 userAgent = userAgent,
                                 visit = visit,
-                                onWebViewCreated = { webView ->
-                                    // 存储WebView引用以便清理
-                                    webViewReference = webView
-                                    visit.attach(webView)
+                                enginePage = enginePage,
+                                profile = profile,
+                                onPageCreated = { page ->
+                                    // Kept for cleanup.
+                                    webViewReference = page
+                                    visit.attach(page)
                                 },
                                 isExpanded = isExpandedState,
                                 onMinimizeRequested = {
@@ -859,12 +941,28 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                     } catch (e: Exception) {
                         AppLogger.e(TAG, "Error showing web browser: ${e.message}")
                         visit.stop()
+                        runCatching { cleanupWebView(webViewReference) }
                         removeIndicatorWindow()
+                        // The page's window may be up already (the button's failed): take it down too.
+                        runCatching {
+                            lifecycleOwner.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+                            lifecycleOwner.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+                            lifecycleOwner.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+                            composeView.setContent {}
+                        }
+                        runCatching { windowManager.removeView(composeView) }
+                        if (overlayComposeView === composeView) {
+                            overlayComposeView = null
+                            overlayWindowManager = null
+                            overlayLayoutParams = null
+                            overlayLifecycleOwner = null
+                        }
                         if (continuation.isActive) continuation.resume(errorJson("Error displaying web browser: ${e.message}"))
                     }
                 } catch (e: Exception) {
                     AppLogger.e(TAG, "Error in loadWebPageAndExtractContent: ${e.message}")
                     run?.stop()
+                    runCatching { cleanupWebView(webViewReference) }
                     removeIndicatorWindow()
                     if (continuation.isActive) continuation.resume(errorJson("General error: ${e.message}"))
                 }
@@ -1007,8 +1105,15 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
         if (liveVisits.remove(this)) liveVisitCount.intValue = liveVisits.size
         if (expandedVisit === this) {
             expandedVisit = null
-            liveVisits.toList().forEach { it.restoreIndicator() }
+            // One button that cannot come back must not keep this visit's own window up.
+            liveVisits.toList().forEach { it.restoreIndicatorSafely() }
         }
+    }
+
+    /** [restoreIndicator], where one button that cannot come back stops nothing else. */
+    private fun restoreIndicatorSafely() {
+        runCatching { restoreIndicator() }
+                .onFailure { AppLogger.w(TAG, "Could not show a visit's button again: ${it.message}") }
     }
 
     private fun moveIndicatorBy(dx: Int, dy: Int) {
@@ -1056,7 +1161,7 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
         isExpandedState.value = expanded
         isExpandedByUserState.value = expanded
         updateOverlayWindowLayout()
-        if (!expanded) liveVisits.filter { it !== this }.forEach { it.restoreIndicator() }
+        if (!expanded) liveVisits.filter { it !== this }.forEach { it.restoreIndicatorSafely() }
     }
 
     private fun updateOverlayWindowLayout() {
@@ -1102,9 +1207,15 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
         }
     }
 
-    /** 清理WebView资源的辅助方法 */
-    private fun cleanupWebView(webView: WebView?) {
-        webView?.apply {
+    /** Closes the visit's page: an engine tab closes itself, a WebView is emptied and destroyed. */
+    private fun cleanupWebView(page: BrowserPage?) {
+        if (page is EngineBrowserPage) {
+            page.events = null
+            page.devTools.eventListener = null
+            page.destroy()
+            return
+        }
+        (page as? WebViewBrowserPage)?.webView?.apply {
             // 先停止加载
             stopLoading()
 
@@ -1142,7 +1253,9 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
             headers: Map<String, String>,
             userAgent: String,
             visit: VisitRun,
-            onWebViewCreated: (WebView) -> Unit,
+            enginePage: EngineBrowserPage?,
+            profile: String?,
+            onPageCreated: (BrowserPage) -> Unit,
             isExpanded: State<Boolean>,
             onMinimizeRequested: () -> Unit
     ) {
@@ -1263,12 +1376,21 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        // WebView
+                        // The page: an engine tab already made, or a WebView made here.
                         AndroidView(
                                 factory = { context ->
-                                    createOptimizedWebView(context, url, userAgent, headers) { webView ->
+                                    if (enginePage != null) {
+                                        enginePage.events = visitEvents(url, enginePage, visit, currentUrl, pageTitle, hasSslError)
+                                        onPageCreated(enginePage)
+                                        enginePage.loadUrl(url, headers)
+                                        return@AndroidView FixedSizePageFrame(context, enginePage.view)
+                                    }
+                                    val refused = {
+                                        visit.fail("This Orbit's browser logins cannot open right now. Try again later.")
+                                    }
+                                    createOptimizedWebView(context, url, userAgent, headers, profile, refused) { webView ->
                                         // Register created WebView instance for later cleanup
-                                        onWebViewCreated(webView)
+                                        onPageCreated(WebViewBrowserPage(webView))
 
                                         webView.webViewClient =
                                                 object : WebViewClient() {
@@ -1317,7 +1439,8 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
 
                                                         currentUrl.value = newUrl
 
-                                                        if (headers.isNotEmpty() && request.isForMainFrame) {
+                                                        // The caller's headers may hold its credentials: same site only.
+                                                        if (headers.isNotEmpty() && request.isForMainFrame && sameOrigin(newUrl, url)) {
                                                             view.loadUrl(newUrl, headers)
                                                             return true
                                                         }
@@ -1370,9 +1493,10 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth().weight(1f),
-                                update = { webView ->
-                                    // 存储最新的WebView引用
-                                    webViewReference = webView
+                                update = { view ->
+                                    // An engine tab shown nowhere copies its frames only now and
+                                    // then (see CefriumPageView); it shows only full screen.
+                                    if (enginePage != null) view.alpha = if (isExpanded.value) 1f else 0f
                                 }
                         )
 
@@ -1429,10 +1553,11 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
 
     /**
      * One visit's timing, apart from the UI so nothing on screen can hold it up. The page gets
-     * [LOAD_BUDGET_MS] to finish loading (counted once, not restarted by redirects); then, or as
-     * soon as it settles, its text is read. After waiting [waitSeconds] for lazy content it is read
-     * once more. Each read gives up after [JS_TIMEOUT_MS], and a hard deadline ends the visit with
-     * what was read so far. [finish] runs once, on the main thread.
+     * [LOAD_BUDGET_MS] to finish loading (counted once, not restarted by redirects). A loaded page
+     * is then read once its scripts are done filling it (see [isSettled]), or after
+     * [SETTLE_CAP_MS]. After waiting [waitSeconds] for lazy content it is read once more. Each read
+     * gives up after [JS_TIMEOUT_MS], and a hard deadline ends the visit with what was read so far.
+     * [finish] runs once, on the main thread.
      */
     private inner class VisitRun(
             private val includeImageLinks: Boolean,
@@ -1445,23 +1570,54 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
             private set
 
         private val handler = Handler(Looper.getMainLooper())
-        private var webView: WebView? = null
+        private var page: BrowserPage? = null
         private var done = false
         private var reading = false
         private var firstRead: String? = null
 
-        private val settle = Runnable { read() }
-        private val loadBudget = Runnable {
-            if (!reading) AppLogger.w(TAG, "visit_web: page still loading after ${LOAD_BUDGET_MS}ms, reading it as it is")
+        /** Waiting for a loaded page's scripts; [settleStartedAt] is when its load finished. */
+        private var settling = false
+        private var settleStartedAt = 0L
+        /** Changes when a new page starts, so a check of the old one is ignored. */
+        private var settleGeneration = 0
+        private var lastTextLength = -1
+        private var stableChecks = 0
+        /** Whether the load budget ran out; a page started after that gets [SETTLE_CAP_MS] to load. */
+        private var budgetSpent = false
+
+        /**
+         * The page's requests still open, by id, with until when each counts as content still
+         * coming (see [trackNetwork]); from the engine only.
+         */
+        private val openRequests = HashMap<String, Long>()
+        private var lastNetworkAt = 0L
+        private var tracksNetwork = false
+        /** Changes with each page the visit goes to, so a later read can tell it is another page. */
+        private var pageGeneration = 0
+
+        private val poll = Runnable { checkSettled() }
+        /** Ends the wait for a loaded page even while a check of it hangs. */
+        private val settleCap = Runnable {
+            if (!settling) return@Runnable
+            AppLogger.d(TAG, "visit_web: page still changing after ${SETTLE_CAP_MS}ms, reading it as it is")
             read()
+        }
+        private val loadBudget = Runnable {
+            budgetSpent = true
+            // A loaded page is settling and has its own limit.
+            if (!settling) {
+                if (!reading) AppLogger.w(TAG, "visit_web: page still loading after ${LOAD_BUDGET_MS}ms, reading it as it is")
+                read()
+            }
         }
         private val deadline = Runnable {
             AppLogger.w(TAG, "visit_web: hard deadline reached")
             finishWith(firstRead ?: errorJson("The page did not respond in time. Try again later or use another source."))
         }
 
-        fun attach(view: WebView) {
-            webView = view
+        fun attach(view: BrowserPage) {
+            page = view
+            if (view is EngineBrowserPage) trackNetwork(view)
         }
 
         fun start() {
@@ -1470,14 +1626,22 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
         }
 
         fun onPageStarted() {
+            pageGeneration++
             // A redirect before reading starts waits for the new page to settle.
-            handler.removeCallbacks(settle)
+            stopSettling()
+            if (budgetSpent && !done && !reading) {
+                handler.removeCallbacks(loadBudget)
+                handler.postDelayed(loadBudget, SETTLE_CAP_MS)
+            }
         }
 
         fun onPageFinished() {
-            if (done || reading) return
-            handler.removeCallbacks(settle)
-            handler.postDelayed(settle, SETTLE_MS)
+            // The engine reports every time loading stops; the first one starts the wait.
+            if (done || reading || settling) return
+            settling = true
+            settleStartedAt = android.os.SystemClock.uptimeMillis()
+            handler.postDelayed(settleCap, SETTLE_CAP_MS)
+            handler.post(poll)
         }
 
         fun fail(message: String) = finishWith(errorJson(message))
@@ -1499,9 +1663,11 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
         private fun read() {
             if (done || reading) return
             reading = true
-            handler.removeCallbacks(settle)
+            stopSettling()
             handler.removeCallbacks(loadBudget)
+            stopTrackingNetwork()
             phase.value = VisitPhase.READING
+            val readGeneration = pageGeneration
             readOnce { first ->
                 if (done) return@readOnce
                 if (first == null) {
@@ -1514,22 +1680,30 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                     return@readOnce
                 }
                 // Scroll down so lazy parts load, then read again; the second read wins if it worked.
-                webView?.let { autoScrollToBottom(it, 0) {} }
+                page?.let { autoScrollToBottom(it, 0) {} }
                 waitEndsAt = android.os.SystemClock.uptimeMillis() + waitSeconds * 1000L
                 phase.value = VisitPhase.WAITING
                 handler.postDelayed({
                     if (done) return@postDelayed
+                    // The page went somewhere else meanwhile: what was read first stays.
+                    if (pageGeneration != readGeneration) {
+                        finishWith(first)
+                        return@postDelayed
+                    }
                     phase.value = VisitPhase.READING
                     // The page script reports its own failure as {"error":...}; a prefix check keeps a
                     // long page from being parsed on the main thread.
-                    readOnce { second -> finishWith(second?.takeUnless { it.startsWith("{\"error\"") } ?: first) }
+                    readOnce { second ->
+                        val samePage = pageGeneration == readGeneration
+                        finishWith(second?.takeUnless { !samePage || it.startsWith("{\"error\"") } ?: first)
+                    }
                 }, waitSeconds * 1000L)
             }
         }
 
         /** Reads the page once; null when it failed or did not answer within [JS_TIMEOUT_MS]. */
         private fun readOnce(callback: (String?) -> Unit) {
-            val view = webView
+            val view = page
             if (view == null) {
                 callback(null)
                 return
@@ -1561,7 +1735,232 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
             }
         }
 
+        private fun stopSettling() {
+            settling = false
+            settleGeneration++
+            handler.removeCallbacks(poll)
+            handler.removeCallbacks(settleCap)
+            lastTextLength = -1
+            stableChecks = 0
+        }
+
+        /** Asks the page how far it is; reads it once it has settled. */
+        private fun checkSettled() {
+            if (done || reading || !settling) return
+            val view = page ?: return read()
+            val generation = settleGeneration
+            var answered = false
+            // A page too busy to answer is read as it is.
+            val timeout = Runnable {
+                if (!answered) {
+                    answered = true
+                    if (generation == settleGeneration) read()
+                }
+            }
+            // Never past the wait's own end, which reads the page itself.
+            val remaining = settleStartedAt + SETTLE_CAP_MS - android.os.SystemClock.uptimeMillis()
+            handler.postDelayed(timeout, remaining.coerceIn(1L, JS_TIMEOUT_MS))
+            val sent = runCatching {
+                view.evaluateJavascript(SETTLE_PROBE_SCRIPT) { raw ->
+                    if (answered) return@evaluateJavascript
+                    answered = true
+                    handler.removeCallbacks(timeout)
+                    if (done || reading || generation != settleGeneration) return@evaluateJavascript
+                    if (isSettled(raw)) read() else handler.postDelayed(poll, SETTLE_POLL_MS)
+                }
+            }.isSuccess
+            if (!sent && !answered) {
+                answered = true
+                handler.removeCallbacks(timeout)
+                read()
+            }
+        }
+
+        /**
+         * Whether the page is done, as Firecrawl Local judges it: the document is complete, the
+         * network is quiet, the page has not changed for a moment, and its text stayed the same
+         * over two checks. A page with almost no text gets [EMPTY_GRACE_MS] to produce some.
+         */
+        private fun isSettled(raw: String?): Boolean {
+            val now = android.os.SystemClock.uptimeMillis()
+            val elapsed = now - settleStartedAt
+            if (elapsed >= SETTLE_CAP_MS) {
+                AppLogger.d(TAG, "visit_web: page still changing after ${SETTLE_CAP_MS}ms, reading it as it is")
+                return true
+            }
+            val state = runCatching { JSONObject(org.json.JSONTokener(raw ?: "").nextValue() as String) }.getOrNull()
+                ?: return false
+            val textLength = state.optInt("t", 0)
+            val sameText = textLength == lastTextLength
+            lastTextLength = textLength
+            val networkQuiet =
+                if (tracksNetwork) {
+                    openRequests.values.none { now < it } && now - lastNetworkAt >= NETWORK_QUIET_MS
+                } else {
+                    state.optLong("n", 0L) >= NETWORK_QUIET_MS
+                }
+            val quiet = state.optString("r") == "complete" && networkQuiet && state.optLong("m", 0L) >= DOM_QUIET_MS && sameText
+            stableChecks = if (quiet) stableChecks + 1 else 0
+            return stableChecks >= 2 && (textLength >= 50 || elapsed >= EMPTY_GRACE_MS)
+        }
+
+        /**
+         * Follows the engine tab's requests through DevTools, keeping none of their contents. A
+         * data request (fetch, XHR) counts as content still coming for the whole wait; any other
+         * open longer than [LONG_REQUEST_MS] is a stream or a beacon that never reports back.
+         */
+        private fun trackNetwork(view: EngineBrowserPage) {
+            view.devTools.eventListener = listener@{ method, params ->
+                if (done) return@listener
+                val now = android.os.SystemClock.uptimeMillis()
+                when (method) {
+                    "Network.requestWillBeSent" -> requestIdOf(params)?.let { id ->
+                        // A data request counts until it ends; the wait's own limit still holds.
+                        val data = DATA_REQUEST.containsMatchIn(params)
+                        openRequests.putIfAbsent(id, if (data) Long.MAX_VALUE else now + LONG_REQUEST_MS)
+                        lastNetworkAt = now
+                    }
+                    "Network.loadingFinished", "Network.loadingFailed" -> requestIdOf(params)?.let { id ->
+                        openRequests.remove(id)
+                        lastNetworkAt = now
+                    }
+                }
+            }
+            view.devTools.execute("Network.enable", """{"maxTotalBufferSize":0,"maxResourceBufferSize":0}""") { ok, result ->
+                if (done) return@execute
+                tracksNetwork = ok
+                if (!ok) AppLogger.w(TAG, "visit_web: cannot follow the page's requests: $result")
+            }
+        }
+
+        /** The wait is over: no more request events. */
+        private fun stopTrackingNetwork() {
+            val view = page as? EngineBrowserPage ?: return
+            if (view.devTools.eventListener == null) return
+            view.devTools.eventListener = null
+            tracksNetwork = false
+            openRequests.clear()
+            view.devTools.execute("Network.disable", "{}", null)
+        }
+
     }
+
+    /**
+     * A tab on the built-in engine for one visit, with [profile]'s logins, or null to use the
+     * WebView. It runs off screen at the phone's size. Main thread.
+     */
+    private fun openEnginePage(profile: String, userAgent: String): EngineBrowserPage? {
+        val engine = BrowserEngines.current ?: return null
+        val page =
+                runCatching { engine.createPage(context.applicationContext, profile, false) }
+                        .onFailure { AppLogger.e(TAG, "visit_web: the browser engine could not open a page; using the WebView", it) }
+                        .getOrNull() ?: return null
+        return try {
+            page.userAgent = userAgent
+            // The presets name Chrome on this phone in the client hints too; a custom agent speaks for itself.
+            if (userAgent == USER_AGENT || userAgent == USER_AGENT_MOBILE_ANDROID) {
+                page.applyChromeClientHints(userAgent == USER_AGENT)
+            }
+            page.setAudioMuted(true)
+            page
+        } catch (e: Exception) {
+            AppLogger.e(TAG, "visit_web: could not set up the engine page; using the WebView", e)
+            runCatching { page.destroy() }
+            null
+        }
+    }
+
+    /** What the engine page of a visit reports, handled as the WebView's clients handle it. Main thread. */
+    private fun visitEvents(
+            startUrl: String,
+            page: EngineBrowserPage,
+            visit: VisitRun,
+            currentUrl: MutableState<String>,
+            pageTitle: MutableState<String>,
+            hasSslError: MutableState<Boolean>,
+    ): BrowserPageEvents =
+            object : BrowserPageEvents {
+                /** Addresses the main page was asked for or went to, to tell its load errors from a frame's. */
+                private val mainUrls = linkedSetOf(startUrl)
+
+                override fun onPageStarted(url: String) {
+                    mainUrls += url
+                    currentUrl.value = url
+                    hasSslError.value = false
+                    visit.onPageStarted()
+                }
+
+                override fun onUrlChanged(url: String) {
+                    currentUrl.value = url
+                }
+
+                override fun onPageFinished(url: String) {
+                    AppLogger.d(TAG, "Loaded URL: $url")
+                    currentUrl.value = url
+                    pageTitle.value = page.title.orEmpty()
+                    // Google's block page never lets a robot through; say so at once.
+                    if (url.contains("google.com/sorry/index")) {
+                        visit.fail("Google blocked this visit with a CAPTCHA. Try again later or use another source.")
+                        return
+                    }
+                    visit.onPageFinished()
+                }
+
+                override fun onTitleChanged(title: String) {
+                    pageTitle.value = title
+                }
+
+                override fun shouldOverrideNavigation(url: String): Boolean {
+                    val scheme = runCatching { android.net.Uri.parse(url).scheme?.lowercase() }.getOrNull()
+                    if (scheme != "http" && scheme != "https" && scheme != "about") {
+                        AppLogger.w(TAG, "Blocked navigation to unsupported URL scheme: $url")
+                        return true
+                    }
+                    mainUrls += url
+                    // The caller's headers go with the first request only: the engine names no
+                    // method here, and loading again would turn a form's POST into a GET.
+                    return false
+                }
+
+                override fun onSslError(url: String, reason: String) {
+                    AppLogger.w(TAG, "visit_web certificate validation failed: $reason")
+                    hasSslError.value = true
+                    visit.fail(context.getString(R.string.webvisit_certificate_error))
+                }
+
+                override fun onRenderProcessGone(crashed: Boolean) {
+                    AppLogger.e(TAG, "visit_web renderer gone, crashed=$crashed")
+                    visit.fail("The page stopped responding while loading. Try again or use another source.")
+                }
+
+                override fun onConsoleMessage(level: String, message: String, sourceId: String?, lineNumber: Int?) {
+                    // The engine reports a failed load as a console error naming the address and the
+                    // network error, with no line; the page's own console messages always have one.
+                    if (level != "error" || lineNumber != null || sourceId !in mainUrls) return
+                    if (!message.startsWith("Failed to load ") || !message.contains("(net error ")) return
+                    AppLogger.e(TAG, "visit_web main page failed: $message")
+                    visit.fail("Page load failed: ${message.removePrefix("Failed to load ")}. Check the connection or try another source.")
+                }
+
+                // Nobody is there to answer the page: it gets the answer a closed dialog gives.
+                override fun onJsDialog(type: String, message: String, defaultValue: String?, url: String?, answer: (Boolean, String?) -> Unit) =
+                        answer(false, null)
+
+                override fun onFileChooser(acceptTypes: List<String>, multiple: Boolean, answer: (Array<android.net.Uri>?) -> Unit) =
+                        answer(null)
+
+                override fun onPermissionRequest(origin: String, kinds: Set<String>, answer: (Boolean) -> Unit) = answer(false)
+
+                override fun onCreateWindow(popup: EngineBrowserPage, url: String): Boolean = false
+
+                override fun onCloseWindow(popup: EngineBrowserPage) {}
+
+                override fun onDownload(url: String, mimeType: String?, suggestedName: String?, contentLength: Long) {}
+
+                override fun onScriptBridge(bridge: String, method: String, args: org.json.JSONArray) {}
+
+                override fun interceptRequest(request: WebResourceRequest): android.webkit.WebResourceResponse? = null
+            }
 
     /** 创建优化的WebView实例，配置所有必要的设置 */
     private fun createOptimizedWebView(
@@ -1569,9 +1968,18 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
             url: String,
             userAgent: String,
             headers: Map<String, String>,
+            profile: String?,
+            onProfileRefused: () -> Unit,
             configure: (WebView) -> WebView
     ): WebView {
         return WebView(context).apply {
+            // The caller's own logins, set before anything loads. A WebView that cannot keep an
+            // Orbit's logins apart loads nothing rather than fall back to the main app's.
+            val profileApplied =
+                    profile == null ||
+                            runCatching { BrowserProfiles.applyTo(this, profile) }
+                                    .onFailure { AppLogger.e(TAG, "visit_web: cannot use the caller's browser logins", it) }
+                                    .isSuccess
             layoutParams =
                     LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1641,7 +2049,10 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
             // 应用额外配置
             val configured = configure(this)
 
-            if (headers.isNotEmpty()) {
+            if (!profileApplied) {
+                // Reported after the page view is in place, so the visit ends normally.
+                Handler(Looper.getMainLooper()).post(onProfileRefused)
+            } else if (headers.isNotEmpty()) {
                 configured.loadUrl(url, headers)
             } else {
                 configured.loadUrl(url)
@@ -1649,12 +2060,12 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
         }
     }
 
-    /** 从加载的WebView提取页面内容 */
-    private fun extractPageContent(webView: WebView, includeImageLinks: Boolean, callback: (String) -> Unit) {
-        // 检查WebView是否有效
-        if (!webView.isAttachedToWindow) {
-            AppLogger.e(TAG, "WebView is not attached to window, cannot extract content")
-            callback("Error: WebView is not attached to window")
+    /** Reads the loaded page's text, links and metadata. */
+    private fun extractPageContent(page: BrowserPage, includeImageLinks: Boolean, callback: (String) -> Unit) {
+        // A WebView runs scripts only in a window; an engine tab always can.
+        if (!page.canRunScripts) {
+            AppLogger.e(TAG, "The page cannot run scripts now, cannot extract content")
+            callback("Error: the page cannot run scripts now")
             return
         }
 
@@ -1668,20 +2079,27 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                 try {
                     console.log("Starting content extraction script");
 
-                    // 提取链接
+                    // Links, at most 3,000, each cut to a sane length; data: and javascript: ones carry no page.
                     var links = [];
+                    var linkChars = 0;
                     var linkNodes = document.querySelectorAll('a');
-                    for (var i = 0; i < linkNodes.length; i++) {
+                    for (var i = 0; i < linkNodes.length && links.length < 3000; i++) {
                         var node = linkNodes[i];
                         var href = node.href;
-                        var text = node.innerText.trim();
-                        if (href && text) {
+                        var text = (node.innerText || '').trim();
+                        if (href && text && href.length <= 2048 && href.indexOf('data:') !== 0 && href.indexOf('javascript:') !== 0) {
+                            text = text.slice(0, 300);
+                            if (linkChars + href.length + text.length > 400000) break;
                             links.push({url: href, text: text});
+                            linkChars += href.length + text.length;
                         }
                     }
+                    // Whether the list stopped at its limit with links left over.
+                    var linksCut = i < linkNodes.length;
                     
                     // 图片链接（可选）
                     var imageLinks = [];
+                    var imagesCut = false;
                     if (${includeImageLinks.toString().lowercase()}) {
                         var normalizeImageUrl = function(u) {
                             if (!u) return null;
@@ -1703,48 +2121,77 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                         };
                         var imgNodes = document.querySelectorAll('img');
                         var imgSeen = {};
-                        for (var j = 0; j < imgNodes.length; j++) {
+                        for (var j = 0; j < imgNodes.length && imageLinks.length < 500; j++) {
                             var imgNode = imgNodes[j];
                             var imgUrlRaw = imgNode.currentSrc || imgNode.src || imgNode.getAttribute('data-src');
                             var imgUrl = normalizeImageUrl(imgUrlRaw);
-                            if (imgUrl && !imgSeen[imgUrl]) {
+                            if (imgUrl && imgUrl.length <= 2048 && !imgSeen[imgUrl]) {
                                 imgSeen[imgUrl] = true;
                                 imageLinks.push(imgUrl);
                             }
                         }
+                        imagesCut = j < imgNodes.length;
                     }
 
                     // 页面基本信息
                     var result = {
-                        title: document.title || "No Title",
-                        url: window.location.href,
+                        title: String(document.title || "No Title").slice(0, 500),
+                        url: String(window.location.href).slice(0, 2048),
                         content: "",
                         links: links,
                         imageLinks: imageLinks
                     };
                     
                     // 直接获取整个文档的HTML和文本内容
-                    var fullHtml = document.documentElement.outerHTML;
-                    var fullText = document.body.innerText;
+                    // The page's text with its web components', at most two million characters.
+                    var MAX_TEXT = 2000000;
+                    var fullText = document.body ? (document.body.innerText || '') : '';
+
+                    // Text inside web components (open shadow roots) is not in innerText. The walk
+                    // looks at no more than 50,000 elements and keeps at most 200,000 characters.
+                    var shadowTexts = [];
+                    var shadowLeft = 200000;
+                    var elementsLeft = 50000;
+                    var readShadows = function(root) {
+                        var walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+                        var node;
+                        while (shadowLeft > 0 && elementsLeft-- > 0 && (node = walker.nextNode())) {
+                            var shadow = node.shadowRoot;
+                            if (!shadow) continue;
+                            var text = '';
+                            for (var c = shadow.firstChild; c && text.length < shadowLeft; c = c.nextSibling) {
+                                var room = shadowLeft - text.length;
+                                if (c.nodeType === 3) text += c.nodeValue.slice(0, room);
+                                else if (c.nodeType === 1 && c.localName !== 'style' && c.localName !== 'script') text += (c.innerText || '').slice(0, room) + '\n';
+                            }
+                            text = text.trim().slice(0, shadowLeft);
+                            // Text the page also shows outside the component is there already.
+                            if (text && fullText.indexOf(text) < 0) {
+                                shadowTexts.push(text);
+                                shadowLeft -= text.length;
+                            }
+                            readShadows(shadow);
+                        }
+                    };
+                    // A page already past the limit would lose them anyway.
+                    if (fullText.length < MAX_TEXT) { try { readShadows(document); } catch (e) {} }
+                    if (shadowTexts.length) fullText += '\n\n' + shadowTexts.join('\n\n');
+                    if (fullText.length > MAX_TEXT) fullText = fullText.slice(0, MAX_TEXT) + '\n[Page text cut at 2,000,000 characters]';
                     
-                    // 添加元数据
+                    // The metadata worth passing on, each at most 1,000 characters.
+                    var importantMetadata = ['description', 'keywords', 'author', 'og:title', 'og:description'];
                     var metadata = {};
-                    
-                    // 提取所有meta标签的信息
                     var metaTags = document.querySelectorAll('meta');
                     for (var i = 0; i < metaTags.length; i++) {
-                        var name = metaTags[i].getAttribute('name') || 
-                                   metaTags[i].getAttribute('property') || 
+                        var name = metaTags[i].getAttribute('name') ||
+                                   metaTags[i].getAttribute('property') ||
                                    metaTags[i].getAttribute('itemprop');
                         var content = metaTags[i].getAttribute('content');
-                        
-                        if (name && content) {
-                            metadata[name] = content;
+                        if (name && content && importantMetadata.indexOf(name) >= 0) {
+                            metadata[name] = String(content).replace(/\s+/g, ' ').slice(0, 1000);
                         }
                     }
-                    
-                    // 添加特别关注的元数据
-                    var importantMetadata = ['description', 'keywords', 'author', 'og:title', 'og:description'];
+
                     var metaStr = "---METADATA---\n";
                     importantMetadata.forEach(function(key) {
                         if (metadata[key]) {
@@ -1752,42 +2199,61 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                         }
                     });
                     
-                    // 组合最终结果
-                    result.content = "# " + result.title + "\n\n" +
-                                      metaStr + "\n" +
-                                      "---CONTENT---\n" +
-                                      fullText;
+                    // The content, with a line for each list that was cut, so a short list is not
+                    // taken for all the page has.
+                    var imagesDropped = false;
+                    var compose = function() {
+                        var notes = [];
+                        if (linksCut || result.links.length < links.length) notes.push('[Only the first ' + result.links.length + ' links are listed]');
+                        if (imagesDropped) notes.push('[Picture links left out: the page is too large]');
+                        else if (imagesCut) notes.push('[Only the first ' + result.imageLinks.length + ' picture links are listed]');
+                        result.content = "# " + result.title + "\n\n" +
+                                          metaStr + "\n" +
+                                          "---CONTENT---\n" +
+                                          // First, so a preview of a long page still shows them.
+                                          (notes.length ? notes.join('\n') + '\n\n' : '') +
+                                          fullText;
+                    };
+                    compose();
                                       
                     console.log("Content extraction complete");
-                    return JSON.stringify(result);
+                    // The JSON made here stays under four million characters (the engine or WebView
+                    // quotes it once more on the way over).
+                    var json = JSON.stringify(result);
+                    if (json.length > 4000000) {
+                        fullText = fullText.slice(0, Math.max(0, fullText.length - (json.length - 4000000) - 1000)) +
+                            '\n[Page text cut to fit]';
+                        compose();
+                        json = JSON.stringify(result);
+                    }
+                    // Still too big: the links and pictures carry it; drop the pictures, keep few links.
+                    if (json.length > 4000000) {
+                        imagesDropped = result.imageLinks.length > 0 || imagesCut;
+                        result.imageLinks = [];
+                        result.links = result.links.slice(0, 200);
+                        compose();
+                        json = JSON.stringify(result);
+                    }
+                    if (json.length > 4000000) {
+                        return JSON.stringify({error: "Error extracting content: the page is too large to read."});
+                    }
+                    return json;
                 } catch(e) {
-                    return JSON.stringify({error: "Error extracting content: " + e.toString()});
+                    return JSON.stringify({error: "Error extracting content: " + String(e).slice(0, 500)});
                 }
             })();
         """.trimIndent()
 
         try {
-            webView.evaluateJavascript(extractionScript) { resultContent ->
+            page.evaluateJavascript(extractionScript) { resultContent ->
                 try {
                     AppLogger.d(
                             TAG,
-                            "Content extraction result received. Length: ${resultContent.length}"
+                            "Content extraction result received. Length: ${resultContent?.length ?: 0}"
                     )
-
-                    // 处理JavaScript结果，去掉引号包装
-                    val processedContent =
-                            if (resultContent.startsWith("\"") && resultContent.endsWith("\"")) {
-                                // 解码JavaScript字符串到Kotlin字符串
-                                resultContent
-                                        .substring(1, resultContent.length - 1)
-                                        .replace("\\\"", "\"")
-                                        .replace("\\\\", "\\")
-                                        .replace("\\n", "\n")
-                            } else {
-                                resultContent
-                            }
-
-                    callback(processedContent)
+                    // The script's result comes back as a JSON string holding the JSON it made.
+                    val decoded = resultContent?.let { org.json.JSONTokener(it).nextValue() as? String }
+                    callback(decoded ?: resultContent ?: "null")
                 } catch (e: Exception) {
                     AppLogger.e(TAG, "Error processing extracted content", e)
                     callback("Error processing content: ${e.message}")
@@ -1815,7 +2281,7 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
     }
 
     /** 自动滚动页面到底部以触发可能的懒加载内容 */
-    private fun autoScrollToBottom(webView: WebView, scrollWaitSeconds: Int, onScrollComplete: () -> Unit) {
+    private fun autoScrollToBottom(page: BrowserPage, scrollWaitSeconds: Int, onScrollComplete: () -> Unit) {
         val scrollWaitMillis = scrollWaitSeconds.coerceAtLeast(0) * 1000L
         val scrollScript =
                 """
@@ -1909,7 +2375,7 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
 
         try {
             AppLogger.d(TAG, "开始执行自动滚动脚本")
-            webView.evaluateJavascript(scrollScript) { result -> AppLogger.d(TAG, "滚动脚本初始执行结果: $result") }
+            page.evaluateJavascript(scrollScript) { result -> AppLogger.d(TAG, "滚动脚本初始执行结果: $result") }
 
             // 等待滚动完成后执行回调
             Handler(Looper.getMainLooper())
@@ -1930,6 +2396,29 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
 
 /** Where one visit_web visit is. */
 private enum class VisitPhase { LOADING, READING, WAITING, DONE }
+
+/**
+ * Holds an engine page's view at the size the page was made with (the screen's) and shrinks it
+ * to fit, so opening a visit full screen shows the page without laying it out again mid-read.
+ */
+private class FixedSizePageFrame(context: Context, private val page: View) : android.widget.FrameLayout(context) {
+    private val pageWidth = context.resources.displayMetrics.widthPixels.coerceAtLeast(1)
+    private val pageHeight = context.resources.displayMetrics.heightPixels.coerceAtLeast(1)
+
+    init {
+        page.pivotX = 0f
+        page.pivotY = 0f
+        addView(page, LayoutParams(pageWidth, pageHeight))
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        page.layout(0, 0, pageWidth, pageHeight)
+        val scale = if (width > 0 && height > 0) minOf(width.toFloat() / pageWidth, height.toFloat() / pageHeight) else 1f
+        page.scaleX = scale
+        page.scaleY = scale
+        page.translationX = (width - pageWidth * scale) / 2f
+    }
+}
 
 @kotlinx.serialization.Serializable
 private data class ExtractedWebData(
