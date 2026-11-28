@@ -38,8 +38,6 @@ internal class OrbitMailAuthError(val kind: Kind, val email: String? = null, cau
         REFUSED("The sign-in was refused"),
         WRONG_ACCOUNT("Another account signed in"),
         NO_ADDRESS("The service did not say which address signed in"),
-        IMAP_REFUSED("The mailbox refused IMAP sign-in"),
-        SMTP_REFUSED("The mailbox may not send mail"),
         NO_REFRESH("The service did not allow staying signed in"),
         TOO_MANY("Too many mailboxes are connected"),
         BUSY("A disconnect of this mailbox is still being finished"),
@@ -57,7 +55,7 @@ internal class OrbitMailAuthError(val kind: Kind, val email: String? = null, cau
  *   ([signInGmailElsewhere]); Outlook shows a short code to enter on Microsoft's page ([startOutlookCode]).
  *
  * Either way the provider names the signed-in address in its ID token, so nothing is typed in first,
- * and the new account is tried once over IMAP and SMTP before it is saved.
+ * and the new account's mailbox is opened once before it is saved.
  */
 internal object OrbitMailAuth {
     private const val WAIT_MS = 10 * 60_000L
@@ -163,7 +161,7 @@ internal object OrbitMailAuth {
         val form = FormBody.Builder().add("grant_type", "authorization_code").add("code", code)
             .add("client_id", client.clientId).add("redirect_uri", redirect).add("code_verifier", verifier)
         client.clientSecret?.let { form.add("client_secret", it) }
-        // Microsoft redeems a code for one resource; Graph comes later from the refresh token.
+        // Microsoft redeems a code for one resource: Graph, which serves mail, calendar and contacts.
         if (!gmail) form.add("scope", client.tokenScope)
         val tokens = try {
             OrbitMailAccounts.tokenCall(if (gmail) OrbitMailClients.GOOGLE_TOKEN else OrbitMailClients.MS_TOKEN, form.build())
@@ -175,7 +173,7 @@ internal object OrbitMailAuth {
 
     /** Names the signed-in address from the ID token, checks the mailbox and saves it. */
     private suspend fun save(context: Context, orbitId: String, provider: OrbitMailProvider, expected: String?,
-        tokens: OrbitMailAccounts.Tokens, revokes: Long, calendar: Boolean = true): OrbitMailAccount {
+        tokens: OrbitMailAccounts.Tokens, revokes: Long): OrbitMailAccount {
         val gmail = provider == OrbitMailProvider.GMAIL
         val claims = tokens.idToken?.let(::claims) ?: JSONObject()
         val email = (if (gmail) listOf("email") else listOf("email", "preferred_username", "upn"))
@@ -185,9 +183,9 @@ internal object OrbitMailAuth {
             throw OrbitMailAuthError(OrbitMailAuthError.Kind.WRONG_ACCOUNT, email)
         }
         val consumer = !gmail && claims.optString("tid") == OrbitMailClients.MS_CONSUMER_TENANT
-        OrbitMailBox.verify(provider, email, tokens.access, consumer)
+        OrbitMailBox.verify(provider, email, tokens.access)
         return OrbitMailAccounts.save(context.applicationContext, orbitId, provider, email, tokens, consumer,
-            revokesBefore = revokes, calendar = calendar)
+            revokesBefore = revokes)
     }
 
     /** What one request to the local page said. */
@@ -327,9 +325,7 @@ internal object OrbitMailAuth {
                     val tokens = OrbitMailAccounts.Tokens(access, json.optString("refresh_token").takeIf { it.isNotEmpty() },
                         json.optLong("expires_in", 3600).coerceIn(60, 24 * 3600), json.optString("id_token").takeIf { it.isNotEmpty() })
                     withContext(Dispatchers.Main.immediate) { onConnecting() }
-                    // A code sign-in asks for mail only.
-                    return save(context, orbitId, OrbitMailProvider.OUTLOOK, expected, tokens, OrbitMailAccounts.revokeMark(),
-                        calendar = false)
+                    return save(context, orbitId, OrbitMailProvider.OUTLOOK, expected, tokens, OrbitMailAccounts.revokeMark())
                 }
                 when (OrbitMailAccounts.errorCode(json)) {
                     "authorization_pending" -> Unit
@@ -346,7 +342,7 @@ internal object OrbitMailAuth {
     suspend fun startOutlookCode(): OutlookCode {
         val client = OrbitMailClients.outlook
         val (status, json) = OrbitMailAccounts.postJson(OrbitMailClients.MS_DEVICE_CODE,
-            // Only the mail resource: a code sign-in has no way to name the resource its token is for.
+            // Graph alone: a code sign-in gets a token for one resource.
             FormBody.Builder().add("client_id", client.clientId).add("scope", client.tokenScope).build())
         if (status !in 200..299) throw OrbitMailAuthError(OrbitMailAuthError.Kind.REFUSED)
         val userCode = json.optString("user_code")

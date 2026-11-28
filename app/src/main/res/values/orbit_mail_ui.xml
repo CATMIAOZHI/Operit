@@ -28,7 +28,7 @@
     <string name="orbit_connectors_way_orbit_desc">推荐。登录完自动回来，Orbit 用浏览器时也保持登录</string>
     <string name="orbit_connectors_way_system">用系统浏览器登录</string>
     <string name="orbit_connectors_way_system_gmail_desc">在 Chrome 等浏览器里登录，完成后回到 Orbit</string>
-    <string name="orbit_connectors_way_system_outlook_desc">在任意浏览器里输入一个代码登录（只连邮件，不含通讯录和日历）</string>
+    <string name="orbit_connectors_way_system_outlook_desc">在任意浏览器里输入一个代码登录</string>
     <string name="orbit_connectors_waiting_system">请在打开的浏览器里登录并允许，完成后回到 Orbit。</string>
     <string name="orbit_connectors_outlook_text">打开微软登录页，输入下面的代码，再登录你的邮箱并允许。完成后回到这里。</string>
     <string name="orbit_connectors_copy_open">复制代码并打开登录页</string>
@@ -71,8 +71,6 @@
     <string name="orbit_connectors_err_refused">登录被拒绝了，请再试一次</string>
     <string name="orbit_connectors_err_wrong_account">你登录的是 %1$s，不是要重新登录的这个邮箱</string>
     <string name="orbit_connectors_err_no_address">没拿到登录的邮箱地址，请再试一次</string>
-    <string name="orbit_connectors_err_imap">这个邮箱登录不上，请确认邮箱开着 IMAP</string>
-    <string name="orbit_connectors_err_smtp">这个邮箱能收信，但发信被拒绝了</string>
     <string name="orbit_connectors_err_no_refresh">这次登录没法保持，请再试一次</string>
     <string name="orbit_connectors_err_too_many">最多只能连接 10 个邮箱</string>
     <string name="orbit_connectors_err_busy">正在处理刚断开的 Gmail 连接，请稍后再试</string>

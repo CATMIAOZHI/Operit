@@ -38,7 +38,7 @@ internal object OrbitMailTools {
             ToolParameterSchema("action", description = "accounts/folders/list/search/read/attachment/mark/archive/draft/contacts", required = true),
             ToolParameterSchema("account", description = "用哪个邮箱（地址）；只连了一个时可不填；contacts 不填就查所有账号", required = false),
             ToolParameterSchema("folder", description = "list/search：inbox（默认）、sent、drafts、archive、all、trash、spam，或 folders 返回的名字", required = false),
-            ToolParameterSchema("query", description = "search：Gmail 用它自己的搜索写法（from:、subject:、has:attachment、newer_than:7d），默认搜全部邮件；Outlook 在标题、发件人和正文里找。contacts：按名字、地址、电话或公司找，不填列出全部", required = false),
+            ToolParameterSchema("query", description = "search：Gmail 用它自己的搜索写法（from:、subject:、has:attachment、newer_than:7d），默认搜全部邮件；Outlook 也有自己的写法（from:、subject:、hasattachments:true），平常的词会在标题、发件人和正文里找，同样默认搜全部邮件。contacts：按名字、地址、电话或公司找，不填列出全部", required = false),
             ToolParameterSchema("unread_only", "boolean", "list/search：只要未读", false),
             ToolParameterSchema("limit", "integer", "list/search/contacts：最多几条，1-50，默认20", false),
             ToolParameterSchema("before", description = "list/search：上次返回的 next_before，原样传回，往前接着找更早的", required = false),

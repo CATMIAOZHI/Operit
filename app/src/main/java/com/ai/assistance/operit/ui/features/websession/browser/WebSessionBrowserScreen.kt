@@ -41,6 +41,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -496,7 +503,8 @@ internal fun WebSessionBrowserScreen(
                         modifier =
                             Modifier
                                 .fillMaxSize()
-                                .background(MaterialTheme.colorScheme.background),
+                                .background(MaterialTheme.colorScheme.background)
+                                .desktopPictureZoom(webViewHost),
                         contentAlignment = Alignment.Center
                     ) {
                         AndroidView(
@@ -1145,3 +1153,123 @@ private fun normalizeLookupUrl(raw: String): String? {
         }
     }.getOrElse { trimmed }
 }
+
+/**
+ * A desktop tab is a landscape picture fitted into the phone, with blank bands above and below. Two
+ * fingers zoom that whole picture (as the watch screen does), so it grows over the bands; the page's
+ * own size never changes. Once zoomed, a one-finger drag moves the picture while it can still move
+ * that way, and otherwise goes to the page (scrolling it); within one drag it passes between the two
+ * as the picture reaches an edge or can move again. A tab that takes the view's size zooms itself,
+ * and every touch then goes straight to the page.
+ */
+private fun Modifier.desktopPictureZoom(webViewHost: WebSessionWebViewHost): Modifier =
+    pointerInput(webViewHost) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (!webViewHost.zoomsAsPicture) return@awaitEachGesture
+            // Undecided until a second finger lands or one finger passes the touch slop.
+            var picture = false
+            var page = false
+            // The page's own touch, begun here when the picture handed it the drag (0: none).
+            var handedDown = 0L
+            // Where that touch began, and the farthest it has gone on the page (CSS pixels).
+            var handedStart = androidx.compose.ui.geometry.Offset.Zero
+            var handedFar = 0f
+            // Where the finger was when the picture reached its edge in this drag (null: not at an edge).
+            var edgeStart: androidx.compose.ui.geometry.Offset? = null
+            var finger = androidx.compose.ui.geometry.Offset.Zero
+            var drag = androidx.compose.ui.geometry.Offset.Zero
+            val slop = viewConfiguration.touchSlop
+            // Well past the page's own tap slop, so a handed touch is always a drag to it.
+            val pageDrag = 24f
+            fun reach(): Float = (finger - handedStart).let { webViewHost.pageDistance(it.x, it.y) }
+            fun endHanded(action: Int) {
+                // A lift that never went a drag's length on the page could read as a tap: cancelled instead.
+                val end = if (action == android.view.MotionEvent.ACTION_UP && maxOf(handedFar, reach()) < pageDrag) {
+                    android.view.MotionEvent.ACTION_CANCEL
+                } else action
+                if (handedDown != 0L) webViewHost.touchPage(end, handedDown, finger.x, finger.y)
+                handedDown = 0L
+            }
+            try { do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                // Compose ends a gesture it cancels with every finger up and already consumed: the
+                // page's handed touch is cancelled then, never lifted (a lift could read as a tap).
+                if (event.changes.none { it.pressed } && event.changes.all { it.isConsumed }) {
+                    endHanded(android.view.MotionEvent.ACTION_CANCEL)
+                    break
+                }
+                val fingers = event.changes.count { it.pressed }
+                event.changes.firstOrNull { it.pressed }?.let { finger = it.position }
+                // Two fingers always zoom the picture; the page gets a cancel for the first one.
+                if (fingers >= 2) {
+                    endHanded(android.view.MotionEvent.ACTION_CANCEL)
+                    edgeStart = null
+                    picture = true
+                    page = false
+                }
+                if (fingers == 1 && webViewHost.isUserZoomed) {
+                    drag += event.calculatePan()
+                    if (!picture && !page && drag.getDistance() > slop) {
+                        if (webViewHost.canMoveUserView(drag.x, drag.y)) picture = true else page = true
+                        drag = androidx.compose.ui.geometry.Offset.Zero
+                    } else if ((picture || page) && drag.getDistance() > slop / 2) {
+                        // Mid-drag the picture moves while it can, and the page scrolls once it is at its edge.
+                        val movable = webViewHost.canMoveUserView(drag.x, drag.y)
+                        if (picture && !movable) {
+                            // The drag the picture could not take, from where it reached the edge.
+                            if (edgeStart == null) edgeStart = finger - drag
+                        } else if (picture) {
+                            edgeStart = null
+                        } else if (page && movable) {
+                            // A page touch of its own is cancelled here; one from the finger, by consuming it.
+                            endHanded(android.view.MotionEvent.ACTION_CANCEL)
+                            page = false
+                            picture = true
+                        }
+                        drag = androidx.compose.ui.geometry.Offset.Zero
+                    }
+                }
+                // Once the finger went a drag's length on the page past the edge, the page gets that very
+                // drag, from where it began: it sees a drag from its first move, never a tap or a long press.
+                val edge = edgeStart
+                val start = edge?.let {
+                    androidx.compose.ui.geometry.Offset(it.x.coerceIn(0f, size.width - 1f), it.y.coerceIn(0f, size.height - 1f))
+                }
+                if (picture && fingers == 1 && start != null &&
+                    (finger - start).let { webViewHost.pageDistance(it.x, it.y) } >= pageDrag
+                ) {
+                    val down = android.os.SystemClock.uptimeMillis()
+                    edgeStart = null
+                    // Handed only when the page took the touch (it may miss the page).
+                    if (webViewHost.touchPage(android.view.MotionEvent.ACTION_DOWN, down, start.x, start.y)) {
+                        picture = false
+                        page = true
+                        handedDown = down
+                        handedStart = start
+                        handedFar = 0f
+                    }
+                }
+                if (picture) {
+                    val zoom = if (fingers >= 2) event.calculateZoom() else 1f
+                    val pan = event.calculatePan()
+                    val centroid = event.calculateCentroid(useCurrent = false)
+                    if (centroid != androidx.compose.ui.geometry.Offset.Unspecified &&
+                        centroid.x.isFinite() && centroid.y.isFinite() && (zoom != 1f || pan.x != 0f || pan.y != 0f)
+                    ) {
+                        webViewHost.transformUserView(centroid.x, centroid.y, zoom, pan.x, pan.y)
+                    }
+                    event.changes.forEach { it.consume() }
+                } else if (handedDown != 0L) {
+                    webViewHost.touchPage(android.view.MotionEvent.ACTION_MOVE, handedDown, finger.x, finger.y)
+                    handedFar = maxOf(handedFar, reach())
+                    event.changes.forEach { it.consume() }
+                }
+            } while (event.changes.any { it.pressed })
+                endHanded(android.view.MotionEvent.ACTION_UP)
+            } finally {
+                // A gesture cut short (the screen left) leaves the page no touch half done.
+                endHanded(android.view.MotionEvent.ACTION_CANCEL)
+            }
+        }
+    }
