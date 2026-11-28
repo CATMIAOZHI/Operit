@@ -1094,7 +1094,8 @@ private fun OrbitChatPage(
                 onOpenMemory = { push(OrbitSubPage.MEMORY) },
                 onOpenUser = { push(OrbitSubPage.USER) },
             )
-            OrbitSubPage.PACKAGES -> OrbitPackagesPage(orbit, onBack = back)
+            OrbitSubPage.PACKAGES -> OrbitPackagesPage(orbit, onBack = back,
+                onOpenMcp = { push(OrbitSubPage.MCP_CONFIG) })
             OrbitSubPage.VAULT -> OrbitVaultPage(orbit, onBack = back, onOpenEntry = { id ->
                 openVaultEntryId = id
                 push(OrbitSubPage.VAULT_ENTRY)
@@ -2420,7 +2421,6 @@ private fun OrbitSettingsPage(
                     }
                 }),
                 OrbitSettingsLink("packages", R.string.orbit_packages_title, "package", onOpenPackages),
-                OrbitSettingsLink("mcp", R.string.orbit_mcp_config_title, "server-cog", onOpenMcp),
                 OrbitSettingsLink("channels", R.string.orbit_channels_title, "message-circle", onOpenChannels),
                 OrbitSettingsLink("connectors", R.string.orbit_connectors_title, "plug", onOpenConnectors),
                 OrbitSettingsLink("phone_permissions", R.string.orbit_phone_permissions, "hand", onOpenPhonePermissions),
@@ -2482,7 +2482,7 @@ private fun OrbitSettingsPage(
             LinkGroup(R.string.orbit_section_messages, "audio-lines", rowsOf("speech", "notifications"))
 
             // What Orbit can use and reach.
-            LinkGroup(R.string.orbit_section_tools, "package", rowsOf("access", "packages", "mcp", "channels", "connectors"))
+            LinkGroup(R.string.orbit_section_tools, "package", rowsOf("access", "packages", "channels", "connectors"))
 
             LinkGroup(R.string.orbit_section_device, "smartphone", rowsOf("phone_permissions", "automation", "components"))
 

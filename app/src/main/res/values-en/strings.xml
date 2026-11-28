@@ -2154,6 +2154,7 @@
     <string name="open_file_picker">Open File Picker</string>
     <string name="start_plugin">Start Plugin</string>
     <string name="mcp_management">MCP Management</string>
+    <string name="mcp_tools_ready">Tools ready</string>
     <string name="running">Running</string>
     <string name="not_running">Not Running</string>
     <string name="no_plugins">No Plugins</string>
@@ -10083,7 +10084,9 @@
     <string name="orbit_approval_mcp_on">Switch on these MCP connections:</string>
     <string name="orbit_approval_mcp_off">Switch off these MCP connections:</string>
     <string name="orbit_mcp_section">MCP connections</string>
-    <string name="orbit_mcp_hint">Servers set up in the app\'s MCP settings. Once on, they start by themselves when needed.</string>
+    <string name="orbit_mcp_hint">Each server has its own switch for Orbit. Once on, it starts by itself when needed.</string>
+    <string name="orbit_mcp_none">No MCP servers yet. Tap Manage to add one.</string>
+    <string name="orbit_mcp_manage">Manage</string>
     <string name="orbit_mcp_state_running">Ready</string>
     <string name="orbit_mcp_state_starting">Starting…</string>
     <string name="orbit_mcp_state_not_started">Not started</string>
