@@ -43,7 +43,8 @@ internal object OrbitConnectorHttp {
         }
     }
 
-    private suspend fun call(request: Request): Answer = suspendCancellableCoroutine { continuation ->
+    /** Sends [request] as it is; a cancelled caller cancels it. An answer over [maxBody] bytes fails. */
+    suspend fun call(request: Request, maxBody: Long = MAX_BODY): Answer = suspendCancellableCoroutine { continuation ->
         val call: Call = http.newCall(request)
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
@@ -52,8 +53,8 @@ internal object OrbitConnectorHttp {
                 continuation.resumeWith(runCatching {
                     response.use {
                         val text = it.body?.source()?.let { source ->
-                            source.request(MAX_BODY + 1)
-                            check(source.buffer.size <= MAX_BODY) { "The answer is too large" }
+                            source.request(maxBody + 1)
+                            check(source.buffer.size <= maxBody) { "The answer is too large" }
                             source.readUtf8()
                         }.orEmpty()
                         Answer(it.code, text, it.header("ETag"))
@@ -74,12 +75,16 @@ internal object OrbitConnectorHttp {
         var current = token(null)
         for (attempt in 0..1) {
             val answer = call(build(current))
-            if (answer.status == 403) throw OrbitMailSignInNeeded(notAllowed(account))
+            if (answer.status == 403 && !rateLimited(answer)) throw OrbitMailSignInNeeded(notAllowed(account))
             if (answer.status != 401) return answer
             if (attempt == 0) current = token(current)
         }
         throw OrbitMailSignInNeeded(notAllowed(account))
     }
+
+    /** Google answers "too many requests" with 403 too; that is not a missing permission. */
+    fun rateLimited(answer: Answer): Boolean =
+        Regex("rateLimitExceeded|userRateLimitExceeded|RESOURCE_EXHAUSTED|quotaExceeded").containsMatchIn(answer.body.take(4000))
 
     private fun notAllowed(account: OrbitMailAccount) = "${account.email} did not allow calendar and contacts. If it was " +
         "connected before Orbit used them, ask the user to open Orbit settings → Connectors and sign this account in again"

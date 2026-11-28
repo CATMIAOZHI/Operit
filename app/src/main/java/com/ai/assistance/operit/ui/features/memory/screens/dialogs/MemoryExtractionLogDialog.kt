@@ -140,5 +140,6 @@ internal fun memoryExtractionStatusResource(status: String): Int = when (status)
     "failed" -> R.string.memory_extraction_failed
     "cancelled" -> R.string.memory_extraction_cancelled
     "interrupted" -> R.string.memory_extraction_interrupted
+    "skipped" -> R.string.memory_extraction_skipped
     else -> R.string.memory_extraction_running
 }

@@ -47,9 +47,36 @@ internal object ToolCallRepairRules {
     @Volatile
     internal var isPackageName: (String) -> Boolean = { true }
 
+    /**
+     * Built-in tools a model called as package tools, seen on a device: the built-in each one meant,
+     * and the arguments it may carry (null: any). Only repaired when no package or MCP server has
+     * that name and the proxy carried nothing but the tool name and params.
+     */
+    private val builtinAsPackage = mapOf(
+        "orbit_vault:orbit_vault" to ("orbit_vault" to null),
+        "browser:browser_goto" to ("browser_navigate" to setOf("url")),
+    )
+
+    /**
+     * A tool name as saved history pairs calls with results: a call read again may now be repaired
+     * to the built-in name ([builtinAsPackage]) while its saved result kept the name it ran under,
+     * or the other way round once a package of that name is installed. Both sides map to one name.
+     */
+    fun historyName(name: String): String = builtinAsPackage[name]?.first ?: name
+
     // Name normalization precedes canonical-name rules. One pass, no retry loop.
     val ordered = listOf(
         ToolCallRepairRule(ToolCallRepairRouter.SPILLED_PARAMETER) { call -> splitSpilledParameter(call) },
+        // Before the action rule, which would read the second half as an action.
+        ToolCallRepairRule(ToolCallRepairRouter.BUILTIN_AS_PACKAGE) { call ->
+            val (target, allowed) = builtinAsPackage[call.targetName] ?: return@ToolCallRepairRule null
+            if (runCatching { isPackageName(call.targetName.substringBefore(':')) }.getOrDefault(true))
+                return@ToolCallRepairRule null
+            if (call.proxyParameters?.any { it.name != "tool_name" && it.name != "params" } == true)
+                return@ToolCallRepairRule null
+            if (allowed != null && call.arguments.any { it.name !in allowed }) return@ToolCallRepairRule null
+            call.copy(targetName = target)
+        },
         ToolCallRepairRule(ToolCallRepairRouter.ACTION_IN_TOOL_NAME) { call ->
             val match = actionSuffix.matchEntire(call.targetName) ?: return@ToolCallRepairRule null
             val (tool, action) = match.destructured

@@ -490,7 +490,15 @@ open class GeminiProvider(
         val name: String,
         val id: String?,
         val matchingName: String = name,
-    )
+    ) {
+        companion object {
+            fun of(functionCall: JSONObject) = GeminiPendingFunctionCall(
+                name = functionCall.optProviderToolName().orEmpty(),
+                id = functionCall.optString("id", "").trim().takeIf { it.isNotEmpty() },
+                matchingName = StructuredToolCallBridge.toolCallName(functionCall),
+            )
+        }
+    }
 
     private fun decodeGeminiThoughtSignature(signatureBase64: String): String? {
         return try {
@@ -1015,13 +1023,7 @@ open class GeminiProvider(
             )
 
             queuedFunctionCalls.forEach { functionCall ->
-                openFunctionCalls.add(
-                    GeminiPendingFunctionCall(
-                        name = functionCall.optProviderToolName().orEmpty(),
-                        id = functionCall.optString("id", "").trim().takeIf { it.isNotEmpty() },
-                        matchingName = StructuredToolCallBridge.toolCallName(functionCall),
-                    )
-                )
+                openFunctionCalls.add(GeminiPendingFunctionCall.of(functionCall))
             }
             queuedAssistantToolText = null
             queuedAssistantThoughtSignature = null
@@ -1049,17 +1051,7 @@ open class GeminiProvider(
                     }
                     partsArray.put(part)
                     part.optJSONObject("functionCall")?.let { functionCall ->
-                        openFunctionCalls.add(
-                            GeminiPendingFunctionCall(
-                                name = functionCall.optProviderToolName().orEmpty(),
-                                matchingName = StructuredToolCallBridge.toolCallName(functionCall),
-                                id =
-                                    functionCall
-                                        .optString("id", "")
-                                        .trim()
-                                        .takeIf { it.isNotEmpty() },
-                            )
-                        )
+                        openFunctionCalls.add(GeminiPendingFunctionCall.of(functionCall))
                     }
                 }
             }
@@ -1207,22 +1199,27 @@ open class GeminiProvider(
                             val partsArray = JSONArray()
                             val followingMedia = JSONArray()
                             val unmatchedImages = StringBuilder()
-                            for (response in responsesList) {
+                            // Paired like every other provider (old terminal and package-style names,
+                            // calls repaired since they ran); the response keeps Gemini's own name and id.
+                            val candidates = openFunctionCalls.mapIndexed { index, call ->
+                                StructuredToolCallBridge.OpenToolCall(index.toString(), call.matchingName)
+                            }.toMutableList()
+                            val callFor = StructuredToolCallBridge.consumeMatchingToolCalls(
+                                candidates, responsesList.map { it.optString("name", "") }
+                            ).associate { it.resultIndex to openFunctionCalls[it.call.id.toInt()] }
+                            // What the matcher left open, in the same order.
+                            val stillOpen = candidates.map { openFunctionCalls[it.id.toInt()] }
+                            openFunctionCalls.clear()
+                            openFunctionCalls.addAll(stillOpen)
+                            responsesList.forEachIndexed responses@{ responseIndex, response ->
                                 val mergedImages = response.remove(MERGED_IMAGES) as? String
-                                // A result saved before the terminal was built in names its old tool.
-                                val resultName = com.ai.assistance.operit.core.tools.TerminalTools
-                                    .canonical(response.optString("name", "").trim())
-                                val callIndex = openFunctionCalls.indexOfFirst {
-                                    resultName.isNotBlank() &&
-                                        com.ai.assistance.operit.core.tools.TerminalTools.canonical(it.matchingName) == resultName
-                                }
-                                if (callIndex < 0) {
+                                val pendingCall = callFor[responseIndex]
+                                if (pendingCall == null) {
                                     logDebug("忽略未匹配的Gemini functionResponse")
                                     // Images merged into this result were ordinary input before; keep them.
                                     mergedImages?.let { unmatchedImages.append('\n').append(it) }
-                                    continue
+                                    return@responses
                                 }
-                                val pendingCall = openFunctionCalls.removeAt(callIndex)
                                 if (pendingCall.name.isNotBlank()) {
                                     response.put("name", pendingCall.name)
                                 }

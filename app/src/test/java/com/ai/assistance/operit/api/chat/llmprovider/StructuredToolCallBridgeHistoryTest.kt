@@ -169,6 +169,52 @@ class StructuredToolCallBridgeHistoryTest {
     }
 
     @Test
+    fun `a call read again under its built-in name still pairs with the result saved under the package-style name`() {
+        val openToolCalls = mutableListOf(
+            StructuredToolCallBridge.OpenToolCall("call-1", "browser_navigate"),
+            StructuredToolCallBridge.OpenToolCall("call-2", "orbit_vault:orbit_vault"),
+        )
+        val matched = StructuredToolCallBridge.consumeMatchingToolCalls(openToolCalls,
+            listOf("browser:browser_goto", "orbit_vault"))
+        assertEquals(listOf("call-1", "call-2"), matched.map { it.call.id })
+        assertTrue(openToolCalls.isEmpty())
+    }
+
+    @Test
+    fun `a real package tool keeps its own result next to the built-in of the folded name`() {
+        val openToolCalls = mutableListOf(
+            StructuredToolCallBridge.OpenToolCall("builtin", "browser_navigate"),
+            StructuredToolCallBridge.OpenToolCall("package", "browser:browser_goto"),
+        )
+        val matched = StructuredToolCallBridge.consumeMatchingToolCalls(openToolCalls, listOf("browser:browser_goto"))
+        assertEquals(listOf("package"), matched.map { it.call.id })
+        assertEquals(listOf("builtin"), openToolCalls.map { it.id })
+    }
+
+    @Test
+    fun `a whole batch of one tool pairs in call order whichever of its names each side reads as`() {
+        // Calls as read today, results as saved; a call reads as the package-style name or the
+        // built-in depending on today's packages and rules, not on what it ran as.
+        fun pair(calls: List<String>, results: List<String>) =
+            StructuredToolCallBridge.consumeMatchingToolCalls(
+                calls.mapIndexed { i, name -> StructuredToolCallBridge.OpenToolCall("call-$i", name) }.toMutableList(),
+                results,
+            ).map { it.resultIndex to it.call.id }
+        val inOrder = listOf(0 to "call-0", 1 to "call-1")
+        // The package was removed after the first call ran as it.
+        assertEquals(inOrder, pair(listOf("browser_navigate", "browser_navigate"), listOf("browser:browser_goto", "browser_navigate")))
+        // Only the first of two package-style calls is repaired today.
+        assertEquals(inOrder, pair(listOf("browser_navigate", "browser:browser_goto"), listOf("browser_navigate", "browser:browser_goto")))
+        // Both ran as the package-style name before the repair existed.
+        assertEquals(inOrder, pair(listOf("browser_navigate", "browser:browser_goto"), listOf("browser:browser_goto", "browser:browser_goto")))
+        // Both ran as the built-in; a package of that name was installed later.
+        assertEquals(inOrder, pair(listOf("browser:browser_goto", "browser_navigate"), listOf("browser_navigate", "browser_navigate")))
+        // An older version saved the denied package call's result first; the names still tell them apart.
+        assertEquals(listOf(0 to "call-1", 1 to "call-0"),
+            pair(listOf("browser_navigate", "browser:browser_goto"), listOf("browser:browser_goto", "browser_navigate")))
+    }
+
+    @Test
     fun `Gemini package proxy result matches concrete tool and retains proxy identity`() {
         val geminiFunctionCall =
             JSONObject().apply {

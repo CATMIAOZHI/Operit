@@ -411,6 +411,29 @@ internal object OrbitMailAccounts {
     private fun signInNeeded(account: OrbitMailAccount) = OrbitMailSignInNeeded(
         "${account.email} needs to be connected again: ask the user to open Orbit settings → Connectors and sign in again")
 
+    /**
+     * The provider refused [token] for [accountId] outright (not a refresh away): marks the account
+     * as needing a sign-in, unless it was signed in again or refreshed since (its stored token is
+     * another one; then the action may simply be tried again). Returns the error to report.
+     */
+    suspend fun refused(context: Context, orbitId: String, accountId: String, token: String): Exception =
+        withContext(Dispatchers.IO) {
+            // Read, compared and written under one lock, so a refresh that just stored a new token is kept.
+            lock.withLock {
+                val all = readLocked(context, orbitId)
+                val json = all.firstOrNull { it.optString("id") == accountId }
+                    ?: return@withLock OrbitMailSignInNeeded("That mailbox is no longer connected")
+                val account = checkNotNull(account(json))
+                if (account.needsSignIn) return@withLock signInNeeded(account)
+                if (json.optString("access_token") != token) {
+                    return@withLock IllegalStateException("${account.email} was just signed in again; try again")
+                }
+                json.put("needs_sign_in", true).remove("access_token")
+                writeLocked(context, orbitId, all)
+                signInNeeded(account)
+            }
+        }
+
     private suspend fun refresh(provider: OrbitMailProvider, refreshToken: String): Tokens {
         val client = OrbitMailClients.of(provider)
         val form = FormBody.Builder().add("grant_type", "refresh_token").add("client_id", client.clientId)
