@@ -99,7 +99,8 @@ internal object OrbitChatCards {
                 PAGE_ORBIT_MODELS -> if (english) "Models" else "模型"
                 PAGE_NOTIFICATIONS -> if (english) "Notifications" else "通知"
                 PAGE_MCP -> if (english) "MCP settings" else "MCP 设置"
-                PAGE_CONNECTORS -> if (english) "Connectors" else "连接器"
+                PAGE_CONNECTORS -> OrbitConnectorCatalog.byId(o?.optString("connector"))?.name
+                    ?: if (english) "Connectors" else "连接器"
                 else -> ""
             }
             IMAGE -> (if (english) "Picture" else "图片") to field("name")

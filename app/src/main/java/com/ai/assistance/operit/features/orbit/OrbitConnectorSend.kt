@@ -47,7 +47,9 @@ internal object OrbitConnectorSend {
      */
     private val ORBIT_SENDING = setOf(MAIL_SEND, CALENDAR_CHANGE)
 
-    fun confirmsEach(toolName: String?): Boolean = toolName in ORBIT_SENDING
+    /** Mail sending and calendar changes, by their own name or a connector package's ("orbit_gmail:mail_send"). */
+    fun confirmsEach(toolName: String?): Boolean =
+        toolName != null && com.ai.assistance.operit.core.tools.OrbitConnectorPackages.canonical(toolName) in ORBIT_SENDING
 
     /** A card for one of Orbit's own tools: its title, what it shows, and the exact call the app makes once allowed. */
     class Prepared(val title: String, val detail: String, val params: List<ToolParameter>)
@@ -56,7 +58,7 @@ internal object OrbitConnectorSend {
 
     /** A package or MCP tool ("package:tool") that sends something out in the user's name. */
     fun isSendTool(toolName: String): Boolean {
-        if (toolName in ORBIT_SENDING) return true
+        if (confirmsEach(toolName)) return true
         if (':' !in toolName || toolName in NOT_SENDING) return false
         return toolName in BUILT_IN || sendingName.containsMatchIn(words(toolName.substringAfter(':')))
     }
@@ -100,12 +102,26 @@ internal object OrbitConnectorSend {
         }
         // Mail shows the message as it will go out (final recipients, subject, text, quote), the
         // calendar the exact change, and the card keeps exactly that; other tools show their call.
-        val mail = tool.name == MAIL_SEND
+        // A connector package's call is worked out with only its service's accounts, and stored
+        // under the native tool's name with the account it chose.
+        val alias = com.ai.assistance.operit.core.tools.OrbitConnectorPackages.alias(tool.name)
+        val native = com.ai.assistance.operit.core.tools.OrbitConnectorPackages.canonical(tool.name)
+        // The old tool names only run cards already made; a new mail or change goes through a connector.
+        if (alias == null && tool.name in ORBIT_SENDING) {
+            return "$PREFIX\nNot ${if (tool.name == MAIL_SEND) "sent" else "changed"}. ${tool.name} is now part of each " +
+                "mail connector's package: find it with orbit_connectors search, load its package with use_package, " +
+                "and call that package's tool instead."
+        }
+        val mail = native == MAIL_SEND
         val verb = if (mail) "sent" else "changed"
         val prepared = if (confirmsEach(tool.name)) {
             try {
-                if (mail) com.ai.assistance.operit.core.tools.OrbitMailTools.prepare(context, orbit, tool)
-                else com.ai.assistance.operit.core.tools.OrbitCalendarTools.prepare(context, orbit, tool)
+                val call = tool.copy(name = native)
+                val make: suspend () -> Prepared = {
+                    if (mail) com.ai.assistance.operit.core.tools.OrbitMailTools.prepare(context, orbit, call)
+                    else com.ai.assistance.operit.core.tools.OrbitCalendarTools.prepare(context, orbit, call)
+                }
+                if (alias != null) com.ai.assistance.operit.core.tools.OrbitConnectorPackages.scoped(alias) { make() } else make()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -127,7 +143,7 @@ internal object OrbitConnectorSend {
                 "user to read on an approval card. Split it into shorter messages and send them one by one."
         }
         val title = prepared?.title ?: context.getString(R.string.orbit_send_card_title, tool.name)
-        val action = JSONObject().put("type", RUN_TOOL).put("tool", tool.name).put("params", JSONArray().apply {
+        val action = JSONObject().put("type", RUN_TOOL).put("tool", if (prepared != null) native else tool.name).put("params", JSONArray().apply {
             shown.forEach { put(JSONObject().put("name", it.name).put("value", it.value)) }
         }).toString()
         val approval = try {

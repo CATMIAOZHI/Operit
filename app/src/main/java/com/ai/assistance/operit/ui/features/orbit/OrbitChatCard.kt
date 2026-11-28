@@ -101,7 +101,11 @@ internal val LocalOrbitCardsInApp = androidx.compose.runtime.compositionLocalOf<
 fun OrbitChatCard(source: String) {
     val card = remember(source) { runCatching { JSONObject(source.trim()) }.getOrNull() } ?: return
     val inApp = LocalOrbitCardsInApp.current
-    if (inApp != null && card.optString("kind") in inAppKinds) {
+    // A connector card keeps its own look there, with a button that opens the chat in the app.
+    val connectorCard = card.optString("kind") == OrbitChatCards.OPEN_PAGE &&
+        card.optString("page") == OrbitChatCards.PAGE_CONNECTORS &&
+        com.ai.assistance.operit.features.orbit.OrbitConnectorCatalog.byId(card.optString("connector")) != null
+    if (inApp != null && card.optString("kind") in inAppKinds && !connectorCard) {
         OrbitInAppCard(inApp)
         return
     }

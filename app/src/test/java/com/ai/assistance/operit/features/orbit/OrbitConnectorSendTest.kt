@@ -29,6 +29,27 @@ class OrbitConnectorSendTest {
     }
 
     @Test
+    fun connectorPackageToolsKeepTheSameRules() {
+        val builtIn: (String) -> Boolean = { false }
+        // The Gmail and Outlook packages' sending and changing tools always ask, card by card.
+        for (name in listOf("orbit_gmail:mail_send", "orbit_outlook:mail_send", "orbit_gmail:calendar_change", "orbit_outlook:calendar_change")) {
+            assertTrue(name, OrbitConnectorSend.isSendTool(name))
+            assertTrue(name, OrbitConnectorSend.confirmsEach(name))
+            assertEquals(name, com.ai.assistance.operit.ui.permissions.PermissionLevel.ASK,
+                com.ai.assistance.operit.ui.permissions.orbitDefaultPermissionLevel(name, true, builtIn))
+        }
+        // Their reading tools run without a review, like Orbit's own tools.
+        for (name in listOf("orbit_gmail:mail", "orbit_outlook:calendar")) {
+            assertFalse(name, OrbitConnectorSend.isSendTool(name))
+            assertEquals(name, com.ai.assistance.operit.ui.permissions.PermissionLevel.ALLOW,
+                com.ai.assistance.operit.ui.permissions.orbitDefaultPermissionLevel(name, false, builtIn))
+        }
+        // Another package that only shares the prefix is reviewed like any other.
+        assertEquals(com.ai.assistance.operit.ui.permissions.PermissionLevel.AUTO_REVIEW,
+            com.ai.assistance.operit.ui.permissions.orbitDefaultPermissionLevel("orbit_gmail:delete_all", false, builtIn))
+    }
+
+    @Test
     fun publicParametersAreAccepted() {
         val parameters = listOf(ToolParameter("text", "hello"), ToolParameter("recipient", "123"))
         assertEquals(parameters, OrbitConnectorSend.publicParameters(parameters))

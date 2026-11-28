@@ -354,6 +354,8 @@ class AIToolHandler private constructor(private val context: Context) {
      */
     fun getToolExecutor(toolName: String): ToolExecutor? {
         // The terminal's old package names ("super_admin:terminal") reach the built-in terminal.
+        // A connector's reserved tool names always reach Orbit's own executors.
+        if (OrbitConnectorPackages.isReserved(toolName)) return OrbitConnectorPackages.executor(toolName)
         return availableTools[toolName] ?: availableTools[TerminalTools.canonical(toolName)]
     }
 
@@ -386,6 +388,18 @@ class AIToolHandler private constructor(private val context: Context) {
     fun getToolExecutorOrActivate(requestedName: String): ToolExecutor? {
         // The terminal's old package names ("super_admin:terminal") reach the built-in terminal.
         val toolName = TerminalTools.canonical(requestedName)
+        // A connector's reserved package names only ever reach Orbit's own executors: nothing else
+        // registered under that name (an MCP server, a package) runs.
+        if (OrbitConnectorPackages.isReserved(toolName)) {
+            if (!defaultToolsRegistered.get()) {
+                try {
+                    registerDefaultTools()
+                } catch (e: Exception) {
+                    AppLogger.e(TAG, "Failed to register default tools before executing tool $toolName", e)
+                }
+            }
+            return OrbitConnectorPackages.executor(toolName)
+        }
         var executor = availableTools[toolName]
 
         if (executor == null && !defaultToolsRegistered.get()) {

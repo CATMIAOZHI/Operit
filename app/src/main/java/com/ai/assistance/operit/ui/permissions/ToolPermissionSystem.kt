@@ -495,7 +495,11 @@ class ToolPermissionSystem private constructor(private val context: Context) {
         val masterSwitch = PermissionLevel.fromString(preferences[MASTER_SWITCH] ?: DEFAULT_MASTER_SWITCH)
         val key = toolPermissionKey(toolName)
         if (isOrbitChat(callerChatId)) {
-            val stored = preferences[orbitToolPermissionKey(toolName)]?.let { PermissionLevel.fromString(it) }
+            // A connector package's tool keeps what the user chose for the mail or calendar tool it replaced.
+            val stored = (preferences[orbitToolPermissionKey(toolName)]
+                ?: com.ai.assistance.operit.core.tools.OrbitConnectorPackages.alias(toolName)
+                    ?.let { preferences[orbitToolPermissionKey(it.kind.canonical)] })
+                ?.let { PermissionLevel.fromString(it) }
             return orbitPermissionLevel(
                 storedToolLevel = stored,
                 defaultToolLevel = orbitDefaultPermissionLevel(
@@ -1320,8 +1324,10 @@ private val ORBIT_FULL_ACCESS = androidx.datastore.preferences.core.booleanPrefe
  */
 internal fun isOrbitInternalTool(toolName: String): Boolean =
     // A package's tools are named "package:tool"; only the built-in memory review package counts,
-    // so a package that merely calls itself "orbit_…" is reviewed like any other.
-    if (':' in toolName) toolName.startsWith("memory_review:")
+    // and a connector's reading tools, which are Orbit's own mail and calendar tools under a
+    // reserved package name; a package that merely calls itself "orbit_…" is reviewed like any other.
+    if (':' in toolName) toolName.startsWith("memory_review:") ||
+        com.ai.assistance.operit.core.tools.OrbitConnectorPackages.isReadTool(toolName)
     else toolName.startsWith("orbit_") ||
         toolName == "memory_review" ||
         toolName == "use_package" || toolName == "search_chat_history" ||

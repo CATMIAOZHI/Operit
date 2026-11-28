@@ -1,6 +1,8 @@
 package com.ai.assistance.operit.features.orbit
 
 import android.content.Context
+import androidx.annotation.StringRes
+import com.ai.assistance.operit.R
 
 /**
  * Every connector Orbit can offer, searched on demand: the list is never put into a prompt, so it
@@ -8,6 +10,9 @@ import android.content.Context
  * and which tools that brings; [accounts] reads which accounts this Orbit has connected.
  */
 internal object OrbitConnectorCatalog {
+    /** One connected account: its address, and whether the user must sign in again. */
+    class Account(val email: String, val needsSignIn: Boolean)
+
     class Connector(
         val id: String,
         val name: String,
@@ -15,16 +20,21 @@ internal object OrbitConnectorCatalog {
         val aliases: List<String>,
         val summary: String,
         val capabilities: List<String>,
-        /** The tools Orbit gets once an account is connected. */
-        val tools: List<String>,
-        val accounts: suspend (Context, String) -> List<String>,
+        /** The package Orbit loads with use_package once an account is connected. */
+        val packageName: String,
+        val accounts: suspend (Context, String) -> List<Account>,
+        /** What the connectors page shows under its name. */
+        @param:StringRes val description: Int,
+        /** A Lucide icon name for its tile. */
+        val icon: String,
+        /** The mailbox sign-in it uses; null for a connector that signs in another way. */
+        val mail: OrbitMailProvider? = null,
     )
 
-    private suspend fun mailAccounts(context: Context, orbitId: String, provider: OrbitMailProvider): List<String> =
+    private suspend fun mailAccounts(context: Context, orbitId: String, provider: OrbitMailProvider): List<Account> =
         if (!OrbitMailAccounts.connected(context, orbitId)) emptyList()
-        else OrbitMailAccounts.list(context, orbitId).filter { it.provider == provider }.map { it.email }
-
-    private val mailTools = listOf("orbit_mail", "orbit_mail_send", "orbit_calendar", "orbit_calendar_change")
+        else OrbitMailAccounts.list(context, orbitId).filter { it.provider == provider }
+            .map { Account(it.email, it.needsSignIn) }
 
     val all: List<Connector> = listOf(
         Connector(
@@ -33,8 +43,11 @@ internal object OrbitConnectorCatalog {
                 "google calendar", "谷歌日历", "日历", "calendar", "google contacts", "通讯录", "联系人", "contacts"),
             summary = "Google account: Gmail mail, Google Calendar and Google Contacts.",
             capabilities = listOf("mail", "calendar", "contacts"),
-            tools = mailTools,
+            packageName = "orbit_gmail",
             accounts = { c, o -> mailAccounts(c, o, OrbitMailProvider.GMAIL) },
+            description = R.string.orbit_connector_gmail_desc,
+            icon = "mail",
+            mail = OrbitMailProvider.GMAIL,
         ),
         Connector(
             id = "outlook", name = "Outlook",
@@ -42,12 +55,24 @@ internal object OrbitConnectorCatalog {
                 "微软邮箱", "邮箱", "邮件", "mail", "email", "outlook calendar", "日历", "calendar", "通讯录", "联系人", "contacts"),
             summary = "Microsoft account (Outlook.com, Hotmail, Microsoft 365): mail, calendar and contacts.",
             capabilities = listOf("mail", "calendar", "contacts"),
-            tools = mailTools,
+            packageName = "orbit_outlook",
             accounts = { c, o -> mailAccounts(c, o, OrbitMailProvider.OUTLOOK) },
+            description = R.string.orbit_connector_outlook_desc,
+            icon = "mail",
+            mail = OrbitMailProvider.OUTLOOK,
         ),
     )
 
     fun byId(id: String?): Connector? = all.firstOrNull { it.id == id?.trim()?.lowercase() }
+
+    /** The connector an account of [provider] belongs to. */
+    fun forMail(provider: OrbitMailProvider): Connector? = all.firstOrNull { it.mail == provider }
+
+    /** [connector]'s accounts as last read, without reading anything; null when not known yet. */
+    fun cachedAccounts(connector: Connector, orbitId: String): List<Account>? {
+        val provider = connector.mail ?: return null
+        return OrbitMailAccounts.cached(orbitId)?.filter { it.provider == provider }?.map { Account(it.email, it.needsSignIn) }
+    }
 
     /** The connectors matching [query], best first; an empty query lists them in catalog order. */
     fun search(query: String): List<Connector> {
@@ -63,7 +88,8 @@ internal object OrbitConnectorCatalog {
         c.id == word || c.name.lowercase() == word -> 10
         c.name.lowercase().contains(word) -> 6
         c.aliases.any { it == word } -> 4
-        c.aliases.any { it.contains(word) || (word.length >= 2 && word.contains(it) && it.length >= 2) } -> 2
+        // Only words the query is part of: "gmail" does not find Outlook through its "mail".
+        c.aliases.any { it.contains(word) } -> 2
         c.capabilities.any { it == word } || c.summary.lowercase().contains(word) -> 1
         else -> 0
     }

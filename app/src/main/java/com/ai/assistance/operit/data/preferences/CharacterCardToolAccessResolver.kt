@@ -64,6 +64,8 @@ data class ResolvedCharacterCardToolAccess(
     }
 
     fun isExternalSourceAllowed(sourceName: String): Boolean {
+        // A connector package is the Orbit's own mail and calendar, gated by the Orbit, not a role card.
+        if (com.ai.assistance.operit.core.tools.OrbitConnectorPackages.isPackage(sourceName)) return true
         // A package switched off for this chat stays off even if another chat loaded its tools.
         if (!isPackageInScope(sourceName)) return false
         if (!customEnabled) return true
@@ -76,6 +78,8 @@ data class ResolvedCharacterCardToolAccess(
     /** False only for a known package that is switched off for this chat. */
     fun isPackageInScope(sourceName: String): Boolean {
         val name = sourceName.trim()
+        // A connector is the Orbit's own package; another source of the same name never switches it off.
+        if (com.ai.assistance.operit.core.tools.OrbitConnectorPackages.isPackage(name)) return true
         if (mcpScope != null && name in knownMcpNames && name !in mcpScope) return false
         return name !in knownPackageNames || name in scopePackageNames
     }

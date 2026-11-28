@@ -492,6 +492,17 @@ private fun OrbitChatPage(
             openOver(sub)
         }
     }
+    // A connector card opens the connectors page with that connector's sign-in shown (for one
+    // account, when it has to be signed in to again).
+    var openConnectorId by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
+    var openConnectorAccount by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
+    val openConnector: (String, String?) -> Unit = remember(orbit.id) {
+        { id, account ->
+            openConnectorAccount = account
+            openConnectorId = id
+            openOver(OrbitSubPage.CONNECTORS)
+        }
+    }
     val linkScope = rememberCoroutineScope()
     val chatLinks = remember(orbit.id) {
         OrbitChatLinks(
@@ -1009,7 +1020,16 @@ private fun OrbitChatPage(
             )
             OrbitSubPage.CHANNELS -> OrbitChannelsPage(orbit, onBack = back,
                 onOpenWeixin = { push(OrbitSubPage.WEIXIN) })
-            OrbitSubPage.CONNECTORS -> OrbitConnectorsPage(orbit, onBack = back)
+            OrbitSubPage.CONNECTORS -> OrbitConnectorsPage(orbit, onBack = back, startConnector = openConnectorId,
+                startAccount = openConnectorAccount,
+                // Also not while the side menu's chat search covers the page.
+                isOnTop = {
+                    stackNames.split(',').lastOrNull() == OrbitSubPage.CONNECTORS.name && !sidebarSearch
+                },
+                onStarted = {
+                    openConnectorId = null
+                    openConnectorAccount = null
+                })
             OrbitSubPage.WEIXIN -> OrbitWeixinPage(orbit, onBack = back, onOpenChat = { chat ->
                 talkChatId = chat
                 tab = OrbitTab.CHAT
@@ -1248,6 +1268,7 @@ private fun OrbitChatPage(
                 CompositionLocalProvider(
                     LocalOrbitChatLook provides !devView,
                     LocalOrbitOpenPage provides openCardPage,
+                    LocalOrbitOpenConnector provides openConnector,
                     // Keeping, copying and sharing messages of the chat on screen.
                     LocalOrbitMessageHost provides
                         if (devView) null else {
@@ -2397,7 +2418,7 @@ private fun OrbitSettingsPage(
                 OrbitSettingsLink("packages", R.string.orbit_packages_title, "package", onOpenPackages),
                 OrbitSettingsLink("mcp", R.string.orbit_mcp_config_title, "server-cog", onOpenMcp),
                 OrbitSettingsLink("channels", R.string.orbit_channels_title, "message-circle", onOpenChannels),
-                OrbitSettingsLink("connectors", R.string.orbit_connectors_title, "mail", onOpenConnectors),
+                OrbitSettingsLink("connectors", R.string.orbit_connectors_title, "plug", onOpenConnectors),
                 OrbitSettingsLink("phone_permissions", R.string.orbit_phone_permissions, "hand", onOpenPhonePermissions),
                 OrbitSettingsLink("automation", R.string.orbit_automation_settings_title, "scan-line", onOpenAutomation),
                 OrbitSettingsLink("components", R.string.components_title, "boxes", onOpenComponents),
@@ -2706,7 +2727,7 @@ private fun orbitSettingsEntries(
         add(entry(R.string.orbit_notification_settings, R.string.orbit_phone_notify_note, "bell", messages, onOpenNotificationSettings))
         add(entry(R.string.orbit_speech_card_title, R.string.orbit_speech_row, "audio-lines", messages, onOpenSpeech))
         add(entry(R.string.orbit_channels_title, R.string.orbit_channels_row, "message-circle", tools, onOpenChannels))
-        add(entry(R.string.orbit_connectors_title, R.string.orbit_connectors_row, "mail", tools, onOpenConnectors))
+        add(entry(R.string.orbit_connectors_title, R.string.orbit_connectors_row, "plug", tools, onOpenConnectors))
         add(entry(R.string.orbit_phone_permissions, R.string.orbit_phone_permissions_row, "hand", device, onOpenPhonePermissions))
         add(entry(R.string.orbit_automation_settings_title, R.string.orbit_automation_settings_row, "scan-line", device, onOpenAutomation))
         add(entry(R.string.components_title, R.string.orbit_components_row, "boxes", device, onOpenComponents))

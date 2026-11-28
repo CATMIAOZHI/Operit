@@ -1286,6 +1286,10 @@ object AIMessageManager {
             if (packageName.isBlank()) {
                 return
             }
+            // A connector's description is loaded again only when Orbit asks for it.
+            if (com.ai.assistance.operit.core.tools.OrbitConnectorPackages.isPackage(packageName)) {
+                return
+            }
 
             val existing = packageUsage[packageName]
             if (existing == null) {

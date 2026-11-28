@@ -109,8 +109,6 @@ internal object OrbitCalendarTools {
 
     // ---- reading ----
 
-    fun execute(context: Context, tool: AITool): ToolResult = runBlockingIoPreservingToolRuntimeContext { run(context, tool) }
-
     suspend fun run(context: Context, tool: AITool): ToolResult = try {
         val a = args(tool)
         val orbitId = orbitOf(context).id
@@ -292,8 +290,6 @@ internal object OrbitCalendarTools {
         fun description(value: String) { text.append('\n').append(if (english) "Description:\n" else "说明：\n").append(value).append('\n') }
         fun done() = text.toString().trimEnd()
     }
-
-    fun executeChange(context: Context, tool: AITool): ToolResult = runBlockingIoPreservingToolRuntimeContext { runChange(context, tool) }
 
     /** The tool the model calls. It never changes anything: it only puts the card in the chat. */
     suspend fun runChange(context: Context, tool: AITool): ToolResult = try {

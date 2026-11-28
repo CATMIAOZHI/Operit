@@ -145,6 +145,7 @@ object OrbitCompanion {
         // Its vault and forget plan are encrypted outside the Orbit's folder.
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { OrbitSecretFile.deleteAllForOrbit(appContext, orbitId) }
         OrbitVault.forgetCached(orbitId)
+        OrbitMailAccounts.forgetCached(orbitId)
         // Model-only task chats are independent NORMAL nodes, not children in the archive graph.
         val history = com.ai.assistance.operit.data.repository.ChatHistoryManager.getInstance(appContext)
         val chatDao = com.ai.assistance.operit.data.db.AppDatabase.getDatabase(appContext).chatDao()

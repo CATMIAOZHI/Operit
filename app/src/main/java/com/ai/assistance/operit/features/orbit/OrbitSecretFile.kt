@@ -21,6 +21,8 @@ internal class OrbitSecretFile(
     fun delete() { Files.deleteIfExists(file.toPath()) }
     /** Whether anything is stored, without decrypting it. */
     fun exists(): Boolean = file.exists()
+    /** Changes when the stored file does (time and size), read without decrypting it; 0 when there is none. */
+    fun stamp(): Long = if (file.exists()) file.lastModified() * 31 + file.length() else 0L
     fun read(): String? {
         if (!file.exists()) return null
         require(file.length() in 30L..(maxPlainBytes.toLong() + 29)) { "Invalid protected store" }
