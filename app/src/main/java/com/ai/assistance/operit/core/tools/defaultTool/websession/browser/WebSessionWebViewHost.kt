@@ -113,6 +113,60 @@ internal class WebSessionWebViewHost {
     val isUserZoomed: Boolean get() = userZoom > 1f
 
     /**
+     * Whether the page has a size of its own (a desktop tab), so it is shown as a picture fitted into
+     * the screen that two fingers zoom as a whole; a page that takes the view's size zooms itself.
+     */
+    val zoomsAsPicture: Boolean
+        get() = viewportWidthCssPx != null && viewportHeightCssPx != null &&
+            container?.let { target -> activePage?.view?.parent === target } == true
+
+    /**
+     * Whether a zoomed picture can still move by ([dx], [dy]) along the larger of the two, so a drag
+     * moves the picture first and reaches the page only once the picture is at its edge.
+     */
+    fun canMoveUserView(dx: Float, dy: Float): Boolean {
+        if (!isUserZoomed) return false
+        val target = container ?: return false
+        val webView = activePage?.view ?: return false
+        if (webView.parent !== target || target.width <= 0 || target.height <= 0) return false
+        val fit = fitBounds(target)
+        val horizontal = kotlin.math.abs(dx) >= kotlin.math.abs(dy)
+        val shown = (if (horizontal) webView.width else webView.height) * webView.scaleX
+        val range = if (horizontal) range(shown, fit.left, fit.right, target.width)
+            else range(shown, fit.top, fit.bottom, target.height)
+        val at = if (horizontal) webView.translationX else webView.translationY
+        val delta = if (horizontal) dx else dy
+        return if (delta > 0f) at < range.endInclusive - 0.5f else delta < 0f && at > range.start + 0.5f
+    }
+
+    /**
+     * Gives the page one touch of a drag the picture was moving until it reached its edge: the page
+     * was told the touch was cancelled when the picture took it, so the rest of the drag reaches it
+     * as a touch of its own, starting where the finger is. ([x], [y]) are container pixels; the
+     * container maps them onto the zoomed page.
+     */
+    fun touchPage(action: Int, downTime: Long, x: Float, y: Float): Boolean {
+        val target = container ?: return false
+        if (activePage?.view?.parent !== target) return false
+        val event = android.view.MotionEvent.obtain(downTime, android.os.SystemClock.uptimeMillis(), action, x, y, 0)
+        return try {
+            target.dispatchTouchEvent(event)
+        } finally {
+            event.recycle()
+        }
+    }
+
+    /** How far ([dx], [dy]) container pixels go on the page itself, in its CSS pixels (0 without a page). */
+    fun pageDistance(dx: Float, dy: Float): Float {
+        val target = container ?: return 0f
+        val webView = activePage?.view?.takeIf { it.parent === target } ?: return 0f
+        val screen = webView.resources.displayMetrics.density.takeIf { it.isFinite() && it > 0f } ?: 1f
+        val perCss = webView.scaleX * layoutScaleOf(activePage, screen)
+        if (!perCss.isFinite() || perCss <= 0f) return 0f
+        return kotlin.math.hypot(dx, dy) / perCss
+    }
+
+    /**
      * Zooms the page picture by [zoomChange] around ([centroidX], [centroidY]) and moves it by
      * ([panX], [panY]), all in container pixels. It never shrinks below fitting the screen.
      */
@@ -246,8 +300,14 @@ internal class WebSessionWebViewHost {
      */
     private fun place(offset: Float, shown: Float, start: Int, end: Int, length: Int): Float = when {
         shown <= end - start -> start + (end - start - shown) / 2f
-        shown <= length -> offset.coerceIn(maxOf(0f, end - shown), minOf(start.toFloat(), length - shown))
-        else -> offset.coerceIn(length - shown, 0f)
+        else -> offset.coerceIn(range(shown, start, end, length))
+    }
+
+    /** Where a picture [shown] long may start along one side; see [place]. */
+    private fun range(shown: Float, start: Int, end: Int, length: Int): ClosedFloatingPointRange<Float> = when {
+        shown <= end - start -> (start + (end - start - shown) / 2f).let { it..it }
+        shown <= length -> maxOf(0f, end - shown)..minOf(start.toFloat(), length - shown)
+        else -> (length - shown)..0f
     }
 
     /**

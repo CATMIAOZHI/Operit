@@ -40,11 +40,11 @@ internal enum class OrbitMailProvider(val id: String, val label: String) {
 /**
  * Who Orbit signs in as with Google and Microsoft. For now these are Thunderbird's published desktop
  * clients (the git-credential-email project uses the same ones); once Orbit's own clients are
- * registered, only this object changes. A sign-in asks for every scope Thunderbird asks for with a
- * mail account (Google: mail, contacts, calendar; Microsoft: IMAP, POP, SMTP, Exchange); Microsoft
- * is also asked for its calendar and contacts on Graph, another resource, whose token comes from the
- * same refresh token. `openid email` / `openid profile` only name the signed-in address. Mail is read
- * and sent over IMAP/SMTP, calendars and contacts over CalDAV/CardDAV (Google) or Graph (Microsoft).
+ * registered, only this object changes. Google is asked for what Thunderbird asks for with a mail
+ * account (mail, contacts, calendar); Microsoft for mail, calendar and contacts on Graph alone, so one
+ * token serves all three. `openid email` / `openid profile` only name the signed-in address. Everything
+ * goes over HTTPS (port 443): Gmail's API and CalDAV/CardDAV for Google, Graph for Microsoft; the IMAP
+ * and SMTP ports are closed on many networks.
  */
 internal object OrbitMailClients {
     /**
@@ -62,21 +62,19 @@ internal object OrbitMailClients {
         scope = "openid email https://mail.google.com/ https://www.googleapis.com/auth/carddav " +
             "https://www.googleapis.com/auth/calendar",
     )
+    /**
+     * Microsoft Graph: mail, calendars and contacts. A mailbox connected over IMAP before has not
+     * allowed Graph mail; refreshing it fails, and it is shown as needing a new sign-in.
+     */
+    private const val GRAPH_SCOPE = "https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/Mail.Send " +
+        "https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read " +
+        "https://graph.microsoft.com/User.Read offline_access openid profile email"
+
     val outlook = Client(
         clientId = "9e5f94bc-e8a4-4e73-b8be-63364c29d753",
         clientSecret = null,
-        scope = "https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/POP.AccessAsUser.All " +
-            "https://outlook.office.com/SMTP.Send https://outlook.office.com/EWS.AccessAsUser.All offline_access openid profile " +
-            "https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read",
-        tokenScope = "https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/POP.AccessAsUser.All " +
-            "https://outlook.office.com/SMTP.Send https://outlook.office.com/EWS.AccessAsUser.All offline_access openid profile",
-        // Mailboxes connected before the wider sign-in were granted only these; Microsoft refuses a
-        // refresh asking for more, and gives the token every scope granted for the resource anyway.
-        refreshScope = "https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send offline_access openid profile",
+        scope = GRAPH_SCOPE,
     )
-
-    /** Microsoft Graph, for calendars and contacts; granted on the sign-in page, redeemed by refreshing. */
-    const val GRAPH_SCOPE = "https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read offline_access"
 
     const val GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
     const val GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
@@ -84,7 +82,7 @@ internal object OrbitMailClients {
     const val MS_AUTH = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
     const val MS_DEVICE_CODE = "https://login.microsoftonline.com/common/oauth2/v2.0/devicecode"
     const val MS_TOKEN = "https://login.microsoftonline.com/common/oauth2/v2.0/token"
-    /** Microsoft's tenant for personal accounts (outlook.com, hotmail.com), which send through another SMTP host. */
+    /** Microsoft's tenant for personal accounts (outlook.com, hotmail.com). */
     const val MS_CONSUMER_TENANT = "9188040d-6c67-4c5b-b112-36a304b66dad"
 
     fun of(provider: OrbitMailProvider) = if (provider == OrbitMailProvider.GMAIL) gmail else outlook
@@ -118,7 +116,7 @@ internal class OrbitMailSignInNeeded(message: String) : IllegalStateException(me
 internal object OrbitMailAccounts {
     private const val STORE = "mail"
     private const val MAX_ACCOUNTS = 10
-    /** Refreshed this long before it runs out, so a slow IMAP login does not cross the end. */
+    /** Refreshed this long before it runs out, so a slow request does not cross the end. */
     private const val REFRESH_MARGIN_MS = 3 * 60_000L
     /** Guards the stored list; never held across a network call. */
     private val lock = Mutex()
@@ -147,7 +145,9 @@ internal object OrbitMailAccounts {
     }
 
     /** Tokens as a provider returned them. */
-    class Tokens(val access: String, val refresh: String?, val expiresInSeconds: Long, val idToken: String?)
+    class Tokens(val access: String, val refresh: String?, val expiresInSeconds: Long, val idToken: String?,
+        /** What the provider granted, when it says. */
+        val scope: String? = null)
 
     /** What a mail request needs: who signs in, with which token. */
     class Login(val account: OrbitMailAccount, val accessToken: String)
@@ -236,6 +236,8 @@ internal object OrbitMailAccounts {
                 .put("consumer", consumer)
                 // Microsoft keeps what the user allowed, so a later code sign-in still has calendar and contacts.
                 .put("calendar", calendar || same?.optBoolean("calendar") == true)
+                // An Outlook token from now on is a Graph one; older entries hold one for IMAP.
+                .apply { if (provider == OrbitMailProvider.OUTLOOK) put("graph", true) }
                 .put("refresh_token", refresh).put("access_token", tokens.access)
                 .put("expires_at", System.currentTimeMillis() + tokens.expiresInSeconds * 1000)
             writeLocked(context, orbitId, if (same == null) all + entry else all.map { if (it === same) entry else it })
@@ -332,7 +334,9 @@ internal object OrbitMailAccounts {
     suspend fun login(context: Context, orbitId: String, accountId: String, refused: String? = null): Login =
         withContext(Dispatchers.IO) {
             fun usable(json: JSONObject): String? = json.optString("access_token").takeIf {
-                it.isNotEmpty() && it != refused && json.optLong("expires_at") - System.currentTimeMillis() > REFRESH_MARGIN_MS
+                it.isNotEmpty() && it != refused && json.optLong("expires_at") - System.currentTimeMillis() > REFRESH_MARGIN_MS &&
+                    // A stored Outlook token from before Graph is for IMAP: refreshed for Graph instead.
+                    (json.optString("provider") != OrbitMailProvider.OUTLOOK.id || json.optBoolean("graph"))
             }
             current(context, orbitId, accountId).let { (account, json) -> usable(json)?.let { return@withContext Login(account, it) } }
             refreshing.getOrPut("$orbitId/$accountId") { Mutex() }.withLock {
@@ -351,6 +355,7 @@ internal object OrbitMailAccounts {
                 if (tokens != null && update(context, orbitId, accountId, gen) {
                         it.put("access_token", tokens.access)
                             .put("expires_at", System.currentTimeMillis() + tokens.expiresInSeconds * 1000)
+                        if (account.provider == OrbitMailProvider.OUTLOOK) it.put("graph", true)
                         // Microsoft may hand out a new refresh token; the old one then stops working.
                         tokens.refresh?.takeIf { r -> r.isNotBlank() }?.let { r -> it.put("refresh_token", r) }
                     }) return@withLock Login(account, tokens.access)
@@ -371,41 +376,12 @@ internal object OrbitMailAccounts {
     }
 
     /**
-     * A Microsoft Graph token (calendar, contacts) for an Outlook account, kept apart from its mail
-     * token: Microsoft hands out a token for one resource at a time, from the same refresh token.
-     * A refusal never marks the mailbox as needing a sign-in (mail may still work); it says that
-     * the account has to be signed in again to allow calendar and contacts.
+     * The Microsoft Graph token of an Outlook account (mail, calendar, contacts): its sign-in asks
+     * for Graph alone, so this is its one token, refreshed as [login] does.
      */
     suspend fun graphLogin(context: Context, orbitId: String, accountId: String, refused: String? = null): Login =
-        withContext(Dispatchers.IO) {
-            fun usable(json: JSONObject): String? = json.optString("graph_access_token").takeIf {
-                it.isNotEmpty() && it != refused && json.optLong("graph_expires_at") - System.currentTimeMillis() > REFRESH_MARGIN_MS
-            }
-            current(context, orbitId, accountId).let { (account, json) ->
-                check(account.provider == OrbitMailProvider.OUTLOOK) { "Not an Outlook account" }
-                usable(json)?.let { return@withContext Login(account, it) }
-            }
-            refreshing.getOrPut("$orbitId/$accountId") { Mutex() }.withLock {
-                val (account, json) = current(context, orbitId, accountId)
-                usable(json)?.let { return@withLock Login(account, it) }
-                val gen = json.optString("gen")
-                val client = OrbitMailClients.outlook
-                val form = FormBody.Builder().add("grant_type", "refresh_token").add("client_id", client.clientId)
-                    .add("refresh_token", json.optString("refresh_token")).add("scope", OrbitMailClients.GRAPH_SCOPE)
-                val tokens = try {
-                    tokenCall(OrbitMailClients.MS_TOKEN, form.build())
-                } catch (e: OrbitMailSignInNeeded) {
-                    throw OrbitMailSignInNeeded("${account.email} has not allowed calendar and contacts, or its sign-in " +
-                        "expired: ask the user to open Orbit settings → Connectors and sign this account in again in Orbit's " +
-                        "browser (signing in with a code connects mail only)")
-                }
-                if (update(context, orbitId, accountId, gen) {
-                        it.put("graph_access_token", tokens.access)
-                            .put("graph_expires_at", System.currentTimeMillis() + tokens.expiresInSeconds * 1000)
-                        tokens.refresh?.takeIf { r -> r.isNotBlank() }?.let { r -> it.put("refresh_token", r) }
-                    }) return@withLock Login(account, tokens.access)
-                error("${account.email} was just signed in again; try again")
-            }
+        login(context, orbitId, accountId, refused).also {
+            check(it.account.provider == OrbitMailProvider.OUTLOOK) { "Not an Outlook account" }
         }
 
     private fun signInNeeded(account: OrbitMailAccount) = OrbitMailSignInNeeded(
@@ -441,7 +417,16 @@ internal object OrbitMailAccounts {
         client.clientSecret?.let { form.add("client_secret", it) }
         if (provider == OrbitMailProvider.OUTLOOK) form.add("scope", client.refreshScope)
         val url = if (provider == OrbitMailProvider.GMAIL) OrbitMailClients.GOOGLE_TOKEN else OrbitMailClients.MS_TOKEN
-        return tokenCall(url, form.build())
+        val tokens = tokenCall(url, form.build())
+        // A sign-in from before Outlook moved to Graph has no Graph mail rights: only a new sign-in adds them.
+        // No scope in the answer means the same rights as asked for.
+        val granted = tokens.scope?.split(' ')?.filter { it.isNotBlank() }
+        if (provider == OrbitMailProvider.OUTLOOK && granted != null &&
+            granted.none { it.equals("Mail.ReadWrite", true) || it.endsWith("/Mail.ReadWrite", true) }
+        ) {
+            throw OrbitMailSignInNeeded("The sign-in does not cover mail over Graph")
+        }
+        return tokens
     }
 
     /**
@@ -487,6 +472,7 @@ internal object OrbitMailAccounts {
         val access = json.optString("access_token")
         check(access.isNotEmpty()) { "Sign-in response had no access token" }
         return Tokens(access, json.optString("refresh_token").takeIf { it.isNotEmpty() },
-            json.optLong("expires_in", 3600).coerceIn(60, 24 * 3600), json.optString("id_token").takeIf { it.isNotEmpty() })
+            json.optLong("expires_in", 3600).coerceIn(60, 24 * 3600), json.optString("id_token").takeIf { it.isNotEmpty() },
+            json.optString("scope").takeIf { it.isNotEmpty() })
     }
 }
