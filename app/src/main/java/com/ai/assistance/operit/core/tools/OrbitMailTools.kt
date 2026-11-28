@@ -41,7 +41,7 @@ internal object OrbitMailTools {
             ToolParameterSchema("query", description = "search：Gmail 用它自己的搜索写法（from:、subject:、has:attachment、newer_than:7d），默认搜全部邮件；Outlook 在标题、发件人和正文里找。contacts：按名字、地址、电话或公司找，不填列出全部", required = false),
             ToolParameterSchema("unread_only", "boolean", "list/search：只要未读", false),
             ToolParameterSchema("limit", "integer", "list/search/contacts：最多几条，1-50，默认20", false),
-            ToolParameterSchema("before", "integer", "list/search：上次返回的 next_before，往前接着找更早的", false),
+            ToolParameterSchema("before", description = "list/search：上次返回的 next_before，原样传回，往前接着找更早的", required = false),
             ToolParameterSchema("id", description = "read/attachment：邮件 id（来自 list/search）；mark/archive 可用逗号隔开多个，最多50", required = false),
             ToolParameterSchema("start_char", "integer", "read：从正文第几个字开始，用上次的 next_start_char 接着读", false),
             ToolParameterSchema("max_chars", "integer", "read：最多读多少字，默认6000，最多20000", false),
@@ -91,9 +91,6 @@ internal object OrbitMailTools {
     private fun int(value: String?, name: String): Int? =
         value?.let { it.toIntOrNull() ?: throw IllegalArgumentException("$name must be a whole number") }
 
-    private fun long(value: String?, name: String): Long? =
-        value?.let { it.toLongOrNull() ?: throw IllegalArgumentException("$name must be a whole number") }
-
     private fun ok(name: String, payload: Any) = ToolResult(name, true, StringResultData(payload.toString()))
     private fun fail(name: String, message: String) = ToolResult(name, false, StringResultData(""), error = message)
     private fun fail(name: String, e: Exception) = fail(name, e.message ?: e.javaClass.simpleName)
@@ -131,10 +128,10 @@ internal object OrbitMailTools {
             val limit = (int(a["limit"], "limit") ?: 20)
             val result: Any = when (action) {
                 "folders" -> OrbitMailBox.folders(context, orbitId, account)
-                "list" -> OrbitMailBox.list(context, orbitId, account, a["folder"], limit, flag(a["unread_only"]), long(a["before"], "before"))
+                "list" -> OrbitMailBox.list(context, orbitId, account, a["folder"], limit, flag(a["unread_only"]), a["before"]?.trim()?.takeIf { it.isNotEmpty() })
                 "search" -> OrbitMailBox.search(context, orbitId, account,
                     a["query"] ?: throw IllegalArgumentException("search needs query"), a["folder"], limit,
-                    flag(a["unread_only"]), long(a["before"], "before")).put("note", UNTRUSTED)
+                    flag(a["unread_only"]), a["before"]?.trim()?.takeIf { it.isNotEmpty() }).put("note", UNTRUSTED)
                 "read" -> OrbitMailBox.read(context, orbitId, account, a["id"] ?: throw IllegalArgumentException("read needs id"),
                     (int(a["start_char"], "start_char") ?: 1).coerceAtLeast(1),
                     (int(a["max_chars"], "max_chars") ?: 6000).coerceIn(500, 20_000)).put("note", UNTRUSTED)

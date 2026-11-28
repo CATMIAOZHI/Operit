@@ -304,7 +304,9 @@ internal class MemoryLearningSource(
 ) : java.io.Closeable {
     data class Batch(val text: String, val next: LearningCursor, val more: Boolean,
         val guard: com.ai.assistance.operit.features.orbit.OrbitLearningBoundary.Guard? = null,
-        val evidence: String = "")
+        val evidence: String = "",
+        /** Messages passed over because they can never be read: "message_id: reason". */
+        val skipped: List<String> = emptyList())
     private data class Prepared(val file: File, val revision: String)
     private val files = mutableMapOf<Long,Prepared>()
 
@@ -316,6 +318,7 @@ internal class MemoryLearningSource(
             LearningCursor(guard!!.cutoff + 1, thinking = thinking) else cursor
         val evidence = JSONArray()
         val output = StringBuilder()
+        val skipped = mutableListOf<String>()
         var remaining = budget
         while (remaining >= 200) {
             currentCoroutineContext().ensureActive()
@@ -330,7 +333,7 @@ internal class MemoryLearningSource(
                 position = LearningCursor(row.messageId + 1, thinking = thinking)
                 continue
             }
-            val prepared = files[row.messageId] ?: run {
+            val prepared = files[row.messageId] ?: try { run {
                 val file = File.createTempFile("learning-source-", ".txt", context.cacheDir)
                 try {
                     // Cards become their readable text in full, so the learning model sees what the user
@@ -344,6 +347,14 @@ internal class MemoryLearningSource(
                     file.writeText(CardTranscript.forReview(evidence.toString(), Int.MAX_VALUE), Charsets.UTF_8)
                     Prepared(file,"$TEXT_VERSION:${page.revision}").also { files[row.messageId]=it }
                 } catch (e: Exception) { file.delete(); throw e }
+            } } catch (e: com.ai.assistance.operit.data.repository.RecallEvidenceReader.Unparseable) {
+                // This one message can never be read (its markup is unsafe to parse), and reading it
+                // again gives the same answer: move past it instead of holding the whole range back.
+                com.ai.assistance.operit.util.AppLogger.w("MemoryLearning",
+                    "Skipped unreadable message ${row.messageId} of $chat: ${e.message}")
+                skipped += "${row.messageId}: ${e.message.orEmpty()}"
+                position = LearningCursor(row.messageId + 1, thinking = thinking)
+                continue
             }
             var offset = if (position.messageId==row.messageId && position.revision==prepared.revision &&
                 position.thinking==thinking) position.byteOffset else 0
@@ -374,7 +385,7 @@ internal class MemoryLearningSource(
             if (offset<prepared.file.length()) break
         }
         return Batch(output.toString(),position,dao.nextLearningSource(chat,position.messageId,horizon)!=null,
-            guard, evidence.toString())
+            guard, evidence.toString(), skipped)
     }
     override fun close() { files.values.forEach { it.file.delete() } }
     private companion object { const val TEXT_VERSION = "cards1" }

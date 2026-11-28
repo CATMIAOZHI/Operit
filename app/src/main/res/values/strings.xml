@@ -8783,6 +8783,7 @@
     <string name="tool_repairs_params_tool_name">去掉参数里重复的 tool_name</string>
     <string name="tool_repairs_write_file_new">把 write_file 的 new 改成 content</string>
     <string name="tool_repairs_legacy_terminal">把旧的 super_admin 终端工具名改成内置终端工具</string>
+    <string name="tool_repairs_builtin_as_package">把当成工具包调用的内置工具改成直接调用</string>
     <string name="tool_repairs_package">移除与目标工具包一致的重复 package_name</string>
     <string name="tool_repairs_flattened_proxy">从 params 文本中还原出被并入的 tool_name</string>
     <string name="tool_repairs_memory_argument">将记忆工具误写的 new_text 参数改为 content</string>

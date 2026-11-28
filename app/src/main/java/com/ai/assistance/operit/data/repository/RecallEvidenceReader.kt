@@ -8,6 +8,9 @@ import kotlinx.coroutines.ensureActive
  * thought or a protocol envelope cannot accidentally expose its body. Offsets are code points.
  */
 internal object RecallEvidenceReader {
+    /** A message whose markup cannot be read safely; reading it again gives the same result. */
+    class Unparseable(message: String) : IllegalStateException(message)
+
     data class Page(val text: String, val start: Int, val total: Int, val matched: Boolean, val revision: String) {
         val next: Int? get() = (start + text.codePointCount(0, text.length)).takeIf { matched && it < total }
     }
@@ -148,7 +151,7 @@ private class EvidenceFilter(
                 tag.clear()
             }
             // Protocol tags never need unbounded attributes. Fail visibly rather than leak data.
-            check(tag.length <= 16_384) { "History markup tag exceeds safe parsing size" }
+            if (tag.length > 16_384) throw RecallEvidenceReader.Unparseable("History markup tag exceeds safe parsing size")
         }
     }
 
@@ -177,7 +180,7 @@ private class EvidenceFilter(
             else if (hidden.last() == family) hidden.removeAt(hidden.lastIndex)
             else failed = true
         } else if (!raw.dropLast(1).trimEnd().endsWith("/")) {
-            check(hidden.size < 1024) { "History markup nesting exceeds safe parsing size" }
+            if (hidden.size >= 1024) throw RecallEvidenceReader.Unparseable("History markup nesting exceeds safe parsing size")
             hidden.add(family)
         }
     }

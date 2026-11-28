@@ -131,6 +131,31 @@ class ToolCallRepairRouterTest {
         assertNull(ToolCallRepairRouter.route(call("package_proxy", "tool_name" to "orbit_reading:where", "params" to "{}")))
     }
 
+    @Test fun builtInToolsCalledAsPackageToolsAreCalledDirectly() {
+        val packageNames = ToolCallRepairRules.isPackageName
+        try {
+            ToolCallRepairRules.isPackageName = { false }
+            val vault = ToolCallRepairRouter.route(call("package_proxy", "tool_name" to "orbit_vault:orbit_vault",
+                "params" to """{"action":"env"}"""))!!
+            assertEquals(listOf(ToolCallRepairRouter.BUILTIN_AS_PACKAGE), vault.rules)
+            assertEquals(AITool("orbit_vault", listOf(ToolParameter("action", "env"))), vault.invocation.tool)
+            val page = ToolCallRepairRouter.route(call("package_proxy", "tool_name" to "browser:browser_goto",
+                "params" to """{"url":"https://example.com"}"""))!!
+            assertEquals(AITool("browser_navigate", listOf(ToolParameter("url", "https://example.com"))), page.invocation.tool)
+            // Anything beyond the url, or more than a clean proxy, is left alone.
+            assertNull(ToolCallRepairRouter.route(call("package_proxy", "tool_name" to "browser:browser_goto",
+                "params" to """{"url":"https://example.com","wait":"load"}""")))
+            assertNull(ToolCallRepairRouter.route(call("package_proxy", "tool_name" to "browser:browser_goto",
+                "params" to """{"url":"https://example.com"}""", "timeout" to "5")))
+            // A real package of that name keeps its own tools.
+            ToolCallRepairRules.isPackageName = { it == "browser" }
+            assertNull(ToolCallRepairRouter.route(call("package_proxy", "tool_name" to "browser:browser_goto",
+                "params" to """{"url":"https://example.com"}""")))
+        } finally {
+            ToolCallRepairRules.isPackageName = packageNames
+        }
+    }
+
     private fun actionRepairCases() {
         val where = ToolCallRepairRouter.route(call("package_proxy", "tool_name" to "orbit_reading:where",
             "params" to """{"book_id":"b1"}"""))!!
