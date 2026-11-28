@@ -486,6 +486,7 @@ private fun OrbitChatPage(
                 OrbitCardPage.ORBIT_MODELS -> OrbitSubPage.MODELS
                 OrbitCardPage.NOTIFICATIONS -> OrbitSubPage.NOTIFICATION_SETTINGS
                 OrbitCardPage.MCP_CONFIG -> OrbitSubPage.MCP_CONFIG
+                OrbitCardPage.CONNECTORS -> OrbitSubPage.CONNECTORS
                 OrbitCardPage.ROLE_CARDS -> OrbitSubPage.ROLE_CARDS
             }
             openOver(sub)

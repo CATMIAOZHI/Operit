@@ -60,7 +60,7 @@ import org.json.JSONObject
 
 /** Orbit pages a chat card can open over the chat. */
 internal enum class OrbitCardPage {
-    SPEECH_SETTINGS, MODEL_CONFIG, WEIXIN, ROLE_CARDS, TOOL_ACCESS, TOOL_PERMISSIONS, ORBIT_MODELS, NOTIFICATIONS, MCP_CONFIG,
+    SPEECH_SETTINGS, MODEL_CONFIG, WEIXIN, ROLE_CARDS, TOOL_ACCESS, TOOL_PERMISSIONS, ORBIT_MODELS, NOTIFICATIONS, MCP_CONFIG, CONNECTORS,
 }
 
 /** Opens an Orbit page from a card; null where the chat cannot open pages (then the button is off). */
@@ -289,6 +289,8 @@ internal fun OrbitOpenPageCard(card: JSONObject) {
             R.string.orbit_page_card_notify_sub, R.string.orbit_page_card_notify_open, OrbitCardPage.NOTIFICATIONS)
         OrbitChatCards.PAGE_MCP -> Look("server", R.string.orbit_page_card_mcp_title,
             R.string.orbit_page_card_mcp_sub, R.string.orbit_page_card_mcp_open, OrbitCardPage.MCP_CONFIG)
+        OrbitChatCards.PAGE_CONNECTORS -> Look("mail", R.string.orbit_page_card_connectors_title,
+            R.string.orbit_page_card_connectors_sub, R.string.orbit_page_card_connectors_open, OrbitCardPage.CONNECTORS)
         else -> return
     }
     CardColumn {

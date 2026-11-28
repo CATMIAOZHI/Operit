@@ -161,6 +161,7 @@ internal object OrbitMailBox {
 
     /** Signs in once over IMAP and SMTP with a fresh token, so a wrong account never looks connected. */
     suspend fun verify(provider: OrbitMailProvider, email: String, accessToken: String, consumer: Boolean) = offThread { sockets ->
+        if (provider == OrbitMailProvider.GMAIL) probeGmailApi(accessToken)
         val session = session(email, sockets)
         val store = session.getStore("imaps")
         try {
@@ -179,6 +180,25 @@ internal object OrbitMailBox {
         } finally {
             runCatching { transport.close() }
         }
+    }
+
+    /**
+     * Diagnostic: whether this sign-in may use the Gmail API over HTTPS (port 443), for networks that
+     * close the mail ports. Logs only the status and Google's error reason, never the token or mail.
+     */
+    private fun probeGmailApi(accessToken: String) {
+        val outcome = runCatching {
+            val request = okhttp3.Request.Builder().url("https://gmail.googleapis.com/gmail/v1/users/me/profile")
+                .header("Authorization", "Bearer $accessToken").build()
+            OrbitMailAccounts.http.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty().take(4000)
+                val error = runCatching { JSONObject(body).optJSONObject("error") }.getOrNull()
+                val reason = error?.optJSONArray("errors")?.optJSONObject(0)?.optString("reason").orEmpty()
+                val detail = error?.optJSONArray("details")?.optJSONObject(0)?.optString("reason").orEmpty()
+                "HTTP ${response.code} status=${error?.optString("status").orEmpty()} reason=$reason detail=$detail"
+            }
+        }.getOrElse { "${it.javaClass.simpleName}: ${it.message.orEmpty().take(200)}" }
+        com.ai.assistance.operit.util.AppLogger.i("OrbitConnectors", "Gmail API probe: $outcome")
     }
 
     /** One try at a mail action: done, or the server refused the token. */

@@ -219,4 +219,7 @@
     <string name="orbit_page_card_mcp_title">MCP settings</string>
     <string name="orbit_page_card_mcp_sub">Add, edit or switch MCP servers on and off</string>
     <string name="orbit_page_card_mcp_open">Open MCP settings</string>
+    <string name="orbit_page_card_connectors_title">Connectors</string>
+    <string name="orbit_page_card_connectors_sub">Connect mail, calendar and contacts from Gmail or Outlook</string>
+    <string name="orbit_page_card_connectors_open">Connect</string>
 </resources>
