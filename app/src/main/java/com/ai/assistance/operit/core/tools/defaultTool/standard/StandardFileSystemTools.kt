@@ -228,6 +228,17 @@ open class StandardFileSystemTools(protected val context: Context) {
         val matchCount: Int
     )
 
+    /** What one native search found: its blocks, how many files it read, what it could not, whether it ran out of time. */
+    private data class RipgrepSearch(
+        val blocks: List<RipgrepBlock>,
+        val filesSearched: Int,
+        val skippedPaths: Int,
+        val skippedExamples: List<String>,
+        val timedOut: Boolean,
+        val longLineFiles: Int,
+        val longLineExamples: List<String>,
+    )
+
     private suspend fun searchNativeRipgrepBlocks(
         path: String,
         patterns: List<String>,
@@ -235,7 +246,7 @@ open class StandardFileSystemTools(protected val context: Context) {
         caseInsensitive: Boolean,
         contextLines: Int,
         maxResults: Int
-    ): Pair<List<RipgrepBlock>, Int> =
+    ): RipgrepSearch =
         withContext(Dispatchers.IO) {
             val rawResult =
                 NativeRipgrep.searchJson(
@@ -250,7 +261,7 @@ open class StandardFileSystemTools(protected val context: Context) {
             parseNativeRipgrepBlocks(rawResult)
         }
 
-    private fun parseNativeRipgrepBlocks(output: String): Pair<List<RipgrepBlock>, Int> {
+    private fun parseNativeRipgrepBlocks(output: String): RipgrepSearch {
         val json = JSONObject(output)
         if (!json.optBoolean("success", false)) {
             throw IllegalStateException(json.optString("error").ifBlank { "native ripgrep search failed" })
@@ -272,7 +283,19 @@ open class StandardFileSystemTools(protected val context: Context) {
                 )
             }
         }
-        return Pair(blocks, json.optInt("filesSearched", 0))
+        fun strings(name: String): List<String> {
+            val array = json.optJSONArray(name) ?: return emptyList()
+            return (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }
+        }
+        return RipgrepSearch(
+            blocks = blocks,
+            filesSearched = json.optInt("filesSearched", 0),
+            skippedPaths = json.optInt("skippedPaths", 0),
+            skippedExamples = strings("skippedExamples"),
+            timedOut = json.optBoolean("timedOut", false),
+            longLineFiles = json.optInt("longLineFiles", 0),
+            longLineExamples = strings("longLineExamples"),
+        )
     }
 
     private fun groupRipgrepBlocks(
@@ -329,7 +352,7 @@ open class StandardFileSystemTools(protected val context: Context) {
             }
 
             ToolProgressBus.update(toolName, 0.1f, "Running native ripgrep...")
-            val (parsedBlocks, filesSearched) =
+            val search =
                 searchNativeRipgrepBlocks(
                     path = path,
                     patterns = listOf(pattern),
@@ -338,7 +361,7 @@ open class StandardFileSystemTools(protected val context: Context) {
                     contextLines = contextLines,
                     maxResults = effectiveMaxResults
                 )
-            val limitedBlocks = parsedBlocks.take(effectiveMaxResults)
+            val limitedBlocks = search.blocks.take(effectiveMaxResults)
             val fileMatches = groupRipgrepBlocks(limitedBlocks)
             ToolProgressBus.update(toolName, 1f, "Search completed")
 
@@ -350,8 +373,13 @@ open class StandardFileSystemTools(protected val context: Context) {
                     pattern = pattern,
                     matches = fileMatches.take(20),
                     totalMatches = limitedBlocks.size,
-                    filesSearched = filesSearched,
-                    env = envLabel
+                    filesSearched = search.filesSearched,
+                    env = envLabel,
+                    skippedPaths = search.skippedPaths,
+                    skippedExamples = search.skippedExamples,
+                    timedOut = search.timedOut,
+                    longLineFiles = search.longLineFiles,
+                    longLineExamples = search.longLineExamples
                 ),
                 error = ""
             )

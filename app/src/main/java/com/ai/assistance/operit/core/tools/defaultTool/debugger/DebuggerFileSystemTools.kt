@@ -556,9 +556,13 @@ open class DebuggerFileSystemTools(context: Context) : AccessibilityFileSystemTo
             )
             val data = searched.result as? com.ai.assistance.operit.core.tools.GrepResultData ?: return searched
             // The copies' paths read as the files' own.
-            fun original(p: String) = if (staged.isFile) path else path + p.removePrefix(staged.absolutePath)
+            // Text not naming a staged path (an error reason alone) is left as it is.
+            fun original(p: String) =
+                if (p.startsWith(staged.absolutePath)) path + p.removePrefix(staged.absolutePath) else p
             searched.copy(result = data.copy(searchPath = path,
-                matches = data.matches.map { it.copy(filePath = original(it.filePath)) }))
+                matches = data.matches.map { it.copy(filePath = original(it.filePath)) },
+                skippedExamples = data.skippedExamples.map(::original),
+                longLineExamples = data.longLineExamples.map(::original)))
         } finally {
             stage.deleteRecursively()
         }
