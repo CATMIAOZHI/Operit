@@ -112,7 +112,10 @@
     <string name="memory_extraction_export_blocked">Changes could not be saved to review history and are retained for retry. See the reason below; if the pending review list is full, resolve it first.</string>
     <string name="memory_extraction_cancelled">Extraction cancelled</string>
     <string name="memory_extraction_interrupted">Interrupted by app exit</string>
-    <string name="memory_extraction_source_unreadable">This conversation\'s messages can no longer be read, so this range will not be reviewed</string>
+    <string name="memory_extraction_source_unreadable">This conversation could not be read this time. Progress is kept and it will be tried again later</string>
+    <string name="memory_extraction_skipped">Skipped unreadable messages</string>
+    <string name="memory_extraction_skipped_more">%1$d more</string>
+    <string name="memory_extraction_source_unreadable_manual">This conversation could not be read this time. Progress is kept; you can try again</string>
     <string name="memory_extraction_pending_count">%1$d conversations still have content waiting to be extracted; it runs automatically when the device is idle</string>
     <string name="memory_extraction_running">Started; no completion recorded</string>
     <string name="memory_extraction_result">%1$d seconds · %2$d recorded changes</string>

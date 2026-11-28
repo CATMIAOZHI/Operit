@@ -68,6 +68,44 @@ class ToolCallRepairRouterTest {
             rawText = "original provider response", responseLocation = 4..12,
             callId = "call-7", invocationIndex = 2)
 
+    @Test fun memoryActionWrittenInsideArgumentsMovesOut() {
+        val original = call("memory_learning_action", "action" to "memory_learning_action",
+            "arguments" to """{"action":"lesson_change","operation":"remove","old_text":"a \"b\"","limit":12000}""")
+        val repair = ToolCallRepairRouter.route(original)!!
+        assertEquals(listOf(ToolCallRepairRouter.MEMORY_ACTION_IN_ARGUMENTS), repair.rules)
+        val parameters = repair.invocation.tool.parameters
+        assertEquals("memory_learning_action", repair.invocation.tool.name)
+        assertEquals(ToolParameter("action", "lesson_change"), parameters[0])
+        val inner = JSONObject(parameters[1].value)
+        assertFalse(inner.has("action"))
+        assertEquals("a \"b\"", inner.getString("old_text"))
+        assertEquals(12000, inner.getInt("limit"))
+        assertEquals(original.callId, repair.invocation.callId)
+        assertNull(ToolCallRepairRouter.route(repair.invocation))
+        // No outer action at all is the same mistake.
+        val bare = ToolCallRepairRouter.route(call("memory_learning_action",
+            "arguments" to """{"action":"people_read","path":"LESSONS.md"}"""))!!.invocation.tool.parameters
+        assertEquals(ToolParameter("action", "people_read"), bare[0])
+        // Finish written inside, with nothing else, still reaches the finish tool.
+        val finish = ToolCallRepairRouter.route(call("memory_learning_action", "action" to "memory_learning_action",
+            "arguments" to """{"action":"memory_learning_finish"}"""))!!
+        assertEquals(listOf(ToolCallRepairRouter.MEMORY_ACTION_IN_ARGUMENTS, ToolCallRepairRouter.MEMORY_FINISH_ALIAS),
+            finish.rules)
+        assertEquals("memory_learning_finish", finish.invocation.tool.name)
+        // A real action outside, extra fields, duplicates or broken JSON are left alone.
+        for (params in listOf(
+            arrayOf("action" to "memory_read", "arguments" to """{"action":"lesson_change"}"""),
+            arrayOf("action" to "memory_learning_action", "arguments" to """{"operation":"remove"}"""),
+            arrayOf("action" to "memory_learning_action", "arguments" to """{"action":"memory_learning_action"}"""),
+            arrayOf("action" to "memory_learning_action", "arguments" to """{"action":7}"""),
+            arrayOf("action" to "memory_learning_action", "arguments" to """{"action":"a","action":"b"}"""),
+            arrayOf("action" to "memory_learning_action", "arguments" to """{"action":"lesson_change""""),
+            arrayOf("action" to "memory_learning_action", "arguments" to """{"action":"lesson_change"}""", "extra" to "x"),
+        )) assertNull(params.joinToString(), ToolCallRepairRouter.route(call("memory_learning_action", *params)))
+        assertNull(ToolCallRepairRouter.route(call("memory_review", "action" to "memory_review",
+            "arguments" to """{"action":"add"}""")))
+    }
+
     @Test fun writeFileGivenCreateFilesNewGetsItAsContent() {
         val repair = ToolCallRepairRouter.route(call("write_file", "path" to "/a.md", "new" to "# text"))!!
         assertEquals(listOf(ToolCallRepairRouter.WRITE_FILE_NEW_ALIAS), repair.rules)
@@ -129,6 +167,31 @@ class ToolCallRepairRouterTest {
         }
         // Before the app says which packages exist, nothing is repaired.
         assertNull(ToolCallRepairRouter.route(call("package_proxy", "tool_name" to "orbit_reading:where", "params" to "{}")))
+    }
+
+    @Test fun builtInToolsCalledAsPackageToolsAreCalledDirectly() {
+        val packageNames = ToolCallRepairRules.isPackageName
+        try {
+            ToolCallRepairRules.isPackageName = { false }
+            val vault = ToolCallRepairRouter.route(call("package_proxy", "tool_name" to "orbit_vault:orbit_vault",
+                "params" to """{"action":"env"}"""))!!
+            assertEquals(listOf(ToolCallRepairRouter.BUILTIN_AS_PACKAGE), vault.rules)
+            assertEquals(AITool("orbit_vault", listOf(ToolParameter("action", "env"))), vault.invocation.tool)
+            val page = ToolCallRepairRouter.route(call("package_proxy", "tool_name" to "browser:browser_goto",
+                "params" to """{"url":"https://example.com"}"""))!!
+            assertEquals(AITool("browser_navigate", listOf(ToolParameter("url", "https://example.com"))), page.invocation.tool)
+            // Anything beyond the url, or more than a clean proxy, is left alone.
+            assertNull(ToolCallRepairRouter.route(call("package_proxy", "tool_name" to "browser:browser_goto",
+                "params" to """{"url":"https://example.com","wait":"load"}""")))
+            assertNull(ToolCallRepairRouter.route(call("package_proxy", "tool_name" to "browser:browser_goto",
+                "params" to """{"url":"https://example.com"}""", "timeout" to "5")))
+            // A real package of that name keeps its own tools.
+            ToolCallRepairRules.isPackageName = { it == "browser" }
+            assertNull(ToolCallRepairRouter.route(call("package_proxy", "tool_name" to "browser:browser_goto",
+                "params" to """{"url":"https://example.com"}""")))
+        } finally {
+            ToolCallRepairRules.isPackageName = packageNames
+        }
     }
 
     private fun actionRepairCases() {

@@ -40,28 +40,48 @@ internal enum class OrbitMailProvider(val id: String, val label: String) {
 /**
  * Who Orbit signs in as with Google and Microsoft. For now these are Thunderbird's published desktop
  * clients (the git-credential-email project uses the same ones); once Orbit's own clients are
- * registered, only this object changes. Their scopes reach IMAP and SMTP only, so mail is read and
- * sent over IMAP/SMTP for both services.
+ * registered, only this object changes. A sign-in asks for every scope Thunderbird asks for with a
+ * mail account (Google: mail, contacts, calendar; Microsoft: IMAP, POP, SMTP, Exchange); Microsoft
+ * is also asked for its calendar and contacts on Graph, another resource, whose token comes from the
+ * same refresh token. `openid email` / `openid profile` only name the signed-in address. Mail is read
+ * and sent over IMAP/SMTP, calendars and contacts over CalDAV/CardDAV (Google) or Graph (Microsoft).
  */
 internal object OrbitMailClients {
-    class Client(val clientId: String, val clientSecret: String?, val scope: String)
+    /**
+     * [scope]: what the sign-in page asks the user for. [tokenScope]: what the code is redeemed for
+     * (Microsoft gives a token for one resource at a time). [refreshScope]: what a mail refresh asks
+     * for (Microsoft only), kept to what every saved sign-in was granted.
+     */
+    class Client(val clientId: String, val clientSecret: String?, val scope: String,
+        val tokenScope: String = scope, val refreshScope: String = tokenScope)
 
     val gmail = Client(
         clientId = "406964657835-aq8lmia8j95dhl1a2bvharmfk3t1hgqj.apps.googleusercontent.com",
         // Thunderbird's installed-app secret, published in its source; Google does not treat it as secret.
         clientSecret = "kSmqreRr0qwBWJgbf5Y-PjSU",
-        scope = "https://mail.google.com/",
+        scope = "openid email https://mail.google.com/ https://www.googleapis.com/auth/carddav " +
+            "https://www.googleapis.com/auth/calendar",
     )
     val outlook = Client(
         clientId = "9e5f94bc-e8a4-4e73-b8be-63364c29d753",
         clientSecret = null,
-        // openid/profile only name the signed-in address; mail itself needs the first two.
-        scope = "https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send offline_access openid profile",
+        scope = "https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/POP.AccessAsUser.All " +
+            "https://outlook.office.com/SMTP.Send https://outlook.office.com/EWS.AccessAsUser.All offline_access openid profile " +
+            "https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read",
+        tokenScope = "https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/POP.AccessAsUser.All " +
+            "https://outlook.office.com/SMTP.Send https://outlook.office.com/EWS.AccessAsUser.All offline_access openid profile",
+        // Mailboxes connected before the wider sign-in were granted only these; Microsoft refuses a
+        // refresh asking for more, and gives the token every scope granted for the resource anyway.
+        refreshScope = "https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send offline_access openid profile",
     )
+
+    /** Microsoft Graph, for calendars and contacts; granted on the sign-in page, redeemed by refreshing. */
+    const val GRAPH_SCOPE = "https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read offline_access"
 
     const val GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
     const val GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
     const val GOOGLE_REVOKE = "https://oauth2.googleapis.com/revoke"
+    const val MS_AUTH = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
     const val MS_DEVICE_CODE = "https://login.microsoftonline.com/common/oauth2/v2.0/devicecode"
     const val MS_TOKEN = "https://login.microsoftonline.com/common/oauth2/v2.0/token"
     /** Microsoft's tenant for personal accounts (outlook.com, hotmail.com), which send through another SMTP host. */
@@ -80,6 +100,8 @@ internal data class OrbitMailAccount(
     val needsSignIn: Boolean,
     /** A personal Microsoft account (outlook.com, hotmail.com). */
     val consumer: Boolean,
+    /** Signed in in a way that also asked for calendar and contacts (not Outlook's code sign-in). */
+    val calendar: Boolean,
 ) {
     /** How the model names this mailbox when the same address is on both services. */
     val qualified: String get() = "${provider.id}:$email"
@@ -145,15 +167,49 @@ internal object OrbitMailAccounts {
     private fun account(json: JSONObject): OrbitMailAccount? {
         val provider = OrbitMailProvider.of(json.optString("provider")) ?: return null
         return OrbitMailAccount(json.optString("id"), provider, json.optString("email"), json.optLong("added_at"),
-            json.optBoolean("needs_sign_in"), json.optBoolean("consumer"))
+            json.optBoolean("needs_sign_in"), json.optBoolean("consumer"), json.optBoolean("calendar"))
     }
 
     /** Whether this Orbit has any mailbox, without decrypting anything (the store is deleted when empty). */
     suspend fun connected(context: Context, orbitId: String?): Boolean =
         orbitId != null && withContext(Dispatchers.IO) { store(context, orbitId).exists() }
 
-    suspend fun list(context: Context, orbitId: String): List<OrbitMailAccount> = withContext(Dispatchers.IO) {
-        lock.withLock { readLocked(context, orbitId).mapNotNull(::account) }
+    /**
+     * Limits the accounts [list] (and so [pick] and [byId]) sees to one service, while a connector
+     * package's tool runs: the Gmail package never reaches an Outlook mailbox.
+     */
+    class Scope(val provider: OrbitMailProvider) : kotlin.coroutines.AbstractCoroutineContextElement(Scope) {
+        companion object Key : kotlin.coroutines.CoroutineContext.Key<Scope>
+    }
+
+    /** The accounts as last read (no tokens), with the store's [version] and file stamp then. */
+    private class Snapshot(val version: Int, val stamp: Long, val accounts: List<OrbitMailAccount>)
+    private val snapshots = ConcurrentHashMap<String, Snapshot>()
+
+    /** The accounts last read, while nothing has changed since; null when they have to be read again. */
+    fun cached(orbitId: String): List<OrbitMailAccount>? =
+        snapshots[orbitId]?.takeIf { it.version == version.value }?.accounts
+
+    /** Drops what was read for [orbitId], once that Orbit is deleted. */
+    fun forgetCached(orbitId: String) { snapshots.remove(orbitId) }
+
+    suspend fun list(context: Context, orbitId: String): List<OrbitMailAccount> {
+        val only = kotlin.coroutines.coroutineContext[Scope]?.provider
+        val all = withContext(Dispatchers.IO) {
+            val file = store(context, orbitId)
+            fun fresh(): List<OrbitMailAccount>? =
+                snapshots[orbitId]?.takeIf { it.version == version.value && it.stamp == file.stamp() }?.accounts
+            // Reused while no write went through here and the file itself is unchanged (a restore).
+            fresh() ?: lock.withLock {
+                // Another caller waiting on the lock may have read it meanwhile.
+                fresh() ?: run {
+                    val seen = version.value
+                    val stamp = file.stamp()
+                    readLocked(context, orbitId).mapNotNull(::account).also { snapshots[orbitId] = Snapshot(seen, stamp, it) }
+                }
+            }
+        }
+        return if (only == null) all else all.filter { it.provider == only }
     }
 
     /**
@@ -162,9 +218,13 @@ internal object OrbitMailAccounts {
      * thrown away ("gen").
      */
     suspend fun save(context: Context, orbitId: String, provider: OrbitMailProvider, email: String, tokens: Tokens,
-        consumer: Boolean): OrbitMailAccount = withContext(Dispatchers.IO) {
+        consumer: Boolean, revokesBefore: Long = Long.MAX_VALUE, calendar: Boolean = true): OrbitMailAccount = withContext(Dispatchers.IO) {
         val refresh = tokens.refresh?.takeIf { it.isNotBlank() } ?: throw OrbitMailAuthError(OrbitMailAuthError.Kind.NO_REFRESH)
         lock.withLock {
+            // A Gmail disconnect of this address after [revokesBefore] may have revoked these new tokens too.
+            if (provider == OrbitMailProvider.GMAIL && (revokedAt[email.trim().lowercase()] ?: 0L) > revokesBefore) {
+                throw OrbitMailAuthError(OrbitMailAuthError.Kind.BUSY)
+            }
             val all = readLocked(context, orbitId)
             val same = all.firstOrNull { it.optString("provider") == provider.id && it.optString("email").equals(email, true) }
             if (same == null && all.size >= MAX_ACCOUNTS) throw OrbitMailAuthError(OrbitMailAuthError.Kind.TOO_MANY)
@@ -174,6 +234,8 @@ internal object OrbitMailAccounts {
                 .put("provider", provider.id).put("email", email)
                 .put("added_at", same?.optLong("added_at") ?: System.currentTimeMillis())
                 .put("consumer", consumer)
+                // Microsoft keeps what the user allowed, so a later code sign-in still has calendar and contacts.
+                .put("calendar", calendar || same?.optBoolean("calendar") == true)
                 .put("refresh_token", refresh).put("access_token", tokens.access)
                 .put("expires_at", System.currentTimeMillis() + tokens.expiresInSeconds * 1000)
             writeLocked(context, orbitId, if (same == null) all + entry else all.map { if (it === same) entry else it })
@@ -190,29 +252,38 @@ internal object OrbitMailAccounts {
             val all = readLocked(context, orbitId)
             val gone = all.firstOrNull { it.optString("id") == id } ?: return@withLock null
             writeLocked(context, orbitId, all.filter { it !== gone })
+            OrbitContactsBox.forget(orbitId, id)
             // Listed under the same lock that removed the mailbox, so signing the address in again always sees it.
             if (gone.optString("provider") == OrbitMailProvider.GMAIL.id) {
                 val address = gone.optString("email").lowercase()
+                revokedAt[address] = revokeCount.incrementAndGet()
                 val job = background.launch {
                     runCatching { postJson(OrbitMailClients.GOOGLE_REVOKE, FormBody.Builder().add("token", gone.optString("refresh_token")).build()) }
                 }
-                revoking[address] = job
-                job.invokeOnCompletion { revoking.remove(address, job) }
+                revoking += job
+                job.invokeOnCompletion { revoking.remove(job) }
             }
         }
     }
 
-    /** Revokes still on their way to Google, by address: they would also undo a newer sign-in of that address. */
-    private val revoking = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
+    /** Revokes still on their way to Google, every one: they would also undo a newer sign-in of their address. */
+    private val revoking: MutableSet<kotlinx.coroutines.Job> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    /** Counts Google revokes started; [revokedAt] has the count of each address's latest one. */
+    private val revokeCount = java.util.concurrent.atomic.AtomicLong(0)
+    private val revokedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** Where the revoke count stands; [save] refuses a Gmail address revoked after it. */
+    fun revokeMark(): Long = revokeCount.get()
 
     /**
-     * Waits for a revoke of [email] to finish, so signing it in again is not undone. One that takes
-     * too long is left to finish (a request Google already has cannot be called back), and the
-     * sign-in stops with [OrbitMailAuthError.Kind.BUSY].
+     * Waits for the revokes on their way to Google to finish, so a new sign-in is not undone. One
+     * that takes too long is left to finish (a request Google already has cannot be called back),
+     * and the sign-in stops with [OrbitMailAuthError.Kind.BUSY].
      */
-    suspend fun awaitRevoke(email: String) {
-        val job = lock.withLock { revoking[email.trim().lowercase()] } ?: return
-        kotlinx.coroutines.withTimeoutOrNull(REVOKE_WAIT_MS) { job.join() }
+    suspend fun awaitRevokes() {
+        val jobs = lock.withLock { revoking.toList() }
+        if (jobs.isEmpty()) return
+        kotlinx.coroutines.withTimeoutOrNull(REVOKE_WAIT_MS) { jobs.forEach { it.join() } }
             ?: throw OrbitMailAuthError(OrbitMailAuthError.Kind.BUSY)
     }
 
@@ -299,15 +370,76 @@ internal object OrbitMailAccounts {
         true
     }
 
+    /**
+     * A Microsoft Graph token (calendar, contacts) for an Outlook account, kept apart from its mail
+     * token: Microsoft hands out a token for one resource at a time, from the same refresh token.
+     * A refusal never marks the mailbox as needing a sign-in (mail may still work); it says that
+     * the account has to be signed in again to allow calendar and contacts.
+     */
+    suspend fun graphLogin(context: Context, orbitId: String, accountId: String, refused: String? = null): Login =
+        withContext(Dispatchers.IO) {
+            fun usable(json: JSONObject): String? = json.optString("graph_access_token").takeIf {
+                it.isNotEmpty() && it != refused && json.optLong("graph_expires_at") - System.currentTimeMillis() > REFRESH_MARGIN_MS
+            }
+            current(context, orbitId, accountId).let { (account, json) ->
+                check(account.provider == OrbitMailProvider.OUTLOOK) { "Not an Outlook account" }
+                usable(json)?.let { return@withContext Login(account, it) }
+            }
+            refreshing.getOrPut("$orbitId/$accountId") { Mutex() }.withLock {
+                val (account, json) = current(context, orbitId, accountId)
+                usable(json)?.let { return@withLock Login(account, it) }
+                val gen = json.optString("gen")
+                val client = OrbitMailClients.outlook
+                val form = FormBody.Builder().add("grant_type", "refresh_token").add("client_id", client.clientId)
+                    .add("refresh_token", json.optString("refresh_token")).add("scope", OrbitMailClients.GRAPH_SCOPE)
+                val tokens = try {
+                    tokenCall(OrbitMailClients.MS_TOKEN, form.build())
+                } catch (e: OrbitMailSignInNeeded) {
+                    throw OrbitMailSignInNeeded("${account.email} has not allowed calendar and contacts, or its sign-in " +
+                        "expired: ask the user to open Orbit settings → Connectors and sign this account in again in Orbit's " +
+                        "browser (signing in with a code connects mail only)")
+                }
+                if (update(context, orbitId, accountId, gen) {
+                        it.put("graph_access_token", tokens.access)
+                            .put("graph_expires_at", System.currentTimeMillis() + tokens.expiresInSeconds * 1000)
+                        tokens.refresh?.takeIf { r -> r.isNotBlank() }?.let { r -> it.put("refresh_token", r) }
+                    }) return@withLock Login(account, tokens.access)
+                error("${account.email} was just signed in again; try again")
+            }
+        }
+
     private fun signInNeeded(account: OrbitMailAccount) = OrbitMailSignInNeeded(
         "${account.email} needs to be connected again: ask the user to open Orbit settings → Connectors and sign in again")
+
+    /**
+     * The provider refused [token] for [accountId] outright (not a refresh away): marks the account
+     * as needing a sign-in, unless it was signed in again or refreshed since (its stored token is
+     * another one; then the action may simply be tried again). Returns the error to report.
+     */
+    suspend fun refused(context: Context, orbitId: String, accountId: String, token: String): Exception =
+        withContext(Dispatchers.IO) {
+            // Read, compared and written under one lock, so a refresh that just stored a new token is kept.
+            lock.withLock {
+                val all = readLocked(context, orbitId)
+                val json = all.firstOrNull { it.optString("id") == accountId }
+                    ?: return@withLock OrbitMailSignInNeeded("That mailbox is no longer connected")
+                val account = checkNotNull(account(json))
+                if (account.needsSignIn) return@withLock signInNeeded(account)
+                if (json.optString("access_token") != token) {
+                    return@withLock IllegalStateException("${account.email} was just signed in again; try again")
+                }
+                json.put("needs_sign_in", true).remove("access_token")
+                writeLocked(context, orbitId, all)
+                signInNeeded(account)
+            }
+        }
 
     private suspend fun refresh(provider: OrbitMailProvider, refreshToken: String): Tokens {
         val client = OrbitMailClients.of(provider)
         val form = FormBody.Builder().add("grant_type", "refresh_token").add("client_id", client.clientId)
             .add("refresh_token", refreshToken)
         client.clientSecret?.let { form.add("client_secret", it) }
-        if (provider == OrbitMailProvider.OUTLOOK) form.add("scope", client.scope)
+        if (provider == OrbitMailProvider.OUTLOOK) form.add("scope", client.refreshScope)
         val url = if (provider == OrbitMailProvider.GMAIL) OrbitMailClients.GOOGLE_TOKEN else OrbitMailClients.MS_TOKEN
         return tokenCall(url, form.build())
     }

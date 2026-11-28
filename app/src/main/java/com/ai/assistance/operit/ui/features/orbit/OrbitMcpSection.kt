@@ -56,14 +56,16 @@ import kotlinx.coroutines.withContext
 private data class McpRow(val id: String, val title: String, val description: String, val on: Boolean, val status: OrbitMcp.Status)
 
 /**
- * The app's MCP servers with this Orbit's own switch for each, and where each stands. Hidden when
- * the app has none set up.
+ * The MCP servers with this Orbit's own switch for each, and where each stands. "Manage" opens the
+ * page where servers are added and set up, so the package page is the one way in.
  */
 @Composable
-internal fun OrbitMcpSection(orbit: OrbitProfile) {
+internal fun OrbitMcpSection(orbit: OrbitProfile, onManage: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Under another page (such as Manage) the list is not read; it is read again on coming back.
+    val active = LocalOrbitPageActive.current
     var reload by remember { mutableIntStateOf(0) }
     var starting by remember { mutableStateOf(emptySet<String>()) }
     val rows by produceState<List<McpRow>?>(null, orbit.id, reload) {
@@ -76,11 +78,12 @@ internal fun OrbitMcpSection(orbit: OrbitProfile) {
             }.getOrNull()
         } ?: value
     }
-    val list = rows ?: return
-    if (list.isEmpty()) return
-    // A start or a failed connection from a chat or a background task shows up while the page is on screen.
-    LaunchedEffect(lifecycle) {
+    // A start, a failed connection or a server added elsewhere shows up while the page is on screen;
+    // a list that could not be read is tried again the same way.
+    LaunchedEffect(lifecycle, active) {
+        if (!active) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            reload++
             while (true) {
                 delay(2000)
                 reload++
@@ -89,7 +92,8 @@ internal fun OrbitMcpSection(orbit: OrbitProfile) {
     }
     // A switch flips at once and stays so until the saved list says the same.
     var overrides by remember { mutableStateOf(emptyMap<String, Boolean>()) }
-    LaunchedEffect(list) {
+    LaunchedEffect(rows) {
+        val list = rows ?: return@LaunchedEffect
         overrides = overrides.filter { (id, on) -> list.firstOrNull { it.id == id }?.on != on }
     }
 
@@ -126,13 +130,22 @@ internal fun OrbitMcpSection(orbit: OrbitProfile) {
         }
     }
 
-    SectionTitle(stringResource(R.string.orbit_mcp_section))
+    // The title and "Manage" stay even while the list loads or cannot be read: this is the way in.
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { SectionTitle(stringResource(R.string.orbit_mcp_section)) }
+        TextButton(onClick = onManage, modifier = Modifier.padding(top = 14.dp)) {
+            Text(stringResource(R.string.orbit_mcp_manage))
+            Icon(orbitIcon("chevron-right"), contentDescription = null, modifier = Modifier.size(18.dp))
+        }
+    }
+    val list = rows ?: return
     Text(
-        stringResource(R.string.orbit_mcp_hint),
+        stringResource(if (list.isEmpty()) R.string.orbit_mcp_none else R.string.orbit_mcp_hint),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
     )
+    if (list.isEmpty()) return
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),

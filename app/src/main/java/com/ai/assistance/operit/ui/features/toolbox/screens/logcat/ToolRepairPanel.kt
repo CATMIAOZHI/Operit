@@ -100,6 +100,8 @@ internal fun ToolRepairPanel(modifier: Modifier = Modifier) {
                                 ToolCallRepairRouter.REDUNDANT_PARAMS_TOOL_NAME -> R.string.tool_repairs_params_tool_name
                                 ToolCallRepairRouter.WRITE_FILE_NEW_ALIAS -> R.string.tool_repairs_write_file_new
                                 ToolCallRepairRouter.LEGACY_TERMINAL_NAME -> R.string.tool_repairs_legacy_terminal
+                                ToolCallRepairRouter.BUILTIN_AS_PACKAGE -> R.string.tool_repairs_builtin_as_package
+                                ToolCallRepairRouter.MEMORY_ACTION_IN_ARGUMENTS -> R.string.tool_repairs_memory_action_in_arguments
                                 else -> null
                             }
                             Text(if (label == null) rule else stringResource(label))

@@ -22,6 +22,8 @@ internal object ToolCallRepairRouter {
     const val REDUNDANT_PARAMS_TOOL_NAME = "redundant_params_tool_name"
     const val WRITE_FILE_NEW_ALIAS = "write_file_new_alias"
     const val LEGACY_TERMINAL_NAME = "legacy_terminal_name"
+    const val BUILTIN_AS_PACKAGE = "builtin_as_package"
+    const val MEMORY_ACTION_IN_ARGUMENTS = "memory_action_in_arguments"
 
     fun terminalToolName(invocation: ToolInvocation): String =
         if (invocation.tool.name == "memory_learning_action")

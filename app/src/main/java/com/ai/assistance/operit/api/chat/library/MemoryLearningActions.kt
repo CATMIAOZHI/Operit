@@ -79,6 +79,10 @@ class MemoryLearningActions(
         fun userTarget(): Boolean = when (arg("target").trim().lowercase().removeSuffix(".md")) {
             "", "memory" -> false
             "user" -> true
+            // Only an Orbit's background review has the lessons book among its actions.
+            "lesson", "lessons" -> if (background && notesFormat != null) throw IllegalArgumentException(
+                "LESSONS.md is not a memory target: read it with people_read (path=LESSONS.md) and change it with lesson_add or lesson_change")
+                else throw IllegalArgumentException("target must be memory (memory.md) or user (user.md), got \"${arg("target").take(40)}\"")
             else -> throw IllegalArgumentException("target must be memory (memory.md) or user (user.md), got \"${arg("target").take(40)}\"")
         }
         val name = arg("name")
@@ -262,10 +266,9 @@ class MemoryLearningActions(
                 if (book.lines().any { it.trim() == line }) return JSONObject().put("path", p).put("unchanged", true)
                     .put("message", "LESSONS.md already has this lesson; nothing staged")
                 // Every chat carries the book in full, so it stays within what the prompt takes.
-                require(book.trimEnd().length + line.length + 2 <= com.ai.assistance.operit.features.orbit.OrbitFiles.MAX_LESSONS_PROMPT) {
-                    "LESSONS.md is full (at most ${com.ai.assistance.operit.features.orbit.OrbitFiles.MAX_LESSONS_PROMPT} characters, " +
-                        "carried in every chat); read it with people_read and merge duplicates or remove outdated entries with " +
-                        "lesson_change first"
+                val before = book.trimEnd().length
+                com.ai.assistance.operit.features.orbit.OrbitFiles.promptCapRefusal(p, before, before + line.length + 2)?.let {
+                    throw IllegalArgumentException("$it Read it with people_read; merge or remove entries with lesson_change.")
                 }
                 // The record keeps only the appended line; applying it appends that line once.
                 val change = if (stagedOrbitFile(p)?.addition?.isEmpty() == true)
@@ -512,23 +515,23 @@ internal fun editText(current: String, operation: String, content: String, old: 
     else -> error("Use add/replace/remove")
 }
 
-internal fun memoryCapacityError(document: String, before: Int, after: Int, limit: Int) =
-    "$document capacity exceeded: current_chars=$before, proposed_chars=$after, max_chars=$limit, " +
+internal fun memoryCapacityError(document: String, before: Int, after: Int, limit: Int): String {
+    // Each document is cleaned up in one go when full, so the next change does not fail again at once:
+    // memory.md by 4,000 characters, user.md by a quarter of its limit.
+    val room = if (document == "memory.md") MemoryNotesRepository.ROOM_TO_FREE else limit / 4
+    return "$document capacity exceeded: current_chars=$before, proposed_chars=$after, max_chars=$limit, " +
         "over_by=${after-limit}. " + when {
-            // Only memory.md is cleaned up in one go; user.md keeps the plain instruction.
-            document != "memory.md" ->
-                "Read the latest staged content with memory_read, then shorten or remove existing text by at " +
-                    "least ${after-limit} characters before retrying."
-            MemoryNotesRepository.editTooLong(before, after, limit) ->
-                "This change adds ${after-before} characters, more than memory.md has room for: shorten or " +
+            MemoryNotesRepository.editTooLong(before, after, limit, room) ->
+                "This change adds ${after-before} characters, more than $document has room for: shorten or " +
                     "remove part of this change itself by at least ${after-limit} characters before retrying."
-            else -> MemoryNotesRepository.charsToFree(before, after, limit).let { free ->
+            else -> MemoryNotesRepository.charsToFree(before, after, limit, room).let { free ->
                 "Do not trim just enough for this one change. Read the latest staged content with memory_read, " +
                     "then shorten or remove existing text by at least $free characters in one cleanup (down to " +
                     "${before - free} characters or fewer), merging similar entries and dropping outdated or less " +
                     "important ones, before retrying."
             }
         } + " A replacement can also exceed the limit."
+}
 
 internal fun exactEditError(current: String, old: String, sectioned: Boolean = false): String {
     if (sectioned && old.isNotEmpty()) {

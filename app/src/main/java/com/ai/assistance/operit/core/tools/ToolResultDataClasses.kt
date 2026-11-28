@@ -1704,7 +1704,17 @@ data class GrepResultData(
     val totalMatches: Int,
     val filesSearched: Int,
     @EncodeDefault
-    val env: String = "android"
+    val env: String = "android",
+    /** Files and folders below the search path that could not be read and were passed over. */
+    val skippedPaths: Int = 0,
+    /** A few of those, each with why. */
+    val skippedExamples: List<String> = emptyList(),
+    /** The search ran out of time; the matches are what it found until then. */
+    val timedOut: Boolean = false,
+    /** Files with a line over 4 MB; only the first 4 MB of such a line was searched. */
+    val longLineFiles: Int = 0,
+    /** A few of those files. */
+    val longLineExamples: List<String> = emptyList()
 ) : ToolResultData() {
     
     @Serializable
@@ -1745,10 +1755,25 @@ data class GrepResultData(
         sb.appendLine("Pattern: $pattern")
         sb.appendLine("Total Matches: $totalMatches (in ${matches.size} files)")
         sb.appendLine("Files Searched: $filesSearched")
+        if (skippedPaths > 0) {
+            sb.appendLine("Skipped unreadable files or folders: $skippedPaths (search one of them directly to try it on its own)")
+            skippedExamples.forEach { sb.appendLine("  - $it") }
+        }
+        if (timedOut) sb.appendLine("Search stopped after 25 seconds; results are partial. Narrow the path or add file_pattern.")
+        if (longLineFiles > 0) {
+            sb.appendLine("Files with a line over 4 MB, searched only in the first 4 MB of that line: $longLineFiles")
+            longLineExamples.forEach { sb.appendLine("  - $it") }
+        }
         sb.appendLine()
 
         if (matches.isEmpty()) {
-            sb.appendLine("No matches found")
+            sb.appendLine(
+                when {
+                    timedOut || longLineFiles > 0 -> "No matches in the part searched"
+                    skippedPaths > 0 -> "No matches in readable files"
+                    else -> "No matches found"
+                }
+            )
         } else {
             // Set display limit - show up to 30 match groups
             val maxDisplayMatches = 30

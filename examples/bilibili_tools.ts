@@ -159,9 +159,9 @@ const BilibiliVideoAnalysis = (function () {
     function unescapeXml(text: string): string {
         return text.replace(/&lt;/g, '<')
             .replace(/&gt;/g, '>')
-            .replace(/&amp;/g, '&')
             .replace(/&quot;/g, '"')
-            .replace(/&apos;/g, "'");
+            .replace(/&apos;/g, "'")
+            .replace(/&amp;/g, '&');
     }
 
     const mixinKeyEncTab = [
@@ -765,4 +765,4 @@ exports.get_danmaku = BilibiliVideoAnalysis.get_danmaku;
 exports.get_comments = BilibiliVideoAnalysis.get_comments;
 exports.search_videos = BilibiliVideoAnalysis.search_videos;
 exports.get_user_info = BilibiliVideoAnalysis.get_user_info;
-exports.main = BilibiliVideoAnalysis.main; 
+exports.main = BilibiliVideoAnalysis.main;

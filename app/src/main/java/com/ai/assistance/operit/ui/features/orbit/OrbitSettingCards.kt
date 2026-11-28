@@ -60,11 +60,18 @@ import org.json.JSONObject
 
 /** Orbit pages a chat card can open over the chat. */
 internal enum class OrbitCardPage {
-    SPEECH_SETTINGS, MODEL_CONFIG, WEIXIN, ROLE_CARDS, TOOL_ACCESS, TOOL_PERMISSIONS, ORBIT_MODELS, NOTIFICATIONS, MCP_CONFIG,
+    SPEECH_SETTINGS, MODEL_CONFIG, WEIXIN, ROLE_CARDS, TOOL_ACCESS, TOOL_PERMISSIONS, ORBIT_MODELS, NOTIFICATIONS, MCP_CONFIG, CONNECTORS,
 }
 
 /** Opens an Orbit page from a card; null where the chat cannot open pages (then the button is off). */
 internal val LocalOrbitOpenPage = compositionLocalOf<((OrbitCardPage) -> Unit)?> { null }
+
+/**
+ * Opens the connectors page straight into signing in to one connector, by its catalog id, and for
+ * one account when it has to be signed in to again.
+ */
+/** Opens a connector's sign-in: connector id, the account to sign in to again, the card's chat. */
+internal val LocalOrbitOpenConnector = compositionLocalOf<((String, String?, String?) -> Unit)?> { null }
 
 /** A card's title row: its tile, a title and one line under it. */
 @Composable
@@ -270,6 +277,11 @@ internal fun OrbitInAppCard(open: () -> Unit) {
 /** Opens one settings page from the chat: the WeChat link, the role cards, or the model settings. */
 @Composable
 internal fun OrbitOpenPageCard(card: JSONObject) {
+    if (card.optString("page") == OrbitChatCards.PAGE_CONNECTORS &&
+        com.ai.assistance.operit.features.orbit.OrbitConnectorCatalog.byId(card.optString("connector")) != null) {
+        OrbitConnectorCard(card)
+        return
+    }
     val openPage = LocalOrbitOpenPage.current
     data class Look(val icon: String, val title: Int, val sub: Int, val button: Int, val page: OrbitCardPage)
     val look = when (card.optString("page")) {
@@ -289,12 +301,79 @@ internal fun OrbitOpenPageCard(card: JSONObject) {
             R.string.orbit_page_card_notify_sub, R.string.orbit_page_card_notify_open, OrbitCardPage.NOTIFICATIONS)
         OrbitChatCards.PAGE_MCP -> Look("server", R.string.orbit_page_card_mcp_title,
             R.string.orbit_page_card_mcp_sub, R.string.orbit_page_card_mcp_open, OrbitCardPage.MCP_CONFIG)
+        OrbitChatCards.PAGE_CONNECTORS -> Look("plug", R.string.orbit_page_card_connectors_title,
+            R.string.orbit_page_card_connectors_sub, R.string.orbit_page_card_connectors_open, OrbitCardPage.CONNECTORS)
         else -> return
     }
     CardColumn {
         CardHeading(look.icon, stringResource(look.title), stringResource(look.sub))
         Spacer(Modifier.height(14.dp))
         CardButton(stringResource(look.button), enabled = openPage != null) { openPage?.invoke(look.page) }
+    }
+}
+
+/**
+ * One connector the user can connect from the chat: what it is, the accounts already connected,
+ * and a button that opens its sign-in on the connectors page. A card for one account ("account")
+ * that has to be signed in to again asks for that, and signs in to that account. In the floating
+ * window the button opens the chat in the app instead.
+ */
+@Composable
+internal fun OrbitConnectorCard(card: JSONObject) {
+    val catalog = com.ai.assistance.operit.features.orbit.OrbitConnectorCatalog
+    val connector = catalog.byId(card.optString("connector")) ?: return
+    val open = LocalOrbitOpenConnector.current
+    val inApp = LocalOrbitCardsInApp.current
+    // The chat this card is shown in, as the Orbit chat says: Orbit hears there once the user signs in.
+    val chatId = LocalOrbitMessageHost.current?.chatId.orEmpty()
+    val context = LocalContext.current
+    val orbitId = card.optString("orbit_id")
+    val wanted = card.optString("account").trim().takeIf { it.isNotEmpty() }
+    val version by com.ai.assistance.operit.features.orbit.OrbitMailAccounts.changes.collectAsState()
+    // Starts from what was last read, so a card scrolled back into view does not change size.
+    val accounts by produceState(catalog.cachedAccounts(connector, orbitId), connector.id, orbitId, version) {
+        value = withContext(Dispatchers.IO) { runCatching { connector.accounts(context, orbitId) }.getOrNull() } ?: value
+    }
+    // Only once the accounts are read: before that the card stays neutral, so it never says a
+    // sign-in has run out when it has not.
+    val relogin = wanted != null &&
+        accounts.orEmpty().any { a -> a.email.equals(wanted, ignoreCase = true) && a.needsSignIn }
+    val emails = accounts.orEmpty().map { it.email }
+    CardColumn {
+        if (relogin) {
+            CardHeading(connector.icon, stringResource(R.string.orbit_connector_card_relogin_title, connector.name),
+                stringResource(R.string.orbit_connector_card_relogin_sub, wanted.orEmpty()))
+        } else {
+            CardHeading(connector.icon, stringResource(R.string.orbit_connector_card_title, connector.name),
+                stringResource(connector.description))
+        }
+        // Always one line, so the card keeps its size while the accounts are read.
+        Spacer(Modifier.height(10.dp))
+        Text(
+                when {
+                    accounts == null || relogin -> ""
+                    emails.isEmpty() -> stringResource(R.string.orbit_connector_card_none)
+                    emails.size == 1 -> stringResource(R.string.orbit_connector_card_one, emails[0])
+                    else -> stringResource(R.string.orbit_connector_card_many, emails[0], emails.size)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                minLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        Spacer(Modifier.height(14.dp))
+        CardButton(
+            when {
+                inApp != null -> stringResource(R.string.orbit_floating_card_open)
+                relogin -> stringResource(R.string.orbit_connector_card_relogin)
+                emails.isEmpty() -> stringResource(R.string.orbit_connector_card_connect)
+                else -> stringResource(R.string.orbit_connector_card_add)
+            },
+            enabled = inApp != null || (open != null && accounts != null),
+        ) {
+            if (inApp != null) inApp() else open?.invoke(connector.id, wanted.takeIf { relogin }, chatId)
+        }
     }
 }
 

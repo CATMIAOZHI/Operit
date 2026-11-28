@@ -133,6 +133,7 @@ fun registerAllTools(handler: AIToolHandler, context: Context) {
             })
         }
     }
+    OrbitConnectorPackages.register(context)
     // `orbit_reading:where` is only read as a built-in tool plus its action when no package or
     // MCP server really has that name (see ToolCallRepairRules).
     ToolCallRepairRules.isPackageName = { name ->

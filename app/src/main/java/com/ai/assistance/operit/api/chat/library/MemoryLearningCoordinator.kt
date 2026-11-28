@@ -56,6 +56,55 @@ object MemoryLearningCoordinator {
     /** Backlog that is still pending after a full round keeps draining without another idle wait. */
     private const val BACKLOG_RETRY_MS = 30_000L
     private const val MAX_AUTOMATIC_ATTEMPTS = 3
+    /**
+     * Failed automatic reviews of one chat in one memory space, counted across its jobs (a new turn
+     * replaces the job) until one makes progress. After [MAX_AUTOMATIC_ATTEMPTS] failures in a row
+     * the next automatic review waits, longer each time the same range fails again: 30 minutes,
+     * then 1, 2, 4 and at most 8 hours. Kept in memory: an app restart tries again at once.
+     */
+    private class Stall(var failures: Int = 0, var level: Int = 0, var until: Long = 0L)
+    private val stalls = ConcurrentHashMap<Pair<String, String>, Stall>()
+    /**
+     * The timer that schedules a paused chat again when its pause ends, or once another memory
+     * space's review of the same chat has finished; the chat's slot stays free meanwhile.
+     */
+    private val wakeups = ConcurrentHashMap<Pair<String, String>, Job>()
+    private const val STALLED_WAIT_MS = 30 * 60_000L
+    private const val MAX_STALL_LEVEL = 4
+
+    private fun clearStall(key: Pair<String, String>) {
+        stalls.remove(key)
+        wakeups.remove(key)?.cancel()
+    }
+
+    private fun forgetPauses(chatId: String) =
+        (stalls.keys + wakeups.keys).filter { it.second == chatId }.toSet().forEach(::clearStall)
+
+    /**
+     * Schedules [key] at [until], and keeps trying while another memory space holds the chat, so a
+     * pause that ends during someone else's review is not lost. One timer per key: a second request
+     * is covered by the timer already there, which drops its own entry before scheduling so the job
+     * it starts can set a new one.
+     */
+    private fun wakeLater(context: Context, key: Pair<String, String>, until: Long = 0L) {
+        val timer = scope.launch(start = CoroutineStart.LAZY) {
+            val self = coroutineContext[Job]!!
+            delay((until - System.currentTimeMillis()).coerceAtLeast(0))
+            while (true) {
+                wakeups.remove(key, self)
+                if (key.first in deletedProfiles) return@launch
+                if (schedule(context.applicationContext, key.first, key.second)) return@launch
+                // Cancelled meanwhile (the pause was cleared): never put a dead timer back.
+                ensureActive()
+                if (wakeups.putIfAbsent(key, self) != null) return@launch
+                jobs[key.second]?.join()
+                delay(1000)
+            }
+        }
+        // However it ends, its entry goes with it, so a later pause can always set a timer.
+        timer.invokeOnCompletion { wakeups.remove(key, timer) }
+        if (wakeups.putIfAbsent(key, timer) == null) timer.start() else timer.cancel()
+    }
     /** How often a busy-foreground check is repeated before the backlog is allowed to run anyway. */
     private const val BUSY_RETRY_MS = 60_000L
     /**
@@ -78,6 +127,8 @@ object MemoryLearningCoordinator {
         }.distinct()
         targets.forEach { it.cancel() }
         targets.forEach { it.join() }
+        // After the jobs stopped, so none of them records a failure again.
+        (stalls.keys + wakeups.keys).filter { it.first == profile }.toSet().forEach(::clearStall)
         // Grading resumed outside a review is not among those jobs.
         SkillScorer.closeSpace(profile)
         lifecycle(profile).withLock {
@@ -106,6 +157,8 @@ object MemoryLearningCoordinator {
         var pager: Pager? = null
         /** The page read but not committed yet. */
         @Volatile var page: MemoryLearningSource.Batch? = null
+        /** Whether a page was opened; until then history has no page to be checked against. */
+        @Volatile var pageOpened = false
         /** Why reading stopped before the end (busy device, unreadable source); null while reading. */
         @Volatile var stopped: String? = null
         /**
@@ -166,6 +219,10 @@ object MemoryLearningCoordinator {
         chatId?.let { id ->
             prepared.keys.removeAll { it.first == id }
             cancelReview(id)
+            forgetPauses(id)
+            // A cancelled job may still count a failure or set a timer before it notices; clear
+            // again once it has stopped. Not joined here: the caller holds chat locks.
+            cancellingJobs[id]?.let { job -> scope.launch { job.join(); forgetPauses(id) } }
         }
     }
     private fun cancelReview(id: String) {
@@ -183,11 +240,11 @@ object MemoryLearningCoordinator {
     private fun heldBack(chatId: String, ignoreBusy: Boolean) =
         chatId in foreground || (!ignoreBusy && foreground.isNotEmpty())
     fun foregroundEnded(context: Context, chatId: String?) {
-        if (chatId != null) {
-            foreground.remove(chatId)
-            prepared.keys.removeAll { it.first==chatId }
-            resumePending(context)
-        }
+        // Only the end of a turn that was marked live resumes reviews: a background task never
+        // marks one, and a turn's cleanup may report its end more than once.
+        if (chatId == null) return
+        prepared.keys.removeAll { it.first==chatId }
+        if (foreground.remove(chatId)) resumePending(context)
     }
     suspend fun manualReview(context: Context, profileId: String, chatId: String) {
         check(manualClaims.add(chatId)) { "A manual review is already running" }
@@ -220,6 +277,8 @@ object MemoryLearningCoordinator {
                     review(context,profileId,chatId,manual=true)
                     val remaining=MemoryLearningJournal(context,profileId,chatId)
                 } while (remaining.pending("notes") || remaining.pending("skills"))
+                // The whole backlog was reviewed: any pause of the automatic review is over.
+                clearStall(profileId to chatId)
             }
         }
         jobs[chatId]=task
@@ -266,14 +325,18 @@ object MemoryLearningCoordinator {
             if (!notes && !skills && !journal.pending("notes") && !journal.pending("skills")) return
             journal.enqueue(notes,skills,horizon)
         }
-        foreground.remove(chatId)
-        schedule(context,profileId,chatId)
+        // This is where a saved turn stops being live, so it also resumes other chats' reviews
+        // (its own cleanup later finds the mark gone and does not resume them again).
+        val wasLive = foreground.remove(chatId)
+        if (!schedule(context,profileId,chatId)) wakeLater(context, profileId to chatId)
+        if (wasLive) resumePending(context)
     }
 
     fun resumePending(context: Context) {
         scope.launch {
             MemoryLearningJournal.pending(context).forEach { (profile,chat) ->
-                if (!foreground.contains(chat) && !jobs.containsKey(chat)) schedule(context,profile,chat)
+                // A chat another memory space is reviewing gets its turn once that review ends.
+                if (!foreground.contains(chat) && !schedule(context,profile,chat)) wakeLater(context, profile to chat)
             }
             // Grading a restart or cancellation cut short; waits like a review for a quiet device.
             if (foreground.isEmpty()) try {
@@ -283,11 +346,21 @@ object MemoryLearningCoordinator {
         }
     }
 
-    private fun schedule(context: Context, profileId: String, chatId: String) {
-        if (profileId in deletedProfiles || chatId in manualClaims) return
+    /** False only when another review holds the chat; every other outcome needs no retry. */
+    private fun schedule(context: Context, profileId: String, chatId: String): Boolean {
+        if (profileId in deletedProfiles || chatId in manualClaims) return true
         val settings = MemorySearchSettingsPreferences(context,profileId)
+        val stallKey = profileId to chatId
         val job = scope.launch(start=CoroutineStart.LAZY) {
-            repeat(MAX_AUTOMATIC_ATTEMPTS) { attempt ->
+            while (true) {
+            // A range that kept failing waits out its pause without holding the chat (another
+            // memory space may have its own work there); a timer schedules it again then.
+            stalls[stallKey]?.until?.takeIf { it > System.currentTimeMillis() }?.let { until ->
+                wakeLater(context, stallKey, until)
+                return@launch
+            }
+            // Where the last review started, so a failure after it committed pages counts as progress.
+            var startedAt: List<LearningCursor>? = null
             try {
                 while (true) {
                     if (profileId in deletedProfiles) return@launch
@@ -298,7 +371,10 @@ object MemoryLearningCoordinator {
                     // A finished batch is exported before anything else so its proposals are never
                     // lost behind a range that is no longer reviewable.
                     exportFinishedBatch(context,profileId,chatId,journal)?.let { error(it) }
-                    if (!notes && !skills) return@launch
+                    if (!notes && !skills) {
+                        clearStall(stallKey)
+                        return@launch
+                    }
                     // Every review starts only once the chat has been quiet this long since its last saved
                     // reply, including replies saved while an earlier review was running. The wait never
                     // runs past the age limit, so a long setting or a chat that keeps going cannot hold a
@@ -318,15 +394,21 @@ object MemoryLearningCoordinator {
                         delay(BUSY_RETRY_MS)
                         continue
                     }
+                    startedAt = listOf("notes", "skills").map { journal.cursor(it) }
                     review(context.applicationContext,profileId,chatId,reviewNotes=notes,reviewSkills=skills,
                         ignoreBusy=overdue)
                     val remaining=MemoryLearningJournal(context,profileId,chatId)
                     if (!(remaining.pending("notes") && settings.shouldExtractNewMemory()) &&
-                        !(remaining.pending("skills") && settings.shouldExtractSkills())) return@launch
-                    check(heldBack(chatId, overdue) ||
-                        listOf("notes", "skills").any { journal.cursor(it) != remaining.cursor(it) }) {
+                        !(remaining.pending("skills") && settings.shouldExtractSkills())) {
+                        clearStall(stallKey)
+                        return@launch
+                    }
+                    val progressed = listOf("notes", "skills").any { journal.cursor(it) != remaining.cursor(it) }
+                    check(heldBack(chatId, overdue) || progressed) {
                         "Background review left the same unread range pending"
                     }
+                    // Only progress ends a run of failures; a review held back by a busy device does not.
+                    if (progressed) stalls.remove(stallKey)
                     // Backlog the run did not finish continues after a short pause; the quiet check at the
                     // top still holds back messages saved while it ran.
                     delay(BACKLOG_RETRY_MS)
@@ -342,20 +424,42 @@ object MemoryLearningCoordinator {
             }
             catch(e: CancellationException) { throw e }
             catch(e: Exception) { AppLogger.e("MemoryLearning","Background review failed",e) }
-            // Checkpoints and pending markers survive. Stop after three attempts; a later turn or
-            // app restart can try the same unread range again without a permanent retry loop.
-            if (attempt + 1 < MAX_AUTOMATIC_ATTEMPTS) delay(BACKLOG_RETRY_MS * (attempt + 1))
+            // Checkpoints and pending markers survive. A failure after committed pages is progress
+            // all the same; otherwise a few quick retries, then a growing pause, so a range that
+            // keeps failing is not re-run every turn.
+            currentCoroutineContext().ensureActive()
+            if (profileId in deletedProfiles) return@launch
+            // The chat may be deleted meanwhile and its progress file with it: unreadable is no progress.
+            val now = try {
+                MemoryLearningJournal(context,profileId,chatId).let { j -> listOf("notes","skills").map { j.cursor(it) } }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { AppLogger.w("MemoryLearning","Reading review progress of $chatId failed",e); null }
+            if (startedAt != null && now != null && now != startedAt) {
+                stalls.remove(stallKey)
+                delay(BACKLOG_RETRY_MS)
+                continue
+            }
+            val stall = stalls.compute(stallKey) { _, s -> (s ?: Stall()).apply { failures++ } }!!
+            if (stall.failures < MAX_AUTOMATIC_ATTEMPTS) {
+                delay(BACKLOG_RETRY_MS * stall.failures)
+            } else {
+                stall.until = System.currentTimeMillis() + (STALLED_WAIT_MS shl stall.level)
+                stall.failures = 0
+                stall.level = (stall.level + 1).coerceAtMost(MAX_STALL_LEVEL)
+                AppLogger.w("MemoryLearning","Background review of $chatId paused until ${stall.until}")
+            }
             }
         }
-        if (jobs.putIfAbsent(chatId,job)!=null) { job.cancel(); return }
+        if (jobs.putIfAbsent(chatId,job)!=null) { job.cancel(); return false }
         jobProfiles[chatId]=profileId
         automaticJobs[chatId] = job
         job.invokeOnCompletion {
             if (jobs.remove(chatId,job)) jobProfiles.remove(chatId,profileId)
             automaticJobs.remove(chatId,job)
         }
-        if (foreground.contains(chatId) || chatId in manualClaims) { job.cancel(); return }
+        if (foreground.contains(chatId) || chatId in manualClaims) { job.cancel(); return true }
         job.start()
+        return true
     }
 
     /** [ignoreBusy]: the range waited past the age limit, so other live chats no longer hold it back. */
@@ -444,12 +548,23 @@ object MemoryLearningCoordinator {
             val pageBudget=(MemoryLearningSnapshot.sourceBudget(config.contextWindow,fixedBytes)/2)
                 .coerceAtLeast(MemoryLearningSnapshot.MIN_SOURCE_BYTES)
             // Only empty or skipped messages are new: move past them without paying for a reviewer.
-            // A read error is left to the run, which records why the range cannot be reviewed. The
-            // first page with content is handed to the run, so it is not read twice.
+            // A read error stops here, before any model is started: it is recorded, and the cursor
+            // and pending marker stay for the scheduler's bounded retry. The first page with
+            // content is handed to the run, so it is not read twice.
             var firstPage: MemoryLearningSource.Batch? = null
             while (true) {
                 val peek = try { source.next(journal.cursor(first),pageBudget) }
-                    catch (e: CancellationException) { throw e } catch (e: Exception) { break }
+                    catch (e: CancellationException) { throw e }
+                    catch (e: Exception) {
+                        // An automatic review is tried again later; a manual one is up to the user.
+                        val reason=context.getString(if (manual) R.string.memory_extraction_source_unreadable_manual
+                            else R.string.memory_extraction_source_unreadable)
+                        recordUnreviewable(context,profileId,chatId,selected,reason,
+                            e.message?.takeIf { it.isNotBlank() } ?: e.toString())
+                        if (manual) error(reason)
+                        throw e
+                    }
+                recordSkipped(context,profileId,chatId,selected,peek)
                 if (peek.text.isNotBlank()) { firstPage = peek; break }
                 journal.complete(selected,peek.next,peek.more,emptyList(),reviewed=reviewedGeneration)
                 exportFinishedBatch(context,profileId,chatId,journal)?.let { if (manual) error(it); return }
@@ -514,6 +629,27 @@ object MemoryLearningCoordinator {
         AppLogger.w("MemoryLearning","Unreviewable source range for $chatId: $reason" +
             technical.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty())
     }
+
+    /** Messages a page passed over because they can never be read: one record says which, and why. */
+    private suspend fun recordSkipped(context: Context, profileId: String, chatId: String, paths: List<String>,
+        batch: MemoryLearningSource.Batch) {
+        if (batch.skipped.isEmpty()) return
+        // Whole lines only, so every listed message id stays readable; the rest is counted.
+        val kept = mutableListOf<String>()
+        var size = 0
+        for (line in batch.skipped) {
+            if (kept.isNotEmpty() && size + line.length > SKIPPED_DETAIL_CHARS) break
+            kept += line.take(SKIPPED_DETAIL_CHARS)
+            size += line.length + 1
+        }
+        val rest = batch.skipped.size - kept.size
+        if (rest > 0) kept += context.getString(R.string.memory_extraction_skipped_more, rest)
+        MemoryExtractionLogRepository(context,profileId).save(MemoryExtractionLog(
+            sourceChatId=chatId,graph=false,notes="notes" in paths,skills="skills" in paths,
+            status="skipped",detail=kept.joinToString("\n"),
+            finishedAt=System.currentTimeMillis(),reviewable=false))
+    }
+    private const val SKIPPED_DETAIL_CHARS = 1000
 
     /**
      * One reviewer for the whole pending range: it reads the source itself with read_next, a page at a
@@ -583,11 +719,12 @@ object MemoryLearningCoordinator {
                     catch (e: Exception) {
                         // A read can fail transiently too. Keep its cursor and pending marker so the
                         // scheduler's bounded retry can read the same range again.
-                        val reason=context.getString(R.string.memory_extraction_source_unreadable)
+                        val reason=context.getString(if (manual) R.string.memory_extraction_source_unreadable_manual
+                            else R.string.memory_extraction_source_unreadable)
                         recordUnreviewable(context,profileId,chatId,paths,reason,
                             e.message?.takeIf { it.isNotBlank() } ?: e.toString())
                         throw e
-                    }
+                    }.also { recordSkipped(context,profileId,chatId,paths,it) }
                     check(batch.guard == null || batch.guard.generation == carryGeneration) {
                         "Memory changed during this review; restart with fresh context"
                     }
@@ -601,6 +738,7 @@ object MemoryLearningCoordinator {
                     }
                     pages++
                     session.page = batch
+                    session.pageOpened = true
                     session.recordScoreEvidence(batch.text)
                     // A page's changes carry that page's provenance, as a batch's did.
                     session.actions = MemoryLearningActions(context,profileId,chatId,notes,skills,true,staged,
@@ -801,6 +939,11 @@ object MemoryLearningCoordinator {
                             // A change belongs to the page it comes from, so it needs an open page.
                             check(pager == null || session.page != null || actionName !in PAGE_CHANGES) {
                                 "No page is open. Call read_next first; a change is saved with the page it comes from."
+                            }
+                            // Earlier chat is read against a page's reading boundary; before the first
+                            // page there is none, and the read would be refused as outdated.
+                            check(pager == null || session.pageOpened || actionName != "history") {
+                                "No page has been read yet. Call read_next first; history checks earlier chat against the page under review."
                             }
                             session.actions.execute(actionName,params)
                         }

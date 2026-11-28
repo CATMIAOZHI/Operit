@@ -230,8 +230,10 @@ private fun LogCard(log: MemoryExtractionLog, title: String?, onClick: () -> Uni
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (log.detail.isNotBlank()) {
+                    // A skip record lists each message passed over; it cannot be opened, so all of it shows.
                     Text(log.detail, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = if (log.status == "skipped") Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (log.reviewable) {
@@ -248,7 +250,7 @@ private fun statusColors(status: String): Pair<Color, Color> {
     val colors = MaterialTheme.colorScheme
     return when (status) {
         "success", "batch_complete" -> Color(0xFF34C759) to colors.onSurface
-        "warnings", "partial", "timeout", "interrupted" -> Color(0xFFFF9F0A) to colors.onSurface
+        "warnings", "partial", "timeout", "interrupted", "skipped" -> Color(0xFFFF9F0A) to colors.onSurface
         "failed" -> colors.error to colors.error
         "cancelled" -> colors.outline to colors.onSurfaceVariant
         else -> colors.primary to colors.onSurface

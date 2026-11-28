@@ -1835,6 +1835,8 @@
     <string name="external_http_chat_async_example">Async Callback Example</string>
     <string name="external_http_chat_health_example">Health Check Example</string>
     <string name="external_http_chat_intent_title">Intent Calling Guide</string>
+    <string name="external_intent_chat_allow">Allow other apps to message Orbit</string>
+    <string name="external_intent_chat_allow_desc">When on, any app on this phone can make Orbit reply through a broadcast, and the reply goes back to that app. It may reveal your memories or other private details. Turn it on only for integrations like Tasker.</string>
     <string name="external_http_chat_intent_desc">The broadcast entry is still available for local app integration, Tasker, or adb debugging</string>
     <string name="external_http_chat_intent_overview">HTTP and Intent share the same parameter semantics. Only the entry method is different.\n\nRequest action: %1$s\nDefault result action: %2$s\n\nCommon extras: message, request_id, group, create_new_chat, chat_id, create_if_none, show_floating, return_tool_status, initial_mode, auto_exit_after_ms, stop_after, reply_action, reply_package\n\nAfter completion, Operit returns success, chat_id, ai_response, and error by broadcast. If the result should only be delivered to one app, set reply_package.</string>
     <string name="external_http_chat_copy_example">Copy Example</string>
@@ -2152,6 +2154,7 @@
     <string name="open_file_picker">Open File Picker</string>
     <string name="start_plugin">Start Plugin</string>
     <string name="mcp_management">MCP Management</string>
+    <string name="mcp_tools_ready">Tools ready</string>
     <string name="running">Running</string>
     <string name="not_running">Not Running</string>
     <string name="no_plugins">No Plugins</string>
@@ -8806,6 +8809,8 @@
     <string name="tool_repairs_params_tool_name">Removed a tool_name repeated inside params</string>
     <string name="tool_repairs_write_file_new">Renamed new to content in write_file</string>
     <string name="tool_repairs_legacy_terminal">Renamed an old super_admin terminal tool to the built-in terminal tool</string>
+    <string name="tool_repairs_builtin_as_package">Changed a package-style call to a direct built-in tool call</string>
+    <string name="tool_repairs_memory_action_in_arguments">Moved a memory action written inside arguments out to action</string>
     <string name="tool_repairs_package">Removed redundant package_name matching the target package</string>
     <string name="tool_repairs_flattened_proxy">Recovered the tool_name that was folded into the params text</string>
     <string name="tool_repairs_memory_argument">Renamed the memory tool\'s new_text argument to content</string>
@@ -9946,12 +9951,21 @@
     <string name="orbit_access_full_desc">Tools run right away with no review. Fastest; only use it if you trust Orbit. Sending messages out through a connector still asks you in the chat first, until you choose \"Always allow\".</string>
     <string name="orbit_access_review_desc">Orbit\'s own tools run right away; general tools like terminal, files and browser get a quick automatic review first.</string>
     <string name="orbit_vault_desc">Passwords, API keys and OAuth logins used by %1$s. Tap an entry to see, change or delete it. OAuth credential values are never displayed; %1$s never sees any saved value.</string>
+    <string name="orbit_vault_search_hint">Search sites, accounts or key names</string>
+    <string name="orbit_vault_no_match">No matching entries</string>
     <string name="orbit_vault_empty">No passwords, keys or OAuth logins saved yet. When one is needed, %1$s shows a secure card.</string>
     <string name="orbit_vault_delete_title">Delete this sign-in or key?</string>
     <string name="orbit_vault_delete_confirm">This item for %1$s will be deleted for good.</string>
     <string name="orbit_section_privacy">Privacy and data</string>
     <string name="orbit_section_display">Display</string>
     <string name="orbit_section_messages">Messages and voice</string>
+    <string name="orbit_section_favorites">Frequently used</string>
+    <string name="orbit_section_models">Models and context</string>
+    <string name="orbit_favorites_edit">Edit</string>
+    <string name="orbit_favorites_empty">Tap Edit to keep the settings you use most here</string>
+    <string name="orbit_favorites_sheet_title">Edit frequently used</string>
+    <string name="orbit_favorites_sheet_hint">Settings added here also stay in their own group. Up to %2$d; %1$d chosen.</string>
+    <string name="orbit_favorites_reset">Restore defaults</string>
     <string name="orbit_section_tools">Tools and connections</string>
     <string name="orbit_section_data">Data</string>
     <string name="orbit_section_developer">Developer</string>
@@ -10028,7 +10042,6 @@
     <string name="orbit_hook_vault_detail">Each time the background check \"%1$s\" runs, it gets the real values of these keys: %2$s.\nAddresses in the script: %3$s\nScript file: %4$s\nAllow once: only this script; you are asked again if it changes. Always allow: any hook may use these keys without asking.</string>
     <string name="orbit_hook_vault_separator">", "</string>
     <string name="orbit_vault_usage_title">Key use</string>
-    <string name="orbit_vault_usage_more">Show other keys (%1$d more)</string>
     <string name="orbit_vault_usage_meta">Used %1$d× · last %2$s</string>
     <string name="orbit_vault_usage_more_callers">" and %1$d more"</string>
     <string name="orbit_vault_usage_caller">%1$s · %2$d× · %3$s</string>
@@ -10037,7 +10050,6 @@
     <string name="orbit_vault_usage_hook">Hook \"%1$s\"</string>
     <string name="orbit_vault_usage_hook_unnamed">background check</string>
     <string name="orbit_vault_usage_package">Package %1$s</string>
-    <string name="orbit_profile_approval_more">Show older records (%1$d more)</string>
     <string name="orbit_vault_hook_always">Always allow for hooks</string>
     <string name="orbit_vault_hook_always_desc">While on, background checks (hooks) can use this key\'s real value without asking you. Turned off, new or changed hooks ask again.</string>
     <string name="orbit_vault_hook_always_failed">Could not save; try again</string>
@@ -10072,7 +10084,9 @@
     <string name="orbit_approval_mcp_on">Switch on these MCP connections:</string>
     <string name="orbit_approval_mcp_off">Switch off these MCP connections:</string>
     <string name="orbit_mcp_section">MCP connections</string>
-    <string name="orbit_mcp_hint">Servers set up in the app\'s MCP settings. Once on, they start by themselves when needed.</string>
+    <string name="orbit_mcp_hint">Each server has its own switch for Orbit. Once on, it starts by itself when needed.</string>
+    <string name="orbit_mcp_none">No MCP servers yet. Tap Manage to add one.</string>
+    <string name="orbit_mcp_manage">Manage</string>
     <string name="orbit_mcp_state_running">Ready</string>
     <string name="orbit_mcp_state_starting">Starting…</string>
     <string name="orbit_mcp_state_not_started">Not started</string>

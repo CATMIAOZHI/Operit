@@ -54,10 +54,8 @@ internal object OrbitExtraTools {
             Spec(OrbitOptionsTools.prompt, false, OrbitOptionsTools::execute),
             Spec(OrbitPrivacyTools.originPrompt, true, OrbitPrivacyTools::executeOrigin),
             Spec(OrbitPrivacyTools.presendPrompt, true, OrbitPrivacyTools::executePresend),
-            // Mail: background tasks and subagents may read it; sending is only offered where the user
-            // can confirm it on a card, the Orbit's own chats.
-            Spec(OrbitMailTools.prompt, true, OrbitMailTools::execute, OrbitMailTools::run, inSubagents = true),
-            Spec(OrbitMailTools.sendPrompt, false, OrbitMailTools::executeSend, OrbitMailTools::runSend),
+            // Connectors are packages (OrbitConnectorPackages); this finds them and offers to connect one.
+            Spec(OrbitConnectorTools.prompt, true, OrbitConnectorTools::execute, inSubagents = true),
         )
     }
     val prompts: List<ToolPrompt> get() = specs.map { it.prompt }
@@ -65,12 +63,8 @@ internal object OrbitExtraTools {
     val taskPrompts: List<ToolPrompt> get() = specs.filter { it.inTasks }.map { it.prompt }
     val taskNames: Set<String> by lazy { specs.filter { it.inTasks }.map { it.prompt.name }.toSet() }
 
-    /** The mail tools, shown only once the Orbit has a mailbox. */
-    val mailNames = setOf(OrbitMailTools.MAIL, OrbitMailTools.SEND)
-
-    fun visibility(isOrbitChat: Boolean, isTaskRoot: Boolean, isOrbitSubagent: Boolean = false, hasMail: Boolean = true): Map<String, Boolean> =
+    fun visibility(isOrbitChat: Boolean, isTaskRoot: Boolean, isOrbitSubagent: Boolean = false): Map<String, Boolean> =
         specs.associate {
-            it.prompt.name to ((hasMail || it.prompt.name !in mailNames) &&
-                (isOrbitChat || (it.inTasks && isTaskRoot) || (it.inSubagents && isOrbitSubagent)))
+            it.prompt.name to (isOrbitChat || (it.inTasks && isTaskRoot) || (it.inSubagents && isOrbitSubagent))
         }
 }

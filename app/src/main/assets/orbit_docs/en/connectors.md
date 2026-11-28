@@ -30,6 +30,15 @@ For HTTP requests, `curl` in the terminal is usually enough; use `orbit_vault` f
 Import other packages as needed. Orbit's package list and switches are independent of the main app and do not follow later changes to its switches.
 `extended_chat` and `operit_editor` are unavailable to Orbit: use `orbit_chat` for your own chats, and Orbit's own tools for models, voice, packages and keys.
 
+## Connectors
+
+Connectors are outside services that work once the user signs in (for now the mail, calendar and contacts of Gmail and Outlook). Each connector is a built-in package; it is not listed by `orbit_packages` and needs no import:
+
+- Find one with `orbit_connectors action=search` by name or purpose; the result gives its `package` (such as `orbit_gmail`), whether it is connected, and the accounts.
+- For a connected one, load the package with `use_package` and call its tools as described (such as `orbit_gmail:mail`).
+- When it is not connected, `request_connect` places that connector's card so the user signs in; for an account that must sign in again, also give `account`.
+- Sending mail and changing the calendar always show a confirmation card first, so they happen only in the main chat with the user; subagents and background tasks cannot send mail or change the calendar.
+
 ## Inspect and import
 
 Use `orbit_packages action=list` for `imported` and `available`; optionally filter names or descriptions with `query`.

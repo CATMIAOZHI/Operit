@@ -121,30 +121,71 @@ internal object StructuredToolCallBridge {
         openToolCalls: MutableList<OpenToolCall>,
         resultToolNames: List<String?>
     ): List<MatchedToolCall> {
-        val matched = ArrayList<MatchedToolCall>(minOf(openToolCalls.size, resultToolNames.size))
-        resultToolNames.forEachIndexed { resultIndex, resultName ->
-            // A result saved before the terminal was built in names its old super_admin tool, while
-            // its call is read under the built-in name (see matchingName).
-            val normalizedResultName = resultName?.trim().orEmpty()
-                .let(com.ai.assistance.operit.core.tools.TerminalTools::canonical)
-            if (normalizedResultName.isEmpty()) return@forEachIndexed
-
-            val callIndex = openToolCalls.indexOfFirst {
-                com.ai.assistance.operit.core.tools.TerminalTools.canonical(it.matchingName) == normalizedResultName
-            }
-            if (callIndex >= 0) {
-                val call = openToolCalls.removeAt(callIndex)
-                matched.add(MatchedToolCall(resultIndex, call))
+        val calls = openToolCalls.toList()
+        // A result saved before the terminal was built in names its old super_admin tool, while its
+        // call is read under the built-in name (see matchingName).
+        fun exact(name: String?) = com.ai.assistance.operit.core.tools.TerminalTools.canonical(name?.trim().orEmpty())
+        val callExact = calls.map { exact(it.matchingName) }
+        val resultExact = resultToolNames.map(::exact)
+        // A package-style name and the built-in it is repaired to are one tool here: whether a call
+        // reads as one or the other depends on today's rules and packages, not on when it ran.
+        val callGroup = callExact.map(::historyName)
+        val resultGroup = resultExact.map { if (it.isEmpty()) it else historyName(it) }
+        val byGroup = HashMap<String, ArrayDeque<Int>>()
+        val byName = HashMap<String, ArrayDeque<Int>>()
+        calls.indices.forEach {
+            byGroup.getOrPut(callGroup[it]) { ArrayDeque() }.add(it)
+            byName.getOrPut(callExact[it]) { ArrayDeque() }.add(it)
+        }
+        val callsInGroup = byGroup.mapValues { it.value.size }
+        val resultsInGroup = resultGroup.filter { it.isNotEmpty() }.groupingBy { it }.eachCount()
+        // Tools whose calls and results do not carry the same names (one side read as the
+        // package-style name, the other as the built-in).
+        val callsNamed = callExact.groupingBy { it }.eachCount()
+        val resultsNamed = resultExact.filter { it.isNotEmpty() }.groupingBy { it }.eachCount()
+        val renamed = (callsNamed.keys + resultsNamed.keys)
+            .filter { callsNamed[it] != resultsNamed[it] }.mapTo(HashSet(), ::historyName)
+        val used = BooleanArray(calls.size)
+        fun ArrayDeque<Int>?.takeFirst(): Int? {
+            while (this != null && isNotEmpty()) { val call = removeFirst(); if (!used[call]) return call }
+            return null
+        }
+        val matched = ArrayList<MatchedToolCall>(minOf(calls.size, resultToolNames.size))
+        val unmatched = ArrayList<Int>()
+        resultToolNames.indices.forEach { result ->
+            val group = resultGroup[result]
+            if (group.isEmpty()) return@forEach
+            // The exact name first: older versions saved denied results ahead of the rest, so names,
+            // not positions, tell those apart. Only a complete batch of a tool whose names changed
+            // between call and result pairs by position, as results are saved in call order.
+            val call = if (group in renamed && resultsInGroup[group] == callsInGroup[group]) byGroup[group].takeFirst()
+                else byName[resultExact[result]].takeFirst() ?: byGroup[group].takeFirst()
+            if (call != null) {
+                used[call] = true
+                matched.add(MatchedToolCall(result, calls[call]))
                 // Not logged: the whole history is paired again on every request, so a long chat would
                 // write thousands of identical lines.
             } else {
-                AppLogger.w("ToolResultCorrelation",
-                    "No matching call: resultIndex=$resultIndex, resultTool=$normalizedResultName, " +
-                        "pending=${openToolCalls.joinToString { "${it.id}:${it.matchingName}" }}")
+                unmatched += result
             }
         }
+        if (unmatched.isNotEmpty()) {
+            // One line per batch, with a few examples, so a broken old history stays cheap to replay.
+            val pending = calls.filterIndexed { i, _ -> !used[i] }
+            AppLogger.w("ToolResultCorrelation",
+                "No matching call for ${unmatched.size} result(s): " +
+                    unmatched.take(5).joinToString { "$it:${resultExact[it]}" } +
+                    "; pending ${pending.size}: " + pending.take(5).joinToString { "${it.id}:${it.matchingName}" })
+        }
+        openToolCalls.clear()
+        calls.filterIndexedTo(openToolCalls) { i, _ -> !used[i] }
         return matched
     }
+
+    /** The tool a call and its result belong to, with package-style names folded into their built-in. */
+    private fun historyName(name: String): String =
+        com.ai.assistance.operit.core.tools.ToolCallRepairRules.historyName(
+            com.ai.assistance.operit.core.tools.TerminalTools.canonical(name))
 
     /**
      * Keeps provider tool-call history protocol-valid without claiming an execution completed or

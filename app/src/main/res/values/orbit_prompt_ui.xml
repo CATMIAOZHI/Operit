@@ -219,4 +219,7 @@
     <string name="orbit_page_card_mcp_title">MCP 设置</string>
     <string name="orbit_page_card_mcp_sub">添加、修改或开关 MCP 服务</string>
     <string name="orbit_page_card_mcp_open">打开 MCP 设置</string>
+    <string name="orbit_page_card_connectors_title">连接器</string>
+    <string name="orbit_page_card_connectors_sub">连接邮箱、日历等外部服务</string>
+    <string name="orbit_page_card_connectors_open">去连接</string>
 </resources>

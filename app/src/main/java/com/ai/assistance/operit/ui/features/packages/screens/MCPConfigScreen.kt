@@ -1162,7 +1162,8 @@ fun MCPConfigScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = stringResource(R.string.mcp_management),
+                                    // The page title already says MCP; this card counts servers whose tools came through.
+                                    text = stringResource(R.string.mcp_tools_ready),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Medium,
                                     modifier = Modifier.weight(1f)

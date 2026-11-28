@@ -112,7 +112,10 @@
     <string name="memory_extraction_export_blocked">改动尚未存入审批记录，已保留等待重试。请查看下方原因；若待审批已满，请先处理审批列表。</string>
     <string name="memory_extraction_cancelled">提取已取消</string>
     <string name="memory_extraction_interrupted">被应用退出中断</string>
-    <string name="memory_extraction_source_unreadable">这段对话的消息已无法读取，不会再提取</string>
+    <string name="memory_extraction_source_unreadable">这次没能读取这段对话，已保留进度，稍后会自动重试</string>
+    <string name="memory_extraction_skipped">跳过了读不了的消息</string>
+    <string name="memory_extraction_skipped_more">另有 %1$d 条</string>
+    <string name="memory_extraction_source_unreadable_manual">这次没能读取这段对话，进度已保留，可以再试一次</string>
     <string name="memory_extraction_pending_count">还有 %1$d 个对话的内容等待提取，会在空闲时自动进行</string>
     <string name="memory_extraction_running">已开始，尚无结束记录</string>
     <string name="memory_extraction_result">耗时 %1$d 秒 · 记录 %2$d 条改动</string>

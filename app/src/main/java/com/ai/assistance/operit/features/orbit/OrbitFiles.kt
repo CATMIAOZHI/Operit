@@ -665,6 +665,46 @@ class OrbitFiles(private val root: File, englishProvider: () -> Boolean = { fals
         if (dir == "memory/people" || dir == "memory/groups") rebuildIndex(dir)
     }
 
+    /** A file as a tool read it before editing it: its text, or null when it was not there. */
+    class AsRead(val text: String?)
+
+    /**
+     * For the app's file tools writing [path] directly: runs [write] (which puts [text] in the file, or
+     * appends it with [append]) under the lock these notes share, so no review writes in between, and
+     * only when the file still holds what the tool read ([asRead], for a tool that edits what it read)
+     * and a notebook every chat carries in full stays within its size. Otherwise nothing is written
+     * and [refused] gets why, with how much to clean up first.
+     */
+    suspend fun <T> checkedToolWrite(path: String, text: String, append: Boolean, asRead: AsRead?,
+        refused: (String) -> T, write: suspend () -> T): T {
+        val p = normalize(path)
+        if (promptCap(p) == null) return write()
+        return withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val f = inside(File(root, p))
+                // The tool built its text from the file as it read it; changed since, the text is stale.
+                val read = asRead?.text
+                val stale = asRead != null && (if (read == null) f.exists()
+                    else !f.isFile || f.length() != read.toByteArray(Charsets.UTF_8).size.toLong() || f.readText() != read)
+                if (stale) return@withLock refused(
+                    "$p changed after this tool read it (a memory review may have saved it). Nothing was written: " +
+                        "read it again and redo the change.")
+                // Characters counted as they are read, so a big book is never held in memory whole.
+                val before = if (f.isFile) f.reader(Charsets.UTF_8).use { reader ->
+                    val buffer = CharArray(8192)
+                    var count = 0L
+                    while (true) { val n = reader.read(buffer); if (n < 0) break; count += n }
+                    count
+                } else 0L
+                val after = if (append) before + text.length else text.length.toLong()
+                val cap = checkNotNull(promptCap(p))
+                // Compared as counted; the sizes in the message are only shortened for it.
+                val refusal = if (after <= cap || after <= before) null else promptCapRefusal(p,
+                    before.coerceAtMost(Int.MAX_VALUE - 2L).toInt(), after.coerceAtMost(Int.MAX_VALUE - 1L).toInt())
+                if (refusal != null) refused(refusal) else write()
+            }
+        }
+    }
     private fun rebuildIndex(dir: String) {
         val folder = File(root, dir)
         val files = folder.listFiles()
@@ -912,8 +952,19 @@ class OrbitFiles(private val root: File, englishProvider: () -> Boolean = { fals
         fun promptCapRefusal(p: String, beforeLength: Int, afterLength: Int): String? {
             val cap = promptCap(p) ?: return null
             if (afterLength <= cap || afterLength <= beforeLength) return null
-            return "$p would go over $cap characters, the most every chat carries in full. Nothing was written: " +
-                "merge duplicates and drop outdated entries first, then add."
+            val head = "$p would go over $cap characters, the most every chat carries in full. Nothing was written. "
+            if (afterLength == Int.MAX_VALUE) return head + "Bring it down to $cap characters or fewer."
+            // As memory.md: freeing just enough for one change means the next one fails again, so a
+            // quarter of the book is cleaned up at once (or what the change needs, if more).
+            val free = com.ai.assistance.operit.data.preferences.MemoryNotesRepository
+                .charsToFree(beforeLength, afterLength, cap, cap / 4)
+            return "$head(It would be $afterLength, now $beforeLength.) " +
+                if (free >= beforeLength) "This change adds ${afterLength - beforeLength} characters, more than " +
+                    "$p has room for: shorten the change itself by at least ${afterLength - cap} characters."
+                else "Do not trim just enough for this one change: in one cleanup bring $p down to " +
+                    "${beforeLength - free} characters or fewer (at least $free fewer), merging similar entries and " +
+                    "dropping outdated or minor ones, then make the change. When writing the whole file at once, " +
+                    "write it at that size."
         }
 
         private fun checkPromptCap(p: String, before: String?, after: String) {

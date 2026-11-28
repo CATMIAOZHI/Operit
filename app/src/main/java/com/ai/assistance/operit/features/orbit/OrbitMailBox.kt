@@ -40,20 +40,20 @@ import javax.mail.internet.MimeUtility
 import javax.net.SocketFactory
 
 /**
- * Gmail and Outlook behind one set of mail actions, over IMAP and SMTP with XOAUTH2. Connections go
- * straight to Google's and Microsoft's servers; each action connects, works and closes on a worker
- * thread of its own, and cancelling it closes its sockets at once. A message is named by an opaque
- * id (account, folder, its UIDVALIDITY and the message UID), so the model never has to know which
- * service it is talking to.
+ * Gmail and Outlook behind one set of mail actions. Outlook goes over IMAP and SMTP with XOAUTH2;
+ * Gmail over its HTTPS API ([OrbitGmailBox]), which also works on networks that close the mail
+ * ports. Connections go straight to Google's and Microsoft's servers; each IMAP action connects,
+ * works and closes on a worker thread of its own, and cancelling it closes its sockets at once. A
+ * message is named by an opaque id, so the model never has to know which service it is talking to.
  */
 internal object OrbitMailBox {
-    private const val MAX_LIST = 50
+    const val MAX_LIST = 50
     private const val MAX_RECIPIENTS = 50
-    private const val MAX_IDS = 50
-    private const val MAX_ATTACHMENT_BYTES = 25L * 1024 * 1024
+    const val MAX_IDS = 50
+    const val MAX_ATTACHMENT_BYTES = 25L * 1024 * 1024
     /** At most this much of a text part is downloaded (as sent) and kept (decoded). */
-    private const val MAX_RAW_BYTES = 1024 * 1024
-    private const val MAX_TEXT_BYTES = 512 * 1024
+    const val MAX_RAW_BYTES = 1024 * 1024
+    const val MAX_TEXT_BYTES = 512 * 1024
     /** The original quoted under a reply; also what its send card shows. */
     const val QUOTE_CHARS = 1500
     /** Searches run on the server over this many messages at a time, newest first, and stop after [MAX_SCAN]. */
@@ -134,6 +134,9 @@ internal object OrbitMailBox {
         else -> "smtp.office365.com"
     }
 
+    /** A session for building and replying to messages; nothing connects through it. */
+    fun session(email: String): Session = session(email, null)
+
     private fun session(email: String, sockets: Sockets?): Session = Session.getInstance(Properties().apply {
         put("mail.imaps.ssl.enable", "true")
         put("mail.imaps.ssl.checkserveridentity", "true")
@@ -160,13 +163,18 @@ internal object OrbitMailBox {
     })
 
     /** Signs in once over IMAP and SMTP with a fresh token, so a wrong account never looks connected. */
-    suspend fun verify(provider: OrbitMailProvider, email: String, accessToken: String, consumer: Boolean) = offThread { sockets ->
+    suspend fun verify(provider: OrbitMailProvider, email: String, accessToken: String, consumer: Boolean) {
+        if (provider == OrbitMailProvider.GMAIL) return OrbitGmailBox.verify(email, accessToken)
+        verifyImap(provider, email, accessToken, consumer)
+    }
+
+    private suspend fun verifyImap(provider: OrbitMailProvider, email: String, accessToken: String, consumer: Boolean) = offThread { sockets ->
         val session = session(email, sockets)
         val store = session.getStore("imaps")
         try {
             store.connect(imapHost(provider), 993, email, accessToken)
         } catch (e: AuthenticationFailedException) {
-            throw OrbitMailAuthError(OrbitMailAuthError.Kind.IMAP_REFUSED, email)
+            throw OrbitMailAuthError(OrbitMailAuthError.Kind.IMAP_REFUSED, email, e)
         } finally {
             runCatching { store.close() }
         }
@@ -175,7 +183,7 @@ internal object OrbitMailBox {
         try {
             transport.connect(smtpHost(provider, consumer), 587, email, accessToken)
         } catch (e: AuthenticationFailedException) {
-            throw OrbitMailAuthError(OrbitMailAuthError.Kind.SMTP_REFUSED, email)
+            throw OrbitMailAuthError(OrbitMailAuthError.Kind.SMTP_REFUSED, email, e)
         } finally {
             runCatching { transport.close() }
         }
@@ -306,7 +314,7 @@ internal object OrbitMailBox {
 
     // ---- reading ----
 
-    private val dateFormat get() = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+    val dateFormat get() = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
 
     private fun addresses(list: Array<javax.mail.Address>?): String =
         list.orEmpty().joinToString(", ") { (it as? InternetAddress)?.toUnicodeString() ?: it.toString() }
@@ -320,7 +328,8 @@ internal object OrbitMailBox {
         .put("has_attachments", runCatching { message.isMimeType("multipart/mixed") }.getOrDefault(false))
 
     suspend fun folders(context: Context, orbitId: String, account: OrbitMailAccount): JSONArray =
-        imap(context, orbitId, account) { store, _ ->
+        if (account.provider == OrbitMailProvider.GMAIL) OrbitGmailBox.folders(context, orbitId, account)
+        else imap(context, orbitId, account) { store, _ ->
             val all = allFolders(store)
             val roles = roles(store, all).entries.associate { (role, folder) -> folder.fullName to role }
             JSONArray().apply {
@@ -486,17 +495,28 @@ internal object OrbitMailBox {
         })
         return JSONObject().put("account", account.email).put("folder", folder.fullName)
             .put("messages", JSONArray().apply { messages.forEach { put(summary(account, folder, it)) } })
-            .apply { found.nextBefore?.let { put("next_before", it) } }
+            .apply { found.nextBefore?.let { put("next_before", it.toString()) } }
+    }
+
+    /** A previous page's next_before, as IMAP pages by UID. */
+    private fun uidBefore(before: String?): Long? = before?.let {
+        it.toLongOrNull() ?: throw IllegalArgumentException("before must be a next_before from list or search")
     }
 
     /** Newest messages of a folder; [before] continues from a previous page's next_before. */
     suspend fun list(context: Context, orbitId: String, account: OrbitMailAccount, folderName: String?, limit: Int,
-        unreadOnly: Boolean, before: Long?): JSONObject = imap(context, orbitId, account) { store, _ ->
-        val folder = folderNamed(store, folderName, "inbox")
-        val take = limit.coerceIn(1, MAX_LIST)
-        fresh(folder) {
-            page(account, folder, if (!unreadOnly) latest(folder, before, take)
-                else windowed(folder, before, take, utf8 = false) { it.writeAtom("UNSEEN") })
+        unreadOnly: Boolean, before: String?): JSONObject {
+        if (account.provider == OrbitMailProvider.GMAIL) {
+            return OrbitGmailBox.list(context, orbitId, account, folderName, limit, unreadOnly, before)
+        }
+        val uid = uidBefore(before)
+        return imap(context, orbitId, account) { store, _ ->
+            val folder = folderNamed(store, folderName, "inbox")
+            val take = limit.coerceIn(1, MAX_LIST)
+            fresh(folder) {
+                page(account, folder, if (!unreadOnly) latest(folder, uid, take)
+                    else windowed(folder, uid, take, utf8 = false) { it.writeAtom("UNSEEN") })
+            }
         }
     }
 
@@ -505,17 +525,17 @@ internal object OrbitMailBox {
      * mail by default; Outlook matches [query] in the subject, sender or text of [folderName].
      */
     suspend fun search(context: Context, orbitId: String, account: OrbitMailAccount, query: String, folderName: String?,
-        limit: Int, unreadOnly: Boolean, before: Long?): JSONObject = imap(context, orbitId, account) { store, _ ->
-        val gmail = account.provider == OrbitMailProvider.GMAIL
-        val folder = folderNamed(store, folderName, if (gmail) "all" else "inbox")
-        val take = limit.coerceIn(1, MAX_LIST)
-        fresh(folder) {
-            val found = if (gmail) windowed(folder, before, take, utf8 = true) {
-                it.writeAtom("X-GM-RAW")
-                it.writeString(if (unreadOnly) "$query is:unread" else query, "UTF-8")
-            } else {
+        limit: Int, unreadOnly: Boolean, before: String?): JSONObject {
+        if (account.provider == OrbitMailProvider.GMAIL) {
+            return OrbitGmailBox.search(context, orbitId, account, query, folderName, limit, unreadOnly, before)
+        }
+        val uid = uidBefore(before)
+        return imap(context, orbitId, account) { store, _ ->
+            val folder = folderNamed(store, folderName, "inbox")
+            val take = limit.coerceIn(1, MAX_LIST)
+            fresh(folder) {
                 val utf8 = query.any { it.code > 127 }
-                windowed(folder, before, take, utf8) { args ->
+                val found = windowed(folder, uid, take, utf8) { args ->
                     if (unreadOnly) args.writeAtom("UNSEEN")
                     args.writeAtom("OR")
                     args.writeAtom("OR")
@@ -524,13 +544,13 @@ internal object OrbitMailBox {
                         if (utf8) args.writeString(query, "UTF-8") else args.writeString(query)
                     }
                 }
+                page(account, folder, found)
             }
-            page(account, folder, found)
         }
     }
 
     /** Some text, and whether more of it was left out. */
-    private class Text(val value: String, val truncated: Boolean)
+    class Text(val value: String, val truncated: Boolean)
 
     /** A message's parts in a fixed order: the text, and the attachments numbered from 1. */
     private class Parts(var plain: Text? = null, var html: Text? = null, val attachments: MutableList<Part> = ArrayList())
@@ -600,11 +620,14 @@ internal object OrbitMailBox {
 
     private fun parts(message: Message, withText: Boolean = true) = Parts().also { walk(message, it, withText) }
 
-    private fun text(parts: Parts): Text {
-        parts.plain?.takeIf { it.value.isNotBlank() }?.let { return it }
+    private fun text(parts: Parts): Text = text(parts.plain, parts.html)
+
+    /** The plain text, or else the HTML made into text. */
+    fun text(plain: Text?, htmlText: Text?): Text {
+        plain?.takeIf { it.value.isNotBlank() }?.let { return it }
         // A cut-off plain part that kept only blank lines still says it was cut.
-        val plainCut = parts.plain?.truncated == true
-        val html = parts.html ?: return Text("", plainCut)
+        val plainCut = plain?.truncated == true
+        val html = htmlText ?: return Text("", plainCut)
         val doc = Jsoup.parse(html.value)
         doc.select("style,script,head").remove()
         doc.select("br").append("\\n")
@@ -620,6 +643,7 @@ internal object OrbitMailBox {
     /** One message: who, when, its text (a window of it) and its attachments. Reading does not mark it read. */
     suspend fun read(context: Context, orbitId: String, account: OrbitMailAccount, id: String, startChar: Int,
         maxChars: Int): JSONObject {
+        if (account.provider == OrbitMailProvider.GMAIL) return OrbitGmailBox.read(context, orbitId, account, id, startChar, maxChars)
         val ref = refOf(account, id)
         return imap(context, orbitId, account) { store, _ ->
             val folder = open(store, ref, Folder.READ_ONLY)
@@ -651,19 +675,15 @@ internal object OrbitMailBox {
 
     /** Saves attachment [index] of a message into the Orbit's folder (mail/…); returns where. */
     suspend fun saveAttachment(context: Context, orbitId: String, account: OrbitMailAccount, id: String, index: Int): JSONObject {
-        val root = OrbitPreferences.getInstance(context).orbitDir(orbitId)
+        if (account.provider == OrbitMailProvider.GMAIL) return OrbitGmailBox.saveAttachment(context, orbitId, account, id, index)
         val ref = refOf(account, id)
         return imap(context, orbitId, account) { store, _ ->
             val folder = open(store, ref, Folder.READ_ONLY)
             val attachments = parts(message(folder, ref), withText = false).attachments
             val part = attachments.getOrNull(index - 1) ?: throw IllegalArgumentException(
                 "No attachment $index; this message has ${attachments.size}")
-            val name = fileName(part, index).replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), "_").take(120)
-                .trim('.', ' ').ifEmpty { "attachment-$index" }
-            val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-            val dir = File(root, "mail/$stamp-${java.util.UUID.randomUUID().toString().take(4)}")
-            check(dir.mkdirs() || dir.isDirectory) { "Could not make a folder for the attachment" }
-            val file = File(dir, name)
+            val file = attachmentFile(context, orbitId, fileName(part, index), index)
+            val name = file.name
             var written = 0L
             try {
                 part.inputStream.use { input ->
@@ -680,12 +700,23 @@ internal object OrbitMailBox {
                 }
             } catch (e: Exception) {
                 file.delete()
-                dir.delete()
+                file.parentFile?.delete()
                 throw e
             }
             JSONObject().put("saved", true).put("path", file.absolutePath).put("name", name).put("size", written)
                 .put("type", part.contentType.substringBefore(';').trim().lowercase())
         }
+    }
+
+    /** A new file for an attachment named [rawName], in a folder of its own under the Orbit's mail/. */
+    fun attachmentFile(context: Context, orbitId: String, rawName: String, index: Int): File {
+        val root = OrbitPreferences.getInstance(context).orbitDir(orbitId)
+        val name = rawName.replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), "_").take(120)
+            .trim('.', ' ').ifEmpty { "attachment-$index" }
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        val dir = File(root, "mail/$stamp-${java.util.UUID.randomUUID().toString().take(4)}")
+        check(dir.mkdirs() || dir.isDirectory) { "Could not make a folder for the attachment" }
+        return File(dir, name)
     }
 
     // ---- changing ----
@@ -698,6 +729,7 @@ internal object OrbitMailBox {
 
     /** Marks messages read or unread. */
     suspend fun mark(context: Context, orbitId: String, account: OrbitMailAccount, ids: List<String>, read: Boolean): Int {
+        if (account.provider == OrbitMailProvider.GMAIL) return OrbitGmailBox.mark(context, orbitId, account, ids, read)
         val groups = refs(account, ids)
         return imap(context, orbitId, account) { store, _ ->
             var changed = 0
@@ -718,30 +750,19 @@ internal object OrbitMailBox {
 
     /** Archives messages: out of the inbox, still in the mailbox. */
     suspend fun archive(context: Context, orbitId: String, account: OrbitMailAccount, ids: List<String>): Int {
+        if (account.provider == OrbitMailProvider.GMAIL) return OrbitGmailBox.archive(context, orbitId, account, ids)
         val groups = refs(account, ids)
         return imap(context, orbitId, account) { store, _ ->
             var changed = 0
-            val target = if (account.provider == OrbitMailProvider.GMAIL) null
-                else role(store, "archive") ?: throw IllegalStateException("This mailbox has no Archive folder")
+            val target = role(store, "archive") ?: throw IllegalStateException("This mailbox has no Archive folder")
             groups.values.forEach { group ->
                 ensureActive()
                 val folder = open(store, group.first(), Folder.READ_WRITE)
                 try {
                     val messages = folder.getMessagesByUID(group.map { it.uid }.toLongArray()).filterNotNull()
                     if (messages.isEmpty()) return@forEach
-                    if (target == null) {
-                        // Gmail: archiving is taking the Inbox label off; the message stays in All Mail.
-                        val set = messages.joinToString(",") { folder.getUID(it).toString() }
-                        folder.doCommand { protocol ->
-                            val responses = protocol.command("UID STORE $set -X-GM-LABELS (\\Inbox)", null)
-                            protocol.notifyResponseHandlers(responses)
-                            protocol.handleResult(responses.last())
-                            null
-                        }
-                    } else {
-                        check(folder.fullName != target.fullName) { "Those messages are already archived" }
-                        folder.moveMessages(messages.toTypedArray(), target)
-                    }
+                    check(folder.fullName != target.fullName) { "Those messages are already archived" }
+                    folder.moveMessages(messages.toTypedArray(), target)
                     changed += messages.size
                 } finally {
                     runCatching { folder.close(false) }
@@ -800,7 +821,7 @@ internal object OrbitMailBox {
         return parsed.map(::clean)
     }
 
-    private fun checkRecipients(composed: Composed, needsRecipient: Boolean): Composed {
+    fun checkRecipients(composed: Composed, needsRecipient: Boolean): Composed {
         // Every address, typed or taken from the original, is one full address.
         (composed.to + composed.cc + composed.bcc).forEach(::single)
         require(composed.recipients <= MAX_RECIPIENTS) { "At most $MAX_RECIPIENTS recipients" }
@@ -815,10 +836,11 @@ internal object OrbitMailBox {
     ), needsRecipient)
 
     /** The original's text, quoted under the reply. */
-    private fun quoted(original: Message, english: Boolean): String {
-        val text = text(parts(original)).value.take(QUOTE_CHARS)
-        val who = addresses(original.from)
-        val whenSent = original.sentDate?.let { dateFormat.format(it) }.orEmpty()
+    private fun quoted(original: Message, english: Boolean): String = quoted(text(parts(original)).value,
+        addresses(original.from), original.sentDate?.let { dateFormat.format(it) }.orEmpty(), english)
+
+    fun quoted(body: String, who: String, whenSent: String, english: Boolean): String {
+        val text = body.take(QUOTE_CHARS)
         val head = if (english) "On $whenSent, $who wrote:" else "$whenSent，$who 写道："
         return head + "\n" + text.lines().joinToString("\n") { "> $it" }
     }
@@ -829,35 +851,47 @@ internal object OrbitMailBox {
      */
     suspend fun composeReply(context: Context, orbitId: String, account: OrbitMailAccount, id: String, all: Boolean,
         draft: Draft, english: Boolean, needsRecipient: Boolean): Composed {
+        if (account.provider == OrbitMailProvider.GMAIL) {
+            return checkRecipients(OrbitGmailBox.composeReply(context, orbitId, account, id, all, draft, english), needsRecipient)
+        }
         val ref = refOf(account, id)
-        val to = addressList(draft.to)
-        val cc = addressList(draft.cc)
-        val bcc = addressList(draft.bcc)
+        // Checked before anything connects.
+        addressList(draft.to)
+        addressList(draft.cc)
+        addressList(draft.bcc)
         val composed = imap(context, orbitId, account) { store, _ ->
             val folder = open(store, ref, Folder.READ_ONLY)
             val original = message(folder, ref)
-            // reply() works out who to answer (Reply-To, everyone for reply-all, minus this account),
-            // "Re:" and the thread headers.
-            val reply = original.reply(all) as MimeMessage
-            fun own(list: Array<javax.mail.Address>?) = list.orEmpty().filterIsInstance<InternetAddress>()
-                .filterNot { it.address.orEmpty().equals(account.email, true) }
-                .mapNotNull { runCatching { clean(it) }.getOrNull() }
-            Composed(
-                to = to.ifEmpty { own(reply.getRecipients(Message.RecipientType.TO)) },
-                cc = if (draft.cc.isNullOrBlank()) own(reply.getRecipients(Message.RecipientType.CC)) else cc,
-                bcc = bcc,
-                subject = draft.subject?.takeIf { it.isNotBlank() } ?: reply.subject.orEmpty(),
-                body = draft.body,
-                quote = quoted(original, english),
-                inReplyTo = reply.getHeader("In-Reply-To", null),
-                references = reply.getHeader("References", " "),
-                answerId = id,
-            )
+            replyTo(account, original, all, draft, quoted(original, english), id)
         }
         return checkRecipients(composed, needsRecipient)
     }
 
-    private fun mime(session: Session, account: OrbitMailAccount, composed: Composed): MimeMessage =
+    /**
+     * The reply to [original]: to its reply address or sender (or everyone with [all]) unless
+     * [draft] names the recipients, "Re:" its subject unless one is given, with [quote] under it.
+     */
+    fun replyTo(account: OrbitMailAccount, original: Message, all: Boolean, draft: Draft, quote: String, id: String): Composed {
+        // reply() works out who to answer (Reply-To, everyone for reply-all, minus this account),
+        // "Re:" and the thread headers.
+        val reply = original.reply(all) as MimeMessage
+        fun own(list: Array<javax.mail.Address>?) = list.orEmpty().filterIsInstance<InternetAddress>()
+            .filterNot { it.address.orEmpty().equals(account.email, true) }
+            .mapNotNull { runCatching { clean(it) }.getOrNull() }
+        return Composed(
+            to = addressList(draft.to).ifEmpty { own(reply.getRecipients(Message.RecipientType.TO)) },
+            cc = if (draft.cc.isNullOrBlank()) own(reply.getRecipients(Message.RecipientType.CC)) else addressList(draft.cc),
+            bcc = addressList(draft.bcc),
+            subject = draft.subject?.takeIf { it.isNotBlank() } ?: reply.subject.orEmpty(),
+            body = draft.body,
+            quote = quote,
+            inReplyTo = reply.getHeader("In-Reply-To", null),
+            references = reply.getHeader("References", " "),
+            answerId = id,
+        )
+    }
+
+    fun mime(session: Session, account: OrbitMailAccount, composed: Composed): MimeMessage =
         MimeMessage(session).apply {
             setFrom(InternetAddress(account.email))
             if (composed.to.isNotEmpty()) setRecipients(Message.RecipientType.TO, composed.to.map(::single).toTypedArray())
@@ -874,6 +908,7 @@ internal object OrbitMailBox {
     /** Sends [composed] as it is; a reply then marks its original answered. */
     suspend fun send(context: Context, orbitId: String, account: OrbitMailAccount, composed: Composed) {
         checkRecipients(composed, needsRecipient = true)
+        if (account.provider == OrbitMailProvider.GMAIL) return OrbitGmailBox.send(context, orbitId, account, composed)
         smtp(context, orbitId, account, composed)
         composed.answerId?.let { id ->
             runCatching {
@@ -888,7 +923,8 @@ internal object OrbitMailBox {
 
     /** Saves [composed] in the mailbox's Drafts; nothing is sent. */
     suspend fun saveDraft(context: Context, orbitId: String, account: OrbitMailAccount, composed: Composed): JSONObject =
-        imap(context, orbitId, account) { store, session ->
+        if (account.provider == OrbitMailProvider.GMAIL) OrbitGmailBox.saveDraft(context, orbitId, account, composed)
+        else imap(context, orbitId, account) { store, session ->
             val drafts = role(store, "drafts") ?: throw IllegalStateException("This mailbox has no Drafts folder")
             val message = mime(session, account, composed)
             message.setFlag(Flags.Flag.DRAFT, true)

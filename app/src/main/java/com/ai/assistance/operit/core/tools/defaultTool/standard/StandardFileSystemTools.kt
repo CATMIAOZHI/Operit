@@ -228,6 +228,17 @@ open class StandardFileSystemTools(protected val context: Context) {
         val matchCount: Int
     )
 
+    /** What one native search found: its blocks, how many files it read, what it could not, whether it ran out of time. */
+    private data class RipgrepSearch(
+        val blocks: List<RipgrepBlock>,
+        val filesSearched: Int,
+        val skippedPaths: Int,
+        val skippedExamples: List<String>,
+        val timedOut: Boolean,
+        val longLineFiles: Int,
+        val longLineExamples: List<String>,
+    )
+
     private suspend fun searchNativeRipgrepBlocks(
         path: String,
         patterns: List<String>,
@@ -235,7 +246,7 @@ open class StandardFileSystemTools(protected val context: Context) {
         caseInsensitive: Boolean,
         contextLines: Int,
         maxResults: Int
-    ): Pair<List<RipgrepBlock>, Int> =
+    ): RipgrepSearch =
         withContext(Dispatchers.IO) {
             val rawResult =
                 NativeRipgrep.searchJson(
@@ -250,7 +261,7 @@ open class StandardFileSystemTools(protected val context: Context) {
             parseNativeRipgrepBlocks(rawResult)
         }
 
-    private fun parseNativeRipgrepBlocks(output: String): Pair<List<RipgrepBlock>, Int> {
+    private fun parseNativeRipgrepBlocks(output: String): RipgrepSearch {
         val json = JSONObject(output)
         if (!json.optBoolean("success", false)) {
             throw IllegalStateException(json.optString("error").ifBlank { "native ripgrep search failed" })
@@ -272,7 +283,19 @@ open class StandardFileSystemTools(protected val context: Context) {
                 )
             }
         }
-        return Pair(blocks, json.optInt("filesSearched", 0))
+        fun strings(name: String): List<String> {
+            val array = json.optJSONArray(name) ?: return emptyList()
+            return (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }
+        }
+        return RipgrepSearch(
+            blocks = blocks,
+            filesSearched = json.optInt("filesSearched", 0),
+            skippedPaths = json.optInt("skippedPaths", 0),
+            skippedExamples = strings("skippedExamples"),
+            timedOut = json.optBoolean("timedOut", false),
+            longLineFiles = json.optInt("longLineFiles", 0),
+            longLineExamples = strings("longLineExamples"),
+        )
     }
 
     private fun groupRipgrepBlocks(
@@ -297,6 +320,21 @@ open class StandardFileSystemTools(protected val context: Context) {
                 lineMatches = lineMatches
             )
         }
+    }
+
+    /**
+     * The search path itself is gone (os error 2 naming it): said plainly, with what to do for
+     * page text visit_web saved, which is kept only for the newest pages.
+     */
+    private fun missingGrepPath(path: String, message: String?): String? {
+        val text = message ?: return null
+        // Only the native search's own error for the path it was given, never an echoed pattern.
+        val own = text.startsWith("cannot read $path: ") || text.startsWith("cannot read folder $path: ")
+        if (!own || !text.endsWith("(os error 2)")) return null
+        val savedPage = "/cleanOnExit/visit_web/visit_web_" in path || "/cleanOnExit/visit_web_" in path
+        return "Path does not exist: $path" + if (savedPage)
+            ". Page text saved by visit_web is kept only for the newest pages; visit the page again for a fresh copy."
+        else "."
     }
 
     protected suspend fun grepCodeWithNativeRipgrep(
@@ -329,7 +367,7 @@ open class StandardFileSystemTools(protected val context: Context) {
             }
 
             ToolProgressBus.update(toolName, 0.1f, "Running native ripgrep...")
-            val (parsedBlocks, filesSearched) =
+            val search =
                 searchNativeRipgrepBlocks(
                     path = path,
                     patterns = listOf(pattern),
@@ -338,7 +376,7 @@ open class StandardFileSystemTools(protected val context: Context) {
                     contextLines = contextLines,
                     maxResults = effectiveMaxResults
                 )
-            val limitedBlocks = parsedBlocks.take(effectiveMaxResults)
+            val limitedBlocks = search.blocks.take(effectiveMaxResults)
             val fileMatches = groupRipgrepBlocks(limitedBlocks)
             ToolProgressBus.update(toolName, 1f, "Search completed")
 
@@ -350,8 +388,13 @@ open class StandardFileSystemTools(protected val context: Context) {
                     pattern = pattern,
                     matches = fileMatches.take(20),
                     totalMatches = limitedBlocks.size,
-                    filesSearched = filesSearched,
-                    env = envLabel
+                    filesSearched = search.filesSearched,
+                    env = envLabel,
+                    skippedPaths = search.skippedPaths,
+                    skippedExamples = search.skippedExamples,
+                    timedOut = search.timedOut,
+                    longLineFiles = search.longLineFiles,
+                    longLineExamples = search.longLineExamples
                 ),
                 error = ""
             )
@@ -362,7 +405,7 @@ open class StandardFileSystemTools(protected val context: Context) {
                 toolName = toolName,
                 success = false,
                 result = StringResultData(""),
-                error = "Error performing native grep search: ${e.message}"
+                error = missingGrepPath(path, e.message) ?: "Error performing native grep search: ${e.message}"
             )
         } catch (e: LinkageError) {
             // Native library loading failures are tool failures, not unrecoverable app failures.
@@ -1421,7 +1464,22 @@ open class StandardFileSystemTools(protected val context: Context) {
     }
 
     /** Write content to a file */
-    open suspend fun writeFile(tool: AITool): ToolResult {
+    open suspend fun writeFile(tool: AITool): ToolResult = writeFileAsRead(tool, null)
+
+    /** A notebook as read goes through the check; every other write through [writeFile] as before. */
+    private suspend fun writeChecked(
+        asRead: com.ai.assistance.operit.features.orbit.OrbitFiles.AsRead?,
+        tool: AITool
+    ): ToolResult = if (asRead != null) writeFileAsRead(tool, asRead) else writeFile(tool)
+
+    /**
+     * [writeFile]; with [asRead], what an Orbit notebook every chat carries (LESSONS.md...) looked like when
+     * the calling tool read it, so a change made meanwhile (a memory review saving it) is not overwritten.
+     */
+    protected suspend fun writeFileAsRead(
+        tool: AITool,
+        asRead: com.ai.assistance.operit.features.orbit.OrbitFiles.AsRead?
+    ): ToolResult {
         val path = tool.parameters.find { it.name == "path" }?.value ?: ""
         val environment = tool.parameters.find { it.name == "environment" }?.value
         val content = tool.parameters.find { it.name == "content" }?.value ?: ""
@@ -1452,7 +1510,9 @@ open class StandardFileSystemTools(protected val context: Context) {
             )
         }
 
-        return withContext(Dispatchers.IO) {
+        // A notebook every chat carries in full (an Orbit's LESSONS.md...) keeps to its size: checked
+        // against the new text before it is written, under the lock the Orbit's notes share.
+        val write: suspend () -> ToolResult = { withContext(Dispatchers.IO) {
             try {
                 val file = File(path)
 
@@ -1556,7 +1616,19 @@ open class StandardFileSystemTools(protected val context: Context) {
                     error = errorMessage
                 )
             }
-        }
+        } }
+        val notebook = com.ai.assistance.operit.features.orbit.OrbitFolderGuard.promptFileAt(context, path)
+            ?: return write()
+        return com.ai.assistance.operit.features.orbit.OrbitFiles.of(context, notebook.first)
+            .checkedToolWrite(notebook.second, content, append, asRead, refused = { reason ->
+                ToolResult(
+                    toolName = tool.name,
+                    success = false,
+                    result = FileOperationData(operation = if (append) "append" else "write", path = path,
+                        successful = false, details = reason),
+                    error = reason
+                )
+            }, write = write)
     }
 
     /** Write base64 encoded content to a binary file */
@@ -3557,6 +3629,8 @@ open class StandardFileSystemTools(protected val context: Context) {
                 return@flow
             }
 
+            // An Orbit notebook every chat carries is written only if it still holds what was read here.
+            val notebook = com.ai.assistance.operit.features.orbit.OrbitFolderGuard.promptFileAt(context, path) != null
             ToolProgressBus.update(tool.name, 0.05f, "Checking file...")
             val fileExistsResult =
                 fileExists(
@@ -3613,7 +3687,7 @@ open class StandardFileSystemTools(protected val context: Context) {
                 AppLogger.d(TAG, "File does not exist. Creating new file '$path'...")
 
                 val writeResult =
-                    writeFile(
+                    writeChecked(if (notebook) com.ai.assistance.operit.features.orbit.OrbitFiles.AsRead(null) else null,
                         AITool(
                             name = "write_file",
                             parameters =
@@ -3833,7 +3907,7 @@ open class StandardFileSystemTools(protected val context: Context) {
 
             ToolProgressBus.update(tool.name, 0.85f, "Writing file...")
             val writeResult =
-                writeFile(
+                writeChecked(if (notebook) com.ai.assistance.operit.features.orbit.OrbitFiles.AsRead(originalContent) else null,
                     AITool(
                         name = "write_file",
                         parameters =
@@ -3982,9 +4056,9 @@ open class StandardFileSystemTools(protected val context: Context) {
                         operation = "download",
                         path = destPath,
                         successful = false,
-                        details = "Invalid visit key."
+                        details = "Invalid or expired visit key: visit the page again with visit_web (include_image_links=true for pictures) and use the new numbers."
                     ),
-                    error = "Invalid visit key."
+                    error = "Invalid or expired visit key: visit the page again with visit_web (include_image_links=true for pictures) and use the new numbers."
                 )
             }
 

@@ -118,6 +118,10 @@ internal fun OrbitProfilePage(
     /** Opens the page with Orbit's own built-in tasks (alignment review, patrol, Feed, Ideas...). */
     onOpenSystemTasks: () -> Unit,
     onOpenProcess: (OrbitProcess) -> Unit,
+    /** The full list of saved keys and who used them. */
+    onOpenKeyUse: () -> Unit,
+    /** Every approval that has an answer. */
+    onOpenApprovalRecords: () -> Unit,
     onOpenSoul: () -> Unit,
     onOpenMemory: () -> Unit,
     onOpenMemoryLibrary: () -> Unit,
@@ -161,9 +165,6 @@ internal fun OrbitProfilePage(
     val vaultUsage by remember(orbit.id) {
         com.ai.assistance.operit.features.orbit.OrbitVaultUsage.observe(context, orbit.id).catch { emit(emptyList()) }
     }.collectAsState(initial = emptyList())
-    // The approval list keeps every answer; it is shown a page at a time.
-    var recordsShown by rememberSaveable(orbit.id) { mutableIntStateOf(APPROVAL_PAGE) }
-    var allKeyUse by rememberSaveable(orbit.id) { mutableStateOf(false) }
     val tasks by remember(orbit.id) { dao.observeTasks(orbit.id).catch { emit(emptyList()) } }
         .collectAsState(initial = null)
     // Work done while chatting. Read when the profile comes into view, then now and then while open.
@@ -267,8 +268,8 @@ internal fun OrbitProfilePage(
                 }
                 activitySection(who, activity, chatTurns, liveTurns, liveAgents, orbit.talkChatIds, onOpenProcess)
             }
-            OrbitProfileTab.APPROVALS -> approvalsSection(tasks, approvals, vaultUsage, allKeyUse, { allKeyUse = true }, recordsShown,
-                { recordsShown += APPROVAL_PAGE }, onOpenTask) { openApproval = it }
+            OrbitProfileTab.APPROVALS -> approvalsSection(tasks, approvals, vaultUsage, onOpenKeyUse, onOpenApprovalRecords,
+                onOpenTask) { openApproval = it }
             OrbitProfileTab.BROWSER -> browserSection(orbit, who, pages, apps, onOpenOwn = {
                 scope.launch { OrbitBrowserWatch.openOwn(context, orbit.id) }
             }, onOpenApp = { screen ->
@@ -810,6 +811,20 @@ internal fun SectionTitle(text: String) {
     )
 }
 
+/** A section title with a "See all" on the right, for a list that shows only its latest rows here. */
+@Composable
+internal fun SectionTitle(text: String, onSeeAll: (() -> Unit)?) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { SectionTitle(text) }
+        if (onSeeAll != null) {
+            TextButton(onClick = onSeeAll, modifier = Modifier.padding(top = 14.dp)) {
+                Text(stringResource(R.string.orbit_files_show_all))
+                Icon(orbitIcon("chevron-right"), contentDescription = null, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
 @Composable
 internal fun EmptyHint(text: String) {
     Text(
@@ -1103,10 +1118,8 @@ private fun LazyListScope.approvalsSection(
     tasks: List<OrbitTaskEntity>?,
     approvals: List<com.ai.assistance.operit.features.orbit.OrbitApprovals.Approval>?,
     usage: List<com.ai.assistance.operit.features.orbit.OrbitVaultUsage.Key>,
-    allKeyUse: Boolean,
-    onMoreKeyUse: () -> Unit,
-    recordsShown: Int,
-    onMoreRecords: () -> Unit,
+    onOpenKeyUse: () -> Unit,
+    onOpenRecords: () -> Unit,
     onOpenTask: (String) -> Unit,
     onOpenApproval: (com.ai.assistance.operit.features.orbit.OrbitApprovals.Approval) -> Unit,
 ) {
@@ -1146,50 +1159,44 @@ private fun LazyListScope.approvalsSection(
         }
     }
     // Which saved keys were used, one row per key, most recently used first; kept apart from the approvals.
-    // Only the latest few show at first, so the approval records below stay in reach.
+    // Only the latest few show here; the rest are on their own pages.
     if (usage.isNotEmpty()) {
-        item(key = "usage-title") { SectionTitle(stringResource(R.string.orbit_vault_usage_title)) }
-        items(if (allKeyUse) usage else usage.take(KEY_USE_SHOWN), key = { "usage-${it.entryId}" }) { key -> VaultUsageRow(key) }
-        if (!allKeyUse && usage.size > KEY_USE_SHOWN) {
-            item(key = "usage-more") {
-                TextButton(onClick = onMoreKeyUse, modifier = Modifier.padding(start = 4.dp)) {
-                    Text(stringResource(R.string.orbit_vault_usage_more, usage.size - KEY_USE_SHOWN))
-                }
-            }
+        item(key = "usage-title") {
+            SectionTitle(stringResource(R.string.orbit_vault_usage_title), onOpenKeyUse.takeIf { usage.size > LATEST_SHOWN })
         }
+        items(usage.take(LATEST_SHOWN), key = { "usage-${it.entryId}" }) { key -> VaultUsageRow(key) }
     }
     if (records.isNotEmpty()) {
-        item(key = "actions-title") { SectionTitle(stringResource(R.string.orbit_profile_approval_records)) }
-        items(records.take(recordsShown), key = { "record-${it.id}" }) { a ->
-            val vault = a.kind == com.ai.assistance.operit.features.orbit.OrbitApprovals.VAULT_SAVED
-            // "Don't remind me" on a permission card is a choice, not a refusal, so it is not shown in red.
-            val denied = a.state == com.ai.assistance.operit.features.orbit.OrbitApprovals.DENIED &&
-                a.kind != com.ai.assistance.operit.features.orbit.OrbitApprovals.PERMISSION
-            OrbitListRow(
-                icon = orbitIcon(approvalIcon(a)),
-                title = if (vault) stringResource(R.string.orbit_approval_vault_row, a.title) else a.title,
-                detail = if (vault) null else OrbitWork.listLine(a.detail),
-                meta = approvalStateText(a) + " · " + relativeTime(a.decidedAt.takeIf { it > 0 } ?: a.createdAt),
-                iconTint = if (denied) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                onClick = { onOpenApproval(a) },
-            )
+        item(key = "actions-title") {
+            SectionTitle(stringResource(R.string.orbit_profile_approval_records), onOpenRecords.takeIf { records.size > LATEST_SHOWN })
         }
-        if (records.size > recordsShown) {
-            item(key = "records-more") {
-                TextButton(onClick = onMoreRecords, modifier = Modifier.padding(start = 4.dp)) {
-                    Text(stringResource(R.string.orbit_profile_approval_more, records.size - recordsShown))
-                }
-            }
-        }
+        items(records.take(LATEST_SHOWN), key = { "record-${it.id}" }) { a -> ApprovalRecordRow(a) { onOpenApproval(a) } }
     }
 }
 
-private const val APPROVAL_PAGE = 50
-private const val KEY_USE_SHOWN = 3
+/** How many key uses and approval records the profile shows before "See all". */
+private const val LATEST_SHOWN = 3
+
+/** One answered approval. */
+@Composable
+internal fun ApprovalRecordRow(a: com.ai.assistance.operit.features.orbit.OrbitApprovals.Approval, onClick: () -> Unit) {
+    val vault = a.kind == com.ai.assistance.operit.features.orbit.OrbitApprovals.VAULT_SAVED
+    // "Don't remind me" on a permission card is a choice, not a refusal, so it is not shown in red.
+    val denied = a.state == com.ai.assistance.operit.features.orbit.OrbitApprovals.DENIED &&
+        a.kind != com.ai.assistance.operit.features.orbit.OrbitApprovals.PERMISSION
+    OrbitListRow(
+        icon = orbitIcon(approvalIcon(a)),
+        title = if (vault) stringResource(R.string.orbit_approval_vault_row, a.title) else a.title,
+        detail = if (vault) null else OrbitWork.listLine(a.detail),
+        meta = approvalStateText(a) + " · " + relativeTime(a.decidedAt.takeIf { it > 0 } ?: a.createdAt),
+        iconTint = if (denied) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        onClick = onClick,
+    )
+}
 
 /** One saved key's use: tap to see everyone who used it. */
 @Composable
-private fun VaultUsageRow(key: com.ai.assistance.operit.features.orbit.OrbitVaultUsage.Key) {
+internal fun VaultUsageRow(key: com.ai.assistance.operit.features.orbit.OrbitVaultUsage.Key) {
     var open by rememberSaveable(key.entryId) { mutableStateOf(false) }
     Column {
         val first = key.callers.firstOrNull()

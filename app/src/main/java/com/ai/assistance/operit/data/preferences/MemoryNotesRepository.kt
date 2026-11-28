@@ -52,19 +52,19 @@ class MemoryNotesRepository internal constructor(
 
         /**
          * Characters to remove from a document of [before] characters, in one cleanup, before an edit
-         * that would take it to [after]: at least [ROOM_TO_FREE], or more when the edit needs it. Only
-         * meant when [editTooLong] is false.
+         * that would take it to [after]: at least [room] (memory.md: [ROOM_TO_FREE]; other documents a
+         * quarter of their limit), or more when the edit needs it. Only meant when [editTooLong] is false.
          */
-        fun charsToFree(before: Int, after: Int, limit: Int): Int =
-            maxOf(ROOM_TO_FREE, after - limit)
+        fun charsToFree(before: Int, after: Int, limit: Int, room: Int = ROOM_TO_FREE): Int =
+            maxOf(room, after - limit)
 
         /**
          * The edit itself must get shorter, by at least `after - limit`: the document holds less than
-         * [ROOM_TO_FREE] to clean up, or less than the edit is over by. Its notes stay.
+         * [room] to clean up, or less than the edit is over by. Its notes stay.
          */
-        fun editTooLong(before: Int, after: Int, limit: Int): Boolean =
+        fun editTooLong(before: Int, after: Int, limit: Int, room: Int = ROOM_TO_FREE): Boolean =
             // Cleaning up all of it is no answer either: a whole memory.md is never emptied.
-            charsToFree(before, after, limit) >= before
+            charsToFree(before, after, limit, room) >= before
 
         /** Guidance the extraction model needs when an edit would push memory.md over the limit. */
         internal const val OVERFLOW_MESSAGE =
