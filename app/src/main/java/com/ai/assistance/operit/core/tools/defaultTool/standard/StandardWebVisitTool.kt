@@ -115,6 +115,7 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
 
         private const val MAX_INLINE_VISIT_CONTENT_CHARS = 12_000
         private const val MAX_INLINE_VISIT_CONTENT_PREVIEW_CHARS = 8_000
+        private val OPEN_FENCE_LINE = Regex("^([ >]*)(`{3,})(.*)$", RegexOption.MULTILINE)
 
         /** How long a page may take to load before it is read as it is; redirects do not restart it. */
         private const val LOAD_BUDGET_MS = 10_000L
@@ -197,12 +198,63 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
         /** The request a DevTools network event is about; read without parsing the whole event. */
         private fun requestIdOf(params: String): String? = REQUEST_ID.find(params)?.groupValues?.get(1)
 
-        // Cache to store visit results
-        private val visitCache = ConcurrentHashMap<String, VisitWebResultData>()
+        /**
+         * The latest visits, by visit key, so their links can be followed: at most this many,
+         * and at most [MAX_CACHED_VISIT_CHARS] characters of links, pictures and text in all.
+         */
+        private const val MAX_CACHED_VISITS = 40
+        private const val MAX_CACHED_VISIT_CHARS = 4_000_000L
+        /** Least recently used first. Guarded by itself. */
+        private val visitCache = LinkedHashMap<String, VisitWebResultData>(16, 0.75f, true)
+
+        private fun cachedVisit(visitKey: String): VisitWebResultData? = synchronized(visitCache) { visitCache[visitKey] }
+
+        private fun cacheVisit(visitKey: String, visit: VisitWebResultData) {
+            fun weight(entry: VisitWebResultData): Long =
+                    entry.content.length.toLong() +
+                            entry.links.sumOf { it.url.length.toLong() + it.text.length } +
+                            entry.imageLinks.sumOf { it.length.toLong() }
+            synchronized(visitCache) {
+                visitCache[visitKey] = visit
+                var total = visitCache.values.sumOf(::weight)
+                val oldest = visitCache.entries.iterator()
+                // The visit just made always stays.
+                while ((visitCache.size > MAX_CACHED_VISITS || total > MAX_CACHED_VISIT_CHARS) && visitCache.size > 1 && oldest.hasNext()) {
+                    val entry = oldest.next()
+                    total -= weight(entry.value)
+                    oldest.remove()
+                }
+            }
+        }
+
+        /** Full texts of long visits are kept in their own folder, the newest this many. */
+        private const val MAX_SAVED_VISIT_FILES = 30
+
+        /** A PDF is read up to this size and this many pages. */
+        private const val MAX_PDF_BYTES = 50L * 1024 * 1024
+        private const val MAX_PDF_PAGES = 300
+        private const val MAX_PDF_TEXT = 2_000_000
+        /** How long reading a PDF's text may take, and what PDFBox may hold in memory and on disk. */
+        private const val PDF_READ_MS = 45_000L
+        /** How long downloading a PDF may take, all redirects included. */
+        private const val PDF_DOWNLOAD_MS = 60_000L
+        private const val PDF_MEMORY_BYTES = 32L * 1024 * 1024
+        private const val PDF_SCRATCH_BYTES = 256L * 1024 * 1024
+
+        /** Whether a download is a PDF, by its type, its file name or its address. */
+        private fun isPdf(url: String, mimeType: String?, fileName: String?): Boolean {
+            if (mimeType?.contains("pdf", ignoreCase = true) == true) return true
+            if (fileName?.substringBefore(';')?.trim('"', ' ')?.endsWith(".pdf", ignoreCase = true) == true) return true
+            if (fileName?.contains(".pdf\"", ignoreCase = true) == true || fileName?.contains(".pdf;", ignoreCase = true) == true) return true
+            return looksLikePdfAddress(url)
+        }
+
+        private fun looksLikePdfAddress(url: String): Boolean =
+                runCatching { android.net.Uri.parse(url).path.orEmpty() }.getOrDefault("").endsWith(".pdf", ignoreCase = true)
 
         fun getCachedVisitResult(visitKey: String): VisitWebResultData? {
             if (visitKey.isBlank()) return null
-            return visitCache[visitKey]
+            return cachedVisit(visitKey)
         }
 
         /** Each visit holds a WebView in memory; parallel calls wait here beyond this many. */
@@ -314,9 +366,9 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                     return ToolResult(tool.name, false, StringResultData(""), "Invalid link number.")
                 }
 
-                val cachedVisit = visitCache[visitKey]
+                val cachedVisit = cachedVisit(visitKey)
                 if (cachedVisit == null) {
-                    return ToolResult(tool.name, false, StringResultData(""), "Invalid visit key.")
+                    return ToolResult(tool.name, false, StringResultData(""), "Invalid or expired visit key: visit the page again with its url.")
                 }
 
                 val link = cachedVisit.links.getOrNull(linkNumber - 1)
@@ -372,6 +424,7 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
         }
 
         val includeImageLinks = parseBoolean(includeImageLinksParam)
+        val fullPage = parseBoolean(tool.parameters.find { it.name == "full_page" }?.value)
 
         val targetUri = runCatching { android.net.Uri.parse(targetUrl) }.getOrNull()
         val targetScheme = targetUri?.scheme?.lowercase()
@@ -392,7 +445,7 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
             val quiet = isQuietCaller(tool)
             // The visit shares the caller's browser logins, as its browser tabs do: an Orbit's own.
             val profile = BrowserProfiles.forCurrentCaller(context, tool)
-            val pageContent = visitWebPage(targetUrl, headers, resolvedUserAgent, includeImageLinks, quiet, profile)
+            val pageContent = visitWebPage(targetUrl, headers, resolvedUserAgent, includeImageLinks, fullPage, quiet, profile)
             ToolResult(toolName = tool.name, success = true, result = pageContent, error = null)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -564,9 +617,14 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
 
     /** Visit web page and extract content */
     private suspend fun visitWebPage(
-        url: String, headers: Map<String, String>, userAgent: String, includeImageLinks: Boolean, quiet: Boolean = false,
-        profile: String? = null,
+        url: String, headers: Map<String, String>, userAgent: String, includeImageLinks: Boolean, fullPage: Boolean,
+        quiet: Boolean = false, profile: String? = null,
     ): VisitWebResultData {
+        // An address naming a PDF is read straight from the file; one that turns out not to be
+        // a PDF is visited as a page.
+        if (looksLikePdfAddress(url)) {
+            readPdf(url, url, headers, userAgent, profile, onEngine = null, mustBePdf = false)?.let { return remember(it) }
+        }
         // Use WebView to visit the page and extract content. The visit ends itself well before this;
         // the outer limit only catches a main thread that never ran it, so the tool can never hang.
         val extractedJson = visitSlots.withPermit {
@@ -577,10 +635,17 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                 DisplayPreferencesManager.getInstance(context).visitWebWaitSeconds.first()
             }.coerceIn(0, MAX_LAZY_WAIT_SECONDS)
             withTimeoutOrNull(totalBudgetMs(waitSeconds) + OUTER_SLACK_MS) {
-                loadWebPageAndExtractContent(url, headers, userAgent, includeImageLinks, waitSeconds, quiet, profile)
+                loadWebPageAndExtractContent(url, headers, userAgent, includeImageLinks, fullPage, waitSeconds, quiet, profile)
             } ?: errorJson("The page did not respond in time. Try again later or use another source.")
         }
         webVisitFailure(extractedJson)?.let { throw IOException(it) }
+        // The address led to a PDF: the browser downloads it or shows it, and either way it is read from the file.
+        if (extractedJson.startsWith("{\"pdf\"")) {
+            val found = JSONObject(extractedJson)
+            val pdfUrl = found.optString("pdf")
+            val onEngine = if (found.has("engine")) found.optBoolean("engine") else null
+            return remember(readPdf(pdfUrl, url, headers, userAgent, profile, onEngine, mustBePdf = true)!!)
+        }
 
         return try {
             val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
@@ -642,27 +707,304 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                         result.content
                     }
 
-            val visitKey = UUID.randomUUID().toString()
-            val resultData = VisitWebResultData(
+            remember(VisitWebResultData(
                     url = url,
                     title = title,
                     content = content,
                     metadata = metadata,
                     links = result.links.map { VisitWebResultData.LinkData(it.url, it.text) },
-                    imageLinks = if (includeImageLinks) result.imageLinks else emptyList(),
-                    visitKey = visitKey
-            )
-            val compactResultData = persistVisitContentIfNeeded(resultData)
-            visitCache[visitKey] = compactResultData
-            compactResultData
+                    imageLinks = if (includeImageLinks) result.imageLinks else emptyList()
+            ))
         } catch (e: Exception) {
             AppLogger.e(TAG, "Error parsing extracted web content", e)
             // Fallback for old format or error
-            persistVisitContentIfNeeded(
-                    VisitWebResultData(url = url, title = "Error", content = extractedJson)
+            withContext(Dispatchers.IO) {
+                persistVisitContentIfNeeded(VisitWebResultData(url = url, title = "Error", content = extractedJson))
+            }
+        }
+    }
+
+    /** Gives a visit its key, keeps a long text in a file, and remembers it for following its links. */
+    private suspend fun remember(resultData: VisitWebResultData): VisitWebResultData {
+        val visitKey = UUID.randomUUID().toString()
+        val compact = withContext(Dispatchers.IO) { persistVisitContentIfNeeded(resultData.copy(visitKey = visitKey)) }
+        cacheVisit(visitKey, compact)
+        return compact
+    }
+
+    /**
+     * Downloads the PDF at [url] with the caller's browser logins and reads its text, page by
+     * page. Null when [mustBePdf] is false and the address gives something else; failures throw.
+     * Redirects are followed here, one hop at a time, so each address gets only its own site's
+     * cookies, and the caller's [headers] go only to the site they were given for ([firstUrl]'s).
+     */
+    private suspend fun readPdf(
+            url: String,
+            firstUrl: String,
+            headers: Map<String, String>,
+            userAgent: String,
+            profile: String?,
+            onEngine: Boolean?,
+            mustBePdf: Boolean,
+    ): VisitWebResultData? = visitSlots.withPermit {
+        val file = File(visitFilesDir(), "pdf_${UUID.randomUUID()}.pdf")
+        try {
+            // All hops together get one minute; stopping cancels the call under way.
+            val address =
+                    try {
+                        withTimeout(PDF_DOWNLOAD_MS) {
+                            var address = url
+                            var hops = 0
+                            while (true) {
+                                val scheme = runCatching { android.net.Uri.parse(address).scheme?.lowercase() }.getOrNull()
+                                if (scheme != "http" && scheme != "https") throw IOException("Cannot read the PDF at this address.")
+                                val call = pdfClient.newCall(pdfRequest(address, firstUrl, headers, userAgent, profile, onEngine))
+                                when (val outcome = cancellableCall(call) { response -> savePdf(response, file, mustBePdf) }) {
+                                    is PdfFetch.Saved -> break
+                                    is PdfFetch.NotPdf -> {
+                                        if (!mustBePdf) return@withTimeout null
+                                        throw IOException("The address gave a file that is not a PDF, which visit_web cannot read.")
+                                    }
+                                    is PdfFetch.Redirect -> {
+                                        if (++hops > 10) throw IOException("The PDF address redirects too many times.")
+                                        address = outcome.location
+                                    }
+                                }
+                            }
+                            address
+                        }
+                    } catch (e: TimeoutCancellationException) {
+                        // The caller's own time running out is passed on as it is.
+                        currentCoroutineContext().ensureActive()
+                        throw IOException("The PDF took longer than a minute to download.")
+                    } ?: return@withPermit null
+            withContext(Dispatchers.IO) { pdfText(address, file) }
+        } finally {
+            file.delete()
+        }
+    }
+
+    private sealed class PdfFetch {
+        object Saved : PdfFetch()
+        object NotPdf : PdfFetch()
+        class Redirect(val location: String) : PdfFetch()
+    }
+
+    /** Ends reading a PDF page early: "time", "size" or "cancelled". */
+    private class PdfStop(reason: String) : RuntimeException(reason)
+
+    /** One hop's request: the browser's cookies for this address, the caller's headers on their own site only. */
+    private fun pdfRequest(
+            address: String,
+            firstUrl: String,
+            headers: Map<String, String>,
+            userAgent: String,
+            profile: String?,
+            onEngine: Boolean?,
+    ): okhttp3.Request {
+        val request = okhttp3.Request.Builder().url(address).header("User-Agent", userAgent)
+        val ownSite = sameOrigin(address, firstUrl)
+        if (ownSite) headers.forEach { (name, value) -> request.header(name, value) }
+        if (!ownSite || headers.keys.none { it.equals("Cookie", ignoreCase = true) }) {
+            val owner = profile ?: BrowserProfiles.MAIN
+            val cookie =
+                    runCatching {
+                        if (onEngine == null) BrowserProfiles.cookieFor(owner, address) else BrowserProfiles.cookieFor(owner, address, onEngine)
+                    }.getOrNull()
+            if (!cookie.isNullOrBlank()) request.header("Cookie", cookie)
+        }
+        return request.build()
+    }
+
+    /**
+     * Saves a PDF response to [file]. The first bytes decide: a file that does not start with
+     * "%PDF" is not read further, whatever its type or size.
+     */
+    private fun savePdf(response: okhttp3.Response, file: File, mustBePdf: Boolean): PdfFetch {
+        if (response.isRedirect) {
+            val location = response.header("Location")?.let { response.request.url.resolve(it)?.toString() }
+                    ?: throw IOException("The PDF address redirects nowhere.")
+            return PdfFetch.Redirect(location)
+        }
+        if (!response.isSuccessful) {
+            if (!mustBePdf) return PdfFetch.NotPdf
+            throw IOException("The PDF could not be downloaded (HTTP ${response.code}).")
+        }
+        val body = response.body ?: throw IOException("The PDF download was empty.")
+        val input = java.io.BufferedInputStream(body.byteStream())
+        input.mark(8)
+        val head = ByteArray(5)
+        var headLength = 0
+        while (headLength < head.size) {
+            val read = input.read(head, headLength, head.size - headLength)
+            if (read < 0) break
+            headLength += read
+        }
+        if (headLength < 5 || String(head, Charsets.ISO_8859_1) != "%PDF-") return PdfFetch.NotPdf
+        if (body.contentLength() > MAX_PDF_BYTES) throw IOException("The PDF is larger than 50 MB; visit_web cannot read it.")
+        input.reset()
+        file.outputStream().use { output ->
+            val buffer = ByteArray(64 * 1024)
+            var total = 0L
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > MAX_PDF_BYTES) throw IOException("The PDF is larger than 50 MB; visit_web cannot read it.")
+                output.write(buffer, 0, read)
+            }
+        }
+        return PdfFetch.Saved
+    }
+
+    /**
+     * Runs [call] and hands its response to [use] on an IO thread, closing it after. Stopping the
+     * caller cancels the call, which also ends a read waiting on the network.
+     */
+    private suspend fun <T> cancellableCall(call: okhttp3.Call, use: (okhttp3.Response) -> T): T = coroutineScope {
+        val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+        // Started at once, so it is waiting before the request goes out.
+        val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                if (!finished.get()) call.cancel()
+            }
+        }
+        try {
+            withContext(Dispatchers.IO) { call.execute().use(use) }
+        } finally {
+            finished.set(true)
+            watcher.cancel()
+        }
+    }
+
+    /**
+     * The PDF's text, a heading for each page, saying which pages had none. At most
+     * [MAX_PDF_PAGES] pages, [MAX_PDF_TEXT] characters and [PDF_READ_MS] of reading.
+     */
+    private fun CoroutineScope.pdfText(url: String, file: File): VisitWebResultData {
+        val startedAt = android.os.SystemClock.uptimeMillis()
+        val document =
+                try {
+                    com.tom_roush.pdfbox.pdmodel.PDDocument.load(
+                            file,
+                            com.tom_roush.pdfbox.io.MemoryUsageSetting.setupMixed(PDF_MEMORY_BYTES, PDF_SCRATCH_BYTES)
+                    )
+                } catch (e: com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException) {
+                    throw IOException("The PDF is password protected.")
+                } catch (e: IOException) {
+                    throw IOException("The PDF could not be opened: ${e.message}")
+                }
+        document.use { doc ->
+            val pageCount = doc.numberOfPages
+            val text = StringBuilder()
+            val job = coroutineContext[Job]
+            // Stops a page as it is read once time is up, the caller stopped, or the text is long enough.
+            val stripper =
+                    object : com.tom_roush.pdfbox.text.PDFTextStripper() {
+                        var charsLeft = MAX_PDF_TEXT
+                        // Every drawing step of the page, pictures and shapes too, looks at the clock.
+                        override fun processOperator(
+                                operator: com.tom_roush.pdfbox.contentstream.operator.Operator,
+                                operands: MutableList<com.tom_roush.pdfbox.cos.COSBase>
+                        ) {
+                            if (job?.isActive == false) throw PdfStop("cancelled")
+                            if (android.os.SystemClock.uptimeMillis() - startedAt > PDF_READ_MS) throw PdfStop("time")
+                            super.processOperator(operator, operands)
+                        }
+
+                        override fun processTextPosition(position: com.tom_roush.pdfbox.text.TextPosition) {
+                            if (job?.isActive == false) throw PdfStop("cancelled")
+                            if (android.os.SystemClock.uptimeMillis() - startedAt > PDF_READ_MS) throw PdfStop("time")
+                            charsLeft -= position.unicode?.length ?: 0
+                            if (charsLeft < 0) throw PdfStop("size")
+                            super.processTextPosition(position)
+                        }
+                    }
+            val emptyPages = mutableListOf<Int>()
+            var pagesRead = 0
+            var stoppedBy: String? = null
+            for (page in 1..minOf(pageCount, MAX_PDF_PAGES)) {
+                ensureActive()
+                if (android.os.SystemClock.uptimeMillis() - startedAt > PDF_READ_MS) {
+                    stoppedBy = "[Stopped after page $pagesRead of $pageCount: the PDF takes too long to read]"
+                    break
+                }
+                stripper.startPage = page
+                stripper.endPage = page
+                stripper.charsLeft = MAX_PDF_TEXT - text.length
+                val pageText =
+                        try {
+                            stripper.getText(doc).trim()
+                        } catch (stop: PdfStop) {
+                            ensureActive()
+                            stoppedBy =
+                                    if (stop.message == "size") "[PDF text cut at 2,000,000 characters, in page $page of $pageCount]"
+                                    else "[Stopped in page $page of $pageCount: the PDF takes too long to read]"
+                            break
+                        }
+                pagesRead = page
+                if (pageText.isEmpty()) {
+                    emptyPages += page
+                    continue
+                }
+                if (text.isNotEmpty()) text.append("\n\n")
+                text.append("## Page ").append(page).append("\n\n").append(pageText)
+                if (text.length > MAX_PDF_TEXT) {
+                    text.setLength(MAX_PDF_TEXT)
+                    stoppedBy = "[PDF text cut at 2,000,000 characters, in page $page of $pageCount]"
+                    break
+                }
+            }
+            if (stoppedBy == null && pageCount > MAX_PDF_PAGES) stoppedBy = "[Only the first $MAX_PDF_PAGES of $pageCount pages are read]"
+            val notes = buildList {
+                // Only pages read to their end and found empty say anything about scans.
+                if (text.isBlank() && emptyPages.isNotEmpty()) {
+                    add("[No text in the ${if (pagesRead == pageCount) "PDF" else "first $pagesRead pages"}; it is probably scanned images]")
+                } else if (emptyPages.isNotEmpty()) {
+                    add("[No text on page ${pageRanges(emptyPages)}; probably scanned images]")
+                }
+                stoppedBy?.let { add(it) }
+            }
+            val info = doc.documentInformation
+            val fileName = runCatching { android.net.Uri.parse(url).lastPathSegment }.getOrNull()
+            return VisitWebResultData(
+                    url = url,
+                    title = info?.title?.trim()?.takeIf { it.isNotEmpty() }?.take(500) ?: fileName?.takeIf { it.isNotBlank() } ?: "PDF",
+                    content = (notes + text.toString()).filter { it.isNotBlank() }.joinToString("\n\n"),
+                    metadata = buildMap {
+                        put("type", "PDF")
+                        put("pages", pageCount.toString())
+                        info?.author?.trim()?.takeIf { it.isNotEmpty() }?.let { put("author", it.take(200)) }
+                    }
             )
         }
     }
+
+    /** "3, 7-9, 12": the pages as runs, at most 20 of them. */
+    private fun pageRanges(pages: List<Int>): String {
+        val runs = mutableListOf<String>()
+        var start = pages.first()
+        var end = start
+        for (page in pages.drop(1) + Int.MIN_VALUE) {
+            if (page == end + 1) {
+                end = page
+                continue
+            }
+            runs += if (start == end) "$start" else "$start-$end"
+            start = page
+            end = page
+        }
+        return if (runs.size > 20) runs.take(20).joinToString(", ") + " and more" else runs.joinToString(", ")
+    }
+
+    /** Redirects are followed by hand in [readPdf], so each hop's cookies and headers are its own. */
+    private val pdfClient by lazy {
+        client.newBuilder().callTimeout(60, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
+    }
+    /** Where long visit texts and PDFs being read are kept; cleared when the app starts. */
+    private fun visitFilesDir(): File = File(OperitPaths.cleanOnExitInternalDir(context), "visit_web").apply { mkdirs() }
 
     private fun persistVisitContentIfNeeded(resultData: VisitWebResultData): VisitWebResultData {
         val fullContent = resultData.content
@@ -682,7 +1024,7 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
     }
 
     private fun writeVisitResultToFile(resultData: VisitWebResultData): File {
-        val outputDir = OperitPaths.cleanOnExitInternalDir(context)
+        val outputDir = visitFilesDir()
         val host =
                 runCatching { android.net.Uri.parse(resultData.url).host.orEmpty() }
                         .getOrDefault("")
@@ -695,13 +1037,50 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                         "visit_web_${host}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.txt"
                 )
         file.writeText(buildFullVisitResultText(resultData), Charsets.UTF_8)
+        // Only the newest texts are kept; a PDF being read is not one of them.
+        outputDir.listFiles { saved -> saved.name.startsWith("visit_web_") }
+                ?.sortedByDescending { it.lastModified() }
+                ?.drop(MAX_SAVED_VISIT_FILES)
+                ?.forEach { it.delete() }
         return file
     }
 
     private fun buildInlineContentPreview(fullContent: String, savedPath: String): String {
-        val preview = fullContent.take(MAX_INLINE_VISIT_CONTENT_PREVIEW_CHARS).trimEnd()
+        // Cut inside a code block, the block is closed so the note below is not read as code.
+        val preview = closeOpenFence(
+                fullContent.take(MAX_INLINE_VISIT_CONTENT_PREVIEW_CHARS).trimEnd(),
+                MAX_INLINE_VISIT_CONTENT_PREVIEW_CHARS + 200
+        )
         val note = "\n\n[Content truncated. Full content saved to file: $savedPath]"
         return preview + note
+    }
+
+    /**
+     * Closes a code fence left open in [text], under the indent or quote marks it opened with.
+     * When the closing line would take the text past [most], the text ends before the block.
+     */
+    private fun closeOpenFence(text: String, most: Int): String {
+        var open: String? = null
+        var lead = ""
+        var openedAt = 0
+        for (fence in OPEN_FENCE_LINE.findAll(text)) {
+            val marks = fence.groupValues[2]
+            val rest = fence.groupValues[3]
+            val opened = open
+            if (opened == null) {
+                // A fence's info string holds no backticks; such a line is inline code.
+                if ('`' !in rest) {
+                    open = marks
+                    lead = fence.groupValues[1]
+                    openedAt = fence.range.first
+                }
+            } else if (marks.length >= opened.length && rest.isBlank()) {
+                open = null
+            }
+        }
+        val opened = open ?: return text
+        if (text.length + 1 + lead.length + opened.length <= most) return text + "\n" + lead + opened
+        return text.substring(0, openedAt).trimEnd()
     }
 
     private fun buildFullVisitResultText(resultData: VisitWebResultData): String {
@@ -753,6 +1132,7 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
             headers: Map<String, String>,
             userAgent: String,
             includeImageLinks: Boolean,
+            fullPage: Boolean,
             waitSeconds: Int,
             quiet: Boolean = false,
             profile: String? = null,
@@ -813,7 +1193,7 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                     val enginePage = profile?.let { openEnginePage(it, userAgent) }
                     if (enginePage != null) webViewReference = enginePage
 
-                    val visit = VisitRun(includeImageLinks, waitSeconds) { content ->
+                    val visit = VisitRun(includeImageLinks, fullPage, waitSeconds) { content ->
                                     AppLogger.d(TAG, "Content extracted, length: ${content.length}")
 
                                     // 在完成内容提取后进行资源清理
@@ -1391,6 +1771,9 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                                     createOptimizedWebView(context, url, userAgent, headers, profile, refused) { webView ->
                                         // Register created WebView instance for later cleanup
                                         onPageCreated(WebViewBrowserPage(webView))
+                                        webView.setDownloadListener { downloadUrl, _, disposition, mimeType, _ ->
+                                            visit.onDownload(downloadUrl, mimeType, disposition)
+                                        }
 
                                         webView.webViewClient =
                                                 object : WebViewClient() {
@@ -1561,6 +1944,7 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
      */
     private inner class VisitRun(
             private val includeImageLinks: Boolean,
+            private val fullPage: Boolean,
             private val waitSeconds: Int,
             private val finish: (String) -> Unit,
     ) {
@@ -1646,6 +2030,35 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
 
         fun fail(message: String) = finishWith(errorJson(message))
 
+        /**
+         * The address gave a file instead of a page: a PDF is read from the file, anything else
+         * is an error. Only before any page has loaded, or while the loaded one is known to be
+         * near empty: a page with text keeps going, and a download it starts is not the visit.
+         */
+        fun onDownload(url: String, mimeType: String?, fileName: String?) {
+            if (done || reading) return
+            if (settling && lastTextLength >= 50) return
+            if (settling && lastTextLength >= 0) return takeDownload(url, mimeType, fileName)
+            // Not measured yet: a page may show text before it finishes loading. Ask it.
+            val view = page ?: return takeDownload(url, mimeType, fileName)
+            val asked = runCatching {
+                view.evaluateJavascript("(function(){return document.body ? document.body.innerText.length : 0;})()") { raw ->
+                    if (done || reading) return@evaluateJavascript
+                    if ((raw?.trim('"')?.toIntOrNull() ?: 0) < 50) takeDownload(url, mimeType, fileName)
+                }
+            }.isSuccess
+            if (!asked) takeDownload(url, mimeType, fileName)
+        }
+
+        private fun takeDownload(url: String, mimeType: String?, fileName: String?) {
+            if (isPdf(url, mimeType, fileName)) {
+                finishWith(JSONObject().put("pdf", url).toString())
+            } else {
+                val type = mimeType?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+                fail("This address downloads a file$type instead of showing a page, so visit_web cannot read it. download_file can save it, though without the browser's logins.")
+            }
+        }
+
         /** Ends the visit without [finish]; true when it was still going. */
         fun stop(): Boolean {
             if (done) return false
@@ -1657,7 +2070,14 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
 
         private fun finishWith(content: String) {
             if (!stop()) return
-            finish(content)
+            // A PDF is fetched with the logins of the browser that found it.
+            val tagged =
+                    if (content.startsWith("{\"pdf\"")) {
+                        runCatching { JSONObject(content).put("engine", page is EngineBrowserPage).toString() }.getOrDefault(content)
+                    } else {
+                        content
+                    }
+            finish(tagged)
         }
 
         private fun read() {
@@ -1675,7 +2095,8 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                     return@readOnce
                 }
                 firstRead = first
-                if (waitSeconds <= 0) {
+                // A PDF is read from its file; there is nothing to wait for on the page.
+                if (waitSeconds <= 0 || first.startsWith("{\"pdf\"")) {
                     finishWith(first)
                     return@readOnce
                 }
@@ -1718,7 +2139,7 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
             }
             handler.postDelayed(timeout, JS_TIMEOUT_MS)
             try {
-                extractPageContent(view, includeImageLinks) { result ->
+                extractPageContent(view, includeImageLinks, fullPage) { result ->
                     if (answered) return@extractPageContent
                     answered = true
                     handler.removeCallbacks(timeout)
@@ -1955,7 +2376,8 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
 
                 override fun onCloseWindow(popup: EngineBrowserPage) {}
 
-                override fun onDownload(url: String, mimeType: String?, suggestedName: String?, contentLength: Long) {}
+                override fun onDownload(url: String, mimeType: String?, suggestedName: String?, contentLength: Long) =
+                        visit.onDownload(url, mimeType, suggestedName)
 
                 override fun onScriptBridge(bridge: String, method: String, args: org.json.JSONArray) {}
 
@@ -2061,7 +2483,7 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
     }
 
     /** Reads the loaded page's text, links and metadata. */
-    private fun extractPageContent(page: BrowserPage, includeImageLinks: Boolean, callback: (String) -> Unit) {
+    private fun extractPageContent(page: BrowserPage, includeImageLinks: Boolean, fullPage: Boolean, callback: (String) -> Unit) {
         // A WebView runs scripts only in a window; an engine tab always can.
         if (!page.canRunScripts) {
             AppLogger.e(TAG, "The page cannot run scripts now, cannot extract content")
@@ -2078,6 +2500,10 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
             (function() {
                 try {
                     console.log("Starting content extraction script");
+                    // A PDF shown by the browser itself is read from the file instead.
+                    if (document.contentType === 'application/pdf') {
+                        return JSON.stringify({ pdf: String(window.location.href) });
+                    }
 
                     // Links, at most 3,000, each cut to a sane length; data: and javascript: ones carry no page.
                     var links = [];
@@ -2142,41 +2568,376 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                         imageLinks: imageLinks
                     };
                     
-                    // 直接获取整个文档的HTML和文本内容
-                    // The page's text with its web components', at most two million characters.
+                    // The page as Markdown: headings, lists, tables, code and quotes kept, and
+                    // the text of web components (open shadow roots) in its place. Unless the
+                    // whole page is asked for, only its main part is read, without menus,
+                    // sidebars, footers, banners and ads. At most two million characters.
                     var MAX_TEXT = 2000000;
-                    var fullText = document.body ? (document.body.innerText || '') : '';
+                    // Laying the page out gets 1.2 s from here; then its plain text is used.
+                    var markdownStarted = Date.now();
+                    var body = document.body;
+                    var bodyText = body ? (body.innerText || '') : '';
+                    var markdown = readMarkdown(${fullPage.toString().lowercase()});
+                    var fullText = markdown.text;
+                    if (fullText.length > MAX_TEXT) fullText = closeFence(fullText.slice(0, MAX_TEXT)) + '\n\n[Page text cut at 2,000,000 characters]';
 
-                    // Text inside web components (open shadow roots) is not in innerText. The walk
-                    // looks at no more than 50,000 elements and keeps at most 200,000 characters.
-                    var shadowTexts = [];
-                    var shadowLeft = 200000;
-                    var elementsLeft = 50000;
-                    var readShadows = function(root) {
-                        var walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
-                        var node;
-                        while (shadowLeft > 0 && elementsLeft-- > 0 && (node = walker.nextNode())) {
-                            var shadow = node.shadowRoot;
-                            if (!shadow) continue;
-                            var text = '';
-                            for (var c = shadow.firstChild; c && text.length < shadowLeft; c = c.nextSibling) {
-                                var room = shadowLeft - text.length;
-                                if (c.nodeType === 3) text += c.nodeValue.slice(0, room);
-                                else if (c.nodeType === 1 && c.localName !== 'style' && c.localName !== 'script') text += (c.innerText || '').slice(0, room) + '\n';
-                            }
-                            text = text.trim().slice(0, shadowLeft);
-                            // Text the page also shows outside the component is there already.
-                            if (text && fullText.indexOf(text) < 0) {
-                                shadowTexts.push(text);
-                                shadowLeft -= text.length;
-                            }
-                            readShadows(shadow);
+                    // Text cut anywhere: a code block left open is closed under the same indent or
+                    // quote marks it opened with, so what follows is not code. A line closes a block
+                    // only when it holds nothing after its fence.
+                    function closeFence(text) {
+                        var open = null, lead = '', fence, pattern = /^([ >]*)(`{3,})(.*)$/gm;
+                        while ((fence = pattern.exec(text)) !== null) {
+                            // A fence's info string holds no backticks; such a line is inline code.
+                            if (open === null) { if (fence[3].indexOf('`') < 0) { open = fence[2]; lead = fence[1].replace(/[^>\s]/g, ' '); } }
+                            else if (fence[2].length >= open.length && !fence[3].trim()) open = null;
                         }
-                    };
-                    // A page already past the limit would lose them anyway.
-                    if (fullText.length < MAX_TEXT) { try { readShadows(document); } catch (e) {} }
-                    if (shadowTexts.length) fullText += '\n\n' + shadowTexts.join('\n\n');
-                    if (fullText.length > MAX_TEXT) fullText = fullText.slice(0, MAX_TEXT) + '\n[Page text cut at 2,000,000 characters]';
+                        return open === null ? text : text + '\n' + lead + open;
+                    }
+
+                    function readMarkdown(wholePage) {
+                        if (!body) return { text: '', partOnly: false, plain: false };
+                        var walked = toMarkdown(wholePage ? body : mainPart(), wholePage);
+                        // Too little left: the guess of the main part was wrong, read it all.
+                        if (walked && !wholePage && walked.text.length < 200 && bodyText.length >= 500) {
+                            walked = toMarkdown(body, true);
+                        }
+                        // No time to lay the page out: its plain text, as before.
+                        if (!walked) return { text: bodyText, partOnly: false, plain: true };
+                        return walked;
+                    }
+
+                    function shown(el) {
+                        if (el.checkVisibility) {
+                            if (el.checkVisibility({ visibilityProperty: true })) return true;
+                            // display: contents (slots among them) has no box of its own but shows its children.
+                            return getComputedStyle(el).display === 'contents';
+                        }
+                        var style = getComputedStyle(el);
+                        return style.display !== 'none' && style.visibility !== 'hidden';
+                    }
+
+                    // The page's shown main element, or its one big article; else the whole page.
+                    function mainPart() {
+                        var total = bodyText.length;
+                        var size = function(el) { return (el.innerText || '').length; };
+                        var mains = document.querySelectorAll('main, [role="main"]');
+                        for (var i = 0; i < mains.length && i < 20; i++) {
+                            if (Date.now() - markdownStarted > 600) return body;
+                            if (!shown(mains[i])) continue;
+                            var mainSize = size(mains[i]);
+                            if (mainSize >= 200 && mainSize >= total * 0.1) return mains[i];
+                        }
+                        var articles = document.querySelectorAll('article');
+                        var best = null, bestSize = 0;
+                        for (var j = 0; j < articles.length && j < 50; j++) {
+                            if (Date.now() - markdownStarted > 600) return body;
+                            if (!shown(articles[j])) continue;
+                            var articleSize = size(articles[j]);
+                            if (articleSize > bestSize) { best = articles[j]; bestSize = articleSize; }
+                        }
+                        if (best && bestSize >= 200 && bestSize >= total * 0.4) return best;
+                        return body;
+                    }
+
+                    // Markdown of [root], or null when it took too long.
+                    function toMarkdown(root, wholePage) {
+                        if (Date.now() - markdownStarted > 1200) return null;
+                        var SKIP = { script: 1, style: 1, noscript: 1, template: 1, svg: 1, canvas: 1, iframe: 1, frame: 1,
+                            object: 1, embed: 1, select: 1, option: 1, datalist: 1, input: 1, textarea: 1, img: 1,
+                            picture: 1, video: 1, audio: 1, source: 1, track: 1, map: 1, head: 1, meta: 1, link: 1, wbr: 1 };
+                        var BLOCK = { address: 1, article: 1, aside: 1, details: 1, dialog: 1, dd: 1, div: 1, dl: 1, dt: 1,
+                            fieldset: 1, figcaption: 1, figure: 1, footer: 1, form: 1, header: 1, hgroup: 1, main: 1, nav: 1,
+                            p: 1, section: 1, summary: 1, caption: 1, legend: 1, center: 1, search: 1, tr: 1, td: 1, th: 1,
+                            tbody: 1, thead: 1, tfoot: 1 };
+                        // Class or id words of clutter; a wrapper holding much of the page is never dropped.
+                        var CLUTTER = /(^|[\s_-])(cookies?|consent|gdpr|adverts?|advertisement|ads?|sponsored|newsletter|popup|modal|share|sharing|social|sidebar|breadcrumbs?|related|promo)([\s_-]|$)/i;
+                        var rootSize = wholePage ? 0 : (root.innerText || '').length;
+                        var nodesLeft = 200000;
+                        // Text gathered stops a little past the most the page can show.
+                        // Text gathered stops before the most the page can show, leaving room for notes,
+                        // so the cut below never falls inside it.
+                        var charsLeft = MAX_TEXT - 2000;
+                        var full = false;
+                        // Whether text was left out because there was too much.
+                        var cut = false;
+                        var level = 0;
+                        var outOfTime = false;
+                        var leftOut = false;
+                        var codeBlocks = [];
+
+                        var clutter = function(el) {
+                            var tag = el.localName, role = el.getAttribute('role');
+                            if (tag === 'nav' || tag === 'aside' || tag === 'button' || tag === 'dialog') return true;
+                            if (role === 'navigation' || role === 'complementary' || role === 'search' || role === 'dialog') return true;
+                            if (el.getAttribute('aria-hidden') === 'true' || el.getAttribute('aria-modal') === 'true') return true;
+                            // The site's own header and footer; an article's or the main part's are kept.
+                            if (tag === 'header' || tag === 'footer' || role === 'banner' || role === 'contentinfo') {
+                                if (!el.parentElement || !el.parentElement.closest('article, main, [role="main"]')) return true;
+                            }
+                            var name = (el.id || '') + ' ' + (el.getAttribute('class') || '');
+                            if (name.length > 1 && name.length < 500 && CLUTTER.test(name)) {
+                                return (el.innerText || '').length < rootSize * 0.3;
+                            }
+                            return false;
+                        };
+                        // A node's children as shown: a component's shadow root, a slot's assigned nodes.
+                        var kids = function(node, ctx, buf) {
+                            var list = node.childNodes;
+                            if (node.nodeType === 1 && node.shadowRoot) list = node.shadowRoot.childNodes;
+                            else if (node.localName === 'slot' && node.assignedNodes) {
+                                var assigned = node.assignedNodes({ flatten: true });
+                                if (assigned.length) list = assigned;
+                            }
+                            for (var i = 0; i < list.length && !outOfTime && !full; i++) walk(list[i], ctx, buf);
+                        };
+                        var tidy = function(text) {
+                            return text.replace(/[ \t\r\f\v]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n');
+                        };
+                        // Indentation that survives tidying; it becomes spaces at the end.
+                        var indent = function(width) { return new Array(width + 1).join('\u0001'); };
+                        // A pipe table for a plain grid; false for merged rows, very wide or huge tables,
+                        // which are read as blocks instead.
+                        var table = function(el, buf) {
+                            var rows = el.rows;
+                            if (!rows || !rows.length || rows.length > 2000 || el.querySelector('table')) return false;
+                            // The shape first: merged rows, hidden cells and very wide or huge tables are
+                            // read as blocks, since their values would land under the wrong heading.
+                            var shownRows = [], cellsLeft = 20000;
+                            for (var r = 0; r < rows.length; r++) {
+                                if (!shown(rows[r])) continue;
+                                var rowCells = rows[r].cells, width = 0;
+                                for (var c = 0; c < rowCells.length; c++) {
+                                    var cell = rowCells[c];
+                                    if (cell.rowSpan !== 1 || --cellsLeft < 0 || !shown(cell)) return false;
+                                    width += cell.colSpan || 1;
+                                }
+                                if (width > 50) return false;
+                                if (width) shownRows.push(rows[r]);
+                            }
+                            if (Date.now() - markdownStarted > 1200) { outOfTime = true; return false; }
+                            // Then the text; given back if the table is laid out as blocks after all.
+                            var savedChars = charsLeft, savedFull = full, savedCut = cut;
+                            var grid = [], columns = 0;
+                            for (var s = 0; s < shownRows.length && !outOfTime && !full; s++) {
+                                var cells = [], all = shownRows[s].cells;
+                                for (var k = 0; k < all.length; k++) {
+                                    var cellBuf = [];
+                                    kids(all[k], { inline: true }, cellBuf);
+                                    cells.push(tidy(cellBuf.join('')).replace(/\n/g, ' ').trim().replace(/\|/g, '\\|'));
+                                    for (var span = 1; span < (all[k].colSpan || 1); span++) cells.push('');
+                                }
+                                grid.push(cells);
+                                columns = Math.max(columns, cells.length);
+                            }
+                            // Columns empty in every row are spacers.
+                            var used = [];
+                            for (var col = 0; col < columns; col++) {
+                                for (var row = 0; row < grid.length; row++) if (grid[row][col]) { used.push(col); break; }
+                            }
+                            // A one-column table only lays the page out.
+                            if (used.length < 2) {
+                                charsLeft = savedChars; full = savedFull; cut = savedCut;
+                                return false;
+                            }
+                            var lines = [];
+                            for (var g = 0; g < grid.length; g++) {
+                                var line = used.map(function(index) { return grid[g][index] || ''; });
+                                lines.push('| ' + line.join(' | ') + ' |');
+                                if (g === 0) lines.push('|' + new Array(used.length + 1).join(' --- |'));
+                            }
+                            buf.push('\n\n' + lines.join('\n') + '\n\n');
+                            return true;
+                        };
+                        // Control characters the page may hold are left out; three of them mark layout here.
+                        var scrub = function(text) { return text.replace(/[\u0000-\u0008\u000e-\u001f]/g, ''); };
+                        var walk = function(node, ctx, buf) {
+                            if (outOfTime || full) return;
+                            if (--nodesLeft < 0 || Date.now() - markdownStarted > 1200) { outOfTime = true; return; }
+                            if (node.nodeType === 3) { if (node.nodeValue) take(buf, scrub(node.nodeValue).replace(/\s+/g, ' ')); return; }
+                            if (node.nodeType === 11) { kids(node, ctx, buf); return; }
+                            if (node.nodeType !== 1) return;
+                            // Very deep trees are read as plain text below this depth.
+                            if (level > 400) { take(buf, ' ' + scrub(node.innerText || node.textContent || '').replace(/\s+/g, ' ') + ' '); return; }
+                            level++;
+                            try { element(node, ctx, buf); } finally { level--; }
+                        };
+                        // Adds text, counting it against what the page can show; past that, only what fits.
+                        var take = function(buf, text) {
+                            if (full) { cut = true; return; }
+                            if (text.length > charsLeft) { text = text.slice(0, Math.max(0, charsLeft)); cut = true; }
+                            charsLeft -= text.length;
+                            if (charsLeft <= 0) full = true;
+                            buf.push(text);
+                        };
+                        // A run of backticks longer than any in [text], so the text cannot close it.
+                        var ticks = function(text, least) {
+                            var longest = 0, run = 0;
+                            for (var r = 0; r < text.length; r++) {
+                                if (text.charCodeAt(r) === 96) { run++; if (run > longest) longest = run; }
+                                else run = 0;
+                            }
+                            return new Array(Math.max(least, longest + 1) + 1).join('`');
+                        };
+                        // Text past what the page can still show is dropped before it is worked on.
+                        var clip = function(text) {
+                            var most = Math.max(0, charsLeft) + 1;
+                            if (text.length <= most) return text;
+                            cut = true;
+                            return text.slice(0, most);
+                        };
+                        var element = function(el, ctx, buf) {
+                            var tag = el.localName;
+                            if (SKIP[tag]) return;
+                            if (tag === 'br') { buf.push(ctx.inline || ctx.tight ? ' ' : '\n'); return; }
+                            if (el !== root && !shown(el)) return;
+                            if (!wholePage && el !== root && clutter(el)) { leftOut = true; return; }
+                            var flat = ctx.inline || ctx.tight;
+                            var heading = /^h([1-6])$/.exec(tag);
+                            if (heading && !ctx.inline) {
+                                var headingBuf = [];
+                                kids(el, { inline: true }, headingBuf);
+                                var headingText = tidy(headingBuf.join('')).replace(/\n/g, ' ').trim();
+                                if (headingText) buf.push('\n\n' + '######'.slice(0, +heading[1]) + ' ' + headingText + '\n\n');
+                                return;
+                            }
+                            if (tag === 'pre') {
+                                var code = el.innerText || '', codeEnd = code.length;
+                                while (codeEnd > 0 && code.charCodeAt(codeEnd - 1) === 10) codeEnd--;
+                                if (!/\S/.test(code)) return;
+                                if (ctx.inline) {
+                                    var flatCode = scrub(clip(code.slice(0, codeEnd))).replace(/\s+/g, ' ').trim(), around = ticks(flatCode, 1), space = around.length > 1 ? ' ' : '';
+                                    take(buf, ' ' + around + space + flatCode + space + around + ' ');
+                                    return;
+                                }
+                                // A block longer than what is left is not read at all.
+                                if (codeEnd > charsLeft) { cut = true; full = true; return; }
+                                code = scrub(code.slice(0, codeEnd));
+                                var lang = /(?:^|\s)lang(?:uage)?-([\w+#.-]+)/.exec((el.getAttribute('class') || '') + ' ' +
+                                    ((el.querySelector('code') || el).getAttribute('class') || ''));
+                                var langName = lang ? lang[1].slice(0, 40) : '';
+                                var fence = ticks(code, 3);
+                                var codeLines = 1;
+                                for (var c = 0; c < code.length; c++) if (code.charCodeAt(c) === 10) codeLines++;
+                                // Counted as laid out: each line also gets its list indent, the fences come
+                                // twice, each on its own line. (Quote marks are counted when the blocks are put in place.)
+                                var cost = code.length + codeLines * (ctx.indent || 0) + 2 * (fence.length + 1) + langName.length + 20;
+                                if (cost > charsLeft) { cut = true; full = true; return; }
+                                charsLeft -= cost;
+                                codeBlocks.push(fence + langName + '\n' + code + '\n' + fence);
+                                // On a line of its own; the code takes that line's indent or quote marks.
+                                var place = '\u0002' + (codeBlocks.length - 1) + '\u0003';
+                                if (ctx.tight) buf.push('\n' + indent(ctx.indent || 0) + place + '\n' + indent(ctx.indent || 0));
+                                else buf.push('\n\n' + place + '\n\n');
+                                return;
+                            }
+                            if (tag === 'code' || tag === 'kbd' || tag === 'samp') {
+                                var inlineCode = scrub(clip(el.textContent || '')).replace(/\s+/g, ' ').trim();
+                                if (inlineCode) {
+                                    var tick = ticks(inlineCode, 1), pad = tick.length > 1 ? ' ' : '';
+                                    take(buf, tick + pad + inlineCode + pad + tick);
+                                }
+                                return;
+                            }
+                            if ((tag === 'ul' || tag === 'ol') && !ctx.inline) {
+                                var ordered = tag === 'ol', step = ordered && el.reversed ? -1 : 1, first = 1;
+                                if (ordered && el.hasAttribute('start')) first = el.start;
+                                else if (step < 0) {
+                                    first = 0;
+                                    for (var k = 0; k < el.children.length; k++) if (el.children[k].localName === 'li') first++;
+                                }
+                                var nested = ctx.indent !== undefined;
+                                // A list inside an item starts on the item's next line; each item begins its own line.
+                                if (!nested) take(buf, '\n\n');
+                                kids(el, { tight: true, indent: ctx.indent || 0, list: { ordered: ordered, next: first, step: step } }, buf);
+                                // What follows a list inside an item goes on a new line, under the item's text.
+                                // Indents and markers count against what the page can show, like the text.
+                                take(buf, nested ? '\n' + indent(ctx.indent) : '\n\n');
+                                return;
+                            }
+                            if (tag === 'li' && !ctx.inline) {
+                                var list = ctx.list, marker = '- ';
+                                if (list && list.ordered) {
+                                    if (el.hasAttribute('value')) list.next = el.value;
+                                    marker = list.next + '. ';
+                                    list.next += list.step;
+                                }
+                                var at = ctx.indent || 0;
+                                take(buf, '\n' + indent(at) + marker);
+                                if (full) return;
+                                // What the item holds lines up under its text, past the marker.
+                                kids(el, { tight: true, indent: at + marker.length }, buf);
+                                return;
+                            }
+                            if (tag === 'blockquote' && !ctx.inline) {
+                                var quoteBuf = [];
+                                kids(el, {}, quoteBuf);
+                                var quote = tidy(quoteBuf.join('')).trim();
+                                if (!quote) return;
+                                // Inside a list item the quote lines up under the item's text.
+                                var lead = ctx.tight ? indent(ctx.indent || 0) : '';
+                                // The quote marks count against what the page can show, before they are added.
+                                var quoteLines = quote.split('\n'), marks = quoteLines.length * (lead.length + 2);
+                                if (marks > charsLeft || Date.now() - markdownStarted > 1200) { cut = true; full = true; return; }
+                                charsLeft -= marks;
+                                var quoted = quoteLines.map(function(line) { return lead + '> ' + line; }).join('\n');
+                                buf.push(ctx.tight ? '\n' + quoted + '\n' + lead : '\n\n' + quoted + '\n\n');
+                                return;
+                            }
+                            if (tag === 'hr') { if (!flat) buf.push('\n\n---\n\n'); return; }
+                            if (tag === 'table' && !ctx.inline && table(el, buf)) return;
+                            // Custom elements are laid out as blocks almost always.
+                            if (BLOCK[tag] || tag === 'table' || tag.indexOf('-') > 0) {
+                                var gap = flat ? ' ' : '\n\n';
+                                buf.push(gap);
+                                kids(el, ctx, buf);
+                                buf.push(gap);
+                                return;
+                            }
+                            kids(el, ctx, buf);
+                        };
+
+                        var out = [];
+                        walk(root, {}, out);
+                        if (outOfTime || Date.now() - markdownStarted > 1200) return null;
+                        var text = tidy(out.join('')).trim()
+                            .replace(/\u0001 +/g, '\u0001')
+                            .replace(/\u0001/g, ' ')
+                            // Lines holding only an indent go.
+                            .replace(/\n +(?=\n)/g, '')
+                            .replace(/\n{3,}/g, '\n\n');
+                        // Each code block goes where its mark is; its other lines get the same quote
+                        // marks, and the same indent in place of a list marker. What does not fit in
+                        // what the page can show is cut, the fence still closed.
+                        var room = MAX_TEXT - 1000 - text.length;
+                        var placed = {};
+                        text = text.replace(/^(.*?)\u0002(\d+)\u0003/gm, function(all, prefix, index) {
+                            // Each block once; past the room, only a mark that code was left out.
+                            if (placed[index] || !codeBlocks[+index]) return prefix;
+                            placed[index] = true;
+                            var rest = prefix.replace(/[^>\s]/g, ' ');
+                            if (room <= 0) { cut = true; return prefix + '[code cut]'; }
+                            var lines = codeBlocks[+index].split('\n');
+                            var closing = rest + lines[lines.length - 1];
+                            var shownLines = [prefix + lines[0]];
+                            // Room is kept for the closing fence and the mark.
+                            room -= shownLines[0].length + closing.length + rest.length + 20;
+                            for (var n = 1; n < lines.length - 1; n++) {
+                                var shownLine = rest + lines[n];
+                                if (shownLine.length + 1 > room) {
+                                    cut = true;
+                                    shownLines.push(rest + '[code cut]');
+                                    break;
+                                }
+                                room -= shownLine.length + 1;
+                                shownLines.push(shownLine);
+                            }
+                            shownLines.push(closing);
+                            return shownLines.join('\n');
+                        });
+                        text = text.trimEnd();
+                        if (cut || full) text += '\n\n[Page text cut: the page is longer than visit_web reads]';
+                        return { text: text, partOnly: !wholePage && (root !== body || leftOut), plain: false };
+                    }
                     
                     // The metadata worth passing on, each at most 1,000 characters.
                     var importantMetadata = ['description', 'keywords', 'author', 'og:title', 'og:description'];
@@ -2204,6 +2965,8 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                     var imagesDropped = false;
                     var compose = function() {
                         var notes = [];
+                        if (markdown.partOnly) notes.push('[Main content only: parts judged not to be the main content (menus, sidebars, footers, maybe comments) are left out. If something you expect is missing, repeat this call with full_page=true]');
+                        if (markdown.plain) notes.push('[Plain text: the page is too large to lay out as Markdown]');
                         if (linksCut || result.links.length < links.length) notes.push('[Only the first ' + result.links.length + ' links are listed]');
                         if (imagesDropped) notes.push('[Picture links left out: the page is too large]');
                         else if (imagesCut) notes.push('[Only the first ' + result.imageLinks.length + ' picture links are listed]');
@@ -2221,8 +2984,8 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                     // quotes it once more on the way over).
                     var json = JSON.stringify(result);
                     if (json.length > 4000000) {
-                        fullText = fullText.slice(0, Math.max(0, fullText.length - (json.length - 4000000) - 1000)) +
-                            '\n[Page text cut to fit]';
+                        fullText = closeFence(fullText.slice(0, Math.max(0, fullText.length - (json.length - 4000000) - 1000))) +
+                            '\n\n[Page text cut to fit]';
                         compose();
                         json = JSON.stringify(result);
                     }

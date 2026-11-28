@@ -4010,9 +4010,9 @@ open class StandardFileSystemTools(protected val context: Context) {
                         operation = "download",
                         path = destPath,
                         successful = false,
-                        details = "Invalid visit key."
+                        details = "Invalid or expired visit key: visit the page again with visit_web (include_image_links=true for pictures) and use the new numbers."
                     ),
-                    error = "Invalid visit key."
+                    error = "Invalid or expired visit key: visit the page again with visit_web (include_image_links=true for pictures) and use the new numbers."
                 )
             }
 
