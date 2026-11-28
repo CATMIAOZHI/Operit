@@ -946,8 +946,13 @@ class MemoryQueryToolExecutor(private val context: Context) : ToolExecutor {
                 )
             }
 
-            require(markdown.length <= UserProfileDocumentRepository.MAX_CONTENT_CHARS) {
-                "user.md exceeds the character limit"
+            val limit = UserProfileDocumentRepository.MAX_CONTENT_CHARS
+            // The same one-go cleanup as memory.md: this rewrite is the cleanup, so it leaves room.
+            // Checked before anything is loaded, which may create or migrate user.md.
+            require(markdown.length <= limit) {
+                "user.md would be ${markdown.length} characters, over its $limit-character limit; nothing was written. " +
+                    "Do not trim just enough: rewrite it to ${limit - limit / 4} characters or fewer in one cleanup, " +
+                    "merging similar entries and dropping outdated or less important ones."
             }
             val review = com.ai.assistance.operit.data.preferences.MemoryReviewRepository(context, resolveActiveProfileId(tool))
             val before = UserProfileDocumentRepository.forMemorySpace(context, resolveActiveProfileId(tool)).load()

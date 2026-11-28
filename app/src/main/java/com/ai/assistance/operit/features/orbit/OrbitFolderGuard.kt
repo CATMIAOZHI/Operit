@@ -99,22 +99,44 @@ object OrbitFolderGuard {
      * or circle note of an Orbit, its INDEX.md is rebuilt. Rebuilding is harmless when the write failed.
      */
     suspend fun afterWrite(context: Context, tool: AITool) {
+        val (orbitId, shortPath) = writtenOrbitFile(context, tool) ?: return
+        if (!OrbitFiles.isPeopleNote(shortPath)) return
+        runCatching { OrbitFiles.of(context, orbitId).changedOutside(shortPath) }
+    }
+
+    /**
+     * The Orbit and short path a file tool's path lands on, where it really leads (".." and links
+     * resolved), when that is a file of an Orbit that exists; null for anywhere else.
+     */
+    private suspend fun writtenOrbitFile(context: Context, tool: AITool): Pair<String, String>? {
         val environment = tool.parameters.find { it.name == "environment" }?.value
-        if (environment?.lowercase() == "linux" || environment?.startsWith("repo:", ignoreCase = true) == true) return
-        val path = tool.parameters.find { it.name == "path" }?.value ?: return
-        // Where the write really landed ("..", and links resolved), so any way of naming a note counts.
+        if (environment?.lowercase() == "linux" || environment?.startsWith("repo:", ignoreCase = true) == true) return null
+        return orbitFileAt(context, tool.parameters.find { it.name == "path" }?.value ?: return null)
+    }
+
+    /** [writtenOrbitFile] for an Android [path]. */
+    private suspend fun orbitFileAt(context: Context, path: String): Pair<String, String>? {
         val raw = path.trim().removePrefix("file://")
-        if (raw.isEmpty() || !File(raw).isAbsolute) return
+        if (raw.isEmpty() || !File(raw).isAbsolute) return null
         val rel = runCatching {
             File(raw).canonicalFile.relativeToOrNull(File(context.applicationContext.filesDir, "orbit").canonicalFile)
-        }.getOrNull()?.invariantSeparatorsPath ?: return
-        if (rel.isEmpty() || rel == ".." || rel.startsWith("../")) return
+        }.getOrNull()?.invariantSeparatorsPath ?: return null
+        if (rel.isEmpty() || rel == ".." || rel.startsWith("../")) return null
         val orbitId = rel.substringBefore('/')
         val shortPath = rel.substringAfter('/', "")
-        if (!OrbitFiles.isPeopleNote(shortPath)) return
         val orbits = com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(context).current().orbits
-        if (orbits.none { it.id == orbitId }) return
-        runCatching { OrbitFiles.of(context, orbitId).changedOutside(shortPath) }
+        if (shortPath.isEmpty() || orbits.none { it.id == orbitId }) return null
+        return orbitId to shortPath
+    }
+
+    /**
+     * The Orbit and short path of a notebook every chat carries in full (LESSONS.md...) at [path], an
+     * Android path a file tool writes; null for anywhere else.
+     */
+    suspend fun promptFileAt(context: Context, path: String): Pair<String, String>? {
+        val (orbitId, shortPath) = orbitFileAt(context, path) ?: return null
+        val p = runCatching { OrbitFiles.normalize(shortPath) }.getOrNull() ?: return null
+        return if (OrbitFiles.promptCap(p) == null) null else orbitId to p
     }
 
     /**
