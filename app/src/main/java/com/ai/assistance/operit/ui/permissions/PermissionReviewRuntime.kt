@@ -789,14 +789,23 @@ object PermissionReviewInspectionRegistry {
                 return "grep error: " + json.optString("error").ifBlank { "native ripgrep search failed" }
             }
             val blocks = json.optJSONArray("blocks")
+            // A search that passed over unreadable parts or ran out of time is not proof of absence.
+            val skipped = json.optInt("skippedPaths", 0)
+            val incomplete =
+                buildString {
+                    if (skipped > 0) append(" ($skipped unreadable files or folders skipped)")
+                    if (json.optBoolean("timedOut", false)) append(" (search stopped early; results partial)")
+                    val longLines = json.optInt("longLineFiles", 0)
+                    if (longLines > 0) append(" ($longLines files with lines over 4 MB searched only in part)")
+                }
             if (blocks == null || blocks.length() == 0) {
-                return "grep: no matches."
+                return if (incomplete.isEmpty()) "grep: no matches." else "grep: no matches in what was searched$incomplete."
             }
             // Each native block carries up to 4000 context chars, so the raw result may exceed
             // the review output budget. Trim per-block context to stay within a bounded response.
             val perBlockContextLimit = 800
             val sb = StringBuilder()
-            sb.appendLine("grep matches (${blocks.length()}, searched ${json.optInt("filesSearched", 0)} files):")
+            sb.appendLine("grep matches (${blocks.length()}, searched ${json.optInt("filesSearched", 0)} files)$incomplete:")
             for (index in 0 until blocks.length()) {
                 val block = blocks.optJSONObject(index) ?: continue
                 sb.appendLine("- ${block.optString("filePath")}:${block.optInt("firstMatchLine", 0)}")

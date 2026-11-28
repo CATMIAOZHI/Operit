@@ -6,11 +6,12 @@ use jni::objects::{JClass, JObjectArray, JString};
 use jni::sys::{jboolean, jint, jstring, JNI_FALSE};
 use jni::JNIEnv;
 use serde::Serialize;
-use std::cmp::{max, min};
-use std::collections::BTreeSet;
+use std::cmp::min;
+use std::collections::VecDeque;
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -18,6 +19,16 @@ struct SearchResponse {
     success: bool,
     error: String,
     files_searched: usize,
+    /// Files and folders under the searched folder that could not be read and were passed over.
+    skipped_paths: usize,
+    /// A few of those, each with why, so the caller can look at them another way.
+    skipped_examples: Vec<String>,
+    /// The search ran out of time and stopped; what it found so far is returned.
+    timed_out: bool,
+    /// Files holding a line longer than `MAX_LINE_BYTES`; only the start of such a line was searched.
+    long_line_files: usize,
+    /// A few of those files.
+    long_line_examples: Vec<String>,
     blocks: Vec<SearchBlock>,
 }
 
@@ -38,11 +49,6 @@ struct SearchOptions {
     case_insensitive: bool,
     context_lines: usize,
     max_results: usize,
-}
-
-struct FileMatch {
-    line_number: usize,
-    text: String,
 }
 
 #[no_mangle]
@@ -74,6 +80,11 @@ pub extern "system" fn Java_com_ai_assistance_operit_util_ripgrep_NativeRipgrep_
             success: false,
             error,
             files_searched: 0,
+            skipped_paths: 0,
+            skipped_examples: Vec::new(),
+            timed_out: false,
+            long_line_files: 0,
+            long_line_examples: Vec::new(),
             blocks: Vec::new(),
         },
     };
@@ -135,16 +146,49 @@ fn read_options(
         patterns: pattern_values,
         file_pattern,
         case_insensitive,
-        context_lines: context_lines.max(0) as usize,
+        context_lines: (context_lines.max(0) as usize).min(MAX_CONTEXT_LINES),
         max_results: max_results.max(0) as usize,
     })
+}
+
+/// How long one search may run; the call cannot be stopped from outside once it started.
+const SEARCH_TIME_LIMIT: Duration = Duration::from_secs(25);
+const MAX_SKIPPED_EXAMPLES: usize = 5;
+/// Lines shown around a match, at most.
+const MAX_CONTEXT_LINES: usize = 20;
+/// Only the start of a very long line is searched and kept; the rest is read past and the
+/// file is reported as searched in part.
+const MAX_LINE_BYTES: usize = 4 << 20;
+const MAX_CONTEXT_CHARS: usize = 4000;
+/// How many short lines go by between two looks at the clock.
+const LINES_PER_CLOCK_CHECK: usize = 256;
+
+/// What searching one file came to.
+enum FileOutcome {
+    Binary,
+    NoMatch,
+    Match(SearchBlock),
+    /// Time ran out inside the file; whatever matched before that is kept.
+    OutOfTime(Option<SearchBlock>),
+}
+
+/// One file's outcome, and whether a line in it was too long to search whole.
+struct FileSearch {
+    outcome: FileOutcome,
+    long_line: bool,
 }
 
 fn run_search(options: SearchOptions) -> Result<SearchResponse, String> {
     let matchers = build_matchers(&options)?;
     let include_globs = build_include_globs(&options.file_pattern)?;
     let exclude_globs = build_exclude_globs()?;
+    let deadline = Instant::now() + SEARCH_TIME_LIMIT;
     let mut files_searched = 0usize;
+    let mut skipped_paths = 0usize;
+    let mut skipped_examples = Vec::new();
+    let mut timed_out = false;
+    let mut long_line_files = 0usize;
+    let mut long_line_examples = Vec::new();
     let mut blocks = Vec::new();
 
     if options.max_results == 0 {
@@ -152,9 +196,24 @@ fn run_search(options: SearchOptions) -> Result<SearchResponse, String> {
             success: true,
             error: String::new(),
             files_searched,
+            skipped_paths,
+            skipped_examples,
+            timed_out,
+            long_line_files,
+            long_line_examples,
             blocks,
         });
     }
+
+    // The path itself must be there and readable; anything unreadable below it is passed over,
+    // as ripgrep does, instead of failing the whole search.
+    let root = std::fs::metadata(&options.path)
+        .map_err(|error| format!("cannot read {}: {error}", options.path.display()))?;
+    if root.is_dir() {
+        std::fs::read_dir(&options.path)
+            .map_err(|error| format!("cannot read folder {}: {error}", options.path.display()))?;
+    }
+    let single_file = root.is_file();
 
     let mut walker = WalkBuilder::new(&options.path);
     walker.hidden(false);
@@ -163,8 +222,43 @@ fn run_search(options: SearchOptions) -> Result<SearchResponse, String> {
     walker.git_exclude(true);
     walker.parents(true);
 
+    let mut skip = |path: Option<&Path>, reason: String| {
+        skipped_paths += 1;
+        if skipped_examples.len() < MAX_SKIPPED_EXAMPLES {
+            // The path stays whole so it can be searched again as it is; only the reason is cut.
+            let reason = clip_text(&reason, 160);
+            skipped_examples.push(match path {
+                Some(path) => format!("{} ({reason})", path.display()),
+                None => reason,
+            });
+        }
+    };
+
     for entry in walker.build() {
-        let entry = entry.map_err(|error| error.to_string())?;
+        if Instant::now() >= deadline {
+            timed_out = true;
+            break;
+        }
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                // The path asked for itself failing is an error, not a part passed over.
+                if single_file || error.depth() == Some(0) {
+                    return Err(error.to_string());
+                }
+                // Errors without a depth come from reading .gitignore-style rules above the
+                // folder; the walk still goes on through everything, so nothing is passed over.
+                if error.depth().is_none() {
+                    continue;
+                }
+                let reason = error
+                    .io_error()
+                    .map(|io| io.to_string())
+                    .unwrap_or_else(|| error.to_string());
+                skip(error_path(&error), reason);
+                continue;
+            }
+        };
         let file_type = entry.file_type();
         if !file_type.map(|value| value.is_file()).unwrap_or(false) {
             continue;
@@ -174,14 +268,40 @@ fn run_search(options: SearchOptions) -> Result<SearchResponse, String> {
         if !path_matches(path, &options.path, include_globs.as_ref(), &exclude_globs) {
             continue;
         }
-        if is_probably_binary(path) {
-            continue;
-        }
 
-        files_searched += 1;
-        if let Some(block) = search_file(path, &matchers, options.context_lines)? {
-            blocks.push(block);
-            if blocks.len() >= options.max_results {
+        let searched = match search_file(path, &matchers, options.context_lines, deadline) {
+            Ok(searched) => searched,
+            Err(error) => {
+                if single_file {
+                    return Err(format!("cannot read {}: {error}", path.display()));
+                }
+                skip(Some(path), error.to_string());
+                continue;
+            }
+        };
+        if searched.long_line {
+            long_line_files += 1;
+            if long_line_examples.len() < MAX_SKIPPED_EXAMPLES {
+                long_line_examples.push(path.display().to_string());
+            }
+        }
+        match searched.outcome {
+            FileOutcome::Binary => {}
+            FileOutcome::NoMatch => files_searched += 1,
+            FileOutcome::Match(block) => {
+                files_searched += 1;
+                blocks.push(block);
+                if blocks.len() >= options.max_results {
+                    break;
+                }
+            }
+            FileOutcome::OutOfTime(block) => {
+                // Searched in part; `timed_out` says so.
+                files_searched += 1;
+                if let Some(block) = block {
+                    blocks.push(block);
+                }
+                timed_out = true;
                 break;
             }
         }
@@ -191,8 +311,24 @@ fn run_search(options: SearchOptions) -> Result<SearchResponse, String> {
         success: true,
         error: String::new(),
         files_searched,
+        skipped_paths,
+        skipped_examples,
+        timed_out,
+        long_line_files,
+        long_line_examples,
         blocks,
     })
+}
+
+/// The path an error from the folder walk is about, when it names one.
+fn error_path(error: &ignore::Error) -> Option<&Path> {
+    match error {
+        ignore::Error::WithPath { path, .. } => Some(path.as_path()),
+        ignore::Error::WithDepth { err, .. } | ignore::Error::WithLineNumber { err, .. } => {
+            error_path(err)
+        }
+        _ => None,
+    }
 }
 
 fn build_matchers(options: &SearchOptions) -> Result<Vec<RegexMatcher>, String> {
@@ -254,97 +390,240 @@ fn path_matches(
     }
 }
 
-fn is_probably_binary(path: &Path) -> bool {
-    let mut file = match File::open(path) {
-        Ok(file) => file,
-        Err(_) => return true,
-    };
-    let mut buffer = [0u8; 8192];
-    match file.read(&mut buffer) {
-        Ok(size) => buffer[..size].contains(&0),
-        Err(_) => true,
-    }
-}
-
+/// Searches one file line by line, without keeping the file in memory. A file whose first 8 KB
+/// hold a zero byte is binary and left alone. A file that cannot be opened or read is an error,
+/// so the caller can tell it from a binary one.
 fn search_file(
     path: &Path,
     matchers: &[RegexMatcher],
     context_lines: usize,
-) -> Result<Option<SearchBlock>, String> {
-    let file =
-        File::open(path).map_err(|error| format!("failed to open {}: {error}", path.display()))?;
-    let reader = BufReader::new(file);
-    let mut lines = Vec::new();
-    let mut matches = Vec::new();
+    deadline: Instant,
+) -> io::Result<FileSearch> {
+    let file = File::open(path)?;
+    let mut reader = BufReader::with_capacity(8192, file);
+    if reader.fill_buf()?.contains(&0) {
+        return Ok(FileSearch {
+            outcome: FileOutcome::Binary,
+            long_line: false,
+        });
+    }
 
-    for (index, line) in reader.split(b'\n').enumerate() {
-        let bytes = line.map_err(|error| format!("failed to read {}: {error}", path.display()))?;
-        let text = String::from_utf8_lossy(&bytes)
-            .trim_end_matches('\r')
-            .to_string();
-        let is_match = matchers
-            .iter()
-            .any(|matcher| matcher.is_match(text.as_bytes()).unwrap_or(false));
-        let line_number = index + 1;
-        if is_match {
-            matches.push(FileMatch {
-                line_number,
-                text: text.clone(),
-            });
+    let mut block = BlockBuilder::new(context_lines);
+    let mut line = Vec::new();
+    let mut line_number = 0usize;
+    let mut long_line = false;
+    loop {
+        let check_clock = line_number % LINES_PER_CLOCK_CHECK == 0;
+        let cut = match read_line_bounded(&mut reader, &mut line, deadline, check_clock)? {
+            LineRead::End => break,
+            LineRead::OutOfTime => {
+                return Ok(FileSearch {
+                    outcome: FileOutcome::OutOfTime(block.finish(path)),
+                    long_line,
+                })
+            }
+            LineRead::Line { cut } => cut,
+        };
+        line_number += 1;
+        long_line |= cut;
+        if cut {
+            drop_partial_char(&mut line);
         }
-        lines.push(text);
+        let text = String::from_utf8_lossy(&line);
+        // A cut line has no real end here, so its end is left as it is and a match has to end
+        // before the cut: `$` or `\b` must not take the cut for the end of the line.
+        let text = if cut { &*text } else { text.trim_end_matches('\r') };
+        let bytes = text.as_bytes();
+        let is_match = matchers.iter().any(|matcher| {
+            if cut {
+                matches_before_end(matcher, bytes)
+            } else {
+                matcher.is_match(bytes).unwrap_or(false)
+            }
+        });
+        block.add_line(line_number, text, is_match);
     }
 
-    if matches.is_empty() {
-        return Ok(None);
-    }
-
-    let mut context_indexes = BTreeSet::new();
-    for item in &matches {
-        let start = max(item.line_number.saturating_sub(context_lines), 1);
-        let end = min(item.line_number + context_lines, lines.len());
-        for line_number in start..=end {
-            context_indexes.insert(line_number);
-        }
-    }
-
-    let match_context = context_indexes
-        .into_iter()
-        .filter_map(|line_number| lines.get(line_number - 1))
-        .map(|line| clip_text(line, 400))
-        .collect::<Vec<_>>()
-        .join("\n");
-
-    let line_content = if matches.len() == 1 {
-        clip_text(&matches[0].text, 300)
-    } else {
-        let digest = matches
-            .iter()
-            .take(5)
-            .map(|item| clip_text(&item.text, 80))
-            .collect::<Vec<_>>()
-            .join(" | ");
-        format!("{} matches: {}...", matches.len(), clip_text(&digest, 200))
-    };
-
-    Ok(Some(SearchBlock {
-        file_path: path.to_string_lossy().to_string(),
-        first_match_line: matches[0].line_number,
-        line_content,
-        match_context: clip_text(&match_context, 4000),
-        match_count: matches.len(),
-    }))
+    Ok(FileSearch {
+        outcome: match block.finish(path) {
+            Some(found) => FileOutcome::Match(found),
+            None => FileOutcome::NoMatch,
+        },
+        long_line,
+    })
 }
 
+/// Whether the text holds a match that ends before its last byte.
+fn matches_before_end(matcher: &RegexMatcher, text: &[u8]) -> bool {
+    let mut found = false;
+    let _ = matcher.find_iter(text, |found_match| {
+        found = found_match.end() < text.len();
+        !found
+    });
+    found
+}
+
+/// Drops a UTF-8 character the cut went through, so its first bytes do not turn into a
+/// stand-in character that looks like a word boundary.
+fn drop_partial_char(bytes: &mut Vec<u8>) {
+    let len = bytes.len();
+    for back in 1..=min(4, len) {
+        let byte = bytes[len - back];
+        if byte & 0b1100_0000 == 0b1000_0000 {
+            continue; // a continuation byte; the character starts further back
+        }
+        let needed = match byte {
+            0xC0..=0xDF => 2,
+            0xE0..=0xEF => 3,
+            0xF0..=0xF7 => 4,
+            _ => 1,
+        };
+        if needed > back {
+            bytes.truncate(len - back);
+        }
+        return;
+    }
+}
+
+enum LineRead {
+    /// A line; `cut` when it was longer than `MAX_LINE_BYTES` and only its start was kept.
+    Line { cut: bool },
+    End,
+    OutOfTime,
+}
+
+/// Reads one line into `line` (without the newline), keeping at most `MAX_LINE_BYTES` of it and
+/// reading past the rest. The clock is looked at before every further chunk of a long line.
+fn read_line_bounded(
+    reader: &mut BufReader<File>,
+    line: &mut Vec<u8>,
+    deadline: Instant,
+    check_clock: bool,
+) -> io::Result<LineRead> {
+    line.clear();
+    let mut read_any = false;
+    let mut first_chunk = true;
+    let mut cut = false;
+    loop {
+        if (check_clock || !first_chunk) && Instant::now() >= deadline {
+            return Ok(LineRead::OutOfTime);
+        }
+        first_chunk = false;
+        let chunk = reader.fill_buf()?;
+        if chunk.is_empty() {
+            return Ok(if read_any { LineRead::Line { cut } } else { LineRead::End });
+        }
+        read_any = true;
+        let (taken, consumed, done) = match chunk.iter().position(|&byte| byte == b'\n') {
+            Some(end) => (end, end + 1, true),
+            None => (chunk.len(), chunk.len(), false),
+        };
+        let room = MAX_LINE_BYTES.saturating_sub(line.len());
+        cut |= taken > room;
+        line.extend_from_slice(&chunk[..min(taken, room)]);
+        reader.consume(consumed);
+        if done {
+            return Ok(LineRead::Line { cut });
+        }
+    }
+}
+
+/// Builds the result for one file as lines go by: the matches and a few lines around them,
+/// the same lines a full read would show, cut off once there is enough to show.
+struct BlockBuilder {
+    context_lines: usize,
+    before: VecDeque<String>,
+    after_left: usize,
+    context: Vec<String>,
+    context_chars: usize,
+    match_count: usize,
+    first_match_line: usize,
+    first_match_text: String,
+    digest: Vec<String>,
+}
+
+impl BlockBuilder {
+    fn new(context_lines: usize) -> Self {
+        Self {
+            context_lines,
+            before: VecDeque::new(),
+            after_left: 0,
+            context: Vec::new(),
+            context_chars: 0,
+            match_count: 0,
+            first_match_line: 0,
+            first_match_text: String::new(),
+            digest: Vec::new(),
+        }
+    }
+
+    fn add_line(&mut self, line_number: usize, text: &str, is_match: bool) {
+        if is_match {
+            self.match_count += 1;
+            if self.match_count == 1 {
+                self.first_match_line = line_number;
+                self.first_match_text = clip_text(text, 300);
+            }
+            if self.digest.len() < 5 {
+                self.digest.push(clip_text(text, 80));
+            }
+            while let Some(earlier) = self.before.pop_front() {
+                self.show(earlier);
+            }
+            self.show(clip_text(text, 400));
+            self.after_left = self.context_lines;
+        } else if self.after_left > 0 {
+            self.after_left -= 1;
+            self.show(clip_text(text, 400));
+        } else if self.context_lines > 0 && self.context_chars < MAX_CONTEXT_CHARS {
+            if self.before.len() == self.context_lines {
+                self.before.pop_front();
+            }
+            self.before
+                .push_back(clip_text(text, 400));
+        }
+    }
+
+    fn show(&mut self, line: String) {
+        if self.context_chars >= MAX_CONTEXT_CHARS {
+            return;
+        }
+        self.context_chars += line.chars().count() + 1;
+        self.context.push(line);
+    }
+
+    fn finish(self, path: &Path) -> Option<SearchBlock> {
+        if self.match_count == 0 {
+            return None;
+        }
+        let line_content = if self.match_count == 1 {
+            self.first_match_text
+        } else {
+            let digest = self.digest.join(" | ");
+            format!("{} matches: {}...", self.match_count, clip_text(&digest, 200))
+        };
+        Some(SearchBlock {
+            file_path: path.to_string_lossy().to_string(),
+            first_match_line: self.first_match_line,
+            line_content,
+            match_context: clip_text(&self.context.join("\n"), MAX_CONTEXT_CHARS),
+            match_count: self.match_count,
+        })
+    }
+}
+
+/// Cuts text to at most `max_chars` characters, the closing "..." included.
 fn clip_text(text: &str, max_chars: usize) -> String {
     if text.chars().count() <= max_chars {
         return text.to_string();
     }
-    let mut clipped = text.chars().take(max_chars).collect::<String>();
+    let mut clipped = text
+        .chars()
+        .take(max_chars.saturating_sub(3))
+        .collect::<String>();
     clipped.push_str("...");
     clipped
 }
-
 fn escape_json_fragment(text: &str) -> String {
     text.replace('\\', "\\\\").replace('"', "\\\"")
 }
