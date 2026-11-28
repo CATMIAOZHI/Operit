@@ -11360,7 +11360,7 @@ class Protocol {
         this.setNotificationHandler(types_js_1.ProgressNotificationSchema, notification => {
             this._onprogress(notification);
         });
-        this.setRequestHandler(types_js_1.PingRequestSchema, 
+        this.setRequestHandler(types_js_1.PingRequestSchema,
         // Automatic pong by default.
         _request => ({}));
         // Install task handlers if TaskStore is provided
@@ -23633,7 +23633,7 @@ function cleanParams(params, data) {
     const p2 = typeof p === "string" ? { message: p } : p;
     return p2;
 }
-function custom(check, _params = {}, 
+function custom(check, _params = {},
 /**
  * @deprecated
  *
@@ -25952,7 +25952,7 @@ exports._ZodString = core.$constructor("_ZodString", (inst, def) => {
     core.$ZodString.init(inst, def);
     exports.ZodType.init(inst, def);
     inst._zod.processJSONSchema = (ctx, json, params) => processors.stringProcessor(inst, ctx, json, params);
-}, 
+},
 /*@__PURE__*/ index_js_1.util.derived({
     format: (inst) => processors.aggregateChecks(inst).format ?? null,
     minLength: (inst) => processors.aggregateChecks(inst).minimum ?? null,
@@ -26342,7 +26342,7 @@ exports.ZodNumber = core.$constructor("ZodNumber", (inst, def) => {
     exports.ZodType.init(inst, def);
     inst._zod.processJSONSchema = (ctx, json, params) => processors.numberProcessor(inst, ctx, json, params);
     inst.isFinite = true;
-}, 
+},
 /*@__PURE__*/ index_js_1.util.derived({
     minValue: (inst) => {
         const { minimum, exclusiveMinimum } = processors.aggregateChecks(inst);
@@ -26438,7 +26438,7 @@ exports.ZodBigInt = core.$constructor("ZodBigInt", (inst, def) => {
     core.$ZodBigInt.init(inst, def);
     exports.ZodType.init(inst, def);
     inst._zod.processJSONSchema = (ctx, json, params) => processors.bigintProcessor(inst, ctx, json, params);
-}, 
+},
 /*@__PURE__*/ index_js_1.util.derived({
     minValue: (inst) => processors.aggregateChecks(inst).minimum ?? null,
     maxValue: (inst) => processors.aggregateChecks(inst).maximum ?? null,
@@ -26553,7 +26553,7 @@ exports.ZodDate = core.$constructor("ZodDate", (inst, def) => {
     inst._zod.processJSONSchema = (ctx, json, params) => processors.dateProcessor(inst, ctx, json, params);
     inst.min = (value, params) => inst.check(checks.gte(value, params));
     inst.max = (value, params) => inst.check(checks.lte(value, params));
-}, 
+},
 /*@__PURE__*/ index_js_1.util.derived({
     minDate: (inst) => {
         const { minimum } = processors.aggregateChecks(inst);
@@ -28673,7 +28673,7 @@ exports.$ZodCheckGreaterThan = core.$constructor("$ZodCheckGreaterThan", (inst, 
         });
     };
 });
-exports.$ZodCheckMultipleOf = 
+exports.$ZodCheckMultipleOf =
 /*@__PURE__*/ core.$constructor("$ZodCheckMultipleOf", (inst, def) => {
     exports.$ZodCheck.init(inst, def);
     inst._zod.check = (payload) => {
@@ -31118,7 +31118,7 @@ function newError(Definition) {
     }
     return new Definition();
 }
-function $constructor(name, initializer, 
+function $constructor(name, initializer,
 /** This trait's members, installed once on every prototype that composes it. They cannot be declared in the initializer above: that runs per instance, and the prototype is shared. */
 proto, params) {
     // Prototype for this constructor's `_zod` internals. Lazily-derived fields (`values`, `pattern`, `optin`, …) install here once rather than as an accessor on every instance.
@@ -35162,7 +35162,7 @@ function discriminatorMap(def) {
     }
     return map;
 }
-exports.$ZodDiscriminatedUnion = 
+exports.$ZodDiscriminatedUnion =
 /*@__PURE__*/
 core.$constructor("$ZodDiscriminatedUnion", (inst, def) => {
     def.inclusive = false;
@@ -37711,7 +37711,7 @@ function partial(Class, schema, mask, name = "partial") {
 function required(Class, schema, mask) {
     const selected = mask ? new Set(maskedKeys(schema, mask)) : undefined;
     const newShape = {};
-    mirrorShape(newShape, schema, Reflect.ownKeys(sourceShape(schema)), (value, key) => 
+    mirrorShape(newShape, schema, Reflect.ownKeys(sourceShape(schema)), (value, key) =>
     // overwrite with non-optional
     selected && !selected.has(key) ? value : new Class({ type: "nonoptional", innerType: value }));
     return clone(schema, mergeDefs(schema._zod.def, { shape: newShape }));

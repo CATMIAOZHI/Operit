@@ -765,4 +765,4 @@ exports.get_danmaku = BilibiliVideoAnalysis.get_danmaku;
 exports.get_comments = BilibiliVideoAnalysis.get_comments;
 exports.search_videos = BilibiliVideoAnalysis.search_videos;
 exports.get_user_info = BilibiliVideoAnalysis.get_user_info;
-exports.main = BilibiliVideoAnalysis.main; 
+exports.main = BilibiliVideoAnalysis.main;
