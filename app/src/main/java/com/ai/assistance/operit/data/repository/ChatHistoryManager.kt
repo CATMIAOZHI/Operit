@@ -71,9 +71,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -1906,9 +1908,9 @@ class ChatHistoryManager private constructor(private val context: Context) {
         // 使用独立的协程作用域触发数据库初始化
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                // 预先尝试执行一个简单查询
-                val chats = chatDao.getAllChats().first()
-                AppLogger.d(TAG, "数据库预加载完成，现有聊天数：${chats.size}")
+                // A count opens the database without loading every chat into memory.
+                val count = chatDao.getTotalChatCount()
+                AppLogger.d(TAG, "数据库预加载完成，可见聊天数：$count")
             } catch (e: Exception) {
                 AppLogger.e(TAG, "数据库预加载失败", e)
             }
@@ -1947,19 +1949,21 @@ class ChatHistoryManager private constructor(private val context: Context) {
             }
         }
 
-    /** Internal data source used by dispatch, archive, migration and consistency checks. */
-    internal val allChatHistoriesUpdatesFlow =
+    /**
+     * Internal data source used by dispatch, archive, migration and consistency checks. One query
+     * and one list for every collector: each chat core (main and floating) collecting its own copy
+     * of thousands of chats on every table change ran a phone out of memory. Holds the last real
+     * list; nothing is emitted before the first read.
+     */
+    internal val allChatHistoriesUpdatesFlow: Flow<List<ChatHistory>> =
         chatDao
             .getAllChats()
             .toHistoryFlow()
+            // A slow collector skips to the newest list instead of holding a queue of whole lists.
+            .conflate()
+            .shareIn(historyFlowScope, SharingStarted.WhileSubscribed(5_000, 0), replay = 1)
 
-    val allChatHistoriesInternalFlow =
-        allChatHistoriesUpdatesFlow
-            .stateIn(
-                historyFlowScope,
-                SharingStarted.Lazily,
-                emptyList(),
-            )
+    val allChatHistoriesInternalFlow: Flow<List<ChatHistory>> = allChatHistoriesUpdatesFlow
 
     /** Default UI data source. Subagent child chats are entered only through task navigation. */
     val chatHistoriesFlow =
