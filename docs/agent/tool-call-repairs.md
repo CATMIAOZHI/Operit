@@ -25,6 +25,11 @@
 - 直接调用 `memory_learning_action` 时，精确的 `action=memory_learning_finish`，且
   `arguments` 缺失或为严格空 JSON 对象、无额外参数，改为独立的 `memory_learning_finish`。
   终止批次识别也使用该结果；非空参数、代理调用不做此修复，仍需能力鉴权。
+- 直接调用 `memory_learning_action` / `learning_manage` 时，外层 `action` 缺失或就是工具自己的名字，
+  而真正的操作名写在 `arguments` 里（如 `{"action":"lesson_change",...}`），把它移到外层 `action`，
+  其余参数原样留在 `arguments`。只允许 `action` 与 `arguments` 两个字段、各一次，内层须是严格 JSON
+  且操作名为非空字符串；外层已有别的操作名、代理调用时不修复。排在结束别名之前，移出的
+  `memory_learning_finish` 随后仍按上一条处理。
 - 除上述明确的秒转毫秒规则，保留参数值；保留调用 ID、原始响应与调用位置，不修正路径。
   代理参数需要改名时重新编码 JSON，保留值及类型；只改工具名时保留原始 JSON 文本。
 - 格式无效、重复的外层参数或 JSON 任意层级重复键不自动修复；嵌套的 `arguments`

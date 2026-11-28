@@ -226,6 +226,7 @@ internal fun memoryLearningActionDescription(notes: Boolean, skills: Boolean, or
         SKILL.md is never removable, delete the whole skill with skill_delete instead.
     """.trimIndent())
     appendLine("history accepts query/session_id/message_id/mode=message/offset/char_offset/window/role/profile/after/before/literal/include_thinking.")
+    appendLine("When the review reads pages, history works once read_next has opened the first page.")
     appendLine("include_thinking=true adds the assistant's thinking to what history returns (default false); use it with mode=message on the few messages you need.")
     appendLine("Omit history query to browse recent sessions. Date filters accept ISO dates or relative 7d/24h.")
 }.trim()
