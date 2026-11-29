@@ -134,8 +134,13 @@ internal interface BrowserPageEvents {
     fun onFileChooser(acceptTypes: List<String>, multiple: Boolean, answer: (Array<Uri>?) -> Unit)
     /** When an AI call last reached this tab ([System.nanoTime]); a touch must be newer to be the user's. */
     fun lastAiReachedNanos(): Long = Long.MIN_VALUE
-    /** [kinds] are site-permission kinds ("camera", "microphone", "location", ...); [answer] grants all of them or none. */
-    fun onPermissionRequest(origin: String, kinds: Set<String>, answer: (Boolean) -> Unit)
+    /**
+     * [kinds] are site-permission kinds ("camera", "microphone", "location", ...); [answer] grants
+     * all of them or none. [request] is the engine's own request, named again if the page withdraws it.
+     */
+    fun onPermissionRequest(request: Any, origin: String, kinds: Set<String>, answer: (Boolean) -> Unit)
+    /** The page withdrew [request] before its answer (its frame went away, or it canceled). */
+    fun onPermissionRequestCanceled(request: Any)
     /** The page opened a window; false refuses it. */
     fun onCreateWindow(popup: EngineBrowserPage, url: String): Boolean
     /** A window from [onCreateWindow] closed itself. */

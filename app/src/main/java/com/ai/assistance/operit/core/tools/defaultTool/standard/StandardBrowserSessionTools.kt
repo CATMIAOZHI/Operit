@@ -277,6 +277,15 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
         @Volatile var pendingFileChooserCapture: Boolean = false
         /** The latest camera/microphone/location request and its answer, shown to the AI. */
         @Volatile var lastPermissionNote: String? = null
+        /** A site's permission question waiting in this tab's bar; null when none waits. Main thread. */
+        @Volatile var pendingSitePermission: com.ai.assistance.operit.core.tools.defaultTool.websession.browser.PendingSitePermission? = null
+        /** One site question per tab at a time: a later request waits for the answer to the one before. */
+        val sitePermissionTurn = kotlinx.coroutines.sync.Mutex()
+        /**
+         * The page's permission requests still waiting for an answer, each marked when the page
+         * withdraws it (its frame went away, or the page canceled it). Main thread.
+         */
+        val livePageRequests = java.util.IdentityHashMap<Any, com.ai.assistance.operit.core.tools.defaultTool.websession.browser.LivePageRequest>()
         /**
          * When an AI browser call last reached this tab ([System.nanoTime]): a real touch older than
          * this did not set off what the page does next, so a file picker then is the AI's.
@@ -2261,11 +2270,13 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
             "cancel", "retry" -> {
                 if (downloadId == null) return error(tool.name, "downloadId is required for action=$action")
                 val before = owned() ?: return error(tool.name, missing)
-                if (action == "retry" && !before.supportsRetry()) {
+                if (action == "retry" && !manager.canRetry(before)) {
                     return error(
                         tool.name,
                         if (before.preparing) {
                             "This download never started (its link could not be read in time). Open or click the link on the page again."
+                        } else if (before.status == BrowserDownloadStatus.FAILED) {
+                            "This file came from the page itself and its data is gone (the app restarted). Download it from the page again."
                         } else {
                             "Only a failed download can be retried; this one is ${before.status.wireName}."
                         }
@@ -2390,7 +2401,7 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
             if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
                 return error(tool.name, "allow must not run on the main thread")
             }
-            val kinds = if (kind == "all") listOf("camera", "microphone", "location") else listOf(kind)
+            val kinds = if (kind == "all") BrowserSitePermissions.KINDS else listOf(kind)
             val answer = runBlocking { confirmSitePermissions(profile, origin, kinds) }
             if (!answer) {
                 return error(tool.name, "The user did not allow $origin to use ${kinds.joinToString(", ")}. Nothing was saved as allowed.")

@@ -41,6 +41,7 @@ private const val BROWSER_DOWNLOAD_STATE_FILE = "browser_download_tasks.json"
 private const val DEFAULT_BROWSER_DOWNLOAD_THREADS = 4
 private const val DOWNLOAD_TYPE_HTTP = "http"
 private const val MAX_RENDERED_DOWNLOADS = 10
+private const val MAX_REMEMBERED_DOWNLOAD_EVENTS = 64
 
 internal enum class BrowserDownloadStatus(val wireName: String) {
     QUEUED("queued"),
@@ -315,7 +316,14 @@ internal class BrowserDownloadManager private constructor(
     @Volatile private var cachedProjection: BrowserDownloadProjection = EMPTY_BROWSER_DOWNLOAD_PROJECTION
     /** Latest event per login profile and Orbit task. */
     private val lastEvents = ConcurrentHashMap<Pair<String, String?>, Pair<Long, WebDownloadEvent>>()
+    /** Downloads recorded but not yet started: their request headers or file data are still being read. */
+    private val awaitingStart = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    /** Downloads being deleted: they wait for their worker to stop, and never start again. */
+    private val pendingDeletes = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    /** The name the page gave each download still being prepared, to pick another one from if it is taken on disk. */
+    private val suggestedNames = ConcurrentHashMap<String, String>()
 
+    // After every field above: restoring the history reads them.
     init {
         loadState()
         normalizeRestoredTasks()
@@ -348,11 +356,16 @@ internal class BrowserDownloadManager private constructor(
                 ?: 0L
         }
 
+    // One Orbit task's event is looked up directly; only a caller outside Orbits looks through all.
     private fun latestEvent(owner: BrowserDownloadOwner): Pair<Long, WebDownloadEvent>? =
-        lastEvents.entries
-            .filter { (key, _) -> owner.ownsEventOf(key.first, key.second) }
-            .maxByOrNull { it.value.first }
-            ?.value
+        if (!owner.allTasks) {
+            lastEvents[owner.profile to owner.task]
+        } else {
+            lastEvents.entries
+                .filter { (key, _) -> owner.ownsEventOf(key.first, key.second) }
+                .maxByOrNull { it.value.first }
+                ?.value
+        }
 
     fun latestEventAt(owner: BrowserDownloadOwner): Long = latestEvent(owner)?.first ?: 0L
 
@@ -367,13 +380,11 @@ internal class BrowserDownloadManager private constructor(
      * of the same name started together never share a file. Call with [tasks] held.
      */
     private fun reserveDestination(suggestedFileName: String): File =
-        resolveUniqueDestinationFile(
-            suggestedFileName,
-            tasks.values.filter { it.status != BrowserDownloadStatus.COMPLETED }.mapTo(HashSet()) { it.destinationPath },
-        )
+        resolveUniqueDestinationFile(suggestedFileName, reservedDestinations())
 
-    /** Downloads recorded but not yet started: their request headers or file data are still being read. */
-    private val awaitingStart = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    /** Files unfinished downloads will write. Call with [tasks] held. */
+    private fun reservedDestinations(): Set<String> =
+        tasks.values.filter { it.status != BrowserDownloadStatus.COMPLETED }.mapTo(HashSet()) { it.destinationPath }
 
     /**
      * Records a download the page just asked for, so it shows in the list and to the AI at once; the
@@ -389,13 +400,15 @@ internal class BrowserDownloadManager private constructor(
     ): BrowserDownloadTaskRecord =
         prepare(sessionId, profileName, browserTaskId, DOWNLOAD_TYPE_HTTP, url, suggestedFileName, mimeType, -1L)
 
-    fun beginHttpDownload(taskId: String, headers: Map<String, String>) {
+    /** True when the download started; false when it was paused, canceled or deleted meanwhile. */
+    fun beginHttpDownload(taskId: String, headers: Map<String, String>): Boolean {
+        settleDestination(taskId)
         synchronized(tasks) {
             val task = tasks[taskId] ?: return@synchronized
             task.headers = LinkedHashMap(headers)
             task.preparing = false
         }
-        startPrepared(taskId)
+        return startPrepared(taskId)
     }
 
     /** As [prepareHttpDownload], for a file the page hands over itself; [beginInlineDownload] gives its bytes. */
@@ -410,7 +423,9 @@ internal class BrowserDownloadManager private constructor(
     ): BrowserDownloadTaskRecord =
         prepare(sessionId, profileName, browserTaskId, type, sourceUrl?.let(::recordedSourceUrl), suggestedFileName, mimeType, -1L)
 
-    fun beginInlineDownload(taskId: String, bytes: ByteArray) {
+    /** As [beginHttpDownload]. */
+    fun beginInlineDownload(taskId: String, bytes: ByteArray): Boolean {
+        settleDestination(taskId)
         synchronized(tasks) {
                 val task = tasks[taskId] ?: return@synchronized
                 task.totalBytes = bytes.size.toLong()
@@ -425,23 +440,27 @@ internal class BrowserDownloadManager private constructor(
                 inlinePayloads[taskId] = BrowserDownloadInlinePayload(bytes)
                 task.preparing = false
             }
-        startPrepared(taskId)
+        return startPrepared(taskId)
     }
 
     /**
      * Starts a prepared download unless it was paused, canceled or deleted while it was being
-     * prepared: decided under the same lock as those actions, on its state at that moment.
+     * prepared: decided under the same lock as those actions, on its state at that moment. True
+     * when it started.
      */
-    private fun startPrepared(taskId: String) {
-        synchronized(persistenceLock) {
+    private fun startPrepared(taskId: String): Boolean {
+        val started = synchronized(persistenceLock) {
             awaitingStart.remove(taskId)
             if (!storageUnavailable) startWorker(taskId)
+            activeControls.containsKey(taskId)
         }
         persistState(force = true)
+        return started
     }
 
     /** A prepared download that could not start (no cookies, bad data): failed, unless the user already stopped it. */
     fun failPrepared(taskId: String, message: String) {
+        suggestedNames.remove(taskId)
         synchronized(persistenceLock) {
             awaitingStart.remove(taskId)
             val queued = synchronized(tasks) { tasks[taskId]?.status == BrowserDownloadStatus.QUEUED }
@@ -468,7 +487,9 @@ internal class BrowserDownloadManager private constructor(
         val now = System.currentTimeMillis()
         val task =
             synchronized(tasks) {
-                val destination = reserveDestination(suggestedFileName)
+                // Called on the main thread: only the names other downloads hold count here. The
+                // disk is looked at in the background before it starts ([settleDestination]).
+                val destination = resolveUniqueDestinationFile(suggestedFileName, reservedDestinations(), checkDisk = false)
                 BrowserDownloadTaskRecord(
                     id = UUID.randomUUID().toString(),
                     sessionId = sessionId,
@@ -494,11 +515,29 @@ internal class BrowserDownloadManager private constructor(
                 ).also {
                     tasks[it.id] = it
                     awaitingStart += it.id
+                    suggestedNames[it.id] = suggestedFileName
                 }
             }
         persistState(force = true)
         notifyTaskChanged(task, buildTaskEvent(task, "started"), forceUi = true)
         return task.snapshot()
+    }
+
+    /**
+     * A download about to start moves off a name a file on disk already has (another app's file,
+     * or one saved before): looked at here, in the background, before its part files are named.
+     */
+    private fun settleDestination(taskId: String) {
+        val suggested = suggestedNames.remove(taskId) ?: return
+        val planned = synchronized(tasks) { tasks[taskId]?.destinationPath } ?: return
+        if (!takenOnDisk(File(planned))) return
+        var pick = resolveUniqueDestinationFile(suggested, synchronized(tasks) { reservedDestinations() })
+        mutateTask(taskId) { task ->
+            // Another download took that name meanwhile (rare): picked again under the list's lock.
+            if (pick.absolutePath in reservedDestinations()) pick = reserveDestination(suggested)
+            task.destinationPath = pick.absolutePath
+            task.fileName = pick.name
+        }
     }
 
     fun performAction(taskId: String, action: BrowserDownloadAction) {
@@ -548,7 +587,7 @@ internal class BrowserDownloadManager private constructor(
             if (task.speedBytesPerSecond > 0L) {
                 appendLine("- Speed: ${formatBytes(task.speedBytesPerSecond)}/s")
             }
-            appendLine("- Saved path: ${task.destinationPath}")
+            if (task.status == BrowserDownloadStatus.COMPLETED) appendLine("- Saved path: ${task.destinationPath}")
             appendLine("- Resume supported: ${if (task.supportsResume) "yes" else "no"}")
             if (!task.errorMessage.isNullOrBlank()) {
                 append("- Error: ${task.errorMessage}")
@@ -623,7 +662,7 @@ internal class BrowserDownloadManager private constructor(
 
     private fun retryTask(taskId: String) {
         val task = synchronized(tasks) { tasks[taskId]?.snapshot() } ?: return
-        if (!task.supportsRetry() || taskId in pendingDeletes) {
+        if (!canRetry(task) || taskId in pendingDeletes) {
             return
         }
         if (!task.supportsResume) {
@@ -666,13 +705,17 @@ internal class BrowserDownloadManager private constructor(
 
     /**
      * Paused or canceled and able to go on: one that never got its cookies or data (the app closed
-     * while they were read) only goes on while they are still being read.
+     * while they were read) only goes on while they are still being read, and a file the page
+     * handed over only while its bytes are still here (they are kept in memory, not past a restart).
      */
     fun canResume(task: BrowserDownloadTaskRecord): Boolean =
-        task.supportsResumeAction() && (!task.preparing || task.id in awaitingStart)
+        task.supportsResumeAction() && (!task.preparing || task.id in awaitingStart) && hasSource(task)
 
-    /** Downloads being deleted: they wait for their worker to stop, and never start again. */
-    private val pendingDeletes = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    /** Failed and able to run again: see [canResume] for a file the page handed over. */
+    fun canRetry(task: BrowserDownloadTaskRecord): Boolean = task.supportsRetry() && hasSource(task)
+
+    private fun hasSource(task: BrowserDownloadTaskRecord): Boolean =
+        task.type == DOWNLOAD_TYPE_HTTP || inlinePayloads.containsKey(task.id) || task.id in awaitingStart
 
     private fun startWorker(taskId: String): Unit = synchronized(persistenceLock) {
         checkStorage()
@@ -787,12 +830,13 @@ internal class BrowserDownloadManager private constructor(
                 output.flush()
             }
             currentCoroutineContext().ensureActive()
-            inlinePayloads.remove(taskId)
             mutateTask(taskId, forcePersist = false, forceUi = false) { current ->
                 current.downloadedBytes = payload.size.toLong()
                 current.totalBytes = payload.size.toLong()
             }
             mergeCompletedTask(taskId)
+            // Kept until the file is saved: a failed save can still be retried.
+            inlinePayloads.remove(taskId)
         } catch (cancelled: CancellationException) {
             handleTaskCancellation(taskId, cancelled)
         } catch (error: Throwable) {
@@ -807,7 +851,9 @@ internal class BrowserDownloadManager private constructor(
             val source = originalTask.sourceUrl.orEmpty()
             val probe = HttpMultiPartDownloader.probeDownload(
                 source,
-                originalTask.headers,
+                // The first request too goes out with the cleaned headers (a Referer without the
+                // page's query or fragment): records saved before carry the page address whole.
+                browserRedirectHeaders(source, originalTask.headers, source),
                 redirectHeaders = { hop -> browserRedirectHeaders(source, originalTask.headers, hop) },
             )
             currentCoroutineContext().ensureActive()
@@ -898,7 +944,7 @@ internal class BrowserDownloadManager private constructor(
         HttpMultiPartDownloader.downloadSegment(
             url = task.sourceUrl.orEmpty(),
             dest = segmentFile,
-            headers = task.headers,
+            headers = browserRedirectHeaders(task.sourceUrl.orEmpty(), task.headers, task.sourceUrl.orEmpty()),
             startInclusive = startInclusive,
             endInclusive = endInclusive,
             append = append,
@@ -1007,13 +1053,6 @@ internal class BrowserDownloadManager private constructor(
             if (parts.all { it.exists() }) destinationFile.delete()
             throw error
         }
-        inlinePayloads.remove(taskId)
-        MediaScannerConnection.scanFile(
-            appContext,
-            arrayOf(destinationFile.absolutePath),
-            task.mimeType?.let { arrayOf(it) },
-            null
-        )
         mutateTask(taskId, eventStatus = "completed") { current ->
             current.status = BrowserDownloadStatus.COMPLETED
             current.completedAt = System.currentTimeMillis()
@@ -1026,6 +1065,15 @@ internal class BrowserDownloadManager private constructor(
                     destinationFile.length()
                 }
         }
+        // The file is saved: showing it in the gallery or file apps failing does not undo that.
+        runCatching {
+            MediaScannerConnection.scanFile(
+                appContext,
+                arrayOf(destinationFile.absolutePath),
+                task.mimeType?.let { arrayOf(it) },
+                null
+            )
+        }.onFailure { AppLogger.w(DOWNLOAD_SUPPORT_TAG, "Media scan failed: ${it.javaClass.simpleName}") }
     }
 
     /**
@@ -1216,6 +1264,10 @@ internal class BrowserDownloadManager private constructor(
     ) {
         if (event != null) {
             lastEvents[task.profileName to task.browserTaskId] = System.currentTimeMillis() to event
+            // One entry per Orbit task that ever downloaded: only the recent ones are kept.
+            if (lastEvents.size > MAX_REMEMBERED_DOWNLOAD_EVENTS) {
+                lastEvents.entries.minByOrNull { it.value.first }?.let { lastEvents.remove(it.key, it.value) }
+            }
             taskListener?.invoke(task.snapshot(), event)
         }
         dispatchUiRefresh(
@@ -1292,7 +1344,7 @@ internal class BrowserDownloadManager private constructor(
                                 task.status == BrowserDownloadStatus.CONNECTING ||
                                     task.status == BrowserDownloadStatus.DOWNLOADING ||
                                     task.status == BrowserDownloadStatus.PAUSED,
-                            canRetry = task.supportsRetry(),
+                            canRetry = canRetry(task),
                             canDelete = true,
                             canDeleteFile = task.destinationPath.isNotBlank(),
                             canOpenFile = task.status == BrowserDownloadStatus.COMPLETED,
@@ -1331,7 +1383,8 @@ internal class BrowserDownloadManager private constructor(
             fileName = task.fileName,
             url = task.sourceUrl,
             mimeType = task.mimeType,
-            savedPath = task.destinationPath,
+            // Only a finished file has its final path: before, the name may still move off one taken on disk.
+            savedPath = task.destinationPath.takeIf { task.status == BrowserDownloadStatus.COMPLETED },
             downloadId = task.id,
             error = task.errorMessage
         )
@@ -1513,7 +1566,7 @@ internal fun StandardBrowserSessionTools.startBrowserManagedDownload(
             return
         }
     ioScope.launch {
-        runCatching {
+        val started = runCatching {
             val headers = linkedMapOf<String, String>()
             if (userAgent.isNotBlank()) {
                 headers["User-Agent"] = userAgent
@@ -1523,12 +1576,13 @@ internal fun StandardBrowserSessionTools.startBrowserManagedDownload(
             }
             downloadReferer(pageUrl, url)?.let { headers["Referer"] = it }
             manager.beginHttpDownload(prepared.id, headers)
-        }.onFailure { error ->
+        }.getOrElse { error ->
             manager.failPrepared(prepared.id, error.message ?: "download_failed")
             showToast(context.getString(R.string.web_session_download_storage_unavailable))
             return@launch
         }
-        showToast(context.getString(com.ai.assistance.operit.R.string.download_started, prepared.fileName))
+        // Paused, canceled or deleted while its cookies were read: the list already says so.
+        if (started) showToast(context.getString(com.ai.assistance.operit.R.string.download_started, manager.task(prepared.id)?.fileName ?: prepared.fileName))
     }
 }
 
@@ -1612,15 +1666,15 @@ internal fun StandardBrowserSessionTools.startInlineManagedDownload(
             return
         }
     ioScope.launch {
-        runCatching {
+        val started = runCatching {
             manager.beginInlineDownload(prepared.id, decodeInlineDownloadBytes(base64Data))
-        }.onFailure { error ->
+        }.getOrElse { error ->
             AppLogger.w(DOWNLOAD_SUPPORT_TAG, "Inline download could not start: ${error.javaClass.simpleName}")
             manager.failPrepared(prepared.id, error.message ?: "inline_download_failed")
             showToast(context.getString(R.string.download_failed, error.message ?: prepared.fileName))
             return@launch
         }
-        showToast(context.getString(com.ai.assistance.operit.R.string.download_started, prepared.fileName))
+        if (started) showToast(context.getString(com.ai.assistance.operit.R.string.download_started, manager.task(prepared.id)?.fileName ?: prepared.fileName))
     }
 }
 
@@ -1753,25 +1807,25 @@ internal fun StandardBrowserSessionTools.launchBrowserExternalIntent(intent: Int
     }
 }
 
-private fun resolveUniqueDestinationFile(suggestedFileName: String, reserved: Set<String>): File {
-    val downloadsDir = publicDownloadsDirectory()
+/** The first free name for [suggestedFileName]: not [reserved], and (with [checkDisk]) not on disk. */
+private fun resolveUniqueDestinationFile(suggestedFileName: String, reserved: Set<String>, checkDisk: Boolean = true): File {
+    val downloadsDir =
+        if (checkDisk) publicDownloadsDirectory() else Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
     val sanitized = suggestedFileName.trim().ifBlank { "download" }
     val dotIndex = sanitized.lastIndexOf('.')
     val base = if (dotIndex > 0) sanitized.substring(0, dotIndex) else sanitized
     val ext = if (dotIndex > 0) sanitized.substring(dotIndex) else ""
     var candidate = File(downloadsDir, sanitized)
     var index = 1
-    while (
-        candidate.absolutePath in reserved ||
-            candidate.exists() ||
-            File(candidate.absolutePath + ".part").exists() ||
-            File(candidate.absolutePath + ".part.0").exists()
-    ) {
+    while (candidate.absolutePath in reserved || (checkDisk && takenOnDisk(candidate))) {
         candidate = File(downloadsDir, "$base ($index)$ext")
         index += 1
     }
     return candidate
 }
+
+private fun takenOnDisk(file: File): Boolean =
+    file.exists() || File(file.absolutePath + ".part").exists() || File(file.absolutePath + ".part.0").exists()
 
 private fun publicDownloadsDirectory(): File =
     Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).apply {

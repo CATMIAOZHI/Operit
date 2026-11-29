@@ -24,6 +24,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -56,6 +59,11 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserBackMotion
@@ -65,6 +73,7 @@ import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.WebSes
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.WebSessionBrowserSheetRoute
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.WebSessionHistoryEntry
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.WebSessionPendingDialogState
+import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.WebSessionSitePermissionState
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.WebSessionWebViewHost
 import com.ai.assistance.operit.core.tools.defaultTool.websession.userscript.ui.WebSessionUserscriptUiState
 import java.util.Locale
@@ -115,6 +124,7 @@ internal fun WebSessionBrowserScreen(
     onConfirmExternalOpen: (String) -> Unit,
     onCancelExternalOpen: (String) -> Unit,
     onHandlePendingDialog: (Boolean, String?, Long?) -> Unit,
+    onSitePermission: (Long, String) -> Unit = { _, _ -> },
     onPendingLaunchFrameDrawn: (Long) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -186,6 +196,13 @@ internal fun WebSessionBrowserScreen(
                         onHostStateChange { current ->
                             if (current.browserAreaWidthPx == width) current else current.copy(browserAreaWidthPx = width)
                         }
+                    }
+                },
+                // The site's question is the user's to answer, watching or driving.
+                pagePrompt = {
+                    browserState.sitePermission?.let { prompt ->
+                        SitePermissionBar(prompt, onAction = { onSitePermission(prompt.id, it) },
+                            modifier = Modifier.align(Alignment.TopCenter))
                     }
                 },
             )
@@ -520,6 +537,11 @@ internal fun WebSessionBrowserScreen(
                             modifier = Modifier.fillMaxSize()
                         )
                     }
+                }
+                // Over the page, not above it: the page keeps its size while the user decides.
+                browserState.sitePermission?.let { prompt ->
+                    SitePermissionBar(prompt, onAction = { onSitePermission(prompt.id, it) },
+                        modifier = Modifier.align(Alignment.TopCenter))
                 }
                 // Typing an address, or a tab with nothing in it yet: suggestions and sites over the page.
                 if (hostState.isEditingUrl || isBlankPage(browserState.currentUrl)) {
@@ -960,6 +982,118 @@ private fun WebSessionOverlaySheetContent(
             )
 
         WebSessionBrowserSheetRoute.NONE -> Unit
+    }
+}
+
+/**
+ * A site's camera, microphone or location question, floating over the top of the page so the page
+ * keeps its size and stays usable. "Later" shrinks it to a chip while the user looks at the site.
+ * The site is shown whole on its own line (a long name wraps, its end stays visible), and the
+ * buttons wrap on a narrow screen or with large text.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun SitePermissionBar(
+    state: WebSessionSitePermissionState,
+    onAction: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val separator = stringResource(R.string.web_session_site_permission_separator)
+    val kindNames = state.kinds.map { kind ->
+        when (kind) {
+            "camera" -> stringResource(R.string.web_session_site_permission_camera)
+            "microphone" -> stringResource(R.string.web_session_site_permission_microphone)
+            "location" -> stringResource(R.string.web_session_site_permission_location)
+            "protected_media" -> stringResource(R.string.web_session_site_permission_protected_media)
+            "midi" -> stringResource(R.string.web_session_site_permission_midi)
+            else -> kind
+        }
+    }.joinToString(separator)
+    // The address without its scheme reads as the site's name; a non-https one keeps it, as a warning.
+    val site = state.origin?.let { if (it.startsWith("https://")) it.removePrefix("https://") else it }
+        ?: stringResource(R.string.web_session_site_permission_this_page)
+    val icon = when (state.kinds.firstOrNull()) {
+        "microphone" -> Icons.Outlined.Mic
+        "location" -> Icons.Outlined.LocationOn
+        else -> Icons.Outlined.Videocam
+    }
+    val colors = MaterialTheme.colorScheme
+    if (state.collapsed) {
+        Surface(
+            onClick = { onAction("expand") },
+            modifier = modifier.padding(top = 10.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+            shape = CircleShape,
+            color = colors.secondaryContainer,
+            contentColor = colors.onSecondaryContainer,
+            shadowElevation = 4.dp,
+        ) {
+            Row(
+                Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(6.dp))
+                Text(
+                    stringResource(R.string.web_session_site_permission_chip, kindNames),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
+        return
+    }
+    Surface(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        shape = RoundedCornerShape(18.dp),
+        color = colors.surfaceContainerHigh,
+        contentColor = colors.onSurface,
+        shadowElevation = 6.dp,
+    ) {
+        Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 6.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.padding(top = 10.dp).size(22.dp),
+                )
+                Spacer(Modifier.size(12.dp))
+                Column(Modifier.weight(1f).padding(top = 8.dp)) {
+                    // A very long name scrolls inside its own space: what the site asks for and
+                    // the buttons below always stay in view.
+                    Text(
+                        site,
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.heightIn(max = 60.dp)
+                            .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                    )
+                    Text(
+                        stringResource(R.string.web_session_site_permission_bar_message, kindNames),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                TextButton(onClick = { onAction("later") }) {
+                    Text(stringResource(R.string.web_session_site_permission_later))
+                }
+            }
+            androidx.compose.foundation.layout.FlowRow(
+                Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                TextButton(onClick = { onAction("block") }) {
+                    Text(stringResource(R.string.web_session_site_permission_block))
+                }
+                TextButton(onClick = { onAction("once") }) {
+                    Text(stringResource(R.string.web_session_site_permission_once))
+                }
+                androidx.compose.material3.FilledTonalButton(onClick = { onAction("always") }) {
+                    Text(stringResource(R.string.web_session_site_permission_always))
+                }
+            }
+        }
     }
 }
 

@@ -56,16 +56,20 @@ internal class CefriumPageView(context: Context, private val page: CefriumBrowse
     private var lastRealTouchAt = 0L
     /** The same moment on [System.nanoTime], to compare with when the AI last acted. */
     private var lastRealTouchNanos = Long.MIN_VALUE
+    /** The same for the last Enter, Space or select key from a real keyboard or remote. */
+    private var lastRealKeyAt = 0L
+    private var lastRealKeyNanos = Long.MIN_VALUE
     private var quickMenu: PopupWindow? = null
 
     /**
-     * A finger touched this page, seen on screen, within [ms] and after the last AI browser call
-     * reached it ([aiReachedNanos]): what the page does next is the user's doing.
+     * A finger touched this page (or a real key activated something on it), seen on screen, within
+     * [ms] and after the last AI browser call reached it ([aiReachedNanos]): what the page does
+     * next is the user's doing.
      */
     fun touchedByUserWithin(ms: Long, aiReachedNanos: Long): Boolean =
         isSeen() &&
-            SystemClock.uptimeMillis() - lastRealTouchAt <= ms &&
-            lastRealTouchNanos > aiReachedNanos
+            ((SystemClock.uptimeMillis() - lastRealTouchAt <= ms && lastRealTouchNanos > aiReachedNanos) ||
+                (SystemClock.uptimeMillis() - lastRealKeyAt <= ms && lastRealKeyNanos > aiReachedNanos))
 
     init {
         isFocusable = true
@@ -247,6 +251,13 @@ internal class CefriumPageView(context: Context, private val page: CefriumBrowse
         // Back closes the long-press menu first, as a WebView's would.
         if (keyCode == KeyEvent.KEYCODE_BACK && quickMenu != null) return true
         if (keyCode == KeyEvent.KEYCODE_BACK || page.isClosed) return super.onKeyDown(keyCode, event)
+        // Keys reaching the view come from the user's keyboard; the AI's go to the page directly.
+        if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+            keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+        ) {
+            lastRealKeyAt = SystemClock.uptimeMillis()
+            lastRealKeyNanos = System.nanoTime()
+        }
         page.key(event)
         return true
     }

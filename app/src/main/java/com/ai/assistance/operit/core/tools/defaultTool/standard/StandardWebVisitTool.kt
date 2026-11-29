@@ -2374,7 +2374,10 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                 override fun onFileChooser(acceptTypes: List<String>, multiple: Boolean, answer: (Array<android.net.Uri>?) -> Unit) =
                         answer(null)
 
-                override fun onPermissionRequest(origin: String, kinds: Set<String>, answer: (Boolean) -> Unit) = answer(false)
+                override fun onPermissionRequest(request: Any, origin: String, kinds: Set<String>, answer: (Boolean) -> Unit) =
+                    answer(false)
+
+                override fun onPermissionRequestCanceled(request: Any) {}
 
                 override fun onCreateWindow(popup: EngineBrowserPage, url: String): Boolean = false
 

@@ -148,6 +148,8 @@ internal class WebSessionBrowserHost(
         fun onConfirmExternalOpen(requestId: String)
         fun onCancelExternalOpen(requestId: String)
         fun onHandlePendingDialog(accept: Boolean, promptText: String?, expectedDialogId: Long? = null)
+        /** The user's tap on a site's camera/microphone/location bar: once, always, block, later or expand. */
+        fun onSitePermission(requestId: Long, action: String)
         /** Opens or puts away the browser through the tool that made it, as the browser window comes and goes. */
         fun onSetExpanded(expanded: Boolean)
         /** The floating button: opens the main app's own tabs, on the one last in front. */
@@ -415,6 +417,7 @@ internal class WebSessionBrowserHost(
                             onConfirmExternalOpen = callbacks::onConfirmExternalOpen,
                             onCancelExternalOpen = callbacks::onCancelExternalOpen,
                             onHandlePendingDialog = callbacks::onHandlePendingDialog,
+                            onSitePermission = callbacks::onSitePermission,
                             onPendingLaunchFrameDrawn = callbacks::onPendingLaunchFrameDrawn
                         )
                         }

@@ -257,6 +257,10 @@ internal fun StandardBrowserSessionTools.configureWebView(
                 handleWebPermissionRequest(session, request)
             }
 
+            override fun onPermissionRequestCanceled(request: PermissionRequest?) {
+                if (request != null) withdrawPageRequests(session) { it === request }
+            }
+
             override fun onGeolocationPermissionsShowPrompt(
                 origin: String?,
                 callback: GeolocationPermissions.Callback?
@@ -266,6 +270,11 @@ internal fun StandardBrowserSessionTools.configureWebView(
                     return
                 }
                 handleGeolocationPermissionRequest(session, origin, callback)
+            }
+
+            // Names no request: every location question of this tab goes.
+            override fun onGeolocationPermissionsHidePrompt() {
+                withdrawPageRequests(session) { it is GeolocationPermissions.Callback }
             }
 
             override fun onJsAlert(
@@ -749,6 +758,12 @@ internal fun StandardBrowserSessionTools.createBrowserHostCallbacks(
             }
         }
 
+        override fun onSitePermission(requestId: Long, action: String) {
+            runOnMainSync<Unit> {
+                handleSitePermissionActionOnMain(requestId, action)
+            }
+        }
+
         override fun onPendingLaunchFrameDrawn(launchId: Long) {
             runOnMainSync<Unit> {
                 schedulePendingOwnLaunchAfterFrameOnMain(launchId)
@@ -1198,6 +1213,15 @@ internal fun StandardBrowserSessionTools.buildBrowserState(
                     id = dialog.id,
                 )
             },
+        sitePermission =
+            activeSession?.pendingSitePermission?.let { pending ->
+                WebSessionSitePermissionState(
+                    id = pending.id,
+                    origin = pending.origin,
+                    kinds = pending.kinds,
+                    collapsed = pending.collapsed,
+                )
+            },
         tabs =
             orderedIds.mapNotNull { id ->
                 sessionById(id)?.let { session ->
@@ -1583,13 +1607,16 @@ internal fun StandardBrowserSessionTools.handleWebPermissionRequest(
             .toCollection(LinkedHashSet())
     val askedKinds = requestedResources.mapNotNull(BrowserSitePermissions::kindForResource).distinct()
 
-    val stillWanted = siteQuestionStillWanted(session)
+    val live = trackPageRequest(session, request)
+    val stillWanted = siteQuestionStillWanted(session, live)
     ioScope.launch {
         val permissionResults =
-            askSiteThenAndroid(session.profileName, origin, askedKinds, stillWanted, requiredPermissions)
+            askSiteThenAndroid(session, origin, askedKinds, stillWanted, requiredPermissions, live)
         if (permissionResults == null) {
             StandardBrowserSessionTools.mainHandler.post {
-                request.deny()
+                untrackPageRequest(session, request)
+                // A withdrawn request is the page's to forget: no answer goes back.
+                if (!live.withdrawn.get()) request.deny()
                 session.lastPermissionNote = "${origin ?: "the page"} asked for $kindsText: refused (by the user, or the page moved on)"
             }
             return@launch
@@ -1603,8 +1630,11 @@ internal fun StandardBrowserSessionTools.handleWebPermissionRequest(
                 .toTypedArray()
 
         StandardBrowserSessionTools.mainHandler.post {
+            untrackPageRequest(session, request)
             // The page may have moved on since the answer: it gets nothing then.
-            if (!stillWanted()) {
+            if (live.withdrawn.get()) {
+                session.lastPermissionNote = "${origin ?: "the page"} asked for $kindsText: withdrawn by the page"
+            } else if (!stillWanted()) {
                 request.deny()
                 session.lastPermissionNote = "${origin ?: "the page"} asked for $kindsText: refused (the page moved on)"
             } else if (grantableResources.isNotEmpty()) {
@@ -1632,19 +1662,22 @@ internal fun StandardBrowserSessionTools.handleGeolocationPermissionRequest(
         session.lastPermissionNote = "$site asked for location: refused by a saved site setting"
         return
     }
-    val stillWanted = siteQuestionStillWanted(session)
+    val live = trackPageRequest(session, callback)
+    val stillWanted = siteQuestionStillWanted(session, live)
     ioScope.launch {
         val permissionResults =
             askSiteThenAndroid(
-                session.profileName,
+                session,
                 site,
                 listOf("location"),
                 stillWanted,
                 listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                live,
             )
         if (permissionResults == null) {
             StandardBrowserSessionTools.mainHandler.post {
-                callback.invoke(origin, false, false)
+                untrackPageRequest(session, callback)
+                if (!live.withdrawn.get()) callback.invoke(origin, false, false)
                 session.lastPermissionNote = "${site ?: origin} asked for location: refused (by the user, or the page moved on)"
             }
             return@launch
@@ -1654,6 +1687,11 @@ internal fun StandardBrowserSessionTools.handleGeolocationPermissionRequest(
                 permissionResults[Manifest.permission.ACCESS_COARSE_LOCATION] == true
 
         StandardBrowserSessionTools.mainHandler.post {
+            untrackPageRequest(session, callback)
+            if (live.withdrawn.get()) {
+                session.lastPermissionNote = "${site ?: origin} asked for location: withdrawn by the page"
+                return@post
+            }
             val stillHere = stillWanted()
             callback.invoke(origin, granted && stillHere, false)
             session.lastPermissionNote =
@@ -1670,7 +1708,8 @@ internal fun StandardBrowserSessionTools.handleGeolocationPermissionRequest(
 }
 
 internal suspend fun StandardBrowserSessionTools.ensureAndroidPermissions(
-    permissions: Collection<String>
+    permissions: Collection<String>,
+    stillWanted: () -> Boolean = { true },
 ): Map<String, Boolean> {
     val requested =
         permissions
@@ -1693,7 +1732,8 @@ internal suspend fun StandardBrowserSessionTools.ensureAndroidPermissions(
     val requestedResults =
         WebSessionPermissionRequestCoordinator.requestPermissions(
             context = context.applicationContext,
-            permissions = missingPermissions
+            permissions = missingPermissions,
+            stillWanted = stillWanted,
         )
 
     return requested.associateWith { permission ->
@@ -1853,6 +1893,7 @@ internal fun StandardBrowserSessionTools.closeSession(sessionId: String): Boolea
     session.pendingFileChooserCallback = null
     session.pendingDialog?.cancel()
     session.pendingDialog = null
+    endSitePermissionQuestion(session)
     notifySessionStateChanged(session)
     session.webView?.let { cleanupWebViewOnMain(it) } ?: session.page.destroy()
 
