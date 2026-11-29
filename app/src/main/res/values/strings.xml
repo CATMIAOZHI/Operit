@@ -8410,8 +8410,13 @@
     <string name="web_session_location_permission_denied">位置权限被拒绝，网页定位不可用</string>
     <string name="web_session_site_permission_title">允许 %1$s 吗？</string>
     <string name="web_session_site_permission_message">%1$s 想使用你的%2$s。只在你信任这个网站时允许。</string>
-    <string name="web_session_site_permission_allow">允许</string>
+    <string name="web_session_site_permission_allow">始终允许</string>
     <string name="web_session_site_permission_block">不允许</string>
+    <string name="web_session_site_permission_bar_message">想使用你的%1$s</string>
+    <string name="web_session_site_permission_once">允许一次</string>
+    <string name="web_session_site_permission_always">始终允许</string>
+    <string name="web_session_site_permission_later">稍后</string>
+    <string name="web_session_site_permission_chip">%1$s权限待处理</string>
     <string name="web_session_site_permission_this_page">这个网页</string>
     <string name="web_session_site_permission_separator">、</string>
     <string name="web_session_site_permission_camera">摄像头</string>

@@ -125,9 +125,14 @@ internal object WebSessionPermissionRequestCoordinator {
         return true
     }
 
+    /**
+     * Android's prompt for [permissions]. [stillWanted] is looked at on the main thread right
+     * before the prompt opens (where a page moves on): when false, nothing shows and none are given.
+     */
     suspend fun requestPermissions(
         context: Context,
-        permissions: Collection<String>
+        permissions: Collection<String>,
+        stillWanted: () -> Boolean = { true },
     ): Map<String, Boolean> {
         val requested =
             permissions
@@ -144,7 +149,7 @@ internal object WebSessionPermissionRequestCoordinator {
 
         val launchSucceeded =
             withContext(Dispatchers.Main) {
-                launchPermissionActivity(context, requestId, requested)
+                stillWanted() && launchPermissionActivity(context, requestId, requested)
             }
         if (!launchSucceeded) {
             return requested.associateWith { false }.also {

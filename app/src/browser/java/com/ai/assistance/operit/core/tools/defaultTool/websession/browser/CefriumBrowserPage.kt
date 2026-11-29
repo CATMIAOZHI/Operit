@@ -831,9 +831,13 @@ internal class CefriumBrowserPage private constructor(
                             else -> permission.name.lowercase()
                         }
                     }.toSet()
-                listener.onPermissionRequest(request.origin.orEmpty(), kinds) { granted ->
+                listener.onPermissionRequest(request, request.origin.orEmpty(), kinds) { granted ->
                     if (granted) request.grant() else request.deny()
                 }
+            }
+
+            override fun onPermissionRequestCanceled(browser: CefriumBrowser, request: CefriumPermissionRequest) {
+                events?.onPermissionRequestCanceled(request)
             }
         }
 

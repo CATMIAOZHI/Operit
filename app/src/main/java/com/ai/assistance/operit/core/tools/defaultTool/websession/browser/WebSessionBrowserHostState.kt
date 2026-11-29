@@ -263,6 +263,15 @@ internal data class WebSessionPendingDialogState(
     val id: Long = 0L,
 )
 
+/** A site's camera, microphone or location question in the tab's bar; [collapsed] when put aside. */
+@Immutable
+internal data class WebSessionSitePermissionState(
+    val id: Long,
+    val origin: String?,
+    val kinds: List<String>,
+    val collapsed: Boolean,
+)
+
 @Immutable
 internal data class WebSessionBrowserState(
     val activeSessionId: String? = null,
@@ -280,6 +289,7 @@ internal data class WebSessionBrowserState(
     val latestCompletedDownloadName: String? = null,
     val overallDownloadProgress: Float? = null,
     val pendingDialog: WebSessionPendingDialogState? = null,
+    val sitePermission: WebSessionSitePermissionState? = null,
     val tabs: List<WebSessionBrowserTab> = emptyList(),
     val sessionHistory: List<WebSessionSessionHistoryItem> = emptyList(),
     val userscriptMenuCommands: List<UserscriptPageMenuCommand> = emptyList()

@@ -93,6 +93,8 @@ internal fun WebSessionWatchScreen(
     onRefreshOrStop: () -> Unit,
     onTotalHeight: (Int) -> Unit,
     onBrowserArea: (width: Int, height: Int) -> Unit,
+    /** Shown over the top of the page strip; it never changes the strip's size. */
+    pagePrompt: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     androidx.compose.runtime.LaunchedEffect(watch.controlling) {
@@ -154,6 +156,7 @@ internal fun WebSessionWatchScreen(
                                 strip = android.graphics.Rect(at.x.toInt(), at.y.toInt(),
                                     at.x.toInt() + it.size.width, at.y.toInt() + it.size.height)
                             },
+                        content = pagePrompt,
                     )
                 }
             },
