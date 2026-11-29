@@ -8424,6 +8424,10 @@
     <string name="web_session_site_permission_location">位置</string>
     <string name="web_session_site_permission_protected_media">受保护内容播放</string>
     <string name="web_session_site_permission_midi">MIDI 设备</string>
+    <string name="web_session_file_picker_unavailable">无法打开文件选择器</string>
+    <string name="web_session_file_picker_read_failed">选中的文件读取失败，请再选一次</string>
+    <string name="web_session_file_picker_too_large">选中的文件太大（合计超过 1 GB），无法上传</string>
+    <string name="web_session_file_picker_copying">正在读取所选文件…</string>
     <string name="web_session_close_current_tab">关闭当前标签页</string>
     <string name="web_session_close_all_tabs">关闭全部标签页</string>
     <string name="web_session_new_tab">新建标签页</string>
