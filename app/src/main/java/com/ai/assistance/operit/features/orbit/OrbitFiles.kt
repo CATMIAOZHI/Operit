@@ -689,6 +689,14 @@ class OrbitFiles(private val root: File, englishProvider: () -> Boolean = { fals
                 if (stale) return@withLock refused(
                     "$p changed after this tool read it (a memory review may have saved it). Nothing was written: " +
                         "read it again and redo the change.")
+                // A lessons book holding lessons is changed entry by entry: replacing it whole with
+                // write_file would drop every lesson the new text leaves out.
+                if (p == LESSONS && asRead == null && !append &&
+                    !holdsNoLessons(readHead(f, LESSONS_HEAD_CHARS))) return@withLock refused(
+                    "$p already holds lessons, so write_file does not replace it whole. Nothing was written: change, " +
+                        "merge or remove entries with edit_file (one connected stretch of text per call, one call per " +
+                        "place), or add a lesson at the end with write_file append=true and content \"\\n- <lesson>\" " +
+                        "(starting with a line break, so it does not join the last line).")
                 // Characters counted as they are read, so a big book is never held in memory whole.
                 val before = if (f.isFile) f.reader(Charsets.UTF_8).use { reader ->
                     val buffer = CharArray(8192)
@@ -699,8 +707,11 @@ class OrbitFiles(private val root: File, englishProvider: () -> Boolean = { fals
                 val after = if (append) before + text.length else text.length.toLong()
                 val cap = checkNotNull(promptCap(p))
                 // Compared as counted; the sizes in the message are only shortened for it.
+                // How to clean up with the file tools; the background review has its own lesson tools.
+                val how = if (p == LESSONS) " Clean it up with edit_file, a stretch at a time; it may shrink step by step."
+                    else " When writing the whole file at once with write_file, write it at that size."
                 val refusal = if (after <= cap || after <= before) null else promptCapRefusal(p,
-                    before.coerceAtMost(Int.MAX_VALUE - 2L).toInt(), after.coerceAtMost(Int.MAX_VALUE - 1L).toInt())
+                    before.coerceAtMost(Int.MAX_VALUE - 2L).toInt(), after.coerceAtMost(Int.MAX_VALUE - 1L).toInt(), how)
                 if (refusal != null) refused(refusal) else write()
             }
         }
@@ -744,8 +755,7 @@ class OrbitFiles(private val root: File, englishProvider: () -> Boolean = { fals
     }
 
     fun template(p: String): String? = when (p) {
-        LESSONS -> if (english) "# Lessons\n\nConventions and lessons you picked up while working, for your future self.\n\n## Conventions\n\n## Lessons\n"
-            else "# 经验本\n\n做事时攒下的约定和教训，写给以后的自己。\n\n## 约定\n\n## 教训\n"
+        LESSONS -> if (english) LESSONS_EN else LESSONS_ZH
         PROACTIVE -> if (english) "# Proactive preferences\n\nWhen, about what and how the user wants you to reach out first.\n\n" +
             "## Tell me about\n\n## Never tell me about\n\n## When\n\n## How\n"
             else "# 主动消息偏好\n\n用户希望你在什么时候、为了什么事、用什么方式主动找他。\n\n" +
@@ -932,6 +942,18 @@ class OrbitFiles(private val root: File, englishProvider: () -> Boolean = { fals
         const val MAX_LESSONS_PROMPT = 8000
         /** How much of the lessons book [lessonsHead] reads: enough to cut a whole line and see there is more. */
         private const val LESSONS_HEAD_CHARS = MAX_LESSONS_PROMPT * 2
+        private const val LESSONS_EN =
+            "# Lessons\n\nConventions and lessons you picked up while working, for your future self.\n\n## Conventions\n\n## Lessons\n"
+        private const val LESSONS_ZH = "# 经验本\n\n做事时攒下的约定和教训，写给以后的自己。\n\n## 约定\n\n## 教训\n"
+        private fun spacesFolded(text: String) = text.replace(Regex("\\s+"), " ").trim()
+        private val LESSONS_TEMPLATES = setOf(spacesFolded(LESSONS_EN), spacesFolded(LESSONS_ZH))
+
+        /**
+         * Whether a lessons book (its start, as [lessonsHead] reads it) is empty or still the app's
+         * template in either language; any other text, a heading written as a lesson included, holds lessons.
+         */
+        internal fun holdsNoLessons(head: String): Boolean =
+            head.length < LESSONS_HEAD_CHARS && (head.isBlank() || spacesFolded(head) in LESSONS_TEMPLATES)
         private const val INDEX_HEAD_CHARS = 4000
 
         /** The size a notebook every chat carries in full may reach, or null for any other file. */
@@ -948,8 +970,11 @@ class OrbitFiles(private val root: File, englishProvider: () -> Boolean = { fals
         fun promptCapRefusal(p: String, before: String?, after: String): String? =
             promptCapRefusal(p, before?.length ?: 0, after.length)
 
-        /** [promptCapRefusal] by length: [afterLength] may be Int.MAX_VALUE for a text too big to read. */
-        fun promptCapRefusal(p: String, beforeLength: Int, afterLength: Int): String? {
+        /**
+         * [promptCapRefusal] by length: [afterLength] may be Int.MAX_VALUE for a text too big to read.
+         * [cleanupHow] says how the caller's tools clean the file up, added only when it asks for that.
+         */
+        fun promptCapRefusal(p: String, beforeLength: Int, afterLength: Int, cleanupHow: String = ""): String? {
             val cap = promptCap(p) ?: return null
             if (afterLength <= cap || afterLength <= beforeLength) return null
             val head = "$p would go over $cap characters, the most every chat carries in full. Nothing was written. "
@@ -963,8 +988,7 @@ class OrbitFiles(private val root: File, englishProvider: () -> Boolean = { fals
                     "$p has room for: shorten the change itself by at least ${afterLength - cap} characters."
                 else "Do not trim just enough for this one change: in one cleanup bring $p down to " +
                     "${beforeLength - free} characters or fewer (at least $free fewer), merging similar entries and " +
-                    "dropping outdated or minor ones, then make the change. When writing the whole file at once, " +
-                    "write it at that size."
+                    "dropping outdated or minor ones, then make the change.$cleanupHow"
         }
 
         private fun checkPromptCap(p: String, before: String?, after: String) {
