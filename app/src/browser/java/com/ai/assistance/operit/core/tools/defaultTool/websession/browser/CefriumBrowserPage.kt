@@ -166,6 +166,8 @@ internal class CefriumBrowserPage private constructor(
         private const val MAX_QUEUED_CHARS_PER_FRAME = 4_000_000L
         private const val MAX_QUEUED_CHARS_PER_TAB = 16_000_000L
         private const val MAX_UNANSWERED_DEVTOOLS = 64
+        // A file field opens shortly after the tap that pressed it.
+        private const val USER_FILE_CHOOSER_TOUCH_MS = 3_000L
 
         /**
          * Calls on the app's script objects go to the app through the engine's query channel. The
@@ -789,6 +791,9 @@ internal class CefriumBrowserPage private constructor(
                 val mode = params.mode
                 // Folders and "save as" go to the engine's own picker.
                 if (mode != CefriumFileChooserParams.Mode.OPEN && mode != CefriumFileChooserParams.Mode.OPEN_MULTIPLE) return false
+                // The user's own tap (their tab, or a page they took over): Android's file picker
+                // opens for them. Only the AI's taps wait for browser_upload.
+                if (view.touchedByUserWithin(USER_FILE_CHOOSER_TOUCH_MS, listener.lastAiReachedNanos())) return false
                 listener.onFileChooser(params.acceptTypes, mode == CefriumFileChooserParams.Mode.OPEN_MULTIPLE) { uris ->
                     if (uris.isNullOrEmpty()) callback.cancel() else callback.select(uris.map { it.toString() }.toTypedArray())
                 }

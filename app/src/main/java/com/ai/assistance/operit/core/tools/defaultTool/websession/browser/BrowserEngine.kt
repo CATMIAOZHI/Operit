@@ -132,6 +132,8 @@ internal interface BrowserPageEvents {
     fun onJsDialog(type: String, message: String, defaultValue: String?, url: String?, answer: (Boolean, String?) -> Unit)
     /** A file input asks for files; [answer] takes the chosen ones, or null for none. */
     fun onFileChooser(acceptTypes: List<String>, multiple: Boolean, answer: (Array<Uri>?) -> Unit)
+    /** When an AI call last reached this tab ([System.nanoTime]); a touch must be newer to be the user's. */
+    fun lastAiReachedNanos(): Long = Long.MIN_VALUE
     /** [kinds] are site-permission kinds ("camera", "microphone", "location", ...); [answer] grants all of them or none. */
     fun onPermissionRequest(origin: String, kinds: Set<String>, answer: (Boolean) -> Unit)
     /** The page opened a window; false refuses it. */

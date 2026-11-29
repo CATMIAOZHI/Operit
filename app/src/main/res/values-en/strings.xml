@@ -7887,6 +7887,17 @@
     <string name="web_session_external_open_failed">Unable to open external link or app: %1$s</string>
     <string name="web_session_permission_denied">The web page permission request was denied, so this feature is unavailable</string>
     <string name="web_session_location_permission_denied">Location permission was denied, so web geolocation is unavailable</string>
+    <string name="web_session_site_permission_title">Allow %1$s?</string>
+    <string name="web_session_site_permission_message">%1$s wants to use your %2$s. Allow it only if you trust this site.</string>
+    <string name="web_session_site_permission_allow">Allow</string>
+    <string name="web_session_site_permission_block">Don\'t allow</string>
+    <string name="web_session_site_permission_this_page">This page</string>
+    <string name="web_session_site_permission_separator">", "</string>
+    <string name="web_session_site_permission_camera">camera</string>
+    <string name="web_session_site_permission_microphone">microphone</string>
+    <string name="web_session_site_permission_location">location</string>
+    <string name="web_session_site_permission_protected_media">protected content playback</string>
+    <string name="web_session_site_permission_midi">MIDI devices</string>
     <string name="web_session_close_current_tab">Close current tab</string>
     <string name="web_session_close_all_tabs">Close all tabs</string>
     <string name="web_session_new_tab">New tab</string>

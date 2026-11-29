@@ -441,7 +441,7 @@ internal fun StandardBrowserSessionTools.captureActionMarkers(
         initialSessionId = session.id,
         initialUrl = readCurrentUrl(session.page, session.currentUrl).ifBlank { session.currentUrl },
         consoleTimestamp = latestConsoleTimestamp(session),
-        downloadTimestamp = latestProfileDownloadEventAt(session.profileName),
+        downloadTimestamp = latestProfileDownloadEventAt(BrowserDownloadOwner.of(session)),
         snapshotGeneration = session.lastSnapshot?.generation ?: 0L,
         startedAt = System.currentTimeMillis(),
         pageStarts = session.pageStarts,
@@ -732,7 +732,7 @@ private fun StandardBrowserSessionTools.actionSettled(
     val dialogOpened = session.pendingDialog?.timestamp?.let { it >= markers.startedAt } == true
     val fileChooserOpened =
         session.pendingFileChooserCallback != null && session.lastFileChooserRequestAt >= markers.startedAt
-    val downloadTriggered = latestProfileDownloadEventAt(session.profileName) > markers.downloadTimestamp
+    val downloadTriggered = latestProfileDownloadEventAt(BrowserDownloadOwner.of(session)) > markers.downloadTimestamp
     if (dialogOpened || fileChooserOpened || downloadTriggered) {
         return true
     }

@@ -11,6 +11,12 @@ import java.util.Locale
  */
 internal object BrowserSitePermissions {
     private const val PREFS = "browser_site_permissions"
+    /**
+     * Saved "allow" written only after the user said yes in Orbit's own question. The old "allow"
+     * value could come straight from a tool call, so it no longer counts and the site asks again.
+     */
+    private const val ALLOWED = "user_allow"
+    private const val DENIED = "deny"
     val KINDS = listOf("camera", "microphone", "location", "protected_media", "midi")
 
     fun kindForResource(resource: String): String? =
@@ -36,11 +42,14 @@ internal object BrowserSitePermissions {
 
     fun decision(context: Context, profile: String, origin: String, kind: String): Boolean? {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val value = prefs.getString(key(profile, origin, kind), null) ?: return null
-        return value == "allow"
+        return when (prefs.getString(key(profile, origin, kind), null)) {
+            ALLOWED -> true
+            DENIED -> false
+            else -> null
+        }
     }
 
-    /** [allow] null forgets the answer; kind "all" covers every kind. */
+    /** [allow] null forgets the answer; kind "all" covers every kind. Allow only on the user's word. */
     fun set(context: Context, profile: String, origin: String, kind: String, allow: Boolean?) {
         val editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
         val kinds = if (kind == "all") KINDS else listOf(kind)
@@ -48,7 +57,7 @@ internal object BrowserSitePermissions {
             if (allow == null) {
                 editor.remove(key(profile, origin, k))
             } else {
-                editor.putString(key(profile, origin, k), if (allow) "allow" else "deny")
+                editor.putString(key(profile, origin, k), if (allow) ALLOWED else DENIED)
             }
         }
         editor.apply()
@@ -58,7 +67,11 @@ internal object BrowserSitePermissions {
     fun list(context: Context, profile: String): List<Triple<String, String, Boolean>> =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all.mapNotNull { (k, v) ->
             val parts = k.split('\u0001')
-            if (parts.size != 3 || parts[0] != profile) null else Triple(parts[1], parts[2], v == "allow")
+            if (parts.size != 3 || parts[0] != profile || (v != ALLOWED && v != DENIED)) {
+                null
+            } else {
+                Triple(parts[1], parts[2], v == ALLOWED)
+            }
         }.sortedWith(compareBy({ it.first }, { it.second }))
 
     /** Drops every saved answer of a deleted Orbit's profile. */
@@ -69,3 +82,12 @@ internal object BrowserSitePermissions {
         editor.apply()
     }
 }
+
+/**
+ * What a log line keeps of an address: its site only. Paths, queries and fragments may hold sign-in
+ * codes or signed links, and logs are exported with diagnostics.
+ */
+internal fun siteForLog(url: String?): String =
+    url?.let(BrowserSitePermissions::originOf)
+        ?: url?.substringBefore(':', "")?.takeIf { it.isNotBlank() && it.length <= 20 }?.let { "$it:" }
+        ?: "(no address)"
