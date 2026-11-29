@@ -1251,12 +1251,28 @@ class SafFileSystemTools(
             try {
                 val docUri = toTreeDocumentUri(uri) ?: uri
                 val mime = queryMimeType(docUri)
-                val isDirectory = mime == DocumentsContract.Document.MIME_TYPE_DIR || DocumentsContract.isTreeUri(uri)
+                // isTreeUri() is true for a file inside the tree too: only the tree's own root counts
+                // as a folder when its type cannot be read.
+                val isTreeRoot = runCatching {
+                    DocumentsContract.getDocumentId(uri) == DocumentsContract.getTreeDocumentId(uri)
+                }.getOrElse { DocumentsContract.isTreeUri(uri) && !uri.path.orEmpty().contains("/document/") }
+                val isDirectory = mime == DocumentsContract.Document.MIME_TYPE_DIR || (mime == null && isTreeRoot)
                 if (isDirectory) {
                     return@withContext ToolResult(
                         toolName = tool.name,
                         success = true,
                         result = FileExistsData(path = path, exists = true, isDirectory = true, size = 0L, env = envLabel),
+                        error = ""
+                    )
+                }
+                // A file the provider describes: its size from the description, without opening it
+                // (a remote provider may fetch the content to open it).
+                val listedSize = if (mime != null) querySize(uri) else null
+                if (listedSize != null) {
+                    return@withContext ToolResult(
+                        toolName = tool.name,
+                        success = true,
+                        result = FileExistsData(path = path, exists = true, isDirectory = false, size = listedSize, env = envLabel),
                         error = ""
                     )
                 }
@@ -1268,14 +1284,17 @@ class SafFileSystemTools(
                     return@withContext ToolResult(
                         toolName = tool.name,
                         success = true,
-                        result = FileExistsData(path = path, exists = true, isDirectory = false, size = if (size >= 0) size else 0L, env = envLabel),
+                        // A provider that cannot tell the size from the descriptor may still say it; -1 when neither can.
+                        result = FileExistsData(path = path, exists = true, isDirectory = false,
+                            size = if (size >= 0) size else querySize(uri) ?: -1L, env = envLabel),
                         error = ""
                     )
                 }
 
                 val name = queryDisplayName(uri)
                 if (!name.isNullOrBlank()) {
-                    val size = querySize(uri) ?: 0L
+                    // -1: there, of unknown size.
+                    val size = querySize(uri) ?: -1L
                     return@withContext ToolResult(
                         toolName = tool.name,
                         success = true,
