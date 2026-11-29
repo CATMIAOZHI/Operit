@@ -138,6 +138,13 @@
             android:noHistory="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- Opens the file picker for a page's file field; no noHistory: it waits for the picker's result. -->
+        <activity
+            android:name=".core.tools.defaultTool.websession.browser.PageFilePickerActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- The open browser: an ordinary window, so it leaves the screen with the app instead of
              covering other apps. Opened in the app, it joins the app's task and opens like a page;
              opened from the floating button over another app, it gets a task of its own. The

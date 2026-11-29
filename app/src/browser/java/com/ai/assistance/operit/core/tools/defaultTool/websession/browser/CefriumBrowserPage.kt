@@ -103,6 +103,8 @@ internal class CefriumBrowserPage private constructor(
     private val encodingChars = java.util.concurrent.atomic.AtomicLong()
     /** Changes with each new document and at close: answers written for an older one are not sent. */
     @Volatile private var documentGeneration = 0
+    /** The file picker open for this tab, if any ([PageFilePickerCoordinator]). Main thread. */
+    private var filePickerRequest: String? = null
 
     /**
      * Answers for frames inside the page, by channel and frame: the engine can only answer a
@@ -540,6 +542,8 @@ internal class CefriumBrowserPage private constructor(
         if (closed) return
         closed = true
         documentGeneration++
+        filePickerRequest?.let(PageFilePickerCoordinator::forget)
+        filePickerRequest = null
         events = null
         pages.remove(browser)
         val held = heldDevToolsCalls.toList()
@@ -674,6 +678,9 @@ internal class CefriumBrowserPage private constructor(
                 // A new document: the frames that waited for answers are gone.
                 frameInboxes.clear()
                 documentGeneration++
+                // A file picker opened for the old document: its files would go nowhere, so it
+                // stops now (after this callback: answering it re-enters the engine).
+                filePickerRequest?.let { request -> main.post { PageFilePickerCoordinator.cancel(request) } }
                 if (!internalBlank) events?.onPageStarted(url)
             }
 
@@ -793,9 +800,30 @@ internal class CefriumBrowserPage private constructor(
                 if (mode != CefriumFileChooserParams.Mode.OPEN && mode != CefriumFileChooserParams.Mode.OPEN_MULTIPLE) return false
                 // The user's own tap (their tab, or a page they took over): Android's file picker
                 // opens for them. Only the AI's taps wait for browser_upload.
-                if (view.touchedByUserWithin(USER_FILE_CHOOSER_TOUCH_MS, listener.lastAiReachedNanos())) return false
+                if (view.touchedByUserWithin(USER_FILE_CHOOSER_TOUCH_MS, listener.lastAiReachedNanos())) {
+                    // Opened here: the engine's own picker shows nothing for a page drawn off screen.
+                    val opened = openUserFilePicker(params, callback)
+                    AppLogger.i(PAGE_TAG, "File input from the user: picker ${if (opened) "opened" else "not available"}")
+                    if (!opened) {
+                        // Said, not silent: the engine's own picker would show nothing either.
+                        android.widget.Toast.makeText(
+                            view.context.applicationContext,
+                            com.ai.assistance.operit.R.string.web_session_file_picker_unavailable,
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                        callback.cancel()
+                    }
+                    return true
+                }
+                AppLogger.i(PAGE_TAG, "File input from the AI: waiting for browser_upload")
                 listener.onFileChooser(params.acceptTypes, mode == CefriumFileChooserParams.Mode.OPEN_MULTIPLE) { uris ->
-                    if (uris.isNullOrEmpty()) callback.cancel() else callback.select(uris.map { it.toString() }.toTypedArray())
+                    // The engine takes content:// addresses or plain paths; a file:// address is
+                    // neither, so it goes as its path.
+                    if (uris.isNullOrEmpty()) {
+                        callback.cancel()
+                    } else {
+                        callback.select(uris.map { if (it.scheme == "file") it.path ?: it.toString() else it.toString() }.toTypedArray())
+                    }
                 }
                 return true
             }
@@ -840,6 +868,34 @@ internal class CefriumBrowserPage private constructor(
                 events?.onPermissionRequestCanceled(request)
             }
         }
+
+    /**
+     * Android's file picker for a file field the user pressed; the chosen files (copies in the
+     * app's cache) or none go back to the page while it still shows the same document. False when
+     * no picker could open.
+     */
+    private fun openUserFilePicker(params: CefriumFileChooserParams, callback: CefriumFileChooserCallback): Boolean {
+        // One picker per tab: an older one still open is answered "none" first.
+        filePickerRequest?.let(PageFilePickerCoordinator::cancel)
+        val generation = documentGeneration
+        var requestId: String? = null
+        requestId =
+            PageFilePickerCoordinator.open(view.context, params.createIntent()) { chosen ->
+                if (filePickerRequest == requestId) filePickerRequest = null
+                if (closed) return@open false
+                // Moved to another document meanwhile: the files are not handed over, the old
+                // question is closed.
+                if (chosen.isNullOrEmpty() || generation != documentGeneration) {
+                    callback.cancel()
+                    false
+                } else {
+                    callback.select(chosen)
+                    true
+                }
+            } ?: return false
+        filePickerRequest = requestId
+        return true
+    }
 
     /** The app's download list fetches files itself, with the tab's cookies. */
     private fun downloadClient() =

@@ -7903,6 +7903,10 @@
     <string name="web_session_site_permission_location">location</string>
     <string name="web_session_site_permission_protected_media">protected content playback</string>
     <string name="web_session_site_permission_midi">MIDI devices</string>
+    <string name="web_session_file_picker_unavailable">Couldn\'t open the file picker</string>
+    <string name="web_session_file_picker_read_failed">Couldn\'t read the chosen file. Please choose it again.</string>
+    <string name="web_session_file_picker_too_large">The chosen files are too large (over 1 GB in total) to upload</string>
+    <string name="web_session_file_picker_copying">Reading the chosen files…</string>
     <string name="web_session_close_current_tab">Close current tab</string>
     <string name="web_session_close_all_tabs">Close all tabs</string>
     <string name="web_session_new_tab">New tab</string>
