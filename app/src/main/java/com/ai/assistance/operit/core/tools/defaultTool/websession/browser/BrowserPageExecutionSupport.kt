@@ -942,7 +942,8 @@ internal fun StandardBrowserSessionTools.injectDownloadHelper(page: BrowserPage)
                     downloadBlob(href, fileName);
                 } else if (href.startsWith("data:")) {
                     event.preventDefault();
-                    const mimeType = href.slice(5).split(";")[0] || "application/octet-stream";
+                    // The kind sits before the first comma; what follows is the file itself.
+                    const mimeType = href.slice(5).split(",")[0].split(";")[0].trim() || "application/octet-stream";
                     window.OperitWebDownloadBridge.downloadBase64(href, fileName || "", mimeType);
                 }
             }, true);
@@ -1077,7 +1078,7 @@ internal fun StandardBrowserSessionTools.recordDownloadEvent(
     notifySessionStateChanged(session)
     AppLogger.d(
         EXECUTION_SUPPORT_TAG,
-        "web download event session=${session.id}, status=${event.status}, type=${event.type}, file=${event.fileName}, url=${event.url.orEmpty()}"
+        "web download event session=${session.id}, status=${event.status}, type=${event.type}, site=${siteForLog(event.url)}"
     )
 }
 
@@ -1086,7 +1087,10 @@ internal fun StandardBrowserSessionTools.guessMimeTypeFromDataUrl(dataUrl: Strin
         return "application/octet-stream"
     }
     return dataUrl.substringAfter("data:", "")
-        .substringBefore(';', "application/octet-stream")
+        .substringBefore(',')
+        .substringBefore(';')
+        .trim()
+        .take(100)
         .ifBlank { "application/octet-stream" }
 }
 
@@ -1143,6 +1147,10 @@ internal fun StandardBrowserSessionTools.sessionById(sessionId: String): Browser
     StandardBrowserSessionTools.sessions[sessionId]?.takeIf { session ->
         BrowserTaskScope.canAccess(BrowserProfiles.currentScope(), BrowserTaskScope.current(),
             session.profileName, session.browserTaskId)
+    }?.also { session ->
+        if (com.ai.assistance.operit.features.orbit.OrbitBrowserControl.isInAiCall()) {
+            session.lastAiReachedNanos = System.nanoTime()
+        }
     }
 
 internal fun StandardBrowserSessionTools.resolvePreferredSessionId(): String? {

@@ -87,19 +87,17 @@ object HttpMultiPartDownloader {
         url: String,
         headers: Map<String, String> = emptyMap(),
         cancellation: Cancellation? = null,
+        redirectHeaders: ((String) -> Map<String, String>)? = null,
     ): ProbeResult {
         // Prefer HEAD, but some servers don't allow it.
         var conn: HttpURLConnection? = null
         try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            conn = open(url, headers, redirectHeaders, cancellation) {
                 requestMethod = "HEAD"
-                applyHeaders(this, headers)
                 setRequestProperty("Accept-Encoding", "identity")
-                instanceFollowRedirects = true
                 connectTimeout = 15000
                 readTimeout = 15000
             }
-            cancellation?.register(conn)
             val code = conn.responseCode
             if (code in 200..399) {
                 val len = conn.getHeaderFieldLong("Content-Length", -1L)
@@ -116,16 +114,13 @@ object HttpMultiPartDownloader {
         // Fallback GET with Range 0-0 to detect range support.
         var conn2: HttpURLConnection? = null
         try {
-            conn2 = (URL(url).openConnection() as HttpURLConnection).apply {
+            conn2 = open(url, headers, redirectHeaders, cancellation) {
                 requestMethod = "GET"
-                applyHeaders(this, headers)
                 setRequestProperty("Accept-Encoding", "identity")
                 setRequestProperty("Range", "bytes=0-0")
-                instanceFollowRedirects = true
                 connectTimeout = 15000
                 readTimeout = 15000
             }
-            cancellation?.register(conn2)
             val code = conn2.responseCode
             val acceptRangesHeader = conn2.getHeaderField("Accept-Ranges")
             val acceptRanges = (code == HttpURLConnection.HTTP_PARTIAL) ||
@@ -177,16 +172,15 @@ object HttpMultiPartDownloader {
         append: Boolean = false,
         onChunk: ((chunkBytes: Int) -> Unit)? = null,
         isCancelled: (() -> Boolean)? = null,
-        cancellation: Cancellation? = null
+        cancellation: Cancellation? = null,
+        redirectHeaders: ((String) -> Map<String, String>)? = null,
     ) {
         var conn: HttpURLConnection? = null
         try {
             if (cancellation?.isCancelled == true) throw InterruptedException("Download cancelled")
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            conn = open(url, headers, redirectHeaders, cancellation) {
                 requestMethod = "GET"
-                applyHeaders(this, headers)
                 setRequestProperty("Accept-Encoding", "identity")
-                instanceFollowRedirects = true
                 connectTimeout = 15000
                 readTimeout = 30000
                 if (startInclusive > 0L || endInclusive != null) {
@@ -199,7 +193,6 @@ object HttpMultiPartDownloader {
                     setRequestProperty("Range", rangeValue)
                 }
             }
-            cancellation?.register(conn)
 
             val code = conn.responseCode
             val expectedPartial = startInclusive > 0L || endInclusive != null
@@ -388,6 +381,54 @@ object HttpMultiPartDownloader {
             val name = sanitizeHeaderName(rawName) ?: return@forEach
             val value = sanitizeHeaderValue(rawValue)
             conn.setRequestProperty(name, value)
+        }
+    }
+
+    private const val MAX_REDIRECTS = 10
+
+    /**
+     * Opens [url] with [headers], set up by [configure], registered with [cancellation]. Without
+     * [redirectHeaders] the connection follows redirects itself, sending the same headers on. With
+     * it, each redirect is followed here and the next address gets the headers [redirectHeaders]
+     * gives for it: a browser download must not carry one site's cookies or referrer to another.
+     */
+    private fun open(
+        url: String,
+        headers: Map<String, String>,
+        redirectHeaders: ((String) -> Map<String, String>)?,
+        cancellation: Cancellation?,
+        configure: HttpURLConnection.() -> Unit,
+    ): HttpURLConnection {
+        var address = URL(url)
+        var hopHeaders = headers
+        var hops = 0
+        while (true) {
+            val conn = (address.openConnection() as HttpURLConnection).apply {
+                applyHeaders(this, hopHeaders)
+                configure()
+                instanceFollowRedirects = redirectHeaders == null
+            }
+            cancellation?.register(conn)
+            if (redirectHeaders == null) return conn
+            val code = try {
+                conn.responseCode
+            } catch (error: Throwable) {
+                cancellation?.unregister(conn)
+                conn.disconnect()
+                throw error
+            }
+            val location = conn.getHeaderField("Location")
+            if (code !in setOf(301, 302, 303, 307, 308) || location.isNullOrBlank()) return conn
+            cancellation?.unregister(conn)
+            conn.disconnect()
+            hops += 1
+            if (hops > MAX_REDIRECTS) throw java.io.IOException("Too many redirects")
+            val next = URL(address, location)
+            if (next.protocol != "http" && next.protocol != "https") {
+                throw java.io.IOException("Redirect to an unsupported address")
+            }
+            address = next
+            hopHeaders = redirectHeaders(next.toString())
         }
     }
 

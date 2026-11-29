@@ -119,7 +119,8 @@ internal fun StandardBrowserSessionTools.sessionJsDialog(session: BrowserToolSes
     session.pendingDialog = dialog
     notifySessionStateChanged(session)
     refreshSessionUiOnMain(session.id)
-    AppLogger.d(SESSION_EVENTS_TAG, "web_session js ${dialog.type} pending: ${dialog.message}")
+    // Not the text: pages show codes and personal details in dialogs.
+    AppLogger.d(SESSION_EVENTS_TAG, "web_session js ${dialog.type} pending (${dialog.message.length} characters)")
 }
 
 internal fun StandardBrowserSessionTools.sessionFileChooser(
@@ -145,7 +146,7 @@ internal fun StandardBrowserSessionTools.sessionFileChooser(
 }
 
 internal fun StandardBrowserSessionTools.sessionSslError(session: BrowserToolSession, url: String, reason: String) {
-    AppLogger.w(SESSION_EVENTS_TAG, "web_session SSL error, refusing the connection. session=${session.id}, url=$url")
+    AppLogger.w(SESSION_EVENTS_TAG, "web_session SSL error, refusing the connection. session=${session.id}, site=${siteForLog(url)}")
     session.hasSslError = true
     session.sslErrorDetail = "$reason ($url)"
     session.sslErrorUrl = url
@@ -289,6 +290,8 @@ private fun StandardBrowserSessionTools.engineEvents(session: BrowserToolSession
         override fun onFileChooser(acceptTypes: List<String>, multiple: Boolean, answer: (Array<Uri>?) -> Unit) =
             sessionFileChooser(session, ValueCallback { answer(it) }, acceptTypes, multiple, capture = false)
 
+        override fun lastAiReachedNanos(): Long = session.lastAiReachedNanos
+
         override fun onPermissionRequest(origin: String, kinds: Set<String>, answer: (Boolean) -> Unit) =
             handleEnginePermissionRequest(session, origin, kinds, answer)
 
@@ -334,8 +337,75 @@ private fun StandardBrowserSessionTools.engineEvents(session: BrowserToolSession
 }
 
 /**
+ * Whether the user lets [origin] use [kinds] under [profile]: saved answers count, the rest are asked
+ * and remembered per login, site and kind. Holding the Android permission is not enough: it is the
+ * app's, not any site's. A page without a web origin is asked every time; a closed question refuses
+ * without remembering.
+ */
+private suspend fun StandardBrowserSessionTools.confirmSitePermissionsInTurn(
+    profile: String,
+    origin: String?,
+    kinds: Collection<String>,
+    stillWanted: () -> Boolean,
+): Boolean {
+    // Looked up at the head of the queue: an answer given to a request queued before counts.
+    val unknown = kinds.distinct().filter { kind ->
+        origin == null || BrowserSitePermissions.decision(context, profile, origin, kind) != true
+    }
+    if (origin != null && kinds.any { BrowserSitePermissions.decision(context, profile, origin, it) == false }) return false
+    if (unknown.isEmpty()) return true
+    val allow =
+        WebSessionPermissionRequestCoordinator.askSite(context.applicationContext, origin.orEmpty(), unknown, stillWanted)
+            ?: return false
+    // Checked and saved on the main thread, where the page moves on: an answer to a page that is
+    // gone is neither kept nor used.
+    return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+        if (!stillWanted()) return@withContext false
+        if (origin != null) unknown.forEach { BrowserSitePermissions.set(context, profile, origin, it, allow) }
+        allow
+    }
+}
+
+/** The user's word on [kinds] for [origin], asked if needed; for the tool that saves site answers. */
+internal suspend fun StandardBrowserSessionTools.confirmSitePermissions(
+    profile: String,
+    origin: String,
+    kinds: Collection<String>,
+): Boolean =
+    WebSessionPermissionRequestCoordinator.inSiteTurn {
+        confirmSitePermissionsInTurn(profile, origin, kinds) { true }
+    }
+
+/**
+ * A page's request for [kinds]: the user's word for the site first, then Android's permissions
+ * [androidPermissions], as one turn so no other site's question opens in between. Null when the
+ * user refused, or when the request stopped mattering ([stillWanted] false) before it was answered.
+ */
+internal suspend fun StandardBrowserSessionTools.askSiteThenAndroid(
+    profile: String,
+    origin: String?,
+    kinds: Collection<String>,
+    stillWanted: () -> Boolean,
+    androidPermissions: Collection<String>,
+): Map<String, Boolean>? =
+    WebSessionPermissionRequestCoordinator.inSiteTurn {
+        if (!confirmSitePermissionsInTurn(profile, origin, kinds, stillWanted) || !stillWanted()) return@inSiteTurn null
+        val results = ensureAndroidPermissions(androidPermissions)
+        if (!stillWanted()) null else results
+    }
+
+/**
+ * A permission request matters while its tab is open and still shows the document that asked:
+ * the page the tab had loaded when the request came ([pageStarts]), whichever frame asked.
+ */
+internal fun siteQuestionStillWanted(session: BrowserToolSession): () -> Boolean {
+    val starts = session.pageStarts
+    return { StandardBrowserSessionTools.sessions[session.id] === session && session.pageStarts == starts }
+}
+
+/**
  * Camera, microphone and location requests of an engine tab: a saved "deny" for the site wins,
- * then the Android permission decides, as for the WebView. Kinds the browser does not offer are refused.
+ * then the user allows the site, then the Android permission decides. Kinds the browser does not offer are refused.
  */
 internal fun StandardBrowserSessionTools.handleEnginePermissionRequest(
     session: BrowserToolSession,
@@ -368,8 +438,16 @@ internal fun StandardBrowserSessionTools.handleEnginePermissionRequest(
                 else -> listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
             }
         }
+    val stillWanted = siteQuestionStillWanted(session)
     ioScope.launch {
-        val results = ensureAndroidPermissions(required)
+        val results = askSiteThenAndroid(session.profileName, origin, kinds, stillWanted, required)
+        if (results == null) {
+            StandardBrowserSessionTools.mainHandler.post {
+                answer(false)
+                session.lastPermissionNote = "$site asked for $kindsText: refused (by the user, or the page moved on)"
+            }
+            return@launch
+        }
         val granted = kinds.all { kind ->
             when (kind) {
                 "camera" -> results[Manifest.permission.CAMERA] == true
@@ -379,10 +457,16 @@ internal fun StandardBrowserSessionTools.handleEnginePermissionRequest(
             }
         }
         StandardBrowserSessionTools.mainHandler.post {
-            answer(granted)
+            // The page may have moved on since the answer: it gets nothing then.
+            val stillHere = stillWanted()
+            answer(granted && stillHere)
             session.lastPermissionNote =
-                "$site asked for $kindsText: " + if (granted) "allowed" else "refused (Android permission not given)"
-            if (!granted) showToast(context.getString(R.string.web_session_permission_denied))
+                "$site asked for $kindsText: " + when {
+                    !stillHere -> "refused (the page moved on)"
+                    granted -> "allowed"
+                    else -> "refused (Android permission not given)"
+                }
+            if (!granted && stillHere) showToast(context.getString(R.string.web_session_permission_denied))
         }
     }
 }

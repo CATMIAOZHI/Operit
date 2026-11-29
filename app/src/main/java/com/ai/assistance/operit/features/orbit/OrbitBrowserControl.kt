@@ -12,6 +12,11 @@ import kotlinx.coroutines.flow.asStateFlow
  * user took from Orbit's watch screen. UI callbacks stay usable.
  */
 internal object OrbitBrowserControl {
+    private val inAiCall = ThreadLocal<Boolean>()
+
+    /** Whether this thread is running an AI browser call (pages it reaches note the AI acted on them). */
+    fun isInAiCall(): Boolean = inAiCall.get() == true
+
     /** How long an AI call waits for another AI's browser action before giving up. */
     private const val QUEUE_WAIT_SECONDS = 90L
     /** How long an AI call waits while the user drives the browser from Orbit's watch screen. */
@@ -162,7 +167,15 @@ internal object OrbitBrowserControl {
     fun <T> aiCall(callerChatId: String? = null, block: () -> T): T {
         val caller = OrbitBrowserWatch.caller(callerChatId)
         return callForTask(caller?.executorChatId, { OrbitBrowserWatch.begin(caller) },
-            { OrbitBrowserWatch.end(caller) }, block)
+            { OrbitBrowserWatch.end(caller) }) {
+            val outer = inAiCall.get()
+            inAiCall.set(true)
+            try {
+                block()
+            } finally {
+                inAiCall.set(outer)
+            }
+        }
     }
 
     /** Kept separate from caller discovery so isolation can be tested without Android. */

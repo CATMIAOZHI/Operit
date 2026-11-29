@@ -1581,15 +1581,19 @@ internal fun StandardBrowserSessionTools.handleWebPermissionRequest(
         requestedResources
             .flatMap(::androidPermissionsForWebResource)
             .toCollection(LinkedHashSet())
+    val askedKinds = requestedResources.mapNotNull(BrowserSitePermissions::kindForResource).distinct()
 
-    if (requiredPermissions.isEmpty()) {
-        request.grant(requestedResources.toTypedArray())
-        if (kindsText.isNotEmpty()) session.lastPermissionNote = "${origin ?: "the page"} asked for $kindsText: allowed"
-        return
-    }
-
+    val stillWanted = siteQuestionStillWanted(session)
     ioScope.launch {
-        val permissionResults = ensureAndroidPermissions(requiredPermissions)
+        val permissionResults =
+            askSiteThenAndroid(session.profileName, origin, askedKinds, stillWanted, requiredPermissions)
+        if (permissionResults == null) {
+            StandardBrowserSessionTools.mainHandler.post {
+                request.deny()
+                session.lastPermissionNote = "${origin ?: "the page"} asked for $kindsText: refused (by the user, or the page moved on)"
+            }
+            return@launch
+        }
         val grantableResources =
             requestedResources
                 .filter { resource ->
@@ -1599,7 +1603,11 @@ internal fun StandardBrowserSessionTools.handleWebPermissionRequest(
                 .toTypedArray()
 
         StandardBrowserSessionTools.mainHandler.post {
-            if (grantableResources.isNotEmpty()) {
+            // The page may have moved on since the answer: it gets nothing then.
+            if (!stillWanted()) {
+                request.deny()
+                session.lastPermissionNote = "${origin ?: "the page"} asked for $kindsText: refused (the page moved on)"
+            } else if (grantableResources.isNotEmpty()) {
                 request.grant(grantableResources)
                 session.lastPermissionNote =
                     "${origin ?: "the page"} asked for $kindsText: allowed " +
@@ -1624,22 +1632,37 @@ internal fun StandardBrowserSessionTools.handleGeolocationPermissionRequest(
         session.lastPermissionNote = "$site asked for location: refused by a saved site setting"
         return
     }
+    val stillWanted = siteQuestionStillWanted(session)
     ioScope.launch {
         val permissionResults =
-            ensureAndroidPermissions(
-                listOf(
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-                )
+            askSiteThenAndroid(
+                session.profileName,
+                site,
+                listOf("location"),
+                stillWanted,
+                listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
             )
+        if (permissionResults == null) {
+            StandardBrowserSessionTools.mainHandler.post {
+                callback.invoke(origin, false, false)
+                session.lastPermissionNote = "${site ?: origin} asked for location: refused (by the user, or the page moved on)"
+            }
+            return@launch
+        }
         val granted =
             permissionResults[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
                 permissionResults[Manifest.permission.ACCESS_COARSE_LOCATION] == true
 
         StandardBrowserSessionTools.mainHandler.post {
-            callback.invoke(origin, granted, false)
-            session.lastPermissionNote = "${site ?: origin} asked for location: ${if (granted) "allowed" else "refused"}"
-            if (!granted) {
+            val stillHere = stillWanted()
+            callback.invoke(origin, granted && stillHere, false)
+            session.lastPermissionNote =
+                "${site ?: origin} asked for location: " + when {
+                    !stillHere -> "refused (the page moved on)"
+                    granted -> "allowed"
+                    else -> "refused"
+                }
+            if (!granted && stillHere) {
                 showToast(context.getString(R.string.web_session_location_permission_denied))
             }
         }
