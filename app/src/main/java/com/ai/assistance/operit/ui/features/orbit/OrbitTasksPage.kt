@@ -42,6 +42,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -470,9 +474,11 @@ private fun RunHistorySheet(
                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                val record by produceState<String?>(null, openRun.id, openRun.state, reload) {
+                val record by produceState<List<com.ai.assistance.operit.features.orbit.OrbitTaskRepository.RecordPart>?>(
+                    null, openRun.id, openRun.state, reload,
+                ) {
                     recordFailed = null
-                    value = try { repository.runRecord(task.id, openRun.id) }
+                    value = try { repository.runRecordParts(task.id, openRun.id) }
                         catch (e: CancellationException) { throw e }
                         catch (e: Exception) { recordFailed = e.message ?: e.toString(); null }
                 }
@@ -504,24 +510,23 @@ private fun RunHistorySheet(
                     }
                 }
                 if (body == null && recordFailed != null) TaskErrorCard(recordFailed) { reload++ }
-                else if (body != null && body.isBlank() && OrbitChatDecision.isChat(openRun.decision)) {
+                else if (body != null && body.isEmpty() && OrbitChatDecision.isChat(openRun.decision)) {
                     ChatRunRecord(openRun, orbitName, finding = findingTurn,
                         onOpen = if (onOpenProcess != null) ({ if (!findingTurn) turnRequest++ }) else null)
                 }
                 else Surface(shape = RoundedCornerShape(16.dp), color = taskCardColor(), modifier = Modifier.fillMaxWidth()) {
                     if (body == null) TaskLoading()
-                    else SelectionContainer {
-                        Text(
-                            body.ifBlank {
-                                // No background transcript: what the run saw, and why there is nothing more.
-                                listOf(
-                                    com.ai.assistance.operit.features.orbit.OrbitWatchLegacyErrors.shown(context, openRun.error).ifBlank { openRun.observation.takeIf { openRun.decision != OrbitRunEntity.SKIPPED }.orEmpty() },
-                                    stringResource(R.string.orbit_run_record_none, orbitName),
-                                ).filter { it.isNotBlank() }.joinToString("\n\n")
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(16.dp),
+                    else {
+                        val recordModifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(16.dp)
+                        if (body.isEmpty()) OrbitMarkdownText(
+                            // No background transcript: what the run saw, and why there is nothing more.
+                            listOf(
+                                com.ai.assistance.operit.features.orbit.OrbitWatchLegacyErrors.shown(context, openRun.error).ifBlank { openRun.observation.takeIf { openRun.decision != OrbitRunEntity.SKIPPED }.orEmpty() },
+                                stringResource(R.string.orbit_run_record_none, orbitName),
+                            ).filter { it.isNotBlank() }.joinToString("\n\n"),
+                            recordModifier, style = MaterialTheme.typography.bodyMedium,
                         )
+                        else OrbitStyledText(recordText(body), recordModifier, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
@@ -548,7 +553,7 @@ private fun ChatRunRecord(run: OrbitRunEntity, orbitName: String, finding: Boole
                         if (reason.isNotBlank()) {
                             Text(stringResource(R.string.orbit_run_why, orbitName), style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(reason, style = MaterialTheme.typography.bodyMedium)
+                            OrbitMarkdownText(reason, style = MaterialTheme.typography.bodyMedium, selectable = false)
                         }
                     }
                 }
@@ -572,6 +577,42 @@ private fun ChatRunRecord(run: OrbitRunEntity, orbitName: String, finding: Boole
 /** A run handed to Orbit in the chat that ended without an error, cancel or still going. */
 private fun chatRunEndedWell(run: OrbitRunEntity): Boolean =
     OrbitChatDecision.isChat(run.decision) && run.error.isBlank() && run.state !in setOf("RUNNING", "CANCELLED", "FAILED", "INTERRUPTED")
+
+private val markdownBlockStart = Regex("""^\s{0,3}(#{1,6}(\s|$)|[-*+]\s|\d{1,3}[.)]\s|>|```)""")
+
+/**
+ * A run's record as one text, so it lays out once and selects across messages: each message under
+ * who wrote it, its Markdown styled on its own, so a code block one leaves open stops at its end.
+ * A message whose start was cut off is shown as written.
+ */
+@Composable
+private fun recordText(parts: List<com.ai.assistance.operit.features.orbit.OrbitTaskRepository.RecordPart>): AnnotatedString {
+    val colors = MaterialTheme.colorScheme
+    val label = MaterialTheme.typography.labelMedium
+    return remember(parts, colors.primary, colors.onSurface, colors.surfaceVariant, colors.onSurfaceVariant, label) {
+        buildAnnotatedString {
+            parts.forEachIndexed { index, part ->
+                // A chat's heading and the omitted note open a section; a message follows closer.
+                if (index > 0) append(if (part.text.isEmpty()) "\n\n\n" else "\n\n")
+                withStyle(SpanStyle(color = colors.onSurfaceVariant, fontSize = label.fontSize, fontWeight = label.fontWeight)) {
+                    append(part.label)
+                }
+                if (part.text.isNotEmpty()) {
+                    append('\n')
+                    if (part.cut) append(part.text)
+                    else append(boardMarkdown(part.text, colors.primary, colors.onSurface, colors.surfaceVariant))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Markdown that follows a label such as "Why:". One that opens with a heading, list, quote or
+ * code block starts on the next line, where that block can be shown as one.
+ */
+private fun afterLabel(text: String): String =
+    if (markdownBlockStart.containsMatchIn(text.lineSequence().firstOrNull().orEmpty())) "\n" + text else text
 
 /** A confirmation as a bottom sheet: a round icon, what will happen, and two full-width pills. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -869,16 +910,21 @@ private fun TaskDetail(
         item(key = "about") {
             val routine = OrbitRoutines.isRoutine(task)
             TaskCard {
-                Text(
-                    when {
-                        routine && task.source == OrbitRoutines.GOALS_SOURCE -> stringResource(R.string.orbit_routine_goal_briefing_desc, rememberOrbitName(orbitId))
-                        routine && task.source == OrbitRoutines.FEED_SOURCE -> stringResource(R.string.orbit_routine_feed_desc, rememberOrbitName(orbitId))
-                        routine && task.source == OrbitRoutines.IDEAS_SOURCE -> stringResource(R.string.orbit_routine_ideas_desc, rememberOrbitName(orbitId))
-                        routine && task.source == OrbitRoutines.ALIGNMENT_SOURCE -> stringResource(R.string.orbit_routine_alignment_desc, rememberOrbitName(orbitId))
-                        routine && task.source == OrbitRoutines.PROACTIVE_SOURCE -> stringResource(R.string.orbit_routine_proactive_desc, rememberOrbitName(orbitId))
-                        routine -> stringResource(R.string.orbit_routine_self_review_desc, rememberOrbitName(orbitId))
-                        else -> task.instruction.ifBlank { stringResource(R.string.orbit_tasks_daily_default) }
+                if (routine) Text(
+                    when (task.source) {
+                        OrbitRoutines.GOALS_SOURCE -> stringResource(R.string.orbit_routine_goal_briefing_desc, rememberOrbitName(orbitId))
+                        OrbitRoutines.FEED_SOURCE -> stringResource(R.string.orbit_routine_feed_desc, rememberOrbitName(orbitId))
+                        OrbitRoutines.IDEAS_SOURCE -> stringResource(R.string.orbit_routine_ideas_desc, rememberOrbitName(orbitId))
+                        OrbitRoutines.ALIGNMENT_SOURCE -> stringResource(R.string.orbit_routine_alignment_desc, rememberOrbitName(orbitId))
+                        OrbitRoutines.PROACTIVE_SOURCE -> stringResource(R.string.orbit_routine_proactive_desc, rememberOrbitName(orbitId))
+                        else -> stringResource(R.string.orbit_routine_self_review_desc, rememberOrbitName(orbitId))
                     },
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                // What the user or Orbit wrote for the task, in the Markdown it is written in.
+                else OrbitExpandableMarkdown(
+                    task.instruction.ifBlank { stringResource(R.string.orbit_tasks_daily_default) },
+                    key = "about-${task.id}", collapsedLines = 10,
                     style = MaterialTheme.typography.bodyLarge,
                 )
             }
@@ -951,20 +997,20 @@ private fun TaskDetail(
                     // A chat run's observation is only the stock "handed over" note; its outcome says more.
                     val chatOutcome = run?.takeIf { chatRunEndedWell(it) }
                         ?.let { OrbitChatDecision.label(context, it.decision, rememberOrbitName(orbitId)) }
-                    Text(
+                    OrbitExpandableMarkdown(
                         if (skipped) OrbitRoutines.skippedReason(context, task)
                         else chatOutcome ?: run?.error?.takeIf { it.isNotBlank() }?.let { com.ai.assistance.operit.features.orbit.OrbitWatchLegacyErrors.shown(context, it) } ?: run?.observation?.takeIf { it.isNotBlank() }
                             ?: stringResource(R.string.orbit_task_no_result),
+                        key = "result-${run?.id}", collapsedLines = 12,
                         style = MaterialTheme.typography.bodyLarge,
                         color = if (failed) com.ai.assistance.operit.ui.common.readableErrorColor() else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 12, overflow = TextOverflow.Ellipsis,
                     )
                 }
                 run?.decision?.takeIf { it.isNotBlank() && !running && it != OrbitRunEntity.SKIPPED }
                     // The outcome of a chat run is already the line above; only its reason is added.
                     ?.takeUnless { chatRunEndedWell(run) && OrbitChatDecision.reason(it).isBlank() }
                     ?.let { decision ->
-                    Text(stringResource(R.string.orbit_task_decision,
+                    OrbitMarkdownText(stringResource(R.string.orbit_task_decision, afterLabel(
                         if (OrbitChatDecision.isChat(decision))
                             if (chatRunEndedWell(run)) OrbitChatDecision.reason(decision)
                             else OrbitChatDecision.describe(context, decision, rememberOrbitName(orbitId))
@@ -972,8 +1018,8 @@ private fun TaskDetail(
                         OrbitRunEntity.UNCHANGED -> stringResource(R.string.orbit_decision_unchanged)
                         OrbitRunEntity.IN_CHAT -> stringResource(R.string.orbit_decision_in_chat, rememberOrbitName(orbitId))
                         else -> decision
-                    }), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    })), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 4)
                 }
                 lastItem?.takeIf { !running && it.verdict.isNotEmpty() }?.let { item ->
                     Text(proactiveVerdictText(item, rememberOrbitName(orbitId)),
@@ -1015,7 +1061,7 @@ private fun TaskDetail(
                 val ready = lastRun?.let { it.state == "WAITING_USER" && it.taskVersion == task.version && noteFor == it.id } == true
                 // What the task asks, next to where it is answered.
                 lastRun?.takeIf { ready }?.error?.takeIf { it.isNotBlank() }?.let { question ->
-                    Text(question, style = MaterialTheme.typography.bodyLarge)
+                    OrbitMarkdownText(question, style = MaterialTheme.typography.bodyLarge)
                 }
                 if (!input?.requestedUrl.isNullOrBlank()) {
                     Text(stringResource(R.string.orbit_browser_handoff_help), style = MaterialTheme.typography.bodyMedium,
@@ -1047,7 +1093,7 @@ private fun TaskDetail(
                     Text(stringResource(if (unknown) R.string.orbit_action_verify else R.string.orbit_action_receipt),
                         style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 }
-                Text(receipt.summary, style = MaterialTheme.typography.bodyMedium)
+                OrbitMarkdownText(receipt.summary, style = MaterialTheme.typography.bodyMedium)
                 if (unknown) {
                     Text(stringResource(R.string.orbit_action_verify_help), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)

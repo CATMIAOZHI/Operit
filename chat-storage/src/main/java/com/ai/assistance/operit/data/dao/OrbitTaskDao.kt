@@ -11,6 +11,9 @@ import kotlinx.coroutines.flow.Flow
 
 data class OrbitSourceMessage(val sender: String, val content: String)
 
+/** A message of a run's chat for its record; [clipped] when only its last 12,000 characters were read. */
+data class OrbitRecordMessage(val sender: String, val content: String, val clipped: Boolean)
+
 /** The chat a result should be posted in: its task's chat while that chat exists, otherwise :fallback. */
 private const val FOLLOWED_CHAT = "COALESCE((SELECT t.chatId FROM orbit_tasks t WHERE t.id = orbit_deliveries.taskId " +
     "AND EXISTS (SELECT 1 FROM chats c WHERE c.id = t.chatId)), :fallback)"
@@ -358,8 +361,8 @@ interface OrbitTaskDao {
     suspend fun recentSource(chatId: String): List<OrbitSourceMessage>
     @Query("SELECT * FROM orbit_runs WHERE taskId=:taskId AND id!=:exclude ORDER BY startedAt DESC LIMIT 1")
     suspend fun previousRun(taskId: String, exclude: String): OrbitRunEntity?
-    @Query("SELECT sender, SUBSTR(content,-12000) AS content FROM messages WHERE chatId=:chatId ORDER BY orderIndex DESC LIMIT 20")
-    suspend fun executionSource(chatId: String): List<OrbitSourceMessage>
+    @Query("SELECT sender, SUBSTR(content,-12000) AS content, LENGTH(content) > 12000 AS clipped FROM messages WHERE chatId=:chatId ORDER BY orderIndex DESC LIMIT 20")
+    suspend fun executionSource(chatId: String): List<OrbitRecordMessage>
 
     /**
      * The alignment review reads its window in order: the messages of [chatIds] in (since, until]

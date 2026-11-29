@@ -61,21 +61,77 @@ class OrbitTaskRepository(private val context: Context) {
     suspend fun runRecord(taskId: String, runId: String): String =
         dao.runOfTask(taskId, runId)?.let { runRecord(it) }.orEmpty()
 
-    private suspend fun runRecord(run: com.ai.assistance.operit.data.model.OrbitRunEntity): String {
+    /**
+     * One block of a run's record as the task page shows it: a chat's heading, a gap note, or one
+     * message. A [cut] message lost its start, maybe the opening of a code block, so it is shown as written.
+     */
+    data class RecordPart(val label: String, val text: String, val cut: Boolean = false)
+
+    /**
+     * The same record as [runRecord], cut to the same length, in parts: each message is its own
+     * part, so a code block one message leaves open does not run on into the next.
+     */
+    suspend fun runRecordParts(taskId: String, runId: String): List<RecordPart> {
+        val run = dao.runOfTask(taskId, runId) ?: return emptyList()
+        return recordChats(run) { chat ->
+            val parts = mutableListOf(RecordPart(chat.heading, ""))
+            // Newest messages first, until the chat's share of the record is used up.
+            var left = chat.budget
+            // A message read only in part says so as well.
+            var cut = chat.messages.any { it.clipped }
+            val kept = mutableListOf<RecordPart>()
+            for ((sender, content, clipped) in chat.messages.asReversed()) {
+                // The sender's line counts toward the share as well.
+                val room = left - "$sender:\n".length
+                if (room <= 0) { cut = true; break }
+                val partial = content.length > room
+                if (partial) cut = true
+                kept += RecordPart("$sender:", if (partial) content.takeLast(room) else content, cut = partial || clipped)
+                left = room - content.length - 2
+            }
+            if (cut || chat.dropped) parts += RecordPart("[Earlier content omitted]", "")
+            parts + kept.asReversed()
+        }.flatten()
+    }
+
+    /** A chat's newest messages, oldest first, as many as its share of the record can show; [dropped] when older ones were left out. */
+    private class RecordChat(
+        val heading: String, val budget: Int,
+        val messages: List<com.ai.assistance.operit.data.dao.OrbitRecordMessage>, val dropped: Boolean,
+    )
+
+    /** Each chat of a run, read and cut one at a time and handed to [each], so only one chat's messages are held. */
+    private suspend fun <T> recordChats(run: com.ai.assistance.operit.data.model.OrbitRunEntity, each: (RecordChat) -> T): List<T> {
         val bindings = dao.bindings(run.id, run.generation).sortedWith(
             compareBy<com.ai.assistance.operit.data.model.OrbitTaskChatEntity> { it.chatId != it.rootChatId }.thenBy { it.chatId })
-        if (bindings.isEmpty()) return ""
+        if (bindings.isEmpty()) return emptyList()
         // Every child gets space: a child's external operation may never have reached its parent.
         val perChat = (20_000 / bindings.size - 150).coerceAtLeast(200)
         return bindings.map { binding ->
-            val body = dao.executionSource(binding.chatId).reversed().joinToString("\n\n") {
+            // Newest first, kept only until the share is more than full: older messages could not show.
+            val kept = ArrayList<com.ai.assistance.operit.data.dao.OrbitRecordMessage>()
+            var length = 0
+            var dropped = false
+            for (message in dao.executionSource(binding.chatId)) {
+                if (length > perChat + 2) { dropped = true; break }
                 // A record from before the alignment steps were reworded may still carry old wording.
-                "${it.sender}: ${OrbitRoutines.withoutRetiredWording(com.ai.assistance.operit.util.ChatUtils.removeThinkingContent(it.content))}"
+                val content = OrbitRoutines.withoutRetiredWording(
+                    com.ai.assistance.operit.util.ChatUtils.removeThinkingContent(message.content))
+                kept += message.copy(content = content)
+                length += message.sender.length + 2 + content.length + 2
             }
-            "[${if (binding.chatId == binding.rootChatId) "root" else "child"} ${binding.chatId}]\n" +
-                (if (body.length > perChat) "[Earlier content omitted]\n" else "") + body.takeLast(perChat)
-        }.joinToString("\n\n")
+            kept.reverse()
+            each(RecordChat("[${if (binding.chatId == binding.rootChatId) "root" else "child"} ${binding.chatId}]", perChat, kept, dropped))
+        }
     }
+
+    private suspend fun runRecord(run: com.ai.assistance.operit.data.model.OrbitRunEntity): String =
+        recordChats(run) { chat ->
+            // The sender has a line of its own, so a message that opens with a heading or a list keeps it.
+            val body = chat.messages.joinToString("\n\n") { "${it.sender}:\n${it.content}" }
+            chat.heading + "\n" +
+                (if (chat.dropped || body.length > chat.budget) "[Earlier content omitted]\n" else "") + body.takeLast(chat.budget)
+        }.joinToString("\n\n")
 
     suspend fun create(
         orbit: OrbitProfile, title: String, instruction: String, source: String,
