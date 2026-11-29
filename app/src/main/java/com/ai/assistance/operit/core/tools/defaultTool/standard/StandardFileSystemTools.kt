@@ -3747,8 +3747,11 @@ open class StandardFileSystemTools(protected val context: Context) {
                 val errorMsg =
                     if (notebookPath == com.ai.assistance.operit.features.orbit.OrbitFiles.LESSONS)
                         "File already exists: $path. create_file only makes new files: change entries with edit_file, or add a lesson at the end with write_file append=true and content \"\\n- <lesson>\"."
+                    else if (isSafEnvironment(environment))
+                        // An attached repository cannot make every type of file again once deleted.
+                        "File already exists: $path. create_file only makes new files: change it with edit_file."
                     else
-                        "File already exists: $path. create_file only makes new files: change part of it with edit_file, or write all of it again with write_file (path, content)."
+                        "File already exists: $path. create_file only makes new files: change part of it with edit_file, or to write it all anew, delete it with delete_file first and then write_file (path, content)."
                 emit(
                     ToolResult(
                         toolName = tool.name,

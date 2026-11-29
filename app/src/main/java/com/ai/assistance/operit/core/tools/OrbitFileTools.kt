@@ -35,7 +35,7 @@ internal object OrbitFileTools {
             ToolParameterSchema("format", description = "export：html、docx 或 pdf", required = false),
         ),
         details = """
-  - 读、改、新建、删除文件用应用的文件工具（environment=android），path 填完整路径：你的 Orbit 文件夹路径 + 短路径（文件夹路径写在运行信息里）。读用 read_file，按行读用 read_file_part；改一处用 edit_file（old 必须和文件原文一字不差，对不上就不会改，先读再改）；新建或整篇重写用 write_file（已有经验的 LESSONS.md 除外）；删除用 delete_file。删除是永久删除，没有回收站，除非用户明确要删，先确认。搜文字用 grep_code。
+  - 读、改、新建、删除文件用应用的文件工具（environment=android），path 填完整路径：你的 Orbit 文件夹路径 + 短路径（文件夹路径写在运行信息里）。读用 read_file，按行读用 read_file_part；改一处用 edit_file（old 必须和文件原文一字不差，对不上就不会改，先读再改）；新建用 write_file，它不会整篇覆盖已有内容的文件：要整篇重写先用 delete_file 删掉再马上写回（这样删你正在改的文件不用另外确认；已有经验的 LESSONS.md 只改条目或追加，不能删）；删除用 delete_file。其他删除是永久删除，没有回收站，除非用户明确要删，先确认。搜文字用 grep_code。
   - 人物：memory/people/<名字>.md，一人一份；圈子与关系：memory/groups/<圈子名>.md，一圈一份，记录家人、同事、朋友等圈子的成员、彼此关系、用户在其中的角色及共同经历，不是创建聊天群。只为用户明确提到的人和圈子建档，不靠推断新建；只记录已知事实，不猜测关系。第一行写「# 名字」，下面写关系、近况、要记住的事。INDEX.md 由应用自动维护，不用写。
   - 每日流水：daily 往今天的 memory/YYYY-MM-DD.md 追加一行观察，最多 600 字，换行会变成空格。后台任务的运行结果会自动记进去。流水不是长期记忆，长期要记的事用记忆工具写进 memory.md。
   - user.md 和 memory/memory.md 本来就全文在你的上下文里，要改用 memory_review。SOUL.md、IDENTITY.md 用 orbit_soul。
@@ -161,8 +161,8 @@ internal object OrbitFileTools {
                 else -> error(when (args["action"]) {
                     "read", "write", "append", "delete" -> "orbit_file no longer reads or changes files. Use the app's file tools " +
                         "(environment=android) with the full path ${root.absolutePath}/<short path>: read_file or read_file_part to read, " +
-                        "edit_file to change part of a file, write_file to create or rewrite one (LESSONS.md holding lessons " +
-                        "only takes append=true), delete_file to delete."
+                        "edit_file to change part of a file, write_file to create one (to rewrite an existing file, " +
+                        "delete_file it first; LESSONS.md holding lessons only takes edits and append=true), delete_file to delete."
                     else -> "Unknown action \"${args["action"].orEmpty()}\"; use list, daily, send, import, export or prompt_copy"
                 })
             }

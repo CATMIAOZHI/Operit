@@ -292,7 +292,7 @@ object SystemToolPrompts {
             ),
             ToolPrompt(
                 name = "create_file",
-                description = "Create a new file. Fails if the file already exists: change part of it with edit_file, or write all of it again with write_file (path, content).",
+                description = "Create a new file. Fails if the file already exists: change part of it with edit_file, or to write it all anew, delete it with delete_file first and then write_file (path, content); in an attached repository (environment repo:...), only edit_file.",
                 parametersStructured = listOf(
                     ToolParameterSchema(name = "path", type = "string", description = "file path", required = true),
                     ToolParameterSchema(name = "new", type = "string", description = "full file content for the new file", required = true),
@@ -301,11 +301,11 @@ object SystemToolPrompts {
             ),
             ToolPrompt(
                 name = "write_file",
-                description = "Write the whole text of a file: creates it, or replaces everything in an existing one. To change one part of a file, use edit_file.",
+                description = "Write a new (or empty) file. A file that already has text is not replaced: change it with edit_file, or to write it all anew, delete it with delete_file first (not in an attached repository, environment repo:...: there only edit_file). append=true adds at the end of an existing file.",
                 parametersStructured = listOf(
                     ToolParameterSchema(name = "path", type = "string", description = "file path", required = true),
                     ToolParameterSchema(name = "content", type = "string", description = "the whole new text of the file", required = true),
-                    ToolParameterSchema(name = "append", type = "boolean", description = "optional, true adds content at the end instead of replacing", required = false),
+                    ToolParameterSchema(name = "append", type = "boolean", description = "optional, true adds content at the end of the file", required = false),
                     ToolParameterSchema(name = "environment", type = "string", description = "optional, same as read_file environment", required = false)
                 )
             ),
@@ -432,7 +432,7 @@ object SystemToolPrompts {
             ),
             ToolPrompt(
                 name = "create_file",
-                description = "新建文件。文件已存在时会失败：改其中一处用 edit_file，整篇重写用 write_file（参数 path、content）。",
+                description = "新建文件。文件已存在时会失败：改其中一处用 edit_file；要整篇重写，先用 delete_file 删掉，再用 write_file（参数 path、content）；附加仓库（environment 为 repo:...）里只用 edit_file。",
                 parametersStructured = listOf(
                     ToolParameterSchema(name = "path", type = "string", description = "文件路径", required = true),
                     ToolParameterSchema(name = "new", type = "string", description = "新文件的完整内容", required = true),
@@ -441,11 +441,11 @@ object SystemToolPrompts {
             ),
             ToolPrompt(
                 name = "write_file",
-                description = "写入文件全文：文件不存在就新建，已存在就整篇替换。只改其中一处用 edit_file。",
+                description = "新建（或写入空）文件的全文。已有内容的文件不会被整篇替换：改用 edit_file，要整篇重写先用 delete_file 删掉再写（附加仓库 environment 为 repo:... 时只用 edit_file）。append=true 在已有文件末尾追加。",
                 parametersStructured = listOf(
                     ToolParameterSchema(name = "path", type = "string", description = "文件路径", required = true),
                     ToolParameterSchema(name = "content", type = "string", description = "文件的完整新内容", required = true),
-                    ToolParameterSchema(name = "append", type = "boolean", description = "可选，true 表示追加到末尾而不是替换", required = false),
+                    ToolParameterSchema(name = "append", type = "boolean", description = "可选，true 表示追加到文件末尾", required = false),
                     ToolParameterSchema(name = "environment", type = "string", description = "可选，同 read_file 的 environment", required = false)
                 )
             ),
