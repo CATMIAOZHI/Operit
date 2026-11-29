@@ -709,9 +709,10 @@ internal class CefriumBrowserPage private constructor(
             }
 
             override fun onRenderProcessTerminated(browser: CefriumBrowser, status: CefriumRendererTerminationStatus, errorCode: Int) {
-                events?.onRenderProcessGone(
-                    status == CefriumRendererTerminationStatus.CRASHED || status == CefriumRendererTerminationStatus.ABNORMAL
-                )
+                // Called while the engine is still notifying about the page: the tab may close in
+                // answer, which must not free the page under that call (see onCloseWindow).
+                val crashed = status == CefriumRendererTerminationStatus.CRASHED || status == CefriumRendererTerminationStatus.ABNORMAL
+                main.post { if (!closed) events?.onRenderProcessGone(crashed) }
             }
 
             override fun onSslError(browser: CefriumBrowser, error: CefriumSslError, callback: CefriumBrowser.SslErrorCallback) {
@@ -806,8 +807,12 @@ internal class CefriumBrowserPage private constructor(
             }
 
             override fun onCloseWindow(browser: CefriumBrowser, popup: CefriumBrowser) {
-                // Through the window's own tab: its opener may be closed already.
-                pages[popup]?.let { page -> page.events?.onCloseWindow(page) }
+                // The engine calls this from inside the window's own close. Closing the tab here
+                // would close the window a second time inside that close and free it under the
+                // engine (a native crash). After the call the engine has accepted the close and
+                // ignores another one, so the tab goes then. Through the window's own tab: its
+                // opener may be closed already.
+                main.post { pages[popup]?.takeIf { !it.closed }?.let { page -> page.events?.onCloseWindow(page) } }
             }
 
             override fun onPermissionRequest(browser: CefriumBrowser, request: CefriumPermissionRequest) {
