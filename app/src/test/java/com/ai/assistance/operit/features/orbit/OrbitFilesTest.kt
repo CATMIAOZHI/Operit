@@ -46,6 +46,31 @@ class OrbitFilesTest {
         assertTrue(runCatching { files.writeIfUnchanged("LESSONS.md", old.dropLast(100), old.dropLast(100) + "more") }.isFailure)
     }
 
+    @Test fun writeFileReplacesTheLessonsBookOnlyWhileItHoldsNoLessons() = runBlocking {
+        val root = folder.newFolder("orbit")
+        val files = OrbitFiles(root)
+        val book = java.io.File(root, "LESSONS.md")
+        // What the file tools do: write_file passes no read text, edit_file the text it read.
+        suspend fun write(text: String, append: Boolean = false, asRead: OrbitFiles.AsRead? = null) =
+            files.checkedToolWrite("LESSONS.md", text, append, asRead, refused = { false }) {
+                if (append) book.appendText(text) else book.writeText(text)
+                true
+            }
+        // Missing, empty, or still the app's template (either language): written whole.
+        assertTrue(write("- first"))
+        book.writeText("")
+        assertTrue(write("- first"))
+        book.writeText("# Lessons\n\nConventions and lessons you picked up while working, for your future self.\n\n## Conventions\n\n## Lessons\n")
+        assertTrue(write("- first"))
+        // Lessons written as headings are lessons too: not replaced, only added to or edited.
+        val held = "# 经验\n## 改代码前先检查分支\n"
+        book.writeText(held)
+        assertFalse(write("- new"))
+        assertEquals(held, book.readText())
+        assertTrue(write("\n- new", append = true))
+        assertTrue(write("# 经验\n## 改代码前先检查分支\n- new\n", asRead = OrbitFiles.AsRead(book.readText())))
+    }
+
     @Test fun lessonsGoIntoThePromptOnceThereIsOneAndAnOldLongBookIsCutAtALine() {
         assertNull(OrbitFiles.lessonsForPrompt("# 经验本\n\n做事时攒下的约定和教训，写给以后的自己。\n\n## 约定\n\n## 教训\n", false))
         assertEquals("# Lessons\n\n- ask first", OrbitFiles.lessonsForPrompt("# Lessons\n\n- ask first\n", true))

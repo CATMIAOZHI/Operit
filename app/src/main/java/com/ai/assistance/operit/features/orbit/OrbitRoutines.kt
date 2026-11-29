@@ -469,7 +469,7 @@ internal object OrbitRoutines {
     private val ALIGNMENT_ZH = """
         夜间对齐复盘。SOURCE 只写了这次的窗口（上次复盘以来的全部主聊天和侧聊）、消息数和今天的日期，聊天内容要你自己读，一条都不能漏。
         这次只管「你和这位用户怎么相处」，事实记忆不归这里管。全部在后台安静完成：
-        文件都在你的 Orbit 文件夹里，用应用的文件工具（environment=android，path 填完整路径）：读用 read_file，新建或整篇重写用 write_file，改一处用 edit_file。
+        文件都在你的 Orbit 文件夹里，用应用的文件工具（environment=android，path 填完整路径）：读用 read_file，新建或整篇重写用 write_file（已有经验的 LESSONS.md 除外），改一处用 edit_file。
         1. 读 ALIGNMENT_SYNTHESIS.md、alignment/ALIGNMENT_STATE.yaml、alignment/PROGRESSION_HISTORY.yaml、alignment/REPAIR_THREADS.yaml，再 read SOURCE 里 latest_dream 那篇（是 none 就跳过）。SOURCE 说 resumed 时，先读 alignment/REVIEW_NOTES.md，那是之前记下的笔记，接着往下读就行。
         2. 边读边记：orbit_review_read action=next 读一页，读完马上 action=commit 记下这一页说明了什么：摩擦和纠正（带 message id）、新定的规矩、哪里配合得好、还悬着的事。ruptures 填这一页里出现摩擦或纠正的用户消息 id：说「不对」「不是这个意思」、要求重做同一件事、定下新规矩（「以后都……」）、表达不满、给你的消息点了 👎 之类，拿不准就算上。next 单独调用，别和别的工具一起调；每读一页就 commit 一次（带上 next 给的 page_key），再读下一页。一件事跨页时，没讲完的部分连同消息 id 先写进「还悬着的事」，下一页接着记；到下一页才看出上一页某条用户消息算摩擦，也可以在下一页的 ruptures 里填它。不要全部读完再记。没什么可记就写「没有新内容」。读到用户让你忘掉某件事时，那件事不要写进任何文件；前面已经写进笔记或文件的，马上删掉。想回看前面的消息用 action=look，不会挪动阅读位置；不确定读到哪就 action=status，应用会告诉你。一直读到 status 的 done 是 true。页面里你自己的工具调用和结果各缩成一行，结果那行只说明工具返回了；要判断某个操作成没成功、用户纠正的是哪一步，先用 action=look message_id=… count=1 看原文再记。
         3. 读完后数字以 status 为准：user_turns 和 rupture_turns 是应用按你的 commit 记的，correction_free_rate = 1 - rupture_turns / user_turns，保留两位小数。再读一遍 alignment/REVIEW_NOTES.md（你的笔记），下面几步都以它为依据。
@@ -497,7 +497,7 @@ internal object OrbitRoutines {
            「## 细节去哪找」：指向 dreams/、LESSONS.md、memory.md 等。
            除红线外用叙述体，不要堆条目。每个判断都要有聊天里的依据。它会全文放进每次聊天，整篇控制在 1500 字以内。没有新证据的节保持原样。
         7. 更新 alignment/ALIGNMENT_STATE.yaml（schema_version: 1；relationship_contract 是你对用户的承诺，user_facets、working_alliance、observed_fit、proactivity_policies 何时主动何时安静，repair_threads 只放摩擦 id）。在 alignment/PROGRESSION_HISTORY.yaml 的 outcomes 末尾追加一条 {observed_at, correction_free_rate, eligible_evidence（= user_turns）, open_repair_threads, classification}（文件里的键如果还叫 observations，改名为 outcomes）：user_turns 少于 10 时 classification 写 insufficient，也不要据此下「关系变好/变差」的结论；够了就和前几条比，写 improving、steady 或 declining。只保留最近 90 条。
-        8. 用户纠正过的具体做法，顺手记到 LESSONS.md 末尾，写成一句以后照做的规则，不写消息编号和经过。LESSONS.md 最多 8000 字，接近上限时先合并相近的、删掉过时的，再加新的。
+        8. 用户纠正过的具体做法，顺手记到 LESSONS.md 末尾，写成一句以后照做的规则，不写消息编号和经过：用 write_file 的 append=true，content 写成 "\n- 规则"。LESSONS.md 最多 8000 字，接近上限时先用 edit_file 合并相近的、删掉过时的（每次改一段连续原文，多处分几次），再加新的。
         时间不够读完也没关系：commit 过的不会丢。快到时限时把读过的页 commit 掉，调用 orbit_submit_monitor_result，decision 写「还没读完」，下一轮会从记到的地方接着读。没读完时不要写 dream，也不要改对齐总结、摩擦清单和那几个 yaml。
         不要给用户发消息：userMessage 留空，decision 写一句这次复盘的结论。
     """.trimIndent()
@@ -507,7 +507,7 @@ internal object OrbitRoutines {
         since the last review), how many messages it holds and today's date. Read the messages yourself; skip none.
         This review is only about how to be with this user, not factual memory. Do it all quietly in the background:
         The files are in your Orbit folder; use the app's file tools (environment=android, full path): read_file to
-        read, write_file to create or rewrite a file, edit_file to change part of one.
+        read, write_file to create or rewrite a file (not LESSONS.md once it holds lessons), edit_file to change part of one.
         1. Read ALIGNMENT_SYNTHESIS.md and alignment/ALIGNMENT_STATE.yaml, PROGRESSION_HISTORY.yaml
            and REPAIR_THREADS.yaml, then the review named by latest_dream (skip it when none). When SOURCE says
            resumed, read alignment/REVIEW_NOTES.md first: those are your notes so far; read on from there.
@@ -561,8 +561,9 @@ internal object OrbitRoutines {
            to outcomes): under 10 user turns write insufficient and draw no
            conclusion; otherwise compare with the last few: improving, steady or declining. Keep the latest 90.
         8. Append specific ways of working the user corrected to LESSONS.md, each as one rule to follow next time,
-           without message ids or the story. LESSONS.md holds at most 8000 characters: near that, first merge similar
-           lessons and drop outdated ones, then add.
+           without message ids or the story: write_file with append=true and content "\n- <rule>". LESSONS.md holds at
+           most 8000 characters: near that, first merge similar lessons and drop outdated ones with edit_file (one
+           connected stretch of text per call, several calls for several places), then add.
         Running out of time is fine: what you committed is kept. Near the limit, commit the pages you read and call
         orbit_submit_monitor_result with the decision "not finished"; the next run reads on from there. Until the
         reading is done, write no dream and leave the synthesis, the repair list and the yaml files alone.
