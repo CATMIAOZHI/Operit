@@ -985,7 +985,18 @@ internal fun StandardBrowserSessionTools.activateSessionOnMain(sessionId: String
     ensureOverlayOnMain(context.applicationContext)
     selectSessionForCallerOnMain(session)
     // Shown now: a page paused while it waited behind the window wakes up.
-    if (StandardBrowserSessionTools.activeSessionId == session.id) runCatching { session.page.onResume() }
+    // A page whose task rests (the user closed the watch, say) stays asleep.
+    if (
+        StandardBrowserSessionTools.activeSessionId == session.id &&
+        !com.ai.assistance.operit.features.orbit.OrbitBrowserWatch.resting(session.browserTaskId)
+    ) {
+        runCatching { session.page.onResume() }
+        // A page put to rest while the window was closed is hidden: in the open window it shows
+        // again (a window that closed hands the screen back to its opener).
+        if (StandardBrowserSessionTools.browserHost?.isExpanded() == true) {
+            runCatching { session.page.view.visibility = View.VISIBLE }
+        }
+    }
     updateNavigationState(session)
     syncProjectedBrowserStateOnMain()
 }
