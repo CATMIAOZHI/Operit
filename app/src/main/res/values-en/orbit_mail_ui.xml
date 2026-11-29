@@ -28,7 +28,7 @@
     <string name="orbit_connectors_way_orbit_desc">Recommended. Comes back by itself, and Orbit\'s browser stays signed in</string>
     <string name="orbit_connectors_way_system">Sign in in the phone\'s browser</string>
     <string name="orbit_connectors_way_system_gmail_desc">Sign in in Chrome or another browser, then come back to Orbit</string>
-    <string name="orbit_connectors_way_system_outlook_desc">Enter a code in any browser to sign in (mail only, no contacts or calendar)</string>
+    <string name="orbit_connectors_way_system_outlook_desc">Enter a code in any browser to sign in</string>
     <string name="orbit_connectors_waiting_system">Sign in and allow access in the browser that opened, then come back to Orbit.</string>
     <string name="orbit_connectors_outlook_text">Open Microsoft\'s sign-in page, enter the code below, then sign in to your mailbox and allow access. Come back here when done.</string>
     <string name="orbit_connectors_copy_open">Copy code and open sign-in page</string>
@@ -71,8 +71,6 @@
     <string name="orbit_connectors_err_refused">The sign-in was refused; try again</string>
     <string name="orbit_connectors_err_wrong_account">You signed in as %1$s, not the mailbox being signed in again</string>
     <string name="orbit_connectors_err_no_address">Could not tell which address signed in; try again</string>
-    <string name="orbit_connectors_err_imap">This mailbox could not be signed in. Check that IMAP is on</string>
-    <string name="orbit_connectors_err_smtp">This mailbox can receive mail, but sending was refused</string>
     <string name="orbit_connectors_err_no_refresh">This sign-in could not stay signed in; try again</string>
     <string name="orbit_connectors_err_too_many">At most 10 mailboxes can be connected</string>
     <string name="orbit_connectors_err_busy">A Gmail disconnect is still being finished. Try again in a moment.</string>

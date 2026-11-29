@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -1786,6 +1788,66 @@ fun registerAllTools(handler: AIToolHandler, context: Context) {
 
     // 文件系统工具
     val fileSystemTools = ToolGetter.getFileSystemTools(context)
+    /**
+     * The model's own writes to one file are checked and written one at a time (see
+     * [refuseModelOverwrite]); writes to other files go on side by side.
+     */
+    val modelWriteLocks = Array(64) { kotlinx.coroutines.sync.Mutex() }
+    fun modelWriteLock(tool: AITool): kotlinx.coroutines.sync.Mutex {
+        // By the file's name alone: the names one file goes by (~/x and /root/x, /sdcard/x on the
+        // phone or in the terminal) end the same, so they share a lock; files of the same name
+        // elsewhere only wait for each other.
+        val name = tool.parameters.find { it.name == "path" }?.value.orEmpty().trim().trimEnd('/', '\\')
+            .substringAfterLast('/').substringAfterLast('\\').lowercase()
+        return modelWriteLocks[Math.floorMod(name.hashCode(), modelWriteLocks.size)]
+    }
+
+    /** A write_file the model itself called, not a package's script on its way. */
+    fun isModelWrite(tool: AITool): Boolean =
+        ToolExecutionManager.currentToolRuntimeContext()?.permissionCheckedToolName == tool.name &&
+            !tool.parameters.find { it.name == "path" }?.value.isNullOrBlank()
+
+    /** A model write_file that would replace a file (not one adding at the end). */
+    fun isModelOverwrite(tool: AITool): Boolean =
+        isModelWrite(tool) && tool.parameters.find { it.name == "append" }?.value?.toBoolean() != true
+
+    /**
+     * The model's own write_file replaces no file that has text: it changes one with edit_file, or
+     * deletes it first to write it anew, so a write never wipes out a file it did not mean to.
+     * Appending, an empty file (a new file the workspace made), and a package script's or the app's
+     * own writes go on as before. Null lets the write go on.
+     */
+    suspend fun refuseModelOverwrite(tool: AITool): ToolResult? {
+        if (!isModelOverwrite(tool)) return null
+        val path = tool.parameters.find { it.name == "path" }?.value.orEmpty()
+        val environment = tool.parameters.find { it.name == "environment" }?.value
+        val probe = AITool(
+            "file_exists",
+            listOfNotNull(ToolParameter("path", path), environment?.let { ToolParameter("environment", it) }),
+        )
+        // Could not tell: the write itself reports what is wrong with the path.
+        val found = runCatching { fileSystemTools.fileExists(probe) }.getOrNull()
+            ?.takeIf { it.success }?.result as? FileExistsData ?: return null
+        if (!found.exists || (!found.isDirectory && found.size == 0L)) return null
+        val head = "$path already exists, and write_file does not replace a file that has text. Nothing was written: "
+        // As the file tools route it: anything but the terminal's Linux or an attached repository is the phone.
+        val onPhone = !environment.equals("linux", ignoreCase = true) &&
+            environment?.startsWith("repo:", ignoreCase = true) != true
+        val message = when {
+            found.isDirectory -> "$path is a folder. Nothing was written: give a file path."
+            // An Orbit's lessons book is kept, never deleted to be rewritten.
+            onPhone && com.ai.assistance.operit.features.orbit.OrbitFolderGuard.promptFileAt(context, path)?.second ==
+                com.ai.assistance.operit.features.orbit.OrbitFiles.LESSONS ->
+                head + "change, merge or remove lessons with edit_file (one connected stretch per call), or add one " +
+                    "with write_file append=true and content \"\\n- <lesson>\". Do not delete it to rewrite it."
+            // A file in an attached repository: once deleted, a file of some types cannot be made again there.
+            environment?.startsWith("repo:", ignoreCase = true) == true ->
+                head + "change it with edit_file (read it first; several calls for several places)."
+            else -> head + "change it with edit_file (read it first). If most of it changes, delete it with " +
+                "delete_file and then write_file the new text. To add at the end, use write_file with append=true."
+        }
+        return buildToolErrorResult(tool, message)
+    }
 
     // 列出目录内容
     handler.registerSuspendTool(
@@ -1867,7 +1929,7 @@ fun registerAllTools(handler: AIToolHandler, context: Context) {
     )
 
     // 写入文件
-    handler.registerTool(
+    handler.registerSuspendTool(
             name = "write_file",
             descriptionGenerator = { tool ->
                 val path = tool.parameters.find { it.name == "path" }?.value ?: ""
@@ -1888,9 +1950,22 @@ fun registerAllTools(handler: AIToolHandler, context: Context) {
                 // explicit empty content still clears it.
                 if (tool.parameters.none { it.name == "content" }) {
                     buildToolErrorResult(tool, "content is required: the whole new text of the file. Nothing was written.")
-                } else runBlockingIoPreservingToolRuntimeContext {
-                    com.ai.assistance.operit.features.orbit.OrbitFolderGuard.refuseWrite(context, tool)
-                        ?: fileSystemTools.writeFile(tool).also { com.ai.assistance.operit.features.orbit.OrbitFolderGuard.afterWrite(context, tool) }
+                } else kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    com.ai.assistance.operit.features.orbit.OrbitFolderGuard.refuseWrite(context, tool) ?: run {
+                        // The model's own writes to a file: a rewrite is looked at and written in one go, so
+                        // another chat's write to the same file cannot slip in between; stopped meanwhile,
+                        // nothing is written.
+                        var wrote = true
+                        val result = if (!isModelWrite(tool)) fileSystemTools.writeFile(tool)
+                        else modelWriteLock(tool).withLock {
+                            refuseModelOverwrite(tool)?.also { wrote = false } ?: run {
+                                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                                fileSystemTools.writeFile(tool)
+                            }
+                        }
+                        // After any write tried, failed ones too (a file may be half written).
+                        result.also { if (wrote) com.ai.assistance.operit.features.orbit.OrbitFolderGuard.afterWrite(context, tool) }
+                    }
                 }
             }
     )

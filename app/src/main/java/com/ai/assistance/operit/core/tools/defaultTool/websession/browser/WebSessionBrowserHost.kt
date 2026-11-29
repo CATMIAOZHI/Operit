@@ -148,6 +148,8 @@ internal class WebSessionBrowserHost(
         fun onConfirmExternalOpen(requestId: String)
         fun onCancelExternalOpen(requestId: String)
         fun onHandlePendingDialog(accept: Boolean, promptText: String?, expectedDialogId: Long? = null)
+        /** The user's tap on a site's camera/microphone/location bar: once, always, block, later or expand. */
+        fun onSitePermission(requestId: Long, action: String)
         /** Opens or puts away the browser through the tool that made it, as the browser window comes and goes. */
         fun onSetExpanded(expanded: Boolean)
         /** The floating button: opens the main app's own tabs, on the one last in front. */
@@ -415,6 +417,7 @@ internal class WebSessionBrowserHost(
                             onConfirmExternalOpen = callbacks::onConfirmExternalOpen,
                             onCancelExternalOpen = callbacks::onCancelExternalOpen,
                             onHandlePendingDialog = callbacks::onHandlePendingDialog,
+                            onSitePermission = callbacks::onSitePermission,
                             onPendingLaunchFrameDrawn = callbacks::onPendingLaunchFrameDrawn
                         )
                         }
@@ -737,6 +740,18 @@ internal class WebSessionBrowserHost(
     private var createdActivity: java.lang.ref.WeakReference<WebSessionBrowserActivity>? = null
     /** The activity could not open (the system blocked it); the browser shows over everything as before. */
     private var overlayFallback = false
+    /** A system screen the page asked for (the file picker) shows: the floating browser would cover it. */
+    private var asideForSystemScreen = false
+
+    /**
+     * The floating browser ([overlayFallback]) gets out of the way of a system screen while it
+     * shows, and comes back after; a browser in its own window needs nothing. Main thread.
+     */
+    fun stepAsideForSystemScreen(aside: Boolean) {
+        if (asideForSystemScreen == aside) return
+        asideForSystemScreen = aside
+        if (overlayFallback) placeBrowserScreen()
+    }
     private var launchToken = 0
     /** A window was asked for and has not shown yet: asking again would open a second one. */
     private var launching = false
@@ -1038,7 +1053,7 @@ internal class WebSessionBrowserHost(
                 FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
             )
         }
-        val overlayFull = isExpanded && activity == null && overlayFallback
+        val overlayFull = isExpanded && activity == null && overlayFallback && !asideForSystemScreen
         val shown = activity != null || overlayFull
         compose.alpha = if (shown || leaving != null) 1f else 0.01f
         applyBrowserFocusability()

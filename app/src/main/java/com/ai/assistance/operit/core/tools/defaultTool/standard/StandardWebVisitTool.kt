@@ -76,6 +76,7 @@ import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.Browse
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserPageEvents
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserProfiles
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.EngineBrowserPage
+import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.siteForLog
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.WebViewBrowserPage
 import com.ai.assistance.operit.data.preferences.DisplayPreferencesManager
 import com.ai.assistance.operit.data.model.AITool
@@ -1138,7 +1139,7 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
             profile: String? = null,
     ): String {
         return suspendCancellableCoroutine { continuation ->
-            AppLogger.d(TAG, "Starting to load web page: $url")
+            AppLogger.d(TAG, "Starting to load web page: ${siteForLog(url)}")
             // Set once the visit has ended, either way, so a late cleanup never runs twice.
             var run: VisitRun? = null
 
@@ -1793,7 +1794,7 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                                                             loadedUrl: String
                                                     ) {
                                                         super.onPageFinished(view, loadedUrl)
-                                                        AppLogger.d(TAG, "Loaded URL: $loadedUrl")
+                                                        AppLogger.d(TAG, "Loaded URL: ${siteForLog(loadedUrl)}")
                                                         currentUrl.value = loadedUrl
                                                         pageTitle.value = view.title ?: ""
 
@@ -1812,11 +1813,11 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                                                     ): Boolean {
                                                         val uri = request.url
                                                         val newUrl = uri.toString()
-                                                        AppLogger.d(TAG, "URL变化: $newUrl")
+                                                        AppLogger.d(TAG, "URL变化: ${siteForLog(newUrl)}")
 
                                                         val scheme = uri.scheme?.lowercase()
                                                         if (scheme != "http" && scheme != "https") {
-                                                            AppLogger.w(TAG, "Blocked navigation to unsupported URL scheme: $newUrl")
+                                                            AppLogger.w(TAG, "Blocked navigation to unsupported URL scheme: ${siteForLog(newUrl)}")
                                                             return true
                                                         }
 
@@ -2077,7 +2078,10 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                     } else {
                         content
                     }
-            finish(tagged)
+            // Often called from the engine telling about the page (a failed load, a certificate):
+            // finishing closes the page, which must not happen inside that call. The visit is
+            // already marked done, so nothing else finishes it meanwhile.
+            handler.post { finish(tagged) }
         }
 
         private fun read() {
@@ -2316,7 +2320,7 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                 }
 
                 override fun onPageFinished(url: String) {
-                    AppLogger.d(TAG, "Loaded URL: $url")
+                    AppLogger.d(TAG, "Loaded URL: ${siteForLog(url)}")
                     currentUrl.value = url
                     pageTitle.value = page.title.orEmpty()
                     // Google's block page never lets a robot through; say so at once.
@@ -2334,7 +2338,7 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                 override fun shouldOverrideNavigation(url: String): Boolean {
                     val scheme = runCatching { android.net.Uri.parse(url).scheme?.lowercase() }.getOrNull()
                     if (scheme != "http" && scheme != "https" && scheme != "about") {
-                        AppLogger.w(TAG, "Blocked navigation to unsupported URL scheme: $url")
+                        AppLogger.w(TAG, "Blocked navigation to unsupported URL scheme: ${siteForLog(url)}")
                         return true
                     }
                     mainUrls += url
@@ -2370,7 +2374,10 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                 override fun onFileChooser(acceptTypes: List<String>, multiple: Boolean, answer: (Array<android.net.Uri>?) -> Unit) =
                         answer(null)
 
-                override fun onPermissionRequest(origin: String, kinds: Set<String>, answer: (Boolean) -> Unit) = answer(false)
+                override fun onPermissionRequest(request: Any, origin: String, kinds: Set<String>, answer: (Boolean) -> Unit) =
+                    answer(false)
+
+                override fun onPermissionRequestCanceled(request: Any) {}
 
                 override fun onCreateWindow(popup: EngineBrowserPage, url: String): Boolean = false
 

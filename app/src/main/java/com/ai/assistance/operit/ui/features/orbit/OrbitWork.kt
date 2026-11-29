@@ -109,9 +109,18 @@ internal object OrbitWork {
         com.ai.assistance.operit.util.ChatMarkupRegex.attachmentSelfClosingTag,
         com.ai.assistance.operit.util.ChatMarkupRegex.workspaceAttachmentTag,
     )
-    private val markdownImageOrLink = Regex("!?\\[([^\\]]*)]\\([^)]*\\)")
-    private val markdownEmphasis = Regex("(\\*\\*|__|~~|`+)")
-    private val markdownLineStart = Regex("^\\s*(#{1,6}\\s+|>\\s*|[-*+]\\s+|\\d+[.)]\\s+)")
+    // Neither a label nor an address runs into the next link (an address may hold one pair of
+    // brackets), so a line of unclosed links is passed over once.
+    private val markdownImageOrLink = Regex("!?\\[([^\\[\\]]*)]\\((?:[^\\s()\\[\\]]|\\([^\\s()\\[\\]]*\\))*\\)")
+    private val markdownCode = Regex("`([^`\\n]+)`")
+    private val codeHolder = Regex("\uE000(\\d+)\uE001")
+    private val markdownMarks = Regex("(\\*\\*|~~|`+)")
+    // __bold__, *italic* and _italic_, matched as the feed matches them, so "2 * 3 * 4",
+    // snake_case and foo__bar keep theirs.
+    private val markdownUnderscoreBold = Regex("(?<![\\p{L}\\p{N}_])__(?!\\s)(.{1,400}?)(?<!\\s)__(?![\\p{L}\\p{N}_])")
+    private val markdownItalic = Regex("(?<![*\\w])\\*(?![\\s*])([^*\\n]+?)(?<!\\s)\\*(?!\\*)")
+    private val markdownUnderscoreItalic = Regex("(?<![\\p{L}\\p{N}_])_(?![\\s_])([^_\\n]{1,400}?)(?<!\\s)_(?![\\p{L}\\p{N}_])")
+    private val markdownLineStart = Regex("^\\s*+(#{1,6}\\s+|>\\s*|[-*+]\\s+|\\d+[.)]\\s+)")
 
     /**
      * The newest turns with work behind them in Orbit's chats, newest first: replies in which Orbit
@@ -494,10 +503,10 @@ internal object OrbitWork {
                 reply = if (quiet) {
                     turn.members.sortedDescending().firstNotNullOfOrNull { ts ->
                         (bodies[ts] ?: earlier[ts])?.takeIf { it.sender == "ai" && !it.displayMode.isCollaborationEvent }
-                            ?.let { firstLine(plain(OrbitSpeech.words(it.content, cardOnly))) }?.takeIf { it.isNotBlank() }
+                            ?.let { listLine(OrbitSpeech.words(it.content, cardOnly)) }?.takeIf { it.isNotBlank() }
                     }.orEmpty()
                 } else bodies[turn.finalTimestamp]?.let {
-                    firstLine(plain(OrbitSpeech.words(it.content, cardOnly)))
+                    listLine(OrbitSpeech.words(it.content, cardOnly))
                 }.orEmpty(),
                 usedTools = turn.members.any { it in usedTools },
             )
@@ -558,17 +567,33 @@ internal object OrbitWork {
     }
 
     /** One short line of plain words for a list row, from text that may be Markdown. */
-    fun listLine(text: String): String = firstLine(plain(text))
+    fun listLine(text: String): String =
+        // Only as far as the first line with words: a row never needs the rest.
+        firstLine(plainLines(text).firstOrNull { it.isNotBlank() }.orEmpty())
 
     /** All of a text's words without Markdown marks, for the search page. */
-    fun plainText(text: String): String = plain(text)
+    fun plainText(text: String): String = plainLines(text).joinToString("\n")
 
     /** Markdown reduced to the words a list row can show: link and image labels, no marks. */
-    private fun plain(text: String): String = text.lineSequence()
+    private fun plainLines(text: String): Sequence<String> = text.lineSequence()
         .filterNot { it.trimStart().startsWith("```") }
-        .joinToString("\n") { line ->
-            line.replace(markdownImageOrLink, "$1").replace(markdownEmphasis, "").replace(markdownLineStart, "")
+        .map { plainLine(it) }
+
+    /**
+     * One line without its marks. `code` is set aside first and put back as written, so marks,
+     * links and underscores inside it stay, and marks around it still go.
+     */
+    private fun plainLine(line: String): String {
+        val codes = ArrayList<String>()
+        val masked = markdownCode.replace(line.replace(markdownLineStart, "")) {
+            codes += it.groupValues[1]
+            "\uE000${codes.size - 1}\uE001"
         }
+        val words = masked.replace(markdownImageOrLink, "$1").replace(markdownUnderscoreBold, "$1")
+            .replace(markdownMarks, "").replace(markdownItalic, "$1").replace(markdownUnderscoreItalic, "$1")
+        return if (codes.isEmpty()) words
+        else codeHolder.replace(words) { m -> m.groupValues[1].toIntOrNull()?.let { codes.getOrNull(it) } ?: m.value }
+    }
 
     private fun firstLine(text: String): String =
         text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty().let {

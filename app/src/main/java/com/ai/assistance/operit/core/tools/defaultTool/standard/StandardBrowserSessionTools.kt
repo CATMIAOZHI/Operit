@@ -277,6 +277,20 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
         @Volatile var pendingFileChooserCapture: Boolean = false
         /** The latest camera/microphone/location request and its answer, shown to the AI. */
         @Volatile var lastPermissionNote: String? = null
+        /** A site's permission question waiting in this tab's bar; null when none waits. Main thread. */
+        @Volatile var pendingSitePermission: com.ai.assistance.operit.core.tools.defaultTool.websession.browser.PendingSitePermission? = null
+        /** One site question per tab at a time: a later request waits for the answer to the one before. */
+        val sitePermissionTurn = kotlinx.coroutines.sync.Mutex()
+        /**
+         * The page's permission requests still waiting for an answer, each marked when the page
+         * withdraws it (its frame went away, or the page canceled it). Main thread.
+         */
+        val livePageRequests = java.util.IdentityHashMap<Any, com.ai.assistance.operit.core.tools.defaultTool.websession.browser.LivePageRequest>()
+        /**
+         * When an AI browser call last reached this tab ([System.nanoTime]): a real touch older than
+         * this did not set off what the page does next, so a file picker then is the AI's.
+         */
+        @Volatile var lastAiReachedNanos: Long = Long.MIN_VALUE
         @Volatile var lastDownloadEvent: WebDownloadEvent? = null
         @Volatile var lastDownloadEventAt: Long = 0L
         @Volatile var pendingDialog: PendingDialog? = null
@@ -340,7 +354,13 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
             // Downloads and saved site permissions do not touch a tab, so a long wait for a
             // download must not hold up other agents' page actions in the shared queue.
             when (tool.name) {
-                "browser_downloads" -> return@withScope browserDownloads(tool)
+                // Outside the queue, so the task scope it would set is looked up here: the
+                // downloads are the calling task's own.
+                "browser_downloads" -> {
+                    val task = com.ai.assistance.operit.features.orbit.OrbitBrowserWatch
+                        .caller(BrowserProfiles.callerChatId(tool))?.executorChatId
+                    return@withScope BrowserTaskScope.withScope(task) { browserDownloads(tool) }
+                }
                 "browser_permissions" -> return@withScope browserPermissions(tool)
             }
             com.ai.assistance.operit.features.orbit.OrbitBrowserControl.aiCall(BrowserProfiles.callerChatId(tool)) { when (tool.name) {
@@ -520,7 +540,7 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
                         waitForTimeSeconds = 0.5
                     )
             )
-        val downloadEvent = latestProfileDownloadEventAfter(settlement.downloadMarker, settlement.session.profileName)
+        val downloadEvent = latestProfileDownloadEventAfter(settlement.downloadMarker, BrowserDownloadOwner.of(settlement.session))
         if (downloadEvent?.status == "failed") {
             return pageError(
                 tool.name,
@@ -948,14 +968,19 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
         return runJsonScript(page, script, "click_dispatch_error")
     }
 
+    /**
+     * [readOnly]: running the script twice does no harm (it only reads the page, or marks elements
+     * the same way again), so one the page did not run may simply be run again.
+     */
     internal fun runJsonScript(page: BrowserPage, script: String, fallbackError: String,
-        timeoutMs: Long = DEFAULT_TIMEOUT_MS.coerceAtMost(8_000L)): JSONObject? {
+        timeoutMs: Long = DEFAULT_TIMEOUT_MS.coerceAtMost(8_000L), readOnly: Boolean = false): JSONObject? {
         return try {
             val payload =
                 evaluateJavascriptAsync(
                     page,
                     script,
-                    timeoutMs.coerceAtLeast(2_000L)
+                    timeoutMs.coerceAtLeast(2_000L),
+                    retryNotRun = readOnly,
                 )
             JSONObject(extractAsyncJsValue(payload))
         } catch (e: Exception) {
@@ -2201,17 +2226,18 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
 
     /** Lists, checks, waits for, cancels or retries this caller's own downloads. */
     private fun browserDownloads(tool: AITool): ToolResult {
-        val profile = BrowserProfiles.currentScope() ?: BrowserProfiles.MAIN
+        // An Orbit task sees its own downloads only; another task's links and files stay out.
+        val owner = BrowserDownloadOwner.caller()
         val manager = browserDownloadManager()
         val action = param(tool, "action")?.trim()?.lowercase(Locale.ROOT)?.ifBlank { null } ?: "list"
         val downloadId = param(tool, "downloadId")?.trim()?.takeIf { it.isNotBlank() }
         fun owned(): BrowserDownloadTaskRecord? =
-            downloadId?.let { id -> manager.task(id)?.takeIf { it.profileName == profile } }
+            downloadId?.let { id -> manager.task(id)?.takeIf { owner.owns(it) } }
         val missing = "No download with that downloadId. Use action=list to see download IDs."
         return when (action) {
             "list" -> {
                 // Ordered by start time so pages stay put while downloads progress.
-                val tasks = manager.tasksFor(profile).sortedByDescending { it.createdAt }
+                val tasks = manager.tasksFor(owner).sortedByDescending { it.createdAt }
                 val offset = param(tool, "offset")?.trim()?.toIntOrNull()?.coerceAtLeast(0) ?: 0
                 val page = tasks.drop(offset).take(DOWNLOAD_LIST_PAGE_SIZE)
                 val text =
@@ -2236,14 +2262,26 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
                 if (downloadId == null) return error(tool.name, "downloadId is required for action=wait")
                 val timeoutSeconds = param(tool, "timeout")?.trim()?.toDoubleOrNull()?.coerceIn(1.0, 120.0) ?: 60.0
                 val task =
-                    manager.awaitFinished(downloadId, profile, (timeoutSeconds * 1000).toLong())
+                    manager.awaitFinished(downloadId, owner, (timeoutSeconds * 1000).toLong())
                         ?: return error(tool.name, missing)
                 val note = if (task.activeOrPending()) "Still downloading after ${timeoutSeconds}s; wait again or check later." else null
                 ok(tool.name, buildBrowserResponse(downloads = manager.renderTask(task), result = note))
             }
             "cancel", "retry" -> {
                 if (downloadId == null) return error(tool.name, "downloadId is required for action=$action")
-                owned() ?: return error(tool.name, missing)
+                val before = owned() ?: return error(tool.name, missing)
+                if (action == "retry" && !manager.canRetry(before)) {
+                    return error(
+                        tool.name,
+                        if (before.preparing) {
+                            "This download never started (its link could not be read in time). Open or click the link on the page again."
+                        } else if (before.status == BrowserDownloadStatus.FAILED) {
+                            "This file came from the page itself and its data is gone (the app restarted). Download it from the page again."
+                        } else {
+                            "Only a failed download can be retried; this one is ${before.status.wireName}."
+                        }
+                    )
+                }
                 manager.performAction(downloadId, if (action == "cancel") BrowserDownloadAction.CANCEL else BrowserDownloadAction.RETRY)
                 val task = owned() ?: return error(tool.name, missing)
                 ok(tool.name, buildBrowserResponse(downloads = manager.renderTask(task), result = "Requested $action."))
@@ -2334,7 +2372,7 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
             val rules = BrowserSitePermissions.list(context, profile)
             val text =
                 if (rules.isEmpty()) {
-                    "No saved site permissions. Sites without one get the normal Android permission prompt."
+                    "No saved site permissions. A site without one asks the user the first time it wants the camera, microphone or location."
                 } else {
                     rules.joinToString("\n") { (origin, kind, allowed) -> "- $origin $kind: ${if (allowed) "allowed" else "blocked"}" }
                 }
@@ -2358,13 +2396,25 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
                 "reset" -> null
                 else -> return error(tool.name, "action must be list, allow, block or reset")
             }
-        BrowserSitePermissions.set(context, profile, origin, kind, allow)
+        if (allow == true) {
+            // Allowing is the user's call: ask them, the same question the site itself would get.
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                return error(tool.name, "allow must not run on the main thread")
+            }
+            val kinds = if (kind == "all") BrowserSitePermissions.KINDS else listOf(kind)
+            val answer = runBlocking { confirmSitePermissions(profile, origin, kinds) }
+            if (!answer) {
+                return error(tool.name, "The user did not allow $origin to use ${kinds.joinToString(", ")}. Nothing was saved as allowed.")
+            }
+        } else {
+            BrowserSitePermissions.set(context, profile, origin, kind, allow)
+        }
         val what = if (kind == "all") "all permissions" else kind
         val result =
             when (allow) {
                 true -> "Allowed $what for $origin. Android may still ask the user once for the phone permission."
                 false -> "Blocked $what for $origin. Reload the page if it already has access."
-                null -> "Forgot the saved answer for $what on $origin; the site will be asked again."
+                null -> "Forgot the saved answer for $what on $origin; the user will be asked again when the site wants it."
             }
         return ok(tool.name, buildBrowserResponse(result = result))
     }

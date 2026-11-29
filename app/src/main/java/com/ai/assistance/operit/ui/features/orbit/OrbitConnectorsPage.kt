@@ -71,14 +71,12 @@ private fun describe(context: Context, e: Throwable): String = when {
         OrbitMailAuthError.Kind.REFUSED -> context.getString(R.string.orbit_connectors_err_refused)
         OrbitMailAuthError.Kind.WRONG_ACCOUNT -> context.getString(R.string.orbit_connectors_err_wrong_account, e.email.orEmpty())
         OrbitMailAuthError.Kind.NO_ADDRESS -> context.getString(R.string.orbit_connectors_err_no_address)
-        OrbitMailAuthError.Kind.IMAP_REFUSED -> context.getString(R.string.orbit_connectors_err_imap)
-        OrbitMailAuthError.Kind.SMTP_REFUSED -> context.getString(R.string.orbit_connectors_err_smtp)
         OrbitMailAuthError.Kind.NO_REFRESH -> context.getString(R.string.orbit_connectors_err_no_refresh)
         OrbitMailAuthError.Kind.TOO_MANY -> context.getString(R.string.orbit_connectors_err_too_many)
         OrbitMailAuthError.Kind.BUSY -> context.getString(R.string.orbit_connectors_err_busy)
     }
     e is android.content.ActivityNotFoundException || e is SecurityException -> context.getString(R.string.orbit_connectors_err_open_browser)
-    e is java.io.IOException || e.cause is java.io.IOException || e is javax.mail.MessagingException ->
+    e is java.io.IOException || e.cause is java.io.IOException ->
         context.getString(R.string.orbit_connectors_err_network)
     else -> context.getString(R.string.orbit_connectors_err_other)
 }

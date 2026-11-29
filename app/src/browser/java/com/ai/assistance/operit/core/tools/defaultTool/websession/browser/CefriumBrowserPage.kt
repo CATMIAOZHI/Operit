@@ -103,6 +103,8 @@ internal class CefriumBrowserPage private constructor(
     private val encodingChars = java.util.concurrent.atomic.AtomicLong()
     /** Changes with each new document and at close: answers written for an older one are not sent. */
     @Volatile private var documentGeneration = 0
+    /** The file picker open for this tab, if any ([PageFilePickerCoordinator]). Main thread. */
+    private var filePickerRequest: String? = null
 
     /**
      * Answers for frames inside the page, by channel and frame: the engine can only answer a
@@ -166,6 +168,8 @@ internal class CefriumBrowserPage private constructor(
         private const val MAX_QUEUED_CHARS_PER_FRAME = 4_000_000L
         private const val MAX_QUEUED_CHARS_PER_TAB = 16_000_000L
         private const val MAX_UNANSWERED_DEVTOOLS = 64
+        // A file field opens shortly after the tap that pressed it.
+        private const val USER_FILE_CHOOSER_TOUCH_MS = 3_000L
 
         /**
          * Calls on the app's script objects go to the app through the engine's query channel. The
@@ -455,8 +459,15 @@ internal class CefriumBrowserPage private constructor(
     override fun stopLoading() { if (!closed) browser.stopLoading() }
 
     override fun evaluateJavascript(script: String, callback: ((String?) -> Unit)?) {
+        evaluate(script, callback?.let { block -> { result: String?, _: Boolean -> block(result) } })
+    }
+
+    override fun evaluateJavascriptReporting(script: String, callback: (result: String?, notRun: Boolean) -> Unit) =
+        evaluate(script, callback)
+
+    private fun evaluate(script: String, callback: ((String?, Boolean) -> Unit)?) {
         if (closed) {
-            callback?.invoke(null)
+            callback?.invoke(null, true)
             return
         }
         // The app's script objects first: a page loaded before the document-start script was in
@@ -468,7 +479,11 @@ internal class CefriumBrowserPage private constructor(
         }
         // As the engine's evaluateJavaScript with a callback (Runtime.evaluate), held like any DevTools call.
         val params = JSONObject().put("expression", withBridge).put("returnByValue", true).toString()
-        callDevTools("Runtime.evaluate", params) { ok, json -> callback(if (ok) evaluateResultValue(json) else null) }
+        // A failed call (the page's context went away as it moved on, a busy or closed tab) is not the script's fault.
+        callDevTools("Runtime.evaluate", params) { ok, json ->
+            if (!ok) callback(null, true)
+            else evaluateResultValue(json).let { (value, notRun) -> callback(value, notRun) }
+        }
     }
 
     override fun addDocumentStartScript(script: String): BrowserScriptHandle? {
@@ -527,6 +542,8 @@ internal class CefriumBrowserPage private constructor(
         if (closed) return
         closed = true
         documentGeneration++
+        filePickerRequest?.let(PageFilePickerCoordinator::forget)
+        filePickerRequest = null
         events = null
         pages.remove(browser)
         val held = heldDevToolsCalls.toList()
@@ -661,6 +678,9 @@ internal class CefriumBrowserPage private constructor(
                 // A new document: the frames that waited for answers are gone.
                 frameInboxes.clear()
                 documentGeneration++
+                // A file picker opened for the old document: its files would go nowhere, so it
+                // stops now (after this callback: answering it re-enters the engine).
+                filePickerRequest?.let { request -> main.post { PageFilePickerCoordinator.cancel(request) } }
                 if (!internalBlank) events?.onPageStarted(url)
             }
 
@@ -698,9 +718,10 @@ internal class CefriumBrowserPage private constructor(
             }
 
             override fun onRenderProcessTerminated(browser: CefriumBrowser, status: CefriumRendererTerminationStatus, errorCode: Int) {
-                events?.onRenderProcessGone(
-                    status == CefriumRendererTerminationStatus.CRASHED || status == CefriumRendererTerminationStatus.ABNORMAL
-                )
+                // Called while the engine is still notifying about the page: the tab may close in
+                // answer, which must not free the page under that call (see onCloseWindow).
+                val crashed = status == CefriumRendererTerminationStatus.CRASHED || status == CefriumRendererTerminationStatus.ABNORMAL
+                main.post { if (!closed) events?.onRenderProcessGone(crashed) }
             }
 
             override fun onSslError(browser: CefriumBrowser, error: CefriumSslError, callback: CefriumBrowser.SslErrorCallback) {
@@ -777,8 +798,32 @@ internal class CefriumBrowserPage private constructor(
                 val mode = params.mode
                 // Folders and "save as" go to the engine's own picker.
                 if (mode != CefriumFileChooserParams.Mode.OPEN && mode != CefriumFileChooserParams.Mode.OPEN_MULTIPLE) return false
+                // The user's own tap (their tab, or a page they took over): Android's file picker
+                // opens for them. Only the AI's taps wait for browser_upload.
+                if (view.touchedByUserWithin(USER_FILE_CHOOSER_TOUCH_MS, listener.lastAiReachedNanos())) {
+                    // Opened here: the engine's own picker shows nothing for a page drawn off screen.
+                    val opened = openUserFilePicker(params, callback)
+                    AppLogger.i(PAGE_TAG, "File input from the user: picker ${if (opened) "opened" else "not available"}")
+                    if (!opened) {
+                        // Said, not silent: the engine's own picker would show nothing either.
+                        android.widget.Toast.makeText(
+                            view.context.applicationContext,
+                            com.ai.assistance.operit.R.string.web_session_file_picker_unavailable,
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                        callback.cancel()
+                    }
+                    return true
+                }
+                AppLogger.i(PAGE_TAG, "File input from the AI: waiting for browser_upload")
                 listener.onFileChooser(params.acceptTypes, mode == CefriumFileChooserParams.Mode.OPEN_MULTIPLE) { uris ->
-                    if (uris.isNullOrEmpty()) callback.cancel() else callback.select(uris.map { it.toString() }.toTypedArray())
+                    // The engine takes content:// addresses or plain paths; a file:// address is
+                    // neither, so it goes as its path.
+                    if (uris.isNullOrEmpty()) {
+                        callback.cancel()
+                    } else {
+                        callback.select(uris.map { if (it.scheme == "file") it.path ?: it.toString() else it.toString() }.toTypedArray())
+                    }
                 }
                 return true
             }
@@ -795,8 +840,12 @@ internal class CefriumBrowserPage private constructor(
             }
 
             override fun onCloseWindow(browser: CefriumBrowser, popup: CefriumBrowser) {
-                // Through the window's own tab: its opener may be closed already.
-                pages[popup]?.let { page -> page.events?.onCloseWindow(page) }
+                // The engine calls this from inside the window's own close. Closing the tab here
+                // would close the window a second time inside that close and free it under the
+                // engine (a native crash). After the call the engine has accepted the close and
+                // ignores another one, so the tab goes then. Through the window's own tab: its
+                // opener may be closed already.
+                main.post { pages[popup]?.takeIf { !it.closed }?.let { page -> page.events?.onCloseWindow(page) } }
             }
 
             override fun onPermissionRequest(browser: CefriumBrowser, request: CefriumPermissionRequest) {
@@ -810,11 +859,43 @@ internal class CefriumBrowserPage private constructor(
                             else -> permission.name.lowercase()
                         }
                     }.toSet()
-                listener.onPermissionRequest(request.origin.orEmpty(), kinds) { granted ->
+                listener.onPermissionRequest(request, request.origin.orEmpty(), kinds) { granted ->
                     if (granted) request.grant() else request.deny()
                 }
             }
+
+            override fun onPermissionRequestCanceled(browser: CefriumBrowser, request: CefriumPermissionRequest) {
+                events?.onPermissionRequestCanceled(request)
+            }
         }
+
+    /**
+     * Android's file picker for a file field the user pressed; the chosen files (copies in the
+     * app's cache) or none go back to the page while it still shows the same document. False when
+     * no picker could open.
+     */
+    private fun openUserFilePicker(params: CefriumFileChooserParams, callback: CefriumFileChooserCallback): Boolean {
+        // One picker per tab: an older one still open is answered "none" first.
+        filePickerRequest?.let(PageFilePickerCoordinator::cancel)
+        val generation = documentGeneration
+        var requestId: String? = null
+        requestId =
+            PageFilePickerCoordinator.open(view.context, params.createIntent()) { chosen ->
+                if (filePickerRequest == requestId) filePickerRequest = null
+                if (closed) return@open false
+                // Moved to another document meanwhile: the files are not handed over, the old
+                // question is closed.
+                if (chosen.isNullOrEmpty() || generation != documentGeneration) {
+                    callback.cancel()
+                    false
+                } else {
+                    callback.select(chosen)
+                    true
+                }
+            } ?: return false
+        filePickerRequest = requestId
+        return true
+    }
 
     /** The app's download list fetches files itself, with the tab's cookies. */
     private fun downloadClient() =
@@ -1042,14 +1123,21 @@ private val CLOSED_JSON = JSONObject().put("message", "the tab is closed").toStr
 private val BUSY_JSON = JSONObject().put("message", "too many DevTools calls of this tab are still waiting for an answer").toString()
 
 /** A Runtime.evaluate result as WebView's evaluateJavascript gives it: JSON, "null", or null when it threw. */
-private fun evaluateResultValue(resultJson: String?): String? {
-    val reply = runCatching { JSONObject(resultJson ?: return null) }.getOrNull() ?: return null
-    if (reply.has("exceptionDetails")) return null
+/** The value as JSON text, or null and whether that is because the script did not run (true) or did not parse (false). */
+private fun evaluateResultValue(resultJson: String?): Pair<String?, Boolean> {
+    val reply = runCatching { JSONObject(resultJson ?: return null to true) }.getOrNull() ?: return null to true
+    reply.optJSONObject("exceptionDetails")?.let { details ->
+        // Only a script the page could not parse is the script's fault; anything else stopped it before it ran.
+        val exception = details.optJSONObject("exception")
+        val syntax = exception?.optString("className") == "SyntaxError" ||
+            exception?.optString("description").orEmpty().startsWith("SyntaxError")
+        return null to !syntax
+    }
     val result = reply.optJSONObject("result")
-    if (result == null || !result.has("value")) return "null"
+    if (result == null || !result.has("value")) return "null" to false
     return when (val value = result.get("value")) {
         is String -> JSONObject.quote(value)
         JSONObject.NULL -> "null"
         else -> value.toString()
-    }
+    } to false
 }

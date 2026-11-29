@@ -24,6 +24,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -41,6 +44,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -49,6 +59,11 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserBackMotion
@@ -58,6 +73,7 @@ import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.WebSes
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.WebSessionBrowserSheetRoute
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.WebSessionHistoryEntry
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.WebSessionPendingDialogState
+import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.WebSessionSitePermissionState
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.WebSessionWebViewHost
 import com.ai.assistance.operit.core.tools.defaultTool.websession.userscript.ui.WebSessionUserscriptUiState
 import java.util.Locale
@@ -108,6 +124,7 @@ internal fun WebSessionBrowserScreen(
     onConfirmExternalOpen: (String) -> Unit,
     onCancelExternalOpen: (String) -> Unit,
     onHandlePendingDialog: (Boolean, String?, Long?) -> Unit,
+    onSitePermission: (Long, String) -> Unit = { _, _ -> },
     onPendingLaunchFrameDrawn: (Long) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -179,6 +196,13 @@ internal fun WebSessionBrowserScreen(
                         onHostStateChange { current ->
                             if (current.browserAreaWidthPx == width) current else current.copy(browserAreaWidthPx = width)
                         }
+                    }
+                },
+                // The site's question is the user's to answer, watching or driving.
+                pagePrompt = {
+                    browserState.sitePermission?.let { prompt ->
+                        SitePermissionBar(prompt, onAction = { onSitePermission(prompt.id, it) },
+                            modifier = Modifier.align(Alignment.TopCenter))
                     }
                 },
             )
@@ -496,7 +520,8 @@ internal fun WebSessionBrowserScreen(
                         modifier =
                             Modifier
                                 .fillMaxSize()
-                                .background(MaterialTheme.colorScheme.background),
+                                .background(MaterialTheme.colorScheme.background)
+                                .desktopPictureZoom(webViewHost),
                         contentAlignment = Alignment.Center
                     ) {
                         AndroidView(
@@ -512,6 +537,11 @@ internal fun WebSessionBrowserScreen(
                             modifier = Modifier.fillMaxSize()
                         )
                     }
+                }
+                // Over the page, not above it: the page keeps its size while the user decides.
+                browserState.sitePermission?.let { prompt ->
+                    SitePermissionBar(prompt, onAction = { onSitePermission(prompt.id, it) },
+                        modifier = Modifier.align(Alignment.TopCenter))
                 }
                 // Typing an address, or a tab with nothing in it yet: suggestions and sites over the page.
                 if (hostState.isEditingUrl || isBlankPage(browserState.currentUrl)) {
@@ -955,6 +985,118 @@ private fun WebSessionOverlaySheetContent(
     }
 }
 
+/**
+ * A site's camera, microphone or location question, floating over the top of the page so the page
+ * keeps its size and stays usable. "Later" shrinks it to a chip while the user looks at the site.
+ * The site is shown whole on its own line (a long name wraps, its end stays visible), and the
+ * buttons wrap on a narrow screen or with large text.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun SitePermissionBar(
+    state: WebSessionSitePermissionState,
+    onAction: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val separator = stringResource(R.string.web_session_site_permission_separator)
+    val kindNames = state.kinds.map { kind ->
+        when (kind) {
+            "camera" -> stringResource(R.string.web_session_site_permission_camera)
+            "microphone" -> stringResource(R.string.web_session_site_permission_microphone)
+            "location" -> stringResource(R.string.web_session_site_permission_location)
+            "protected_media" -> stringResource(R.string.web_session_site_permission_protected_media)
+            "midi" -> stringResource(R.string.web_session_site_permission_midi)
+            else -> kind
+        }
+    }.joinToString(separator)
+    // The address without its scheme reads as the site's name; a non-https one keeps it, as a warning.
+    val site = state.origin?.let { if (it.startsWith("https://")) it.removePrefix("https://") else it }
+        ?: stringResource(R.string.web_session_site_permission_this_page)
+    val icon = when (state.kinds.firstOrNull()) {
+        "microphone" -> Icons.Outlined.Mic
+        "location" -> Icons.Outlined.LocationOn
+        else -> Icons.Outlined.Videocam
+    }
+    val colors = MaterialTheme.colorScheme
+    if (state.collapsed) {
+        Surface(
+            onClick = { onAction("expand") },
+            modifier = modifier.padding(top = 10.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+            shape = CircleShape,
+            color = colors.secondaryContainer,
+            contentColor = colors.onSecondaryContainer,
+            shadowElevation = 4.dp,
+        ) {
+            Row(
+                Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(6.dp))
+                Text(
+                    stringResource(R.string.web_session_site_permission_chip, kindNames),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
+        return
+    }
+    Surface(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        shape = RoundedCornerShape(18.dp),
+        color = colors.surfaceContainerHigh,
+        contentColor = colors.onSurface,
+        shadowElevation = 6.dp,
+    ) {
+        Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 6.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.padding(top = 10.dp).size(22.dp),
+                )
+                Spacer(Modifier.size(12.dp))
+                Column(Modifier.weight(1f).padding(top = 8.dp)) {
+                    // A very long name scrolls inside its own space: what the site asks for and
+                    // the buttons below always stay in view.
+                    Text(
+                        site,
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.heightIn(max = 60.dp)
+                            .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                    )
+                    Text(
+                        stringResource(R.string.web_session_site_permission_bar_message, kindNames),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                TextButton(onClick = { onAction("later") }) {
+                    Text(stringResource(R.string.web_session_site_permission_later))
+                }
+            }
+            androidx.compose.foundation.layout.FlowRow(
+                Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                TextButton(onClick = { onAction("block") }) {
+                    Text(stringResource(R.string.web_session_site_permission_block))
+                }
+                TextButton(onClick = { onAction("once") }) {
+                    Text(stringResource(R.string.web_session_site_permission_once))
+                }
+                androidx.compose.material3.FilledTonalButton(onClick = { onAction("always") }) {
+                    Text(stringResource(R.string.web_session_site_permission_always))
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ExternalOpenPromptBar(
     title: String,
@@ -1145,3 +1287,123 @@ private fun normalizeLookupUrl(raw: String): String? {
         }
     }.getOrElse { trimmed }
 }
+
+/**
+ * A desktop tab is a landscape picture fitted into the phone, with blank bands above and below. Two
+ * fingers zoom that whole picture (as the watch screen does), so it grows over the bands; the page's
+ * own size never changes. Once zoomed, a one-finger drag moves the picture while it can still move
+ * that way, and otherwise goes to the page (scrolling it); within one drag it passes between the two
+ * as the picture reaches an edge or can move again. A tab that takes the view's size zooms itself,
+ * and every touch then goes straight to the page.
+ */
+private fun Modifier.desktopPictureZoom(webViewHost: WebSessionWebViewHost): Modifier =
+    pointerInput(webViewHost) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (!webViewHost.zoomsAsPicture) return@awaitEachGesture
+            // Undecided until a second finger lands or one finger passes the touch slop.
+            var picture = false
+            var page = false
+            // The page's own touch, begun here when the picture handed it the drag (0: none).
+            var handedDown = 0L
+            // Where that touch began, and the farthest it has gone on the page (CSS pixels).
+            var handedStart = androidx.compose.ui.geometry.Offset.Zero
+            var handedFar = 0f
+            // Where the finger was when the picture reached its edge in this drag (null: not at an edge).
+            var edgeStart: androidx.compose.ui.geometry.Offset? = null
+            var finger = androidx.compose.ui.geometry.Offset.Zero
+            var drag = androidx.compose.ui.geometry.Offset.Zero
+            val slop = viewConfiguration.touchSlop
+            // Well past the page's own tap slop, so a handed touch is always a drag to it.
+            val pageDrag = 24f
+            fun reach(): Float = (finger - handedStart).let { webViewHost.pageDistance(it.x, it.y) }
+            fun endHanded(action: Int) {
+                // A lift that never went a drag's length on the page could read as a tap: cancelled instead.
+                val end = if (action == android.view.MotionEvent.ACTION_UP && maxOf(handedFar, reach()) < pageDrag) {
+                    android.view.MotionEvent.ACTION_CANCEL
+                } else action
+                if (handedDown != 0L) webViewHost.touchPage(end, handedDown, finger.x, finger.y)
+                handedDown = 0L
+            }
+            try { do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                // Compose ends a gesture it cancels with every finger up and already consumed: the
+                // page's handed touch is cancelled then, never lifted (a lift could read as a tap).
+                if (event.changes.none { it.pressed } && event.changes.all { it.isConsumed }) {
+                    endHanded(android.view.MotionEvent.ACTION_CANCEL)
+                    break
+                }
+                val fingers = event.changes.count { it.pressed }
+                event.changes.firstOrNull { it.pressed }?.let { finger = it.position }
+                // Two fingers always zoom the picture; the page gets a cancel for the first one.
+                if (fingers >= 2) {
+                    endHanded(android.view.MotionEvent.ACTION_CANCEL)
+                    edgeStart = null
+                    picture = true
+                    page = false
+                }
+                if (fingers == 1 && webViewHost.isUserZoomed) {
+                    drag += event.calculatePan()
+                    if (!picture && !page && drag.getDistance() > slop) {
+                        if (webViewHost.canMoveUserView(drag.x, drag.y)) picture = true else page = true
+                        drag = androidx.compose.ui.geometry.Offset.Zero
+                    } else if ((picture || page) && drag.getDistance() > slop / 2) {
+                        // Mid-drag the picture moves while it can, and the page scrolls once it is at its edge.
+                        val movable = webViewHost.canMoveUserView(drag.x, drag.y)
+                        if (picture && !movable) {
+                            // The drag the picture could not take, from where it reached the edge.
+                            if (edgeStart == null) edgeStart = finger - drag
+                        } else if (picture) {
+                            edgeStart = null
+                        } else if (page && movable) {
+                            // A page touch of its own is cancelled here; one from the finger, by consuming it.
+                            endHanded(android.view.MotionEvent.ACTION_CANCEL)
+                            page = false
+                            picture = true
+                        }
+                        drag = androidx.compose.ui.geometry.Offset.Zero
+                    }
+                }
+                // Once the finger went a drag's length on the page past the edge, the page gets that very
+                // drag, from where it began: it sees a drag from its first move, never a tap or a long press.
+                val edge = edgeStart
+                val start = edge?.let {
+                    androidx.compose.ui.geometry.Offset(it.x.coerceIn(0f, size.width - 1f), it.y.coerceIn(0f, size.height - 1f))
+                }
+                if (picture && fingers == 1 && start != null &&
+                    (finger - start).let { webViewHost.pageDistance(it.x, it.y) } >= pageDrag
+                ) {
+                    val down = android.os.SystemClock.uptimeMillis()
+                    edgeStart = null
+                    // Handed only when the page took the touch (it may miss the page).
+                    if (webViewHost.touchPage(android.view.MotionEvent.ACTION_DOWN, down, start.x, start.y)) {
+                        picture = false
+                        page = true
+                        handedDown = down
+                        handedStart = start
+                        handedFar = 0f
+                    }
+                }
+                if (picture) {
+                    val zoom = if (fingers >= 2) event.calculateZoom() else 1f
+                    val pan = event.calculatePan()
+                    val centroid = event.calculateCentroid(useCurrent = false)
+                    if (centroid != androidx.compose.ui.geometry.Offset.Unspecified &&
+                        centroid.x.isFinite() && centroid.y.isFinite() && (zoom != 1f || pan.x != 0f || pan.y != 0f)
+                    ) {
+                        webViewHost.transformUserView(centroid.x, centroid.y, zoom, pan.x, pan.y)
+                    }
+                    event.changes.forEach { it.consume() }
+                } else if (handedDown != 0L) {
+                    webViewHost.touchPage(android.view.MotionEvent.ACTION_MOVE, handedDown, finger.x, finger.y)
+                    handedFar = maxOf(handedFar, reach())
+                    event.changes.forEach { it.consume() }
+                }
+            } while (event.changes.any { it.pressed })
+                endHanded(android.view.MotionEvent.ACTION_UP)
+            } finally {
+                // A gesture cut short (the screen left) leaves the page no touch half done.
+                endHanded(android.view.MotionEvent.ACTION_CANCEL)
+            }
+        }
+    }

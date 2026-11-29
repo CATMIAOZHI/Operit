@@ -76,7 +76,9 @@ internal data class PendingAsyncJsCall(
     @Volatile var result: String? = null,
     @Volatile var error: String? = null,
     /** Set only by the injection callback: the page could not parse the script, so none of it ran. */
-    @Volatile var notParsed: Boolean = false
+    @Volatile var notParsed: Boolean = false,
+    /** Set only by the injection callback: the page did not run the script (it was changing pages, say), not for its text. */
+    @Volatile var notRun: Boolean = false
 )
 
 internal data class WebDownloadEvent(
@@ -439,7 +441,7 @@ internal fun StandardBrowserSessionTools.captureActionMarkers(
         initialSessionId = session.id,
         initialUrl = readCurrentUrl(session.page, session.currentUrl).ifBlank { session.currentUrl },
         consoleTimestamp = latestConsoleTimestamp(session),
-        downloadTimestamp = latestProfileDownloadEventAt(session.profileName),
+        downloadTimestamp = latestProfileDownloadEventAt(BrowserDownloadOwner.of(session)),
         snapshotGeneration = session.lastSnapshot?.generation ?: 0L,
         startedAt = System.currentTimeMillis(),
         pageStarts = session.pageStarts,
@@ -730,7 +732,7 @@ private fun StandardBrowserSessionTools.actionSettled(
     val dialogOpened = session.pendingDialog?.timestamp?.let { it >= markers.startedAt } == true
     val fileChooserOpened =
         session.pendingFileChooserCallback != null && session.lastFileChooserRequestAt >= markers.startedAt
-    val downloadTriggered = latestProfileDownloadEventAt(session.profileName) > markers.downloadTimestamp
+    val downloadTriggered = latestProfileDownloadEventAt(BrowserDownloadOwner.of(session)) > markers.downloadTimestamp
     if (dialogOpened || fileChooserOpened || downloadTriggered) {
         return true
     }
@@ -1386,7 +1388,7 @@ internal fun StandardBrowserSessionTools.captureSnapshotModel(
             }
         })();
         """.trimIndent()
-    val json = runJsonScript(session.page, script, "snapshot_capture_error", timeoutMs)
+    val json = runJsonScript(session.page, script, "snapshot_capture_error", timeoutMs, readOnly = true)
     if (json?.optBoolean("ok", false) != true) {
         throw RuntimeException(json?.optString("error").orEmpty().ifBlank { "snapshot_capture_error" })
     }

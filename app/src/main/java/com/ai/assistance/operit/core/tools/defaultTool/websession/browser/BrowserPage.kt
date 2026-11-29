@@ -47,6 +47,14 @@ internal interface BrowserPage {
     /** Runs [script] in the main frame; [callback] gets the result as JSON text, like WebView's. */
     fun evaluateJavascript(script: String, callback: ((String?) -> Unit)?)
 
+    /**
+     * As [evaluateJavascript], also telling apart why there is no result: [callback]'s second
+     * value is true when the script did not run for a reason other than its text (the page was
+     * changing to another address, a busy or closed tab). A WebView cannot tell, so it is false there.
+     */
+    fun evaluateJavascriptReporting(script: String, callback: (result: String?, notRun: Boolean) -> Unit) =
+        evaluateJavascript(script) { callback(it, false) }
+
     /** Runs [script] at the start of every document in every frame; null when it could not be added. */
     fun addDocumentStartScript(script: String): BrowserScriptHandle?
 

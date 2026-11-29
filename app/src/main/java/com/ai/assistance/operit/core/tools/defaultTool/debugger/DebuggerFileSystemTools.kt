@@ -1357,9 +1357,10 @@ open class DebuggerFileSystemTools(context: Context) : AccessibilityFileSystemTo
             // Get the size
             val sizeResult =
                     AndroidShellExecutor.executeShellCommand(
-                            "stat -c %s '$path' 2>/dev/null || echo '0'"
+                            // -L: the size of what a link leads to, as a write through it sees; -1 when unknown.
+                            "stat -L -c %s '$path' 2>/dev/null || echo '-1'"
                     )
-            val size = sizeResult.stdout.trim().toLongOrNull() ?: 0
+            val size = sizeResult.stdout.trim().toLongOrNull() ?: -1L
 
             return ToolResult(
                     toolName = tool.name,

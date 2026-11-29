@@ -559,7 +559,8 @@ private fun BoardEmoji(emoji: String, fallback: String) {
 // text has no clear end, so it stops at the first character that is not plain URL ASCII.
 private const val BARE_URL = """https?://(?:[A-Za-z0-9\-._~:/?#@!$&'*+,;=%]|\([A-Za-z0-9\-._~:/?#@!$&'*+,;=%]*\))+"""
 // Inline Markdown, leftmost match wins: `code`, [label](url), a bare address, **bold**, ~~struck~~,
-// *italic*. Italic needs non-space just inside the stars, so "2 * 3 * 4" stays as written. Bold and
+// *italic*, __bold__, _italic_. Italic needs non-space just inside the stars, so "2 * 3 * 4" stays
+// as written; underscores count only outside a word, so snake_case names keep theirs. Bold and
 // struck spans are capped in length so a run of unclosed markers cannot make matching slow; a bold
 // span may not end inside "***", which leaves "***both***" and "**bold *italic***" to nest.
 private val inlinePattern = Regex(
@@ -568,10 +569,13 @@ private val inlinePattern = Regex(
         """|($BARE_URL)""" +
         """|\*\*(?!\s)(.{1,400}?)(?<!\s)\*\*(?!\*)""" +
         """|~~(?!\s)(.{1,400}?)(?<!\s)~~""" +
-        """|(?<![*\w])\*(?![\s*])([^*\n]+?)(?<!\s)\*(?!\*)""",
+        """|(?<![*\w])\*(?![\s*])([^*\n]+?)(?<!\s)\*(?!\*)""" +
+        """|(?<![\p{L}\p{N}_])__(?!\s)(.{1,400}?)(?<!\s)__(?![\p{L}\p{N}_])""" +
+        """|(?<![\p{L}\p{N}_])_(?![\s_])([^_\n]{1,400}?)(?<!\s)_(?![\p{L}\p{N}_])""",
 )
-private val bulletLine = Regex("""^(\s*)[-*+]\s+(.*)$""")
-private val numberLine = Regex("""^(\s*)(\d{1,3}[.)])\s+(.*)$""")
+// Possessive spaces: a long line that fails to match is not scanned again from every space.
+private val bulletLine = Regex("""^(\s*+)[-*+]\s++(.*)$""")
+private val numberLine = Regex("""^(\s*+)(\d{1,3}[.)])\s++(.*)$""")
 private val quoteLine = Regex("""^\s{0,3}>\s?(.*)$""")
 
 private fun indentOf(line: String): Int = line.indexOfFirst { it != ' ' }.let { if (it < 0) line.length else it }
@@ -608,7 +612,7 @@ private fun opensFence(line: String, ticks: Int): Boolean = ticks > 0 && '`' !in
  * selecting work as before. With [links] off, links show as plain colored words, for rows whose
  * whole surface is already a tap target.
  */
-private fun boardMarkdown(
+internal fun boardMarkdown(
     text: String, linkColor: Color, codeColor: Color, codeBackground: Color, links: Boolean = true,
 ): AnnotatedString =
     buildAnnotatedString {
@@ -636,7 +640,9 @@ private fun boardMarkdown(
                     }
                     g[5].isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { inline(g[5]) }
                     g[6].isNotEmpty() -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { inline(g[6]) }
-                    else -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { inline(g[7]) }
+                    g[7].isNotEmpty() -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { inline(g[7]) }
+                    g[8].isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { inline(g[8]) }
+                    else -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { inline(g[9]) }
                 }
                 last = match.range.last + 1
             }
@@ -1892,7 +1898,7 @@ private fun OrbitGoalsPage(orbit: OrbitProfile, data: OrbitTabData, onOpenTask: 
                 OrbitListRow(
                     icon = orbitIcon(if (goal.state == "ACTIVE") "target" else "circle-pause"),
                     title = goal.title,
-                    detail = goal.plan.lineSequence().firstOrNull { it.isNotBlank() },
+                    detail = remember(goal.plan) { OrbitWork.listLine(goal.plan) }.ifBlank { null },
                     meta = goalStateText(goal.state) + " · " +
                         stringResource(R.string.orbit_goal_progress, steps.count { it.state == "DONE" }, steps.size),
                     onClick = { goalSheet = goal.id },
@@ -1908,16 +1914,18 @@ private fun OrbitGoalsPage(orbit: OrbitProfile, data: OrbitTabData, onOpenTask: 
             item(key = "trackingEmpty") { Hint(stringResource(R.string.orbit_tracking_empty, who)) }
         }
         items(active, key = { "t-" + it.id }) { item ->
+            val line = item.notes.lastOrNull()?.text ?: item.body
             OrbitListRow(
-                orbitIcon("radar"), item.title, item.notes.lastOrNull()?.text ?: item.body,
+                orbitIcon("radar"), item.title, remember(line) { OrbitWork.listLine(line) }.ifBlank { null },
                 shortDate(item.updatedAt), onClick = { trackingSheet = item.id }, showChevron = true,
             )
         }
         if (done.isNotEmpty()) {
             item(key = "trackingDoneTitle") { GroupTitle(stringResource(R.string.orbit_tracking_done_section)) }
             items(done, key = { "td-" + it.id }) { item ->
+                val line = item.notes.lastOrNull()?.text ?: item.body
                 OrbitListRow(
-                    orbitIcon("circle-check"), item.title, item.notes.lastOrNull()?.text ?: item.body,
+                    orbitIcon("circle-check"), item.title, remember(line) { OrbitWork.listLine(line) }.ifBlank { null },
                     shortDate(item.updatedAt), onClick = { trackingSheet = item.id },
                 )
             }
@@ -1935,7 +1943,7 @@ private fun OrbitGoalsPage(orbit: OrbitProfile, data: OrbitTabData, onOpenTask: 
             ) {
                 Text(goal.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                 Text(goalStateText(goal.state), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (goal.plan.isNotBlank()) SelectionContainer { Text(goal.plan) }
+                if (goal.plan.isNotBlank()) OrbitMarkdownText(goal.plan, style = MaterialTheme.typography.bodyLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(onClick = { goalSheet = null; editor = goal }) { Text(stringResource(R.string.orbit_goal_edit)) }
                     OutlinedButton(onClick = {
@@ -1955,7 +1963,7 @@ private fun OrbitGoalsPage(orbit: OrbitProfile, data: OrbitTabData, onOpenTask: 
                 steps.forEach { task ->
                     OrbitListRow(
                         orbitIcon(if (task.state == "DONE") "circle-check" else "circle-dot"), task.title,
-                        task.lastObservation.takeIf { it.isNotBlank() }, null,
+                        remember(task.lastObservation) { OrbitWork.listLine(task.lastObservation) }.ifBlank { null }, null,
                         onClick = { goalSheet = null; onOpenTask(task.id) }, showChevron = true,
                     )
                 }
@@ -2016,13 +2024,13 @@ private fun OrbitGoalsPage(orbit: OrbitProfile, data: OrbitTabData, onOpenTask: 
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(item.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                if (item.body.isNotBlank()) SelectionContainer { Text(item.body) }
+                if (item.body.isNotBlank()) OrbitMarkdownText(item.body, style = MaterialTheme.typography.bodyLarge)
                 if (item.notes.isNotEmpty()) {
                     Text(stringResource(R.string.orbit_tracking_notes), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     item.notes.asReversed().forEach { note ->
                         Column {
                             Text(shortDate(note.at), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(note.text)
+                            OrbitMarkdownText(note.text, style = MaterialTheme.typography.bodyLarge)
                         }
                     }
                 }
@@ -2100,8 +2108,8 @@ private fun GoalNoteCard(note: OrbitBoardRepository.Item, onDelete: () -> Unit) 
             Text(note.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         }
         val text = note.body
-        if (expanded) SelectionContainer { Text(text, style = MaterialTheme.typography.bodyMedium) }
-        else Text(text, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        // Folded, the whole card is the tap that opens it, so links and selection wait until then.
+        OrbitMarkdownText(text, maxLines = if (expanded) Int.MAX_VALUE else 4, selectable = expanded, links = expanded)
     }
 }
 
