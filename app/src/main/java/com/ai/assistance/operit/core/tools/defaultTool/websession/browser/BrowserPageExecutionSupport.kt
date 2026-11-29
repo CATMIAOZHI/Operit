@@ -1,5 +1,6 @@
 package com.ai.assistance.operit.core.tools.defaultTool.websession.browser
 
+import android.os.SystemClock
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -2104,9 +2105,36 @@ internal class BrowserScriptSyntaxException(message: String) : RuntimeException(
  * The expression is placed straight into the injected script. Pages such as GitHub's login set a
  * Content Security Policy without 'unsafe-eval', which blocks eval() and new Function() even for
  * code injected by the app; script injected by the app itself is not subject to that policy.
- * A script the page cannot parse throws [BrowserScriptSyntaxException].
+ * A script the page cannot parse throws [BrowserScriptSyntaxException]. One the engine did not run
+ * for another reason (the page was moving to another address) fails saying so; with [retryNotRun],
+ * for a script that changes nothing, it is tried again shortly while [timeoutMs] lasts. Others are
+ * never run twice: the engine cannot always tell whether part of one ran.
  */
 internal fun StandardBrowserSessionTools.evaluateJavascriptAsync(
+    page: BrowserPage,
+    expression: String,
+    timeoutMs: Long,
+    retryNotRun: Boolean = false,
+): String {
+    val deadline = SystemClock.uptimeMillis() + timeoutMs
+    while (true) {
+        val left = deadline - SystemClock.uptimeMillis()
+        try {
+            return evaluateJavascriptOnce(page, expression, left.coerceAtLeast(1L))
+        } catch (e: BrowserScriptNotRunException) {
+            // The page is still on its way somewhere: wait a little for the next one to be ready.
+            if (!retryNotRun || deadline - SystemClock.uptimeMillis() <= SCRIPT_RETRY_MS * 2) throw RuntimeException(e.message)
+            Thread.sleep(SCRIPT_RETRY_MS)
+        }
+    }
+}
+
+private const val SCRIPT_RETRY_MS = 400L
+
+/** The engine did not run the script, for a reason other than its text. */
+private class BrowserScriptNotRunException(message: String) : RuntimeException(message)
+
+private fun StandardBrowserSessionTools.evaluateJavascriptOnce(
     page: BrowserPage,
     expression: String,
     timeoutMs: Long
@@ -2158,10 +2186,10 @@ $inlineExpression
                     return true;
                 })();
                 """.trimIndent()
-            page.evaluateJavascript(wrapped) { started ->
+            page.evaluateJavascriptReporting(wrapped) { started, notRun ->
                 // A script that parsed always returns true; anything else means it never ran.
                 if (started != "true" && StandardBrowserSessionTools.pendingAsyncJsCalls.remove(callId) != null) {
-                    pending.notParsed = true
+                    if (notRun) pending.notRun = true else pending.notParsed = true
                     pending.latch.countDown()
                 }
             }
@@ -2176,6 +2204,12 @@ $inlineExpression
         throw RuntimeException("JavaScript execution timeout (${timeoutMs}ms)")
     }
     if (pending.notParsed) throw BrowserScriptSyntaxException("The script has a syntax error, so it did not run")
+    if (pending.notRun) {
+        throw BrowserScriptNotRunException(
+            "The page did not finish running the script: it may have been loading or moving to another address. " +
+                "Check the page (browser_snapshot) before trying again"
+        )
+    }
     pending.error?.let { throw RuntimeException(it) }
     return pending.result ?: "{\"ok\":true,\"value\":null}"
 }
@@ -2500,7 +2534,8 @@ internal fun writeFileAtomically(output: File, write: (java.io.OutputStream) -> 
     }
 }
 
-internal data class BrowserScreenshotResult(val path: String, val note: String? = null)
+/** [partial]: a whole page was asked for, but only its visible part could be captured. */
+internal data class BrowserScreenshotResult(val path: String, val note: String? = null, val partial: Boolean = false)
 
 /**
  * The whole page as a PDF of A4-shaped pages. WebView cannot print to a file on its own, so the
@@ -2546,7 +2581,9 @@ internal fun StandardBrowserSessionTools.savePageAsPdf(session: BrowserToolSessi
             FileOutputStream(output).use { document.writeTo(it) }
             return BrowserScreenshotResult(
                 output.absolutePath,
-                "Saved ${number - 1} PDF page(s). The pages are pictures of the page, so their text cannot be selected or searched."
+                "Saved ${number - 1} PDF page(s). The pages are pictures of the page, so their text cannot be selected or searched." +
+                    if (shot.partial) " Only the visible part of the page could be captured this time." else "",
+                shot.partial,
             )
         } finally {
             document.close()
@@ -2568,7 +2605,39 @@ internal fun StandardBrowserSessionTools.takeScreenshot(
         captureViewportWithDevtools(session, filename, type)?.let { return BrowserScreenshotResult(it) }
     }
     if (ref != null) return captureElementScreenshot(session, filename, type, ref)
-    if (fullPage) captureFullPageWithDevtools(session, filename, type)?.let { return BrowserScreenshotResult(it) }
+    if (fullPage) {
+        // Awake first (without bringing it to the front): a page put to rest draws nothing, and
+        // DevTools would wait for it in vain.
+        runOnMainSync<Unit> {
+            if (StandardBrowserSessionTools.sessions[session.id] === session) runCatching {
+                session.page.onResume()
+                session.page.view.visibility = android.view.View.VISIBLE
+            }
+        }
+        captureFullPageWithDevtools(session, filename, type)?.let { return BrowserScreenshotResult(it) }
+        // An engine tab takes whole-page pictures only through DevTools: without one, the part it
+        // last drew, or nothing when it has drawn nothing yet.
+        if (!runOnMainSync { session.page.webViewOrNull != null }) {
+            val visible = runOnMainSync {
+                session.page.takeIf { StandardBrowserSessionTools.sessions[session.id] === session }?.captureVisible()
+            } ?: throw RuntimeException("No picture of the page could be taken: the tab is closed or has not drawn yet. " +
+                "Wait for it to load and try again, or use browser_snapshot")
+            val output = try {
+                val resolvedType = if (type == "jpg") "jpeg" else type
+                resolveBrowserOutputFile(filename, "page", if (resolvedType == "png") "png" else "jpg").also {
+                    writeBitmapAtomically(visible, it, png = resolvedType == "png")
+                }
+            } finally {
+                visible.recycle()
+            }
+            return BrowserScreenshotResult(
+                output.absolutePath,
+                "The whole page could not be captured this time, so this is only the visible part. " +
+                    "Scroll and take more screenshots, or use browser_snapshot to read the rest.",
+                partial = true,
+            )
+        }
+    }
     // Only taking the picture needs the main thread; compressing and saving it would hold up the screen.
     val resolvedType = if (type == "jpg") "jpeg" else type
     val bitmap = runOnMainSync {
@@ -3080,9 +3149,9 @@ internal fun StandardBrowserSessionTools.runPlaywrightLikeCode(
                 el.textContent ||
                 ""
             ).replace(/\s+/g, " ").trim();
-            const findByRole = (role, name) => Array.from(document.querySelectorAll("*"))
+            const findAllByRole = (role, name) => Array.from(document.querySelectorAll("*"))
                 .filter((el) => isVisible(el) && roleFor(el) === String(role))
-                .find((el) => name == null || nameFor(el) === String(name));
+                .filter((el) => name == null || nameFor(el) === String(name));
             // Sets a value through the element's own setter, so frameworks such as React notice it.
             const setFieldValue = (el, value) => {
                 if (el.isContentEditable) {
@@ -3163,7 +3232,35 @@ internal fun StandardBrowserSessionTools.runPlaywrightLikeCode(
                 }
                 target.dispatchEvent(new KeyboardEvent("keyup", { key: key, bubbles: true, cancelable: true, composed: true }));
             };
-            const makeLocator = (resolver, description) => ({
+            // Anything this small page API does not have says so, and what to use instead, rather
+            // than failing as "is not a function" somewhere inside the wrapper.
+            const strict = (target, label) => new Proxy(target, {
+                get(object, key) {
+                    if (key in object || typeof key !== "string" || key === "then" || key === "toJSON") return object[key];
+                    return () => {
+                        throw new Error(label + "." + key + "() is not supported in browser_run_code, which runs inside the page with a small " +
+                            "Playwright-like API (" + Object.keys(object).join(", ") + "). Use the browser tools for tabs, " +
+                            "navigation and screenshots, or plain DOM code inside page.evaluate.");
+                    };
+                }
+            });
+            // [all] finds every match; a locator acts on the first, as Playwright's does once it is narrowed.
+            const makeLocator = (all, description) => {
+                const resolver = () => all()[0];
+                return strict({
+                first() { return makeLocator(() => all().slice(0, 1), description + ".first()"); },
+                last() { return makeLocator(() => all().slice(-1), description + ".last()"); },
+                nth(index) {
+                    const i = Number(index);
+                    if (!Number.isInteger(i)) throw new Error(description + ".nth() needs a whole number");
+                    // Past either end matches nothing, so the wrong element is never used.
+                    return makeLocator(() => {
+                        const found = all();
+                        const at = i < 0 ? found.length + i : i;
+                        return at >= 0 && at < found.length ? [found[at]] : [];
+                    }, description + ".nth(" + i + ")");
+                },
+                async count() { return all().length; },
                 async click() {
                     const el = resolver();
                     if (!el) throw new Error(description + " not found");
@@ -3209,8 +3306,9 @@ internal fun StandardBrowserSessionTools.runPlaywrightLikeCode(
                     if (!el) throw new Error(description + " not found");
                     return String(el.textContent || "");
                 }
-            });
-            const page = {
+                }, "locator");
+            };
+            const page = strict({
                 async title() { return String(document.title || ""); },
                 async url() { return String(location.href || ""); },
                 async evaluate(fn) {
@@ -3222,11 +3320,11 @@ internal fun StandardBrowserSessionTools.runPlaywrightLikeCode(
                     return null;
                 },
                 locator(selector) {
-                    return makeLocator(() => document.querySelector(String(selector)), "locator(" + selector + ")");
+                    return makeLocator(() => Array.from(document.querySelectorAll(String(selector))), "locator(" + selector + ")");
                 },
                 getByRole(role, options) {
                     const name = options && Object.prototype.hasOwnProperty.call(options, "name") ? options.name : null;
-                    return makeLocator(() => findByRole(role, name), "getByRole(" + role + ")");
+                    return makeLocator(() => findAllByRole(role, name), "getByRole(" + role + ")");
                 },
                 keyboard: {
                     async press(key) {
@@ -3258,8 +3356,12 @@ internal fun StandardBrowserSessionTools.runPlaywrightLikeCode(
                 },
                 async setViewportSize() {
                     throw new Error("page.setViewportSize is not supported in browser_run_code. Use the browser resize tool (browser_resize) instead.");
+                },
+                context() {
+                    throw new Error("page.context() is not supported in browser_run_code: the code runs inside this one page. " +
+                        "Use the browser tabs tool (browser_tabs) to list, open or switch tabs.");
                 }
-            };
+            }, "page");
 $runner
             const value = await operitRunner(page, console);
             return value == null ? "" : value;

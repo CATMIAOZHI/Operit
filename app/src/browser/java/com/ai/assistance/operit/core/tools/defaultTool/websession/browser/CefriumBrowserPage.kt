@@ -455,8 +455,15 @@ internal class CefriumBrowserPage private constructor(
     override fun stopLoading() { if (!closed) browser.stopLoading() }
 
     override fun evaluateJavascript(script: String, callback: ((String?) -> Unit)?) {
+        evaluate(script, callback?.let { block -> { result: String?, _: Boolean -> block(result) } })
+    }
+
+    override fun evaluateJavascriptReporting(script: String, callback: (result: String?, notRun: Boolean) -> Unit) =
+        evaluate(script, callback)
+
+    private fun evaluate(script: String, callback: ((String?, Boolean) -> Unit)?) {
         if (closed) {
-            callback?.invoke(null)
+            callback?.invoke(null, true)
             return
         }
         // The app's script objects first: a page loaded before the document-start script was in
@@ -468,7 +475,11 @@ internal class CefriumBrowserPage private constructor(
         }
         // As the engine's evaluateJavaScript with a callback (Runtime.evaluate), held like any DevTools call.
         val params = JSONObject().put("expression", withBridge).put("returnByValue", true).toString()
-        callDevTools("Runtime.evaluate", params) { ok, json -> callback(if (ok) evaluateResultValue(json) else null) }
+        // A failed call (the page's context went away as it moved on, a busy or closed tab) is not the script's fault.
+        callDevTools("Runtime.evaluate", params) { ok, json ->
+            if (!ok) callback(null, true)
+            else evaluateResultValue(json).let { (value, notRun) -> callback(value, notRun) }
+        }
     }
 
     override fun addDocumentStartScript(script: String): BrowserScriptHandle? {
@@ -1042,14 +1053,21 @@ private val CLOSED_JSON = JSONObject().put("message", "the tab is closed").toStr
 private val BUSY_JSON = JSONObject().put("message", "too many DevTools calls of this tab are still waiting for an answer").toString()
 
 /** A Runtime.evaluate result as WebView's evaluateJavascript gives it: JSON, "null", or null when it threw. */
-private fun evaluateResultValue(resultJson: String?): String? {
-    val reply = runCatching { JSONObject(resultJson ?: return null) }.getOrNull() ?: return null
-    if (reply.has("exceptionDetails")) return null
+/** The value as JSON text, or null and whether that is because the script did not run (true) or did not parse (false). */
+private fun evaluateResultValue(resultJson: String?): Pair<String?, Boolean> {
+    val reply = runCatching { JSONObject(resultJson ?: return null to true) }.getOrNull() ?: return null to true
+    reply.optJSONObject("exceptionDetails")?.let { details ->
+        // Only a script the page could not parse is the script's fault; anything else stopped it before it ran.
+        val exception = details.optJSONObject("exception")
+        val syntax = exception?.optString("className") == "SyntaxError" ||
+            exception?.optString("description").orEmpty().startsWith("SyntaxError")
+        return null to !syntax
+    }
     val result = reply.optJSONObject("result")
-    if (result == null || !result.has("value")) return "null"
+    if (result == null || !result.has("value")) return "null" to false
     return when (val value = result.get("value")) {
         is String -> JSONObject.quote(value)
         JSONObject.NULL -> "null"
         else -> value.toString()
-    }
+    } to false
 }

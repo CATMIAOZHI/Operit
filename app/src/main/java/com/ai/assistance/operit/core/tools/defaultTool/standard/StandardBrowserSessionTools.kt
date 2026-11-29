@@ -948,14 +948,19 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
         return runJsonScript(page, script, "click_dispatch_error")
     }
 
+    /**
+     * [readOnly]: running the script twice does no harm (it only reads the page, or marks elements
+     * the same way again), so one the page did not run may simply be run again.
+     */
     internal fun runJsonScript(page: BrowserPage, script: String, fallbackError: String,
-        timeoutMs: Long = DEFAULT_TIMEOUT_MS.coerceAtMost(8_000L)): JSONObject? {
+        timeoutMs: Long = DEFAULT_TIMEOUT_MS.coerceAtMost(8_000L), readOnly: Boolean = false): JSONObject? {
         return try {
             val payload =
                 evaluateJavascriptAsync(
                     page,
                     script,
-                    timeoutMs.coerceAtLeast(2_000L)
+                    timeoutMs.coerceAtLeast(2_000L),
+                    retryNotRun = readOnly,
                 )
             JSONObject(extractAsyncJsValue(payload))
         } catch (e: Exception) {
