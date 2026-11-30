@@ -3288,6 +3288,17 @@ class ChatHistoryManager private constructor(private val context: Context) {
         }
     }
 
+    /** Whether the chat exists; null when it could not be checked (a database error). */
+    suspend fun chatExistsOrNull(chatId: String): Boolean? =
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            try {
+                chatDao.getChatById(chatId) != null
+            } catch (e: Exception) {
+                AppLogger.e(TAG, "Failed to check chat existence for chat $chatId", e)
+                null
+            }
+        }
+
     suspend fun canDeleteChatHistory(chatId: String): Boolean {
         return withContext(Dispatchers.IO) {
             try {

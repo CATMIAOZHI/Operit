@@ -172,9 +172,74 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     // 添加自动朗读状态 - Now managed by ApiConfigDelegate
     val isAutoReadEnabled: StateFlow<Boolean> by lazy { apiConfigDelegate.enableAutoRead }
 
-    // 添加回复相关状态
-    private val _replyToMessage = MutableStateFlow<ChatMessage?>(null)
-    val replyToMessage: StateFlow<ChatMessage?> = _replyToMessage.asStateFlow()
+    /**
+     * The quote over an input box, with the chat it belongs to: one value, so the two never mismatch.
+     * Not a data class: picking the same message again is a new value the state must take.
+     */
+    class ComposerReply(val chatId: String?, val message: ChatMessage)
+
+    // The quote belongs to the chat it was picked in, like that chat's draft: [composerReply] is
+    // the shown chat's ([replyChatId]); the others wait here until their chat is shown again.
+    private val _composerReply = MutableStateFlow<ComposerReply?>(null)
+    val composerReply: StateFlow<ComposerReply?> = _composerReply.asStateFlow()
+    private val replyLock = Any()
+    private var replyChatId: String? = null
+    // Every chat keeps its quote like its draft until it is sent, cleared or the chat is deleted.
+    private val repliesByChatId = HashMap<String, ChatMessage>()
+    // Deleted chats: a late restore (a send found not to have gone out) must not bring a quote back.
+    private val deletedReplyChats = HashSet<String>()
+
+    private fun showReply(message: ChatMessage?) {
+        _composerReply.value = message?.let { ComposerReply(replyChatId, it) }
+    }
+
+    /** Moves the shown quote to the chat now shown; every reply read or write goes through this first. */
+    private fun syncReplyChat() = synchronized(replyLock) {
+        val shown = chatHistoryDelegate.currentChatId.value
+        val previous = replyChatId
+        if (previous == shown) return@synchronized
+        // Taken out first: keeping the left chat's quote must not push out the one being opened.
+        val opening = shown?.let { repliesByChatId.remove(it) }
+        val leaving = _composerReply.value?.message
+        if (previous != null && leaving != null) repliesByChatId[previous] = leaving
+        replyChatId = shown
+        showReply(opening)
+    }
+
+    private fun replyFor(chatId: String?): ChatMessage? = synchronized(replyLock) {
+        syncReplyChat()
+        if (chatId == null || chatId == replyChatId) _composerReply.value?.message else repliesByChatId[chatId]
+    }
+
+    private fun setReplyFor(chatId: String?, message: ChatMessage?) = synchronized(replyLock) {
+        syncReplyChat()
+        val target = chatId ?: replyChatId
+        if (message != null && target != null && target in deletedReplyChats) return@synchronized
+        when {
+            chatId == null || chatId == replyChatId -> showReply(message)
+            message != null -> repliesByChatId[chatId] = message
+            else -> repliesByChatId.remove(chatId)
+        }
+    }
+
+    /** Clears [chatId]'s quote only while it is still [expected], the very pick a send took. */
+    private fun clearReplyIf(chatId: String?, expected: ChatMessage) = synchronized(replyLock) {
+        if (replyFor(chatId) === expected) setReplyFor(chatId, null)
+    }
+
+    /**
+     * A deleted chat's quote goes with it, also the shown one, so leaving that chat cannot keep it.
+     * A chat that comes back under its id (restored from a backup) takes quotes again.
+     */
+    private fun syncReplyChats(deleted: Set<String>, back: Set<String>) {
+        if (deleted.isEmpty() && back.isEmpty()) return
+        synchronized(replyLock) {
+            deletedReplyChats -= back
+            deletedReplyChats += deleted
+            deleted.forEach { repliesByChatId.remove(it) }
+            if (replyChatId in deleted) showReply(null)
+        }
+    }
 
     // API服务
     private var enhancedAiService: EnhancedAIService? = null
@@ -723,6 +788,10 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         viewModelScope.launch {
             currentChatId.collect { dismissContextEditor() }
         }
+        // The quote chip follows the shown chat, like the draft text does.
+        viewModelScope.launch {
+            currentChatId.collect { syncReplyChat() }
+        }
         // Messages sent here into Orbit's running reply show in the floating window too until their rows are in.
         viewModelScope.launch {
             pendingMessageQueueStore.states.collect { states ->
@@ -744,8 +813,13 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         setupPermissionSystemCollection()
         setupAttachmentDelegateToastCollection()
         viewModelScope.launch {
+            var previousIds: Set<String> = emptySet()
             chatHistories.collect { histories ->
-                pendingMessageQueueStore.syncExistingChatIds(histories.mapTo(mutableSetOf()) { it.id })
+                val ids = histories.mapTo(mutableSetOf()) { it.id }
+                pendingMessageQueueStore.syncExistingChatIds(ids)
+                // A deleted chat's quote goes with it (only chats seen before and gone now).
+                syncReplyChats(deleted = previousIds - ids, back = ids - previousIds)
+                previousIds = ids
             }
         }
 
@@ -799,14 +873,14 @@ class ChatViewModel(private val context: Context) : ViewModel() {
                         this@ChatViewModel.resetAttachmentPanelState()
                     }
 
-                    override fun clearReplyToMessage() {
-                        this@ChatViewModel.clearReplyToMessage()
+                    override fun clearReplyToMessage(chatId: String?) {
+                        setReplyFor(chatId, null)
                     }
 
-                    override fun getReplyToMessage(): ChatMessage? = replyToMessage.value
+                    override fun getReplyToMessage(chatId: String?): ChatMessage? = replyFor(chatId)
 
-                    override fun restoreReplyToMessage(message: ChatMessage) {
-                        this@ChatViewModel.setReplyToMessage(message)
+                    override fun restoreReplyToMessage(message: ChatMessage, chatId: String?) {
+                        setReplyFor(chatId, message)
                     }
                 }
         )
@@ -1987,10 +2061,10 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         val taken = attachments.value.toList()
         if (text.isBlank() && taken.isEmpty()) return true
         // The quote goes with this message, as when it waits in the queue.
-        val reply = _replyToMessage.value
+        val reply = replyFor(chatId)
         updateUserMessage(TextFieldValue(""))
         taken.forEach { attachmentDelegate.removeAttachment(it.filePath) }
-        if (reply != null && _replyToMessage.value == reply) _replyToMessage.value = null
+        if (reply != null) clearReplyIf(chatId, reply)
         com.ai.assistance.operit.services.floating.FloatingOrbit.sendWhileBusy(context, mainChatCore, chatId, text, taken, reply) {
             restoreLostOrbitMessage(chatId, text, taken, reply)
         }
@@ -2008,7 +2082,7 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         if (currentChatId.value == chatId && userMessage.value.text.isBlank() && attachments.value.isEmpty()) {
             updateUserMessage(TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length)))
             attachmentDelegate.addAttachments(taken)
-            if (reply != null && _replyToMessage.value == null) _replyToMessage.value = reply
+            if (reply != null && replyFor(chatId) == null) setReplyFor(chatId, reply)
             showToast(context.getString(R.string.orbit_send_lost_restored))
         } else {
             showToast(context.getString(R.string.orbit_send_lost, text.ifBlank { taken.joinToString("、") { it.fileName } }))
@@ -2128,13 +2202,19 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         // Shown as sent at once (its text, or its files' names), also while an earlier message is
         // still being handed over; then handed over in the order sent, with the floating window's too.
         val sentAt = System.currentTimeMillis()
+        val plain = com.ai.assistance.operit.services.floating.FloatingOrbit.plainPlaceholder(item.text, item.attachments)
         pendingMessageQueueStore.restore(
             chatId,
-            item.copy(
-                isSteering = true, steeringAt = sentAt,
-                steeringText = item.text.ifBlank { item.attachments.joinToString("、") { it.fileName } },
-            ),
+            item.copy(isSteering = true, steeringAt = sentAt, steeringText = plain),
         )
+        // Its quote is made on the side and added while the bubble still shows the plain text; the
+        // hand-over below does not wait for it, so messages keep the order they were sent in.
+        if (item.replyToMessage != null && plain.isNotBlank()) viewModelScope.launch {
+            val shown = com.ai.assistance.operit.services.floating.FloatingOrbit.placeholder(
+                context, item.text, item.attachments, item.replyToMessage,
+            )
+            pendingMessageQueueStore.replaceSteeringText(chatId, item.id, plain, shown)
+        }
         return try {
             com.ai.assistance.operit.services.floating.FloatingOrbit.inOrder(chatId) {
                 steerQueued(chatId, expectedTurnId, item, sentAt)
@@ -2271,16 +2351,16 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         // become a queued/steered turn through a stale button or keyboard callback.
         if (chatId in modelPreparingChatIds.value) return null
         val snapshot = attachmentDelegate.attachments.value.toList()
-        val reply = _replyToMessage.value
+        val reply = replyFor(chatId)
         val id = pendingMessageQueueStore.enqueue(chatId, text, isQueueBlocked, snapshot, reply) ?: return null
         snapshot.forEach { attachmentDelegate.removeAttachment(it.filePath) }
-        if (reply != null && _replyToMessage.value == reply) _replyToMessage.value = null
+        if (reply != null) clearReplyIf(chatId, reply)
         return id
     }
 
     fun restoreQueuedAttachments(item: PendingQueueMessageItem) {
         attachmentDelegate.addAttachments(item.attachments)
-        item.replyToMessage?.let { _replyToMessage.value = it }
+        item.replyToMessage?.let { setReplyFor(null, it) }
     }
 
     fun removePendingQueueMessage(chatId: String, messageId: Long): PendingQueueMessageItem? =
@@ -4136,13 +4216,26 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     }
 
     /** 设置回复目标消息 */
-    fun setReplyToMessage(message: ChatMessage) {
-        _replyToMessage.value = message
+    fun setReplyToMessage(message: ChatMessage, chatId: String? = null) {
+        // Each pick is its own value: a send clears only the pick it took, not the same message
+        // picked again meanwhile.
+        // Kept without its stream: a waiting quote holds only the text it quotes.
+        val picked = message.copy(contentStream = null)
+        setReplyFor(chatId, picked)
+        // The quote's text is cleaned up once, off the main thread, before a send needs it.
+        viewModelScope.launch(Dispatchers.Default) {
+            runCatching { com.ai.assistance.operit.core.chat.AIMessageManager.replyTag(context, picked) }
+        }
     }
 
     /** 清除回复状态 */
     fun clearReplyToMessage() {
-        _replyToMessage.value = null
+        setReplyFor(null, null)
+    }
+
+    /** Clears the quote of [chatId]'s input box; nothing when no chat owns the box. */
+    fun clearReplyToMessage(chatId: String?) {
+        if (chatId != null) setReplyFor(chatId, null)
     }
 
     fun manuallyUpdateMemory() {

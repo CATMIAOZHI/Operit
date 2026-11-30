@@ -229,9 +229,39 @@ internal object FloatingOrbit {
         accepted
     }
 
-    /** What a message shows as while its row is not in: its text, or its files' names. */
-    private fun placeholder(text: String, attachments: List<AttachmentInfo>): String =
+    /** What a message shows as the moment it is sent: its text, or its files' names. */
+    fun plainPlaceholder(text: String, attachments: List<AttachmentInfo>): String =
         text.ifBlank { attachments.joinToString("、") { it.fileName } }
+
+    /**
+     * What a message shows as while its row is not in: [plainPlaceholder] with its quote. The quote
+     * cleans the whole quoted message, so this runs off the main thread.
+     */
+    suspend fun placeholder(context: Context, text: String, attachments: List<AttachmentInfo>, replyToMessage: ChatMessage?): String {
+        val shown = plainPlaceholder(text, attachments)
+        if (replyToMessage == null || shown.isBlank()) return shown
+        val quote = withContext(Dispatchers.Default) {
+            runCatching {
+                com.ai.assistance.operit.core.chat.AIMessageManager.replyTag(context, replyToMessage)
+            }.getOrDefault("")
+        }
+        return listOf(shown, quote).filter { it.isNotBlank() }.joinToString(" ")
+    }
+
+    /**
+     * Adds [replyToMessage]'s quote to bubble [id] once made, while it still shows [plain]. Runs on
+     * the side: sending never waits for it, so a later message cannot overtake this one.
+     */
+    private fun addQuoteWhenReady(
+        context: Context, id: Long, plain: String, text: String, attachments: List<AttachmentInfo>,
+        replyToMessage: ChatMessage?,
+    ) {
+        if (replyToMessage == null || plain.isBlank()) return
+        pending.launch {
+            val shown = placeholder(context, text, attachments, replyToMessage)
+            sendingState.update { list -> list.map { if (it.id == id && it.content == plain) it.copy(content = shown) else it } }
+        }
+    }
 
     /**
      * The window's message while Orbit is busy: into the running reply, or on its own once the chat
@@ -241,12 +271,15 @@ internal object FloatingOrbit {
         context: Context, core: ChatServiceCore, chatId: String, text: String, attachments: List<AttachmentInfo>,
         replyToMessage: ChatMessage? = null, onLost: () -> Unit,
     ) {
-        // Shown the moment it is sent, in the order sent; handed over in that order too.
+        // Shown the moment it is sent, in the order sent (its quote added once made); handed over in that order too.
         val id = ids.incrementAndGet()
-        val shown = placeholder(text, attachments)
-        if (shown.isNotBlank()) show(id, chatId, shown)
+        val plain = plainPlaceholder(text, attachments)
+        if (plain.isNotBlank()) show(id, chatId, plain)
+        addQuoteWhenReady(context, id, plain, text, attachments, replyToMessage)
         pending.launch {
             if (!steer(context, core, chatId, text, attachments, replyToMessage, id, onLost)) {
+                // Whatever the bubble shows by now (with its quote once made) stays.
+                val shown = sendingState.value.firstOrNull { it.id == id }?.content ?: plain
                 sendWhenFree(context, core, chatId, text, attachments, replyToMessage, shownAs = id to shown, onLost = onLost)
             }
         }
@@ -264,8 +297,9 @@ internal object FloatingOrbit {
         replyToMessage: ChatMessage? = null, shownAs: Pair<Long, String>? = null, onLost: () -> Unit,
     ) {
         val id = shownAs?.first ?: ids.incrementAndGet()
-        val content = shownAs?.second ?: placeholder(text, attachments)
+        val content = shownAs?.second ?: plainPlaceholder(text, attachments)
         if (!content.isNullOrBlank()) show(id, chatId, content) else hide(id)
+        if (shownAs == null) addQuoteWhenReady(context, id, content, text, attachments, replyToMessage)
         pending.launch {
             var since = 0L
             // Messages waiting for the same chat go out one by one, in the order they started waiting.

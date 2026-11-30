@@ -517,6 +517,9 @@ class ChatHistoryDelegate(
     suspend fun chatExists(chatId: String): Boolean =
         chatHistoryManager.chatExists(chatId)
 
+    suspend fun chatExistsOrNull(chatId: String): Boolean? =
+        chatHistoryManager.chatExistsOrNull(chatId)
+
     suspend fun getChatMetadata(chatId: String): ChatHistory? =
         chatHistoryManager.getChatMetadata(chatId)
 
