@@ -64,7 +64,7 @@ internal object OrbitCrashNotice {
                 "也可能还在后台跑。请自己检查一下：子代理还在不在、终端里的命令还在不在跑、结果对不对，再决定要不要重新跑。" +
                 "之前在做的事要不要接着做、要不要告诉用户，" +
                 "按刚才的对话自己决定。如果看起来是 App 本身的问题，可以建议用户在「Orbit 设置 → 帮助与关于 → 导出应用日志」" +
-                "导出日志（尽快导出，可能还能找到崩溃前的记录），再到 $issues 提一个 issue；提醒用户日志里可能有聊天片段和" +
+                "导出日志（崩溃时 App 一般会自动存一份崩溃日志，最多保留 7 天，导出时会一起带上），再到 $issues 提一个 issue；提醒用户日志里可能有聊天片段和" +
                 "设备信息，公开发出前先看一遍、遮掉不想公开的内容。没什么要做的，就调用 " +
                 "orbit_nothing_to_do 保持安静。",
             "[orbit-app-crashed] The app just crashed\nThis is a note from the app, not from the user; they cannot see " +
@@ -75,8 +75,8 @@ internal object OrbitCrashNotice {
                 "whether the sub-agents are still there, whether the terminal commands are still running and whether " +
                 "their results are right, then decide whether to run them again. Whether to go on with what you were doing, and whether to " +
                 "tell the user, is your call from the conversation so far. If it looks like a fault in the app itself, " +
-                "you can suggest the user export the log under Orbit settings → Help and about → Export app log (soon, " +
-                "while it may still hold the records from before the crash) and open an issue at $issues; " +
+                "you can suggest the user export the log under Orbit settings → Help and about → Export app log (the app " +
+                "usually saves a crash log when it crashes and keeps it up to 7 days; the export includes it) and open an issue at $issues; " +
                 "remind them the log may hold bits of chats and device details, so they should read it and hide " +
                 "anything private before posting it. When there is nothing to do, call orbit_nothing_to_do to stay quiet.",
             // Asked again right before it goes out: still this crash, still recent, and this Orbit still the running one.
