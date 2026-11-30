@@ -1004,6 +1004,85 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
             0f
         }
     val chatViewportTranslationYPx = inputBarTranslationYPx
+    // The chat settings button (model, thinking level and more). The WeChat channel has no composer
+    // and shows it on its own row above its footer: its model and thinking level apply to the
+    // replies Orbit writes there.
+    val chatSettingsBar: @Composable (Modifier) -> Unit = { barModifier ->
+        ClassicChatSettingsBar(
+            modifier = barModifier,
+            // The chat being shown: while a side chat's ID is still catching
+            // up, a model picked here must not land on the chat before it.
+            currentChatId = composerChatId,
+            featureStates = featureStates,
+            onToggleFeature = { featureKey ->
+                actualViewModel.toggleFeature(featureKey)
+            },
+            inputMenuRuntime = chatViewRuntime,
+            permissionStop =
+                    actualViewModel.masterPermissionStop
+                            .collectAsState()
+                            .value,
+            onSetPermissionStop = actualViewModel::setMasterPermissionStop,
+            enableThinkingMode = enableThinkingMode,
+            onToggleThinkingMode = { actualViewModel.toggleThinkingMode() },
+            thinkingQualityLevel = thinkingQualityLevel,
+            onThinkingQualityLevelChange = {
+                actualViewModel.updateChatThinkingQualityLevel(composerChatId, it)
+            },
+            maxWindowSizeInK =
+                    actualViewModel.maxWindowSizeInK.collectAsState().value,
+            baseContextLengthInK =
+                    actualViewModel.baseContextLengthInK.collectAsState().value,
+            maxContextLengthInK =
+                    actualViewModel.maxContextLengthInK.collectAsState().value,
+            onContextLengthChange = {
+                actualViewModel.updateContextLength(it)
+            },
+            enableMemoryAutoUpdate = enableMemoryAutoUpdate,
+            onToggleMemoryAutoUpdate = {
+                actualViewModel.toggleMemoryAutoUpdate()
+            },
+            enableMaxContextMode = enableMaxContextMode,
+            onToggleEnableMaxContextMode = {
+                actualViewModel.toggleEnableMaxContextMode()
+            },
+            summaryTokenThreshold = summaryTokenThreshold,
+            onSummaryTokenThresholdChange = {
+                actualViewModel.updateSummaryTokenThreshold(it)
+            },
+            onNavigateToUserPreferences = onNavigateToUserPreferences,
+            onNavigateToModelConfig = onNavigateToModelConfig,
+            onNavigateToModelPrompts = onNavigateToModelPrompts,
+            onNavigateToPackageManager = onNavigateToPackageManager,
+            isAutoReadEnabled = isAutoReadEnabled,
+            onToggleAutoRead = { actualViewModel.toggleAutoRead() },
+            enableTools = enableTools,
+            onToggleTools = { actualViewModel.toggleTools() },
+            toolPromptVisibility = toolPromptVisibility,
+            onSaveToolPromptVisibilityMap = { visibilityMap ->
+                actualViewModel.saveToolPromptVisibilityMap(visibilityMap)
+            },
+            toolOrder = toolPromptOrder,
+            onSaveToolOrder = { order ->
+                actualViewModel.saveToolPromptOrder(order)
+            },
+            disableStreamOutput = disableStreamOutput,
+            onToggleDisableStreamOutput = {
+                actualViewModel.toggleDisableStreamOutput()
+            },
+            disableUserPreferenceDescription =
+                    disableUserPreferenceDescription,
+            onToggleDisableUserPreferenceDescription = {
+                actualViewModel.toggleDisableUserPreferenceDescription()
+            },
+            onManualMemoryUpdate = {
+                actualViewModel.manuallyUpdateMemory()
+            },
+            characterCardBoundChatModelConfigId = characterCardBoundChatModelConfigId,
+            characterCardBoundChatModelIndex = characterCardBoundChatModelIndex,
+            characterCardBoundMemoryProfileId = characterCardBoundMemoryProfileId
+        )
+    }
     Box(modifier = Modifier.fillMaxSize()) {
         CustomScaffold(
                 containerColor = Color.Transparent,
@@ -1154,88 +1233,11 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
                             !isReadOnlyTranscript && !orbitDevView && !isOrbitWeixinChannel &&
                                 inputStyle == UserPreferencesManager.INPUT_STYLE_CLASSIC
                         ) {
-                            ClassicChatSettingsBar(
-                                    modifier =
-                                            Modifier
-                                                    .align(Alignment.BottomEnd)
-                                                    .padding(
-                                                            end = 4.dp,
-                                                            bottom = classicSettingsBarBottomPadding,
-                                                    )
-                                                    .graphicsLayer {
-                                                        translationY = -inputBarTranslationYPx
-                                                    },
-                                    // The chat being shown: while a side chat's ID is still catching
-                                    // up, a model picked here must not land on the chat before it.
-                                    currentChatId = composerChatId,
-                                    featureStates = featureStates,
-                                    onToggleFeature = { featureKey ->
-                                        actualViewModel.toggleFeature(featureKey)
-                                    },
-                                    inputMenuRuntime = chatViewRuntime,
-                                    permissionStop =
-                                            actualViewModel.masterPermissionStop
-                                                    .collectAsState()
-                                                    .value,
-                                    onSetPermissionStop = actualViewModel::setMasterPermissionStop,
-                                    enableThinkingMode = enableThinkingMode,
-                                    onToggleThinkingMode = { actualViewModel.toggleThinkingMode() },
-                                    thinkingQualityLevel = thinkingQualityLevel,
-                                    onThinkingQualityLevelChange = {
-                                        actualViewModel.updateChatThinkingQualityLevel(composerChatId, it)
-                                    },
-                                    maxWindowSizeInK =
-                                            actualViewModel.maxWindowSizeInK.collectAsState().value,
-                                    baseContextLengthInK =
-                                            actualViewModel.baseContextLengthInK.collectAsState().value,
-                                    maxContextLengthInK =
-                                            actualViewModel.maxContextLengthInK.collectAsState().value,
-                                    onContextLengthChange = {
-                                        actualViewModel.updateContextLength(it)
-                                    },
-                                    enableMemoryAutoUpdate = enableMemoryAutoUpdate,
-                                    onToggleMemoryAutoUpdate = {
-                                        actualViewModel.toggleMemoryAutoUpdate()
-                                    },
-                                    enableMaxContextMode = enableMaxContextMode,
-                                    onToggleEnableMaxContextMode = {
-                                        actualViewModel.toggleEnableMaxContextMode()
-                                    },
-                                    summaryTokenThreshold = summaryTokenThreshold,
-                                    onSummaryTokenThresholdChange = {
-                                        actualViewModel.updateSummaryTokenThreshold(it)
-                                    },
-                                    onNavigateToUserPreferences = onNavigateToUserPreferences,
-                                    onNavigateToModelConfig = onNavigateToModelConfig,
-                                    onNavigateToModelPrompts = onNavigateToModelPrompts,
-                                    onNavigateToPackageManager = onNavigateToPackageManager,
-                                    isAutoReadEnabled = isAutoReadEnabled,
-                                    onToggleAutoRead = { actualViewModel.toggleAutoRead() },
-                                    enableTools = enableTools,
-                                    onToggleTools = { actualViewModel.toggleTools() },
-                                    toolPromptVisibility = toolPromptVisibility,
-                                    onSaveToolPromptVisibilityMap = { visibilityMap ->
-                                        actualViewModel.saveToolPromptVisibilityMap(visibilityMap)
-                                    },
-                                    toolOrder = toolPromptOrder,
-                                    onSaveToolOrder = { order ->
-                                        actualViewModel.saveToolPromptOrder(order)
-                                    },
-                                    disableStreamOutput = disableStreamOutput,
-                                    onToggleDisableStreamOutput = {
-                                        actualViewModel.toggleDisableStreamOutput()
-                                    },
-                                    disableUserPreferenceDescription =
-                                            disableUserPreferenceDescription,
-                                    onToggleDisableUserPreferenceDescription = {
-                                        actualViewModel.toggleDisableUserPreferenceDescription()
-                                    },
-                                    onManualMemoryUpdate = {
-                                        actualViewModel.manuallyUpdateMemory()
-                                    },
-                                    characterCardBoundChatModelConfigId = characterCardBoundChatModelConfigId,
-                                    characterCardBoundChatModelIndex = characterCardBoundChatModelIndex,
-                                    characterCardBoundMemoryProfileId = characterCardBoundMemoryProfileId
+                            chatSettingsBar(
+                                Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = 4.dp, bottom = classicSettingsBarBottomPadding)
+                                    .graphicsLayer { translationY = -inputBarTranslationYPx }
                             )
                         }
                     }
@@ -1310,11 +1312,16 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
                                 val todos by actualViewModel.currentTodos.collectAsState()
                                 ChatTodoDock(chatId = currentChatId, todos = todos)
                             }
-                            if (orbitChannel != null && orbitChannel.ready && !orbitDevView) {
-                                com.ai.assistance.operit.ui.features.orbit.OrbitWeixinChannelFooter(
-                                    loginExpired = orbitChannel.loginExpired,
-                                    onReconnect = orbitChannel.onReconnect,
-                                )
+                            if (orbitChannel != null && !orbitDevView) Column(Modifier.fillMaxWidth()) {
+                                if (inputStyle == UserPreferencesManager.INPUT_STYLE_CLASSIC) {
+                                    chatSettingsBar(Modifier.align(Alignment.End).padding(end = 4.dp))
+                                }
+                                if (orbitChannel.ready) {
+                                    com.ai.assistance.operit.ui.features.orbit.OrbitWeixinChannelFooter(
+                                        loginExpired = orbitChannel.loginExpired,
+                                        onReconnect = orbitChannel.onReconnect,
+                                    )
+                                }
                             }
                         }
                     }

@@ -232,7 +232,10 @@ fun ClassicChatSettingsBar(
     }
     val injectNotes by remember(notesSettings) { notesSettings.observeInjectNotes() }
         .collectAsState(initial = notesSettings.shouldInjectNotes())
-    LaunchedEffect(Unit) {
+    // An Orbit's menu has no memory section, so it never needs the names.
+    val orbitLook = com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatLook.current
+    LaunchedEffect(orbitLook) {
+        if (orbitLook) return@LaunchedEffect
         val profileIds = userPreferencesManager.memorySpaceListFlow.first()
         preferenceProfiles =
                 profileIds.map { id -> userPreferencesManager.getMemorySpaceFlow(id).first() }
@@ -241,7 +244,8 @@ fun ClassicChatSettingsBar(
     // 获取聊天设置按钮右边距设置
     val chatSettingsBarRightMargin by
             userPreferencesManager.chatSettingsButtonEndPadding.collectAsState(initial = 2f)
-    val inputMenuToggles = InputMenuTogglePluginRegistry.changeVersion.collectAsState().value.let {
+    // Plugins' menu entries are built when the menu opens, so showing the button runs no plugin hook.
+    val inputMenuToggles = if (!showMenu) emptyList() else InputMenuTogglePluginRegistry.changeVersion.collectAsState().value.let {
         InputMenuTogglePluginRegistry.createToggles(
             params = InputMenuToggleHookParams(
                 context = context,
