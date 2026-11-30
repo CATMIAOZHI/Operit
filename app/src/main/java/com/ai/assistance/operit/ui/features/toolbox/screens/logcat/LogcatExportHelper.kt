@@ -52,6 +52,11 @@ object LogcatExportHelper {
     /** Out of the system backup: these hold chat pieces and stay on the phone until the user exports them. */
     private fun crashLogDir(context: Context) = File(context.noBackupFilesDir, CRASH_LOG_DIR)
 
+    fun cleanUpSavedCrashes(context: Context) {
+        runCatching { pruneCrashLogs(crashLogDir(context)) }
+            .onFailure { AppLogger.w("LogcatExportHelper", "Could not clean up saved crashes", it) }
+    }
+
     /**
      * Called in the crashing process, after its log reached the file. Keeps the crash under one id:
      * "crashed_<id>.report" holds [crashReport] and whether the log was fully written ([flushed]),
@@ -544,7 +549,7 @@ object LogcatExportHelper {
                 }
                 var anyIn = false
                 var anyFailed = false
-                var logIn = false
+                var fullLogIn = false
                 // What went in, not what was looked for: a whole zip copied, the report's own first line.
                 var wholeZipIn = false
                 var reportFlushed = false
@@ -560,6 +565,16 @@ object LogcatExportHelper {
                             return@forEach
                         } catch (_: java.io.IOException) { anyFailed = true; return@forEach }
                         input.use { source ->
+                            val rawLog = saved.name.endsWith(".log")
+                            val offset = try {
+                                if (rawLog) {
+                                    (source.channel.size() - CRASH_LOG_TAIL_BYTES).coerceAtLeast(0L)
+                                        .also { if (it > 0L) source.channel.position(it) }
+                                } else 0L
+                            } catch (_: java.io.IOException) {
+                                anyFailed = true
+                                return@forEach
+                            }
                             zip.putNextEntry(ZipEntry("crash-logs/${saved.name}"))
                             var readError: java.io.IOException? = null
                             val buffer = ByteArray(64 * 1024)
@@ -573,7 +588,7 @@ object LogcatExportHelper {
                             zip.closeEntry()
                             if (readError == null) {
                                 anyIn = true
-                                if (saved.name.endsWith(".log")) logIn = true
+                                if (rawLog && offset == 0L) fullLogIn = true
                                 if (saved.name.endsWith(".zip") && !isPartialZip(saved)) wholeZipIn = true
                                 if (saved.name.endsWith(".report")) reportFlushed = head?.startsWith("flushed=true\n") == true
                             } else {
@@ -599,7 +614,7 @@ object LogcatExportHelper {
                         // Not whole: a file of it could not be read, or no whole zip and its log is
                         // missing or was not fully written when it crashed.
                         val whole = !anyFailed &&
-                            (wholeZipIn || (logIn && (reportFlushed || crashedFlushedId(dir, id))))
+                            (wholeZipIn || (fullLogIn && (reportFlushed || crashedFlushedId(dir, id))))
                         if (!whole) crashLogsPartial++
                     }
                 }

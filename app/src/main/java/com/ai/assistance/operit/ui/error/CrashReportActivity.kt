@@ -98,10 +98,10 @@ class CrashReportViewModel(application: Application) : AndroidViewModel(applicat
      * Opens the crashed run's log (moved aside under [crashId] when it crashed), then keeps it with
      * [report] in the app's files, so it survives the next start even when the user never exports it
      * here. A crash with an id whose log could not be moved has the report alone: the live log is
-     * another run's by now. Only without an id (nothing could be kept) the live log is read. Once
-     * per crash page, not again on rotation.
+     * another run's by now. The live log is a fallback only for main-process crashes for which
+     * nothing could be kept. Once per crash page, not again on rotation.
      */
-    fun saveOnce(report: String, crashId: String?, flushed: Boolean) {
+    fun saveOnce(report: String, crashId: String?, flushed: Boolean, mainProcessCrash: Boolean) {
         if (autoSave != null) return
         logFlushed = flushed
         this.crashId = crashId
@@ -120,7 +120,11 @@ class CrashReportViewModel(application: Application) : AndroidViewModel(applicat
                     if (log == null) savedZip = LogcatExportHelper.savedZipFor(context, crashId)
                     return@launch
                 }
-                val source = if (crashId != null) aside else AppLogger.getLogFile()
+                val source = when {
+                    crashId != null -> aside
+                    mainProcessCrash -> AppLogger.getLogFile()
+                    else -> null
+                }
                 // The export's handle is opened first, before the save may remove the moved log; the
                 // saving one where it is used, so it is always closed.
                 keepExportLog(LogcatExportHelper.LogSnapshot.openOrNull(source))
@@ -185,6 +189,7 @@ class CrashReportActivity : ComponentActivity() {
         const val EXTRA_STACK_TRACE = "extra_stack_trace"
         const val EXTRA_CRASHED_LOG = "extra_crashed_log"
         const val EXTRA_LOG_FLUSHED = "extra_log_flushed"
+        const val EXTRA_MAIN_PROCESS_CRASH = "extra_main_process_crash"
         private const val MAX_CRASH_REPORT_CHARS = 24_000
     }
 
@@ -201,6 +206,7 @@ class CrashReportActivity : ComponentActivity() {
             stackTrace,
             intent.getStringExtra(EXTRA_CRASHED_LOG),
             intent.getBooleanExtra(EXTRA_LOG_FLUSHED, true),
+            intent.getBooleanExtra(EXTRA_MAIN_PROCESS_CRASH, false),
         )
         setContent { OperitUtilityTheme { CrashReportScreen(stackTrace = stackTrace) } }
     }

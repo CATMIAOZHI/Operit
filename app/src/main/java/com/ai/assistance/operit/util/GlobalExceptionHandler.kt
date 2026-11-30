@@ -60,6 +60,7 @@ class GlobalExceptionHandler(
                         putExtra(CrashReportActivity.EXTRA_STACK_TRACE, stackTrace)
                         putExtra(CrashReportActivity.EXTRA_CRASHED_LOG, crashId)
                         putExtra(CrashReportActivity.EXTRA_LOG_FLUSHED, logFlushed)
+                        putExtra(CrashReportActivity.EXTRA_MAIN_PROCESS_CRASH, mainProcess)
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
                     }
             context.startActivity(intent)

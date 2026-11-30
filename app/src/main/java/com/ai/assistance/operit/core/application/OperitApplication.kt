@@ -262,6 +262,10 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
                     if (compatibilityFailure == null) {
                         mainApplicationInitialized = true
                         MemoryDiagnostics.start(this)
+                        if (isMainAppProcess()) applicationScope.launch {
+                            com.ai.assistance.operit.ui.features.toolbox.screens.logcat.LogcatExportHelper
+                                .cleanUpSavedCrashes(applicationContext)
+                        }
                         MainApplicationInitResult.Initialized
                     } else {
                         MainApplicationInitResult.CompatibilityInitializationFailed(
