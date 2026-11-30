@@ -10042,6 +10042,7 @@
     <string name="orbit_vault_usage_caller">%1$s · %2$d 次 · %3$s</string>
     <string name="orbit_vault_usage_orbit">Orbit 自己（聊天、终端、网络请求）</string>
     <string name="orbit_vault_usage_browser">浏览器里填写</string>
+    <string name="orbit_vault_usage_subagent">子代理（浏览器填写、网络请求）</string>
     <string name="orbit_vault_usage_hook">hook「%1$s」</string>
     <string name="orbit_vault_usage_hook_unnamed">后台检查</string>
     <string name="orbit_vault_usage_package">工具包 %1$s</string>
