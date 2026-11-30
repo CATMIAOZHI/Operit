@@ -721,16 +721,23 @@ fun BubbleUserMessageComposable(
 
     // 内容预览对话框
     if (enableDialogs && showContentPreview.value) {
-        // In Orbit a file the user sent opens in Orbit's own viewers, like the files Orbit sends.
+        // In Orbit a file the user sent opens in Orbit first, like the files Orbit sends: its own
+        // viewer, or a page to open it in another app or share it.
         val selected = selectedChatAttachment.value
         val orbitFile = remember(selected, orbitLook) {
-            selected?.takeIf { orbitLook }?.let { java.io.File(it.id) }?.takeIf {
-                it.isAbsolute && it.isFile &&
-                    com.ai.assistance.operit.ui.features.orbit.OrbitMediaPreview.canPreview(it.name)
+            selected?.takeIf { orbitLook }?.let { java.io.File(it.id) }?.takeIf { file ->
+                // Orbit's viewers go by the file's name; one they cannot show but the old window can
+                // (by its type or its text, e.g. "README" or ".oga") stays there.
+                val oldViews = com.ai.assistance.operit.ui.features.chat.components.attachments.attachmentViewerShows(selected)
+                file.isAbsolute && file.isFile &&
+                    (com.ai.assistance.operit.ui.features.orbit.OrbitMediaPreview.canPreview(file.name) || !oldViews)
             }
         }
         if (orbitFile != null) {
-            com.ai.assistance.operit.ui.features.orbit.OrbitMediaPreview.Screen(orbitFile) { showContentPreview.value = false }
+            com.ai.assistance.operit.ui.features.orbit.OrbitMediaPreview.Screen(
+                orbitFile, name = selected?.filename?.ifBlank { null } ?: orbitFile.name,
+                mime = selected?.mimeType,
+            ) { showContentPreview.value = false }
         } else {
             AttachmentViewerDialog(
                 visible = true,

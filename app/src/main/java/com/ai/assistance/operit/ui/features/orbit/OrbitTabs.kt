@@ -2323,12 +2323,12 @@ private fun OrbitBuildsPage(
     var deletingUpload by remember { mutableStateOf<com.ai.assistance.operit.features.orbit.OrbitUploads.Upload?>(null) }
     // Deleting a made file is permanent, so it asks first.
     var deletingMade by remember { mutableStateOf<String?>(null) }
-    // Pictures, videos, sounds and plain text open in Orbit's own viewer; anything else goes to another app.
+    // Every file opens in Orbit first: its own viewer, or a page to open it in another app or share it.
     var previewFile by remember { mutableStateOf<java.io.File?>(null) }
     fun viewFile(fileOf: () -> java.io.File) {
         val file = runCatching(fileOf).getOrNull()
-        if (file != null && file.isFile && OrbitMediaPreview.canPreview(file.name)) previewFile = file
-        else openOrbitFile(context, fileOf)
+        if (file != null && file.isFile) previewFile = file
+        else openOrbitFile(context, fileOf = fileOf)
     }
     val action = rememberAction()
     // Quotes one file in the chat; the file is found off the main thread, as opening does.

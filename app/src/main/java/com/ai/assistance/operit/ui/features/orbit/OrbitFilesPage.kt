@@ -526,12 +526,16 @@ private fun orbitFileUri(context: android.content.Context, file: java.io.File) =
 private fun mimeOf(file: java.io.File) =
     android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
 
-/** Opens one of Orbit's files in another app. */
-internal fun openOrbitFile(context: android.content.Context, fileOf: () -> java.io.File) {
+/** A known type ([known], e.g. a sent attachment's) before the one its name suggests. */
+private fun typeOf(file: java.io.File, known: String?) =
+    known?.trim()?.lowercase()?.takeIf { '/' in it && it != "application/octet-stream" } ?: mimeOf(file)
+
+/** Opens one of Orbit's files in another app; [mime] is its type when known. */
+internal fun openOrbitFile(context: android.content.Context, mime: String? = null, fileOf: () -> java.io.File) {
     try {
-        val file = fileOf()
+        val file = fileOf().takeIf { it.isFile } ?: throw java.io.FileNotFoundException()
         val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
-            .setDataAndType(orbitFileUri(context, file), mimeOf(file))
+            .setDataAndType(orbitFileUri(context, file), typeOf(file, mime))
             .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
         // This app takes any file too ("open with"); opening one here would only bring it back as a
@@ -559,11 +563,11 @@ internal fun openOrbitFile(context: android.content.Context, fileOf: () -> java.
     }
 }
 
-/** Shares one of Orbit's files through the system share sheet. */
-internal fun shareOrbitFile(context: android.content.Context, fileOf: () -> java.io.File) {
+/** Shares one of Orbit's files through the system share sheet; [mime] is its type when known. */
+internal fun shareOrbitFile(context: android.content.Context, mime: String? = null, fileOf: () -> java.io.File) {
     try {
-        val file = fileOf()
-        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).setType(mimeOf(file))
+        val file = fileOf().takeIf { it.isFile } ?: throw java.io.FileNotFoundException()
+        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).setType(typeOf(file, mime))
             .putExtra(android.content.Intent.EXTRA_STREAM, orbitFileUri(context, file))
             .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
         context.startActivity(android.content.Intent.createChooser(intent, file.name).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
