@@ -55,7 +55,7 @@ App 默认内置 Cefrium（内核压缩存放，约多 100 MB 下载），只发
 
 - 原因：Chromium 的渲染进程运行在 isolated 沙盒里。SELinux 的 `isolated_app` 域不能执行应用私有目录里下载的 `.so`；经 Binder 传入的 FD 也只有读和映射权限，没有执行权限。内核必须装在 APK 里（`apk_data_file` 没有这个限制）。
 - 之后的更新走差异补丁（nightly 和正式版都默认先试补丁，见 `docs/agent/dev-to-main-promotion.md` 第 9 节）：补丁按 APK 里的文件逐个比较，内核没变时补丁里没有内核。跳过了几个版本或补丁失败时，仍下载完整 APK（带浏览器版就是大包）。
-- 最低系统 Android 10（Cefrium 0.21.0 仍是 minSdk 29）。从普通版升级上来的第一次更新，补丁会带上整个内核，接近下载完整包。
+- 最低系统 Android 10（`minSdk 29`）。从普通版升级上来的第一次更新，补丁会带上整个内核，接近下载完整包。
 - 还在用 Android 8、9 的老版本，检查更新时仍会拿到新包，但系统会拒绝安装（minSdk 29）；已发出去的旧版代码改不了，只能在发版说明里写明。
 - 不采用附加安装包（feature split）：系统要求所有 split 的 versionCode 一致，App 每次更新都要连浏览器模块一起重下，而且安装时要系统确认、应用会重启。
 - 不采用关闭渲染进程沙盒、直接加载私有目录里内核的做法：网页一旦攻破内核，就能读到应用里的 API Key、聊天记录和登录状态。
@@ -105,10 +105,10 @@ Cefrium 维护者在 [orbit#1](https://github.com/CATMIAOZHI/orbit/issues/1)（�
 
 ## 第二版接入进度
 
-1. 工具链与构建开关（2026-11-16，已完成）：Gradle 升到 9.7.1、AGP 升到 9.4.0，普通版仍用 JDK 21/17 构建，单测通过。命令行加 `-PoperitBrowser=true` 打出带浏览器版：加入 Cefrium 插件和 `cefrium-sdk:0.21.0`，`minSdk 29`，`BuildConfig.BROWSER_ENGINE_BUILT_IN = true`，需要 JDK 25。arm64 调试包：普通版 166 MB，带浏览器版 308 MB（`libcef.so` 压缩后 93 MB，`icudtl.dat` 9 MB）。用法见 `docs/agent/build-guide.md`。
+1. 工具链与构建开关（2026-11-16，已完成）：Gradle 升到 9.7.1、AGP 升到 9.4.0，普通版仍用 JDK 21/17 构建，单测通过。命令行加 `-PoperitBrowser=true` 打出带浏览器版：加入 Cefrium 插件和 `cefrium-sdk:0.21.0`，`minSdk 29`，`BuildConfig.BROWSER_ENGINE_BUILT_IN = true`，需要 JDK 25。arm64 调试包：普通版 166 MB，带浏览器版 308 MB（`libcef.so` 压缩后 93 MB，`icudtl.dat` 9 MB）。用法见 `docs/agent/build-guide.md`。2026-12-01 升到 Cefrium 0.23.0（Chromium 158.0.8127.18）：0.23 的 Gradle 插件把各 Chromium 包的 R 写成非 final，我们 1.6 万条字符串会超出 Java 类的上限（"代码过长""常量过多"），`app/build.gradle.kts` 在生成后改回 final（本 App 不用 R8 资源压缩，不受影响）；语言改用公开的 `setAcceptLanguages`；从 0.22 起引擎的 `CefriumAppComponentFactory` 让 App 的 `Application` 不在引擎子进程里运行。0.23 起引擎会自己把 iframe 里打开其他 App 的链接（`tel:`、`intent:` 等）交给系统，App 现在在 `onBeforeNavigate` 里让用户点击的这类子框架链接也先走「打开外部应用」确认，没有点击的（广告、隐藏框架自动跳转）直接拦下不提示，子框架的网页内容（http、about、blob、data 等）照常加载。还没接入的上游新能力：网页 `<input capture>` 仍打开文件选择（按 `accept` 过滤），不直接开相机；视频画中画需要绑定 Activity 的原生窗口，我们是离屏渲染，用不了。
 2. 引擎接入（2026-11-17，已完成，待真机验证）：带浏览器版的所有浏览器标签页都跑在离屏 Cefrium 上（`app/src/browser/java`），普通版保持 WebView（`app/src/webview/java` 里是空实现）。主应用用引擎默认 Profile，Orbit 用 `orbit-<id>` Profile；CDP 走 `executeDevToolsMethod`；引擎建页失败时这个标签页自动回退 WebView。模拟器（x86_64 包）实测通过：打开网页、UA 与 Client Hints（Google Chrome 品牌、无 Cefrium 字样）、截图、点击、中文输入、GitHub 严格 CSP 登录页填字、读 DOM、异步 JS、网络日志状态码、确认弹窗、新窗口、下载交给 App 下载列表、真人触摸、App 在后台继续工作、两套登录不串号。接入中踩到的坑：
    - 引擎的网页进程和 GPU 进程也会创建 `OperitApplication`；沙盒进程不能注册广播，原来会一启动就崩，网页永远加载不出来。现在这些子进程跳过 App 初始化。
-   - Cefrium 0.21 的 DevTools 消息编号会错位：浏览器建好前发的调用要等到第一次开始加载才发出，建好后发的调用立即发出；后者插队后前者被 CEF 改号，之后这个标签页的每个 DevTools 调用（包括带返回值的执行 JS）都被拒绝，回复也会对错号。新窗口每次都会触发。现在每个标签页在第一次开始加载前不发任何 DevTools 调用，先在 App 里排队。源码：`libcef/browser/android/cefrium_sdk_devtools.cc`（`ExecuteDevTools` 比较返回编号）、`cefrium_sdk_handlers.h`（`OnLoadStart` 才放行排队的调用）。
+   - Cefrium 0.21 的 DevTools 消息编号会错位：浏览器建好前发的调用要等到第一次开始加载才发出，建好后发的调用立即发出；后者插队后前者被 CEF 改号，之后这个标签页的每个 DevTools 调用（包括带返回值的执行 JS）都被拒绝，回复也会对错号。新窗口每次都会触发。现在每个标签页在第一次开始加载前不发任何 DevTools 调用，先在 App 里排队。源码：`libcef/browser/android/cefrium_sdk_devtools.cc`（`ExecuteDevTools` 比较返回编号）、`cefrium_sdk_handlers.h`（`OnLoadStart` 才放行排队的调用）。我们报给上游（[cef-android#23](https://codeberg.org/cefrium/cef-android/issues/23)），0.23.0 已修：建好后的调用也排在前面的后面。App 里的排队仍保留，因为第一次加载没开始就停了时，引擎会一直压着调用，App 这边在加载停止或出错时放行。
    - 文档开头脚本运行时 `window.cefriumQuery` 可能还没注入，新窗口的第一个页面也可能错过开头脚本；App 的脚本桥改成调用时才找 `cefriumQuery`，并在每次执行 JS 前补上。
    - 新窗口的设置（脚本通道、各种回调）也被引擎扣到第一个页面提交时才生效；第一次加载没提交就停了（比如直接变成下载），窗口就一直半残。现在这种窗口会自动加载一次 `about:blank`，DevTools 排队也在加载停止或出错时放行。
    - 引擎的查询通道只能回答发起查询的那个框架，也不支持一次查询多次回答；页面里的子框架靠一个一直挂着的 listen 查询批量收回复（用户脚本在 iframe 里要靠它拿到启动数据）。

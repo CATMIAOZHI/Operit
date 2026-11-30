@@ -44,6 +44,19 @@ if (browserBuild && !JavaVersion.current().isCompatibleWith(JavaVersion.toVersio
     )
 }
 if (browserBuild) apply(plugin = "com.cefrium")
+if (browserBuild) {
+    // Cefrium 0.23 writes each Chromium package's R (all of the app's ids) non-final, for R8's
+    // resource shrinking, which this app does not use. Non-final ids are set in the class's static
+    // initializer, and our 16,000 strings pass the JVM's limits ("code too large", "too many
+    // constants"); final ones, as up to 0.22, are constants javac takes as they are.
+    tasks.matching { it.name.startsWith("generateCefriumR") }.configureEach {
+        doLast {
+            outputs.files.asFileTree.matching { include("**/R.java") }.forEach { file ->
+                file.writeText(file.readText().replace("\n    public static int", "\n    public static final int"))
+            }
+        }
+    }
+}
 
 val verifyScriptExecutionReceiverManifests =
     tasks.register("verifyScriptExecutionReceiverManifests") {
@@ -425,7 +438,7 @@ if (readmeShots == null) {
 }
 
 dependencies {
-    if (browserBuild) implementation("com.cefrium:cefrium-sdk:0.21.0")
+    if (browserBuild) implementation("com.cefrium:cefrium-sdk:0.23.0")
     // Keep this alpha set in sync with compose-bom-alpha 2026.09.00.
     implementation("androidx.a2ui.compose:compose-runtime:1.0.0-alpha01")
     implementation("androidx.a2ui.compose:compose-ui:1.0.0-alpha01")

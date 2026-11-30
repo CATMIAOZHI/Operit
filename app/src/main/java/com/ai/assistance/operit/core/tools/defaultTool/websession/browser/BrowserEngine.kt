@@ -123,8 +123,11 @@ internal interface BrowserPageEvents {
     fun onUrlChanged(url: String)
     fun onPageFinished(url: String)
     fun onTitleChanged(title: String)
-    /** A main-frame navigation the page starts; true cancels it (for example to open another app). */
-    fun shouldOverrideNavigation(url: String): Boolean
+    /**
+     * A navigation the page starts; true cancels it (for example to open another app). A frame's
+     * ([mainFrame] false) comes here only for a link to another app, never for its web content.
+     */
+    fun shouldOverrideNavigation(url: String, mainFrame: Boolean = true): Boolean
     fun onSslError(url: String, reason: String)
     fun onRenderProcessGone(crashed: Boolean)
     fun onConsoleMessage(level: String, message: String, sourceId: String?, lineNumber: Int?)
