@@ -58,13 +58,35 @@ private val toolExecutionMetadataAttributeRegex = Regex(
     RegexOption.IGNORE_CASE,
 )
 
+/**
+ * Rewrites each tool result as `<name attrs-without-metadata>body</name>`. Every tool round runs
+ * this over the whole history, so a text is only copied when some result actually changes (its
+ * metadata goes, or its closing tag is written differently from its opening); otherwise the same
+ * String comes back. The body is never cut out on its own.
+ */
 internal fun stripToolExecutionMetadataFromToolResults(content: String): String {
-    return ChatMarkupRegex.toolResultTagWithAttrs.replace(content) { matchResult ->
-        val tagName = matchResult.groupValues[1]
-        val attrs = toolExecutionMetadataAttributeRegex.replace(matchResult.groupValues[2], "")
-        val body = matchResult.groupValues[3]
-        "<$tagName$attrs>$body</$tagName>"
+    val matcher = ChatMarkupRegex.toolResultTagWithAttrs.toPattern().matcher(content)
+    var output: StringBuilder? = null
+    var copied = 0
+    while (matcher.find()) {
+        val tagName = content.substring(matcher.start(1), matcher.end(1))
+        val rawAttrs = content.substring(matcher.start(2), matcher.end(2))
+        val attrs = toolExecutionMetadataAttributeRegex.replace(rawAttrs, "")
+        // The match ends with "</" + closing name + ">".
+        val closingStart = matcher.end(3) + 2
+        val closingLength = matcher.end() - 1 - closingStart
+        val sameClosing = closingLength == tagName.length &&
+            content.regionMatches(closingStart, tagName, 0, tagName.length, ignoreCase = false)
+        if (attrs == rawAttrs && sameClosing) continue
+        val builder = output ?: StringBuilder(content.length).also { output = it }
+        builder.append(content, copied, matcher.start())
+            .append('<').append(tagName).append(attrs).append('>')
+            .append(content, matcher.start(3), matcher.end(3))
+            .append("</").append(tagName).append('>')
+        copied = matcher.end()
     }
+    val builder = output ?: return content
+    return builder.append(content, copied, content.length).toString()
 }
 
 internal fun mergeToolResultImageLinksForHistory(
@@ -1032,8 +1054,13 @@ class ConversationService(
     }
 
     private fun normalizeToolResultMarkupForModel(content: String): String {
-        val contentWithoutExecutionMetadata =
-            stripToolExecutionMetadataFromToolResults(content)
+        // Every tool round runs this over the whole history; a message with nothing to rewrite
+        // must not be copied by the regex each time.
+        if (!content.contains("<tool_result", ignoreCase = true)) return content
+        val contentWithoutExecutionMetadata = stripToolExecutionMetadataFromToolResults(content)
+        if (!contentWithoutExecutionMetadata.contains(APPLY_FILE_TOOL_NAME, ignoreCase = true)) {
+            return contentWithoutExecutionMetadata
+        }
         return ChatMarkupRegex.toolResultTagWithAttrs.replace(contentWithoutExecutionMetadata) { matchResult ->
             val tagName = matchResult.groupValues[1]
             val attrs = matchResult.groupValues[2]

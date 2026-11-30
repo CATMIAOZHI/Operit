@@ -13,8 +13,13 @@ class TokenCacheManager {
      * cached, and background tasks share the model with the chat, so the estimate takes the
      * longest prefix any of them shares. A request whose system prompt or tools changed shares
      * nothing and counts as a miss.
+     *
+     * Only a fingerprint of each message is kept: every chat (and every subagent) keeps its
+     * provider for the life of the process, and holding the text itself kept each chat's whole
+     * history, four times over for the tools-plus-system entry, in memory until the app died.
      */
-    private class Sent(val history: List<Pair<String, String>>, val tokens: Int)
+    private class Sent(val history: List<Fingerprint>, val tokens: Int)
+    private data class Fingerprint(val role: String, val content: ContentFingerprint)
     private val recent = ArrayDeque<Sent>()
     private val recentLimit = 4
     
@@ -122,8 +127,9 @@ class TokenCacheManager {
         }
 
         // 找到与最近几次请求（均包含工具定义）的最长公共前缀
-        val best = recent.maxByOrNull { findCommonPrefixLength(historyWithTools, it.history) }
-        val commonPrefixLength = best?.let { findCommonPrefixLength(historyWithTools, it.history) } ?: 0
+        val fingerprints = historyWithTools.map { (role, content) -> Fingerprint(role, ContentFingerprint.of(content)) }
+        val best = recent.maxByOrNull { findCommonPrefixLength(fingerprints, it.history) }
+        val commonPrefixLength = best?.let { findCommonPrefixLength(fingerprints, it.history) } ?: 0
 
         AppLogger.d("TokenCacheManager", "聊天历史比较: 当前=${historyWithTools.size}, 之前=${best?.history?.size ?: 0}, 公共前缀=${commonPrefixLength}")
         
@@ -158,7 +164,7 @@ class TokenCacheManager {
             // 记录本次请求（包含工具定义），它取代被它延长的旧记录
             if (chatHistory.isNotEmpty()) {
                 if (best != null && commonPrefixLength == best.history.size) recent.remove(best)
-                recent.addFirst(Sent(historyWithTools, saturatedTokenSum(cachedTokens, newTokens)))
+                recent.addFirst(Sent(fingerprints, saturatedTokenSum(cachedTokens, newTokens)))
                 while (recent.size > recentLimit) recent.removeLast()
             }
 
@@ -191,8 +197,8 @@ class TokenCacheManager {
      * 找到两个聊天历史列表的公共前缀长度
      */
     private fun findCommonPrefixLength(
-        current: List<Pair<String, String>>,
-        previous: List<Pair<String, String>>
+        current: List<Fingerprint>,
+        previous: List<Fingerprint>
     ): Int {
         val minLength = minOf(current.size, previous.size)
         var commonLength = 0
