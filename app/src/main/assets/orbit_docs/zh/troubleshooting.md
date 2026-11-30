@@ -24,7 +24,7 @@ git 能用时就用 git，不要改用 REST 接口一个个造 blob、tree、com
 
 症状：`terminal` 返回 `status: running` 和 `runId`，`output` 是空的。
 
-- 命令还在跑。用 `terminal_wait` 带上 `runId` 继续等，拿到最新输出和结束状态；不想等了用 `terminal_cancel`。
+- 命令还在跑。用 `terminal_wait` 带上 `runId` 继续等，通常只传 `runId`（默认最多等 10 秒，命令结束或收到新聊天消息时提前返回），拿到最新输出和结束状态；不想等了用 `terminal_cancel`。
 - 不用另开命令去猜进程还在不在、产物有没有生成。
 - 日志很长的命令（编译、下载）把输出重定向到文件，结束后再读需要的部分。
 

@@ -2998,6 +2998,7 @@ class EnhancedAIService private constructor(
                 liveAssistantContent = liveAssistantContent,
                 workspacePath = context.workspacePath,
                 workspaceEnv = context.workspaceEnv,
+                turnInputInbox = context.turnInputInbox,
                 isSubagent = isSubTask,
                 subagentToolLoopGuard =
                     context.subagentToolLoopGuard.takeIf {
