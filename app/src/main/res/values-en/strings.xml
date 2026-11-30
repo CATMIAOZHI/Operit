@@ -10067,6 +10067,7 @@
     <string name="orbit_vault_usage_caller">%1$s · %2$d× · %3$s</string>
     <string name="orbit_vault_usage_orbit">Orbit itself (chat, terminal, requests)</string>
     <string name="orbit_vault_usage_browser">Filled in the browser</string>
+    <string name="orbit_vault_usage_subagent">A subagent (browser fill, web requests)</string>
     <string name="orbit_vault_usage_hook">Hook \"%1$s\"</string>
     <string name="orbit_vault_usage_hook_unnamed">background check</string>
     <string name="orbit_vault_usage_package">Package %1$s</string>
