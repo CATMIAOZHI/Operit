@@ -173,7 +173,7 @@ fun AttachmentViewerDialog(
         if (!isTextLike) return@produceState
         val f = file ?: return@produceState
 
-        if (f.length() > 512 * 1024) {
+        if (f.length() > TEXT_READ_LIMIT) {
             value = null
             return@produceState
         }
@@ -366,6 +366,20 @@ fun AttachmentViewerDialog(
         }
     }
 }
+
+/**
+ * Whether this window shows [attachment] itself: its text (written in, or a text file up to the
+ * size this window reads), or a picture, sound or video by its type, judged as the window does.
+ */
+internal fun attachmentViewerShows(attachment: ChatAttachment): Boolean {
+    val mt = attachment.mimeType
+    return attachment.content.isNotBlank() ||
+        (isTextLikeMimeType(mt) && attachment.size <= TEXT_READ_LIMIT) ||
+        mt.startsWith("image/") || mt.startsWith("audio/") || mt.startsWith("video/")
+}
+
+/** The largest text file this window reads itself. */
+private const val TEXT_READ_LIMIT = 512 * 1024L
 
 private fun isTextLikeMimeType(mimeType: String): Boolean {
     val mt = mimeType.lowercase().substringBefore(';')

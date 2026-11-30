@@ -535,10 +535,10 @@ private fun AttachmentCard(card: JSONObject) {
         return
     }
     var previewing by remember { mutableStateOf(false) }
-    val previewable = current != null && OrbitMediaPreview.canPreview(name)
     val ext = name.substringAfterLast('.', "").uppercase().take(5)
     val size = card.optLong("size", -1L)
-    val label = stringResource(if (previewable) R.string.orbit_chat_text_desc else R.string.orbit_chat_file_desc, name)
+    // Every file opens in Orbit first, so tapping is always "view".
+    val label = stringResource(R.string.orbit_chat_text_desc, name)
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = androidx.compose.ui.graphics.Color.Transparent,
@@ -546,8 +546,8 @@ private fun AttachmentCard(card: JSONObject) {
             .orbitCardGestures(onClick = {
                 when {
                     inApp != null -> inApp()
-                    previewable -> previewing = true
-                    else -> current?.let { f -> openOrbitFile(context) { f } }
+                    // Any file opens in Orbit first; one it cannot show gets its own page to open or share it.
+                    current != null -> previewing = true
                 }
             }, enabled = current != null)
             .semantics(mergeDescendants = true) { contentDescription = label },
@@ -569,7 +569,7 @@ private fun AttachmentCard(card: JSONObject) {
             }
         }
     }
-    if (previewing && current != null) OrbitMediaPreview.Screen(current) { previewing = false }
+    if (previewing && current != null) OrbitMediaPreview.Screen(current, onDismiss = { previewing = false }, name = name)
 }
 
 private class Found(val done: Boolean, val file: File?)

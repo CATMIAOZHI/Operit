@@ -33,7 +33,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,7 +58,6 @@ fun AttachmentChip(
     /** Whether tapping a picture opens it full screen. */
     openable: Boolean = false,
 ) {
-    val context = LocalContext.current
     val isImage = attachmentInfo.mimeType.startsWith("image/")
     val icon: ImageVector = if (isImage) Icons.Default.Image else Icons.Default.Description
     val chipShape = RoundedCornerShape(13.dp)
@@ -136,12 +134,8 @@ fun AttachmentChip(
                     .clip(chipShape)
                     .then(
                         if (canOpen) Modifier.clickable(onClickLabel = androidx.compose.ui.res.stringResource(R.string.attachment_edit_open)) {
-                            val file = previewFile ?: return@clickable
-                            val name = attachmentInfo.fileName.ifBlank { file.name }
-                            val preview = com.ai.assistance.operit.ui.features.orbit.OrbitMediaPreview
-                            // The viewer goes by the stored copy's own name; both must agree.
-                            if (preview.canPreview(name) && preview.canPreview(file.name)) previewing = true
-                            else com.ai.assistance.operit.ui.features.orbit.openOrbitFile(context) { file }
+                            // Opens in Orbit first; a file it cannot show gets a page to open or share it.
+                            if (previewFile != null) previewing = true
                         } else Modifier
                     ),
             shape = chipShape,
@@ -181,7 +175,12 @@ fun AttachmentChip(
             }
         }
         if (previewing && previewFile != null) {
-            com.ai.assistance.operit.ui.features.orbit.OrbitMediaPreview.Screen(previewFile) { previewing = false }
+            com.ai.assistance.operit.ui.features.orbit.OrbitMediaPreview.Screen(
+                previewFile,
+                onDismiss = { previewing = false },
+                name = attachmentInfo.fileName.ifBlank { previewFile.name },
+                mime = attachmentInfo.mimeType,
+            )
         }
     }
 }
