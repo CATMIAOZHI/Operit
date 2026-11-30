@@ -9331,7 +9331,6 @@
     <string name="orbit_quota_mode_tokens">Tokens</string>
     <string name="orbit_quota_mode_tokens_desc">The number of tokens used, whatever the model costs</string>
     <string name="orbit_quota_money_unit">USD</string>
-    <string name="orbit_quota_unpriced">This week %1$d call(s) had no cost (%2$s most likely has no price), so they were not counted. You can add the price in Model pricing.</string>
     <string name="orbit_quota_confirm_prompt">Counted by spending by default: %1$s a week, with %2$s extra. Tap Change allowances to check it; once you save, this note goes away.</string>
     <string name="orbit_quota_weekly_field">Weekly allowance</string>
     <string name="orbit_quota_extra_field">Extra allowance</string>
