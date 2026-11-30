@@ -70,13 +70,103 @@ class CrashReportViewModel(application: Application) : AndroidViewModel(applicat
         private set
     var result by mutableStateOf<LogcatExportResult?>(null)
         private set
+    /** The crash's own copy in the app's files is still being written; reopening waits for it. */
+    var saving by mutableStateOf(false)
+        private set
+    var reopening by mutableStateOf(false)
+        private set
+    private var autoSave: kotlinx.coroutines.Job? = null
+    private var manualExport: kotlinx.coroutines.Job? = null
+    /** Done once [exportLog] and [savedZip] are set. */
+    private val opened = kotlinx.coroutines.CompletableDeferred<Unit>()
+    @Volatile private var exportLog: LogcatExportHelper.LogSnapshot? = null
+    @Volatile private var savedZip: java.io.File? = null
+    /** Set once the page is gone: a handle opened after that is closed at once. */
+    private var cleared = false
+    private var logFlushed = true
+    private var crashId: String? = null
+
+    /** Keeps [snapshot] for exporting, or closes it when the page is already gone. */
+    private fun keepExportLog(snapshot: LogcatExportHelper.LogSnapshot?) {
+        val late = synchronized(this) {
+            if (cleared) true else { exportLog = snapshot; false }
+        }
+        if (late) runCatching { snapshot?.close() }
+    }
+
+    /**
+     * Opens the crashed run's log (moved aside under [crashId] when it crashed), then keeps it with
+     * [report] in the app's files, so it survives the next start even when the user never exports it
+     * here. A crash with an id whose log could not be moved has the report alone: the live log is
+     * another run's by now. Only without an id (nothing could be kept) the live log is read. Once
+     * per crash page, not again on rotation.
+     */
+    fun saveOnce(report: String, crashId: String?, flushed: Boolean) {
+        if (autoSave != null) return
+        logFlushed = flushed
+        this.crashId = crashId
+        val context: Application = getApplication()
+        saving = true
+        autoSave = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                // A crash past its 7 days keeps nothing: the page shows its report alone.
+                val expired = crashId != null && LogcatExportHelper.crashExpired(crashId)
+                val aside = crashId?.takeUnless { expired }?.let { LogcatExportHelper.crashedLog(context, it) }?.takeIf { it.isFile }
+                // Back after this process was ended: the crash's zip was already written. Its log,
+                // if still here (the zip could not hold it), is exported itself; else that zip.
+                if (crashId != null && !LogcatExportHelper.crashWaitsForZip(context, crashId)) {
+                    val log = LogcatExportHelper.LogSnapshot.openOrNull(aside)
+                    keepExportLog(log)
+                    if (log == null) savedZip = LogcatExportHelper.savedZipFor(context, crashId)
+                    return@launch
+                }
+                val source = if (crashId != null) aside else AppLogger.getLogFile()
+                // The export's handle is opened first, before the save may remove the moved log; the
+                // saving one where it is used, so it is always closed.
+                keepExportLog(LogcatExportHelper.LogSnapshot.openOrNull(source))
+                opened.complete(Unit)
+                LogcatExportHelper.LogSnapshot.openCrashTail(source).use {
+                    LogcatExportHelper.saveCrashLog(context, report, it, flushed, crashId)
+                }
+            } finally {
+                opened.complete(Unit)
+                saving = false
+            }
+        }
+    }
+
+    /** Reopens the app once the saving and any export are done: reopening ends this process. */
+    fun reopen(activity: Activity) {
+        if (reopening) return
+        reopening = true
+        viewModelScope.launch {
+            autoSave?.join()
+            manualExport?.join()
+            restartApp(activity)
+        }
+    }
+
+    override fun onCleared() {
+        val log = synchronized(this) {
+            cleared = true
+            exportLog.also { exportLog = null }
+        }
+        runCatching { log?.close() }
+    }
 
     fun export(report: String) {
-        if (exporting) return
+        // Not once reopening started: reopening ends this process and would cut the file off.
+        if (exporting || reopening) return
         exporting = true
-        viewModelScope.launch {
+        manualExport = viewModelScope.launch {
             try {
-                result = LogcatExportHelper.exportLogs(getApplication(), crashReport = report)
+                opened.await()
+                // Past its 7 days by now (the page stayed open): the report on screen goes alone.
+                val expired = crashId?.let(LogcatExportHelper::crashExpired) == true
+                result = LogcatExportHelper.exportLogs(
+                    getApplication(), crashReport = report, crashLog = exportLog.takeUnless { expired },
+                    sourceFlushed = logFlushed, savedCrashZip = savedZip.takeUnless { expired },
+                )
             } finally {
                 exporting = false
             }
@@ -93,6 +183,8 @@ class CrashReportActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_STACK_TRACE = "extra_stack_trace"
+        const val EXTRA_CRASHED_LOG = "extra_crashed_log"
+        const val EXTRA_LOG_FLUSHED = "extra_log_flushed"
         private const val MAX_CRASH_REPORT_CHARS = 24_000
     }
 
@@ -105,6 +197,11 @@ class CrashReportActivity : ComponentActivity() {
 
         AppLogger.e("CrashReportActivity", "Displaying crash report, chars=${stackTrace.length}")
         AppLogger.e("CrashReportActivity", "Stack trace:\n$stackTrace")
+        androidx.lifecycle.ViewModelProvider(this)[CrashReportViewModel::class.java].saveOnce(
+            stackTrace,
+            intent.getStringExtra(EXTRA_CRASHED_LOG),
+            intent.getBooleanExtra(EXTRA_LOG_FLUSHED, true),
+        )
         setContent { OperitUtilityTheme { CrashReportScreen(stackTrace = stackTrace) } }
     }
 }
@@ -148,14 +245,25 @@ fun CrashReportScreen(stackTrace: String) {
             }
 
             Spacer(Modifier.height(28.dp))
-            // Not while the file is written: reopening ends this process and would cut it off.
-            Button(onClick = { restartApp(context) }, enabled = !exporting, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.crash_page_reopen))
+            // Not while the file is written: reopening ends this process and would cut it off. The
+            // automatic copy is waited for after the tap.
+            Button(
+                onClick = { (context as? Activity)?.let(model::reopen) ?: restartApp(context) },
+                enabled = !exporting && !model.reopening,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (model.reopening) {
+                    CircularProgressIndicator(Modifier.size(ButtonDefaults.IconSize), strokeWidth = 2.dp)
+                    Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                    Text(stringResource(R.string.crash_page_saving_log))
+                } else {
+                    Text(stringResource(R.string.crash_page_reopen))
+                }
             }
             Spacer(Modifier.height(12.dp))
             OutlinedButton(
                 onClick = { model.export(stackTrace) },
-                enabled = !exporting,
+                enabled = !exporting && !model.reopening,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 if (exporting) {

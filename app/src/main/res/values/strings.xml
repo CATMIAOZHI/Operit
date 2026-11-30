@@ -1446,6 +1446,7 @@
     <string name="crash_page_body">抱歉打断你。重新打开后，Orbit 会知道刚才出了问题，并自己决定要不要接着做。</string>
     <string name="crash_page_interrupted">后台的子代理和终端里正在跑的任务（比如编译）已经中断或失去联系，重新打开后请检查一下。</string>
     <string name="crash_page_reopen">重新打开 Orbit</string>
+    <string name="crash_page_saving_log">正在保存崩溃日志…</string>
     <string name="crash_page_export">导出崩溃日志</string>
     <string name="crash_page_export_hint">错误信息和应用日志会打包成一个文件，反馈问题时附上它。日志里可能有聊天片段和设备信息，公开发出前请先看一遍，遮掉不想公开的内容。</string>
     <string name="crash_page_share">分享</string>
@@ -2572,7 +2573,7 @@
     <string name="logcat_management">应用日志管理</string>
     <string name="logcat_description">您可以将应用运行期间的所有内部日志导出到一个文件，用于调试和问题分析。</string>
     <string name="logcat_save_to_file">保存日志到文件</string>
-    <string name="logcat_clear_all">清除所有日志</string>
+    <string name="logcat_clear_all">清除当前日志</string>
 
     <!-- Speech-to-Text -->
     <string name="stt_title">语音识别</string>
@@ -6304,6 +6305,10 @@
     <string name="logcat_save_failed">保存失败：%1$s</string>
     <string name="logcat_unknown_error">未知错误</string>
     <string name="logcat_saved_to">日志已保存至：%1$s</string>
+    <string name="logcat_crash_logs_included">另附最近 7 天的 %1$d 份崩溃日志。</string>
+    <string name="logcat_crash_logs_failed">有 %1$d 份崩溃日志未能导出。</string>
+    <string name="logcat_export_crash_tail_missing">崩溃前最后的几条日志可能没来得及写进文件。</string>
+    <string name="logcat_crash_logs_partial">其中 %1$d 份只导出了部分内容。</string>
     <string name="logcat_cannot_create_file">保存失败：无法创建文件，可能是存储权限问题</string>
     <string name="logcat_cannot_open_output_stream">无法打开输出流</string>
     <string name="logcat_mediestore_save_failed">MediaStore保存失败：%1$s</string>

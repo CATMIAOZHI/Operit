@@ -1465,6 +1465,7 @@
     <string name="crash_page_body">Sorry for the interruption. When you open it again, Orbit will know something went wrong and decide whether to carry on.</string>
     <string name="crash_page_interrupted">Sub-agents and anything running in the terminal (such as a build) were stopped or lost track of. Please check on them after reopening.</string>
     <string name="crash_page_reopen">Reopen Orbit</string>
+    <string name="crash_page_saving_log">Saving the crash log…</string>
     <string name="crash_page_export">Export crash log</string>
     <string name="crash_page_export_hint">The error and the app log are packed into one file; attach it when you report the problem. The log may hold bits of chats and device details, so read it and hide anything private before posting it publicly.</string>
     <string name="crash_page_share">Share</string>
@@ -2543,7 +2544,7 @@
     <string name="logcat_management">App Log Management</string>
     <string name="logcat_description">You can export all internal logs during app runtime to a file for debugging and issue analysis.</string>
     <string name="logcat_save_to_file">Save logs to file</string>
-    <string name="logcat_clear_all">Clear all logs</string>
+    <string name="logcat_clear_all">Clear current log</string>
 
     <!-- Speech-to-Text -->
     <string name="stt_title">Speech Recognition</string>
@@ -5937,6 +5938,10 @@
     <string name="logcat_save_failed">Save failed: %1$s</string>
     <string name="logcat_unknown_error">Unknown error</string>
     <string name="logcat_saved_to">Logs saved to: %1$s</string>
+    <string name="logcat_crash_logs_included">Also includes %1$d crash log(s) from the last 7 days.</string>
+    <string name="logcat_crash_logs_failed">%1$d crash log(s) could not be exported.</string>
+    <string name="logcat_export_crash_tail_missing">The last few log lines before the crash may not have reached the file.</string>
+    <string name="logcat_crash_logs_partial">%1$d of them were only partly exported.</string>
     <string name="logcat_cannot_create_file">Save failed: Unable to create file, possibly due to storage permissions</string>
     <string name="logcat_cannot_open_output_stream">Cannot open output stream</string>
     <string name="logcat_mediestore_save_failed">MediaStore save failed: %1$s</string>
