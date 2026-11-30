@@ -311,12 +311,6 @@ internal fun OrbitQuotaCard(
                     OrbitQuota.amount(context, state, state.weeklyLimit), OrbitQuota.amount(context, state, state.extraLimit)),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
-            if (ready && state.byMoney && state.unpricedCalls > 0L) {
-                Spacer(Modifier.height(8.dp))
-                Text(stringResource(R.string.orbit_quota_unpriced, state.unpricedCalls.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-                    state.unpricedModel.ifBlank { "?" }),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            }
         }
         Spacer(Modifier.height(14.dp))
         // Three small buttons in one line (wrapping if the words are long), so the card stays short.

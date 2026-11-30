@@ -123,7 +123,6 @@ object OrbitQuota {
         val byMoney: Boolean = true,
         /** Calls this week whose model has no price: with [byMoney] they cost nothing here. */
         val unpricedCalls: Long = 0L,
-        val unpricedModel: String = "",
         /** The user has looked at and saved the allowances once. */
         val confirmed: Boolean = false,
     ) {
@@ -150,7 +149,7 @@ object OrbitQuota {
             val newWeek = weekStart == 0L || start - weekStart >= NEW_WEEK_GAP_MS
             return if (!newWeek) this
             else copy(weekStart = start, weeklyUsed = 0L, extraUsed = if (extraWeekly) 0L else extraUsed,
-                unpricedCalls = 0L, unpricedModel = "")
+                unpricedCalls = 0L)
         }
     }
 
@@ -248,6 +247,7 @@ object OrbitQuota {
     private val MONEY_WEEKLY_USED = longPreferencesKey("money_weekly_used")
     private val MONEY_EXTRA_USED = longPreferencesKey("money_extra_used")
     private val UNPRICED_CALLS = longPreferencesKey("unpriced_calls")
+    /** No longer kept (it named the model for a removed hint); dropped on the next save. */
     private val UNPRICED_MODEL = stringPreferencesKey("unpriced_model")
     private val CONFIRMED = booleanPreferencesKey("limits_confirmed")
     /** Once: model configurations marked as a monthly plan (no longer offered); removed on the next save. */
@@ -290,7 +290,6 @@ object OrbitQuota {
             extraWeekly = p[EXTRA_WEEKLY] ?: true,
             byMoney = money,
             unpricedCalls = p[UNPRICED_CALLS] ?: 0L,
-            unpricedModel = p[UNPRICED_MODEL].orEmpty(),
             confirmed = p[CONFIRMED] ?: false,
         )
         return if (money) common.copy(
@@ -319,7 +318,7 @@ object OrbitQuota {
         p[MONEY_WEEKLY_USED] = money.weeklyUsed
         p[MONEY_EXTRA_USED] = money.extraUsed
         p[UNPRICED_CALLS] = money.unpricedCalls
-        p[UNPRICED_MODEL] = money.unpricedModel
+        p.remove(UNPRICED_MODEL)
     }
 
     /**
@@ -479,8 +478,7 @@ object OrbitQuota {
             settle(p, now,
                 s.copy(weeklyUsed = s.weeklyUsed + toWeekly, extraUsed = s.extraUsed + (total - toWeekly)),
                 m.copy(weeklyUsed = m.weeklyUsed + toWeeklyMoney, extraUsed = m.extraUsed + ((spent ?: 0L) - toWeeklyMoney),
-                    unpricedCalls = m.unpricedCalls + if (spent == null) 1 else 0,
-                    unpricedModel = if (spent == null) bill?.model.orEmpty() else m.unpricedModel))
+                    unpricedCalls = m.unpricedCalls + if (spent == null) 1 else 0))
             p[TOTALS] = addTotal(p[TOTALS], day, total, dayKey(now - HEATMAP_DAYS * 86_400_000L))
             // Queued in this same save, so the detail by day is never lost once the call is counted.
             val seq = (p[PENDING_SEQ] ?: 0L) + 1

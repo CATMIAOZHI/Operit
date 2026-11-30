@@ -9307,7 +9307,6 @@
     <string name="orbit_quota_mode_tokens">按 token</string>
     <string name="orbit_quota_mode_tokens_desc">按用掉的 token 数算，不管模型贵不贵</string>
     <string name="orbit_quota_money_unit">美元</string>
-    <string name="orbit_quota_unpriced">本周有 %1$d 次调用算不出花费（%2$s 多半没填价格），没算进额度。可以去「模型定价」补上价格。</string>
     <string name="orbit_quota_confirm_prompt">默认按花费算：每周 %1$s，额外额度 %2$s。点「调整额度」看看合不合适，保存一次就不再提示。</string>
     <string name="orbit_quota_weekly_field">每周额度</string>
     <string name="orbit_quota_extra_field">额外额度</string>
