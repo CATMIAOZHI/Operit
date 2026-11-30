@@ -92,7 +92,11 @@ internal fun OrbitLogExportSection(
                         if (!result.success || uri == null) {
                             logToast(context, result.message)
                             null
-                        } else SavedLog(result.fileName.orEmpty(), uri, result.message.takeUnless { result.complete })
+                        } else SavedLog(
+                            result.fileName.orEmpty(), uri,
+                            // The full message already ends with the crash-log line.
+                            if (!result.complete) result.message else result.crashLogsNote,
+                        )
                     }
                     LogExport.TOOL_ERRORS -> {
                         val since = sinceFor(days)

@@ -52,8 +52,16 @@ App 关掉了它冷启动时预读内核库（约 145 MB），第一次打开网
 终端子模块不认这个开关，这种包里终端用不了。
 
 ```powershell
-.\gradlew.bat :app:assembleDebug -PoperitAbi=x86_64
+.\gradlew.bat :app:assembleDebug -PoperitAbi=x86_64 --console=plain
 ```
+
+两种包都输出到同一个 `app/build/outputs/apk/debug/app-debug.apk`，后打的会覆盖先打的；
+要两种都用时，先打一种并装好或复制走，再打另一种，不要同时跑。原生依赖（ncnn 等）的
+源码和构建目录按每个原生构建（变体 + ABI）分开，放在
+`app/src/main/cpp/.cxx/operit_deps/<8 位哈希>/` 和 `quickjs/src/main/cpp/.cxx/operit_deps/<8 位哈希>/`
+下的 `<依赖>-<SHA>-{src,build}`，两种 ABI 互不覆盖（每种约 80 MB 源码）。这两个
+`operit_deps` 目录里名字直接以依赖开头的旧目录（如 `ncnn-<SHA>-src`、
+`ncnn-<SHA>-arm64-v8a-build`）已不再使用，占空间时可在没有构建运行时删掉。
 
 ### 1. 初始化子模块
 
@@ -285,6 +293,6 @@ gh run watch <run-id> --exit-status --interval 60 >/dev/null 2>&1
 | `ERROR: prebuild step failed` | 先在项目根目录执行 `npm install`，确认 `pnpm` 可用 |
 | Ninja `Filename longer than 260 characters` | 确认 Windows `LongPathsEnabled=1`，安装 SDK Manager 的 CMake 3.31.6，并核对实际使用 Ninja 1.12.1；`subst` 仅作为回退 |
 | CMake `Unable to resolve ref` | 确认 `operit_git_source.cmake` 的 SHA 检测逻辑未被改动；CMake regex 不支持 `{n}` 量词 |
-| 构建产物体积异常 | 检查是否意外打包了多个 ABI；当前只支持 `arm64-v8a` |
+| 构建产物体积异常 | 检查是否意外打包了多个 ABI；默认只打 `arm64-v8a`，`x86_64` 仅用于模拟器测试（终端不可用） |
 | ObjectBox 模型文件被修改 | 提交前用 `git status` 检查，恢复无关生成物 |
 | Robolectric 测试报找不到 `android-all-instrumented-*.jar` | 测试离线读 Gradle 缓存里的框架 jar。升级 `gradle/libs.versions.toml` 的 `robolectric` 后，要同步改 `app/build.gradle.kts` 里 `android-all-instrumented` 的版本 |

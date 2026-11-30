@@ -1227,6 +1227,7 @@ internal fun VaultUsageRow(key: com.ai.assistance.operit.features.orbit.OrbitVau
 private fun vaultCallerName(c: com.ai.assistance.operit.features.orbit.OrbitVaultUsage.Caller): String = when {
     c.key == com.ai.assistance.operit.features.orbit.OrbitVaultUsage.ORBIT -> stringResource(R.string.orbit_vault_usage_orbit)
     c.key == com.ai.assistance.operit.features.orbit.OrbitVaultUsage.BROWSER -> stringResource(R.string.orbit_vault_usage_browser)
+    c.key == com.ai.assistance.operit.features.orbit.OrbitVaultUsage.SUBAGENT -> stringResource(R.string.orbit_vault_usage_subagent)
     c.key.startsWith("hook:") -> stringResource(R.string.orbit_vault_usage_hook,
         c.label.ifBlank { stringResource(R.string.orbit_vault_usage_hook_unnamed) })
     c.key.startsWith("package:") -> stringResource(R.string.orbit_vault_usage_package, c.key.removePrefix("package:"))

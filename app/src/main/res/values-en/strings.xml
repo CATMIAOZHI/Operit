@@ -1465,6 +1465,7 @@
     <string name="crash_page_body">Sorry for the interruption. When you open it again, Orbit will know something went wrong and decide whether to carry on.</string>
     <string name="crash_page_interrupted">Sub-agents and anything running in the terminal (such as a build) were stopped or lost track of. Please check on them after reopening.</string>
     <string name="crash_page_reopen">Reopen Orbit</string>
+    <string name="crash_page_saving_log">Saving the crash log…</string>
     <string name="crash_page_export">Export crash log</string>
     <string name="crash_page_export_hint">The error and the app log are packed into one file; attach it when you report the problem. The log may hold bits of chats and device details, so read it and hide anything private before posting it publicly.</string>
     <string name="crash_page_share">Share</string>
@@ -2543,7 +2544,7 @@
     <string name="logcat_management">App Log Management</string>
     <string name="logcat_description">You can export all internal logs during app runtime to a file for debugging and issue analysis.</string>
     <string name="logcat_save_to_file">Save logs to file</string>
-    <string name="logcat_clear_all">Clear all logs</string>
+    <string name="logcat_clear_all">Clear current log</string>
 
     <!-- Speech-to-Text -->
     <string name="stt_title">Speech Recognition</string>
@@ -5937,6 +5938,10 @@
     <string name="logcat_save_failed">Save failed: %1$s</string>
     <string name="logcat_unknown_error">Unknown error</string>
     <string name="logcat_saved_to">Logs saved to: %1$s</string>
+    <string name="logcat_crash_logs_included">Also includes %1$d crash log(s) from the last 7 days.</string>
+    <string name="logcat_crash_logs_failed">%1$d crash log(s) could not be exported.</string>
+    <string name="logcat_export_crash_tail_missing">The last few log lines before the crash may not have reached the file.</string>
+    <string name="logcat_crash_logs_partial">%1$d of them were only partly exported.</string>
     <string name="logcat_cannot_create_file">Save failed: Unable to create file, possibly due to storage permissions</string>
     <string name="logcat_cannot_open_output_stream">Cannot open output stream</string>
     <string name="logcat_mediestore_save_failed">MediaStore save failed: %1$s</string>
@@ -9331,7 +9336,6 @@
     <string name="orbit_quota_mode_tokens">Tokens</string>
     <string name="orbit_quota_mode_tokens_desc">The number of tokens used, whatever the model costs</string>
     <string name="orbit_quota_money_unit">USD</string>
-    <string name="orbit_quota_unpriced">This week %1$d call(s) had no cost (%2$s most likely has no price), so they were not counted. You can add the price in Model pricing.</string>
     <string name="orbit_quota_confirm_prompt">Counted by spending by default: %1$s a week, with %2$s extra. Tap Change allowances to check it; once you save, this note goes away.</string>
     <string name="orbit_quota_weekly_field">Weekly allowance</string>
     <string name="orbit_quota_extra_field">Extra allowance</string>
@@ -10067,6 +10071,7 @@
     <string name="orbit_vault_usage_caller">%1$s · %2$d× · %3$s</string>
     <string name="orbit_vault_usage_orbit">Orbit itself (chat, terminal, requests)</string>
     <string name="orbit_vault_usage_browser">Filled in the browser</string>
+    <string name="orbit_vault_usage_subagent">A subagent (browser fill, web requests)</string>
     <string name="orbit_vault_usage_hook">Hook \"%1$s\"</string>
     <string name="orbit_vault_usage_hook_unnamed">background check</string>
     <string name="orbit_vault_usage_package">Package %1$s</string>
@@ -10356,11 +10361,11 @@
     <string name="orbit_chat_image_save_short">Save</string>
     <string name="orbit_chat_text_desc">File %1$s, tap to view</string>
     <string name="orbit_chat_text_open_other">Open in another app</string>
+    <string name="orbit_file_page_hint">Orbit can\'t show this kind of file yet. Open it in another app, or share it.</string>
     <string name="orbit_chat_text_cut">This file is long, so only its first part shows here. Use "Open in another app" at the top to read all of it.</string>
     <string name="orbit_file_reader_failed">The rest of the file could not be read. Close and open it again, or use "Open in another app" at the top.</string>
     <string name="orbit_file_reader_changed">This file just changed, so the rest is not shown. Close and open it again to see the latest version.</string>
     <string name="orbit_file_reader_only_note">This file is too big, or not UTF-8, so it can only be read here, not edited, so saving cannot garble it.</string>
-    <string name="orbit_chat_file_desc">File %1$s, tap to open in another app</string>
     <string name="orbit_chat_file_open">Tap to open</string>
     <string name="orbit_chat_file_missing">This file is gone</string>
     <string name="orbit_browser_task_card_summary">[Browser task: %1$s]</string>

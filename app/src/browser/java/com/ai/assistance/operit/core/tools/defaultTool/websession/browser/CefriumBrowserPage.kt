@@ -50,6 +50,8 @@ internal class CefriumBrowserPage private constructor(
     private val browser: CefriumBrowser,
     /** Device pixels per CSS pixel the engine was created with. */
     val deviceScale: Float,
+    /** The tab's profile; the windows its pages open share it. */
+    private val profile: CefriumProfile,
 ) : EngineBrowserPage {
     @Volatile private var closed = false
     // Read on the engine's network threads too, for requests.
@@ -148,7 +150,8 @@ internal class CefriumBrowserPage private constructor(
             val browser =
                 CefriumBrowser(metrics.widthPixels.coerceAtLeast(1), metrics.heightPixels.coerceAtLeast(1), scale, profile)
             return try {
-                CefriumBrowserPage(context, browser, scale)
+                watchPhoneLanguages(context)
+                CefriumBrowserPage(context, browser, scale, profile)
             } catch (e: Throwable) {
                 runCatching { browser.close() }
                 throw e
@@ -156,6 +159,102 @@ internal class CefriumBrowserPage private constructor(
         }
 
         private val main = Handler(Looper.getMainLooper())
+
+        /**
+         * The languages each profile last told pages, so a load sets them again only after the
+         * phone's change. Main thread.
+         */
+        private val profileLanguages = HashMap<CefriumProfile, String>()
+
+        /** The engine's profile preference setter; public from Cefrium 0.22 as setAcceptLanguages. */
+        private val setProfilePreference by lazy {
+            CefriumProfile::class.java
+                .getDeclaredMethod("setPreference", String::class.java, String::class.java)
+                .apply { isAccessible = true }
+        }
+
+        /**
+         * Tells the profile's pages the phone's languages: Accept-Language and navigator.languages
+         * of every request, also of a tab's first page and of windows pages open, which DevTools
+         * in [applyUserAgent] reaches too late or not at all. The engine (English only) otherwise
+         * tells them the user reads English. Main thread, just before a load: the first setting
+         * loads the profile from disk, which the tab's first load would do anyway.
+         * A named profile's setting reaches the engine in a task it posts; on the phone that task
+         * still ran before the first page's request (a first load right after a language change
+         * went out in the new language). The setting is saved with the profile.
+         */
+        private fun applyPhoneLanguages(profile: CefriumProfile, languages: String = phoneLanguages().joinToString(",")) {
+            if (profileLanguages[profile] == languages) return
+            // The selected languages too: Chrome's language settings rebuild the accepted ones from them.
+            val set = runCatching {
+                listOf("intl.selected_languages", "intl.accept_languages").all { name ->
+                    setProfilePreference.invoke(profile, name, JSONObject.quote(languages)) == true
+                }
+            }.onFailure { AppLogger.w(PAGE_TAG, "Profile languages were not set: ${it.message}") }.getOrDefault(false)
+            if (set) {
+                profileLanguages[profile] = languages
+                // The default and incognito profiles have no name.
+                val name = profile.name?.takeIf { it.isNotEmpty() } ?: if (profile.isIncognito) "(incognito)" else "(default)"
+                AppLogger.i(PAGE_TAG, "Profile $name languages: $languages")
+            } else {
+                AppLogger.w(PAGE_TAG, "The engine refused the profile languages $languages")
+            }
+        }
+
+        private var watchingPhoneLanguages = false
+
+        /**
+         * The profiles of open tabs follow a change of the phone's languages at once, so a tab left
+         * open (a link clicked in it, a reload) asks in the new ones too. Only profiles already set:
+         * a tab that has loaded nothing yet sets its own at its first load. Main thread.
+         */
+        private fun watchPhoneLanguages(context: Context) {
+            if (watchingPhoneLanguages) return
+            watchingPhoneLanguages = true
+            val receiver =
+                object : android.content.BroadcastReceiver() {
+                    override fun onReceive(context: Context, intent: android.content.Intent) {
+                        val languages = phoneLanguages().joinToString(",")
+                        pages.values.map { it.profile }.filter(profileLanguages::containsKey).distinct()
+                            .forEach { applyPhoneLanguages(it, languages) }
+                    }
+                }
+            androidx.core.content.ContextCompat.registerReceiver(
+                context.applicationContext,
+                receiver,
+                android.content.IntentFilter(android.content.Intent.ACTION_LOCALE_CHANGED),
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }
+
+        /**
+         * The phone's languages as Chrome on Android lists them, most preferred first, each regional
+         * one followed by its language ("zh-CN", "zh", "en-US", "en"). The system's list: the app's own
+         * language setting may name a language without its region. A script the user chose stays
+         * ("sr-Latn-RS"), except Chinese, which Chrome names by region ("zh-CN", "zh-TW").
+         */
+        private fun phoneLanguages(): List<String> {
+            val tags = LinkedHashSet<String>()
+            val list = android.content.res.Resources.getSystem().configuration.locales
+            for (i in 0 until list.size()) {
+                val locale = list[i]
+                if (locale.language.isNullOrBlank()) continue
+                val language = java.util.Locale(locale.language).toLanguageTag()
+                if (language == "und") continue
+                val chinese = language == "zh"
+                val region = locale.country.takeUnless { it.isNullOrBlank() }
+                    ?: if (chinese) when (locale.script) { "Hans" -> "CN"; "Hant" -> "TW"; else -> null } else null
+                val script = locale.script.takeUnless { chinese || it.isNullOrBlank() }
+                if (region != null || script != null) {
+                    val regional = runCatching {
+                        java.util.Locale.Builder().setLanguage(language).setScript(script).setRegion(region).build().toLanguageTag()
+                    }.getOrNull()
+                    if (regional != null && regional != "und") tags += regional
+                }
+                tags += language
+            }
+            return tags.toList().ifEmpty { listOf("en-US", "en") }
+        }
 
         /** Reads the page's calls off the main thread: a download hands over the whole file as base64. */
         private val queryReader = Executors.newSingleThreadExecutor { runnable ->
@@ -303,26 +402,25 @@ internal class CefriumBrowserPage private constructor(
 
     /**
      * The user agent and, once known, client hints that name Chrome (the engine itself adds
-     * "Cefrium" and leaves out the Google Chrome brand), with the phone's languages: the engine
-     * otherwise tells every page the user reads English. One DevTools call sets them all, so none
-     * undoes another.
+     * "Cefrium" and leaves out the Google Chrome brand). One DevTools call sets them all, so none
+     * undoes another. The languages pages are told come from the profile ([applyPhoneLanguages]),
+     * so a tab follows the phone's change too; the call leaves them out.
      */
     private fun applyUserAgent() {
         if (closed || agent.isBlank()) return
         browser.setUserAgentOverride(agent)
-        val languages = phoneLanguages()
         if (!localeSet) {
             localeSet = true
-            // Dates and numbers in the page's scripts follow the phone too.
-            callDevTools("Emulation.setLocaleOverride", JSONObject().put("locale", languages.first()).toString()) { ok, json ->
+            // Dates and numbers in the page's scripts follow the phone too (as it was when the tab opened).
+            callDevTools("Emulation.setLocaleOverride", JSONObject().put("locale", phoneLanguages().first()).toString()) { ok, json ->
                 if (!ok) AppLogger.w(PAGE_TAG, "Page locale was not set: $json")
             }
         }
-        val params = JSONObject().put("userAgent", agent).put("acceptLanguage", languages.joinToString(","))
+        val params = JSONObject().put("userAgent", agent)
         val desktop = hintsDesktop
         if (desktop == null) {
             callDevTools("Emulation.setUserAgentOverride", params.toString()) { ok, json ->
-                if (!ok) AppLogger.w(PAGE_TAG, "Page languages were not set: $json")
+                if (!ok) AppLogger.w(PAGE_TAG, "Page user agent was not set: $json")
             }
             return
         }
@@ -355,35 +453,6 @@ internal class CefriumBrowserPage private constructor(
 
     /** Whether the page's locale was set; it lasts for the tab, so it is set once. */
     private var localeSet = false
-
-    /**
-     * The phone's languages as Chrome on Android lists them, most preferred first, each regional
-     * one followed by its language ("zh-CN", "zh", "en-US", "en"). The system's list: the app's own
-     * language setting may name a language without its region. A script the user chose stays
-     * ("sr-Latn-RS"), except Chinese, which Chrome names by region ("zh-CN", "zh-TW").
-     */
-    private fun phoneLanguages(): List<String> {
-        val tags = LinkedHashSet<String>()
-        val list = android.content.res.Resources.getSystem().configuration.locales
-        for (i in 0 until list.size()) {
-            val locale = list[i]
-            if (locale.language.isNullOrBlank()) continue
-            val language = java.util.Locale(locale.language).toLanguageTag()
-            if (language == "und") continue
-            val chinese = language == "zh"
-            val region = locale.country.takeUnless { it.isNullOrBlank() }
-                ?: if (chinese) when (locale.script) { "Hans" -> "CN"; "Hant" -> "TW"; else -> null } else null
-            val script = locale.script.takeUnless { chinese || it.isNullOrBlank() }
-            if (region != null || script != null) {
-                val regional = runCatching {
-                    java.util.Locale.Builder().setLanguage(language).setScript(script).setRegion(region).build().toLanguageTag()
-                }.getOrNull()
-                if (regional != null && regional != "und") tags += regional
-            }
-            tags += language
-        }
-        return tags.toList().ifEmpty { listOf("en-US", "en") }
-    }
 
     /**
      * A DevTools call now, or once the first load has started (see [heldDevToolsCalls]). The
@@ -435,6 +504,7 @@ internal class CefriumBrowserPage private constructor(
 
     override fun loadUrl(url: String, headers: Map<String, String>) {
         if (closed) return
+        applyPhoneLanguages(profile)
         if (headers.isEmpty()) browser.loadUrl(url) else browser.loadUrl(url, headers)
     }
 
@@ -830,7 +900,10 @@ internal class CefriumBrowserPage private constructor(
 
             override fun onCreateWindow(browser: CefriumBrowser, popup: CefriumBrowser, url: String, userGesture: Boolean): Boolean {
                 val listener = events ?: return false
-                val page = CefriumBrowserPage(view.context, popup, deviceScale)
+                // The phone's languages may have changed since this tab opened; the window's
+                // first request goes out with the profile's.
+                applyPhoneLanguages(profile)
+                val page = CefriumBrowserPage(view.context, popup, deviceScale, profile)
                 page.isWindow = true
                 if (listener.onCreateWindow(page, url)) return true
                 // Refused: the engine closes the window itself.

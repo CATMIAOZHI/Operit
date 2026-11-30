@@ -30,6 +30,8 @@ internal object OrbitVaultUsage {
     const val ORBIT = "orbit"
     /** Orbit filling a login in the built-in browser. */
     const val BROWSER = "browser"
+    /** One of the Orbit's subagents: a fill or an http_request it made. */
+    const val SUBAGENT = "subagent"
     fun hook(taskId: String) = "hook:$taskId"
     fun pack(name: String) = "package:$name"
 

@@ -126,6 +126,7 @@ class MessageProcessingDelegate(
 ) {
     companion object {
         private const val TAG = "MessageProcessingDelegate"
+        private const val MAX_PREDICTION_SNAPSHOTS = 3
         private const val STREAM_SCROLL_THROTTLE_MS = 200L
         private const val STREAM_PERSIST_INTERVAL_MS = 1000L
         private const val AUTO_READ_PREVIEW_MAX = 48
@@ -218,6 +219,16 @@ class MessageProcessingDelegate(
 
     private val composerPredictionGenerations = ConcurrentHashMap<String, String>()
     private val composerPredictionAttempts = ConcurrentHashMap<String, String>()
+
+    /**
+     * Adds [chatId]'s snapshot as the newest. Each holds that chat's whole request history and only
+     * the shown chat's is ever used, so only the few latest chats keep one.
+     */
+    private fun Map<String, com.ai.assistance.operit.api.chat.prediction.ComposerPredictionSnapshot>.withPrediction(
+        chatId: String,
+        snapshot: com.ai.assistance.operit.api.chat.prediction.ComposerPredictionSnapshot,
+    ) = ((this - chatId) + (chatId to snapshot)).entries.toList().takeLast(MAX_PREDICTION_SNAPSHOTS)
+        .associate { it.key to it.value }
 
     /** Shared across ViewModel recreation: even cancelled/failed auxiliary calls count as attempted. */
     fun claimComposerPrediction(snapshot: com.ai.assistance.operit.api.chat.prediction.ComposerPredictionSnapshot): Boolean {
@@ -2409,7 +2420,7 @@ class MessageProcessingDelegate(
                     ) {
                         _composerPredictionSnapshots.update {
                             if (composerPredictionGenerations[chatId] == composerPredictionGeneration)
-                                it + (chatId to prediction) else it
+                                it.withPrediction(chatId, prediction) else it
                         }
                     }
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -2721,12 +2732,15 @@ class MessageProcessingDelegate(
                 setChatInputProcessingState(chatId, state)
             }
             val prediction = serviceForTerminalCleanup?.takeComposerPredictionSnapshot(targetMessageTimestamp.toString())
+            // A regenerated reply's compaction copy is not kept for a summary; dropping it keeps
+            // the whole request from staying on this chat's service for the life of the app.
+            serviceForTerminalCleanup?.takeCompactionSnapshot(targetMessageTimestamp.toString())
             if (prediction != null && exceptionToPropagate == null &&
                 terminalState is EnhancedInputProcessingState.Completed && !groupOrchestrationMode
             ) {
                 _composerPredictionSnapshots.update {
                     if (composerPredictionGenerations[chatId] == composerPredictionGeneration)
-                        it + (chatId to prediction.copy(
+                        it.withPrediction(chatId, prediction.copy(
                             sourceTurnId = com.ai.assistance.operit.api.chat.prediction.regeneratedPredictionTurnId(
                                 targetMessageTimestamp, composerPredictionGeneration,
                             ),

@@ -125,15 +125,50 @@ object AIMessageManager {
     private val anyTag = Regex("<[^>]*>")
     private val cardFence = Regex("```(?:a2ui(?:-ref)?|orbit-card)[^\\n]*\\n[\\s\\S]*?(?:```|$)")
 
-    private fun replyQuote(message: ChatMessage): String {
-        var text = ChatUtils.removeThinkingContent(message.content)
+    /** [content] and [cardWord] are the ones the cache key was made from, so key and excerpt match. */
+    private fun replyQuote(content: String, cardWord: String): String {
+        var text = ChatUtils.removeThinkingContent(content)
         text = ChatMarkupRegex.removeGeminiThoughtSignatureMeta(text)
         text = ChatMarkupRegex.removeOpenAiResponsesReasoningMeta(text)
         replyQuoteBlocks.forEach { text = text.replace(it, "") }
         // A card shows as a word in the quote, never as its code.
-        text = text.replace(cardFence, "[" + context.getString(R.string.ai_message_quoted_card) + "]")
+        text = text.replace(cardFence, "[$cardWord]")
         // The chat reads the quote back out of the reply tag, which ends at the first '<'.
         return QuoteExcerpt.of(text.replace(anyTag, "")).replace('<', '＜')
+    }
+
+    /**
+     * The tag a message replying to [message] starts with: what the model reads, and what the chat
+     * draws as the quote above the user's words (also on a bubble shown before its row is saved).
+     */
+    fun replyTag(context: Context, message: ChatMessage): String {
+        val content = message.content
+        // The card word inside the excerpt is in the app's language, so it is part of the key too.
+        val cardWord = this.context.getString(R.string.ai_message_quoted_card)
+        val key = QuoteKey(message.timestamp, message.sender, cardWord,
+            com.ai.assistance.operit.util.ContentFingerprint.of(content))
+        val cleanContent = synchronized(replyQuotes) { replyQuotes[key] }
+            ?: replyQuote(content, cardWord).also { quote -> synchronized(replyQuotes) { replyQuotes[key] = quote } }
+        // Messages Orbit posts on its own may carry no name; an empty sender would not be read back.
+        val roleName = (message.roleName?.takeIf { it.isNotBlank() }
+            ?: if (message.sender == "ai") "AI" else context.getString(R.string.ai_message_user))
+            .replace("\"", "'")
+        val instruction = context.getString(R.string.ai_message_replying_to_previous)
+        return "<reply_to sender=\"${roleName}\" timestamp=\"${message.timestamp}\">${instruction}\"${cleanContent}\"</reply_to>"
+    }
+
+    /** A quoted text as it was (a 128-bit fingerprint, not its hash): any change to it is a new key. */
+    private data class QuoteKey(
+        val timestamp: Long, val sender: String, val cardWord: String,
+        val content: com.ai.assistance.operit.util.ContentFingerprint,
+    )
+
+    /**
+     * The last cleaned excerpts made: one is made off the main thread when picked, then reused on
+     * send. Only the excerpt is kept; the words around it are read in the current language each time.
+     */
+    private val replyQuotes = object : LinkedHashMap<QuoteKey, String>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<QuoteKey, String>?) = size > 80
     }
 
     /**
@@ -191,16 +226,7 @@ object AIMessageManager {
 
         // 1. 构建回复标签（如果有回复消息）
         val replyTagStartTime = messageTimingNow()
-        val replyTag = replyToMessage?.let { message ->
-            val cleanContent = replyQuote(message)
-
-            // Messages Orbit posts on its own may carry no name; an empty sender would not be read back.
-            val roleName = (message.roleName?.takeIf { it.isNotBlank() }
-                ?: if (message.sender == "ai") "AI" else context.getString(R.string.ai_message_user))
-                .replace("\"", "'")
-            val instruction = context.getString(R.string.ai_message_replying_to_previous)
-            "<reply_to sender=\"${roleName}\" timestamp=\"${message.timestamp}\">${instruction}\"${cleanContent}\"</reply_to>"
-        } ?: ""
+        val replyTag = replyToMessage?.let { this.replyTag(context, it) } ?: ""
         logMessageTiming(
             stage = "buildUserMessageContent.replyTag",
             startTimeMs = replyTagStartTime,

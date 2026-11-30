@@ -76,6 +76,16 @@ internal class PendingMessageQueueStore(
         }
     }
 
+    /** Shows [messageId] as [text] while it is still shown as [shownAs] (nothing newer took its place). */
+    fun replaceSteeringText(chatId: String, messageId: Long, shownAs: String, text: String) = synchronized(lock) {
+        if (_states.value[chatId]?.messages?.none { it.id == messageId && it.steeringText == shownAs } != false) return@synchronized
+        updateState(chatId) { state ->
+            state.copy(messages = state.messages.map {
+                if (it.id == messageId && it.steeringText == shownAs) it.copy(steeringText = text) else it
+            })
+        }
+    }
+
     fun restore(chatId: String, message: PendingQueueMessageItem) {
         onBackInQueue(chatId, message.id)
         synchronized(lock) {

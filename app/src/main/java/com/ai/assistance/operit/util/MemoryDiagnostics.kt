@@ -49,6 +49,8 @@ internal object MemoryDiagnostics {
                         "streams=${counters.streams} replay_events=${counters.replayEvents} " +
                         "max_backlog_events=${counters.maxBacklog} subscribers=${counters.subscribers} " +
                         "display_buffers=${counters.displayBuffers} display_chars=${counters.displayChars} " +
+                        "chat_services=${com.ai.assistance.operit.api.chat.EnhancedAIService.chatInstanceCount()} " +
+                        "image_pool_chars=${ImagePoolManager.memoryChars()} " +
                         "metrics_scope=latest_512_live_sources"
                     history.addLast(line)
                     if (history.size > 20) history.removeFirst()

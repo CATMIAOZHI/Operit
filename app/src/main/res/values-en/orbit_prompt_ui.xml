@@ -110,7 +110,7 @@
     <string name="orbit_log_export_share">Share</string>
     <string name="orbit_log_export_ok">OK</string>
     <string name="orbit_log_export_app_confirm_title">Export the app log?</string>
-    <string name="orbit_log_export_app_confirm">The recent app log will be saved to Download/operit. It may contain bits of chats and device details, and it only leaves your phone if you share it.</string>
+    <string name="orbit_log_export_app_confirm">The recent app log, with the crash logs saved in the last 7 days, will be saved to Download/operit. It may contain bits of chats and device details, and it only leaves your phone if you share it.</string>
     <string name="orbit_log_export_tool_errors_confirm_title">Export tool errors?</string>
     <string name="orbit_log_export_tool_errors_confirm">Pick a time range. The tool errors from that time will be saved to Download/operit. The export includes tool names, call parameters and error details, which may contain chat content, file paths or other private information. Check before sharing.</string>
     <string name="orbit_log_export_confirm_ok">Export</string>
@@ -142,6 +142,14 @@
     <string name="orbit_activity_searching">Searching</string>
     <string name="orbit_activity_files">Looking at files</string>
     <string name="orbit_activity_tool">Using a tool</string>
+    <!-- Kept short: the status bar chip has about 96dp; the clearest words are kept over 7 letters. -->
+    <string name="orbit_island_thinking">Thinking</string>
+    <string name="orbit_island_working">Working</string>
+    <string name="orbit_island_browsing">Browsing</string>
+    <string name="orbit_island_searching">Searching</string>
+    <string name="orbit_island_files">Files</string>
+    <string name="orbit_island_tidying">Tidying</string>
+    <string name="orbit_island_your_turn">Your turn</string>
     <string name="orbit_profile_tab_browser">Browser</string>
     <string name="orbit_profile_browser_count">%1$d browser tasks</string>
     <string name="orbit_profile_browser_empty">No browser or background app tasks right now</string>

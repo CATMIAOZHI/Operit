@@ -31,17 +31,36 @@ class GlobalExceptionHandler(
             } catch (_: Throwable) {
             }
         }
+        // This process's last log lines reach the file before it ends: the crash page, in its own
+        // process, saves that file and cannot write what is still queued here. A short wait at most.
+        val logFlushed = try {
+            AppLogger.flushFileLogs(CRASH_FLUSH_TIMEOUT_MS)
+        } catch (_: Throwable) {
+            false
+        }
         // Out of memory, even the report may not be built: a fixed line is shown instead.
         val stackTrace = try {
             crashReportText(thread, ex)
         } catch (_: Throwable) {
             REPORT_UNAVAILABLE
         }
+        // Then the log is moved aside for the crash page, with the report next to it, so a new start
+        // of the app cannot reset it first and a crash page that never opens loses nothing.
+        val crashId = if (!mainProcess) null else try {
+            com.ai.assistance.operit.ui.features.toolbox.screens.logcat.LogcatExportHelper.setAsideCrashedLog(
+                context, stackTrace.take(MAX_SAVED_REPORT_CHARS), logFlushed,
+            )
+        } catch (_: Throwable) {
+            null
+        }
 
         try {
             val intent =
                     Intent(context, CrashReportActivity::class.java).apply {
                         putExtra(CrashReportActivity.EXTRA_STACK_TRACE, stackTrace)
+                        putExtra(CrashReportActivity.EXTRA_CRASHED_LOG, crashId)
+                        putExtra(CrashReportActivity.EXTRA_LOG_FLUSHED, logFlushed)
+                        putExtra(CrashReportActivity.EXTRA_MAIN_PROCESS_CRASH, mainProcess)
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
                     }
             context.startActivity(intent)
@@ -92,6 +111,9 @@ class GlobalExceptionHandler(
         /** Enough frames to name the dispatcher and the scope, few enough to keep the report small. */
         const val MAX_THREAD_FRAMES = 40
         const val MAX_SUMMARY_CAUSES = 3
+        const val CRASH_FLUSH_TIMEOUT_MS = 2_000L
+        /** As much of the report as the crash page shows. */
+        const val MAX_SAVED_REPORT_CHARS = 24_000
         const val REPORT_UNAVAILABLE = "The crash report could not be built (the app may have run out of memory)."
     }
 }

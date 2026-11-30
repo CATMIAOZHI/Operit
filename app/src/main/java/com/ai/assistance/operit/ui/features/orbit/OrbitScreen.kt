@@ -786,8 +786,6 @@ private fun OrbitChatPage(
         reactionScope.launch {
             try {
                 val created = OrbitCompanion.forkSideChat(context, orbit.id, message.timestamp)
-                // The reply chip is global, unlike per-chat drafts; do not carry an unrelated quote.
-                chatViewModel.clearReplyToMessage()
                 justCreatedChatId = created.chatId
                 talkChatId = created.chatId
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -1395,7 +1393,7 @@ private fun OrbitChatPage(
                             },
                             onQuote = { quoted ->
                                 // Quoted above the main chat's input box, like replying to a message.
-                                chatViewModel.setReplyToMessage(quoted)
+                                chatViewModel.setReplyToMessage(quoted, orbit.chatId)
                                 talkChatId = orbit.chatId
                                 tab = OrbitTab.CHAT
                             },

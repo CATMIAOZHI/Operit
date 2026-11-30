@@ -8,7 +8,6 @@ import com.ai.assistance.operit.data.model.AITool
 import com.ai.assistance.operit.data.model.ToolParameterSchema
 import com.ai.assistance.operit.data.model.ToolPrompt
 import com.ai.assistance.operit.data.model.ToolResult
-import com.ai.assistance.operit.data.preferences.OrbitPreferences
 import com.ai.assistance.operit.features.orbit.OrbitMemoryScope
 import com.ai.assistance.operit.features.orbit.OrbitVault
 import com.ai.assistance.operit.features.orbit.OrbitOAuth
@@ -76,6 +75,7 @@ internal object OrbitVaultTools {
   - 终端里用 API 密钥（脚本、curl、python）：先 terminal 拿这个密钥的替身值（surrogate）和本机代理地址。脚本把替身值放在密钥原本的位置：Authorization 头、Basic 认证的“用户名:密钥”（比如 curl -u 'api:<替身值>'）、自定义头、查询参数或网址路径（比如 Telegram 的 /bot<替身值>/sendMessage），再把请求地址里的 https:// 换成代理地址，比如 https://api.github.com/user 改成 <proxy_base>api.github.com/user。代理核对替身值和主机，只在请求发出的那一刻换成真密钥，返回里的密钥会被打码。替身值不是密钥，可以写进脚本；密钥重新保存或删除后它就失效，代理地址在 App 重启后也可能变，连不上或提示过期就再调一次 terminal。只支持 API 密钥，登录密码不能在终端用。
   - 用户允许载入终端的密钥或密码（list 里有 env_name）：调 env 拿一行载入命令，在同一条终端命令里先执行它再跑脚本，比如 `<命令> && python sign.py`，脚本从环境变量读取。登录密码还会把用户名载入成 <env_name>_USERNAME。不要 echo、打印、写进文件或记忆，也不要把值放进命令行参数；工具输出里出现会被打码。值更新后旧命令会失效，再调一次 env。
   - 汇报时只说用没用成，不要说出任何保存的值。
+  - 子代理只能用已经存好的条目：list、fill 用户名、http_request、terminal、env；不能填密码，不能放卡片（各种 request_），也不能 delete。网站要登录时，用 orbit_browser_handoff 请用户在这个页面登录；做不到就写上登录页网址和要接着做的页面、步骤，交给主代理登录（同一个 Orbit 的浏览器通常共享登录，之后重新打开页面确认）。其他需要也停下来，在结果开头写清楚要哪个动作和参数，交给主代理。
   - 工具包要 API 密钥（use_package 或 orbit_packages list 提示缺环境变量）：用 request_api_key 加 package_name 和 env_name（那个包要的变量名，原样大写），provider 写服务名，不传 api_hosts，不需要 env_reason。用户保存后，这个包运行时会读到它，别的包和终端都拿不到；不用把它填进主程序的环境变量。
   - 要用 ChatGPT 账号的功能（Codex 模型、codex_draw 绘图、codex_search 搜索）还没登录时，用 request_chatgpt_login 放一张登录卡片，用户点它登录，成功后你会收到隐藏通知。已经登录会直接告诉你。
   - “已经登录”只表示 App 里存着账号，不保证还能用。用这个账号时明确报登录已失效、需要重新登录，就再调一次并加 relogin=true，放一张重新登录卡片；只是报 HTTP 错误码或让稍后再试的，先过一会儿重试，别急着让用户重新登录。
@@ -87,15 +87,29 @@ internal object OrbitVaultTools {
         try {
             val caller = ToolExecutionManager.currentToolRuntimeContext()?.callerChatId
             val orbit = checkNotNull(OrbitMemoryScope.owner(context, caller)) { "This is not an Orbit chat" }
+            // The Orbit's chat with the user or one of its side chats, as OrbitPreferences.orbitForChat.
+            fun inUserChat() = caller != null && (orbit.chatId == caller || orbit.sideChats.any { it.chatId == caller })
+            // An Orbit's subagent (of its chat or of a task): neither its chat with the user nor a
+            // task's own chat, as in OrbitTools.visibility. It uses saved entries; cards for the user
+            // and deleting are left to the main chat. Looked up only by the actions that need it.
+            suspend fun inSubagent() = !inUserChat() && caller?.let {
+                com.ai.assistance.operit.data.db.AppDatabase.getDatabase(context).orbitTaskDao().binding(it)
+            }?.let { it.chatId == it.rootChatId } != true
+            suspend fun requireUserChat(what: String) {
+                if (inUserChat()) return
+                error(if (inSubagent()) "$what only works in the main Orbit chat with the user; a subagent cannot do it. " +
+                    "Stop here and put at the top of your final result what you needed: this action with every argument " +
+                    "you would have passed to it (all public; no saved values) and what it is for. Whoever started you " +
+                    "passes it on; the main agent asks the user with the card and goes on once it is saved."
+                    else "$what only works in a chat with the user; ask the user in chat")
+            }
             val args = tool.parameters.associate { it.name to it.value }
             fun arg(name: String) = args[name]?.trim().orEmpty()
             suspend fun entry() = OrbitVault.entries(context, orbit.id).firstOrNull { it.id == arg("credential_id") }
                 ?: error("No vault entry with that credential_id; use list")
             val result: Any = when (arg("action")) {
                 "request_account_login" -> {
-                    check(OrbitPreferences.getInstance(context).current().orbitForChat(caller) != null) {
-                        "The login card only works in a chat with the user; ask the user in chat"
-                    }
+                    requireUserChat("The login card")
                     val id = arg("provider").lowercase().replace(' ', '_')
                     val provider = com.ai.assistance.operit.features.orbit.OrbitChatCards.accountProviders[id]
                         ?: error("provider must be claude, grok, antigravity or command_code. For ChatGPT use request_chatgpt_login; " +
@@ -124,9 +138,7 @@ internal object OrbitVaultTools {
                     }
                 }
                 "request_chatgpt_login" -> {
-                    check(OrbitPreferences.getInstance(context).current().orbitForChat(caller) != null) {
-                        "The login card only works in a chat with the user; ask the user in chat"
-                    }
+                    requireUserChat("The login card")
                     val signedIn = com.ai.assistance.operit.data.preferences.CodexAuthPreferences
                         .getInstance(context).currentState() != null
                     val relogin = signedIn && arg("relogin").equals("true", ignoreCase = true)
@@ -149,9 +161,7 @@ internal object OrbitVaultTools {
                     }
                 }
                 "request_login", "request_new_password", "request_api_key", "request_oauth", "request_update" -> {
-                    check(OrbitPreferences.getInstance(context).current().orbitForChat(caller) != null) {
-                        "The secure entry card only works in a chat with the user; ask the user in chat"
-                    }
+                    requireUserChat("The secure entry card")
                     val chatId = caller.orEmpty()
                     val request = if (arg("action") == "request_update") {
                         val e = entry()
@@ -268,21 +278,32 @@ internal object OrbitVaultTools {
                 "fill" -> {
                     val e = entry()
                     check(e.kind == OrbitVault.LOGIN) { "fill only works with a saved login" }
+                    val subagent = inSubagent()
                     val value = when (arg("field")) {
                         "username" -> e.username.ifEmpty { error("No user name was saved for this login") }
-                        "password" -> e.secret
+                        // Once typed, a password stays in the page, where later page reads, screenshots and
+                        // saved files can carry it; a subagent may run on another model provider.
+                        "password" -> if (subagent) error("A subagent cannot type a saved password. Call " +
+                            "orbit_browser_handoff on this page so the user signs in here, then go on. If you cannot, " +
+                            "stop and put at the top of your final result that this site (credential_id ${e.id}, " +
+                            "${e.site}) needs signing in, with the sign-in page's URL and the page and step to go on " +
+                            "from: the main agent signs in in this Orbit's browser, whose sign-in is usually shared " +
+                            "with your tabs, so the page can be reopened and checked after.")
+                            else e.secret
                         else -> error("field must be username or password")
                     }
                     val ref = arg("ref").ifEmpty { error("fill needs ref: the input box's ref from a browser snapshot of the login page") }
                     com.ai.assistance.operit.features.orbit.OrbitVaultUsage.record(context, orbit.id, e,
-                        com.ai.assistance.operit.features.orbit.OrbitVaultUsage.BROWSER)
+                        if (subagent) com.ai.assistance.operit.features.orbit.OrbitVaultUsage.SUBAGENT
+                        else com.ai.assistance.operit.features.orbit.OrbitVaultUsage.BROWSER)
                     return@runBlockingIoPreservingToolRuntimeContext ToolGetter.getBrowserSessionTools(context)
                         .typeVaultValue(NAME, ref, value, e.site, arg("submit") == "true", password = arg("field") == "password")
                 }
                 "http_request" -> {
                     val e = OrbitVault.forHttp(context, orbit.id, arg("credential_id"))
                     com.ai.assistance.operit.features.orbit.OrbitVaultUsage.record(context, orbit.id, e,
-                        com.ai.assistance.operit.features.orbit.OrbitVaultUsage.ORBIT)
+                        if (inSubagent()) com.ai.assistance.operit.features.orbit.OrbitVaultUsage.SUBAGENT
+                        else com.ai.assistance.operit.features.orbit.OrbitVaultUsage.ORBIT)
                     fun send(saved: OrbitVault.Entry) =
                         request(saved, arg("url"), arg("method").ifEmpty { "GET" }.uppercase(), arg("headers"), args["body"])
                     val response = send(e)
@@ -296,15 +317,21 @@ internal object OrbitVaultTools {
                 "env" -> {
                     val e = entry()
                     check(e.kind == OrbitVault.API_KEY || e.kind == OrbitVault.LOGIN) { "env only works with a saved API key or login" }
-                    check(e.envName.isNotEmpty()) {
-                        "The user has not allowed this in the terminal. " + (if (e.kind == OrbitVault.LOGIN)
-                            "Use fill in the browser; if a script really needs it, " else
-                            "Use http_request or terminal (the proxy); if those cannot do it, ") +
-                            "ask with request_update (credential_id, env_name, env_reason), or tell the user."
-                    }
-                    check(e.secret.length >= OrbitVault.MIN_ENV_SECRET) {
-                        "This value is too short to be masked in output, so it cannot be loaded into the terminal. " +
-                            "Use fill, http_request or terminal instead, or tell the user."
+                    if (e.envName.isEmpty() || e.secret.length < OrbitVault.MIN_ENV_SECRET) {
+                        // A subagent cannot type a password or put up a card, so it hands those over instead.
+                        val subagent = inSubagent()
+                        val login = e.kind == OrbitVault.LOGIN
+                        val other = when {
+                            !login -> "Use http_request or terminal (the proxy); if those cannot do it, "
+                            subagent -> ""
+                            else -> "Use fill in the browser; if a script really needs it, "
+                        }
+                        val ask = if (subagent) "stop here and put at the top of your final result what you needed " +
+                            "(this credential_id, the page or script it is for); the main agent signs in or asks the user."
+                            else "ask with request_update (credential_id, env_name, env_reason), or tell the user."
+                        error(if (e.envName.isEmpty()) "The user has not allowed this in the terminal. $other$ask"
+                            else "This value is too short to be masked in output, so it cannot be loaded into the terminal. " +
+                                if (subagent) "$other$ask" else "Use fill, http_request or terminal instead, or tell the user.")
                     }
                     JSONObject().put("credential_id", e.id).put("site", e.site).put("env_name", e.envName)
                         .apply { if (e.kind == OrbitVault.LOGIN) put("username_env", "${e.envName}_USERNAME") }
@@ -317,6 +344,10 @@ internal object OrbitVaultTools {
                             "date or cannot connect, call env again.")
                 }
                 "delete" -> {
+                    check(!inSubagent()) {
+                        "Deleting a vault entry is left to the main Orbit chat; a subagent cannot do it. " +
+                            "Say in your result which entry should go and why."
+                    }
                     val id = arg("credential_id").ifEmpty { error("delete needs credential_id; get it from list") }
                     val e = OrbitVault.entries(context, orbit.id).firstOrNull { it.id == id }
                     val deleted = OrbitVault.delete(context, orbit.id, id)
