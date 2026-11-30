@@ -111,8 +111,10 @@ internal object TerminalTools {
                 parametersStructured = listOf(
                     ToolParameterSchema("runId", "string", t("terminal 返回的任务ID，建议传入。", "Task ID returned by terminal; recommended."), false),
                     ToolParameterSchema("sessionId", "string", t("兼容：不传runId时查询此会话最近任务。", "Compatibility: latest task in this session when runId is omitted."), false),
-                    ToolParameterSchema("yieldMs", "string", t("本次等待0–30000毫秒，默认10000。", "Wait 0–30000 ms; default 10000."), false),
-                    ToolParameterSchema("timeoutMs", "string", t("旧参数，作为等待时间使用，最多30000毫秒，不取消任务。", "Legacy wait alias, capped at 30000 ms; never cancels the task."), false),
+                    ToolParameterSchema("yieldMs", "string", t(
+                        "通常省略（默认最多等10000毫秒）。范围5000–30000，0–4999按5000。命令结束或本轮收到新聊天消息时会提前返回。结果里的yieldMsUsed是本次的等待上限，不是实际耗时。",
+                        "Usually omit it (waits at most 10000 ms). Range 5000–30000; 0–4999 count as 5000. Returns early when the command ends or new chat input reaches this turn. yieldMsUsed in the result is this call's wait limit, not the time taken."), false),
+                    ToolParameterSchema("timeoutMs", "string", t("旧参数，作为等待时间使用，按5000–30000毫秒处理，不取消任务。", "Legacy wait alias, kept within 5000–30000 ms; never cancels the task."), false),
                 ),
             ),
             ToolPrompt(
@@ -235,6 +237,12 @@ internal object TerminalTools {
         return parsed
     }
 
+    /**
+     * Shortest terminal_wait. A poll ends as soon as the command finishes or new input arrives, so a
+     * shorter wait only adds calls: a model polling every second spent a tool round per second.
+     */
+    private const val MIN_POLL_MS = 5_000L
+
     private fun call(name: String, vararg params: Pair<String, String?>): AITool =
         AITool(name, params.mapNotNull { (key, value) -> value?.let { ToolParameter(key, it) } })
 
@@ -306,13 +314,15 @@ internal object TerminalTools {
         val legacyWait = param(tool, "timeoutMs")?.let {
             safeInteger(it)?.takeIf { v -> v >= 0 } ?: throw Failure("timeoutMs must be a non-negative integer")
         }
-        val yieldMs = param(tool, "yieldMs")?.let { waitMs(it) } ?: legacyWait?.coerceAtMost(30_000L) ?: 10_000L
+        val yieldMs = (param(tool, "yieldMs")?.let { waitMs(it) } ?: legacyWait?.coerceAtMost(30_000L) ?: 10_000L)
+            .coerceAtLeast(MIN_POLL_MS)
         // Ids are passed on as given (an empty one for the terminal to refuse), as the package did.
         val runId = param(tool, "runId")
         // Waiting never starts a terminal: without runId or sessionId only this chat's own one is read.
         val sessionId = param(tool, "sessionId")
             ?: if (runId.isNullOrEmpty()) session(context, defaultSessionName(), existingOnly = true).sessionId else null
-        taskJson(task(context, "poll", "run_id" to runId, "session_id" to sessionId, "yield_ms" to yieldMs.toString()))
+        taskJson(task(context, "poll", "run_id" to runId, "session_id" to sessionId, "yield_ms" to yieldMs.toString()),
+            mapOf("yieldMsUsed" to JsonPrimitive(yieldMs)))
     }
 
     fun cancel(context: Context, tool: AITool): ToolResult = respond(context, tool) {

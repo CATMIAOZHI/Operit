@@ -281,6 +281,8 @@ const progress = await Tools.System.terminal.poll({ runId: task.runId, yieldMs: 
 
 `start` 和 `poll` 默认等待 10 秒，允许 0–30000 毫秒。`start` 的执行上限默认 30 分钟。
 内置终端工具 `terminal`、`terminal_wait`、`terminal_cancel` 使用这组接口；
+其中模型用的 `terminal_wait` 等待上限最低为 5000 毫秒（0–4999 按 5000，负数仍报错；命令结束或本轮收到新聊天消息时提前返回），
+0 毫秒立即查询只在这里的 `poll` 可用。
 后台执行也会返回可查询的 `runId`。原有 `terminal.input` 仍按明确的 `sessionId` 输入。
 
 结果包含 `runId`、`sessionId`、`status`、`output`、`outputMode`、`outputTruncated`、

@@ -35,13 +35,10 @@ open class StandardShellToolExecutor(private val context: Context) {
      * stopping the turn ends the wait at once; the run itself keeps going until cancelled.
      */
     suspend fun taskSuspend(tool: AITool, action: String): ToolResult {
-        val owner = com.ai.assistance.operit.api.chat.enhance.ToolExecutionManager
-            .currentToolRuntimeContext()?.callerChatId
-        val inbox = owner?.let {
-            com.ai.assistance.operit.api.chat.ChatRuntimeHolder.getInstance(context)
-                .getCore(com.ai.assistance.operit.api.chat.ChatRuntimeSlot.MAIN)
-                .getMessageProcessingDelegate().turnInputInbox(it)
-        }
+        val runtime = com.ai.assistance.operit.api.chat.enhance.ToolExecutionManager.currentToolRuntimeContext()
+        val owner = runtime?.callerChatId
+        // The calling turn's own inbox, whichever window (main or floating Orbit) runs it.
+        val inbox = runtime?.turnInputInbox
         return try {
                 fun param(name: String) = tool.parameters.find { it.name == name }?.value
                 fun number(name: String, default: Long, range: LongRange): Long =

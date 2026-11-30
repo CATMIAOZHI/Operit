@@ -40,13 +40,10 @@ class StandardTerminalCommandExecutor(private val context: Context) {
     }
 
     fun terminalTask(tool: AITool, action: String): ToolResult {
-        val chatId = com.ai.assistance.operit.api.chat.enhance.ToolExecutionManager
-            .currentToolRuntimeContext()?.callerChatId
-        val inbox = chatId?.let {
-            com.ai.assistance.operit.api.chat.ChatRuntimeHolder.getInstance(context)
-                .getCore(com.ai.assistance.operit.api.chat.ChatRuntimeSlot.MAIN)
-                .getMessageProcessingDelegate().turnInputInbox(it)
-        }
+        val runtime = com.ai.assistance.operit.api.chat.enhance.ToolExecutionManager.currentToolRuntimeContext()
+        val chatId = runtime?.callerChatId
+        // The calling turn's own inbox, whichever window (main or floating Orbit) runs it.
+        val inbox = runtime?.turnInputInbox
         return runBlocking {
         var startedId: String? = null
         try {
