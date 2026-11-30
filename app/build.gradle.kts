@@ -209,11 +209,9 @@ android {
         }
         
         ndk {
-            // Explicitly specify the ABIs we package for the app process.
-            // terminal now also ships x86_64 runtime binaries for the Android Studio emulator,
-            // while the rest of the app remains primarily ARM-focused.
-            // -PoperitAbi=x86_64 is only for testing on the x86_64 emulator: the arm64 Cefrium
-            // engine crashes under the emulator's arm translation.
+            // The app is arm64-v8a. -PoperitAbi=x86_64 is only for testing on the x86_64 emulator
+            // (the arm64 Cefrium engine crashes under its arm translation); the terminal ships
+            // arm64 only, so it does not work in that build.
             abiFilters.addAll(listOf(gradle.startParameter.projectProperties["operitAbi"] ?: "arm64-v8a"))
         }
 
@@ -317,9 +315,9 @@ android {
         }
         jniLibs {
             useLegacyPackaging = true
-            // This app packages arm64 only. Sherpa's static ORT AAR still contains a
-            // shared x86 fallback; AGP merges it before applying abiFilters, where
-            // it conflicts with Silero's ORT. Never pick an arbitrary ORT version.
+            // The app packages one ABI (arm64-v8a; x86_64 only for the emulator). Sherpa's static
+            // ORT AAR still contains a shared x86 fallback; AGP merges it before applying
+            // abiFilters, where it conflicts with Silero's ORT. Never pick an arbitrary ORT version.
             excludes += "lib/x86/libonnxruntime.so"
         }
         resources {

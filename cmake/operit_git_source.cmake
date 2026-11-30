@@ -80,7 +80,17 @@ function(operit_declare_git_source dependency_name repository git_ref)
     operit_github_archive_url(archive_url "${repository}" "${resolved_sha}" "${OPERIT_ARCHIVE_FORMAT}")
     operit_normalize_source_token(source_token "${dependency_name}-${resolved_sha}")
 
-    set(deps_root "${CMAKE_SOURCE_DIR}/.cxx/operit_deps")
+    # Each native build (variant and ABI: its own CMAKE_BINARY_DIR) gets its own source and build
+    # directories. A build generates ABI-specific files (ncnn's layer registry), and a first
+    # configure clears and unpacks the source again and patches it, so a shared one would be
+    # rewritten under another build. The unpacking also makes temporary directories next to the
+    # source, so each build has its own parent. A short hash keeps Windows paths short; it is
+    # taken from the build's path relative to the source, so the same relative layout in another
+    # checkout keeps the names stable for ccache (with CCACHE_BASEDIR).
+    file(RELATIVE_PATH build_path "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}")
+    string(MD5 build_hash "${build_path}")
+    string(SUBSTRING "${build_hash}" 0 8 build_hash)
+    set(deps_root "${CMAKE_SOURCE_DIR}/.cxx/operit_deps/${build_hash}")
     set(source_dir "${deps_root}/${source_token}-src")
     set(binary_dir "${deps_root}/${source_token}-build")
 
