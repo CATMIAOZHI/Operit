@@ -275,8 +275,8 @@ private fun StandardBrowserSessionTools.engineEvents(session: BrowserToolSession
 
         override fun onTitleChanged(title: String) = sessionTitleChanged(session, title)
 
-        override fun shouldOverrideNavigation(url: String): Boolean =
-            sessionShouldOverrideNavigation(session, Uri.parse(url))
+        override fun shouldOverrideNavigation(url: String, mainFrame: Boolean): Boolean =
+            sessionShouldOverrideNavigation(session, Uri.parse(url), mainFrame)
 
         override fun onSslError(url: String, reason: String) = sessionSslError(session, url, reason)
 
