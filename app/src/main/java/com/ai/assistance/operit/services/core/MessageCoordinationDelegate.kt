@@ -752,7 +752,7 @@ class MessageCoordinationDelegate(
             attachmentsOverride ?: if (shouldReadComposerState) attachmentDelegate.attachments.value else emptyList()
         val pendingText = effectiveMessageTextOverride ?: messageProcessingDelegate.userMessage.value.text
         val pendingReply = replyToMessageOverride
-            ?: if (shouldReadComposerState && turnOptions.useComposerReply) uiBridge.getReplyToMessage() else null
+            ?: if (shouldReadComposerState && turnOptions.useComposerReply) uiBridge.getReplyToMessage(chatId) else null
         val pendingWindowSize = tokenStatsDelegate.currentWindowSizeFlow.value
         val orbitPreferences = com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(context)
         val ownerSnapshot = orbitPreferences.loadedSnapshot()
@@ -909,6 +909,13 @@ class MessageCoordinationDelegate(
                 if (accepted && prepareAsynchronously && shouldReadComposerState && effectiveMessageTextOverride == null) {
                     messageProcessingDelegate.clearSubmittedDraft(chatId, pendingText)
                 }
+                // The quote this send took leaves its chat's composer, like the draft, also when the
+                // user has moved to another chat meanwhile; one picked since then stays.
+                if (accepted && shouldReadComposerState && !isContinuation && turnOptions.useComposerReply &&
+                    replyToMessageOverride == null && pendingReply != null &&
+                    uiBridge.getReplyToMessage(chatId) === pendingReply) {
+                    uiBridge.clearReplyToMessage(chatId)
+                }
                 // 只有在非续写（即用户主动发送）时才清空附件和UI状态
                 if (accepted && !isBackgroundSend && chatHistoryDelegate.currentChatId.value == chatId &&
                     !isContinuation && !turnOptions.deliveredByTool) {
@@ -922,10 +929,6 @@ class MessageCoordinationDelegate(
                     if (afterSummary && !prepareAsynchronously && effectiveMessageTextOverride == null &&
                         messageProcessingDelegate.userMessage.value.text == pendingText) {
                         messageProcessingDelegate.updateUserMessage("")
-                    }
-                    if (turnOptions.useComposerReply &&
-                        ((!afterSummary && !prepareAsynchronously) || uiBridge.getReplyToMessage() == pendingReply)) {
-                        uiBridge.clearReplyToMessage()
                     }
                 }
                 return accepted
@@ -1013,8 +1016,8 @@ class MessageCoordinationDelegate(
                             heldAttachments.forEach { attachmentDelegate.removeAttachment(it.filePath) }
                             uiBridge.resetAttachmentPanelState()
                         }
-                        if (heldReply != null && turnOptions.useComposerReply && uiBridge.getReplyToMessage() == heldReply) {
-                            uiBridge.clearReplyToMessage()
+                        if (heldReply != null && turnOptions.useComposerReply && uiBridge.getReplyToMessage(chatId) === heldReply) {
+                            uiBridge.clearReplyToMessage(chatId)
                         }
                     }
                     val showsHeld = !turnOptions.hideUserMessage && !turnOptions.deliveredByTool && !turnOptions.isSubTask
@@ -1258,7 +1261,7 @@ class MessageCoordinationDelegate(
         val workspacePath = currentChat?.workspace
         val workspaceEnv = currentChat?.workspaceEnv
         val attachments = attachmentDelegate.attachments.value
-        val replyToMessage = uiBridge.getReplyToMessage()
+        val replyToMessage = uiBridge.getReplyToMessage(chatId)
         val memberCardsById = orderedMembers
             .associate { member ->
                 member.characterCardId to
@@ -1303,6 +1306,9 @@ class MessageCoordinationDelegate(
             displayMode = turnOptions.userTurnDisplayMode(hidden = turnOptions.hideUserMessage)
         )
         chatHistoryDelegate.addMessageToChat(userMessage, chatId)
+        // The quote is in the user's row now: it leaves the input box here, so a message queued
+        // while the members answer does not carry it again. One picked since stays.
+        if (replyToMessage != null && uiBridge.getReplyToMessage(chatId) === replyToMessage) uiBridge.clearReplyToMessage(chatId)
         titleFallback?.let { fallbackTitle ->
             launchConversationTitleGeneration(
                 chatId = chatId,
@@ -1332,7 +1338,6 @@ class MessageCoordinationDelegate(
             )
             attachmentDelegate.clearAttachments(chatId)
             uiBridge.resetAttachmentPanelState()
-            uiBridge.clearReplyToMessage()
             return true
         }
 
@@ -1340,7 +1345,6 @@ class MessageCoordinationDelegate(
             AppLogger.d(TAG, "回答规划本轮全部跳过发言")
             attachmentDelegate.clearAttachments(chatId)
             uiBridge.resetAttachmentPanelState()
-            uiBridge.clearReplyToMessage()
             messageProcessingDelegate.setInputProcessingStateForChat(
                 chatId,
                 InputProcessingState.Completed
@@ -1410,7 +1414,8 @@ class MessageCoordinationDelegate(
                     enableGroupOrchestration = false,
                     isGroupOrchestrationTurn = true,
                     groupParticipantNamesText = groupParticipantNamesText,
-                    turnOptions = turnOptions
+                    // The quote is already in the user's row; a member must not take one picked since.
+                    turnOptions = turnOptions.copy(useComposerReply = false)
                 )
                 userMessageInsertedForCurrentUserTurn = true
 
@@ -1445,7 +1450,6 @@ class MessageCoordinationDelegate(
         maybeSummarizeAfterGroupRound(chatId, promptFunctionType)
         attachmentDelegate.clearAttachments(chatId)
         uiBridge.resetAttachmentPanelState()
-        uiBridge.clearReplyToMessage()
         return true
     }
 
@@ -2178,9 +2182,7 @@ class MessageCoordinationDelegate(
             withTimeoutOrNull(120_000L) {
                 while (!saved() && messageProcessingDelegate.isChatLoading(chatId)) delay(200)
             }
-            if (!saved()) {
-                withContext(Dispatchers.Main.immediate) { restoreHeldComposer(chatId, text, attachments, reply) }
-            }
+            if (!saved()) restoreHeldComposer(chatId, text, attachments, reply)
             HeldSendStore.forget(context, key)
         }
     }
@@ -2188,26 +2190,31 @@ class MessageCoordinationDelegate(
     /**
      * Puts a message that could not be sent back in the input box. Whatever the user wrote there in
      * the meantime stays, after it; their attachments are kept alongside the message's own.
+     * A chat deleted meanwhile gets nothing back: its draft and quote would stay behind it. Only a
+     * chat known to be gone: when the check itself fails, the message comes back as before.
      */
-    private fun restoreHeldComposer(
+    private suspend fun restoreHeldComposer(
         chatId: String,
         text: String,
         attachments: List<com.ai.assistance.operit.data.model.AttachmentInfo>,
         reply: ChatMessage?,
     ) {
-        val restoredText = text.trim()
-        if (restoredText.isNotEmpty()) {
-            val draft = messageProcessingDelegate.draftForChat(chatId).trim()
-            val merged = if (draft.isEmpty() || draft == restoredText) restoredText else "$restoredText\n\n$draft"
-            messageProcessingDelegate.setDraftForChat(
-                chatId,
-                androidx.compose.ui.text.input.TextFieldValue(merged, androidx.compose.ui.text.TextRange(merged.length)),
-            )
+        if (chatHistoryDelegate.chatExistsOrNull(chatId) == false) return
+        withContext(Dispatchers.Main.immediate) {
+            val restoredText = text.trim()
+            if (restoredText.isNotEmpty()) {
+                val draft = messageProcessingDelegate.draftForChat(chatId).trim()
+                val merged = if (draft.isEmpty() || draft == restoredText) restoredText else "$restoredText\n\n$draft"
+                messageProcessingDelegate.setDraftForChat(
+                    chatId,
+                    androidx.compose.ui.text.input.TextFieldValue(merged, androidx.compose.ui.text.TextRange(merged.length)),
+                )
+            }
+            // Attachments come back to the chat they were sent from, like its text; each chat keeps
+            // its own unsent files.
+            attachmentDelegate.addAttachments(attachments, chatId)
+            if (reply != null && uiBridge.getReplyToMessage(chatId) == null) uiBridge.restoreReplyToMessage(reply, chatId)
         }
-        // Attachments come back to the chat they were sent from, like its text; each chat keeps
-        // its own unsent files.
-        attachmentDelegate.addAttachments(attachments, chatId)
-        if (reply != null && uiBridge.getReplyToMessage() == null) uiBridge.restoreReplyToMessage(reply)
     }
 
     /**

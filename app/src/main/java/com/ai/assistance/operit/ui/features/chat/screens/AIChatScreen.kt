@@ -1777,7 +1777,10 @@ private fun ChatInputBottomBar(
     val composerPrediction = if (orbitChat) null else composerPredictionState
     val attachments by actualViewModel.attachments.collectAsState()
     val attachmentPanelState by actualViewModel.attachmentPanelState.collectAsState()
-    val replyToMessage by actualViewModel.replyToMessage.collectAsState()
+    // The quote shown is the composer's own chat's: while the view model still shows another chat
+    // (a moment after switching), none is shown rather than the other chat's.
+    val composerReply by actualViewModel.composerReply.collectAsState()
+    val replyToMessage = composerReply?.takeIf { currentChatId != null && it.chatId == currentChatId }?.message
     val permissionStop by actualViewModel.masterPermissionStop.collectAsState()
     // Only a summary of this chat holds its queue; another chat's summary leaves it alone.
     val anySummarizing by actualViewModel.isSummarizing.collectAsState()
@@ -2275,7 +2278,7 @@ private fun ChatInputBottomBar(
                 thinkingQualityLevel = thinkingQualityLevel,
                 onThinkingQualityLevelChange = { actualViewModel.updateChatThinkingQualityLevel(currentChatId, it) },
                 replyToMessage = replyToMessage,
-                onClearReply = actualViewModel::clearReplyToMessage,
+                onClearReply = { actualViewModel.clearReplyToMessage(currentChatId) },
                 isWorkspaceOpen = isWorkspaceOpen,
                 enableMaxContextMode = enableMaxContextMode,
                 onToggleEnableMaxContextMode = actualViewModel::toggleEnableMaxContextMode,
@@ -2315,7 +2318,8 @@ private fun ChatInputBottomBar(
                     cancelPendingQueueMessageById(id)
                 },
                 onEditPendingQueueMessage = { id ->
-                    cancelPendingQueueMessageById(id)?.let { queueItem ->
+                    // Taken back into the input box it belongs to: not while another chat's box still shows.
+                    if (currentChatId != null && currentChatId == actualViewModel.currentChatId.value) cancelPendingQueueMessageById(id)?.let { queueItem ->
                         val text = queueItem.text
                         actualViewModel.restoreQueuedAttachments(queueItem)
                         actualViewModel.updateUserMessage(
@@ -2370,7 +2374,7 @@ private fun ChatInputBottomBar(
                 onSetThinkingMode = actualViewModel::setThinkingMode,
                 thinkingQualityLevel = thinkingQualityLevel,
                 onThinkingQualityLevelChange = { actualViewModel.updateChatThinkingQualityLevel(currentChatId, it) },
-                onClearReply = actualViewModel::clearReplyToMessage,
+                onClearReply = { actualViewModel.clearReplyToMessage(currentChatId) },
                 isWorkspaceOpen = isWorkspaceOpen,
                 pendingQueueMessages = shownQueueMessages,
                 isPendingQueueExpanded = isPendingQueueExpanded,
@@ -2381,7 +2385,8 @@ private fun ChatInputBottomBar(
                     cancelPendingQueueMessageById(id)
                 },
                 onEditPendingQueueMessage = { id ->
-                    cancelPendingQueueMessageById(id)?.let { queueItem ->
+                    // Taken back into the input box it belongs to: not while another chat's box still shows.
+                    if (currentChatId != null && currentChatId == actualViewModel.currentChatId.value) cancelPendingQueueMessageById(id)?.let { queueItem ->
                         val text = queueItem.text
                         actualViewModel.restoreQueuedAttachments(queueItem)
                         actualViewModel.updateUserMessage(
