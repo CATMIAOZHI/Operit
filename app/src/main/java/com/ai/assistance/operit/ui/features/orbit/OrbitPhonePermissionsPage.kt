@@ -34,6 +34,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.api.chat.AIForegroundService
@@ -123,8 +124,62 @@ internal fun OrbitNotificationSettingsPage(orbit: OrbitProfile, onBack: () -> Un
                     })
             }
         }
+        if (Build.VERSION.SDK_INT >= 36) OrbitLiveUpdateRow(name)
     }
 }
+
+/**
+ * Android 16 lets the user turn off live updates (the status bar island) per app; this says whether
+ * Orbit's are allowed and opens the system page for it. Read again on each return to the page.
+ */
+@Composable
+private fun OrbitLiveUpdateRow(name: String) {
+    val context = LocalContext.current
+    val app = context.applicationContext
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val active = LocalOrbitPageActive.current
+    // Unknown until read: it asks the system's notification service, off the main thread.
+    var allowed by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(lifecycle, active) {
+        if (!active) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            allowed = withContext(Dispatchers.IO) { runCatching { liveUpdatesAllowed(app) }.getOrNull() }
+        }
+    }
+    Surface(Modifier.padding(top = 12.dp), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface) {
+        Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.orbit_live_update_title), style = MaterialTheme.typography.titleMedium)
+                allowed?.let { on ->
+                    Text(stringResource(if (on) R.string.orbit_live_update_on else R.string.orbit_live_update_off),
+                        Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium,
+                        color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                }
+                Text(stringResource(R.string.orbit_live_update_note, name),
+                    Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.width(12.dp))
+            TextButton(onClick = {
+                val pkg = app.packageName
+                val opened = listOf(
+                    Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS"),
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS),
+                ).any { intent ->
+                    runCatching {
+                        context.startActivity(intent.putExtra(Settings.EXTRA_APP_PACKAGE, pkg)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }.isSuccess
+                }
+                if (!opened) Toast.makeText(context, R.string.orbit_phone_settings_failed, Toast.LENGTH_SHORT).show()
+            }) { Text(stringResource(R.string.orbit_live_update_open)) }
+        }
+    }
+}
+
+private fun liveUpdatesAllowed(context: Context): Boolean =
+    Build.VERSION.SDK_INT >= 36 &&
+        context.getSystemService(android.app.NotificationManager::class.java).canPostPromotedNotifications()
 
 @Composable
 private fun PhonePermissionsPage(
