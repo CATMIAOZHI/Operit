@@ -142,6 +142,14 @@
     <string name="orbit_activity_searching">正在搜索</string>
     <string name="orbit_activity_files">正在看文件</string>
     <string name="orbit_activity_tool">正在用工具</string>
+    <!-- Short words for the status bar island (Android live update / HyperOS Super Island). -->
+    <string name="orbit_island_thinking">思考中</string>
+    <string name="orbit_island_working">干活中</string>
+    <string name="orbit_island_browsing">浏览中</string>
+    <string name="orbit_island_searching">搜索中</string>
+    <string name="orbit_island_files">看文件</string>
+    <string name="orbit_island_tidying">整理中</string>
+    <string name="orbit_island_your_turn">等你</string>
     <string name="orbit_profile_tab_browser">浏览器</string>
     <string name="orbit_profile_browser_count">%1$d 项浏览器任务</string>
     <string name="orbit_profile_browser_empty">现在没有浏览器和后台 App 任务</string>

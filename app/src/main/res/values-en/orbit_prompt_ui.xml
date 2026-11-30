@@ -142,6 +142,14 @@
     <string name="orbit_activity_searching">Searching</string>
     <string name="orbit_activity_files">Looking at files</string>
     <string name="orbit_activity_tool">Using a tool</string>
+    <!-- Kept short: the status bar chip has about 96dp; the clearest words are kept over 7 letters. -->
+    <string name="orbit_island_thinking">Thinking</string>
+    <string name="orbit_island_working">Working</string>
+    <string name="orbit_island_browsing">Browsing</string>
+    <string name="orbit_island_searching">Searching</string>
+    <string name="orbit_island_files">Files</string>
+    <string name="orbit_island_tidying">Tidying</string>
+    <string name="orbit_island_your_turn">Your turn</string>
     <string name="orbit_profile_tab_browser">Browser</string>
     <string name="orbit_profile_browser_count">%1$d browser tasks</string>
     <string name="orbit_profile_browser_empty">No browser or background app tasks right now</string>

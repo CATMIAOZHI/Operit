@@ -113,6 +113,8 @@ class AIForegroundService : Service() {
         private const val NOTIFICATION_ID = 1
         private const val REPLY_NOTIFICATION_ID = 2001
         private const val CHANNEL_ID = "AI_SERVICE_CHANNEL"
+        /** Past the system's limit on updates per second, so the repost is not dropped. */
+        private const val ORBIT_IDLE_REPOST_MS = 1_000L
         private const val REPLY_CHANNEL_ID_PREFIX = "AI_REPLY_COMPLETE_CHANNEL"
         private val REPLY_VIBRATION_PATTERN = longArrayOf(0L, 250L, 150L, 250L)
 
@@ -883,6 +885,8 @@ class AIForegroundService : Service() {
     @Volatile private var orbitNoticeIcon: Pair<String, Bitmap?>? = null
     /** Resources in the app's chosen language, read off the main thread when the notice changes. */
     @Volatile private var orbitNoticeText: Context? = null
+    /** The extra post of the idle notice after work ends; see observeOrbitNotice. */
+    private var orbitIdleRepost: Job? = null
     @Volatile
     private var hideRuntimeTaskViewEnabled: Boolean = false
     @Volatile
@@ -1197,8 +1201,21 @@ class AIForegroundService : Service() {
                                 }
                             }
                         }
+                        val wasLive = orbitNotice?.second?.label != null
                         orbitNotice = notice
                         if (isRunning.get()) publishNotification()
+                        // Back to idle after work: the system drops updates that come too fast, and a
+                        // lost one would leave the island up. Posted once more after a moment; a later
+                        // idle update keeps that repost, and only work starting again drops it.
+                        val idle = notice?.second?.label == null
+                        if (!idle) orbitIdleRepost?.cancel()
+                        else if (wasLive && Build.VERSION.SDK_INT >= 36) {
+                            orbitIdleRepost?.cancel()
+                            orbitIdleRepost = serviceScope.launch {
+                                delay(ORBIT_IDLE_REPOST_MS)
+                                if (isRunning.get() && orbitNotice?.second?.label == null) publishNotification()
+                            }
+                        }
                     }
             }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; AppLogger.w(TAG, "Orbit notice stopped", it) }
         }
@@ -2338,6 +2355,27 @@ class AIForegroundService : Service() {
         return builder.build()
     }
 
+    /**
+     * A few words for the status bar island while Orbit is at work or waits for the user to take
+     * over; null when it is idle, which stays an ordinary notification.
+     */
+    private fun orbitIslandText(
+        text: Context,
+        activity: com.ai.assistance.operit.ui.features.orbit.OrbitLiveActivity,
+    ): String? {
+        val words = when (activity.label) {
+            null -> return null
+            R.string.orbit_activity_waiting_for_you -> R.string.orbit_island_your_turn
+            R.string.orbit_activity_browsing -> R.string.orbit_island_browsing
+            R.string.orbit_activity_searching -> R.string.orbit_island_searching
+            R.string.orbit_activity_files -> R.string.orbit_island_files
+            R.string.orbit_activity_tool -> R.string.orbit_island_working
+            R.string.orbit_activity_compacting -> R.string.orbit_island_tidying
+            else -> R.string.orbit_island_thinking
+        }
+        return text.getString(words)
+    }
+
     /** The ongoing notification while an Orbit runs: who it is and what it is up to, nothing technical. */
     private fun createOrbitNotification(
         orbit: com.ai.assistance.operit.data.preferences.OrbitProfile,
@@ -2356,6 +2394,9 @@ class AIForegroundService : Service() {
             .setOngoing(true)
             .setShowWhen(false)
             .setContentIntent(open)
+        // A live update while Orbit works: Android 16 (and HyperOS's Super Island) shows these words
+        // in the status bar. Idle, it is an ordinary notification, as Google's guidance asks.
+        orbitIslandText(text, activity)?.let { builder.setRequestPromotedOngoing(true).setShortCriticalText(it) }
         orbitNoticeIcon?.takeIf { it.first.startsWith("${orbit.id}|") }?.second?.let(builder::setLargeIcon)
         // While a reply is running, stopping it matters more than the pet; three buttons fit.
         if (isAiBusy) {
