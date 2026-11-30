@@ -84,13 +84,76 @@ object ImagePoolManager {
     private val imagePool =
         object : LinkedHashMap<String, ImageData>(16, 0.75f, true) {
             override fun removeEldestEntry(eldest: Map.Entry<String, ImageData>?): Boolean {
-                val shouldRemove = size > maxPoolSize
-                if (shouldRemove && eldest != null) {
-                    AppLogger.d(TAG, "释放图片内存，保留聊天附件: ${eldest.key}")
-                }
-                return shouldRemove
+                trimPool(this)
+                return false
             }
         }
+
+    /**
+     * The memory copy is a cache of the disk one: keep it within a count (as before) and a size,
+     * dropping the least recently used first. Over the size alone, only an image already on disk
+     * leaves, so one whose save failed is never lost; one image bigger than the whole size is only
+     * read from disk, so it never pushes the others out.
+     */
+    private fun trimPool(pool: LinkedHashMap<String, ImageData>) {
+        var chars = 0L
+        val oversized = pool.entries.iterator()
+        while (oversized.hasNext()) {
+            val entry = oversized.next()
+            if (entry.value.base64.length > MAX_POOL_CHARS && isOnDisk(entry.key)) {
+                oversized.remove()
+                savedIds.remove(entry.key)
+                AppLogger.d(TAG, "图片过大，只留在磁盘: ${entry.key}")
+            } else {
+                chars += entry.value.base64.length
+            }
+        }
+        val iterator = pool.entries.iterator()
+        while ((pool.size > maxPoolSize || chars > MAX_POOL_CHARS) && iterator.hasNext()) {
+            val entry = iterator.next()
+            val newest = !iterator.hasNext()
+            val overCount = pool.size > maxPoolSize && !newest
+            if (!overCount && !isOnDisk(entry.key)) continue
+            chars -= entry.value.base64.length
+            iterator.remove()
+            savedIds.remove(entry.key)
+            AppLogger.d(TAG, "释放图片内存，保留聊天附件: ${entry.key}")
+        }
+        pooledChars = chars
+    }
+
+    /** Base64 text kept in memory at most (ASCII, so about this many bytes). */
+    private const val MAX_POOL_CHARS = 32L * 1024 * 1024
+
+    /** Last counted size of the memory copies; read without the lock that image work holds. */
+    @Volatile private var pooledChars = 0L
+
+    /** For memory diagnostics only (as of the last image added). */
+    fun memoryChars(): Long = pooledChars
+
+    private fun isOnDisk(id: String): Boolean {
+        return id in savedIds
+    }
+
+    /**
+     * Images in memory whose disk copy is known whole: written to the end here, or read back in
+     * full. A mark leaves with its memory copy, so this never outgrows the pool.
+     */
+    private val savedIds: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /**
+     * Writes to disk first, then keeps the memory copy. An image already on disk that is over the
+     * size is dropped from memory as it comes in, before it can push other images out.
+     */
+    private fun storeImage(id: String, data: ImageData) {
+        saveToDisk(id, data)
+        imagePool[id] = data
+        if (data.base64.length > MAX_POOL_CHARS && isOnDisk(id)) {
+            imagePool.remove(id)
+            savedIds.remove(id)
+        }
+        pooledChars = imagePool.values.sumOf { it.base64.length.toLong() }
+    }
 
     fun defaultRegistrationOptions(): ImageRegistrationOptions = DEFAULT_REGISTRATION_OPTIONS.copy()
 
@@ -113,6 +176,8 @@ object ImagePoolManager {
 
         if (cacheDir?.absolutePath != targetDir.absolutePath) {
             imagePool.clear()
+            savedIds.clear()
+            pooledChars = 0
         }
         cacheDir = targetDir
 
@@ -204,8 +269,7 @@ object ImagePoolManager {
         imagePool[id]?.let {
             val normalized = normalizeImageDataMimeTypeIfNeeded(id, it)
             if (normalized !== it) {
-                imagePool[id] = normalized
-                saveToDisk(id, normalized)
+                storeImage(id, normalized)
             }
             AppLogger.d(TAG, "从内存缓存获取图片: $id")
             return normalized
@@ -215,9 +279,10 @@ object ImagePoolManager {
         if (imageData != null) {
             val normalized = normalizeImageDataMimeTypeIfNeeded(id, imageData)
             AppLogger.d(TAG, "从磁盘缓存加载图片到内存: $id")
-            imagePool[id] = normalized
             if (normalized !== imageData) {
-                saveToDisk(id, normalized)
+                storeImage(id, normalized)
+            } else {
+                imagePool[id] = normalized
             }
             return normalized
         }
@@ -277,8 +342,7 @@ object ImagePoolManager {
                 try {
                     val data = ImageData(Base64.encodeToString(file.readBytes(), Base64.NO_WRAP),
                         sourceMimeType, bitmap.width, bitmap.height)
-                    imagePool[id] = data
-                    saveToDisk(id, data)
+                    storeImage(id, data)
                     return true
                 } catch (error: Exception) {
                     AppLogger.w(TAG, "Unable to restore encoded image: $id", error)
@@ -330,12 +394,16 @@ object ImagePoolManager {
         if (imagePool.remove(id) != null) {
             AppLogger.d(TAG, "从内存缓存移除图片: $id")
         }
+        savedIds.remove(id)
+        pooledChars = imagePool.values.sumOf { it.base64.length.toLong() }
         deleteFromDisk(id)
     }
 
     @Synchronized
     fun clear() {
         imagePool.clear()
+        savedIds.clear()
+        pooledChars = 0
         clearDiskCache()
         AppLogger.d(TAG, "清空图片池和磁盘缓存")
     }
@@ -443,8 +511,7 @@ object ImagePoolManager {
                 )
 
             val id = idOverride ?: UUID.randomUUID().toString()
-            imagePool[id] = imageData
-            saveToDisk(id, imageData)
+            storeImage(id, imageData)
 
             AppLogger.d(
                 TAG,
@@ -772,6 +839,7 @@ object ImagePoolManager {
     }
 
     private fun saveToDisk(id: String, imageData: ImageData) {
+        savedIds.remove(id)
         if (!isSimplePoolCacheId(id)) {
             AppLogger.w(TAG, "忽略非法图片 id，不写入磁盘: $id")
             return
@@ -793,6 +861,7 @@ object ImagePoolManager {
                     .put("height", imageData.height)
             FileOutputStream(metaFile).use { it.write(meta.toString().toByteArray()) }
             AppLogger.d(TAG, "图片已保存到磁盘: $id")
+            savedIds.add(id)
         } catch (e: Exception) {
             AppLogger.e(TAG, "保存图片到磁盘失败: $id", e)
         }
@@ -814,12 +883,14 @@ object ImagePoolManager {
 
             val base64 = dataFile.readText()
             val meta = JSONObject(metaFile.readText())
-            ImageData(
+            val data = ImageData(
                 base64 = base64,
                 mimeType = meta.optString("mimeType", "image/png"),
                 width = meta.optInt("width", 0),
                 height = meta.optInt("height", 0)
             )
+            savedIds.add(id)
+            data
         } catch (e: Exception) {
             AppLogger.e(TAG, "从磁盘加载图片失败: $id", e)
             null
@@ -834,7 +905,8 @@ object ImagePoolManager {
         try {
             val files = dir.listFiles { file -> file.extension == "meta" } ?: return
             var loadedCount = 0
-            for (file in files.sortedByDescending { it.lastModified() }.take(maxPoolSize)) {
+            // The newest images, put in oldest first: the size limit drops the least recent.
+            for (file in files.sortedByDescending { it.lastModified() }.take(maxPoolSize).asReversed()) {
                 val id = file.nameWithoutExtension
                 val imageData = loadFromDisk(id) ?: continue
                 imagePool[id] = imageData

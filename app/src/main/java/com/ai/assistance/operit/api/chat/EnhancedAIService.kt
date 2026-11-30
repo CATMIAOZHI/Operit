@@ -165,6 +165,9 @@ class EnhancedAIService private constructor(
                 }
         }
 
+        /** For memory diagnostics: chats (and subagents) that still keep a service this process. */
+        fun chatInstanceCount(): Int = CHAT_INSTANCES.size
+
         fun releaseChatInstance(chatId: String) {
             val instance = CHAT_INSTANCES.remove(chatId) ?: return
             runCatching {
