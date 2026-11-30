@@ -307,15 +307,15 @@ aapt dump badging "$APK" | grep -E "^package:|application-label:|native-code:|ap
 apksigner verify --print-certs "$APK"
 ```
 
-整理发布资产。`SHA256SUMS.txt` 为单行、LF 结尾，格式 `<小写 sha256><两个空格>Operit-Ry-<version>-arm64-v8a.apk`：
+整理发布资产。`SHA256SUMS.txt` 为单行、LF 结尾，格式 `<小写 sha256><两个空格>Orbit-<version>-arm64-v8a.apk`：
 
 ```bash
-cp "$APK" Operit-Ry-<version>-arm64-v8a.apk
-sha256sum Operit-Ry-<version>-arm64-v8a.apk > SHA256SUMS.txt
+cp "$APK" Orbit-<version>-arm64-v8a.apk
+sha256sum Orbit-<version>-arm64-v8a.apk > SHA256SUMS.txt
 
 # Windows PowerShell（必须显式写 LF，CRLF 会让 sha256sum -c 失败；必须用 -Path/-Value 命名参数，
 # 否则 -NoNewline 加位置参数会把值当成路径）：
-# $name = 'Operit-Ry-<version>-arm64-v8a.apk'
+# $name = 'Orbit-<version>-arm64-v8a.apk'
 # $hash = (Get-FileHash ".\$name" -Algorithm SHA256).Hash.ToLower()
 # Set-Content -Path SHA256SUMS.txt -Value ("{0}  {1}`n" -f $hash, $name) -NoNewline -Encoding ascii
 ```
@@ -337,27 +337,29 @@ printf '%s\n' "${PATCH_ASSETS[@]}"
 gh release create v<version> \
   --repo CATMIAOZHI/orbit \
   --target <本轮 main 合并 commit> \
-  --title "Operit Ry <version>" \
+  --title "Orbit <version>" \
   --notes-file <release-notes.md> \
-  Operit-Ry-<version>-arm64-v8a.apk SHA256SUMS.txt "${PATCH_ASSETS[@]}"
+  Orbit-<version>-arm64-v8a.apk SHA256SUMS.txt "${PATCH_ASSETS[@]}"
 ```
 
 Release 只放一份补丁（上一版 → 本轮）。`SHA256SUMS.txt` 只记 APK。
 
+每个 Release 只能有一个 `.apk`：App 检查更新取第一个 `.apk` 附件，CI 做补丁时用 `--pattern '*.apk'` 下载上一版，多一个就会选错或失败。标题和 APK 文件名只是显示用，App 和 CI 都按 tag（`v<version>`）认版本；2026-11-30 起标题和 APK 改用 Orbit 命名，旧版 APK 文件名沿用原名，不影响升级，历史 Release 的显示标题可独立修改。
+
 资产传错（例如误传 debug 包）时覆盖并复核：
 
 ```bash
-gh release upload v<version> Operit-Ry-<version>-arm64-v8a.apk SHA256SUMS.txt \
+gh release upload v<version> Orbit-<version>-arm64-v8a.apk SHA256SUMS.txt \
   --repo CATMIAOZHI/orbit --clobber
 
 # assets[].digest 的 sha256 须与本地一致；targetCommitish 须为本轮 main 合并 commit
 gh release view v<version> --repo CATMIAOZHI/orbit --json assets,targetCommitish
 ```
 
-release notes 首行为 `# Operit Ry <version>`，正文按功能域分组（模型与提供商 / 记忆与历史 / 对话与上下文 / 搜索与工具 / 安全边界 / 基础修复 等），末尾固定一行：
+release notes 首行为 `# Orbit <version>`，正文按功能域分组（模型与提供商 / 记忆与历史 / 对话与上下文 / 搜索与工具 / 安全边界 / 基础修复 等），末尾固定一行：
 
 ```text
-稳定版包名为 `com.rainy.operitry`，可与开发版并存。支持从此前 Operit Ry 稳定版覆盖安装；请勿卸载旧版后再安装，以免丢失应用数据。
+稳定版包名为 `com.rainy.operitry`，可与开发版并存。支持从此前的稳定版（含 Operit Ry 命名的旧版）覆盖安装；请勿卸载旧版后再安装，以免丢失应用数据。
 ```
 
 创建 Release 属于对外动作，必须先取得用户明确同意。
