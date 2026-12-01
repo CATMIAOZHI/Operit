@@ -14,4 +14,4 @@
 
 ## 以后
 
-- 同一张卡扩展更多权限：通知、短信、日程、位置等（`OrbitPermissionCards.kinds`）。
+- 同一张卡扩展更多权限：通知、短信、日程、位置等（`OrbitPermissionCards.kinds`）[DONE]。

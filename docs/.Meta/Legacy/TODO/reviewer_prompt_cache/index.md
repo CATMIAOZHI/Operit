@@ -2,7 +2,7 @@
 title: Reviewer prompt cache
 fork: https://github.com/CATMIAOZHI/Operit
 branch: codex/reviewer-prompt-cache
-status: active
+status: completed
 ---
 
 # Reviewer prompt cache
