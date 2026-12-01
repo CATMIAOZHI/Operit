@@ -28,6 +28,12 @@ class StandardTerminalCommandExecutor(private val context: Context) {
         // The chat that created each automation session (create_terminal_session made it for that chat).
         private val sessionOwners = ConcurrentHashMap<String, String>()
 
+        /** For the memory samples: terminal runs still going, and the output characters kept for all runs. */
+        fun taskStats(): Pair<Int, Long> = taskRegistry.stats()
+
+        /** Runs the chat [chatId] started that are still going, other than [except]. */
+        fun runningFor(chatId: String?, except: String): List<String> = taskRegistry.stillRunning(chatId, except)
+
         /** The open terminal session [sessionId] was created by the chat [chatId] for itself. */
         fun chatOwnsSession(context: Context, chatId: String, sessionId: String): Boolean {
             if (sessionOwners[sessionId] != chatId) return false

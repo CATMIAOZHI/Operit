@@ -41,6 +41,7 @@ internal object MemoryDiagnostics {
                     val used = runtime.totalMemory() - runtime.freeMemory()
                     val max = runtime.maxMemory()
                     val counters = MemoryDiagnosticMetrics.sample()
+                    val terminal = terminalCounters()
                     val trim = trimLevel.getAndSet(-1)
                     val line = "wall_ms=${System.currentTimeMillis()} elapsed_ms=$elapsed " +
                         "pid=${Process.myPid()} version=${BuildConfig.VERSION_NAME} " +
@@ -51,6 +52,8 @@ internal object MemoryDiagnostics {
                         "display_buffers=${counters.displayBuffers} display_chars=${counters.displayChars} " +
                         "chat_services=${com.ai.assistance.operit.api.chat.EnhancedAIService.chatInstanceCount()} " +
                         "image_pool_chars=${ImagePoolManager.memoryChars()} " +
+                        "terminal_sessions=${terminal.sessions} terminal_running_tasks=${terminal.runningTasks} " +
+                        "terminal_session_chars=${terminal.sessionChars} terminal_task_chars=${terminal.taskChars} " +
                         "metrics_scope=latest_512_live_sources"
                     history.addLast(line)
                     if (history.size > 20) history.removeFirst()
@@ -71,6 +74,28 @@ internal object MemoryDiagnostics {
     }
 
     fun onTrimMemory(level: Int) { trimLevel.set(level) }
+
+    private class TerminalCounters(val sessions: Int, val runningTasks: Int, val sessionChars: Long, val taskChars: Long)
+
+    /**
+     * Open terminal sessions with the output text each one still holds (its current command's pages
+     * and buffers), and the terminal runs still going with the output kept for all runs. -1 when it
+     * could not be read. Never starts the terminal.
+     */
+    private fun terminalCounters(): TerminalCounters {
+        val (running, taskChars) = try {
+            com.ai.assistance.operit.core.tools.defaultTool.standard.StandardTerminalCommandExecutor.taskStats()
+        } catch (_: Exception) {
+            -1 to -1L
+        }
+        // The terminal's own manager: the terminal screen and service start it without the app's wrapper.
+        val (sessions, sessionChars) = try {
+            com.ai.assistance.operit.terminal.TerminalManager.peek()?.outputStats() ?: (0 to 0L)
+        } catch (_: Exception) {
+            -1 to -1L
+        }
+        return TerminalCounters(sessions, running, sessionChars, taskChars)
+    }
     fun hasRecords(context: Context): Boolean = store(context).hasRecords()
     fun exportTo(context: Context, zip: ZipOutputStream) = store(context).exportTo(zip)
 }

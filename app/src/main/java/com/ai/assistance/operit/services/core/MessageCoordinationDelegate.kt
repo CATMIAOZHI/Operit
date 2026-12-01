@@ -135,14 +135,36 @@ class MessageCoordinationDelegate(
         val coveredFingerprint: Long,
         val insertAt: Int,
         val config: ConversationSummaryConfig,
-        val job: kotlinx.coroutines.Deferred<ChatMessage?>,
+        job: kotlinx.coroutines.Deferred<ChatMessage?>,
         /** Background summaries that failed since the last compaction, this one included once it has. */
         val failures: Int,
     ) {
+        /** Once done, swapped for one holding only the result (see [keepOnlyResultWhenDone]). */
+        @Volatile var job: kotlinx.coroutines.Deferred<ChatMessage?> = job
+            private set
+
+        /**
+         * Once the job that writes this summary is done, keeps only its result. That job is lazy, and
+         * a lazy job keeps its code, with the whole history it read (and, for one written inside a
+         * turn, the turn's compactor and an earlier held summary), for as long as the job is kept.
+         * The entry itself stays the same, so a turn that looked at it still finds it.
+         */
+        fun keepOnlyResultWhenDone() {
+            val writing = job
+            writing.invokeOnCompletion { cause ->
+                val result = if (cause != null) null else runCatching {
+                    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class) writing.getCompleted()
+                }.getOrNull()
+                job = kotlinx.coroutines.CompletableDeferred(result)
+            }
+        }
+
         val failed: Boolean
-            get() = job.isCompleted && (job.isCancelled || runCatching {
-                @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class) job.getCompleted()
-            }.getOrNull() == null)
+            get() = job.let { current ->
+                current.isCompleted && (current.isCancelled || runCatching {
+                    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class) current.getCompleted()
+                }.getOrNull() == null)
+            }
     }
     private val heldSummaries = ConcurrentHashMap<String, HeldSummary>()
     /** Summaries a running turn writes of the chat before it (see [turnCompactor]); held until the line or the turn's end. */
@@ -2281,7 +2303,7 @@ class MessageCoordinationDelegate(
                     null
                 }
             }
-            heldSummaries[chatId] = HeldSummary(
+            val held = HeldSummary(
                 coveredCount = messages.size,
                 coveredFingerprint = fingerprint,
                 insertAt = insertAt,
@@ -2289,6 +2311,8 @@ class MessageCoordinationDelegate(
                 job = job,
                 failures = failures,
             )
+            heldSummaries[chatId] = held
+            held.keepOnlyResultWhenDone()
             job.start()
         }
         AppLogger.d(TAG, "Background summary started: chatId=$chatId, window=$windowSize, ceiling=$ceiling")
@@ -2511,7 +2535,7 @@ class MessageCoordinationDelegate(
                 if (summaryGenerationOf(chatId) != coveredGeneration || heldSummaries.containsKey(chatId)) {
                     false
                 } else {
-                    heldSummaries[chatId] = HeldSummary(
+                    val held = HeldSummary(
                         coveredCount = covered.size,
                         coveredFingerprint = coveredFingerprint,
                         insertAt = covered.size,
@@ -2519,6 +2543,8 @@ class MessageCoordinationDelegate(
                         job = unused,
                         failures = 0,
                     )
+                    heldSummaries[chatId] = held
+                    held.keepOnlyResultWhenDone()
                     true
                 }
             }

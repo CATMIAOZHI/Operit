@@ -13,6 +13,7 @@ import com.ai.assistance.operit.data.model.ToolResult
 import com.ai.assistance.operit.data.preferences.ApiPreferences
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -301,12 +302,23 @@ internal object TerminalTools {
         val session = session(context, if (background) backgroundSessionName() else defaultSessionName())
         val result = task(context, "start", "session_id" to session.sessionId, "command" to command,
             "timeout_ms" to timeoutMs.toString(), "yield_ms" to (if (background) 0L else requestedYield).toString())
+        // Earlier runs of this chat still going: a stuck one keeps running (and printing) until its own
+        // timeout even when a new terminal is started for the same work.
+        val chatId = ToolExecutionManager.currentToolRuntimeContext()?.callerChatId
+        val earlier = com.ai.assistance.operit.core.tools.defaultTool.standard.StandardTerminalCommandExecutor
+            .runningFor(chatId, result.runId).takeLast(8)
+        val reminder: Map<String, JsonElement> = if (earlier.isEmpty()) emptyMap() else mapOf(
+            "otherRunningRunIds" to JsonArray(earlier.map(::JsonPrimitive)),
+            "otherRunningNote" to JsonPrimitive(
+                "Earlier terminal runs of this chat are still running. If one is stuck or no longer needed, " +
+                    "stop it with terminal_cancel(runId) instead of leaving it to its timeout."),
+        )
         taskJson(result, mapOf(
             "command" to JsonPrimitive(command),
             "background" to JsonPrimitive(background),
             "timeoutMsUsed" to JsonPrimitive(timeoutMs),
             "context_preserved" to JsonPrimitive(!session.isNewSession && result.status != "failed" && !result.timedOut),
-        ))
+        ) + reminder)
     }
 
     fun wait(context: Context, tool: AITool): ToolResult = respond(context, tool) {
