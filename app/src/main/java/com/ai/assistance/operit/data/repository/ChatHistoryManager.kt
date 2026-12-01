@@ -32,6 +32,7 @@ import com.ai.assistance.operit.data.model.ChatKind
 import com.ai.assistance.operit.data.model.ChatFolderEntity
 import com.ai.assistance.operit.data.model.ChatHistory
 import com.ai.assistance.operit.data.model.ChatMessage
+import com.ai.assistance.operit.data.model.ChatMessageDisplayMode
 import com.ai.assistance.operit.data.model.ChatMessageLocatorPreview
 import com.ai.assistance.operit.data.model.ChatTodoPriority
 import com.ai.assistance.operit.data.model.ChatTodoStatus
@@ -443,28 +444,11 @@ class ChatHistoryManager private constructor(private val context: Context) {
         }
     }
 
-    private fun hydrateMessages(
-        messageEntities: List<MessageEntity>,
-        variants: List<MessageVariantEntity>,
-    ): List<ChatMessage> {
-        val variantsByTimestamp = variants.groupBy { it.messageTimestamp }
-        return messageEntities.map { messageEntity ->
-            val baseMessage = messageEntity.toChatMessage()
-            val messageVariants = variantsByTimestamp[messageEntity.timestamp].orEmpty()
-            val variantCount = messageVariants.size + 1
-            if (messageEntity.selectedVariantIndex == 0) {
-                baseMessage.copy(
-                    selectedVariantIndex = 0,
-                    variantCount = variantCount,
-                )
-            } else {
-                val selectedVariant =
-                    messageVariants.first { it.variantIndex == messageEntity.selectedVariantIndex }
-                selectedVariant.applyTo(baseMessage, variantCount)
-            }
-        }
-    }
-
+    /**
+     * Each row as the message it shows: its selected variant's text and how many variants it has.
+     * Only the selected variants are read; the others are counted, so a reply regenerated many
+     * times costs one text, not every text it ever had.
+     */
     private suspend fun hydrateMessages(
         chatId: String,
         messageEntities: List<MessageEntity>,
@@ -472,9 +456,43 @@ class ChatHistoryManager private constructor(private val context: Context) {
         if (messageEntities.isEmpty()) {
             return emptyList()
         }
-        val visibleTimestamps = messageEntities.map { it.timestamp }
-        val variants = chatContentDao.getVariantsForMessages(chatId, visibleTimestamps)
-        return hydrateMessages(messageEntities, variants)
+        val variantCounts =
+            chatContentDao.getVariantCountsForMessages(chatId, messageEntities.map { it.timestamp })
+        val selectedTimestamps =
+            messageEntities.filter { it.selectedVariantIndex != 0 }.map { it.timestamp }
+        val selectedVariants =
+            if (selectedTimestamps.isEmpty()) {
+                emptyMap()
+            } else {
+                chatContentDao.getSelectedVariantsForMessages(chatId, selectedTimestamps)
+                    .associateBy { it.messageTimestamp }
+            }
+        return messageEntities.map { messageEntity ->
+            val baseMessage = messageEntity.toChatMessage()
+            val variantCount = (variantCounts[messageEntity.timestamp] ?: 0) + 1
+            if (messageEntity.selectedVariantIndex == 0) {
+                baseMessage.copy(
+                    selectedVariantIndex = 0,
+                    variantCount = variantCount,
+                )
+            } else {
+                // The batch read picks the variant the database selects now; a row read just before
+                // a switch, or a row sharing its timestamp with another, is read by its own index.
+                val selectedVariant =
+                    selectedVariants[messageEntity.timestamp]
+                        ?.takeIf { it.variantIndex == messageEntity.selectedVariantIndex }
+                        ?: chatContentDao.getVariantForMessage(
+                            chatId,
+                            messageEntity.timestamp,
+                            messageEntity.selectedVariantIndex,
+                        )
+                        ?: throw NoSuchElementException(
+                            "Selected variant ${messageEntity.selectedVariantIndex} is missing: " +
+                                "chatId=$chatId timestamp=${messageEntity.timestamp}"
+                        )
+                selectedVariant.applyTo(baseMessage, variantCount)
+            }
+        }
     }
 
     private suspend fun loadDisplayHistory(chatHistory: ChatHistory): ChatHistory {
@@ -4379,6 +4397,17 @@ class ChatHistoryManager private constructor(private val context: Context) {
         }
     }
 
+    /** How many rows of the chat have exactly this sender, counted without reading them; 0 on error. */
+    suspend fun countMessagesBySender(chatId: String, sender: String): Int =
+        withContext(Dispatchers.IO) {
+            try {
+                messageDao.countMessagesBySender(chatId, sender)
+            } catch (e: Exception) {
+                AppLogger.e(TAG, "统计聊天消息数失败", e)
+                0
+            }
+        }
+
     /**
      * Removes repeated rows old versions wrote. It scans the whole chat, and nothing writes such rows
      * any more, so it runs once per chat since the app started (or since the last import), whether the
@@ -4544,6 +4573,92 @@ class ChatHistoryManager private constructor(private val context: Context) {
                 hydrateMessages(chatId, chatContentDao.getMessagesByTimestamps(chatId, chunk))
             }.sortedBy { it.timestamp }
         }
+
+    /**
+     * Hands a chat to [onPage] oldest first, [pageSize] messages at a time, so a caller that has to
+     * look at every message never holds the whole chat. The pages are read in one transaction, so
+     * they are one version of the chat, as a single read of it would be. Errors are thrown.
+     */
+    suspend fun forEachChatMessagePage(
+        chatId: String,
+        pageSize: Int,
+        onPage: suspend (List<ChatMessage>) -> Unit,
+    ) {
+        withContext(Dispatchers.IO) {
+            database.withTransaction {
+                var afterTimestamp = Long.MIN_VALUE
+                var afterMessageId = Long.MIN_VALUE
+                while (true) {
+                    val rows =
+                        chatContentDao.getMessagesForChatPageAsc(chatId, afterTimestamp, afterMessageId, pageSize)
+                    if (rows.isEmpty()) break
+                    val last = rows.last()
+                    afterTimestamp = last.timestamp
+                    afterMessageId = last.messageId
+                    onPage(hydrateMessages(chatId, rows))
+                    if (rows.size < pageSize) break
+                }
+            }
+        }
+    }
+
+    /**
+     * The messages [mayMatch] accepts, oldest first, read in full only once chosen. [mayMatch] sees
+     * each row's sender, the role name it shows (its selected variant's when that variant names
+     * one) and its display mode, which is everything a message shows of who speaks, so the rest of
+     * a long chat is never loaded. One transaction, so it is one version of the chat. Errors are thrown.
+     */
+    suspend fun loadMessagesMatchingRoleOrThrow(
+        chatId: String,
+        mayMatch: (sender: String, roleName: String, displayMode: String) -> Boolean,
+    ): List<ChatMessage> =
+        withContext(Dispatchers.IO) {
+            database.withTransaction {
+                val ids =
+                    chatContentDao.getMessageRolesForChat(chatId)
+                        .filter { row -> mayMatch(row.sender, row.shownRoleName(chatId), row.displayMode) }
+                        .map { row -> row.messageId }
+                val rows =
+                    ids.chunked(900)
+                        .flatMap { chunk -> chatContentDao.getMessagesByIds(chunk) }
+                        .sortedWith(compareBy({ it.timestamp }, { it.messageId }))
+                hydrateMessages(chatId, rows)
+            }
+        }
+
+    /**
+     * Who speaks in the messages stored at [timestamp], without their text: each comes back with
+     * an empty content and the sender, shown role name and display mode it reads under. Errors are thrown.
+     */
+    suspend fun loadMessageSpeakersAtOrThrow(chatId: String, timestamp: Long): List<ChatMessage> =
+        withContext(Dispatchers.IO) {
+            chatContentDao.getMessageRolesAt(chatId, timestamp).map { row ->
+                ChatMessage(
+                    sender = row.sender,
+                    content = "",
+                    timestamp = row.timestamp,
+                    roleName = row.shownRoleName(chatId),
+                    selectedVariantIndex = row.selectedVariantIndex,
+                    displayMode =
+                        runCatching { ChatMessageDisplayMode.valueOf(row.displayMode) }
+                            .getOrDefault(ChatMessageDisplayMode.NORMAL),
+                )
+            }
+        }
+
+    /**
+     * The role name a row shows: its selected variant's when that names one, as [hydrateMessages]
+     * applies it. A selected variant that is gone is an error there, and so it is here.
+     */
+    private fun com.ai.assistance.operit.data.dao.MessageRoleRow.shownRoleName(chatId: String): String {
+        if (selectedVariantIndex == 0) return roleName
+        val variantRole =
+            selectedVariantRoleName
+                ?: throw NoSuchElementException(
+                    "Selected variant $selectedVariantIndex is missing: chatId=$chatId timestamp=$timestamp"
+                )
+        return variantRole.ifBlank { roleName }
+    }
 
     suspend fun loadChatMessageLocatorPreviews(
         chatId: String,

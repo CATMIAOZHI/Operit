@@ -97,7 +97,8 @@ class MessageProcessingDelegate(
         private val context: Context,
         private val coroutineScope: CoroutineScope,
         private val getEnhancedAiService: () -> EnhancedAIService?,
-        private val getFullChatHistory: suspend (String) -> List<ChatMessage>,
+        /** The chat's newest message, read alone. */
+        private val getLatestChatMessage: suspend (String) -> ChatMessage?,
         private val getRuntimeChatHistory: suspend (String) -> List<ChatMessage>,
         private val hasUserMessage: suspend (String) -> Boolean,
         private val addMessageToChat: suspend (String, ChatMessage) -> Unit,
@@ -2408,7 +2409,7 @@ class MessageProcessingDelegate(
                     // internal/delivered turns do not represent a completed owner conversation.
                     val prediction = assistantMessageTimestampForTurn?.toString()?.let(service::takeComposerPredictionSnapshot)
                         ?.let { snapshot ->
-                            getRuntimeChatHistory(chatId).lastOrNull()?.takeIf {
+                            getLatestChatMessage(chatId)?.takeIf {
                                 it.sender == "ai" && it.contentStream == null && it.completedAt > 0L &&
                                     it.timestamp >= (assistantMessageTimestampForTurn ?: Long.MAX_VALUE)
                             }?.let { snapshot.copy(sourceMessageId = it.timestamp.toString()) }

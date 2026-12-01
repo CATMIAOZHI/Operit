@@ -204,6 +204,67 @@ class ChatContentDaoTest {
     }
 
     @Test
+    fun `variant counts come without any variant text`() = runBlocking {
+        val chatId = "counted-variants"
+        database.chatDao().insertChat(ChatEntity(id = chatId, title = "Counted"))
+        for (index in 1..3) {
+            database.messageVariantDao().insertVariant(MessageVariantEntity(
+                chatId = chatId, messageTimestamp = 10L, variantIndex = index, content = "variant-$index",
+            ))
+        }
+        database.messageVariantDao().insertVariant(MessageVariantEntity(
+            chatId = chatId, messageTimestamp = 20L, variantIndex = 1, content = "other",
+        ))
+        assertEquals(
+            mapOf(10L to 3, 20L to 1),
+            database.chatContentDao().getVariantCountsForMessages(chatId, listOf(10L, 20L, 30L, 10L)),
+        )
+    }
+
+    @Test
+    fun `paging walks every row once even when timestamps tie`() = runBlocking {
+        val chatId = "paged"
+        database.chatDao().insertChat(ChatEntity(id = chatId, title = "Paged"))
+        val stamps = listOf(1L, 2L, 2L, 2L, 3L, 4L, 4L)
+        stamps.forEachIndexed { index, stamp ->
+            database.messageDao().insertMessage(MessageEntity(chatId = chatId, sender = "user",
+                content = "row-$index", timestamp = stamp, orderIndex = index))
+        }
+        val dao = database.chatContentDao()
+        val seen = mutableListOf<String>()
+        var afterTimestamp = Long.MIN_VALUE
+        var afterId = Long.MIN_VALUE
+        while (true) {
+            val page = dao.getMessagesForChatPageAsc(chatId, afterTimestamp, afterId, 2)
+            if (page.isEmpty()) break
+            seen += page.map { it.content }
+            afterTimestamp = page.last().timestamp
+            afterId = page.last().messageId
+        }
+        assertEquals(stamps.indices.map { "row-$it" }, seen)
+    }
+
+    @Test
+    fun `role rows name the selected variant's role without any text`() = runBlocking {
+        val chatId = "role-rows"
+        database.chatDao().insertChat(ChatEntity(id = chatId, title = "Roles"))
+        listOf(
+            MessageEntity(chatId = chatId, sender = "user", content = "a", timestamp = 1, orderIndex = 0),
+            MessageEntity(chatId = chatId, sender = "ai", content = "b", timestamp = 2, orderIndex = 1,
+                roleName = "Orbit", selectedVariantIndex = 1),
+            MessageEntity(chatId = chatId, sender = "ai", content = "c", timestamp = 3, orderIndex = 2,
+                roleName = "Orbit", selectedVariantIndex = 2),
+        ).forEach { database.messageDao().insertMessage(it) }
+        database.messageVariantDao().insertVariant(MessageVariantEntity(
+            chatId = chatId, messageTimestamp = 2L, variantIndex = 1, content = "b1", roleName = "user",
+        ))
+        val rows = database.chatContentDao().getMessageRolesForChat(chatId)
+        assertEquals(listOf(1L, 2L, 3L), rows.map { it.timestamp })
+        assertEquals(listOf(null, "user", null), rows.map { it.selectedVariantRoleName })
+        assertEquals(listOf("", "Orbit", "Orbit"), rows.map { it.roleName })
+    }
+
+    @Test
     fun `variant lookup handles large sparse duplicate timestamp sets in query order`() = runBlocking {
         val chatId = "many-variants"
         database.chatDao().insertChat(ChatEntity(id = chatId, title = "Variants"))

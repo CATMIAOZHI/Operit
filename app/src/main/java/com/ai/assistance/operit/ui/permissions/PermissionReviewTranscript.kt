@@ -1,8 +1,10 @@
 package com.ai.assistance.operit.ui.permissions
 
+import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.ChatMessageDisplayMode
 import com.ai.assistance.operit.services.ChatServiceCore
 import com.ai.assistance.operit.util.ChatUtils
+import kotlinx.coroutines.CancellationException
 
 internal const val MAX_TRANSCRIPT_CANDIDATES = 24
 internal const val MAX_TRANSCRIPT_MESSAGE_CHARS = 4_000
@@ -130,22 +132,85 @@ internal fun renderPermissionReviewTranscriptWindow(
     return rendered.joinToString(separator = "").ifBlank { NO_TRANSCRIPT_TEXT }
 }
 
-/** Loads the parent history exactly as the window and the continuation cursor both read it. */
-internal suspend fun loadPermissionReviewTranscriptMessages(
+private const val PERMISSION_REVIEW_HISTORY_PAGE_SIZE = 32
+
+private fun ChatMessage.toPermissionReviewTranscriptMessage() =
+    PermissionReviewTranscriptMessage(
+        timestamp = timestamp,
+        sender = sender,
+        roleName = roleName,
+        content = content,
+        displayMode = displayMode,
+    )
+
+/**
+ * Reads the parent history the way the window and the continuation cursor both need it: every entry
+ * passes through the prefix hash, but only the newest ones are kept. A long-lived chat is never held
+ * whole, and nothing of it outlives this call except that tail and the hashes. [cursorSize] is the
+ * prefix a remembered cursor names, so its hash is ready to be checked. An unreadable history reads
+ * as an empty one, as it always has.
+ */
+internal suspend fun loadPermissionReviewHistory(
+    chatCore: ChatServiceCore,
+    parentChatId: String,
+    cursorSize: Int?,
+    timingScopeId: String?,
+): PermissionReviewHistory {
+    val builder = PermissionReviewHistoryBuilder(wantedPrefixSize = cursorSize, timingScopeId = timingScopeId)
+    try {
+        chatCore.getChatHistoryDelegate().forEachChatHistoryPage(
+            parentChatId,
+            PERMISSION_REVIEW_HISTORY_PAGE_SIZE,
+        ) { page ->
+            page.forEach { message -> builder.add(message.toPermissionReviewTranscriptMessage()) }
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        return PermissionReviewHistory.EMPTY
+    }
+    return builder.build()
+}
+
+/**
+ * The newest part of the parent history, enough for one window: the candidate tail and one entry
+ * more, so a history longer than the tail still reports the omission.
+ */
+internal suspend fun loadRecentPermissionReviewTranscriptMessages(
     chatCore: ChatServiceCore,
     parentChatId: String,
 ): List<PermissionReviewTranscriptMessage> =
-    runCatching { chatCore.getChatHistoryDelegate().getChatHistory(parentChatId) }
-        .getOrElse { emptyList() }
-        .map { message ->
-            PermissionReviewTranscriptMessage(
-                timestamp = message.timestamp,
-                sender = message.sender,
-                roleName = message.roleName,
-                content = message.content,
-                displayMode = message.displayMode,
-            )
-        }
+    try {
+        chatCore.getChatHistoryDelegate()
+            .getChatHistoryTail(parentChatId, MAX_TRANSCRIPT_CANDIDATES + 1)
+            .map { message -> message.toPermissionReviewTranscriptMessage() }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+/**
+ * The persisted copy of the answer under review, looked up by its time when it is older than the
+ * recent part of the history: a regenerated older reply keeps its time and so its label.
+ */
+private suspend fun loadPersistedLiveAssistant(
+    chatCore: ChatServiceCore,
+    parentChatId: String,
+    timingScopeId: String?,
+): PermissionReviewTranscriptMessage? {
+    val timestamp = timingScopeId?.toLongOrNull() ?: return null
+    return try {
+        chatCore.getChatHistoryDelegate()
+            .getMessageSpeakersAt(parentChatId, timestamp)
+            .map { message -> message.toPermissionReviewTranscriptMessage() }
+            .let { rows -> persistedLiveAssistantMessage(rows, timingScopeId) }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+}
 
 /**
  * Renders the recent parent transcript shared by the blocking reviewer and the asynchronous risk
@@ -169,15 +234,25 @@ internal suspend fun buildPermissionReviewTranscript(
     maxMessages: Int,
     maxMessageChars: Int = MAX_TRANSCRIPT_MESSAGE_CHARS,
     maxChars: Int = MAX_TRANSCRIPT_CHARS,
-): String =
-    buildPermissionReviewTranscript(
-        history = loadPermissionReviewTranscriptMessages(chatCore, parentChatId),
+): String {
+    val history = loadRecentPermissionReviewTranscriptMessages(chatCore, parentChatId)
+    val persistedLiveAssistant =
+        if (liveAssistantContent == null) {
+            null
+        } else {
+            persistedLiveAssistantMessage(history, timingScopeId)
+                ?: loadPersistedLiveAssistant(chatCore, parentChatId, timingScopeId)
+        }
+    return buildPermissionReviewTranscript(
+        history = history,
         timingScopeId = timingScopeId,
         liveAssistantContent = liveAssistantContent,
         maxMessages = maxMessages,
         maxMessageChars = maxMessageChars,
         maxChars = maxChars,
+        findPersistedLiveAssistant = { persistedLiveAssistant },
     )
+}
 
 /**
  * The same window over a history the caller already loaded, so one review reads the history once and
@@ -190,11 +265,15 @@ internal fun buildPermissionReviewTranscript(
     maxMessages: Int,
     maxMessageChars: Int = MAX_TRANSCRIPT_MESSAGE_CHARS,
     maxChars: Int = MAX_TRANSCRIPT_CHARS,
+    /** Where the persisted copy of the live answer is, when [history] holds only part of the chat. */
+    findPersistedLiveAssistant: () -> PermissionReviewTranscriptMessage? = {
+        persistedLiveAssistantMessage(history, timingScopeId)
+    },
 ): String {
     val sanitizedLiveAssistant =
         sanitizedLiveAssistantContent(liveAssistantContent, maxMessageChars)
     val persistedLiveAssistant =
-        sanitizedLiveAssistant?.let { persistedLiveAssistantMessage(history, timingScopeId) }
+        sanitizedLiveAssistant?.let { findPersistedLiveAssistant() }
 
     val candidates = history.takeLast(MAX_TRANSCRIPT_CANDIDATES)
     val entries =

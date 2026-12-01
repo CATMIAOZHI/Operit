@@ -34,16 +34,199 @@ internal fun permissionReviewHistoryHash(
 ): String {
     val digest = MessageDigest.getInstance("SHA-256")
     for (index in 0 until size.coerceAtMost(history.size)) {
-        val message = history[index]
-        digest.updateField(message.timestamp.toString())
-        digest.updateField(message.sender)
-        digest.updateField(message.roleName)
-        digest.updateField(message.content)
-        // The label a row renders under depends on its display mode, so the prefix is only the same
-        // text when the mode is the same too.
-        digest.updateField(message.displayMode.name)
+        digest.updateEntry(history[index])
     }
-    return digest.digest().joinToString("") { byte -> "%02x".format(byte) }
+    return digest.hex()
+}
+
+private fun MessageDigest.updateEntry(message: PermissionReviewTranscriptMessage) {
+    updateField(message.timestamp.toString())
+    updateField(message.sender)
+    updateField(message.roleName)
+    updateField(message.content)
+    // The label a row renders under depends on its display mode, so the prefix is only the same
+    // text when the mode is the same too.
+    updateField(message.displayMode.name)
+}
+
+private fun MessageDigest.hex(): String = digest().joinToString("") { byte -> "%02x".format(byte) }
+
+/**
+ * What a review knows about a parent history without holding it: how many entries it has, its
+ * newest entries, and the prefix hashes a cursor can be checked against or built from.
+ *
+ * A long-lived chat can hold far more text than the heap, and a review used to load all of it and
+ * keep it while the reviewer model answered. The history is now read page by page: every entry
+ * passes through the hash once and only what a review can use is kept: the newest [recent] entries
+ * a window renders, the entries after a remembered cursor that a continuation sends, and the label
+ * of the answer under review when it is older than both.
+ */
+internal class PermissionReviewHistory(
+    /** How many entries the whole history has. */
+    val size: Int,
+    /** The last `recent.size` entries of the history, oldest first. */
+    val recent: List<PermissionReviewTranscriptMessage>,
+    private val prefixHashes: Map<Int, String>,
+    /**
+     * The entries after the first [afterPrefixSize] entries, already rendered at the default entry
+     * size with their times; null when they render past one budget, which no delta can carry.
+     */
+    private val afterPrefixSize: Int? = null,
+    private val afterPrefixRendered: List<Pair<Long, PermissionReviewTranscriptEntry>>? = null,
+    /**
+     * Whether the entries at the live answer's time were let go after rendering past one budget on
+     * their own: harmless when the delta leaves that time out, fatal to the delta otherwise.
+     */
+    private val afterPrefixLiveTimeDropped: Long? = null,
+    /** The last assistant entry of the turn under review, without its text, wherever it sits. */
+    private val liveAssistantLabel: PermissionReviewTranscriptMessage? = null,
+) {
+    /** The hash of the first [prefixSize] entries, or null when it was not computed. */
+    fun prefixHash(prefixSize: Int): String? = prefixHashes[prefixSize]
+
+    /** The entries after the first [prefixSize], or null when not all of them were kept whole. */
+    fun entriesAfter(prefixSize: Int): List<PermissionReviewTranscriptMessage>? {
+        val count = size - prefixSize
+        if (count < 0 || count > recent.size) return null
+        return recent.takeLast(count)
+    }
+
+    /** Whether the entries after [prefixSize] were rendered while the history streamed by. */
+    fun renderedAfterIsKnown(prefixSize: Int): Boolean = prefixSize == afterPrefixSize
+
+    /**
+     * The rendered entries after [prefixSize] with their times, or null when they render past one
+     * budget. Only meaningful when [renderedAfterIsKnown].
+     */
+    fun renderedEntriesAfter(prefixSize: Int): List<Pair<Long, PermissionReviewTranscriptEntry>>? =
+        afterPrefixRendered.takeIf { prefixSize == afterPrefixSize }
+
+    /** The live answer's time when its own entries rendered past one budget and were not kept. */
+    fun droppedLiveTimeAfter(prefixSize: Int): Long? =
+        afterPrefixLiveTimeDropped.takeIf { prefixSize == afterPrefixSize }
+
+    /** The persisted entry a live answer stands in for: the newest kept one, else the remembered label. */
+    fun persistedLiveAssistant(timingScopeId: String?): PermissionReviewTranscriptMessage? =
+        persistedLiveAssistantMessage(recent, timingScopeId)
+            ?: liveAssistantLabel?.takeIf { it.timestamp.toString() == timingScopeId }
+
+    companion object {
+        val EMPTY = PermissionReviewHistory(0, emptyList(), mapOf(0 to permissionReviewHistoryHash(emptyList(), 0)))
+
+        /** A history that is already in memory, with every prefix hash available. */
+        fun of(messages: List<PermissionReviewTranscriptMessage>): PermissionReviewHistory =
+            PermissionReviewHistory(
+                size = messages.size,
+                recent = messages,
+                prefixHashes = (0..messages.size).associateWith { size -> permissionReviewHistoryHash(messages, size) },
+            )
+    }
+}
+
+/** The newest entries a review keeps: the transcript's candidates, one more, and a short delta. */
+internal const val PERMISSION_REVIEW_KEPT_ENTRIES = MAX_TRANSCRIPT_CANDIDATES + 1 + 40
+
+/**
+ * Builds a [PermissionReviewHistory] from entries handed over oldest first. Besides the hashes of the
+ * whole history and of all but its last entry, which a new cursor needs, it hashes the prefix of
+ * [wantedPrefixSize] entries, which checking a remembered cursor needs, and renders the entries after
+ * it the way a delta does, stopping once they are past what one budget can carry. [timingScopeId]
+ * names the turn under review, whose answer's label is remembered.
+ */
+internal class PermissionReviewHistoryBuilder(
+    private val wantedPrefixSize: Int?,
+    private val timingScopeId: String? = null,
+    private val keepRecent: Int = PERMISSION_REVIEW_KEPT_ENTRIES,
+) {
+    private val digest = MessageDigest.getInstance("SHA-256")
+    private val prefixHashes = HashMap<Int, String>()
+    private val recent = ArrayDeque<PermissionReviewTranscriptMessage>()
+    private var afterWanted: MutableList<Pair<Long, PermissionReviewTranscriptEntry>>? =
+        if (wantedPrefixSize != null) mutableListOf() else null
+    // A delta may leave out the entries at the live answer's time and nothing else, so those are
+    // budgeted on their own: every other entry has to fit one budget, and so do they unless left out.
+    private val liveTime = timingScopeId?.toLongOrNull()
+    private var otherChars = 0L
+    private var liveTimeChars = 0L
+    private var liveTimeDropped = false
+    private var liveAssistantLabel: PermissionReviewTranscriptMessage? = null
+    private var added = 0
+    // The newest entry is hashed only once the next one arrives, so the digest always stands at the
+    // hash of all but the last entry: the one a cursor needs when the last entry is still being written.
+    private var pending: PermissionReviewTranscriptMessage? = null
+    private var hashedSize = 0
+
+    init {
+        recordWanted()
+    }
+
+    fun add(message: PermissionReviewTranscriptMessage) {
+        pending?.let(::hash)
+        pending = message
+        recent.addLast(message)
+        if (recent.size > keepRecent) recent.removeFirst()
+        if (wantedPrefixSize != null && added >= wantedPrefixSize) {
+            afterWanted?.let { kept ->
+                permissionReviewTranscriptEntries(listOf(message), MAX_TRANSCRIPT_MESSAGE_CHARS)
+                    .firstOrNull()
+                    ?.let { entry ->
+                        val length = entry.rendered.length.toLong()
+                        if (message.timestamp == liveTime) {
+                            liveTimeChars += length
+                            if (liveTimeChars > MAX_TRANSCRIPT_CHARS) {
+                                if (!liveTimeDropped) kept.removeAll { (time, _) -> time == liveTime }
+                                liveTimeDropped = true
+                            } else {
+                                kept += message.timestamp to entry
+                            }
+                        } else {
+                            otherChars += length
+                            if (otherChars > MAX_TRANSCRIPT_CHARS) {
+                                afterWanted = null
+                            } else {
+                                kept += message.timestamp to entry
+                            }
+                        }
+                    }
+            }
+        }
+        if (timingScopeId != null && message.timestamp.toString() == timingScopeId &&
+            isAssistantTranscriptMessage(message.sender, message.roleName)
+        ) {
+            liveAssistantLabel = message.copy(content = "")
+        }
+        added++
+    }
+
+    fun build(): PermissionReviewHistory {
+        pending?.let { last ->
+            prefixHashes[hashedSize] = snapshot()
+            hash(last)
+            pending = null
+        }
+        prefixHashes[hashedSize] = snapshot()
+        return PermissionReviewHistory(
+            size = hashedSize,
+            recent = recent.toList(),
+            prefixHashes = prefixHashes.toMap(),
+            afterPrefixSize = wantedPrefixSize?.takeIf { it <= hashedSize },
+            afterPrefixRendered = afterWanted?.toList(),
+            afterPrefixLiveTimeDropped = liveTime.takeIf { liveTimeDropped },
+            liveAssistantLabel = liveAssistantLabel,
+        )
+    }
+
+    private fun hash(message: PermissionReviewTranscriptMessage) {
+        digest.updateEntry(message)
+        hashedSize++
+        recordWanted()
+    }
+
+    private fun recordWanted() {
+        if (hashedSize == wantedPrefixSize) prefixHashes[hashedSize] = snapshot()
+    }
+
+    private fun snapshot(): String = (digest.clone() as MessageDigest).hex()
 }
 
 private fun MessageDigest.updateField(value: String) {
@@ -108,10 +291,10 @@ internal fun permissionReviewWorkspaceKey(workspacePath: String?, workspaceEnv: 
  * before it instead, and the live entry is the one thing a delta always resends.
  */
 internal fun permissionReviewStableHistorySize(
-    history: List<PermissionReviewTranscriptMessage>,
+    history: PermissionReviewHistory,
     timingScopeId: String?,
 ): Int {
-    val last = history.lastOrNull() ?: return 0
+    val last = history.recent.lastOrNull() ?: return 0
     val lastIsTheLiveAnswer =
         timingScopeId != null &&
             last.timestamp.toString() == timingScopeId &&
@@ -124,14 +307,14 @@ internal fun permissionReviewStableHistorySize(
  * would have nothing to point at.
  */
 internal fun permissionReviewCursor(
-    history: List<PermissionReviewTranscriptMessage>,
+    history: PermissionReviewHistory,
     timingScopeId: String?,
 ): PermissionReviewCursor? {
     val stableSize = permissionReviewStableHistorySize(history, timingScopeId)
     if (stableSize <= 0) return null
     return PermissionReviewCursor(
         historySize = stableSize,
-        prefixHash = permissionReviewHistoryHash(history, stableSize),
+        prefixHash = history.prefixHash(stableSize) ?: return null,
     )
 }
 
@@ -168,7 +351,7 @@ internal fun permissionReviewDelta(
     retainedInstructionsHash: String,
     workspaceKey: String,
     modelKey: String,
-    history: List<PermissionReviewTranscriptMessage>,
+    history: PermissionReviewHistory,
     timingScopeId: String?,
     liveAssistantContent: CharSequence?,
     maxMessageChars: Int = MAX_TRANSCRIPT_MESSAGE_CHARS,
@@ -182,18 +365,37 @@ internal fun permissionReviewDelta(
     if (continuation.modelKey != modelKey) return null
     val cursor = continuation.cursor
     if (cursor.historySize !in 1..history.size) return null
-    if (permissionReviewHistoryHash(history, cursor.historySize) != cursor.prefixHash) return null
+    if (history.prefixHash(cursor.historySize) != cursor.prefixHash) return null
 
     val liveContent = sanitizedLiveAssistantContent(liveAssistantContent, maxMessageChars)
     val persistedLiveAssistant =
-        liveContent?.let { persistedLiveAssistantMessage(history, timingScopeId) }
+        liveContent?.let { history.persistedLiveAssistant(timingScopeId) }
+    val skipTimestamp = persistedLiveAssistant?.timestamp
+    // The entries after the cursor were rendered as the history streamed by, at the default sizes;
+    // when they rendered past one budget they were let go, and no delta could carry them anyway.
+    val renderedWhileStreaming =
+        history.renderedAfterIsKnown(cursor.historySize) &&
+            maxMessageChars == MAX_TRANSCRIPT_MESSAGE_CHARS &&
+            maxChars <= MAX_TRANSCRIPT_CHARS
     val entries =
-        permissionReviewTranscriptEntries(
-                candidates = history.drop(cursor.historySize),
-                maxMessageChars = maxMessageChars,
-                skipTimestamp = persistedLiveAssistant?.timestamp,
-            )
-            .toMutableList()
+        if (renderedWhileStreaming) {
+            // The live answer's own entries were let go only for being past a budget by themselves:
+            // fine when this delta leaves that time out, and no delta could carry them otherwise.
+            history.droppedLiveTimeAfter(cursor.historySize)?.let { dropped ->
+                if (dropped != skipTimestamp) return null
+            }
+            (history.renderedEntriesAfter(cursor.historySize) ?: return null)
+                .filterNot { (timestamp, _) -> skipTimestamp != null && timestamp == skipTimestamp }
+                .map { (_, entry) -> entry }
+                .toMutableList()
+        } else {
+            permissionReviewTranscriptEntries(
+                    candidates = history.entriesAfter(cursor.historySize) ?: return null,
+                    maxMessageChars = maxMessageChars,
+                    skipTimestamp = skipTimestamp,
+                )
+                .toMutableList()
+        }
     liveContent?.let { content ->
         val role =
             persistedLiveAssistant?.let { message -> message.roleName.ifBlank { message.sender } }
