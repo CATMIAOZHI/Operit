@@ -1274,11 +1274,6 @@ class MessageCoordinationDelegate(
             InputProcessingState.Processing(context.getString(R.string.role_response_planner_planning))
         )
 
-        val timeline = mutableListOf<Pair<String, String>>()
-        if (originalUserText.isNotBlank()) {
-            timeline.add(context.getString(R.string.message_role_user) to originalUserText)
-        }
-
         val currentChat = chatHistoryDelegate.chatHistories.value.firstOrNull { it.id == chatId }
         val workspacePath = currentChat?.workspace
         val workspaceEnv = currentChat?.workspaceEnv
@@ -1399,11 +1394,6 @@ class MessageCoordinationDelegate(
                     )
                 )
 
-                val beforeLastAiTimestamp =
-                    chatHistoryDelegate.getRuntimeChatHistory(chatId)
-                        .lastOrNull { it.sender == "ai" }
-                        ?.timestamp
-                        ?: Long.MIN_VALUE
                 val targetTurnCounter = messageProcessingDelegate.getTurnCompleteCounter(chatId) + 1L
 
                 // 第一轮第一个成员使用原始用户消息，其他使用空消息（不添加"继续"）
@@ -1450,25 +1440,10 @@ class MessageCoordinationDelegate(
                     )
                     return@forEachIndexed
                 }
-
-                val newAiMessage = chatHistoryDelegate.getRuntimeChatHistory(chatId)
-                    .asReversed()
-                    .firstOrNull { it.sender == "ai" && it.timestamp > beforeLastAiTimestamp }
-                if (newAiMessage != null && newAiMessage.content.isNotBlank()) {
-                    val rawContent = newAiMessage.content
-                    val effectiveSpeech = extractEffectiveSpeechContent(rawContent)
-                    if (effectiveSpeech.isNotBlank()) {
-                        timeline.add("AI($memberName)" to shrinkForMemberPrompt(effectiveSpeech))
-                    } else {
-                        AppLogger.w(TAG, "回答规划成员完成但消息为空: member=$memberName")
-                    }
-                } else {
-                    AppLogger.w(TAG, "回答规划成员完成但未捕获到新AI消息: member=$memberName")
-                }
             }
         }
 
-        AppLogger.d(TAG, "群组编排结束: chatId=$chatId, timelineSize=${timeline.size}")
+        AppLogger.d(TAG, "群组编排结束: chatId=$chatId")
         maybeSummarizeAfterGroupRound(chatId, promptFunctionType)
         attachmentDelegate.clearAttachments(chatId)
         uiBridge.resetAttachmentPanelState()
@@ -1684,17 +1659,6 @@ class MessageCoordinationDelegate(
             )
         }
         return null
-    }
-
-    private fun extractEffectiveSpeechContent(content: String): String {
-        val withoutThinking = ChatUtils.removeThinkingContent(content)
-        val withoutStatus = ChatMarkupRegex.statusTag.replace(withoutThinking, " ")
-        return ChatMarkupRegex.statusSelfClosingTag.replace(withoutStatus, " ").trim()
-    }
-
-    private fun shrinkForMemberPrompt(content: String, maxLength: Int = 220): String {
-        val normalized = content.replace("\n", " ").trim()
-        return if (normalized.length <= maxLength) normalized else normalized.take(maxLength) + "..."
     }
 
     private suspend fun awaitTurnComplete(
@@ -2389,7 +2353,10 @@ class MessageCoordinationDelegate(
         /** The summary of the chat before the turn, written but held: it is saved only once handed out at the line. */
         @Volatile private var job: kotlinx.coroutines.Deferred<ChatMessage?>? = null
         /** What [job] covers and under which generation and settings, to save it or keep it for later. */
-        @Volatile private var covered: List<ChatMessage> = emptyList()
+        // Only the count and the last time: the messages themselves are the summary job's alone,
+        // so they are let go once it is written instead of staying for the rest of the turn.
+        @Volatile private var coveredCount = 0
+        @Volatile private var coveredLastTimestamp = 0L
         @Volatile private var coveredFingerprint = 0L
         @Volatile private var coveredGeneration = 0L
         @Volatile private var coveredConfig: ConversationSummaryConfig? = null
@@ -2536,9 +2503,9 @@ class MessageCoordinationDelegate(
                     false
                 } else {
                     val held = HeldSummary(
-                        coveredCount = covered.size,
+                        coveredCount = coveredCount,
                         coveredFingerprint = coveredFingerprint,
-                        insertAt = covered.size,
+                        insertAt = coveredCount,
                         config = config,
                         job = unused,
                         failures = 0,
@@ -2602,7 +2569,7 @@ class MessageCoordinationDelegate(
             val written = if (done.isCancelled) null else runCatching {
                 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class) done.getCompleted()
             }.getOrNull()
-            return written?.let { saveBeforeTurn(it, covered, coveredFingerprint, coveredGeneration) }
+            return written?.let { saveBeforeTurn(it, coveredLastTimestamp, coveredFingerprint, coveredGeneration) }
         }
 
         private fun summaryContext(background: Boolean): kotlin.coroutines.CoroutineContext =
@@ -2684,7 +2651,8 @@ class MessageCoordinationDelegate(
                         null
                     }
                 }
-                covered = messages
+                coveredCount = messages.size
+                coveredLastTimestamp = messages.last().timestamp
                 coveredFingerprint = fingerprint
                 coveredGeneration = generation
                 coveredConfig = summaryConfig
@@ -2704,7 +2672,7 @@ class MessageCoordinationDelegate(
         /** Saves the summary right before the turn while the conversation it covers is unchanged. */
         private suspend fun saveBeforeTurn(
             summary: ChatMessage,
-            covered: List<ChatMessage>,
+            coveredLastTimestamp: Long,
             fingerprint: Long,
             generation: Long,
         ): String? = withContext(kotlinx.coroutines.NonCancellable) {
@@ -2716,7 +2684,7 @@ class MessageCoordinationDelegate(
             }
             val saved = chatHistoryDelegate.addSummaryMessage(
                 summaryMessage = summary,
-                beforeTimestamp = covered.last().timestamp,
+                beforeTimestamp = coveredLastTimestamp,
                 afterTimestamp = null,
                 chatIdOverride = chatId,
             )

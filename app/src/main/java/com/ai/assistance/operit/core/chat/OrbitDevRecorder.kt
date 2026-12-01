@@ -45,6 +45,11 @@ object OrbitDevRecorder {
     private const val MAX_SENT_BYTES = 16L * 1024
     /** Bodies waiting to be read and kept; beyond this a burst (many subagents) skips the body. */
     private const val MAX_PENDING = 4
+    /**
+     * The bytes those waiting bodies may hold together. A body is written to disk as it is, so it
+     * costs no copy, but one waiting keeps its request's bytes alive after the request is done.
+     */
+    private const val MAX_PENDING_BYTES = 32L * 1024 * 1024
     /** Strings this long that are only base64 are images or files: the viewer shows their size. */
     private const val DATA_MIN_LENGTH = 4096
 
@@ -82,6 +87,7 @@ object OrbitDevRecorder {
     private val mutex = Mutex()
     private val seq = AtomicLong()
     private val pending = AtomicInteger()
+    private val pendingBytes = AtomicLong()
     private val revision = MutableStateFlow(0L)
 
     /** Bumped after each write, so an open viewer reads again. */
@@ -150,8 +156,16 @@ object OrbitDevRecorder {
         // An ordinary chat already known as such never takes one of the few body slots.
         if (known(context, id) == false) return
         val at = System.currentTimeMillis()
-        val queued = pending.incrementAndGet() <= MAX_PENDING
-        if (!queued) pending.decrementAndGet()
+        // An unknown length counts as the whole budget: such a body is kept only when none waits.
+        val size = body.contentLength().takeIf { it >= 0 } ?: MAX_PENDING_BYTES
+        val countFits = pending.incrementAndGet() <= MAX_PENDING
+        val bytesAfter = if (countFits) pendingBytes.addAndGet(size) else -1L
+        // A body alone is always kept, however large; beside others only within the budget.
+        val queued = countFits && (bytesAfter <= MAX_PENDING_BYTES || bytesAfter == size)
+        if (!queued) {
+            pending.decrementAndGet()
+            if (countFits) pendingBytes.addAndGet(-size)
+        }
         // Only a queued body is held by the work below; a skipped one is let go right away.
         val bodyToKeep = body.takeIf { queued }
         scope.launch {
@@ -162,13 +176,10 @@ object OrbitDevRecorder {
                     val dir = chatDir(context, id).apply { mkdirs() }
                     noteMark(File(dir, SENT), at, "B", kind)
                     if (bodyToKeep != null) {
-                        // Read and parsed inside the lock: only one large body is held at a time.
-                        val raw = okio.Buffer().also { bodyToKeep.writeTo(it) }.readUtf8()
-                        val parsed: Any = runCatching { omitData(JSONObject(raw)) }.getOrNull() ?: raw
-                        val record = JSONObject()
-                            .put("at", at).put("kind", kind).put("label", label).put("chatId", id)
-                            .put("bytes", raw.length).put("body", parsed)
-                        File(dir, "req_${at}_${seq.incrementAndGet()}_$kind.json").writeText(record.toString(), Charsets.UTF_8)
+                        writeRecord(File(dir, "req_${at}_${seq.incrementAndGet()}_$kind.json"), bodyToKeep) { bytes ->
+                            JSONObject().put("at", at).put("kind", kind).put("label", label).put("chatId", id)
+                                .put("bytes", bytes)
+                        }
                         trimChat(dir)
                     }
                     trimAll(root)
@@ -177,9 +188,138 @@ object OrbitDevRecorder {
             } catch (e: Exception) {
                 AppLogger.w(TAG, "Could not keep the request for the developer view", e)
             } finally {
-                if (queued) pending.decrementAndGet()
+                if (queued) {
+                    pending.decrementAndGet()
+                    pendingBytes.addAndGet(-size)
+                }
             }
         }
+    }
+
+    /**
+     * Writes [body]'s record to [file]: [header] (given the body's length) with the body under
+     * "body". A JSON body is copied from its bytes straight to disk, its images and files cut to a
+     * size note on the way ([writeOmittingData]); it is never held as text. Any other body is
+     * small and kept as text.
+     */
+    private fun writeRecord(file: File, body: okhttp3.RequestBody, header: (bytes: Long) -> JSONObject) {
+        val temp = File(file.parentFile, file.name + ".tmp")
+        try {
+            // The provider's own bytes when it built them (the usual case): read, never copied.
+            val bytes = (body as? com.ai.assistance.operit.api.chat.llmprovider.JsonBytesRequestBody)?.bytes
+                ?: okio.Buffer().also { body.writeTo(it) }.readByteArray()
+            java.io.FileOutputStream(temp).use { out ->
+                if (body.contentType()?.subtype?.equals("json", ignoreCase = true) == true) {
+                    val prefix = header(bytes.size.toLong()).toString().removeSuffix("}")
+                    out.write((prefix + if (prefix.endsWith("{")) "\"body\":" else ",\"body\":").toByteArray(Charsets.UTF_8))
+                    writeOmittingData(bytes, out)
+                    out.write('}'.code)
+                } else {
+                    val raw = String(bytes, Charsets.UTF_8)
+                    out.write(header(bytes.size.toLong()).put("body", raw).toString().toByteArray(Charsets.UTF_8))
+                }
+            }
+            if (!temp.renameTo(file)) throw java.io.IOException("Could not keep ${file.name}")
+        } finally {
+            temp.delete()
+        }
+    }
+
+    /**
+     * Copies the JSON [bytes] to [out], each string that is only base64 (an image or file, see
+     * [dataLabel]) written as its size note instead. Strings are found by their quotes, so the
+     * rest is copied in runs straight from [bytes].
+     */
+    internal fun writeOmittingData(bytes: ByteArray, out: java.io.OutputStream) {
+        val quote = '"'.code.toByte()
+        val backslash = '\\'.code.toByte()
+        var copied = 0
+        var i = 0
+        while (i < bytes.size) {
+            if (bytes[i] != quote) {
+                i++
+                continue
+            }
+            val start = i + 1
+            var end = start
+            var escapes = 0
+            while (end < bytes.size && bytes[end] != quote) {
+                if (bytes[end] == backslash) {
+                    end += 2
+                    escapes++
+                } else {
+                    end++
+                }
+            }
+            if (end >= bytes.size) break
+            // Only values: a key (a colon after it) is kept as it is, so no two keys become one.
+            var next = end + 1
+            while (next < bytes.size && bytes[next].toInt().toChar().let { it == ' ' || it == '\n' || it == '\r' || it == '\t' }) next++
+            val isKey = next < bytes.size && bytes[next] == ':'.code.toByte()
+            val label = if (!isKey && end - start - escapes >= DATA_MIN_LENGTH) dataLabel(bytes, start, end) else null
+            if (label != null) {
+                out.write(bytes, copied, start - copied)
+                out.write(JSONObject.quote(label).let { it.substring(1, it.length - 1) }.toByteArray(Charsets.UTF_8))
+                copied = end
+            }
+            i = end + 1
+        }
+        out.write(bytes, copied, bytes.size - copied)
+    }
+
+    /**
+     * The size note for the JSON string body in [bytes] from [start] until [end] when it is only
+     * base64, optionally as a data URL; null for any other text. A slash may come escaped ("\/").
+     */
+    private fun dataLabel(bytes: ByteArray, start: Int, end: Int): String? {
+        val prefix = "data:".toByteArray()
+        val marker = ";base64,".toByteArray()
+        fun matchesAt(at: Int, what: ByteArray) =
+            at + what.size <= end && what.indices.all { bytes[at + it] == what[it] }
+        var type: String? = null
+        var payload = start
+        if (matchesAt(start, prefix)) {
+            // The marker's place counted in characters, as the text reads (an escaped slash is one).
+            var comma = -1
+            var commaIndex = -1
+            var scan = start
+            var index = 0
+            while (scan < end && index <= 200) {
+                if (matchesAt(scan, marker)) {
+                    comma = scan
+                    commaIndex = index
+                    break
+                }
+                scan += if (bytes[scan] == '\\'.code.toByte()) 2 else 1
+                index++
+            }
+            if (commaIndex >= 6) {
+                type = String(bytes, start + 5, comma - start - 5, Charsets.UTF_8).replace("\\/", "/")
+                payload = comma + marker.size
+            }
+        }
+        // The first 1024 characters say whether it is base64, as before.
+        var at = payload
+        var seen = 0
+        while (at < end && seen < 1024) {
+            val c = bytes[at].toInt().toChar()
+            when {
+                c == '\\' -> if (at + 1 < end && bytes[at + 1] == '/'.code.toByte()) at += 2 else return null
+                c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c == '+' || c == '/' || c == '=' || c == '_' || c == '-' -> at++
+                else -> return null
+            }
+            seen++
+        }
+        if (seen == 0) return null
+        // The payload's own length as text: an escaped slash is one character.
+        var length = 0L
+        at = payload
+        while (at < end) {
+            at += if (bytes[at] == '\\'.code.toByte()) 2 else 1
+            length++
+        }
+        val kb = length * 3 / 4 / 1024
+        return "[base64 omitted: ${type ?: "data"}, ~$kb KB]"
     }
 
     /** Notes that a request of [chatId] really went on the network (an HTTP exchange started). */
@@ -242,7 +382,8 @@ object OrbitDevRecorder {
 
     /** The requests kept for [chatId], newest first. */
     suspend fun requests(context: Context, chatId: String): List<Request> = withContext(Dispatchers.IO) {
-        val files = chatDir(context, chatId).listFiles { f -> f.name.startsWith("req_") } ?: return@withContext emptyList()
+        val files = chatDir(context, chatId).listFiles { f -> f.name.startsWith("req_") && f.name.endsWith(".json") }
+            ?: return@withContext emptyList()
         files.mapNotNull { f ->
             val parts = f.name.removeSuffix(".json").split('_')
             val at = parts.getOrNull(1)?.toLongOrNull() ?: return@mapNotNull null
@@ -260,6 +401,7 @@ object OrbitDevRecorder {
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 chatDir(context, chatId).listFiles()?.sortedBy { it.name }?.forEach { file ->
+                    if (file.name.endsWith(".tmp")) return@forEach
                     into.putNextEntry(java.util.zip.ZipEntry("$folder/${file.name}"))
                     file.inputStream().use { it.copyTo(into) }
                     into.closeEntry()
@@ -295,7 +437,10 @@ object OrbitDevRecorder {
     }
 
     private fun trimChat(dir: File) {
-        val requests = dir.listFiles { f -> f.name.startsWith("req_") }?.sortedByDescending { it.name } ?: return
+        // A record left half written by a crash is let go here.
+        dir.listFiles { f -> f.name.endsWith(".tmp") }?.forEach { it.delete() }
+        val requests = dir.listFiles { f -> f.name.startsWith("req_") && f.name.endsWith(".json") }
+            ?.sortedByDescending { it.name } ?: return
         requests.drop(KEEP_PER_CHAT).forEach { it.delete() }
     }
 
@@ -317,23 +462,4 @@ object OrbitDevRecorder {
         }
     }
 
-    private val base64 = Regex("^[A-Za-z0-9+/=_-]+$")
-
-    /** Replaces images and files sent as base64 with their size, in place. */
-    private fun omitData(value: Any?): Any? = when (value) {
-        is JSONObject -> value.apply { keys().asSequence().toList().forEach { put(it, omitData(get(it))) } }
-        is JSONArray -> value.apply { for (i in 0 until length()) put(i, omitData(get(i))) }
-        is String -> dataLabel(value) ?: value
-        else -> value
-    }
-
-    private fun dataLabel(text: String): String? {
-        if (text.length < DATA_MIN_LENGTH) return null
-        val comma = text.indexOf(";base64,")
-        val type = if (text.startsWith("data:") && comma in 6..200) text.substring(5, comma) else null
-        val payload = if (type != null) text.substring(comma + 8) else text
-        if (!base64.matches(payload.take(1024))) return null
-        val kb = payload.length.toLong() * 3 / 4 / 1024
-        return "[base64 omitted: ${type ?: "data"}, ~$kb KB]"
-    }
 }

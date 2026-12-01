@@ -1523,10 +1523,6 @@ object AIMessageManager {
         targetRoleName: String,
         removeStatusTags: (String) -> String
     ): PromptTurn? {
-        // 清理思考内容
-        val cleanedContent = ChatUtils.removeThinkingContent(message.content).trim()
-        val contentWithoutStatus = removeStatusTags(cleanedContent)
-
         // 非角色隔离模式：直接返回 assistant 消息
         if (!isRoleScopedMode) {
             return PromptTurn(
@@ -1546,6 +1542,8 @@ object AIMessageManager {
         } else {
             // 其他角色的消息：转换为 user 消息，添加角色标签
             val roleLabel = if (messageRoleName.isNotBlank()) messageRoleName else "unknown"
+            // Only another role's words are cleaned; an assistant turn is sent as it was written.
+            val cleanedContent = ChatUtils.removeThinkingContent(message.content).trim()
             val bridgedContent = removeStatusTags(com.ai.assistance.operit.ui.common.dynamicui.CardTranscript.forReview(cleanedContent))
             if (bridgedContent.isBlank()) {
                 null

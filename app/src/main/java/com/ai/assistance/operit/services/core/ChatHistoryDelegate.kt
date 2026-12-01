@@ -519,6 +519,13 @@ class ChatHistoryDelegate(
     suspend fun getChatMessagesAt(chatId: String, timestamps: List<Long>): List<ChatMessage> =
         chatHistoryManager.loadChatMessagesByTimestamps(chatId, timestamps)
 
+    /** The newest user message sent at [sentAt], read alone. Errors are thrown. */
+    suspend fun findLatestUserMessageSentAt(chatId: String, sentAt: Long): ChatMessage? {
+        val timestamp = chatHistoryManager.findLatestUserTimestampSentAt(chatId, sentAt) ?: return null
+        return chatHistoryManager.loadChatMessagesByTimestamps(chatId, listOf(timestamp))
+            .lastOrNull { it.sender == "user" && it.sentAt == sentAt }
+    }
+
     /** Walks a whole chat page by page without holding it. Errors are thrown. */
     suspend fun forEachChatHistoryPage(
         chatId: String,
@@ -551,19 +558,14 @@ class ChatHistoryDelegate(
     suspend fun getChatMetadata(chatId: String): ChatHistory? =
         chatHistoryManager.getChatMetadata(chatId)
 
-    suspend fun getRuntimeChatHistory(chatId: String): List<ChatMessage> =
-        chatHistoryManager.loadRuntimeChatMessages(chatId)
+    suspend fun getRuntimeChatHistory(chatId: String, afterTimestampExclusive: Long? = null): List<ChatMessage> =
+        chatHistoryManager.loadRuntimeChatMessages(chatId, afterTimestampExclusive)
 
     suspend fun getRuntimeChatHistoryUpTo(
         chatId: String,
         upToTimestampInclusive: Long
     ): List<ChatMessage> =
         chatHistoryManager.loadRuntimeChatMessagesUpTo(chatId, upToTimestampInclusive)
-
-    suspend fun getCurrentRuntimeChatHistorySnapshot(): List<ChatMessage> {
-        val chatId = _currentChatId.value ?: return emptyList()
-        return chatHistoryManager.loadRuntimeChatMessages(chatId)
-    }
 
     suspend fun loadMessagesForSummaryInsertion(
         chatId: String,

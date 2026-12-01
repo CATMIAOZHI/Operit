@@ -55,6 +55,17 @@ interface MessageDao {
     """)
     suspend fun getRecentProcessMetadata(chatId: String, limit: Int): List<com.ai.assistance.operit.data.model.ChatMessageProcessMetadata>
 
+    /** The time of the newest user message whose shown version was sent at [sentAt]. */
+    @Query("""
+        SELECT m.timestamp
+        FROM messages m LEFT JOIN message_variants v
+          ON m.selectedVariantIndex > 0 AND v.chatId = m.chatId
+          AND v.messageTimestamp = m.timestamp AND v.variantIndex = m.selectedVariantIndex
+        WHERE m.chatId = :chatId AND m.sender = 'user' AND COALESCE(v.sentAt, m.sentAt) = :sentAt
+        ORDER BY m.timestamp DESC, m.messageId DESC LIMIT 1
+    """)
+    suspend fun getLatestUserTimestampSentAt(chatId: String, sentAt: Long): Long?
+
     /** The rows of [getProcessMetadata] from [since] on, oldest first. */
     @Query("""
         SELECT m.timestamp, m.sender, m.displayMode,

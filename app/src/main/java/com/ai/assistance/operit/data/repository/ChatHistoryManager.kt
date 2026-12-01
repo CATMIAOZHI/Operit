@@ -4469,16 +4469,28 @@ class ChatHistoryManager private constructor(private val context: Context) {
     /** How many times each chat's rows were replaced whole since the app started. */
     private val chatReplacements = HashMap<String, Long>()
 
-    suspend fun loadRuntimeChatMessages(chatId: String): List<ChatMessage> {
+    /**
+     * The messages the model sees: from the latest summary on. With [afterTimestampExclusive] (a
+     * subagent's checkpoint) only the rows after it are read, so the part it replaced stays on disk.
+     */
+    suspend fun loadRuntimeChatMessages(
+        chatId: String,
+        afterTimestampExclusive: Long? = null,
+    ): List<ChatMessage> {
         return withContext(Dispatchers.IO) {
             try {
                 repairRepeatedIntermediateMessages(chatId)
                 val latestSummaryTimestamp = messageDao.getLatestSummaryTimestamp(chatId)
                 val messageEntities =
-                    if (latestSummaryTimestamp != null) {
-                        chatContentDao.getMessagesForChatFromTimestampAsc(chatId, latestSummaryTimestamp)
-                    } else {
-                        chatContentDao.getMessagesForChat(chatId)
+                    when {
+                        latestSummaryTimestamp != null &&
+                            (afterTimestampExclusive == null || latestSummaryTimestamp > afterTimestampExclusive) ->
+                            chatContentDao.getMessagesForChatFromTimestampAsc(chatId, latestSummaryTimestamp)
+                        afterTimestampExclusive != null ->
+                            // "After" as "from the next millisecond on", a plain range on the chat's index.
+                            if (afterTimestampExclusive == Long.MAX_VALUE) emptyList()
+                            else chatContentDao.getMessagesForChatFromTimestampAsc(chatId, afterTimestampExclusive + 1)
+                        else -> chatContentDao.getMessagesForChat(chatId)
                     }
                 hydrateMessages(chatId, messageEntities)
             } catch (e: Exception) {
@@ -4518,6 +4530,10 @@ class ChatHistoryManager private constructor(private val context: Context) {
         chatId: String,
     ): List<com.ai.assistance.operit.data.model.ChatMessageProcessMetadata> =
         withContext(Dispatchers.IO) { messageDao.getProcessMetadata(chatId) }
+
+    /** The time of the chat's newest user message sent at [sentAt], or null. Errors are thrown. */
+    suspend fun findLatestUserTimestampSentAt(chatId: String, sentAt: Long): Long? =
+        withContext(Dispatchers.IO) { messageDao.getLatestUserTimestampSentAt(chatId, sentAt) }
 
     /** The newest [limit] rows of [loadChatMessageProcessMetadata], oldest first. */
     suspend fun loadRecentChatMessageProcessMetadata(
