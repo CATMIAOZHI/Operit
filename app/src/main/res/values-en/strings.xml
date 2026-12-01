@@ -1473,6 +1473,15 @@
     <string name="crash_page_report">Report a problem</string>
     <string name="crash_page_report_copied">Could not open the feedback page; its link was copied</string>
     <string name="crash_page_hide_details">Hide details</string>
+    <string name="crash_page_heap_title">Memory snapshot saved</string>
+    <string name="crash_page_heap_body">At %1$s, when memory was nearly full (%2$s in use), developer mode saved a memory snapshot that shows what filled it. If you want help finding the cause, export it and send it privately to a developer you trust.</string>
+    <string name="crash_page_heap_warning">The snapshot holds everything that was in memory, including chats, memories and keys. Send it only to someone you trust, and never post it publicly.</string>
+    <string name="crash_page_heap_export">Export memory snapshot</string>
+    <string name="crash_page_heap_share">Share memory snapshot</string>
+    <string name="crash_page_heap_exporting">Compressing; the file is large, so this takes a little while…</string>
+    <string name="crash_page_heap_saved">Saved to Downloads/operit/%1$s. Delete it yourself once you are done with it.</string>
+    <string name="crash_page_heap_saved_at">Saved to %1$s. Delete it yourself once you are done with it.</string>
+    <string name="crash_page_heap_failed">Could not export the memory snapshot; storage may be full.</string>
     
     <!-- Model Prompts Settings Screen -->
     <string name="model_prompts_title">Prompt Settings</string>
@@ -9995,7 +10004,7 @@
     <string name="orbit_section_developer">Developer</string>
     <string name="orbit_section_help">Help and about</string>
     <string name="orbit_developer_switch">Developer mode</string>
-    <string name="orbit_developer_switch_desc">Shows \"Raw conversation\" at the top of the task list: Orbit\'s chat opened in the normal chat screen, with all thinking and tool calls, and messages hidden in the chat (such as tapback notices and quiet endings) labeled. Background task details also show their full instructions.</string>
+    <string name="orbit_developer_switch_desc">Shows \"Raw conversation\" at the top of the task list: Orbit\'s chat opened in the normal chat screen, with all thinking and tool calls, and messages hidden in the chat (such as tapback notices and quiet endings) labeled. Background task details also show their full instructions. When memory is nearly full, Orbit saves a memory snapshot on the phone to help trace crashes (the app pauses a few seconds while saving; the snapshot holds chats and keys, stays on this phone and is deleted once it is over 7 days old).</string>
     <string name="orbit_tools_row">Per-tool permissions</string>
     <string name="orbit_tools_row_desc">Orbit\'s own list, separate from the main app</string>
     <string name="orbit_tools_title">Tool permissions</string>

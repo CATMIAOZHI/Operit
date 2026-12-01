@@ -15,7 +15,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/** Automatic metadata-only diagnostics. No forced GC, heap dumps, prompts or account identifiers. */
+/**
+ * Automatic metadata-only diagnostics: no forced GC, prompts or account identifiers. The one
+ * exception is [HeapSnapshot]: with Orbit's developer mode on, a nearly full heap is dumped once.
+ */
 internal object MemoryDiagnostics {
     private var started = false
     private var store: MemoryDiagnosticStore? = null
@@ -27,15 +30,21 @@ internal object MemoryDiagnostics {
             .also { store = it }
 
     @Synchronized
-    fun start(context: Context) {
+    fun start(context: Context, mainProcess: Boolean) {
         if (started) return
         val target = try { store(context) } catch (_: Exception) { return }
         started = true
+        val appContext = context.applicationContext
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            // Snapshots are written and removed by the main process only (the crash page reads them).
+            if (mainProcess) quietly { HeapSnapshot.cleanUp(appContext) }
             val policy = MemoryDiagnosticPolicy()
             val history = ArrayDeque<String>()
+            var samples = 0L
             while (isActive) {
                 try {
+                    // A snapshot past its week is removed even while the app runs on for days.
+                    if (mainProcess && ++samples % SAMPLES_PER_HOUR == 0L) quietly { HeapSnapshot.cleanUp(appContext) }
                     val runtime = Runtime.getRuntime()
                     val elapsed = SystemClock.elapsedRealtime()
                     val used = runtime.totalMemory() - runtime.freeMemory()
@@ -57,10 +66,14 @@ internal object MemoryDiagnostics {
                         "metrics_scope=latest_512_live_sources"
                     history.addLast(line)
                     if (history.size > 20) history.removeFirst()
-                    target.append(line)
+                    // A log that cannot be written (disk full) does not stop the checks below.
+                    quietly { target.append(line) }
                     val reason = policy.observe(MemoryDiagnosticPolicy.Point(elapsed, used, max))
                     if (reason != null) {
-                        target.append("incident=$reason\n${history.joinToString("\n")}\nend_incident", true)
+                        quietly { target.append("incident=$reason\n${history.joinToString("\n")}\nend_incident", true) }
+                        if (mainProcess && reason == "critical_heap" && developerMode(appContext)) {
+                            HeapSnapshot.captureOnce(appContext, used, max)?.let { note -> quietly { target.append(note, true) } }
+                        }
                     }
                 } catch (_: Exception) {
                     // Diagnostic I/O is best effort; never feed an overloaded main logger queue.
@@ -74,6 +87,25 @@ internal object MemoryDiagnostics {
     }
 
     fun onTrimMemory(level: Int) { trimLevel.set(level) }
+
+    private const val SAMPLES_PER_HOUR = 240L
+
+    /** A write that fails (disk full) is skipped; running out of memory still stops the loop above. */
+    private inline fun quietly(block: () -> Unit) {
+        try {
+            block()
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Read from the settings themselves: right after start the kept copy may not be filled yet. */
+    private suspend fun developerMode(context: Context): Boolean = try {
+        com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(context).developerModeNow()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false
+    }
 
     private class TerminalCounters(val sessions: Int, val runningTasks: Int, val sessionChars: Long, val taskChars: Long)
 
