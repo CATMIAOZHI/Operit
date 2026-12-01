@@ -93,4 +93,26 @@ class OpenAIResponsesPayloadAdapterTest {
             assertEquals("low", converted.getJSONObject("reasoning").getString("effort"))
         }
     }
+
+    @Test
+    fun `conversion leaves the chat style request unchanged`() {
+        val request =
+            JSONObject(
+                """{"model":"m","max_tokens":10,"reasoning_effort":"low","reasoning":{},""" +
+                    """"text":{"verbosity":"low"},"response_format":{"type":"json_object"},""" +
+                    """"include":["x"],"messages":[{"role":"system","content":"s"},{"role":"user","content":"u"}]}"""
+            )
+        val before = request.toString()
+
+        val converted = OpenAIResponsesPayloadAdapter.toResponsesRequest(request)
+        converted.getJSONArray("include").put("reasoning.encrypted_content")
+        converted.getJSONObject("reasoning").put("summary", "auto")
+
+        assertEquals(before, request.toString())
+        assertEquals(10, converted.getInt("max_output_tokens"))
+        assertEquals("json_object", converted.getJSONObject("text").getJSONObject("format").getString("type"))
+        assertEquals("low", converted.getJSONObject("text").getString("verbosity"))
+        assertEquals("low", converted.getJSONObject("reasoning").getString("effort"))
+        assertEquals(2, converted.getJSONArray("input").length())
+    }
 }

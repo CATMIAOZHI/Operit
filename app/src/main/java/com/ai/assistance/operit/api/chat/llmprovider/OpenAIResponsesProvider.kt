@@ -303,6 +303,9 @@ open class OpenAIResponsesProvider(
 
 object OpenAIResponsesPayloadAdapter {
 
+    /** Small request parts the conversion or the provider changes in place; see [toResponsesRequest]. */
+    private val OWN_COPY_KEYS = setOf("text", "reasoning", "include")
+
     data class UsageCounts(
         val totalInputTokens: Int,
         val actualInputTokens: Int,
@@ -376,7 +379,23 @@ object OpenAIResponsesPayloadAdapter {
      * model can read it back.
      */
     fun toResponsesRequest(chatStyleRequest: JSONObject, reasoningScope: String? = null): JSONObject {
-        val converted = JSONObject(chatStyleRequest.toString())
+        // A shallow copy: the request (with its whole history) is not written out and parsed again.
+        // The input is left as it was: the messages and tools are only read into new arrays, and
+        // the small objects that are changed here or later (text, reasoning, include) get their own copy.
+        val converted = JSONObject()
+        val keys = chatStyleRequest.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val value = chatStyleRequest.opt(key)
+            converted.put(
+                key,
+                when {
+                    key in OWN_COPY_KEYS && value is JSONObject -> JSONObject(value.toString())
+                    key in OWN_COPY_KEYS && value is JSONArray -> JSONArray(value.toString())
+                    else -> value
+                },
+            )
+        }
 
         if (converted.has("max_tokens") && !converted.has("max_output_tokens")) {
             converted.put("max_output_tokens", converted.get("max_tokens"))

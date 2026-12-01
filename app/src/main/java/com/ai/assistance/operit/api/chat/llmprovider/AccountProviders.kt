@@ -18,7 +18,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
-import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.MediaType.Companion.toMediaType
 import org.json.JSONArray
 import org.json.JSONObject
@@ -275,7 +274,8 @@ class AntigravityTransport(
                 if (streaming) "streamGenerateContent?alt=sse" else "generateContent")
             .header("Authorization", "Bearer ${account.accessToken}")
             .header("User-Agent", ProviderAccountManager.antigravityUserAgent(compiled.first))
-            .post(envelope.toString().toRequestBody("application/json".toMediaType())).build()
+            .post(JsonBytesRequestBody(envelope.toString().toByteArray(Charsets.UTF_8), "application/json; charset=utf-8".toMediaType()))
+            .build()
     }
 
     fun unwrap(envelope: JSONObject): JSONObject {

@@ -99,7 +99,10 @@ class MessageProcessingDelegate(
         private val getEnhancedAiService: () -> EnhancedAIService?,
         /** The chat's newest message, read alone. */
         private val getLatestChatMessage: suspend (String) -> ChatMessage?,
-        private val getRuntimeChatHistory: suspend (String) -> List<ChatMessage>,
+        /** The model's view of a chat; rows at or before the given time (a checkpoint) are not read. */
+        private val getRuntimeChatHistory: suspend (chatId: String, afterTimestampExclusive: Long?) -> List<ChatMessage>,
+        /** The chat's newest user message sent at this time, read alone. */
+        private val findLatestUserMessageSentAt: suspend (chatId: String, sentAt: Long) -> ChatMessage?,
         private val hasUserMessage: suspend (String) -> Boolean,
         private val addMessageToChat: suspend (String, ChatMessage) -> Unit,
         /** Drops the old copy of a message sent again, without stopping the turn that sends it. */
@@ -629,11 +632,8 @@ class MessageProcessingDelegate(
         streamingMessageOverride: ChatMessage? = null,
         toolBoundarySnapshot: EnhancedAIService.ToolExecutionBoundarySnapshot? = null,
     ) {
-        val streamingMessage =
-            streamingMessageOverride
-                ?: getRuntimeChatHistory(chatId)
-                    .lastOrNull { it.sender == "ai" && it.contentStream != null }
-                ?: return
+        // Only the running turn holds a streaming reply; a stored message never carries its stream.
+        val streamingMessage = streamingMessageOverride ?: return
         val finalContent =
             finalizeInterruptedStreamingContent(
                 preferToolBoundarySnapshot(
@@ -659,14 +659,20 @@ class MessageProcessingDelegate(
                     contentStream = null,
                     completedAt = completedAt,
                 )
-        val messages = if (snapshot != null) getRuntimeChatHistory(chatId) else emptyList()
+        val matchingUserMessage =
+            snapshot?.let { stats ->
+                // Only for the counts on the user's message: a failed read must not cost the reply.
+                try {
+                    findLatestUserMessageSentAt(chatId, stats.sentAt.takeIf { it > 0L } ?: streamingMessage.sentAt)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AppLogger.w(TAG, "读取被停止回合的用户消息失败", e)
+                    null
+                }
+            }
         withContext(Dispatchers.Main) {
             snapshot?.let { stats ->
-                val matchingUserMessage =
-                    messages.lastOrNull { message ->
-                        message.sender == "user" &&
-                            message.sentAt == (stats.sentAt.takeIf { it > 0L } ?: streamingMessage.sentAt)
-                    }
                 if (matchingUserMessage != null) {
                     addMessageToChat(
                         chatId,
@@ -1482,7 +1488,12 @@ class MessageProcessingDelegate(
                     enhancedAiService = service,
                     chatId = activeChatId,
                     messageContent = "",
-                    chatHistory = getRuntimeChatHistory(activeChatId),
+                    // The estimate keeps only what follows the subagent's latest checkpoint, so only that is read.
+                    chatHistory = getRuntimeChatHistory(
+                        activeChatId,
+                        com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator
+                            .getInstance(context).contextSnapshot(activeChatId)?.historyCutoff,
+                    ),
                     workspacePath = workspacePath,
                     workspaceEnv = workspaceEnv,
                     promptFunctionType = promptFunctionType,
@@ -1503,7 +1514,12 @@ class MessageProcessingDelegate(
 
         val loadChatHistoryStartTime = messageTimingNow()
         // A message sent again is sent once: its old copy is already gone, kept out here too.
-        val chatHistory = getRuntimeChatHistory(activeChatId).let { history ->
+        // A subagent's turn sends only what follows its checkpoint (filtered again below), so the
+        // rows the checkpoint replaced are not read at all. A group turn keeps its own filtering.
+        val chatHistory = getRuntimeChatHistory(
+            activeChatId,
+            turnOptions.collaborationHistoryCutoff.takeUnless { isGroupOrchestrationTurn },
+        ).let { history ->
             turnOptions.resendsMessageTimestamp?.let { old -> history.filterNot { it.timestamp == old } }
                 ?: history
         }
