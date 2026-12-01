@@ -50,7 +50,7 @@ status: in-progress
 | 系统提示词副本 | `orbit_file` 的 prompt_copy，存 Orbit 部分的副本到 `files/` [DONE batch1] |
 | 技能管理 | 详情页「技能与学习」里查看、编辑、删除 Orbit 自己的技能 [DONE] |
 | 富格式成果 | `orbit_file` 的 export，把 `files/` 里的 Markdown 导出成网页、Word、PDF；import 把应用里别处的文件收进 `files/` [DONE batch2] |
-| 多音色播客 / 语音消息 | `orbit_voice` 用手机自带语音引擎做语音消息和多人对话，存在 `files/voice/`，聊天里能直接播放 [DONE batch2] |
+| 多音色播客 / 语音消息 | `orbit_voice` 支持手机自带与云端语音（含 MiMo 音色设计/克隆与表演标签），微信式语音气泡可长按转文字，存在 `files/voice/` [DONE batch2，云端与语音条 3737f1c49 / 3036a681a / 4c003fced / bd5d1cda7] |
 | Hook 轻量脚本 / 跨来源推送 | `orbit_task` 的 `kind=WATCH`：盯通知、短信、日历或 `files/hooks/` 里按哈希钉住的只读脚本，内容没变不叫醒 Orbit；缺权限时任务详情有「去打开权限」。新脚本默认停用，`dry_run` 试跑看输出，核对后 `resume` 启用，换脚本要重新试跑；每轮以 silent 或 wake 结束，silent 不叫醒、不触发后续任务 [DONE batch3a，试跑流程 batch8] |
 | 主动消息逐条决定 | 每次后台运行都记下 `decision`（发 / 不发和理由），任务详情显示「为什么」；叫醒主聊天的普通任务也按那一回合记下开口 / 静默 / 未确认和理由 [DONE batch3a，主聊天任务 batch8] |
 | 位置提醒 | `orbit_task` 的 `kind=GEOFENCE`：到家、离开公司这类到达 / 离开提醒，一次或每次；用系统定位（不依赖 GMS），双半径加约 60 秒确认防抖；缺后台定位权限时任务保留，详情页有「去打开权限」[DONE batch8，待 HyperOS 真机验证] |
@@ -69,30 +69,32 @@ status: in-progress
 | 侧聊 | 顶部右边的「聊天」按钮里新建、切换、重命名、删除侧聊；`orbit_chat` list / create / read；在侧聊里安排的任务结果回到那个侧聊，侧聊删掉后回到主聊天 [DONE batch4] |
 | 起名卡片 | 新 Orbit 的主聊天前几轮，提示词里带一段「第一次相处」，让 Orbit 用 dynamic_ui 做起名和气质卡片，用户选好后 `orbit_set_name` 改名、写进 IDENTITY.md [DONE batch4] |
 | 密码凭据保险箱 | `orbit_vault`：request_login / request_api_key 在聊天里放一张安全卡片并立即返回；用户点卡片在弹层里填，值直接加密存进保险箱，保存后隐藏通知 Orbit 接着做，关掉卡片什么都不发；Orbit 只看到网站和打码用户名；fill 只填进同站 https 网页，http_request 只发往登记的主机；设置「隐私与数据」里可查看、删除 [DONE batch5，卡片流程 batch7] |
-| 发图片和文件 | `orbit_file` 的 send：把 `files/` 里的文件像真人一样发进聊天，图片点一下存相册，其他文件点一下用别的应用打开；Orbit 读图时的「已查看 N 张图像」在 Orbit 聊天里不显示 [DONE batch7] |
+| 发图片和文件 | `orbit_file` 的 send：把 `files/` 里的文件像真人一样发进聊天，图片点一下存相册，其他文件先在 Orbit 内展示文件页（名称、大小、分享、用别的应用打开）；Orbit 读图时的「已查看 N 张图像」在 Orbit 聊天里不显示 [DONE batch7，文件页 ae0e14f4f] |
 | 「忘掉」 | 已简化：去掉 `orbit_forget` 专用流程。用户说忘掉某件事，Orbit 用平常改记忆、人物页、笔记的工具删掉相关条目，并告诉用户聊天里的原话还在、可自己删；`files/` 里的文档只列出来不改；批准删除记忆后，已结束的修改记录里也抹掉被删的那几行 |
 | 记忆溯源 | `orbit_memory_origin`：说明一条记忆来自哪次聊天、什么时候、谁批准、替换了几行，不返回旧正文 [DONE batch5] |
 | 发送前检查 | `orbit_presend_check`：对外发消息前核对草稿已定稿、没有密码和已忘内容、收件人明确、用户看过并同意 [DONE batch5] |
 | 从别的 AI 导入记忆 | 设置「隐私与数据」→ 复制提示词给别的 AI，粘贴回答后交给 Orbit 整理进记忆 [DONE batch5] |
 | 自己申请工具包和模型 | `orbit_packages` 的 request_import 一次申请导入多个主程序包或文件夹里的包，`orbit_models` 的 request_create 申请新建模型配置；都弹批准卡片，用户同意后 App 直接执行并把结果隐藏通知给 Orbit；模型密钥在卡片里填。包要的 API 密钥用 `orbit_vault` 的 request_api_key + package_name 存进保险箱，只给该包运行时读；codex_draw 用 request_chatgpt_login 放 ChatGPT 登录卡 [DONE] |
 | 分享到 Operit | 从别的 App 分享文字或文件时可选「发给 Orbit」，文件存进 `files/shared/`；Orbit 通知点开直接进 Orbit 聊天 [DONE batch5] |
-| 消息频道（微信） | 对应 Muse 的 WhatsApp：设置「消息频道 → 微信」扫码连一个专属微信机器人；微信里的话进「微信」侧聊，Orbit 在那里说的话、图片和文件自动发回微信，分段逐条发；只收绑定用户的消息，读不到其他微信聊天；`orbit_channel` 查看状态；微信太久没互动时消息先存着，用户下次说话后补发 [DONE 7d322e6f8，分段修复 776072753] |
+| 消息频道（微信） | 对应 Muse 的 WhatsApp：设置「消息频道 → 微信」扫码连一个专属微信机器人；在抽屉里单独成只读「频道」，屏蔽直接发消息与表情回应，回复请回微信，Orbit 在那里说的话、图片和文件自动发回微信，分段逐条发；只收绑定用户的消息，读不到其他微信聊天；`orbit_channel` 查看状态；微信太久没互动时消息先存着，用户下次说话后补发 [DONE 7d322e6f8，频道只读 06b3dcedf] |
 | 专项技能 | 预装 10 个技能（替用户发消息、约时间、管理邮件、购物、机票、酒店、出行交通、语音消息、目标引导七类、行程规划），按 Operit 真实工具改写，付款一律交给用户；整个技能目录（含参考文件）一起装；新版本只更新没被改过的文件，用户改过的保留，删掉的文件和技能不装回 [DONE batch5，补充包 4] |
 | 后台任务输出契约 | 按补充包 4 的投递枚举和可观测结构：主动消息五种呈现格式、拒绝过的提议不再提、不写内部 id；夜间复盘 `PROGRESSION_HISTORY.yaml` 用 `outcomes`，对齐总结只写相处方式；点子带三项评分（可行性 / 个人契合 / 新颖度）、理由和来源，过往点子标明下架原因；人物与圈子只为用户明确提到的建档 [DONE 补充包 4] |
+| Tracking / Feed / Ideas | Tracking 跟踪预订、快递、承诺并显示在目标页；Feed 后台生成短文章信息流；Ideas 主动提议卡片（点开始可引用原提议）[DONE 25d778e8c，c36db1978] |
+| 单 Orbit 与每周额度 | 只能有 1 个 Orbit（新建前先删旧的）；每周额度支持按花费（美元）或按 token 统计与限制 [DONE 0e87fec13，8757f81b2] |
+| 连接器（Gmail / Outlook） | 本地直连 Google 与 Microsoft 官方接口，支持邮件、日历、通讯录、多账号；按连接器拆分独立工具包，支持连接器搜索、聊天内连接卡片，登录可选内置或系统浏览器并在成功后自动通知 Orbit [DONE 3ac26674e，00955a4fe，6b47d34a3，fc2f3806c，64a33b630] |
+| 安卓 16 实时更新（灵动岛） | Orbit 后台执行任务或等待用户接手时通过系统实时更新通知展示状态 [DONE 370dc7752] |
+| 崩溃续接与日志暂存 | 崩溃日志本地暂存 7 天并随应用日志导出，重启进入 Orbit 后通知其检查中断的子代理与终端任务；开发者模式下近满堆时自动保存内存快照 [DONE 8589b35e9，70379496b，998e05143] |
+| 每日更新检查 | 可开关的每日检查更新，有新版本时每天通知 Orbit 一次 [DONE e4289368d] |
+
 ## 部分有，需要接进 Orbit
 
 - [ ] 深度研究（Muse 的 `browser.deep_research`）——暂不做
 - [ ] 图片生成工具接进 Orbit（已有 `features/draw/CodexDrawBridge.kt`）——暂缓
-- [x] Tracking：跟踪预订、快递、承诺这类具体事项，并在目标页显示（25d778e8c）
 
 ## 还没做，可以做
 
 - [ ] 文件分享链接：上传文件生成有效期链接——不做
-- [x] Feed：Orbit 在后台写的短文章信息流（25d778e8c）
-- [x] Ideas：Orbit 主动提出的建议卡片（25d778e8c）
 - [ ] Tailscale 等内网设备连接——暂缓
-- [x] 只能有 1 个 Orbit：创建新 Orbit 前必须先删掉现有的那个；额度和用量页按这一个 Orbit 算
-- [x] 每周额度可选按花费（美元，默认每周 100、额外 100、额外额度默认随周重置）或按 token；首次在额度卡提示用户确认；没价格的调用会提示补价格
 
 ## 做不了（及原因）
 

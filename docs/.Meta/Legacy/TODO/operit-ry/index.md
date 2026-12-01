@@ -1,7 +1,7 @@
 ---
 fork: https://github.com/CATMIAOZHI/Operit
 branch: personal/main
-status: active
+status: completed
 ---
 
 # Operit Ry personal distribution

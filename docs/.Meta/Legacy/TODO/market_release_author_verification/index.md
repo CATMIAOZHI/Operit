@@ -1,6 +1,6 @@
 ---
 fork: https://github.com/AAswordman/Operit.git
-status: in_progress
+status: completed
 ---
 
 # Market Release Author Verification
