@@ -410,11 +410,18 @@ class ChatTurnDispatcher {
                 enforceResponseTimeout = request.responseTimeoutMs != null,
                 terminalSignal = terminalSignal,
                 loadPersistedMessage = { timestamp ->
-                    core.getChatHistoryDelegate()
-                        .getChatHistory(resolvedChatId)
-                        .firstOrNull { message ->
-                            message.sender == "ai" && message.timestamp == timestamp
-                        }
+                    // Only the one row is read, not the whole chat it sits in.
+                    try {
+                        core.getChatHistoryDelegate()
+                            .getChatMessagesAt(resolvedChatId, listOf(timestamp))
+                            .firstOrNull { message ->
+                                message.sender == "ai" && message.timestamp == timestamp
+                            }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
                 },
                 currentStateProvider = {
                     core.inputProcessingStateByChatId.value[resolvedChatId]

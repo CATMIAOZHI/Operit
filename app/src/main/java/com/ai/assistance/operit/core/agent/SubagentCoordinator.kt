@@ -560,8 +560,7 @@ class SubagentCoordinator private constructor(context: Context) {
 
             val initialTaskPrompt = SubagentPromptBuilder.buildTaskPrompt(request.prompt)
             val userMessageCountBeforeAttempt =
-                chatCore.getChatHistoryDelegate().getChatHistory(childChatId)
-                    .count { it.sender == "user" }
+                chatCore.getChatHistoryDelegate().countUserMessages(childChatId)
             val outcome =
                 try {
                     executeTurn(
@@ -612,9 +611,7 @@ class SubagentCoordinator private constructor(context: Context) {
                                         R.string.subagent_model_fallback_transcript_note
                                     ),
                                 originalPromptPersisted =
-                                    chatCore.getChatHistoryDelegate()
-                                        .getChatHistory(childChatId)
-                                        .count { it.sender == "user" } >
+                                    chatCore.getChatHistoryDelegate().countUserMessages(childChatId) >
                                         userMessageCountBeforeAttempt,
                             ),
                         modelConfigId = parentModelConfigId,

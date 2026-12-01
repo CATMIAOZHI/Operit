@@ -511,6 +511,34 @@ class ChatHistoryDelegate(
     suspend fun getChatHistory(chatId: String): List<ChatMessage> =
         chatHistoryManager.loadChatMessages(chatId)
 
+    /** The newest [limit] messages of a chat, oldest first. */
+    suspend fun getChatHistoryTail(chatId: String, limit: Int): List<ChatMessage> =
+        chatHistoryManager.loadChatMessagesDesc(chatId, limit).asReversed()
+
+    /** The messages stored at these exact times, oldest first. Errors are thrown. */
+    suspend fun getChatMessagesAt(chatId: String, timestamps: List<Long>): List<ChatMessage> =
+        chatHistoryManager.loadChatMessagesByTimestamps(chatId, timestamps)
+
+    /** Walks a whole chat page by page without holding it. Errors are thrown. */
+    suspend fun forEachChatHistoryPage(
+        chatId: String,
+        pageSize: Int,
+        onPage: suspend (List<ChatMessage>) -> Unit,
+    ) = chatHistoryManager.forEachChatMessagePage(chatId, pageSize, onPage)
+
+    /**
+     * The messages whose speaker [mayMatch] accepts (sender, shown role name, display mode), oldest
+     * first, without loading the rest of the chat. Errors are thrown.
+     */
+    suspend fun getChatHistoryMatchingRole(
+        chatId: String,
+        mayMatch: (sender: String, roleName: String, displayMode: String) -> Boolean,
+    ): List<ChatMessage> = chatHistoryManager.loadMessagesMatchingRoleOrThrow(chatId, mayMatch)
+
+    /** Who speaks in the messages stored at [timestamp], with empty contents. Errors are thrown. */
+    suspend fun getMessageSpeakersAt(chatId: String, timestamp: Long): List<ChatMessage> =
+        chatHistoryManager.loadMessageSpeakersAtOrThrow(chatId, timestamp)
+
     suspend fun getRecentChatHistoryForTitle(chatId: String): List<ChatMessage> =
         chatHistoryManager.loadChatMessagesDesc(chatId, limit = 48).asReversed()
 
@@ -555,6 +583,10 @@ class ChatHistoryDelegate(
         chatHistoryManager.loadChatMessageLocatorPreviews(chatId, query)
 
     suspend fun hasUserMessage(chatId: String): Boolean = chatHistoryManager.hasUserMessage(chatId)
+
+    /** How many user turns the chat stores, counted in the database. */
+    suspend fun countUserMessages(chatId: String): Int =
+        chatHistoryManager.countMessagesBySender(chatId, "user")
 
     suspend fun revealMessageForCurrentChat(targetTimestamp: Long): Boolean {
         if (_chatHistory.value.any { it.timestamp == targetTimestamp }) {

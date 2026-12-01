@@ -181,11 +181,22 @@ internal object PermissionReviewRetainedInstructionsReader {
         if (normalizedChatId.isEmpty()) return emptyList()
         // Failures are reported to the caller: an unreadable history must invalidate the
         // authorization snapshot, not silently look like a session without user messages.
+        // Who speaks is decided first from each row's sender, shown role and display mode, by the
+        // same rule as below; only those rows are then read in full, so the rest of a long chat is
+        // never loaded just to be filtered out. The rule runs again on the full messages.
         return ownerStatedUserMessages(
             ChatRuntimeHolder.getInstance(context)
                 .getCore(ChatRuntimeSlot.MAIN)
                 .getChatHistoryDelegate()
-                .getChatHistory(normalizedChatId)
+                .getChatHistoryMatchingRole(normalizedChatId) { sender, roleName, displayMode ->
+                    isOwnerStatedUserTurn(
+                        sender = sender,
+                        roleName = roleName,
+                        displayMode =
+                            runCatching { ChatMessageDisplayMode.valueOf(displayMode) }
+                                .getOrDefault(ChatMessageDisplayMode.NORMAL),
+                    )
+                }
         )
     }
 
@@ -228,10 +239,18 @@ internal object PermissionReviewRetainedInstructionsReader {
  * display mode existed keeps counting.
  */
 internal fun isOwnerStatedUserMessage(message: ChatMessage): Boolean =
-    (message.roleName.equals(USER_ROLE, ignoreCase = true) ||
-        message.sender.equals(USER_ROLE, ignoreCase = true)) &&
-        !message.displayMode.isCollaborationEvent &&
-        !message.displayMode.isDeliveredTurn
+    isOwnerStatedUserTurn(message.sender, message.roleName, message.displayMode)
+
+/** [isOwnerStatedUserMessage] on the fields that decide it, for rows read without their text. */
+internal fun isOwnerStatedUserTurn(
+    sender: String,
+    roleName: String,
+    displayMode: ChatMessageDisplayMode,
+): Boolean =
+    (roleName.equals(USER_ROLE, ignoreCase = true) ||
+        sender.equals(USER_ROLE, ignoreCase = true)) &&
+        !displayMode.isCollaborationEvent &&
+        !displayMode.isDeliveredTurn
 
 /**
  * The one rule every reviewer prompt states in the same words: the app delivers turns into a chat
