@@ -15,4 +15,11 @@ data class AttachmentInfo(
          * so taking it out of the input box must never delete it.
          */
         val orbitReference: Boolean = false,
+        /** Draft-only provenance for the floating window's screen-selection control. */
+        @Transient internal val isScreenSelection: Boolean = false,
+        /** Draft-only provenance for the fullscreen window's capture toggles. */
+        @Transient internal val capture: AttachmentCapture? = null,
 )
+
+/** What a fullscreen capture toggle took when the message was sent. */
+enum class AttachmentCapture { SCREEN, NOTIFICATIONS, LOCATION }

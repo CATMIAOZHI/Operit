@@ -11,8 +11,29 @@ internal data class CurrentChatWindowLoadResult(
     val hasNewerPersistedHistory: Boolean,
 )
 
+internal data class InitialChatLoadFailure(val chatId: String, val generation: Long) {
+    fun matchesSelection(selected: String?, opening: String?, expected: String? = null) =
+        selected == chatId && (opening == null || opening == chatId) && (expected == null || expected == chatId)
+}
+
 internal class CurrentChatWindowController {
     private var generation = 0L
+    private val _initialLoadFailure = MutableStateFlow<InitialChatLoadFailure?>(null)
+    val initialLoadFailure = _initialLoadFailure.asStateFlow()
+
+    fun beginInitialLoad(): Long {
+        invalidateLoads()
+        _initialLoadFailure.value = null
+        return generation
+    }
+
+    fun failInitialLoad(chatId: String, token: Long) {
+        if (isCurrent(token)) _initialLoadFailure.value = InitialChatLoadFailure(chatId, token)
+    }
+
+    fun takeInitialRetry(failure: InitialChatLoadFailure, selected: String?, opening: String?) =
+        failure.matchesSelection(selected, opening) && _initialLoadFailure.compareAndSet(failure, null)
+
     fun generation(): Long = generation
     fun invalidateLoads() {
         generation++
@@ -36,6 +57,7 @@ internal class CurrentChatWindowController {
 
     fun reset() {
         invalidateLoads()
+        _initialLoadFailure.value = null
         displayStartTimestamp = null
         displayEndTimestamp = null
         hasOlderPersistedHistory = false
@@ -49,6 +71,7 @@ internal class CurrentChatWindowController {
         result: CurrentChatWindowLoadResult,
         chatHistoryFlow: MutableStateFlow<List<ChatMessage>>,
     ) {
+        _initialLoadFailure.value = null
         applyMessages(
             messages = result.messages,
             chatHistoryFlow = chatHistoryFlow,

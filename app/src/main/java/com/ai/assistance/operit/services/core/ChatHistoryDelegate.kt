@@ -2,11 +2,13 @@ package com.ai.assistance.operit.services.core
 
 import android.content.Context
 import com.ai.assistance.operit.util.AppLogger
+import com.ai.assistance.operit.util.stream.Stream
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.api.chat.EnhancedAIService
 import com.ai.assistance.operit.data.model.ChatHistory
 import com.ai.assistance.operit.data.model.ChatFolderEntity
 import com.ai.assistance.operit.data.model.ChatMessage
+import com.ai.assistance.operit.data.model.EditedUserMessage
 import com.ai.assistance.operit.data.model.ChatMessageLocatorPreview
 import com.ai.assistance.operit.data.model.WorkspaceRenameResult
 import com.ai.assistance.operit.data.repository.ChatHistoryManager
@@ -14,11 +16,16 @@ import java.time.LocalDateTime
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -41,6 +48,7 @@ class ChatHistoryDelegate(
         private val getChatStatistics: () -> Triple<Long, Long, Long> = { Triple(0L, 0L, 0L) }, // 获取（输入token, 输出token, 窗口大小）
         private val onScrollToBottom: () -> Unit = {}, // 滚动到底部事件回调
         private val onStableHistoryLoaded: suspend (String) -> Unit = {},
+        private val bindComposerChat: (String?, Boolean) -> Unit = { _, _ -> },
 ) {
     companion object {
         private const val TAG = "ChatHistoryDelegate"
@@ -70,15 +78,23 @@ class ChatHistoryDelegate(
     private val _displayedChatId = MutableStateFlow<String?>(null)
     val displayedChatId: StateFlow<String?> = _displayedChatId.asStateFlow()
     private val currentChatWindow = CurrentChatWindowController()
+    internal val initialLoadFailure = currentChatWindow.initialLoadFailure
     val hasOlderDisplayHistory: StateFlow<Boolean> = currentChatWindow.hasOlderDisplayHistory
     val hasNewerDisplayHistory: StateFlow<Boolean> = currentChatWindow.hasNewerDisplayHistory
     val isLoadingDisplayWindow: StateFlow<Boolean> = currentChatWindow.isLoadingDisplayWindow
     private val latestDisplayPageCountByChatId = mutableMapOf<String, Int>()
     private val displayBoundsByChatId = mutableMapOf<String, Pair<Long, Long>>()
     private val displayTimestampsByChatId = LinkedHashMap<String, List<Long>>()
+    private var orbitPagingChatId: String? = null
+    // An active stream can be outside the displayed range. Keep only its live handle so that
+    // paging back onto it can attach immediately, until the final non-streaming row arrives.
+    private val liveStreams = TranscriptLiveStreams()
     private val _processMetadata =
         MutableStateFlow<List<com.ai.assistance.operit.data.model.ChatMessageProcessMetadata>>(emptyList())
     val processMetadata = _processMetadata.asStateFlow()
+    // A variant change or deletion can affect cards outside the retained message bodies.
+    private val _historyReload = MutableStateFlow(0L)
+    val historyReload = _historyReload.asStateFlow()
 
     fun setBeforeDestructiveHistoryMutation(handler: suspend (String) -> Unit) {
         beforeDestructiveHistoryMutation = handler
@@ -102,6 +118,7 @@ class ChatHistoryDelegate(
         _displayedChatId.value = null
         _processMetadata.value = emptyList()
         structureMemo = null
+        committedMetadata = null
         currentChatWindow.reset()
     }
 
@@ -142,6 +159,7 @@ class ChatHistoryDelegate(
     }
 
     private fun topLevelMessages(messages: List<ChatMessage>): List<ChatMessage> {
+        if (orbitPagingChatId != null && orbitPagingChatId == _currentChatId.value) return messages
         val structure = currentStructure()
         return messages.filter { message ->
             structure.turnByTimestamp[message.timestamp]?.let {
@@ -180,7 +198,10 @@ class ChatHistoryDelegate(
      */
     private class KnownMetadata(val slice: MetadataSlice, val writes: Long) {
         val metadata get() = slice.rows
+        val structure by lazy { TranscriptStructure(metadata) }
     }
+
+    @Volatile private var committedMetadata: Pair<String, KnownMetadata>? = null
 
     /** The metadata holding [low]..[high] (null [high]: to the newest row); see [readMetadataSlice]. */
     private suspend fun readMetadata(
@@ -224,37 +245,24 @@ class ChatHistoryDelegate(
             chatHistoryManager.messageWriteCount() == known.writes
     }
 
-    private suspend fun refreshCurrentChatDisplayFlags(
-        chatId: String,
-        messages: List<ChatMessage> = _chatHistory.value,
-    ) {
-        val slice = readMetadataCovering(chatId, messages).slice
-        val loadResult = withContext(Dispatchers.Default) { buildCurrentChatLoadResult(chatId, messages, slice) }
-        setCurrentChatMessagesInMemory(
-            messages = loadResult.messages,
-            hasOlderPersistedHistory = loadResult.hasOlderPersistedHistory,
-            hasNewerPersistedHistory = loadResult.hasNewerPersistedHistory,
-        )
-    }
-
-    private suspend fun buildCurrentChatLoadResult(
+    private fun buildCurrentChatLoadResult(
         chatId: String,
         messages: List<ChatMessage>,
         slice: MetadataSlice,
-        structure: TranscriptStructure = TranscriptStructure(slice.rows),
+        structure: TranscriptStructure,
     ): CurrentChatWindowLoadResult {
-        val topLevel = structure.topLevelRows.mapTo(hashSetOf()) { it.timestamp }
-        val visible = messages.map { it.timestamp }.filter { it in topLevel }
-        val displayStartTimestamp = visible.firstOrNull()
-        val displayEndTimestamp = visible.lastOrNull()
+        val topLevel = if (chatId == orbitPagingChatId) structure.rows else structure.topLevelRows
+        fun persisted(message: ChatMessage) = topLevel.binarySearchBy(message.timestamp) { it.timestamp } >= 0
+        val displayStartTimestamp = messages.firstOrNull(::persisted)?.timestamp
+        val displayEndTimestamp = messages.lastOrNull(::persisted)?.timestamp
         // Rows before or after the slice always include one shown on its own: a cut follows a
         // finished reply row and comes before the owner's own row.
         val hasOlderPersistedHistory =
             displayStartTimestamp != null &&
-                (!slice.atStart || topLevel.any { it < displayStartTimestamp })
+                (!slice.atStart || topLevel.first().timestamp < displayStartTimestamp)
         val hasNewerPersistedHistory =
             displayEndTimestamp != null &&
-                (!slice.atEnd || topLevel.any { it > displayEndTimestamp })
+                (!slice.atEnd || topLevel.last().timestamp > displayEndTimestamp)
         return CurrentChatWindowLoadResult(
             messages = messages,
             hasOlderPersistedHistory = hasOlderPersistedHistory,
@@ -268,6 +276,10 @@ class ChatHistoryDelegate(
         expectedMessages: List<ChatMessage>? = null,
         generation: Long = currentChatWindow.generation(),
         mergePage: Boolean = false,
+        pagingOlder: Boolean = false,
+        viewport: (String) -> LongRange? = TranscriptViewport::get,
+        hiddenPageTail: Long? = null,
+        verifiedHidden: Map<Long, ChatMessage> = emptyMap(),
         // The metadata the pages were picked from, when they were just read: it is not read a
         // second time for the same load.
         known: KnownMetadata? = null,
@@ -276,9 +288,9 @@ class ChatHistoryDelegate(
         val current = known?.takeIf { it.covers(shown) && stillCurrent(chatId, it) }
             ?: readMetadataCovering(chatId, shown)
         val metadata = current.metadata
-        val structure = withContext(Dispatchers.Default) { TranscriptStructure(metadata) }
+        val structure = withContext(Dispatchers.Default) { current.structure }
         val present = messages.mapTo(mutableSetOf()) { it.timestamp }
-        val missingFinals = messages.mapNotNull { structure.turnByTimestamp[it.timestamp]?.finalTimestamp }
+        val missingFinals = if (orbitPagingChatId == chatId) emptyList() else messages.mapNotNull { structure.turnByTimestamp[it.timestamp]?.finalTimestamp }
             .distinct().filterNot { it in present }
         val completeWindow = (messages + chatHistoryManager.loadChatMessagesByTimestamps(chatId, missingFinals))
             .sortedBy { it.timestamp }
@@ -292,7 +304,16 @@ class ChatHistoryDelegate(
         val built = if (mergePage) {
             // Merge into the state at submission, not the snapshot taken before IO.
             val merged = mergeLoadedTranscriptMessages(_chatHistory.value, loadResult.messages)
-            buildCurrentChatLoadResult(chatId, merged, current.slice, structure)
+            val window = when {
+                TranscriptViewport.selecting(chatId) -> merged
+                hiddenPageTail != null && orbitPagingChatId == chatId ->
+                    backfillHiddenPage(_chatHistory.value, loadResult.messages, hiddenPageTail)
+                verifiedHidden.isNotEmpty() && orbitPagingChatId == chatId ->
+                    mergeOrbitPage(merged, structure, verifiedHidden, viewport(chatId), pagingOlder)
+                else -> boundedTranscriptRows(merged, structure, orbitPagingChatId == chatId,
+                    pagingOlder, viewport(chatId))
+            }
+            buildCurrentChatLoadResult(chatId, window, current.slice, structure)
         } else loadResult
         // Both lists are in time order, so their last rows are their newest.
         val committed = if (newestStored != null && built.messages.isNotEmpty() &&
@@ -300,8 +321,11 @@ class ChatHistoryDelegate(
         ) {
             built.copy(hasNewerPersistedHistory = true)
         } else built
+        val restored = if (liveStreams.isEmpty()) committed else committed.copy(
+            messages = committed.messages.map { row -> liveStreams.restore(chatId, row) })
         if (!currentChatWindow.tryApplyLoadResult(
-                committed, _chatHistory, generation, expectedMessages)) return null
+                restored, _chatHistory, generation, expectedMessages)) return null
+        committedMetadata = chatId to current
         _processMetadata.value = metadata
         // Only when this very list was kept: an equal list leaves the older one (and its own
         // structure, if built) in place, and this structure must not hold the other list alive.
@@ -316,7 +340,7 @@ class ChatHistoryDelegate(
             latestDisplayPageCountByChatId[chatId] =
                 countDisplayPages(loadResult.messages).coerceIn(1, MAX_DISPLAY_PAGE_COUNT)
         }
-        return committed.messages
+        return restored.messages
     }
 
     private fun currentDisplayPageCount(): Int {
@@ -360,22 +384,44 @@ class ChatHistoryDelegate(
         upTo: Long? = null,
         keep: List<ChatMessage> = emptyList(),
     ): TranscriptPages {
-        fun candidatesOf(structure: TranscriptStructure) = structure.topLevelRows.filter {
-            (before == null || it.timestamp < before) && (after == null || it.timestamp > after) &&
-                (upTo == null || it.timestamp <= upTo)
-        }.map { ChatMessage(timestamp = it.timestamp, sender = it.sender, content = "") }
+        val physical = orbitPagingChatId == chatId
+        val rowBudget = TRANSCRIPT_PAGE_ROWS * pageCount
+        fun candidatesOf(rows: List<com.ai.assistance.operit.data.model.ChatMessageProcessMetadata>): List<ChatMessage> {
+            fun edge(stamp: Long, inclusive: Boolean): Int {
+                var low = 0
+                var high = rows.size
+                while (low < high) {
+                    val mid = low + (high - low) / 2
+                    val time = rows[mid].timestamp
+                    if (time < stamp || (inclusive && time == stamp)) low = mid + 1 else high = mid
+                }
+                return low
+            }
+            val start = after?.let { edge(it, true) } ?: 0
+            val end = before?.let { edge(it, false) } ?: upTo?.let { edge(it, true) } ?: rows.size
+            if (end <= start) return emptyList()
+            val window = if (after == null) rows.subList(maxOf(start, end - rowBudget), end)
+                else rows.subList(start, start + minOf(rowBudget, end - start))
+            return window.map { ChatMessage(timestamp = it.timestamp, sender = it.sender, content = "") }
+        }
+        fun snapshotCandidates(known: KnownMetadata) = candidatesOf(if (physical) known.metadata else known.structure.topLevelRows)
+        fun sliceCandidates(slice: MetadataSlice) = candidatesOf(if (physical) slice.rows else TranscriptStructure(slice.rows).topLevelRows)
         // Newer pages are counted forward from [after], so they are whole as soon as the page after
         // them starts, without reading on to the end of a long chat.
-        fun enoughNewer(slice: MetadataSlice) =
-            forwardDisplayPagesEnd(candidatesOf(TranscriptStructure(slice.rows)), pageCount) != null
-        // Older pages, split back from [before], are whole once there are more than asked for.
-        fun enoughOlder(slice: MetadataSlice) =
-            splitDisplayPages(candidatesOf(TranscriptStructure(slice.rows))).size > pageCount
+        fun enough(rows: List<ChatMessage>) = rows.size >= rowBudget ||
+            if (after != null) forwardDisplayPagesEnd(rows, pageCount) != null else splitDisplayPages(rows).size > pageCount
         val keepLow = keep.minOfOrNull { it.timestamp }
         val keepHigh = keep.maxOfOrNull { it.timestamp }
-        val snapshot = if (after != null) {
+        val anchor = after ?: before ?: upTo
+        val reused = committedMetadata?.takeIf { it.first == chatId }?.second?.takeIf { known ->
+            val complete = if (after != null) known.slice.atEnd else known.slice.atStart
+            (anchor != null && known.slice.covers(anchor, anchor) || anchor == null && known.slice.atEnd) &&
+                known.covers(keep) && stillCurrent(chatId, known) &&
+                (complete || withContext(Dispatchers.Default) { enough(snapshotCandidates(known)) })
+        }
+        val snapshot = reused ?: if (after != null) {
             readMetadata(chatId, low = minOf(after, keepLow ?: after), high = maxOf(after, keepHigh ?: after),
-                wantNewer = { !enoughNewer(it) })
+                wantNewer = { !enough(sliceCandidates(it)) })
         } else {
             val anchor = before ?: upTo
             val high = when {
@@ -384,71 +430,95 @@ class ChatHistoryDelegate(
                 else -> anchor
             }
             readMetadata(chatId, low = anchor?.let { minOf(it, keepLow ?: it) }, high = high,
-                wantOlder = { !enoughOlder(it) })
+                wantOlder = { !enough(sliceCandidates(it)) })
         }
-        val structure = withContext(Dispatchers.Default) { TranscriptStructure(snapshot.metadata) }
         val timestamps = withContext(Dispatchers.Default) {
-            val candidates = candidatesOf(structure)
+            val candidates = snapshotCandidates(snapshot)
             val page = if (after != null) {
                 forwardDisplayPagesEnd(candidates, pageCount)?.let { candidates.subList(0, it) } ?: candidates
             } else takeNewestDisplayPages(candidates, pageCount)
-            page.map { it.timestamp }
+            (if (after != null) page.take(rowBudget) else page.takeLast(rowBudget)).map { it.timestamp }
         }
-        // An Orbit chat draws every row as something Orbit said, with no process to fold: what it
-        // said (and the cards it sent) before the user spoke up mid-reply is a row of that reply's
-        // process, so it comes along with the reply.
-        val isOrbitChat = try {
-            com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(context).current().orbitForChat(chatId) != null
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            false
-        }
-        val withProcess = if (!isOrbitChat) timestamps else {
-            val finals = timestamps.toHashSet()
-            timestamps + structure.turns.filter { it.finalTimestamp in finals }.flatMap { it.memberTimestamps }
-        }
-        return TranscriptPages(chatHistoryManager.loadChatMessagesByTimestamps(chatId, withProcess), snapshot)
+        // Orbit pages physical rows, including a spoken part or card inside a long reply.
+        return TranscriptPages(chatHistoryManager.loadChatMessagesByTimestamps(chatId, timestamps), snapshot)
     }
 
-    suspend fun loadTranscriptProcess(key: Long) {
-        if (!transcriptProcessMutex.tryLock()) return
-        try {
+    internal fun missingOrbitProcessFinals(chatId: String, timestamps: Set<Long>): List<Long> =
+        if (orbitPagingChatId == chatId && _displayedChatId.value == chatId && _currentChatId.value == chatId)
+            missingProcessFinals(currentStructure(), timestamps)
+        else emptyList()
+
+    suspend fun loadTranscriptProcess(
+        key: Long, earlier: Boolean = false, developerChatId: String? = null,
+        viewport: (String) -> LongRange? = TranscriptViewport::get,
+    ) {
         val chatId = _currentChatId.value ?: return
+        if (developerChatId != null && developerChatId != chatId) return
+        val physical = orbitPagingChatId == chatId
+        if (physical && developerChatId == null) return
         val generation = currentChatWindow.generation()
-        // The turn's final row is in the window, so the metadata around the window holds the turn.
-        val structure = TranscriptStructure(readMetadataCovering(chatId, _chatHistory.value).metadata)
-        val turn = structure.turns.firstOrNull { it.key == key } ?: return
-        val present = _chatHistory.value.mapTo(hashSetOf()) { it.timestamp }
-        if (turn.finalTimestamp !in present) return
-        val missing = turn.memberTimestamps.filterNot { it in present }.take(32)
-        if (missing.isEmpty()) return
-        val loaded = chatHistoryManager.loadChatMessagesByTimestamps(chatId, missing)
-        if (_currentChatId.value != chatId || !currentChatWindow.isCurrent(generation)) return
-        if (_chatHistory.value.none { it.timestamp == turn.finalTimestamp }) return
-        val current = _chatHistory.value
-        val merged = (loaded + current).associateBy { it.timestamp }.values.sortedBy { it.timestamp }
-        applyCurrentChatDisplayWindow(chatId, merged, expectedMessages = current, generation = generation)
-        } finally {
-            transcriptProcessMutex.unlock()
+        transcriptProcessMutex.withLock {
+            if (_currentChatId.value != chatId || !currentChatWindow.isCurrent(generation)) return
+            val shown = _chatHistory.value
+            val known = committedMetadata?.takeIf { it.first == chatId }?.second
+                ?.takeIf { it.covers(shown) && stillCurrent(chatId, it) }
+                ?: readMetadataCovering(chatId, shown)
+            val turn = withContext(Dispatchers.Default) { known.structure.turnByKey[key] } ?: return
+            if (_currentChatId.value != chatId || !currentChatWindow.isCurrent(generation)) return
+            val physicalPage = _chatHistory.value
+            val present = physicalPage.mapTo(hashSetOf()) { it.timestamp }
+            if (physical && present.none { it in turn.memberTimestamps }) return
+            if (!physical && turn.finalTimestamp !in present) return
+            val missing = processPage(turn, present, earlier)
+            if (missing.isEmpty()) return
+            if (physical) {
+                // Crossing a physical boundary must include interleaved user messages and cards:
+                // the floating window can be reading this same page. A hole *inside* the range
+                // is possible after backfilling a hidden Orbit page; fill its steps below.
+                val next = if (earlier) missing.last() else missing.first()
+                if (next < physicalPage.first().timestamp) {
+                    loadOlderMessagesForCurrentChat(viewport = viewport)
+                    return
+                }
+                if (next > physicalPage.last().timestamp) {
+                    loadNewerMessagesForCurrentChat(viewport = viewport)
+                    return
+                }
+            }
+            val requested = if (physical) {
+                missing.filter { it in physicalPage.first().timestamp..physicalPage.last().timestamp }
+            } else missing
+            val loaded = chatHistoryManager.loadChatMessagesByTimestamps(chatId, requested)
+            if (_currentChatId.value != chatId || !currentChatWindow.isCurrent(generation)) return
+            val current = _chatHistory.value
+            if (physical) {
+                if (current.firstOrNull()?.timestamp != physicalPage.first().timestamp ||
+                    current.lastOrNull()?.timestamp != physicalPage.last().timestamp) return
+            } else if (current.none { it.timestamp == turn.finalTimestamp }) return
+            val merged = mergeLoadedTranscriptMessages(current, loaded)
+            val window = if (TranscriptViewport.selecting(chatId)) merged
+                else if (physical) boundedTranscriptRows(merged, known.structure, true, earlier, viewport(chatId))
+                else boundProcessBodies(merged, turn, earlier, viewport(chatId))
+            applyCurrentChatDisplayWindow(chatId, window, expectedMessages = current, generation = generation, known = known)
         }
     }
 
     private suspend fun loadLatestCurrentChatDisplayWindow(
         chatId: String,
+        generation: Long,
         pageCount: Int = 1,
-    ): List<ChatMessage> {
-        val generation = currentChatWindow.generation()
+    ): List<ChatMessage>? {
         val pages = collectNewestDisplayPages(chatId, pageCount.coerceIn(1, MAX_DISPLAY_PAGE_COUNT))
         return applyCurrentChatDisplayWindow(
             chatId = chatId,
             messages = pages.messages,
             generation = generation,
             known = pages.known,
-        ) ?: _chatHistory.value
+        )
     }
 
     private suspend fun reloadCurrentChatDisplayHistory(chatId: String): List<ChatMessage> {
+        if (_currentChatId.value == chatId) _historyReload.update { it + 1 }
         val generation = currentChatWindow.generation()
         while (_currentChatId.value == chatId && currentChatWindow.isCurrent(generation)) {
             val currentMessages = _chatHistory.value
@@ -457,13 +527,16 @@ class ChatHistoryDelegate(
             val known = currentMessages.takeIf { it.isNotEmpty() }?.let { shown ->
                 readMetadata(chatId, shown.minOf { it.timestamp }, if (hasNewer) shown.maxOf { it.timestamp } else null)
             }
-            val structure = TranscriptStructure(known?.metadata.orEmpty())
+            val structure = withContext(Dispatchers.Default) { known?.structure ?: TranscriptStructure(emptyList()) }
             val timestamps = retainedTranscriptReloadTimestamps(
-                structure, currentMessages.map { it.timestamp }, hasNewer,
+                structure, currentMessages.map { it.timestamp }, hasNewer, physical = orbitPagingChatId == chatId,
             )
             // Storage stays authoritative for edits/deletions. A concurrent page/process
             // load invalidates this snapshot; retry rather than discard newly opened rows.
-            val reloaded = chatHistoryManager.loadChatMessagesByTimestamps(chatId, timestamps)
+            val reloaded = chatHistoryManager.loadChatMessagesByTimestamps(chatId, timestamps).let { rows ->
+                if (rows.size <= TRANSCRIPT_WINDOW_ROWS || TranscriptViewport.selecting(chatId)) rows
+                else boundedTranscriptRows(rows, structure, orbitPagingChatId == chatId, false, TranscriptViewport.get(chatId))
+            }
             val pages = if (reloaded.isEmpty()) collectNewestDisplayPages(chatId, 1) else null
             val committed = applyCurrentChatDisplayWindow(
                 chatId, pages?.messages ?: reloaded, expectedMessages = currentMessages, generation = generation,
@@ -510,6 +583,9 @@ class ChatHistoryDelegate(
 
     suspend fun getChatHistory(chatId: String): List<ChatMessage> =
         chatHistoryManager.loadChatMessages(chatId)
+
+    suspend fun hasIntactReviewPrompt(chatId: String, marker: String): Boolean =
+        chatHistoryManager.hasIntactReviewPrompt(chatId, marker)
 
     /** The newest [limit] messages of a chat, oldest first. */
     suspend fun getChatHistoryTail(chatId: String, limit: Int): List<ChatMessage> =
@@ -584,7 +660,8 @@ class ChatHistoryDelegate(
     ): List<ChatMessageLocatorPreview> =
         chatHistoryManager.loadChatMessageLocatorPreviews(chatId, query)
 
-    suspend fun hasUserMessage(chatId: String): Boolean = chatHistoryManager.hasUserMessage(chatId)
+    suspend fun hasUserMessage(chatId: String, before: Long? = null): Boolean =
+        chatHistoryManager.hasUserMessage(chatId, before)
 
     /** How many user turns the chat stores, counted in the database. */
     suspend fun countUserMessages(chatId: String): Int =
@@ -608,7 +685,8 @@ class ChatHistoryDelegate(
                 currentChatWindow.finishLoadingDisplayWindowFailure()
                 return false
             }
-            val finalTimestamp = structure.turnByTimestamp[targetTimestamp]?.finalTimestamp ?: targetTimestamp
+            val finalTimestamp = if (orbitPagingChatId == chatId) targetTimestamp
+                else structure.turnByTimestamp[targetTimestamp]?.finalTimestamp ?: targetTimestamp
             val page = loadTranscriptPages(chatId, 1, upTo = finalTimestamp)
             val target = chatHistoryManager.loadChatMessagesByTimestamps(chatId, listOf(targetTimestamp))
             val revealedMessages = (page.messages + target).distinctBy { it.timestamp }.sortedBy { it.timestamp }
@@ -622,11 +700,20 @@ class ChatHistoryDelegate(
         }
     }
 
-    suspend fun loadOlderMessagesForCurrentChat(): Boolean {
+    private fun verifiedHiddenSteps(chatId: String, messages: List<ChatMessage>, hidden: Set<Long>): Map<Long, ChatMessage> =
+        if (orbitPagingChatId != chatId || hidden.isEmpty()) emptyMap()
+        else messages.filter { it.timestamp in hidden && it.contentStream == null }.associateBy { it.timestamp }
+
+    suspend fun loadOlderMessagesForCurrentChat(
+        preserveTail: Boolean = false,
+        viewport: (String) -> LongRange? = TranscriptViewport::get,
+        hiddenSteps: Set<Long> = emptySet(),
+    ): Boolean {
         val chatId = _currentChatId.value ?: return false
         val generation = currentChatWindow.generation()
         val currentMessages = topLevelMessages(_chatHistory.value)
         val displayStartTimestamp = currentMessages.firstOrNull()?.timestamp ?: return false
+        val verifiedHidden = verifiedHiddenSteps(chatId, currentMessages, hiddenSteps)
         if (!currentChatWindow.hasPersistedOlderHistoryNow() || !currentChatWindow.beginLoadingDisplayWindow()) {
             return false
         }
@@ -647,6 +734,10 @@ class ChatHistoryDelegate(
                     messages = olderPage.messages,
                     generation = generation,
                     mergePage = true,
+                    pagingOlder = true,
+                    viewport = viewport,
+                    hiddenPageTail = currentMessages.lastOrNull()?.timestamp?.takeIf { preserveTail },
+                    verifiedHidden = verifiedHidden,
                     known = olderPage.known,
                 )
                 true
@@ -661,7 +752,10 @@ class ChatHistoryDelegate(
         }
     }
 
-    suspend fun loadNewerMessagesForCurrentChat(): Boolean {
+    suspend fun loadNewerMessagesForCurrentChat(
+        viewport: (String) -> LongRange? = TranscriptViewport::get,
+        hiddenSteps: Set<Long> = emptySet(),
+    ): Boolean {
         val chatId = _currentChatId.value ?: return false
         val generation = currentChatWindow.generation()
         val currentMessages = topLevelMessages(_chatHistory.value)
@@ -676,6 +770,7 @@ class ChatHistoryDelegate(
         }
 
         return try {
+            val verifiedHidden = verifiedHiddenSteps(chatId, currentMessages, hiddenSteps)
             val newerPage =
                 currentMessages.lastOrNull()?.timestamp?.let { displayEndTimestamp ->
                     if (currentChatWindow.hasPersistedNewerHistoryNow()) {
@@ -690,7 +785,7 @@ class ChatHistoryDelegate(
                 }
 
             applyCurrentChatDisplayWindow(chatId, newerPage?.messages.orEmpty(), generation = generation,
-                mergePage = true, known = newerPage?.known)
+                mergePage = true, viewport = viewport, verifiedHidden = verifiedHidden, known = newerPage?.known)
             true
         } catch (e: CancellationException) {
             currentChatWindow.finishLoadingDisplayWindowFailure(generation)
@@ -713,8 +808,7 @@ class ChatHistoryDelegate(
             return false
         }
         return try {
-            loadLatestCurrentChatDisplayWindow(chatId)
-            true
+            loadLatestCurrentChatDisplayWindow(chatId, generation) != null
         } catch (e: Exception) {
             currentChatWindow.finishLoadingDisplayWindowFailure(generation)
             if (e is CancellationException) throw e
@@ -735,6 +829,39 @@ class ChatHistoryDelegate(
 
     private val _currentChatId = MutableStateFlow<String?>(null)
     val currentChatId: StateFlow<String?> = _currentChatId.asStateFlow()
+    private val _selectionGeneration = MutableStateFlow(0L)
+    internal val selectionGeneration = _selectionGeneration.asStateFlow()
+    private fun selectionChanged() = _selectionGeneration.update { it + 1 }
+    private var openingGeneration = 0L
+
+    private fun beginOpening(chatId: String) {
+        selectionChanged()
+        openingGeneration = _selectionGeneration.value
+        _openingChatId.value = chatId
+    }
+    private var createdFromEmpty: String? = null
+    // MAIN can show a local-only chat while DataStore still selects a different chat.
+    @Volatile private var observedPersistedChatId: String? = null
+
+    private fun selectChat(chatId: String?) {
+        // Committing the opening that already advanced the generation is the same route.
+        if (_currentChatId.value != chatId && (chatId == null || _openingChatId.value != chatId)) selectionChanged()
+        val adoptEmpty = chatId != null && _currentChatId.value == null &&
+            createdFromEmpty == chatId && _openingChatId.value == chatId
+        bindComposerChat(chatId, adoptEmpty)
+        _currentChatId.value = chatId
+    }
+    private val _initialSelectionResolved = MutableStateFlow(false)
+    internal val initialSelectionResolved = _initialSelectionResolved.asStateFlow()
+    private val _openingChatId = MutableStateFlow<String?>(null)
+    internal val openingChatId = _openingChatId.asStateFlow()
+
+    internal fun confirmInitialSelection() {
+        _initialSelectionResolved.value = true
+    }
+
+    internal fun composerReady(chatId: String?): Boolean = _currentChatId.value == chatId &&
+        chatWindowReady(chatId, _displayedChatId.value, _openingChatId.value, _initialSelectionResolved.value)
 
     // This is no longer the responsibility of this delegate
     // private var summarizationPerformed = false
@@ -761,7 +888,7 @@ class ChatHistoryDelegate(
                         if (selectionMode == ChatSelectionMode.FOLLOW_GLOBAL) {
                             chatHistoryManager.clearCurrentChatId()
                         }
-                        _currentChatId.value = null
+                        selectChat(null)
                         clearCurrentChatHistoryInMemory()
                     }
                 }
@@ -777,7 +904,9 @@ class ChatHistoryDelegate(
             ChatSelectionMode.FOLLOW_GLOBAL -> {
                 coroutineScope.launch {
                     var firstRestore = true
-                    chatHistoryManager.currentChatIdFlow.collect { chatId ->
+                    // The public StateFlow starts with null even when DataStore holds a chat id.
+                    chatHistoryManager.persistedCurrentChatId.collect { chatId ->
+                        observedPersistedChatId = chatId
                         // On start, a saved Orbit chat (left when the app closed on the Orbit page) is
                         // swapped for the latest normal chat before it is ever shown. The Orbit page
                         // opens its own chat itself.
@@ -794,46 +923,33 @@ class ChatHistoryDelegate(
                             }
                         }
                         if (chatId != null && chatId != _currentChatId.value) {
+                            if (_openingChatId.value != chatId) {
+                                selectionChanged()
+                                if (_openingChatId.compareAndSet(null, chatId)) openingGeneration = _selectionGeneration.value
+                            }
                             if (!chatHistoryManager.chatExists(chatId)) {
                                 AppLogger.w(TAG, "currentChatId不存在于数据库，已清除: $chatId")
                                 chatHistoryManager.clearCurrentChatId()
-                                _currentChatId.value = null
+                                selectChat(null)
+                                _openingChatId.compareAndSet(chatId, null)
                                 clearCurrentChatHistoryInMemory()
                                 return@collect
                             }
                             AppLogger.d(TAG, "检测到聊天ID变化: ${_currentChatId.value} -> $chatId")
-                            _currentChatId.value = chatId
+                            selectChat(chatId)
+                            _openingChatId.compareAndSet(chatId, null)
                             loadChatMessages(chatId)
                         } else if (chatId == null && _currentChatId.value == null) {
                             AppLogger.d(TAG, "首次初始化，没有当前聊天")
                             currentChatWindow.reset()
                         }
+                        confirmInitialSelection()
                     }
                 }
             }
-            ChatSelectionMode.LOCAL_ONLY -> {
-                coroutineScope.launch {
-                    val initialChatId =
-                        withTimeoutOrNull(300) {
-                            chatHistoryManager.currentChatIdFlow.first { it != null }
-                        } ?: chatHistoryManager.currentChatIdFlow.value
-
-                    if (initialChatId == null) {
-                        AppLogger.d(TAG, "本地会话初始化时没有 currentChatId")
-                        return@launch
-                    }
-                    val startChatId = normalChatInsteadOfOrbit(initialChatId) ?: return@launch
-
-                    if (!chatHistoryManager.chatExists(startChatId)) {
-                        AppLogger.w(TAG, "初始 currentChatId 不存在，跳过本地会话初始化: $startChatId")
-                        return@launch
-                    }
-
-                    AppLogger.d(TAG, "本地会话初始化 currentChatId: $startChatId")
-                    _currentChatId.value = startChatId
-                    loadChatMessages(startChatId)
-                }
-            }
+            // The holder observes MAIN's validated selection as soon as FLOATING exists.
+            // A second restore here could overwrite the chat explicitly opened by the window.
+            ChatSelectionMode.LOCAL_ONLY -> Unit
         }
 
         // 监听活跃目标变更：仅当当前为角色卡时才同步开场白
@@ -865,9 +981,29 @@ class ChatHistoryDelegate(
         }
     }
 
+    internal fun retryInitialLoad(failure: InitialChatLoadFailure) {
+        coroutineScope.launch {
+            if (currentChatWindow.takeInitialRetry(failure, _currentChatId.value, _openingChatId.value)) {
+                loadChatMessages(failure.chatId)
+            }
+        }
+    }
+
     private suspend fun loadChatMessages(chatId: String) {
-        currentChatWindow.invalidateLoads()
+        if (_currentChatId.value != chatId) return
+        confirmInitialSelection()
+        val generation = currentChatWindow.beginInitialLoad()
+        _displayedChatId.value = null
         try {
+            val orbit = try {
+                com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(context).current().orbitForChat(chatId) != null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+            if (_currentChatId.value != chatId || !currentChatWindow.isCurrent(generation)) return
+            orbitPagingChatId = chatId.takeIf { orbit }
             chatHistoryManager.repairRepeatedIntermediateMessages(chatId)
             val initialPageCount = latestDisplayPageCountByChatId[chatId] ?: 1
             val bounds = displayBoundsByChatId[chatId]
@@ -881,13 +1017,19 @@ class ChatHistoryDelegate(
                         .filter { row -> row.timestamp >= it.first && row.timestamp <= it.second }
                         .map { row -> row.timestamp }
                 }
-                chatHistoryManager.loadChatMessagesByTimestamps(chatId, timestamps)
+                val range = TranscriptViewport.get(chatId)
+                val nearby = if (range == null) timestamps.takeLast(TRANSCRIPT_PAGE_ROWS) else {
+                    fun index(time: Long) = timestamps.binarySearch(time).let { i -> if (i >= 0) i else -i - 1 }
+                    timestamps.subList((index(range.first) - TRANSCRIPT_PAGE_ROWS / 2).coerceAtLeast(0),
+                        (index(range.last) + TRANSCRIPT_PAGE_ROWS / 2 + 1).coerceAtMost(timestamps.size))
+                }
+                chatHistoryManager.loadChatMessagesByTimestamps(chatId, nearby)
             }.orEmpty()
             val messages = if (restoredMessages.isNotEmpty()) {
-                applyCurrentChatDisplayWindow(chatId, restoredMessages, known = restoredMetadata) ?: _chatHistory.value
+                applyCurrentChatDisplayWindow(chatId, restoredMessages, generation = generation, known = restoredMetadata)
             } else {
-                loadLatestCurrentChatDisplayWindow(chatId, pageCount = initialPageCount)
-            }
+                loadLatestCurrentChatDisplayWindow(chatId, generation, pageCount = initialPageCount)
+            } ?: return
             AppLogger.d(TAG, "加载聊天 $chatId 的消息：${messages.size} 条")
 
             // 查找聊天元数据，更新token统计
@@ -902,11 +1044,18 @@ class ChatHistoryDelegate(
             syncOpeningStatementIfNoUserMessage(chatId)
             onStableHistoryLoaded(chatId)
 
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
+            if (_currentChatId.value == chatId && _displayedChatId.value != chatId) {
+                currentChatWindow.failInitialLoad(chatId, generation)
+            }
             AppLogger.e(TAG, "加载聊天消息失败", e)
         } finally {
-            allowAddMessage.set(true)
-            AppLogger.d(TAG, "聊天 $chatId 加载流程结束，已允许添加消息")
+            if (_currentChatId.value == chatId && currentChatWindow.isCurrent(generation)) {
+                allowAddMessage.set(true)
+                AppLogger.d(TAG, "聊天 $chatId 加载流程结束，已允许添加消息")
+            }
         }
     }
 
@@ -1112,6 +1261,80 @@ class ChatHistoryDelegate(
         )
     }
 
+    /** Create the first composer chat and dispatch only while that exact chat is shown. */
+    fun createChatForEmptyComposer(onReady: (String) -> Unit, onUnavailable: (String?) -> Unit = {}): Boolean {
+        val id = java.util.UUID.randomUUID().toString()
+        val selection = CreatedChatSelection(id, null, observedPersistedChatId)
+        if (!composerReady(null) || !_openingChatId.compareAndSet(null, id)) {
+            onUnavailable(null)
+            return false
+        }
+        selectionChanged()
+        val generation = _selectionGeneration.value
+        openingGeneration = generation
+        val firstChat = FirstComposerChat(generation, onReady, onUnavailable)
+        fun ownsEmptySelection() = _selectionGeneration.value == generation && _currentChatId.value == null && _openingChatId.value == id
+        coroutineScope.launch {
+            try {
+                val target = resolveNewChatTarget()
+                if (!ownsEmptySelection()) return@launch
+                firstChat.persist {
+                    chatHistoryManager.createNewChat(
+                        characterCardName = target.characterCardName,
+                        characterGroupId = target.characterGroupId,
+                        setAsCurrentChat = false,
+                        chatId = id,
+                    ).id
+                }
+                target.openingMessage?.let { chatHistoryManager.addMessage(id, it) }
+                if (!ownsEmptySelection()) return@launch
+                if (openCreatedChat(selection, generation)) firstChat.dispatch(_selectionGeneration.value)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.e(TAG, "Failed to open first composer chat $id", e)
+            }
+        }.invokeOnCompletion {
+            if (openingGeneration == generation) _openingChatId.compareAndSet(id, null)
+            firstChat.finish()
+        }
+        return true
+    }
+
+    private suspend fun openCreatedChat(selection: CreatedChatSelection, expectedGeneration: Long? = null): Boolean {
+        val id = selection.created
+        val previousChatId = selection.previousRuntime
+        fun current(generation: Long) = expectedGeneration == null || generation == expectedGeneration
+        fun stillOpening() = current(_selectionGeneration.value) && selection.stillOpening(_currentChatId.value, _openingChatId.value)
+        if (!stillOpening()) return false
+        if (previousChatId == null) createdFromEmpty = id
+        val selections = com.ai.assistance.operit.data.preferences.ChatModelSelections.getInstance(context)
+        val claim = selections.adoptPending(id)
+        try {
+            if (selectionMode == ChatSelectionMode.FOLLOW_GLOBAL) {
+                val selected = chatHistoryManager.selectCreatedChat(id) { persisted ->
+                    current(_selectionGeneration.value) && selection.canPublish(persisted, _currentChatId.value, _openingChatId.value)
+                }
+                if (!selected) return false
+            } else {
+                if (!stillOpening()) return false
+                selectChat(id)
+                loadChatMessages(id)
+            }
+            val ready = combine(_currentChatId, _displayedChatId, _openingChatId, initialLoadFailure, _selectionGeneration) {
+                selected, displayed, opening, failure, generation ->
+                if (current(generation)) createdComposerResult(id, previousChatId, selected, displayed, opening, failure?.chatId)
+                else false
+            }.first { it != null }
+            if (ready != true || !composerReady(id)) return false
+            onTokenStatisticsLoaded(id, 0, 0, 0)
+            return true
+        } finally {
+            if (createdFromEmpty == id) createdFromEmpty = null
+            claim?.let(selections::releasePending)
+        }
+    }
+
     /** 创建新的聊天 */
     fun createNewChat(
         characterCardName: String? = null,
@@ -1124,22 +1347,22 @@ class ChatHistoryDelegate(
         onCreated: ((String) -> Unit)? = null,
         chatId: String? = null,
     ) {
+        val previousChatId = _currentChatId.value
+        val id = chatId ?: java.util.UUID.randomUUID().toString()
+        val selection = CreatedChatSelection(id, previousChatId, observedPersistedChatId)
+        if (setAsCurrentChat) beginOpening(id)
         coroutineScope.launch {
             val (inputTokens, outputTokens, windowSize) = getChatStatistics()
             saveCurrentChat(inputTokens, outputTokens, windowSize) // 使用获取到的完整统计数据
 
             // 获取当前对话ID，以便继承分组
-            val currentChatId = _currentChatId.value
-            val inheritGroupFromChatId = if (inheritGroupFromCurrent) currentChatId else null
+            val inheritGroupFromChatId = if (inheritGroupFromCurrent) previousChatId else null
             val target =
                 resolveNewChatTarget(
                     characterCardName = characterCardName,
                     characterGroupId = characterGroupId,
                     characterCardId = characterCardId,
                 )
-
-            val shouldSyncCurrentChatToGlobal =
-                selectionMode == ChatSelectionMode.FOLLOW_GLOBAL && setAsCurrentChat
 
             // 创建新对话，如果有当前对话则继承其分组，并绑定角色卡。
             // It is made current only below, after it has taken the model picked while no chat was open.
@@ -1149,53 +1372,19 @@ class ChatHistoryDelegate(
                 characterCardName = target.characterCardName,
                 characterGroupId = target.characterGroupId,
                 setAsCurrentChat = false,
-                chatId = chatId,
+                chatId = id,
             )
-            val selections = com.ai.assistance.operit.data.preferences.ChatModelSelections.getInstance(context)
-            val pendingClaim =
-                if (setAsCurrentChat) {
-                    selections.adoptPending(newChat.id)
-                } else {
-                    null
-                }
-            try {
-                if (shouldSyncCurrentChatToGlobal) chatHistoryManager.setCurrentChatId(newChat.id)
+            if (withOpeningMessage) target.openingMessage?.let { chatHistoryManager.addMessage(newChat.id, it) }
 
-                if (withOpeningMessage) target.openingMessage?.let { chatHistoryManager.addMessage(newChat.id, it) }
-
-                // 等待数据库Flow更新，确保新对话在列表中（最多等待500ms）
-                withTimeoutOrNull(500) {
-                    _chatHistories.first { histories ->
-                        histories.any { it.id == newChat.id }
-                    }
-                }
-
-                if (setAsCurrentChat) {
-                    if (selectionMode == ChatSelectionMode.FOLLOW_GLOBAL) {
-                        // FOLLOW_GLOBAL 由 currentChatId 的 collector 负责驱动切换与加载。
-                        chatHistoryManager.setCurrentChatId(newChat.id)
-                    } else {
-                        // LOCAL_ONLY 不写回全局 currentChatId，只切换悬浮窗自己的本地会话。
-                        _currentChatId.value = newChat.id
-                        loadChatMessages(newChat.id)
-                    }
-                    onTokenStatisticsLoaded(newChat.id, 0, 0, 0)
-                }
-                if (pendingClaim != null) awaitShown(newChat.id)
-            } finally {
-                // Shown now (or failed): the picks it took leave the no-chat composer.
-                pendingClaim?.let(selections::releasePending)
+            // Wait for the metadata that a caller opening the new chat may read.
+            withTimeoutOrNull(500) {
+                _chatHistories.first { histories -> histories.any { it.id == newChat.id } }
             }
+            if (setAsCurrentChat) openCreatedChat(selection)
             onCreated?.invoke(newChat.id)
+        }.invokeOnCompletion {
+            if (setAsCurrentChat) _openingChatId.compareAndSet(id, null)
         }
-    }
-
-    /**
-     * The picks made with no chat open stay on the composer until [chatId] is the chat shown, so it
-     * never shows the defaults for a moment; then they are let go, having gone to [chatId].
-     */
-    private suspend fun awaitShown(chatId: String) {
-        withTimeoutOrNull(500) { _currentChatId.first { it == chatId } }
     }
 
     fun createFolderWithInitialChat(
@@ -1206,6 +1395,9 @@ class ChatHistoryDelegate(
         characterCardId: String? = null,
         onResult: (Result<String>) -> Unit,
     ) {
+        val id = java.util.UUID.randomUUID().toString()
+        val selection = CreatedChatSelection(id, _currentChatId.value, observedPersistedChatId)
+        beginOpening(id)
         coroutineScope.launch {
             // 只把「创建」纳入失败判定：Room 事务一旦提交，文件夹和初始对话就已持久化。
             val creationResult =
@@ -1224,15 +1416,13 @@ class ChatHistoryDelegate(
                         characterCardName = target.characterCardName,
                         characterGroupId = target.characterGroupId,
                         openingMessage = target.openingMessage,
+                        chatId = id,
                     ).id
                 }
 
             // 创建已提交成功后，后续的选中/切换失败（如 DataStore 写入失败）不应把
             // 整个创建报告为失败，否则对话框保持打开并邀请重试，导致重复创建。
             creationResult.onSuccess { newChatId ->
-                // As for a plain new chat: the model picked with none open goes to the chat opened now.
-                val selections = com.ai.assistance.operit.data.preferences.ChatModelSelections.getInstance(context)
-                val pendingClaim = selections.adoptPending(newChatId)
                 runCatching {
                     withTimeoutOrNull(500) {
                         _chatHistories.first { histories ->
@@ -1240,22 +1430,9 @@ class ChatHistoryDelegate(
                         }
                     }
 
-                    if (selectionMode == ChatSelectionMode.FOLLOW_GLOBAL) {
-                        chatHistoryManager.setCurrentChatId(newChatId)
-                    } else {
-                        _currentChatId.value = newChatId
-                        loadChatMessages(newChatId)
-                    }
-                    onTokenStatisticsLoaded(newChatId, 0, 0, 0)
+                    openCreatedChat(selection)
                 }.onFailure { selectionError ->
                     AppLogger.e(TAG, "Failed to select newly created chat $newChatId", selectionError)
-                }
-                if (pendingClaim != null) {
-                    try {
-                        awaitShown(newChatId)
-                    } finally {
-                        selections.releasePending(pendingClaim)
-                    }
                 }
             }
 
@@ -1263,6 +1440,8 @@ class ChatHistoryDelegate(
                 AppLogger.e(TAG, "Failed to create folder with initial chat", error)
             }
             onResult(creationResult)
+        }.invokeOnCompletion {
+            _openingChatId.compareAndSet(id, null)
         }
     }
 
@@ -1277,17 +1456,23 @@ class ChatHistoryDelegate(
         // made this chat and let it take them); only these are dropped once the chat opens.
         val selections = com.ai.assistance.operit.data.preferences.ChatModelSelections.getInstance(context)
         val dropMark = pendingMark ?: selections.pendingMark()
+        beginOpening(chatId)
+        val requestGeneration = openingGeneration
         coroutineScope.launch {
+            if (openingGeneration != requestGeneration) return@launch
             // 切换对话时，禁止添加消息
             allowAddMessage.set(false)
             AppLogger.d(TAG, "切换对话到 $chatId (syncToGlobal=$syncToGlobal)，已禁止添加消息")
 
+            var awaitingCollector = false
             try {
                 val (inputTokens, outputTokens, windowSize) = getChatStatistics()
                 saveCurrentChat(inputTokens, outputTokens, windowSize) // 切换前使用正确的窗口大小保存
 
+                if (openingGeneration != requestGeneration || _openingChatId.value != chatId) return@launch
                 if (syncToGlobal) {
                     chatHistoryManager.setCurrentChatId(chatId)
+                    awaitingCollector = selectionMode == ChatSelectionMode.FOLLOW_GLOBAL
                     // _currentChatId.value will be updated by the collector, no need to set it here.
                     // loadChatMessages(chatId) is also called by the collector.
 
@@ -1299,23 +1484,22 @@ class ChatHistoryDelegate(
                     }
                 } else {
                     // 本地切换：只更新内存态（供悬浮窗使用），不写回 DataStore。
-                    _currentChatId.value = chatId
+                    selectChat(chatId)
                     loadChatMessages(chatId)
                 }
 
-                if (scrollToBottom) {
+                if (scrollToBottom && openingGeneration == requestGeneration) {
                     onScrollToBottom()
                 }
             } finally {
-                // An existing chat was opened: picks made with none open do not carry over to it.
-                // Let go only now, so the composer shows them, not the defaults, until it switches.
-                selections.dropPending(dropMark)
-                if (!allowAddMessage.get()) {
-                    allowAddMessage.set(true)
-                    AppLogger.w(
-                        TAG,
-                        "切换对话流程结束时消息添加仍被禁用，已恢复状态: chatId=$chatId, syncToGlobal=$syncToGlobal"
-                    )
+                if (openingGeneration == requestGeneration) {
+                    if (!awaitingCollector || _currentChatId.value == chatId) _openingChatId.compareAndSet(chatId, null)
+                    // Opening an existing chat drops the picks made while no chat was open.
+                    selections.dropPending(dropMark)
+                    if (!allowAddMessage.get()) {
+                        allowAddMessage.set(true)
+                        AppLogger.w(TAG, "切换对话流程结束时消息添加仍被禁用，已恢复状态: chatId=$chatId, syncToGlobal=$syncToGlobal")
+                    }
                 }
             }
         }
@@ -1331,7 +1515,7 @@ class ChatHistoryDelegate(
             if (currentChatId != null) {
                 // 创建分支
                 val branchChat = chatHistoryManager.createBranch(currentChatId, upToMessageTimestamp)
-                _currentChatId.value = branchChat.id
+                selectChat(branchChat.id)
                 loadChatMessages(branchChat.id)
                 
                 // 加载分支的 token 统计（继承自父对话）
@@ -1607,8 +1791,10 @@ class ChatHistoryDelegate(
 
     suspend fun selectMessageVariant(timestamp: Long, selectedVariantIndex: Int) {
         val chatId = _currentChatId.value ?: throw IllegalStateException("No active chat")
+        val shownPreview = _chatHistory.value.firstOrNull { it.timestamp == timestamp && it.isVariantPreview }?.contentStream
         val shouldReloadCurrentChat = historyUpdateMutex.withLock {
             chatHistoryManager.selectMessageVariant(chatId, timestamp, selectedVariantIndex)
+            shownPreview?.let { liveStreams.finishVariant(chatId, timestamp, it) }
             chatId == _currentChatId.value
         }
         if (shouldReloadCurrentChat && chatId == _currentChatId.value) {
@@ -1622,19 +1808,36 @@ class ChatHistoryDelegate(
         }
     }
 
+    suspend fun discardVariantPreview(chatId: String, timestamp: Long, previewStream: Stream<String>) {
+        historyUpdateMutex.withLock {
+            liveStreams.finishVariant(chatId, timestamp, previewStream)
+            if (_currentChatId.value != chatId || _chatHistory.value.none { it.isPreviewOf(timestamp, previewStream) }) {
+                return@withLock
+            }
+            val stored = chatHistoryManager.loadChatMessagesByTimestamps(chatId, listOf(timestamp)).singleOrNull()
+            if (_currentChatId.value != chatId) return@withLock
+            val current = _chatHistory.value
+            val index = current.indexOfFirst { it.isPreviewOf(timestamp, previewStream) }
+            if (index < 0) return@withLock
+            setCurrentChatMessagesInMemory(current.toMutableList().apply {
+                if (stored == null) removeAt(index) else this[index] = liveStreams.restore(chatId, stored)
+            })
+        }
+    }
+
     suspend fun addMessageVariant(
         timestamp: Long,
         message: ChatMessage,
+        previewStream: Stream<String>,
         chatIdOverride: String? = null,
     ): Int {
         val chatId = chatIdOverride ?: _currentChatId.value ?: throw IllegalStateException("No active chat")
-        val isCurrentChat = chatId == _currentChatId.value
         val selectedVariantIndex = historyUpdateMutex.withLock {
-            val selectedVariantIndex =
-                chatHistoryManager.addMessageVariant(chatId, timestamp, message)
-            selectedVariantIndex
+            val selected = chatHistoryManager.addMessageVariant(chatId, timestamp, message)
+            liveStreams.finishVariant(chatId, timestamp, previewStream)
+            selected
         }
-        if (isCurrentChat && chatId == _currentChatId.value) {
+        if (chatId == _currentChatId.value) {
             reloadCurrentChatDisplayHistory(chatId)
         }
         return selectedVariantIndex
@@ -1820,7 +2023,9 @@ class ChatHistoryDelegate(
         val existingIndex = currentMessages.indexOfFirst { it.timestamp == message.timestamp }
 
         if (existingIndex >= 0) {
-            if (message.contentStream == null || currentMessages[existingIndex].contentStream == null) {
+            val visibleStream = currentMessages[existingIndex].contentStream
+            if (message.contentStream == null || visibleStream == null ||
+                (message.isVariantPreview && message.contentStream !== visibleStream)) {
                 AppLogger.d(TAG, "更新当前会话内存消息, ts: ${message.timestamp}")
                 setCurrentChatMessagesInMemory(
                     currentMessages.mapIndexed { index, existingMessage ->
@@ -1840,12 +2045,20 @@ class ChatHistoryDelegate(
             return false
         }
 
-        val updatedMessages = currentMessages + message
+        val chatId = _currentChatId.value
+        if (chatId != null && TranscriptViewport.selecting(chatId) && currentMessages.size >= TRANSCRIPT_WINDOW_ROWS) return false
+        if (!appendToReadingWindow(currentMessages, message.timestamp, chatId?.let(TranscriptViewport::get))) return false
+        val appended = currentMessages + message
+        val updatedMessages = if (chatId != null && appended.size > TRANSCRIPT_PAGE_ROWS && !TranscriptViewport.selecting(chatId))
+            boundedTranscriptRows(appended, currentStructure(), orbitPagingChatId == chatId,
+                older = false, viewport = TranscriptViewport.get(chatId))
+        else appended
         AppLogger.d(TAG, "向当前会话内存追加消息, ts: ${message.timestamp}")
         setCurrentChatMessagesInMemory(
             messages = updatedMessages,
-            hasOlderPersistedHistory = currentChatWindow.hasPersistedOlderHistoryNow(),
-            hasNewerPersistedHistory = false,
+            hasOlderPersistedHistory = currentChatWindow.hasPersistedOlderHistoryNow() ||
+                updatedMessages.first().timestamp > appended.first().timestamp,
+            hasNewerPersistedHistory = updatedMessages.last().timestamp < message.timestamp,
         )
         return false
     }
@@ -1855,8 +2068,112 @@ class ChatHistoryDelegate(
         chatIdOverride: String? = null,
         clearTodosAfterUpdate: Boolean = false,
     ) {
+        addMessageIfAllowed(message, chatIdOverride, clearTodosAfterUpdate)
+    }
+
+    /**
+     * See [ChatHistoryManager.saveEditedMessages]: the edit is written only where its messages
+     * are still stored. False, with nothing changed, when one of them is gone. True once the
+     * database has it: refreshing the window afterwards may fail without making the edit lost.
+     * With deletions the context is refreshed here as for any deletion; otherwise by the caller.
+     */
+    internal suspend fun saveMemoryEdit(
+        chatId: String, edited: ChatMessage, fragments: List<ChatMessage>, deleted: Set<Long>,
+    ): Boolean {
+        var saved = false
+        val write: suspend () -> Boolean = write@{
+            saved = chatHistoryManager.saveEditedMessages(chatId, edited, fragments, deleted)
+            if (!saved) return@write false
+            afterSaved("memory edit window refresh") {
+                val written = (fragments + edited).filter { it.timestamp !in deleted }
+                written.forEach { liveStreams.update(chatId, it) }
+                if (edited.sender == "user" && edited.timestamp !in deleted) {
+                    com.ai.assistance.operit.features.orbit.OrbitOptions.onUserMessageSaved(
+                        chatId, edited.content, edited.timestamp)
+                }
+                if (_currentChatId.value == chatId) {
+                    if (deleted.isEmpty()) written.forEach { upsertCurrentChatMessageInMemory(it) }
+                    else reloadCurrentChatDisplayHistory(chatId)
+                }
+            }
+            true
+        }
+        if (deleted.isEmpty()) {
+            historyUpdateMutex.withLock { write() }
+        } else {
+            prepareChatForDestructiveMutation(chatId)
+            if (historyUpdateMutex.withLock { write() }) {
+                afterSaved("memory edit context refresh") { finishDestructiveHistoryMutation(chatId) }
+            }
+        }
+        return saved
+    }
+
+    /** Work after a committed write: a failure is logged, the write stays done. */
+    private inline fun afterSaved(what: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLogger.e(TAG, "Saved, but $what failed", e)
+        }
+    }
+
+    internal suspend fun replaceEditedUserMessage(
+        chatId: String, edit: EditedUserMessage, replacement: ChatMessage, admission: ComposerAdmission? = null,
+    ): Boolean = historyUpdateMutex.withLock {
+        currentCoroutineContext().ensureActive()
+        val caller = currentCoroutineContext()[kotlinx.coroutines.Job]
+        // Once Room commits, the edit is real: a stop arriving before this caller resumes must not
+        // drop the result, the summary reset or the window refresh that go with it.
+        val saved = withContext(NonCancellable) {
+            // Checked inside the transaction, before the first change: a stop that came while it
+            // waited for the chat or the database still keeps the old history.
+            val committed = chatHistoryManager.replaceEditedUserMessage(chatId, edit, replacement) {
+                caller?.isActive != false && admission?.admit() != false
+            }
+            if (committed) {
+                edit.stored.complete(true)
+                com.ai.assistance.operit.api.chat.compaction.CompactionSnapshots.clear(chatId)
+                if (_currentChatId.value == chatId) {
+                    currentChatWindow.invalidateLoads()
+                    _historyReload.update { it + 1 }
+                }
+            }
+            committed
+        }
+        if (!saved) return@withLock false
+        // The refresh runs on its own, so a stop now still leaves the window showing the edit.
+        if (_currentChatId.value == chatId) {
+            val generation = currentChatWindow.generation()
+            coroutineScope.launch {
+                try {
+                    if (_currentChatId.value == chatId) loadLatestCurrentChatDisplayWindow(chatId, generation)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AppLogger.e(TAG, "Failed to refresh the displayed edit for $chatId", e)
+                }
+            }.join()
+        }
+        true
+    }
+
+    internal suspend fun editTailMark(chatId: String, timestamp: Long) =
+        chatHistoryManager.editTailMark(chatId, timestamp)
+
+    /** See [ChatHistoryManager.anyMessageFrom]: paged, stops at the first match, throws when unreadable. */
+    internal suspend fun anyMessageFrom(chatId: String, timestamp: Long, test: (ChatMessage) -> Boolean) =
+        chatHistoryManager.anyMessageFrom(chatId, timestamp, test = test)
+
+    internal suspend fun addMessageIfAllowed(
+        message: ChatMessage, chatId: String?, clearTodosAfterUpdate: Boolean = false, admission: ComposerAdmission? = null,
+    ): Boolean {
         historyUpdateMutex.withLock {
-            val targetChatId = chatIdOverride ?: _currentChatId.value ?: return@withLock
+            val targetChatId = chatId ?: _currentChatId.value ?: return false
+            if (admission?.admit() == false) return false
+            liveStreams.update(targetChatId, message)
 
             val isCurrentChat = (targetChatId == _currentChatId.value)
 
@@ -1892,27 +2209,27 @@ class ChatHistoryDelegate(
                 return@withLock
             }
 
-            val didUpdateVisibleMessage = upsertCurrentChatMessageInMemory(message)
-            val isVisibleNewMessage =
-                !currentChatWindow.hasPersistedNewerHistoryNow() &&
-                    _chatHistory.value.any { it.timestamp == message.timestamp }
-
-            if (didUpdateVisibleMessage) {
-                persist()
-            } else {
-                AppLogger.d(
-                    TAG,
-                    "添加新消息到聊天 $targetChatId, isCurrent=$isCurrentChat, stream is null: ${message.contentStream == null}, ts: ${message.timestamp}"
+            val generation = currentChatWindow.generation()
+            val wasEmpty = _chatHistory.value.isEmpty()
+            val updatedExisting = upsertCurrentChatMessageInMemory(message)
+            val displayed = _chatHistory.value
+            persist()
+            if (updatedExisting || _currentChatId.value != targetChatId || !currentChatWindow.isCurrent(generation)) return@withLock
+            val tail = displayed.lastOrNull()?.timestamp ?: return@withLock
+            if (tail == message.timestamp && _chatHistory.value === displayed) {
+                val flags = appendedTranscriptFlags(
+                    wasEmpty, currentChatWindow.hasPersistedOlderHistoryNow(),
+                    beforeFirst = { chatHistoryManager.hasMessagesBefore(targetChatId, displayed.first().timestamp) },
+                    afterLast = { chatHistoryManager.hasMessagesAfter(targetChatId, tail) },
                 )
-                if (isVisibleNewMessage) {
-                    // Absence from the paged display window does not mean absence from storage.
-                    persist()
-                    refreshCurrentChatDisplayFlags(targetChatId)
-                } else {
-                    persist()
+                if (_currentChatId.value == targetChatId && _chatHistory.value === displayed && currentChatWindow.isCurrent(generation)) {
+                    currentChatWindow.applyMessages(displayed, _chatHistory, flags.first, flags.second)
                 }
+            } else if (_chatHistory.value.lastOrNull()?.let { message.timestamp > it.timestamp } == true) {
+                currentChatWindow.applyMessages(_chatHistory.value, _chatHistory, hasNewerPersistedHistory = true)
             }
         }
+        return true
     }
 
     /**

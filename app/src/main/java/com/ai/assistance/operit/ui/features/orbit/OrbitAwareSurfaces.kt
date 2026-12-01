@@ -34,13 +34,17 @@ internal fun inOrbitSurface(): Boolean =
 internal fun OrbitAwareDialog(
     onDismissRequest: () -> Unit,
     properties: DialogProperties = DialogProperties(),
+    /** False while it must stay open: Back and outside taps then do nothing, a swipe does not start. */
+    dismissEnabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     // A dialog that ignores Back has nothing to animate.
     if (inOrbitSurface() && properties.dismissOnBackPress) {
-        OrbitModalWindow(onDismissRequest = onDismissRequest, properties = properties, content = content)
+        OrbitModalWindow(
+            onDismissRequest = onDismissRequest, dismissEnabled = dismissEnabled, properties = properties, content = content,
+        )
     } else {
-        Dialog(onDismissRequest = onDismissRequest, properties = properties, content = content)
+        Dialog(onDismissRequest = { if (dismissEnabled) onDismissRequest() }, properties = properties, content = content)
     }
 }
 

@@ -1,6 +1,8 @@
 package com.ai.assistance.operit.integrations.externalchat
 
 import android.content.Context
+import com.ai.assistance.operit.api.chat.ChatRuntimeHolder
+import com.ai.assistance.operit.api.chat.ChatRuntimeSlot
 import com.ai.assistance.operit.core.tools.ChatCreationResultData
 import com.ai.assistance.operit.core.tools.ChatListResultData
 import com.ai.assistance.operit.core.tools.MessageSendResultData
@@ -10,10 +12,15 @@ import com.ai.assistance.operit.core.tools.defaultTool.standard.StandardChatMana
 import com.ai.assistance.operit.data.model.AITool
 import com.ai.assistance.operit.data.model.ToolResult
 import com.ai.assistance.operit.data.model.ToolParameter
+import com.ai.assistance.operit.services.ChatServiceCore
+import com.ai.assistance.operit.services.core.chatWindowReady
+import com.ai.assistance.operit.ui.floating.FloatingMode
 import com.ai.assistance.operit.util.AppLogger
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 
 class ExternalChatStreamingSession(
     val requestId: String,
@@ -35,6 +42,18 @@ sealed class ExternalChatStreamingStartResult {
     data class Started(val session: ExternalChatStreamingSession) : ExternalChatStreamingStartResult()
 
     data class Failed(val result: ExternalChatResult) : ExternalChatStreamingStartResult()
+}
+
+/** The floating runtime's selected and displayed chat, including a confirmed empty composer. */
+internal suspend fun readyScreenOcrChat(core: ChatServiceCore): String? {
+    val history = core.getChatHistoryDelegate()
+    return combine(core.currentChatId, core.displayedChatId, history.openingChatId,
+        history.initialSelectionResolved, history.initialLoadFailure) { selected, displayed, opening, resolved, failure ->
+        if (failure != null && failure.chatId == selected && (opening == null || opening == selected)) {
+            error("Failed to load chat: $selected")
+        }
+        selected to chatWindowReady(selected, displayed, opening, resolved)
+    }.first { it.second }.first
 }
 
 class ExternalChatRequestExecutor(context: Context) {
@@ -129,7 +148,11 @@ class ExternalChatRequestExecutor(context: Context) {
 
         val chatTool = StandardChatManagerTool(appContext)
 
-        if (request.showFloating) {
+        val ocrCore = if (request.showFloating &&
+            request.initialMode?.trim().equals(FloatingMode.SCREEN_OCR.name, ignoreCase = true))
+            ChatRuntimeHolder.getInstance(appContext).getCore(ChatRuntimeSlot.FLOATING) else null
+
+        suspend fun startWindow(screenOcrChatId: String? = null): PreparationResult.Failed? {
             val params = mutableListOf<ToolParameter>()
             request.initialMode?.trim()?.takeIf { it.isNotBlank() }?.let {
                 params += ToolParameter(name = "initial_mode", value = it)
@@ -141,7 +164,7 @@ class ExternalChatRequestExecutor(context: Context) {
                 AITool(
                     name = "start_chat_service",
                     parameters = params
-                )
+                ), screenOcrChatId
             )
             if (!startResult.success) {
                 return PreparationResult.Failed(
@@ -153,11 +176,19 @@ class ExternalChatRequestExecutor(context: Context) {
                     )
                 )
             }
+            return null
         }
 
-        if (!request.createNewChat && request.chatId.isNullOrBlank() && !request.createIfNone) {
-            val listResult = chatTool.listChats(AITool(name = "list_chats"))
-            val currentChatId = (listResult.result as? ChatListResultData)?.currentChatId
+        if (request.showFloating && ocrCore == null) startWindow()?.let { return it }
+        var targetChatId = request.chatId?.trim()?.takeIf { it.isNotEmpty() }
+        if (ocrCore != null && !request.createNewChat && targetChatId == null) {
+            targetChatId = readyScreenOcrChat(ocrCore)
+        }
+        if (!request.createNewChat && targetChatId == null && !request.createIfNone) {
+            val currentChatId = if (ocrCore == null) {
+                val listResult = chatTool.listChats(AITool(name = "list_chats"))
+                (listResult.result as? ChatListResultData)?.currentChatId
+            } else null
             if (currentChatId.isNullOrBlank()) {
                 return PreparationResult.Failed(
                     ExternalChatResult(
@@ -169,26 +200,27 @@ class ExternalChatRequestExecutor(context: Context) {
             }
         }
 
-        var createdChatId: String? = null
-        if (request.createNewChat) {
+        if (request.createNewChat || (ocrCore != null && targetChatId == null)) {
             val params = mutableListOf<ToolParameter>()
-            request.group?.trim()?.takeIf { it.isNotBlank() }?.let {
-                params += ToolParameter(name = "group", value = it)
-            }
-            request.folderId?.trim()?.takeIf { it.isNotBlank() }?.let {
-                params += ToolParameter(name = "folder_id", value = it)
+            if (request.createNewChat) {
+                request.group?.trim()?.takeIf { it.isNotBlank() }?.let {
+                    params += ToolParameter(name = "group", value = it)
+                }
+                request.folderId?.trim()?.takeIf { it.isNotBlank() }?.let {
+                    params += ToolParameter(name = "folder_id", value = it)
+                }
             }
             val createResult = chatTool.createNewChat(
                 AITool(
                     name = "create_new_chat",
                     parameters = params
-                )
+                ), ocrCore
             )
-            createdChatId =
+            targetChatId =
                 (createResult.result as? ChatCreationResultData)
                     ?.chatId
                     ?.takeIf { createResult.success && it.isNotBlank() }
-            if (createdChatId == null) {
+            if (targetChatId == null) {
                 return PreparationResult.Failed(
                     ExternalChatResult(
                         requestId = requestId,
@@ -200,17 +232,18 @@ class ExternalChatRequestExecutor(context: Context) {
                 )
             }
         }
+        if (ocrCore != null) {
+            val id = requireNotNull(targetChatId)
+            if (ocrCore.getChatMetadata(id)?.isHidden != false) return PreparationResult.Failed(
+                ExternalChatResult(requestId = requestId, success = false, error = "Specified chat does not exist: $id")
+            )
+            startWindow(id)?.let { return it }
+        }
 
         val sendParams = mutableListOf(
             ToolParameter(name = "message", value = message)
         )
-        if (request.createNewChat) {
-            sendParams += ToolParameter(name = "chat_id", value = requireNotNull(createdChatId))
-        } else {
-            request.chatId?.trim()?.takeIf { it.isNotBlank() }?.let {
-                sendParams += ToolParameter(name = "chat_id", value = it)
-            }
-        }
+        targetChatId?.let { sendParams += ToolParameter(name = "chat_id", value = it) }
         if (request.timeoutMs > 0) {
             sendParams += ToolParameter(name = "timeout_ms", value = request.timeoutMs.toString())
         }

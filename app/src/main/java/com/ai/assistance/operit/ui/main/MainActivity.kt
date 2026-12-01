@@ -420,7 +420,6 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
         if (savedInstanceState == null) {
             hasExplicitLaunchTarget = handleIntent(intent)
         }
-        anrMonitor.start()
         configureDisplaySettings()
 
         // 设置上下文以便获取插件元数据
@@ -1064,6 +1063,16 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
             continuation.invokeOnCancellation { android.view.Choreographer.getInstance().removeFrameCallback(callback) }
         }
 
+    override fun onStart() {
+        super.onStart()
+        if (::anrMonitor.isInitialized) anrMonitor.start()
+    }
+
+    override fun onStop() {
+        if (::anrMonitor.isInitialized) anrMonitor.stop()
+        super.onStop()
+    }
+
     override fun onDestroy() {
         launchOverlay?.let {
             it.remove()
@@ -1091,10 +1100,6 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
             VirtualDisplayOverlay.hideAll()
         } catch (e: Exception) {
             AppLogger.e(TAG, "Error hiding VirtualDisplayOverlay in MainActivity.onDestroy", e)
-        }
-
-        if (::anrMonitor.isInitialized) {
-            anrMonitor.stop()
         }
     }
 

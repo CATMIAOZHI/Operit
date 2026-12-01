@@ -526,7 +526,7 @@ internal object OrbitSetup {
             val holder = ChatRuntimeHolder.getInstance(context)
             val idle = combine(
                 holder.getCore(ChatRuntimeSlot.MAIN).activeStreamingChatIds,
-                holder.getCore(ChatRuntimeSlot.FLOATING).activeStreamingChatIds,
+                holder.observeFloating(emptySet()) { it.activeStreamingChatIds },
             ) { main, floating -> orbit.chatId !in main && orbit.chatId !in floating }
             // A killed process has no live request: recover immediately, even within ten minutes.
             withTimeoutOrNull(REPLY_WAIT_MS) { idle.first { it } } ?: return

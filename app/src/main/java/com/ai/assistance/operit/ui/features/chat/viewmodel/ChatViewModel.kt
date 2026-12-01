@@ -39,6 +39,7 @@ import com.ai.assistance.operit.data.model.forSelectedModel
 import com.ai.assistance.operit.api.chat.prediction.ComposerPredictionCoordinator
 import com.ai.assistance.operit.api.chat.prediction.composerPredictionConfigIdentity
 import com.ai.assistance.operit.api.chat.prediction.ComposerPredictionService
+import com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator
 import com.ai.assistance.operit.data.model.FunctionType
 import com.ai.assistance.operit.data.model.PromptFunctionType
 import com.ai.assistance.operit.data.model.ToolParameter
@@ -101,6 +102,7 @@ import com.ai.assistance.operit.services.core.ApiConfigDelegate
 import com.ai.assistance.operit.services.core.TokenStatisticsDelegate
 import com.ai.assistance.operit.services.core.AttachmentDelegate
 import com.ai.assistance.operit.services.core.MessageCoordinationDelegate
+import com.ai.assistance.operit.services.core.ComposerSubmission
 import com.ai.assistance.operit.data.model.InputProcessingState
 import com.ai.assistance.operit.data.model.WorkspaceRenameResult
 import com.ai.assistance.operit.services.ChatServiceCore
@@ -292,6 +294,7 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         com.ai.assistance.operit.data.preferences.DisplayPreferencesManager.getInstance(context)
             .composerPredictionsEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     private var composerPredictionContext: Any? = null
+    private var predictionCollaboration: CollaborationCoordinator? = null
 
     private data class PredictionTranscriptEntry(
         val timestamp: Long, val sender: String, val content: String, val variant: Int,
@@ -318,8 +321,7 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         if (!target.isResolved || target.configId != config.id ||
             composerPredictionConfigIdentity(config.forSelectedModel(target.modelIndex)) !=
                 composerPredictionConfigIdentity(snapshot.modelConfig)) return null
-        if (com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator.getInstance(context)
-                .blocksComposerPrediction(chatId)) return null
+        if (predictionCollaboration?.blocksComposerPrediction(chatId) != false) return null
         return PredictionContext(chatId, snapshot.sourceTurnId, chatHistory.value.map {
             PredictionTranscriptEntry(it.timestamp, it.sender, it.content, it.selectedVariantIndex)
         }, composerPredictionConfigIdentity(config), target.modelIndex)
@@ -327,10 +329,12 @@ class ChatViewModel(private val context: Context) : ViewModel() {
 
     private fun setupComposerPredictions() {
         viewModelScope.launch {
-            // The subagent store is read from disk the first time; never on the main thread.
+            composerPredictionsEnabled.first { it }
+            // Prediction needs the status/mail index. A disabled feature never starts this read.
             val coordinator = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator.getInstance(context)
+                CollaborationCoordinator.getInstance(context)
             }
+            predictionCollaboration = coordinator
             // All invalidating state is observed; draft typing intentionally is not.
             combine(
                 currentChatId.map { Unit }, displayedChatId.map { Unit }, chatHistory.map { Unit },
@@ -407,17 +411,16 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         chatId?.let { messageProcessingDelegate.invalidateComposerPrediction(it) }
     }
 
-    fun acceptComposerPrediction(expectedPrediction: String? = null): Boolean {
+    fun acceptComposerPrediction(expectedPrediction: String?, chatId: String?): Boolean {
         // Recheck at adoption as the UI may still contain a frame rendered before attachment change.
-        if (attachments.value.isNotEmpty()) return false
+        if (!composerReady(chatId) || attachmentDelegate.attachmentsFor(chatId).isNotEmpty()) return false
         val draft = userMessage.value
         val text = composerPredictionCoordinator.textForAdoption(
             expected = expectedPrediction,
             draftEmpty = draft.text.isEmpty() && draft.composition == null,
             stillValid = { composerPredictionContext != null && currentPredictionContext() == composerPredictionContext },
         ) ?: return false
-        updateUserMessage(TextFieldValue(text, selection = TextRange(text.length)))
-        return true
+        return updateUserMessage(TextFieldValue(text, selection = TextRange(text.length)), chatId)
     }
 
     // Use lazy initialization for exposed properties to avoid circular reference issues
@@ -470,8 +473,16 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     // 聊天历史相关
     val chatHistory: StateFlow<List<ChatMessage>> by lazy { chatHistoryDelegate.chatHistory }
     val displayedChatId: StateFlow<String?> by lazy { chatHistoryDelegate.displayedChatId }
+    internal val initialLoadFailure get() = chatHistoryDelegate.initialLoadFailure
+    internal fun retryInitialLoad(failure: com.ai.assistance.operit.services.core.InitialChatLoadFailure) =
+        chatHistoryDelegate.retryInitialLoad(failure)
     val processMetadata by lazy { chatHistoryDelegate.processMetadata }
-    suspend fun loadTranscriptProcess(key: Long) = chatHistoryDelegate.loadTranscriptProcess(key)
+    val historyReload by lazy { chatHistoryDelegate.historyReload }
+    suspend fun loadTranscriptProcess(key: Long, earlier: Boolean = false) = chatHistoryDelegate.loadTranscriptProcess(key, earlier)
+    internal fun missingOrbitProcessFinals(chatId: String, timestamps: Set<Long>) =
+        chatHistoryDelegate.missingOrbitProcessFinals(chatId, timestamps)
+    internal suspend fun loadDeveloperTranscriptProcess(chatId: String, key: Long, earlier: Boolean) =
+        chatHistoryDelegate.loadTranscriptProcess(key, earlier, developerChatId = chatId)
     val showChatHistorySelector: StateFlow<Boolean> by lazy {
         chatHistoryDelegate.showChatHistorySelector
     }
@@ -479,6 +490,9 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     val chatHistoriesLoaded: StateFlow<Boolean> by lazy { chatHistoryDelegate.chatHistoriesLoaded }
     val chatFolders by lazy { chatHistoryDelegate.chatFolders }
     val currentChatId: StateFlow<String?> by lazy { chatHistoryDelegate.currentChatId }
+    internal val openingChatId get() = chatHistoryDelegate.openingChatId
+    internal val initialSelectionResolved get() = chatHistoryDelegate.initialSelectionResolved
+    internal fun composerReady(expectedChatId: String?) = chatHistoryDelegate.composerReady(expectedChatId)
     val currentTodos: StateFlow<List<ChatTodo>> by lazy {
         val repository = ChatTodoRepository.getInstance(context)
         currentChatId
@@ -721,8 +735,8 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         }
     }
 
-    fun executeChatShortcut(shortcut: com.ai.assistance.operit.ui.features.chat.util.ChatShortcut, draft: String) {
-        val chatId = currentChatId.value ?: return
+    fun executeChatShortcut(shortcut: com.ai.assistance.operit.ui.features.chat.util.ChatShortcut, draft: String, chatId: String?) {
+        if (chatId == null || !composerReady(chatId)) return
         val revision = messageProcessingDelegate.draftRevision
         if (isCurrentTranscriptReadOnly() || userMessage.value.text != draft ||
             userMessage.value.composition != null) return
@@ -1176,15 +1190,15 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         )
     }
 
-    fun loadOlderMessagesForCurrentChat() {
+    fun loadOlderMessagesForCurrentChat(preserveTail: Boolean = false, hiddenSteps: Set<Long> = emptySet()) {
         viewModelScope.launch {
-            chatHistoryDelegate.loadOlderMessagesForCurrentChat()
+            chatHistoryDelegate.loadOlderMessagesForCurrentChat(preserveTail, hiddenSteps = hiddenSteps)
         }
     }
 
-    fun loadNewerMessagesForCurrentChat() {
+    fun loadNewerMessagesForCurrentChat(hiddenSteps: Set<Long> = emptySet()) {
         viewModelScope.launch {
-            chatHistoryDelegate.loadNewerMessagesForCurrentChat()
+            chatHistoryDelegate.loadNewerMessagesForCurrentChat(hiddenSteps = hiddenSteps)
         }
     }
 
@@ -1477,10 +1491,9 @@ class ChatViewModel(private val context: Context) : ViewModel() {
      * turn that reached the model clears the marks), so its reply lands right after it.
      * False when the chat is replying now and nothing was started.
      */
-    fun resendUnsentMessage(message: ChatMessage): Boolean {
+    fun resendUnsentMessage(chatId: String, message: ChatMessage, admissionAllowed: () -> Boolean): Boolean {
         invalidateCurrentComposerPrediction()
-        if (isCurrentTranscriptReadOnly() || message.sender != "user") return false
-        val chatId = chatHistoryDelegate.currentChatId.value ?: return false
+        if (!admissionAllowed() || !composerReady(chatId) || isCurrentTranscriptReadOnly() || message.sender != "user") return false
         if (isChatBusy(chatId)) {
             showToast(context.getString(R.string.orbit_resend_busy))
             return false
@@ -1494,7 +1507,7 @@ class ChatViewModel(private val context: Context) : ViewModel() {
             chatHistoryDelegate.removeResentLeftovers(chatId, emptyReplies)
             // Sent as the latest message, as a messenger does; the turn drops the old copy once the
             // new one is saved, so the model gets it once and the reply comes right after it.
-            val sent = messageCoordinationDelegate.trySendUserMessageToExistingChat(
+            messageCoordinationDelegate.trySendUserMessageToExistingChat(
                 promptFunctionType = PromptFunctionType.CHAT,
                 chatId = chatId,
                 messageText = message.content,
@@ -1506,8 +1519,9 @@ class ChatViewModel(private val context: Context) : ViewModel() {
                 // The message is already in the chat; a summary held for it would save a copy and
                 // could hand it to the input box. The next ordinary send summarizes if needed.
                 skipSummaryCheck = true,
+                admissionAllowed = { admissionAllowed() && composerReady(chatId) },
+                onComposerResult = { accepted -> if (!accepted) showToast(context.getString(R.string.orbit_resend_busy)) },
             )
-            if (!sent) showToast(context.getString(R.string.orbit_resend_busy))
         }
         return true
     }
@@ -1681,66 +1695,65 @@ class ChatViewModel(private val context: Context) : ViewModel() {
      * 而不是当成自己说过的；删除同理，删掉的就是那条消息本身。
      */
     fun saveMemoryEdit(
-        index: Int,
+        chatId: String,
         editedMessage: ChatMessage,
         fragmentContents: Map<Long, String>,
         deletedFragments: Set<Long>,
+        onDone: (saved: Boolean) -> Unit,
     ) {
-        if (isCurrentTranscriptReadOnly()) return
+        if (isCurrentTranscriptReadOnly()) return onDone(false)
         viewModelScope.launch {
+            var saved = false
             try {
                 val currentHistory = chatHistoryDelegate.chatHistory.value
-                if (currentHistory.getOrNull(index) == null) {
-                    uiStateDelegate.showErrorMessage(
-                        context.getString(R.string.chat_invalid_message_index),
-                    )
-                    return@launch
-                }
-
-                // 写入一律绑在保存这一刻的会话上：这段编辑跨多次挂起，中途切会话不该落到别处。
-                val chatId = chatHistoryDelegate.currentChatId.value
-                if (chatId == null) {
-                    uiStateDelegate.showToast(
-                        context.getString(R.string.chat_no_active_conversation),
-                    )
-                    return@launch
-                }
-
+                // 写入绑在打开编辑器时的会话与那一行上：中途切会话或窗口刷新都不该落到别处。
                 val fragmentUpdates = fragmentContents.map { (timestamp, content) ->
-                    val fragment = currentHistory.firstOrNull { it.timestamp == timestamp }
-                        ?: error("Memory fragment is no longer available: $timestamp")
-                    fragment.copy(content = content, contentStream = null)
+                    currentHistory.firstOrNull { it.timestamp == timestamp }
+                        ?.copy(content = content, contentStream = null)
                 }
-                if (deletedFragments.isNotEmpty()) {
-                    chatHistoryDelegate.deleteMessagesByTimestamps(
-                        chatId,
-                        deletedFragments.toList(),
+                if (chatHistoryDelegate.currentChatId.value != chatId ||
+                    currentHistory.none { it.timestamp == editedMessage.timestamp } ||
+                    fragmentUpdates.any { it == null }
+                ) {
+                    showEditTargetGone()
+                    return@launch
+                }
+
+                // Checked again where it is written: a message deleted meanwhile is not brought back.
+                if (!chatHistoryDelegate.saveMemoryEdit(
+                        chatId, editedMessage, fragmentUpdates.filterNotNull(), deletedFragments,
                     )
+                ) {
+                    showEditTargetGone()
+                    return@launch
                 }
+                saved = true
 
-                fragmentUpdates.forEach { fragment ->
-                    chatHistoryDelegate.addMessageToChat(
-                        fragment,
-                        chatIdOverride = chatId,
-                    )
+                // A deletion already refreshed the context along with the window.
+                if (deletedFragments.isEmpty()) {
+                    messageCoordinationDelegate.refreshStableContextWindow(chatId = chatId)
                 }
-
-                chatHistoryDelegate.addMessageToChat(
-                    editedMessage,
-                    chatIdOverride = chatId,
-                    clearTodosAfterUpdate = true,
-                )
-
-                messageCoordinationDelegate.refreshStableContextWindow(chatId = chatId)
 
                 uiStateDelegate.showToast(context.getString(R.string.chat_message_updated))
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 AppLogger.e(TAG, "保存修改记忆失败", e)
-                uiStateDelegate.showErrorMessage(
-                    context.getString(R.string.chat_update_message_failed, e.message ?: ""),
-                )
+                // Once stored, only the context refresh failed: the edit is kept and not reported lost.
+                if (!saved) {
+                    uiStateDelegate.showErrorMessage(
+                        context.getString(R.string.chat_update_message_failed, e.message ?: ""),
+                    )
+                }
+            } finally {
+                onDone(saved)
             }
         }
+    }
+
+    /** The message an editor was opened on is no longer where it was; nothing was saved. */
+    fun showEditTargetGone() {
+        uiStateDelegate.showErrorMessage(context.getString(R.string.chat_invalid_message_index))
     }
 
     fun regenerateSingleAiMessage(index: Int) {
@@ -1828,53 +1841,86 @@ class ChatViewModel(private val context: Context) : ViewModel() {
 
     /**
      * 回档到指定消息并重新发送
-     * @param index 要回档到的消息索引
+     * @param timestamp 要回档到的原消息时间戳
      * @param editedContent 编辑后的消息内容（如果有）
      */
-    fun rewindAndResendMessage(index: Int, editedContent: String) {
+    /**
+     * Edits the user row at [timestamp] in [chatId], which held [originalContent] when the editor
+     * opened. [tail] is the history from there on as the confirmation described it
+     * ([checkEditResend]): a message stored after that makes the edit fail instead of being
+     * deleted with the old turns, and a null [tail] refuses the edit.
+     */
+    fun rewindAndResendMessage(
+        chatId: String, timestamp: Long, originalContent: String, editedContent: String,
+        tail: com.ai.assistance.operit.data.dao.ChatContentDao.TailMark?, admissionAllowed: () -> Boolean,
+    ) {
         invalidateCurrentComposerPrediction()
-        if (isCurrentTranscriptReadOnly()) return
-        viewModelScope.launch {
-            try {
-                // 获取当前聊天历史
-                val currentHistory = chatHistoryDelegate.chatHistory.value.toMutableList()
+        fun rejected() = refuseEditResend(chatId, editedContent)
+        val submission = messageCoordinationDelegate.captureComposerSubmission(chatId)
+        val generation = chatHistoryDelegate.selectionGeneration.value
+        fun canEdit() = admissionAllowed() && chatHistoryDelegate.selectionGeneration.value == generation &&
+            !isChatBusy(chatId) && chatRuntimeHolder.floatingCore.value?.isChatBusy(chatId) != true
+        // The stored row itself is checked when the edit is saved: still a user row with [originalContent].
+        if (tail == null || submission == null || !canEdit() || isCurrentTranscriptReadOnly()) {
+            rejected()
+            return
+        }
+        messageCoordinationDelegate.trySendCapturedComposerMessage(
+            // The message box's own text is not the edit: it stays (it may be another edit sent back there).
+            submission.withText(editedContent, takeDraftText = false),
+            admissionAllowed = ::canEdit,
+            onComposerResult = { accepted -> if (!accepted) rejected() },
+            turnOptions = com.ai.assistance.operit.data.model.ChatTurnOptions(
+                replacedUserMessage = com.ai.assistance.operit.data.model.EditedUserMessage(timestamp, originalContent, tail),
+            ),
+        )
+    }
 
-                // 确保索引有效
-                if (index < 0 || index >= currentHistory.size) {
-                    uiStateDelegate.showErrorMessage(context.getString(R.string.chat_invalid_message_index))
-                    return@launch
-                }
+    /** An edit-and-resend that did not go: the edit waits in [chatId]'s message box, said once. */
+    fun refuseEditResend(chatId: String, editedContent: String) {
+        keepEditDraft(chatId, editedContent)
+        showComposerRejection()
+    }
 
-                // 获取目标消息
-                val targetMessage = currentHistory[index]
+    /** An edit-and-resend the user chose not to send: its text waits in [chatId]'s message box. */
+    fun keepEditDraft(chatId: String, editedContent: String) {
+        val draft = messageProcessingDelegate.draftForChat(chatId)
+        val restored = draftWithRejectedEdit(draft, editedContent)
+        if (restored != draft) messageProcessingDelegate.setDraftForChat(chatId, TextFieldValue(restored, TextRange(restored.length)))
+    }
 
-                // 检查目标消息是否是用户消息
-                if (targetMessage.sender != "user") {
-                    uiStateDelegate.showErrorMessage(context.getString(R.string.chat_only_user_message_allowed))
-                    return@launch
-                }
+    /** What an edit-and-resend confirmation shows, and the history it was read from. */
+    class EditResendCheck(
+        val removesToolCalls: Boolean,
+        val tail: com.ai.assistance.operit.data.dao.ChatContentDao.TailMark?,
+    )
 
-                AppLogger.d(TAG, "[Rewind] Target message timestamp: ${targetMessage.timestamp}")
-                if (index > 0) {
-                    AppLogger.d(TAG, "[Rewind] Previous message timestamp: ${currentHistory[index - 1].timestamp}")
-                } else {
-                    AppLogger.d(TAG, "[Rewind] No previous message, target is the first message.")
-                }
-
-                // 截取到指定消息的历史记录（不包含该消息本身）
-                // 获取要删除的第一条消息的时间戳
-                val timestampOfFirstDeletedMessage = currentHistory[index].timestamp
-
-                // **核心修复**：调用新的委托方法，原子性地更新数据库和内存
-                chatHistoryDelegate.truncateChatHistory(timestampOfFirstDeletedMessage)
-
-                // 使用修改后的消息内容来发送
-                messageProcessingDelegate.updateUserMessage(editedContent)
-                sendUserMessage()
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "回档并重新发送消息失败", e)
-                uiStateDelegate.showErrorMessage(context.getString(R.string.chat_rewind_failed, e.message ?: ""))
+    /**
+     * Reads the tool warning and the history from the edited row ([chatId], [timestamp]) on
+     * together: the history is read before and after the warning, and kept only when unchanged.
+     * Null when the edit cannot go now (the chat is busy), so no confirmation is shown. A null
+     * [EditResendCheck.tail] (the history changed meanwhile, or could not be read) makes the
+     * confirmed edit fail safely.
+     */
+    suspend fun checkEditResend(chatId: String, timestamp: Long): EditResendCheck? {
+        fun busy() = isChatBusy(chatId) || chatRuntimeHolder.floatingCore.value?.isChatBusy(chatId) == true
+        if (busy()) return null
+        return try {
+            val before = chatHistoryDelegate.editTailMark(chatId, timestamp)
+            val removesToolCalls = chatHistoryDelegate.anyMessageFrom(chatId, timestamp) { message ->
+                messageHasExecutableToolCall(message.sender, message.content)
             }
+            when {
+                busy() -> null
+                chatHistoryDelegate.editTailMark(chatId, timestamp) == before -> EditResendCheck(removesToolCalls, before)
+                // Changed while it was read: the warning may not describe it, so the edit will fail.
+                else -> EditResendCheck(removesToolCalls, null)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLogger.e(TAG, "读取编辑位置之后的历史失败", e)
+            EditResendCheck(removesToolCalls = true, tail = null)
         }
     }
 
@@ -1885,27 +1931,21 @@ class ChatViewModel(private val context: Context) : ViewModel() {
      * 时可能出现重复操作或判断偏差，需要在确认框中额外提示。
      */
     suspend fun willRevertDropToolCalls(index: Int): Boolean {
-        return withContext(Dispatchers.IO) {
-            try {
-                val currentHistory = chatHistoryDelegate.chatHistory.value
-                if (index < 0 || index >= currentHistory.size) {
-                    false
-                } else {
-                    chatHistoryDelegate
-                        .loadMessagesFromTimestamp(
-                            chatId = currentChatId.value,
-                            startTimestampInclusive = currentHistory[index].timestamp,
-                        )
-                        .any { message ->
-                            messageHasExecutableToolCall(message.sender, message.content)
-                        }
-                }
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "检查撤回轮次的工具调用失败", e)
-                false
-            }
-        }
+        val timestamp = chatHistoryDelegate.chatHistory.value.getOrNull(index)?.timestamp ?: return false
+        return dropsToolCallsFrom(currentChatId.value, timestamp)
     }
+
+    private suspend fun dropsToolCallsFrom(chatId: String?, timestamp: Long): Boolean =
+        try {
+            chatId != null && chatHistoryDelegate.anyMessageFrom(chatId, timestamp) { message ->
+                messageHasExecutableToolCall(message.sender, message.content)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLogger.e(TAG, "检查撤回轮次的工具调用失败", e)
+            false
+        }
 
     fun rollbackToMessage(index: Int) {
         invalidateCurrentComposerPrediction()
@@ -1943,9 +1983,10 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     }
 
     // 消息处理相关方法
-    fun updateUserMessage(value: TextFieldValue) {
+    fun updateUserMessage(value: TextFieldValue, chatId: String? = currentChatId.value): Boolean {
+        if (!composerReady(chatId)) return false
         val normalization = com.ai.assistance.operit.ui.features.chat.util.normalizeAttachedMentionDeletion(
-            userMessage.value, value, attachmentDelegate::isAttachedMention
+            userMessage.value, value, { attachmentDelegate.isAttachedMention(it, chatId) }
         )
         val normalizedValue = normalization.value
         val removedMentionToken = normalization.removedMentionToken
@@ -1954,15 +1995,18 @@ class ChatViewModel(private val context: Context) : ViewModel() {
             !removedMentionToken.isNullOrBlank() &&
                 !containsMentionToken(normalizedValue.text, removedMentionToken)
         ) {
-            attachmentDelegate.removePackageAttachment(removedMentionToken)
-            attachmentDelegate.removeWorkspaceMentionAttachment(removedMentionToken)
+            attachmentDelegate.removePackageAttachment(removedMentionToken, chatId)
+            attachmentDelegate.removeWorkspaceMentionAttachment(removedMentionToken, chatId)
         }
 
-        messageProcessingDelegate.updateUserMessage(normalizedValue)
+        if (chatId == null) messageProcessingDelegate.updateUserMessage(normalizedValue)
+        else messageProcessingDelegate.setDraftForChat(chatId, normalizedValue)
         updateMentionSuggestionState(normalizedValue)
+        return true
     }
 
-    fun insertRoleMention(roleName: String) {
+    fun insertRoleMention(roleName: String, chatId: String?) {
+        if (!composerReady(chatId)) return
         val trimmedRoleName = roleName.trim()
         if (trimmedRoleName.isEmpty()) return
 
@@ -1986,10 +2030,10 @@ class ChatViewModel(private val context: Context) : ViewModel() {
 
         val newText = before + insertion + after
         val newCursor = (before.length + insertion.length).coerceAtMost(newText.length)
-        updateUserMessage(TextFieldValue(newText, selection = TextRange(newCursor)))
+        updateUserMessage(TextFieldValue(newText, selection = TextRange(newCursor)), chatId)
     }
 
-    fun replaceCurrentMentionToken(token: String) {
+    private fun replaceCurrentMentionToken(token: String, chatId: String?) {
         val trimmedToken = token.trim()
         if (trimmedToken.isEmpty()) return
 
@@ -2010,32 +2054,35 @@ class ChatViewModel(private val context: Context) : ViewModel() {
 
         val newText = before + insertion + after
         val newCursor = (before.length + insertion.length).coerceAtMost(newText.length)
-        updateUserMessage(TextFieldValue(newText, selection = TextRange(newCursor)))
+        updateUserMessage(TextFieldValue(newText, selection = TextRange(newCursor)), chatId)
     }
 
-    fun selectMentionPackage(packageName: String) {
+    fun selectMentionPackage(packageName: String, chatId: String? = currentChatId.value) {
+        if (!composerReady(chatId)) return
         val trimmedPackageName = packageName.trim()
         if (trimmedPackageName.isEmpty()) return
 
-        replaceCurrentMentionToken(trimmedPackageName)
-        attachMentionPackage(trimmedPackageName)
+        replaceCurrentMentionToken(trimmedPackageName, chatId)
+        attachMentionPackage(trimmedPackageName, chatId)
         hideMentionSuggestionPanel()
     }
 
-    fun selectMentionWorkspaceEntry(relativePath: String) {
+    fun selectMentionWorkspaceEntry(relativePath: String, chatId: String? = currentChatId.value) {
+        if (!composerReady(chatId)) return
         val normalizedRelativePath = relativePath.trim().replace('\\', '/')
         if (normalizedRelativePath.isEmpty()) return
 
-        replaceCurrentMentionToken(normalizedRelativePath)
+        replaceCurrentMentionToken(normalizedRelativePath, chatId)
 
         val activeChat =
-            chatHistories.value.firstOrNull { it.id == currentChatId.value }
+            chatHistories.value.firstOrNull { it.id == chatId }
         val workspacePath = activeChat?.workspace
         if (!workspacePath.isNullOrBlank()) {
             attachMentionWorkspaceEntry(
                 workspacePath = workspacePath,
                 relativePath = normalizedRelativePath,
                 workspaceEnv = activeChat.workspaceEnv,
+                chatId = chatId,
             )
         }
 
@@ -2043,31 +2090,90 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     }
 
     fun sendUserMessage(promptFunctionType: PromptFunctionType = PromptFunctionType.CHAT) {
+        sendComposerMessage(currentChatId.value, promptFunctionType)
+    }
+
+    internal fun captureComposerClick(chatId: String?): MainComposerClick? {
+        val submission = messageCoordinationDelegate.captureComposerSubmission(chatId) ?: return null
+        val edit = userMessage.value
+        if (submission.draftToClear != edit.text) return null
+        return MainComposerClick(submission, edit, messageProcessingDelegate.draftRevision, chatHistoryDelegate.selectionGeneration.value)
+    }
+
+    internal fun composerClickUnchanged(click: MainComposerClick): Boolean {
+        val id = click.submission.sourceChatId
+        return composerReady(id) && click.matches(
+            messageProcessingDelegate.draftRevision, chatHistoryDelegate.selectionGeneration.value,
+            attachmentDelegate.attachmentsFor(id), replyFor(id),
+        )
+    }
+
+    internal fun sendComposerMessage(
+        expectedChatId: String?,
+        promptFunctionType: PromptFunctionType = PromptFunctionType.CHAT,
+        textOverride: String? = null,
+        admissionAllowed: (() -> Boolean)? = null,
+        onRejected: (() -> Unit)? = null,
+    ): Boolean {
+        val submission = messageCoordinationDelegate.captureComposerSubmission(expectedChatId)
+        if (submission == null) {
+            onRejected?.invoke()
+            return false
+        }
+        return sendCapturedComposerMessage(
+            textOverride?.let { submission.withText(it) } ?: submission, promptFunctionType, admissionAllowed,
+        ) { accepted -> if (!accepted) onRejected?.invoke() }
+    }
+
+    internal fun sendCapturedComposerMessage(
+        submitted: ComposerSubmission,
+        promptFunctionType: PromptFunctionType = PromptFunctionType.CHAT,
+        admissionAllowed: (() -> Boolean)?,
+        onResult: (Boolean) -> Unit,
+    ): Boolean {
+        val chatId = submitted.sourceChatId
+        if (admissionAllowed?.invoke() == false || !composerReady(chatId) || isCurrentTranscriptReadOnly()) {
+            onResult(false)
+            return false
+        }
         invalidateCurrentComposerPrediction()
-        if (isCurrentTranscriptReadOnly()) return
         hideMentionSuggestionPanel()
-        if (promptFunctionType == PromptFunctionType.CHAT && sendIntoFloatingOrbitTurn()) return
-        messageCoordinationDelegate.sendUserMessage(promptFunctionType)
+        if (chatId != null && promptFunctionType == PromptFunctionType.CHAT &&
+            sendIntoFloatingOrbitTurn(chatId, submitted)) {
+            onResult(true)
+            return true
+        }
+        return messageCoordinationDelegate.trySendCapturedComposerMessage(
+            submitted, promptFunctionType, admissionAllowed = admissionAllowed, onComposerResult = onResult,
+        )
+    }
+
+    internal fun showComposerRejection() = showSubmissionFeedback(R.string.chat_send_rejected_draft_kept)
+    internal fun showBufferedRejection() = showSubmissionFeedback(R.string.chat_waifu_send_rejected_kept)
+
+    private fun showSubmissionFeedback(message: Int) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            android.widget.Toast.makeText(context.applicationContext, message, android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     /**
      * Orbit is replying in the floating window's runtime (the window started it): the composer's
      * message goes into that reply, or waits for it, instead of starting a second reply here.
      */
-    private fun sendIntoFloatingOrbitTurn(): Boolean {
-        val chatId = currentChatId.value ?: return false
+    private fun sendIntoFloatingOrbitTurn(chatId: String, submitted: ComposerSubmission): Boolean {
         if (!isOrbitChat(chatId) || !floatingBusyOn(chatId)) return false
-        val text = userMessage.value.text.trim()
-        val taken = attachments.value.toList()
-        if (text.isBlank() && taken.isEmpty()) return true
+        val text = submitted.text.trim()
+        val taken = submitted.attachments
+        if (text.isBlank() && taken.isEmpty()) return false
         // The quote goes with this message, as when it waits in the queue.
-        val reply = replyFor(chatId)
-        updateUserMessage(TextFieldValue(""))
-        taken.forEach { attachmentDelegate.removeAttachment(it.filePath) }
-        if (reply != null) clearReplyIf(chatId, reply)
+        val reply = submitted.reply
         com.ai.assistance.operit.services.floating.FloatingOrbit.sendWhileBusy(context, mainChatCore, chatId, text, taken, reply) {
             restoreLostOrbitMessage(chatId, text, taken, reply)
         }
+        submitted.draftToClear?.let { messageProcessingDelegate.clearSubmittedDraft(chatId, it) }
+        attachmentDelegate.removeSubmittedAttachments(chatId, taken)
+        submitted.originalReply?.let { if (reply == it) clearReplyIf(chatId, it) }
         return true
     }
 
@@ -2079,12 +2185,13 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         chatId: String, text: String, taken: List<com.ai.assistance.operit.data.model.AttachmentInfo>, reply: ChatMessage?,
     ) {
         AppLogger.w(TAG, "Orbit 消息未发出")
-        if (currentChatId.value == chatId && userMessage.value.text.isBlank() && attachments.value.isEmpty()) {
-            updateUserMessage(TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length)))
-            attachmentDelegate.addAttachments(taken)
+        if (messageProcessingDelegate.draftForChat(chatId).isBlank() && attachmentDelegate.attachmentsFor(chatId).isEmpty()) {
+            messageProcessingDelegate.setDraftForChat(chatId, TextFieldValue(text, TextRange(text.length)))
+            attachmentDelegate.addAttachments(taken, chatId)
             if (reply != null && replyFor(chatId) == null) setReplyFor(chatId, reply)
             showToast(context.getString(R.string.orbit_send_lost_restored))
         } else {
+            pendingMessageQueueStore.enqueue(chatId, text, false, taken, reply)
             showToast(context.getString(R.string.orbit_send_lost, text.ifBlank { taken.joinToString("、") { it.fileName } }))
         }
     }
@@ -2095,17 +2202,7 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     /** The floating window's runtime is working on [chatId] while this one is not. */
     private fun floatingBusyOn(chatId: String): Boolean =
         !messageProcessingDelegate.isChatLoading(chatId) &&
-            chatRuntimeHolder.getCore(ChatRuntimeSlot.FLOATING).isChatBusy(chatId)
-
-    fun sendTextMessage(text: String, promptFunctionType: PromptFunctionType = PromptFunctionType.CHAT) {
-        invalidateCurrentComposerPrediction()
-        if (isCurrentTranscriptReadOnly()) return
-        hideMentionSuggestionPanel()
-        messageCoordinationDelegate.sendUserMessage(
-            promptFunctionType = promptFunctionType,
-            messageTextOverride = text
-        )
-    }
+            chatRuntimeHolder.floatingCore.value?.isChatBusy(chatId) == true
 
     fun steeringTurnId(chatId: String): String? = messageProcessingDelegate.steeringTurnId(chatId)
 
@@ -2119,14 +2216,14 @@ class ChatViewModel(private val context: Context) : ViewModel() {
      * messages are saved; while [waiting] stays true, [onLost] is called if the chat goes idle with
      * the message neither saved nor queued, wherever the user is in the app by then.
      */
-    fun sendOrbitOption(chatId: String, text: String, waiting: () -> Boolean, onLost: () -> Unit): Boolean {
-        val started = startOrbitOption(chatId, text)
+    fun sendOrbitOption(chatId: String, text: String, waiting: () -> Boolean, onLost: () -> Unit, admissionAllowed: () -> Boolean): Boolean {
+        val started = startOrbitOption(chatId, text, admissionAllowed)
         if (started) watchOrbitOption(chatId, text, waiting, onLost)
         return started
     }
 
-    private fun startOrbitOption(chatId: String, text: String): Boolean {
-        if (currentChatId.value != chatId || isCurrentTranscriptReadOnly() || text.isBlank()) return false
+    private fun startOrbitOption(chatId: String, text: String, admissionAllowed: () -> Boolean): Boolean {
+        if (!admissionAllowed() || !composerReady(chatId) || isCurrentTranscriptReadOnly() || text.isBlank()) return false
         if (floatingBusyOn(chatId)) {
             // Orbit is replying in the floating window's runtime: the option goes into that reply.
             com.ai.assistance.operit.services.floating.FloatingOrbit.sendWhileBusy(context, mainChatCore, chatId, text, emptyList()) {}
@@ -2138,6 +2235,7 @@ class ChatViewModel(private val context: Context) : ViewModel() {
                 chatId = chatId,
                 messageText = text,
                 turnOptions = com.ai.assistance.operit.data.model.ChatTurnOptions(useComposerReply = false),
+                admissionAllowed = { admissionAllowed() && composerReady(chatId) },
             )
         }
         // The chat is busy now, so the queue is marked blocked and sends by itself once it is free.
@@ -2284,26 +2382,29 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     fun submitDynamicUi(
         owner: com.ai.assistance.operit.ui.common.dynamicui.DynamicUiOwner,
         text: String,
+        admissionAllowed: () -> Boolean,
     ): Boolean {
-        if (currentChatId.value != owner.chatId || displayedChatId.value != owner.chatId ||
+        if (!admissionAllowed() || !composerReady(owner.chatId) ||
             isCurrentTranscriptReadOnly() || isChatBusy(owner.chatId) || text.length > 40_000) return false
         val message = chatHistory.value.firstOrNull { it.timestamp == owner.timestamp } ?: return false
         if (message.sender != "ai" || message.isVariantPreview || message.selectedVariantIndex != owner.variant) return false
-        // An Orbit chat shows each reply cleaned (no thinking or tool steps, its tool cards after it);
-        // the card belongs to the message as shown now.
-        if (message.content != owner.content &&
-            com.ai.assistance.operit.ui.features.chat.components.OrbitSpeech.history(chatHistory.value)
-                .firstOrNull { it.timestamp == owner.timestamp }?.content != owner.content) return false
+        // Dynamic UI belongs to the words of this reply. Tool cards following it can come from
+        // earlier pages, and do not own a Dynamic UI action.
+        if (message.content != owner.content) {
+            val speech = com.ai.assistance.operit.ui.features.chat.components.OrbitSpeech
+            if (speech.splitCards(speech.of(message.content)).first != speech.splitCards(owner.content).first) return false
+        }
         return messageCoordinationDelegate.trySendUserMessageToExistingChat(
             promptFunctionType = PromptFunctionType.CHAT,
             chatId = owner.chatId,
             messageText = text,
             attachments = emptyList(),
             turnOptions = com.ai.assistance.operit.data.model.ChatTurnOptions(useComposerReply = false),
+            admissionAllowed = { admissionAllowed() && composerReady(owner.chatId) },
         )
     }
 
-    fun trySendQueuedTextMessage(
+    fun sendQueuedTextMessage(
         text: String,
         chatId: String,
         chatGeneration: Long,
@@ -2311,13 +2412,16 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         promptFunctionType: PromptFunctionType = PromptFunctionType.CHAT,
         replyToMessage: ChatMessage? = null,
         queueItemId: Long? = null,
-    ): Boolean {
-        if (!pendingMessageQueueStore.isCurrentGeneration(chatId, chatGeneration)) return false
-        if (chatId == currentChatId.value && isCurrentTranscriptReadOnly()) return false
-        if (isChatBusy(chatId)) return false
+        onResult: (Boolean) -> Unit,
+    ) {
+        if (!pendingMessageQueueStore.isCurrentGeneration(chatId, chatGeneration) ||
+            (chatId == currentChatId.value && isCurrentTranscriptReadOnly()) || isChatBusy(chatId)) {
+            onResult(false)
+            return
+        }
         hideMentionSuggestionPanel()
         queueItemId?.let { com.ai.assistance.operit.features.orbit.OrbitOptions.dispatching(chatId, it) }
-        return messageCoordinationDelegate.trySendUserMessageToExistingChat(
+        messageCoordinationDelegate.trySendUserMessageToExistingChat(
             promptFunctionType = promptFunctionType,
             chatId = chatId,
             messageText = text,
@@ -2325,6 +2429,7 @@ class ChatViewModel(private val context: Context) : ViewModel() {
             // A queued message took its quote (or none) along when it was queued.
             turnOptions = com.ai.assistance.operit.data.model.ChatTurnOptions(useComposerReply = false),
             replyToMessage = replyToMessage,
+            onComposerResult = onResult,
         )
     }
 
@@ -2346,21 +2451,25 @@ class ChatViewModel(private val context: Context) : ViewModel() {
      * Queues the composer's draft and its attachments; returns the queued item's id.
      * The quoted message moves from the composer into the queued item, so it goes with this message.
      */
-    fun enqueuePendingQueueMessage(chatId: String, text: String, isQueueBlocked: Boolean): Long? {
+    fun enqueuePendingQueueMessage(chatId: String, isQueueBlocked: Boolean): Long? {
         // The submitted draft remains visible until route preparation succeeds. It must not also
         // become a queued/steered turn through a stale button or keyboard callback.
-        if (chatId in modelPreparingChatIds.value) return null
-        val snapshot = attachmentDelegate.attachments.value.toList()
+        if (!composerReady(chatId) || chatId in modelPreparingChatIds.value) return null
+        val snapshot = attachmentDelegate.attachmentsFor(chatId)
+        val draft = messageProcessingDelegate.draftForChat(chatId)
+        val text = draft.trim()
+        if (text.isEmpty() && snapshot.isEmpty()) return null
         val reply = replyFor(chatId)
         val id = pendingMessageQueueStore.enqueue(chatId, text, isQueueBlocked, snapshot, reply) ?: return null
-        snapshot.forEach { attachmentDelegate.removeAttachment(it.filePath) }
+        messageProcessingDelegate.clearSubmittedDraft(chatId, draft)
+        attachmentDelegate.removeSubmittedAttachments(chatId, snapshot)
         if (reply != null) clearReplyIf(chatId, reply)
         return id
     }
 
-    fun restoreQueuedAttachments(item: PendingQueueMessageItem) {
-        attachmentDelegate.addAttachments(item.attachments)
-        item.replyToMessage?.let { setReplyFor(null, it) }
+    fun restoreQueuedAttachments(chatId: String, item: PendingQueueMessageItem) {
+        attachmentDelegate.addAttachments(item.attachments, chatId)
+        item.replyToMessage?.let { setReplyFor(chatId, it) }
     }
 
     fun removePendingQueueMessage(chatId: String, messageId: Long): PendingQueueMessageItem? =
@@ -2391,45 +2500,56 @@ class ChatViewModel(private val context: Context) : ViewModel() {
 
     fun isPendingQueueTargetBusy(chatId: String): Boolean = isChatBusy(chatId)
 
-    suspend fun removeLastVisibleUserMessageFromCurrentChat(text: String): Boolean {
-        if (isCurrentTranscriptReadOnly()) return false
-        val chatId = currentChatId.value ?: return false
-        val messageText = text.trim()
-        if (messageText.isBlank()) return false
-
-        val lastMessage = chatHistory.value.lastOrNull() ?: return false
-        if (lastMessage.sender != "user" || lastMessage.content != messageText) {
-            AppLogger.w(
-                TAG,
-                "Waifu merge send expected last visible user message, but found sender=${lastMessage.sender}, contentLength=${lastMessage.content.length}"
-            )
-            return false
+    /**
+     * Hands a merged message over without waiting on anything, so the batch the timer took can
+     * no longer be cancelled on its way. The bubble stays until the send is taken; the turn then
+     * replaces exactly that row, and only while it is still the chat's last stored row: a message
+     * stored after it (by another window, say) makes the send fail instead of being dropped.
+     */
+    internal fun sendMergedVisibleMessage(buffered: BufferedComposerMessage, admissionAllowed: () -> Boolean, onAccepted: () -> Unit) {
+        val allowed = { admissionAllowed() && chatHistoryDelegate.selectionGeneration.value == buffered.selectionGeneration }
+        if (!allowed() || isCurrentTranscriptReadOnly() || !buffered.canSubmit(::composerReady, chatHistory.value.lastOrNull())) {
+            showBufferedRejection()
+            return
         }
-
-        chatHistoryDelegate.deleteMessagesByTimestamps(chatId, listOf(lastMessage.timestamp))
-        return true
+        val lastMessage = buffered.message
+        val onlyThisRow = com.ai.assistance.operit.data.dao.ChatContentDao.TailMark(1, lastMessage.timestamp)
+        val replacing = com.ai.assistance.operit.data.model.EditedUserMessage(lastMessage.timestamp, lastMessage.content, onlyThisRow)
+        buffered.submit(messageCoordinationDelegate, allowed, replacing) { success ->
+            if (success) onAccepted() else showBufferedRejection()
+        }
     }
 
-    suspend fun addVisibleUserMessageToCurrentChat(text: String) {
-        if (isCurrentTranscriptReadOnly()) return
+    internal suspend fun addVisibleComposerMessage(
+        click: MainComposerClick, text: String, noticeMessage: String?, admissionAllowed: () -> Boolean,
+    ): BufferedComposerMessage? {
+        val chatId = click.submission.sourceChatId ?: return null
+        if (!admissionAllowed() || !composerClickUnchanged(click) || isCurrentTranscriptReadOnly()) return null
         val messageText = text.trim()
-        if (messageText.isBlank()) return
+        if (messageText.isBlank()) return null
 
-        val chatId = currentChatId.value ?: return
         val isFirstMessage = !chatHistoryDelegate.hasUserMessage(chatId)
+        if (!admissionAllowed() || !composerClickUnchanged(click)) return null
         val fallbackTitle = if (isFirstMessage) {
             context.getString(R.string.new_conversation).also { chatHistoryDelegate.updateChatTitle(chatId, it) }
         } else {
             null
         }
-        chatHistoryDelegate.addMessageToChat(
-            ChatMessage(
-                sender = "user",
-                content = messageText,
-                roleName = context.getString(R.string.message_role_user)
-            ),
-            chatId
+        val message = ChatMessage(
+            sender = "user",
+            content = messageText,
+            roleName = context.getString(R.string.message_role_user)
         )
+        val admission = com.ai.assistance.operit.services.core.ComposerAdmission {
+            admissionAllowed() && composerClickUnchanged(click)
+        }
+        val buffered = BufferedComposerMessage(message, click, noticeMessage)
+        val added = withContext(kotlinx.coroutines.NonCancellable) {
+            chatHistoryDelegate.addMessageIfAllowed(message, chatId, admission = admission).also {
+                if (it) messageProcessingDelegate.clearSubmittedDraft(chatId, click.edit.text)
+            }
+        }
+        if (!added) return null
         fallbackTitle?.let { titleToPreserve ->
             viewModelScope.launch(Dispatchers.IO) {
                 try {
@@ -2445,14 +2565,19 @@ class ChatViewModel(private val context: Context) : ViewModel() {
                 }
             }
         }
+        return buffered
     }
 
-    private fun attachMentionPackage(packageName: String) {
+    private fun mentionDraft(chatId: String?): String =
+        if (chatId != null) messageProcessingDelegate.draftForChat(chatId)
+        else if (composerReady(null)) userMessage.value.text else ""
+
+    private fun attachMentionPackage(packageName: String, chatId: String?) {
         viewModelScope.launch {
             try {
-                attachmentDelegate.attachPackage(packageName)
-                if (!containsMentionToken(userMessage.value.text, packageName)) {
-                    attachmentDelegate.removePackageAttachment(packageName)
+                attachmentDelegate.attachPackage(packageName, chatId)
+                if (!containsMentionToken(mentionDraft(chatId), packageName)) {
+                    attachmentDelegate.removePackageAttachment(packageName, chatId)
                 }
             } catch (e: Exception) {
                 AppLogger.e(TAG, "添加 mention 包附件失败", e)
@@ -2465,6 +2590,7 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         workspacePath: String,
         relativePath: String,
         workspaceEnv: String?,
+        chatId: String?,
     ) {
         viewModelScope.launch {
             try {
@@ -2472,9 +2598,10 @@ class ChatViewModel(private val context: Context) : ViewModel() {
                     workspacePath = workspacePath,
                     relativePath = relativePath,
                     workspaceEnv = workspaceEnv,
+                    targetChatId = chatId,
                 )
-                if (!containsMentionToken(userMessage.value.text, relativePath)) {
-                    attachmentDelegate.removeWorkspaceMentionAttachment(relativePath)
+                if (!containsMentionToken(mentionDraft(chatId), relativePath)) {
+                    attachmentDelegate.removeWorkspaceMentionAttachment(relativePath, chatId)
                 }
             } catch (e: Exception) {
                 AppLogger.e(TAG, "添加 mention 工作区附件失败", e)
@@ -2577,9 +2704,9 @@ class ChatViewModel(private val context: Context) : ViewModel() {
 
     // 附件相关方法
     /** Attachments still being added, per chat: sending or queueing holds off meanwhile (see [attachmentsPending]). */
-    private val attachmentsInFlight = MutableStateFlow<Map<String, Int>>(emptyMap())
+    private val attachmentsInFlight = MutableStateFlow<Map<String?, Int>>(emptyMap())
 
-    private fun countInFlight(chatId: String, delta: Int) =
+    private fun countInFlight(chatId: String?, delta: Int) =
         attachmentsInFlight.update { all ->
             val next = (all[chatId] ?: 0) + delta
             if (next > 0) all + (chatId to next) else all - chatId
@@ -2589,17 +2716,17 @@ class ChatViewModel(private val context: Context) : ViewModel() {
      * True while an attachment added to [chatId] (a long paste turned into a file, say) is not in
      * its list yet: sending now would leave it for the next message.
      */
-    fun attachmentsPending(chatId: String?): Boolean = chatId != null && chatId in attachmentsInFlight.value
+    fun attachmentsPending(chatId: String?): Boolean = chatId in attachmentsInFlight.value
 
     /**
      * A long paste left the input box ([shown] is what it shows now) to become a .txt attachment.
      * Counted as in flight from this call. When it cannot be attached, the paste goes back into
      * that chat's draft: as it was if the draft did not change meanwhile, else at its end.
      */
-    fun handleLongPaste(next: TextFieldValue, pasted: IntRange, shown: TextFieldValue) {
-        val chatId = chatHistoryDelegate.currentChatId.value
+    fun handleLongPaste(next: TextFieldValue, pasted: IntRange, shown: TextFieldValue, chatId: String? = currentChatId.value) {
+        if (!composerReady(chatId)) return
         if (chatId == null) {
-            updateUserMessage(next)
+            updateUserMessage(next, chatId)
             return
         }
         countInFlight(chatId, 1)
@@ -2633,38 +2760,34 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     }
 
     /** Handles a file or image attachment selected by the user */
-    fun handleAttachment(filePath: String) {
+    fun handleAttachment(filePath: String, targetChatId: String? = currentChatId.value) {
+        if (!composerReady(targetChatId)) return
         // Counted right away, before anything can be sent.
-        val inFlight = chatHistoryDelegate.currentChatId.value?.also { countInFlight(it, 1) }
+        countInFlight(targetChatId, 1)
         viewModelScope.launch {
             try {
-                // 获取当前会话ID并绑定
-                val currentChatId = inFlight
-                if (currentChatId == null) return@launch
-                
                 // 显示附件处理进度
-                messageProcessingDelegate.setInputProcessingStateForChat(
-                    currentChatId,
+                if (targetChatId != null) messageProcessingDelegate.setInputProcessingStateForChat(
+                    targetChatId,
                     InputProcessingState.Processing(context.getString(R.string.chat_processing_attachment))
                 )
 
                 // To the chat it was added in, even if the user switches while it copies.
-                attachmentDelegate.handleAttachment(filePath, currentChatId)
+                attachmentDelegate.handleAttachment(filePath, targetChatId)
 
                 // 清除附件处理进度显示
-                messageProcessingDelegate.setInputProcessingStateForChat(currentChatId, InputProcessingState.Idle)
+                if (targetChatId != null) messageProcessingDelegate.setInputProcessingStateForChat(targetChatId, InputProcessingState.Idle)
             } catch (e: Exception) {
                 AppLogger.e(TAG, "处理附件失败", e)
                 // 修改: 使用错误弹窗而不是 Toast 显示附件处理错误
                 uiStateDelegate.showErrorMessage(context.getString(R.string.chat_attachment_processing_failed, e.message ?: ""))
                 // 发生错误时也需要清除进度显示
-                val currentChatId = chatHistoryDelegate.currentChatId.value
-                if (currentChatId != null) {
-                    messageProcessingDelegate.setInputProcessingStateForChat(currentChatId, InputProcessingState.Idle)
+                if (targetChatId != null) {
+                    messageProcessingDelegate.setInputProcessingStateForChat(targetChatId, InputProcessingState.Idle)
                 }
             }
         }.invokeOnCompletion {
-            inFlight?.let { countInFlight(it, -1) }
+            countInFlight(targetChatId, -1)
             // A picture pasted from the keyboard waits in a cache copy; it goes however this ended.
             com.ai.assistance.operit.ui.features.chat.components.style.input.common
                 .releaseStagedPasteLater(context, filePath)
@@ -2672,21 +2795,20 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     }
 
     /** Removes an attachment the user took out of the input box, by its file path */
-    fun removeAttachment(filePath: String) {
-        attachmentDelegate.discardAttachment(filePath)
+    fun removeAttachment(filePath: String, chatId: String? = currentChatId.value) {
+        if (composerReady(chatId)) attachmentDelegate.discardAttachment(filePath, chatId)
     }
 
     /**
      * Puts an edited copy of a picture in the input box in place of [oldPath], in the same spot.
      * Returns once it is there; throws if it could not be, so the editor keeps the changes.
      */
-    suspend fun replaceEditedImage(oldPath: String, edited: java.io.File, fileName: String) {
-        val chatId = chatHistoryDelegate.currentChatId.value
+    suspend fun replaceEditedImage(oldPath: String, edited: java.io.File, fileName: String, chatId: String? = currentChatId.value) {
         // A message being got ready to send has already taken the pictures in the box.
         fun sending() = chatId != null && chatId in modelPreparingChatIds.value
-        check(!sending()) { context.getString(R.string.attachment_edit_save_failed) }
+        check(composerReady(chatId) && !sending()) { context.getString(R.string.attachment_edit_save_failed) }
         try {
-            attachmentDelegate.replaceEditedImage(oldPath, edited, fileName, keepOld = ::sending)
+            attachmentDelegate.replaceEditedImage(oldPath, edited, fileName, targetChatId = chatId, keepOld = ::sending)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -2700,7 +2822,7 @@ class ChatViewModel(private val context: Context) : ViewModel() {
      * Quotes [files] in the input box of [targetChatId], or of the chat open now. The files go to
      * that chat even if another is opened meanwhile; the caller shows it.
      */
-    fun attachOrbitFiles(files: List<java.io.File>, targetChatId: String? = null) {
+    fun attachOrbitFiles(files: List<java.io.File>, targetChatId: String? = currentChatId.value) {
         if (files.isEmpty()) return
         viewModelScope.launch {
             try {
@@ -2715,14 +2837,15 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     }
 
     /** Inserts a reference to an attachment at the current cursor position in the user's message */
-    fun insertAttachmentReference(attachment: AttachmentInfo) {
+    fun insertAttachmentReference(attachment: AttachmentInfo, chatId: String? = currentChatId.value) {
+        if (!composerReady(chatId)) return
         val currentMessage = userMessage.value
         val attachmentRef = attachmentDelegate.createAttachmentReference(attachment)
 
         // Insert at the end of the current message
         val currentText = currentMessage.text
         val newText = "$currentText $attachmentRef "
-        updateUserMessage(TextFieldValue(newText, selection = TextRange(newText.length)))
+        updateUserMessage(TextFieldValue(newText, selection = TextRange(newText.length)), chatId)
 
         // Show a toast to confirm insertion
         uiStateDelegate.showToast(context.getString(R.string.chat_inserted_attachment_ref, attachment.fileName))
@@ -2734,93 +2857,81 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     }
 
     /** Captures the current screen content and attaches it to the message */
-    fun captureScreenContent() {
+    fun captureScreenContent(chatId: String? = currentChatId.value) {
+        if (!composerReady(chatId)) return
         viewModelScope.launch {
             try {
-                // 获取当前会话ID并绑定
-                val currentChatId = chatHistoryDelegate.currentChatId.value
-                if (currentChatId == null) return@launch
-                
                 // 显示屏幕内容获取进度
-                messageProcessingDelegate.setInputProcessingStateForChat(
-                    currentChatId,
+                if (chatId != null) messageProcessingDelegate.setInputProcessingStateForChat(
+                    chatId,
                     InputProcessingState.Processing(context.getString(R.string.chat_fetching_screen_content))
                 )
                 uiStateDelegate.showToast(context.getString(R.string.chat_fetching_screen_content))
 
                 // 直接委托给attachmentDelegate执行
-                attachmentDelegate.captureScreenContent()
+                attachmentDelegate.captureScreenContent(target = chatId)
 
                 // 清除进度显示
-                messageProcessingDelegate.setInputProcessingStateForChat(currentChatId, InputProcessingState.Idle)
+                if (chatId != null) messageProcessingDelegate.setInputProcessingStateForChat(chatId, InputProcessingState.Idle)
             } catch (e: Exception) {
                 AppLogger.e(TAG, "截取屏幕内容失败", e)
                 uiStateDelegate.showErrorMessage(context.getString(R.string.chat_capture_screen_failed, e.message ?: ""))
-                val currentChatId = chatHistoryDelegate.currentChatId.value
-                if (currentChatId != null) {
-                    messageProcessingDelegate.setInputProcessingStateForChat(currentChatId, InputProcessingState.Idle)
+                if (chatId != null) {
+                    messageProcessingDelegate.setInputProcessingStateForChat(chatId, InputProcessingState.Idle)
                 }
             }
         }
     }
 
     /** 获取设备当前通知数据并添加为附件 */
-    fun captureNotifications() {
+    fun captureNotifications(chatId: String? = currentChatId.value) {
+        if (!composerReady(chatId)) return
         viewModelScope.launch {
             try {
-                // 获取当前会话ID并绑定
-                val currentChatId = chatHistoryDelegate.currentChatId.value
-                if (currentChatId == null) return@launch
-                
                 // 显示通知获取进度
-                messageProcessingDelegate.setInputProcessingStateForChat(
-                    currentChatId,
+                if (chatId != null) messageProcessingDelegate.setInputProcessingStateForChat(
+                    chatId,
                     InputProcessingState.Processing(context.getString(R.string.chat_fetching_notifications))
                 )
                 uiStateDelegate.showToast(context.getString(R.string.chat_fetching_notifications))
 
                 // 直接委托给attachmentDelegate执行
-                attachmentDelegate.captureNotifications()
+                attachmentDelegate.captureNotifications(target = chatId)
 
                 // 清除进度显示
-                messageProcessingDelegate.setInputProcessingStateForChat(currentChatId, InputProcessingState.Idle)
+                if (chatId != null) messageProcessingDelegate.setInputProcessingStateForChat(chatId, InputProcessingState.Idle)
             } catch (e: Exception) {
                 AppLogger.e(TAG, "获取通知数据失败", e)
                 uiStateDelegate.showErrorMessage(context.getString(R.string.chat_fetch_notifications_failed, e.message ?: ""))
-                val currentChatId = chatHistoryDelegate.currentChatId.value
-                if (currentChatId != null) {
-                    messageProcessingDelegate.setInputProcessingStateForChat(currentChatId, InputProcessingState.Idle)
+                if (chatId != null) {
+                    messageProcessingDelegate.setInputProcessingStateForChat(chatId, InputProcessingState.Idle)
                 }
             }
         }
     }
 
     /** 获取设备当前位置数据并添加为附件 */
-    fun captureLocation() {
+    fun captureLocation(chatId: String? = currentChatId.value) {
+        if (!composerReady(chatId)) return
         viewModelScope.launch {
             try {
-                // 获取当前会话ID并绑定
-                val currentChatId = chatHistoryDelegate.currentChatId.value
-                if (currentChatId == null) return@launch
-                
                 // 显示位置获取进度
-                messageProcessingDelegate.setInputProcessingStateForChat(
-                    currentChatId,
+                if (chatId != null) messageProcessingDelegate.setInputProcessingStateForChat(
+                    chatId,
                     InputProcessingState.Processing(context.getString(R.string.chat_fetching_location))
                 )
                 uiStateDelegate.showToast(context.getString(R.string.chat_fetching_location))
 
                 // 直接委托给attachmentDelegate执行
-                attachmentDelegate.captureLocation()
+                attachmentDelegate.captureLocation(target = chatId)
                 
                 // 隐藏进度状态
-                messageProcessingDelegate.setInputProcessingStateForChat(currentChatId, InputProcessingState.Idle)
+                if (chatId != null) messageProcessingDelegate.setInputProcessingStateForChat(chatId, InputProcessingState.Idle)
             } catch (e: Exception) {
                 AppLogger.e(TAG, "Error capturing location", e)
                 uiStateDelegate.showToast(context.getString(R.string.chat_fetch_location_failed, e.message ?: ""))
-                val currentChatId = chatHistoryDelegate.currentChatId.value
-                if (currentChatId != null) {
-                    messageProcessingDelegate.setInputProcessingStateForChat(currentChatId, InputProcessingState.Idle)
+                if (chatId != null) {
+                    messageProcessingDelegate.setInputProcessingStateForChat(chatId, InputProcessingState.Idle)
                 }
             }
         }
@@ -2829,46 +2940,46 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     /**
      * 捕获记忆文件夹作为附件
      */
-    fun captureMemoryFolders(folderPaths: List<String>) {
+    fun captureMemoryFolders(folderPaths: List<String>, chatId: String? = currentChatId.value) {
+        if (!composerReady(chatId)) return
         viewModelScope.launch {
             try {
-                val currentChatId = chatHistoryDelegate.currentChatId.value
-                if (currentChatId == null) return@launch
                 // 显示记忆文件夹附着进度
-                messageProcessingDelegate.setInputProcessingStateForChat(
-                    currentChatId,
+                if (chatId != null) messageProcessingDelegate.setInputProcessingStateForChat(
+                    chatId,
                     InputProcessingState.Processing(context.getString(R.string.chat_attaching_memory_folders))
                 )
                 uiStateDelegate.showToast(context.getString(R.string.chat_attaching_memory_folders))
 
                 // 直接委托给attachmentDelegate执行
-                attachmentDelegate.captureMemoryFolders(folderPaths)
+                attachmentDelegate.captureMemoryFolders(folderPaths, chatId)
 
                 // 清除进度显示
-                messageProcessingDelegate.setInputProcessingStateForChat(currentChatId, InputProcessingState.Idle)
+                if (chatId != null) messageProcessingDelegate.setInputProcessingStateForChat(chatId, InputProcessingState.Idle)
             } catch (e: Exception) {
                 AppLogger.e(TAG, "附着记忆文件夹失败", e)
                 uiStateDelegate.showErrorMessage(context.getString(R.string.chat_attach_memory_folders_failed, e.message ?: ""))
-                val currentChatId = chatHistoryDelegate.currentChatId.value
-                if (currentChatId != null) {
-                    messageProcessingDelegate.setInputProcessingStateForChat(currentChatId, InputProcessingState.Idle)
+                if (chatId != null) {
+                    messageProcessingDelegate.setInputProcessingStateForChat(chatId, InputProcessingState.Idle)
                 }
             }
         }
     }
 
     /** Handles a photo taken by the camera */
-    fun handleTakenPhoto(uri: Uri) {
+    fun handleTakenPhoto(uri: Uri, chatId: String? = currentChatId.value) {
+        if (!composerReady(chatId)) return
         viewModelScope.launch {
-            attachmentDelegate.handleTakenPhoto(uri)
+            attachmentDelegate.handleTakenPhoto(uri, chatId)
         }
     }
 
     /** Attaches a package's prompt content to the current message as an attachment */
-    fun attachPackage(packageName: String) {
+    fun attachPackage(packageName: String, chatId: String? = currentChatId.value) {
+        if (!composerReady(chatId)) return
         viewModelScope.launch {
             try {
-                attachmentDelegate.attachPackage(packageName)
+                attachmentDelegate.attachPackage(packageName, chatId)
             } catch (e: Exception) {
                 AppLogger.e(TAG, "添加包附件失败", e)
                 uiStateDelegate.showToast(context.getString(R.string.attachment_package_failed, packageName))
@@ -3421,7 +3532,7 @@ class ChatViewModel(private val context: Context) : ViewModel() {
 
     private val _regeneratingTitleIds = MutableStateFlow<Set<String>>(emptySet())
     suspend fun estimateConversationCost(chatId: String): com.ai.assistance.operit.data.stats.ChatCostEstimate =
-        com.ai.assistance.operit.data.stats.estimateChatCost(context, chatHistoryDelegate.getChatHistory(chatId))
+        com.ai.assistance.operit.data.stats.estimateChatCost(context, chatId)
 
     val regeneratingTitleIds: StateFlow<Set<String>> = _regeneratingTitleIds
     private val titleGenerationJobs = mutableMapOf<String, kotlinx.coroutines.Job>()

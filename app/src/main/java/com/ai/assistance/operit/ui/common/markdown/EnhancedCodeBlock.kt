@@ -63,6 +63,7 @@ fun EnhancedCodeBlock(
     modifier: Modifier = Modifier,
     // The fullscreen preview is a dialog, and a dialog cannot be added to a service-hosted window.
     enableDialogs: Boolean = true,
+    preparedLines: List<String>? = null,
 ) {
     val clipboardManager = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -120,23 +121,7 @@ fun EnhancedCodeBlock(
     // 直接从 `code` prop 派生行列表。
     // 这种方法比使用 LaunchedEffect 和 mutableStateListOf 更稳定，
     // 可以防止因状态更新时序问题而导致的双重渲染。
-    val codeLines = remember(code) { code.lines() }
-
-    // 缓存已计算过的行，避免重复创建
-    val lineCache = remember { mutableMapOf<String, AnnotatedString>() }
-    val highlightedLines =
-        remember(codeLines, language, preferStreamingBody) {
-            if (preferStreamingBody) {
-                emptyList()
-            } else {
-                codeLines.map { line ->
-                    val cacheKey = "$language:$line"
-                    lineCache[cacheKey] ?: highlightSyntaxLine(line, language).also {
-                        lineCache[cacheKey] = it
-                    }
-                }
-            }
-        }
+    val codeLines = preparedLines ?: remember(code) { code.lines() }
 
     // 无障碍朗读描述：只朗读块类型
     val accessibilityDesc = if (language.isNotEmpty()) {
@@ -289,7 +274,7 @@ fun EnhancedCodeBlock(
                 CanvasMonospaceCodeBlockBody(
                     code = code,
                     codeLines = codeLines,
-                    highlightedLines = if (preferStreamingBody) null else highlightedLines,
+                    highlightLanguage = language.takeUnless { preferStreamingBody },
                     autoWrapEnabled = autoWrapEnabled,
                     maxScrollableHeight = maxScrollableHeight,
                 )
@@ -755,7 +740,7 @@ fun HtmlPreviewRenderer(code: String, modifier: Modifier = Modifier) {
 }
 
 /** 处理单行代码的语法高亮 */
-private fun highlightSyntaxLine(line: String, language: String): AnnotatedString {
+internal fun highlightSyntaxLine(line: String, language: String): AnnotatedString {
     // 夜间模式语法高亮颜色
     val keywordColor = Color(0xFF569CD6) // 蓝色 - 关键字
     val stringColor = Color(0xFFCE9178) // 橙红色 - 字符串

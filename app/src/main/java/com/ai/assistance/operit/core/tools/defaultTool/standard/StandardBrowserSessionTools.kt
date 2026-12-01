@@ -311,7 +311,7 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
         @Volatile var commitsAtStart: Long = 0L
         val stateSignal: Object = Object()
         @Volatile var stateVersion: Long = 0L
-        val consoleEntries: MutableList<BrowserConsoleEntry> = mutableListOf()
+        val consoleLog = BrowserConsoleLog()
         val networkEntries: MutableList<BrowserNetworkRequestEntry> = mutableListOf()
     }
 
@@ -329,7 +329,7 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
     internal data class BrowserActionMarkers(
         val initialSessionId: String,
         val initialUrl: String,
-        val consoleTimestamp: Long,
+        val consoleSequence: Long,
         val downloadTimestamp: Long,
         val snapshotGeneration: Long,
         val startedAt: Long,
@@ -1176,7 +1176,7 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
                 registry = buildPageRegistry(),
                 session = finalSession,
                 snapshot = finalSnapshot,
-                consoleMarker = markers.consoleTimestamp,
+                consoleMarker = if (finalSession.id == markers.initialSessionId) markers.consoleSequence else 0L,
                 downloadMarker = markers.downloadTimestamp,
                 timedOut = false,
                 snapshotNote = snapshotNote
@@ -1707,13 +1707,15 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
         if (level !in setOf("error", "warning", "warn", "info", "debug")) {
             return error(tool.name, "level must be one of: error, warning, info, debug")
         }
-        val rendered = renderAllConsoleMessages(session, level)
+        val rendered = session.consoleLog.render(level = level)
+        val text = rendered?.text ?: "No console messages."
         val filename = param(tool, "filename")?.trim()?.takeIf { it.isNotBlank() }
         val sectionContent =
             if (filename != null) {
-                "Saved console messages to ${writeBrowserTextOutput(filename, rendered, "console_messages", "log")}"
+                "Saved console messages to ${writeBrowserTextOutput(filename, text, "console_messages", "log")}" +
+                    rendered?.retentionNote?.let { "\n$it" }.orEmpty()
             } else {
-                inlineOrSaved(rendered, "console_messages", "log", keepTail = true)
+                inlineOrSaved(text, "console_messages", "log", keepTail = true)
             }
         return ok(
             tool.name,

@@ -2,6 +2,9 @@ package com.ai.assistance.operit.data.repository
 
 import java.sql.Connection
 import java.sql.DriverManager
+import java.io.StringWriter
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.decodeFromString
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -13,7 +16,7 @@ class OperitArchiveSnapshotContentTest {
                 it.execute("CREATE TABLE archive_content (id INTEGER PRIMARY KEY, content TEXT NOT NULL)")
             }
             val messageContent = "m".repeat(65_535) + "你\u0000message-tail"
-            val variantContent = "v".repeat(65_534) + "🙂\u0000variant-tail"
+            val variantContent = "v".repeat(65_534) + "🙂\u0000variant-tail\n\\\""
             insertContent(connection, 1L, messageContent)
             insertContent(connection, 2L, variantContent)
             insertContent(connection, 3L, "")
@@ -45,13 +48,14 @@ class OperitArchiveSnapshotContentTest {
                 }
             }
 
-        return materializeOperitArchiveUtf8Content(
+        val writer = StringWriter()
+        writeOperitArchiveString(
+            writer = writer,
             initialChunk = initial.first,
             contentByteCount = initial.second,
-            entityDescription = "archive_content id=$id",
         ) { startByte, byteCount ->
             connection.prepareStatement(
-                "SELECT $OPERIT_ARCHIVE_CONTENT_CHUNK_EXPRESSION " +
+                "SELECT ${archiveChunkExpression("content")} " +
                     "FROM archive_content WHERE id = ?"
             ).use { statement ->
                 statement.setLong(1, startByte)
@@ -62,5 +66,6 @@ class OperitArchiveSnapshotContentTest {
                 }
             }
         }
+        return Json.decodeFromString<String>(writer.toString())
     }
 }

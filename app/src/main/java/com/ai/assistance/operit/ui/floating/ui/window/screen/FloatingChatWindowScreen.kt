@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.History
@@ -121,7 +122,7 @@ fun FloatingChatWindowMode(floatContext: FloatContext) {
 @Composable
 private fun ReportFloatingChatViewEffect(floatContext: FloatContext) {
     val service = floatContext.chatService ?: return
-    val chatCore = service.getChatCore()
+    val chatCore = service.getChatCoreOrNull() ?: return
     val chatHistories = chatCore.chatHistories.collectAsState(initial = emptyList()).value
     val currentChatId = chatCore.currentChatId.collectAsState(initial = null).value
     val currentChat = remember(chatHistories, currentChatId) {
@@ -230,7 +231,7 @@ internal fun RecentChatSelectorOverlay(
 ) {
     if (!visible) return
 
-    val chatCore = floatContext.chatService?.getChatCore()
+    val chatCore = floatContext.chatService?.getChatCoreOrNull()
     val chatHistoriesState = chatCore?.chatHistories?.collectAsState(initial = emptyList())
     val currentChatIdState = chatCore?.currentChatId?.collectAsState(initial = null)
     val chatHistories = chatHistoriesState?.value ?: emptyList()
@@ -700,27 +701,62 @@ private fun ColumnScope.ChatContentArea(
 @Composable
 internal fun ChatMessagesView(
     floatContext: FloatContext,
-    _viewModel: FloatingChatWindowModeViewModel
+    _viewModel: FloatingChatWindowModeViewModel,
+    showEmptyState: Boolean = false,
 ) {
-    val chatCore = floatContext.chatService?.getChatCore()
-    val currentChatIdState =
-        chatCore?.currentChatId?.collectAsState(initial = null)
-            ?: remember { mutableStateOf<String?>(null) }
-    val hasOlderDisplayHistoryState =
-        chatCore?.currentChatHasOlderDisplayHistory?.collectAsState(initial = false)
-            ?: remember { mutableStateOf(false) }
-    val hasNewerDisplayHistoryState =
-        chatCore?.currentChatHasNewerDisplayHistory?.collectAsState(initial = false)
-            ?: remember { mutableStateOf(false) }
-    val isLoadingDisplayWindowState =
-        chatCore?.currentChatIsLoadingDisplayWindow?.collectAsState(initial = false)
-            ?: remember { mutableStateOf(false) }
-    val currentChatId = currentChatIdState.value
+    val chatCore = floatContext.chatService?.getChatCoreOrNull()
+    key(chatCore) {
+        val currentChatId = chatCore?.currentChatId?.collectAsState()?.value
+        val displayedChatId = chatCore?.displayedChatId?.collectAsState()?.value
+        val history = chatCore?.getChatHistoryDelegate()
+        val selectionResolved = history?.initialSelectionResolved?.collectAsState()?.value
+        val openingChatId = history?.openingChatId?.collectAsState()?.value
+        val failure = history?.initialLoadFailure?.collectAsState()?.value
+        if (history != null && failure != null && failure.matchesSelection(currentChatId, openingChatId)) {
+            com.ai.assistance.operit.ui.features.chat.components.ChatHistoryLoadError(Modifier.fillMaxSize()) {
+                history.retryInitialLoad(failure)
+            }
+        } else if (chatCore == null || !floatingTranscriptReady(currentChatId, displayedChatId, openingChatId, selectionResolved)) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(24.dp))
+            }
+        } else key(currentChatId) {
+            val messages by chatCore.chatHistory.collectAsState()
+            if (showEmptyState && messages.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Default.ChatBubbleOutline, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(stringResource(R.string.floating_empty_title), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.floating_empty_body), style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                    }
+                }
+            } else FloatingTranscript(floatContext, chatCore, currentChatId, messages)
+        }
+    }
+}
+
+@Composable
+private fun FloatingTranscript(
+    floatContext: FloatContext,
+    chatCore: com.ai.assistance.operit.services.ChatServiceCore?,
+    currentChatId: String?,
+    rawMessages: List<ChatMessage>,
+) {
     val processMetadata = chatCore?.currentChatProcessMetadata?.collectAsState()?.value.orEmpty()
-    val hasOlderDisplayHistory = hasOlderDisplayHistoryState.value
-    val hasNewerDisplayHistory = hasNewerDisplayHistoryState.value
-    val isLoadingDisplayWindow = isLoadingDisplayWindowState.value
+    val hasOlderDisplayHistory = chatCore?.currentChatHasOlderDisplayHistory?.collectAsState()?.value ?: false
+    val hasNewerDisplayHistory = chatCore?.currentChatHasNewerDisplayHistory?.collectAsState()?.value ?: false
+    val isLoadingDisplayWindow = chatCore?.currentChatIsLoadingDisplayWindow?.collectAsState()?.value ?: false
     val scrollState = floatContext.messageListState
+    val viewport: (String) -> LongRange? = remember(scrollState) {
+        { chatId ->
+            val layout = scrollState.layoutInfo
+            floatingViewportRange(chatId, layout.visibleItemsInfo.asSequence().filter {
+                it.size > 0 && it.offset < layout.viewportEndOffset && it.offset + it.size > layout.viewportStartOffset
+            }.map { it.key })
+        }
+    }
     val orbitLook = com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatLook.current
     val inputProcessingState = floatContext.inputProcessingState.value
     val isLoading =
@@ -729,25 +765,29 @@ internal fun ChatMessagesView(
             inputProcessingState !is InputProcessingState.Completed
     // Orbit's chat shows only what it said, as it says it, with its cards after its reply, the same
     // as on its page; its thinking and tool steps stay out of the window.
-    val rawMessages = floatContext.messages
     val orbitStreaming = if (orbitLook) {
         rawMessages.lastOrNull { it.sender == "ai" && it.contentStream != null && !it.displayMode.isCollaborationEvent }
     } else null
-    val orbitLive by com.ai.assistance.operit.ui.features.chat.components.rememberOrbitLiveSpeech(orbitStreaming)
+    val orbitLive = com.ai.assistance.operit.ui.features.chat.components.rememberOrbitLiveSpeech(orbitStreaming)
     val orbitTurnFloor = com.ai.assistance.operit.ui.features.chat.components.rememberOrbitTurnFloor(
         currentChatId, isLoading && orbitLook, rawMessages,
-        ready = floatContext.displayedChatId == currentChatId && !isLoadingDisplayWindow,
+        ready = !isLoadingDisplayWindow,
     ).takeIf { orbitLook }
     val orbitBusy = orbitLook && isLoading && !hasNewerDisplayHistory &&
         com.ai.assistance.operit.ui.features.chat.components.orbitInCurrentTurn(rawMessages.lastOrNull(), orbitTurnFloor)
-    val orbitSpoken = remember(rawMessages, orbitLook, orbitBusy) {
-        if (orbitLook) com.ai.assistance.operit.ui.features.chat.components.OrbitSpeech.history(rawMessages, busy = orbitBusy)
-        else rawMessages
-    }
-    val messages = remember(rawMessages, orbitSpoken, orbitLook, orbitLive) {
-        if (orbitLook) com.ai.assistance.operit.ui.features.chat.components.OrbitSpeech.withLive(rawMessages, orbitSpoken, orbitLive)
-        else rawMessages
-    }
+    val orbitSpoken = if (orbitLook) com.ai.assistance.operit.ui.features.chat.components.rememberOrbitWindowHistory(
+        currentChatId, rawMessages, processMetadata,
+        chatCore?.currentChatHistoryReload?.collectAsState()?.value ?: 0L,
+        hasOlderDisplayHistory, hasNewerDisplayHistory, orbitBusy,
+    ) else null
+    val messages = if (orbitSpoken != null) com.ai.assistance.operit.ui.features.chat.components.rememberOrbitSpeechRows(
+        rawMessages, orbitSpoken.rows, orbitLive,
+    ) else rawMessages
+    fun confirmedHiddenSteps(): Set<Long> =
+        if (orbitSpoken?.cardsReady == true) messages.asSequence()
+            .filter(com.ai.assistance.operit.ui.features.chat.components.OrbitSpeech::hidden)
+            .map { it.timestamp }.toSet()
+        else emptySet()
     // Orbit types only while it answers the user's own words, not a reaction or a background task.
     val userWaitingChatIds = chatCore?.getMessageProcessingDelegate()?.userWaitingChatIds?.collectAsState()?.value.orEmpty()
     val messagesCount = messages.size
@@ -813,7 +853,7 @@ internal fun ChatMessagesView(
             if (orbitLook) emptyList() else messages, currentChatId,
             enabled = !orbitLook,
             metadata = processMetadata,
-            loadProcess = { key -> chatCore?.loadTranscriptProcess(key) },
+            loadProcess = { key, earlier -> chatCore?.loadTranscriptProcess(key, earlier, viewport = viewport) },
         )
     // Messages sent from the window into Orbit's running reply (or waiting for it to finish) show as
     // sent at once; each steps aside when its row is in, keyed by its own id so equal texts stay two.
@@ -892,7 +932,7 @@ internal fun ChatMessagesView(
                 items = renderItems,
                 key = { renderIndex, item ->
                     when (item) {
-                        is com.ai.assistance.operit.data.model.ChatMessage -> "${item.sender}:${item.timestamp}"
+                        is ChatMessage -> FloatingMessageKey(currentChatId, item.sender, item.timestamp)
                         FloatingLoadOlderItem -> "floating_load_older_history"
                         FloatingLoadNewerItem -> "floating_load_newer_history"
                         FloatingLoadingItem -> "floating_loading_indicator"
@@ -913,7 +953,7 @@ internal fun ChatMessagesView(
                                         !isLoadingDisplayWindow &&
                                         chatCore != null
                                     ) {
-                                        chatCore.loadOlderMessagesForCurrentChat()
+                                        chatCore.loadOlderMessagesForCurrentChat(viewport = viewport, hiddenSteps = confirmedHiddenSteps())
                                     }
                                 }
                                 .padding(vertical = 16.dp),
@@ -935,7 +975,7 @@ internal fun ChatMessagesView(
                                         !isLoadingDisplayWindow &&
                                         chatCore != null
                                     ) {
-                                        chatCore.loadNewerMessagesForCurrentChat()
+                                        chatCore.loadNewerMessagesForCurrentChat(viewport = viewport, hiddenSteps = confirmedHiddenSteps())
                                     }
                                 }
                                 .padding(vertical = 16.dp),
@@ -956,7 +996,12 @@ internal fun ChatMessagesView(
                         com.ai.assistance.operit.ui.features.chat.components.ResponseProcessMessage(
                             responseProcessState, actualIndex, appearance.aiTextColor,
                         ) { messageIndex ->
-                        val floatingMessage = messages[messageIndex]
+                        val stored = messages[messageIndex]
+                        val live = if (stored.timestamp == orbitStreaming?.timestamp)
+                            orbitLive.value?.takeIf { it.first == stored.timestamp } else null
+                        val floatingMessage = remember(stored, live) {
+                            if (live == null) stored else stored.copy(content = live.second)
+                        }
                         // The time goes above the message's first part only.
                         val timeLine = if (messageIndex == actualIndex) orbitTimeRows["${item.sender}:${item.timestamp}"] else null
                         FloatingMessageItem(
@@ -1213,6 +1258,8 @@ private fun InputDialogHeader(viewModel: FloatingChatWindowModeViewModel) {
 /** 附件列表 */
 @Composable
 private fun AttachmentsList(floatContext: FloatContext) {
+    val target = floatContext.composerTarget ?: return
+    if (!floatContext.isComposerTargetCurrent(target)) return
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1223,7 +1270,7 @@ private fun AttachmentsList(floatContext: FloatContext) {
         floatContext.attachments.forEach { attachment ->
             AttachmentChip(
                 attachmentInfo = attachment,
-                onRemove = { floatContext.onRemoveAttachment?.invoke(attachment.filePath) },
+                onRemove = { floatContext.removeFrom(target, attachment.filePath) },
                 onInsert = { }
             )
         }
@@ -1236,16 +1283,36 @@ private fun ColumnScope.InputTextField(
     floatContext: FloatContext,
     _viewModel: FloatingChatWindowModeViewModel
 ) {
-    val focusRequester = remember { FocusRequester() }
+    val target = floatContext.composerTarget
+    val ready = floatContext.isComposerTargetCurrent(target)
+    val focusRequester = remember(target) { FocusRequester() }
+    // Fixed when this box appears: the mode only changes by leaving it, so a box still drawn
+    // while it animates out keeps the mode it was made for.
+    val mountedMode = remember { floatContext.windowState?.modeGeneration }
+    // What this box showed when it was drawn; the live draft may already be another chat's.
+    val shownContent = floatContext.userMessage.isNotBlank() || floatContext.attachments.isNotEmpty()
+    fun send() {
+        if (!floatContext.isComposerTargetCurrent(target) || mountedMode != floatContext.windowState?.modeGeneration) {
+            if (shownContent) floatContext.showSendRejection(null)
+            return
+        }
+        if (floatContext.userMessage.isBlank() && floatContext.attachments.isEmpty()) return
+        floatContext.sendTo(target, floatContext.userMessage, PromptFunctionType.CHAT) {
+            if (floatContext.isComposerTargetCurrent(target)) {
+                floatContext.showInputDialog = false
+                floatContext.showAttachmentPanel = false
+            }
+        }
+    }
 
     // 检测 AI 是否正在处理消息 - 使用 chatService 的 isLoading 状态
     val isProcessing =
-        floatContext.chatService?.getChatCore()?.isLoading?.collectAsState()?.value ?: false
+        floatContext.chatService?.getChatCoreOrNull()?.isLoading?.collectAsState()?.value ?: false
 
-    DisposableEffect(floatContext.showInputDialog) {
-        if (floatContext.showInputDialog) {
-            floatContext.coroutineScope.launch {
-                delay(300)
+    LaunchedEffect(floatContext.showInputDialog, target) {
+        if (floatContext.showInputDialog && ready) {
+            delay(300)
+            if (floatContext.isComposerTargetCurrent(target)) {
                 try {
                     focusRequester.requestFocus()
                 } catch (e: Exception) {
@@ -1253,7 +1320,6 @@ private fun ColumnScope.InputTextField(
                 }
             }
         }
-        onDispose {}
     }
 
     Box(
@@ -1262,8 +1328,9 @@ private fun ColumnScope.InputTextField(
             .weight(1f)
     ) {
         OutlinedTextField(
-            value = floatContext.userMessage,
-            onValueChange = { floatContext.userMessage = it },
+            value = if (ready) floatContext.userMessage else "",
+            enabled = ready,
+            onValueChange = { floatContext.updateDraft(target, it) },
             placeholder = { Text(stringResource(R.string.floating_enter_your_question)) },
             modifier = Modifier
                 .fillMaxSize()
@@ -1275,17 +1342,7 @@ private fun ColumnScope.InputTextField(
                 autoCorrectEnabled = true
             ),
             keyboardActions = KeyboardActions(
-                onSend = {
-                    if (floatContext.userMessage.isNotBlank() || floatContext.attachments.isNotEmpty()) {
-                        floatContext.onSendMessage?.invoke(
-                            floatContext.userMessage,
-                            PromptFunctionType.CHAT
-                        )
-                        floatContext.userMessage = ""
-                        floatContext.showInputDialog = false
-                        floatContext.showAttachmentPanel = false
-                    }
-                }
+                onSend = { send() }
             ),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -1297,22 +1354,8 @@ private fun ColumnScope.InputTextField(
         // 发送/取消按钮
         FloatingActionButton(
             onClick = {
-                when {
-                    isProcessing -> {
-                        // 取消当前消息处理
-                        floatContext.onCancelMessage?.invoke()
-                    }
-
-                    floatContext.userMessage.isNotBlank() || floatContext.attachments.isNotEmpty() -> {
-                        // 发送消息
-                        floatContext.onSendMessage?.invoke(
-                            floatContext.userMessage,
-                            PromptFunctionType.CHAT
-                        )
-                        floatContext.userMessage = ""
-                        floatContext.showInputDialog = false
-                        floatContext.showAttachmentPanel = false
-                    }
+                if (floatContext.isComposerTargetCurrent(target)) {
+                    if (isProcessing) floatContext.onCancelMessage?.invoke() else send()
                 }
             },
             modifier = Modifier

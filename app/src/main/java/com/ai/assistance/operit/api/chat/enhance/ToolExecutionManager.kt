@@ -1065,7 +1065,7 @@ object ToolExecutionManager {
             return ToolCallRepairRouter.route(raw)?.invocation ?: raw
         }
         fun diagnosticKey(invocation: ToolInvocation) = "$errorBatchId:${invocation.callId ?: invocation.invocationIndex}"
-        val recordDiagnostic: (ToolInvocation, ToolResult) -> Unit = { invocation, result ->
+        val recordDiagnostic: suspend (ToolInvocation, ToolResult) -> Unit = { invocation, result ->
             try {
                 // Use original parameters and the declaration captured BEFORE execution: a tool
                 // can change its package's active state while running.
@@ -1075,7 +1075,13 @@ object ToolExecutionManager {
                     result = result,
                     occurredAt = System.currentTimeMillis(),
                     undeclaredParameters = parameterObservers[diagnosticKey(invocation)]?.snapshot().orEmpty(),
-                )?.let { ToolErrorRepository.getInstance(context).record(it) }
+                )?.let {
+                    // Batch cleanup also publishes NOT_EXECUTED results under NonCancellable.
+                    // No terminal tool outcome should wait for the diagnostic writer.
+                    ToolErrorRepository.getInstance(context).record(it, waitForSpace = false)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 ToolErrorRepository.getInstance(context).reportRecordingFailure(e)
             }
@@ -1793,11 +1799,6 @@ object ToolExecutionManager {
                         durationMs = durationMs,
                         state = terminalState,
                     )
-                    if (failure !is SubagentLoopRejectedException) {
-                        recordDiagnostic(invocation, failedResult.copy(
-                            error = "Tool execution failed: ${failure.message ?: failure::class.java.simpleName}",
-                        ))
-                    }
                     try {
                         emitFinalResult(collector, failedResult)
                     } catch (emitError: Exception) {
@@ -1805,6 +1806,11 @@ object ToolExecutionManager {
                             TAG,
                             "Failed to persist failed tool result: ${emitError.message}",
                         )
+                    }
+                    if (failure !is SubagentLoopRejectedException) {
+                        recordDiagnostic(invocation, failedResult.copy(
+                            error = "Tool execution failed: ${failure.message ?: failure::class.java.simpleName}",
+                        ))
                     }
                 }
             }
@@ -1871,12 +1877,13 @@ object ToolExecutionManager {
         runtimeContext: ToolRuntimeContext,
         timingScopeId: String?,
         deferredResultSink: java.util.concurrent.ConcurrentMap<ToolInvocation, ToolResult>? = null,
-        recordDiagnostic: (ToolInvocation, ToolResult) -> Unit,
+        recordDiagnostic: suspend (ToolInvocation, ToolResult) -> Unit,
     ): ToolResult {
         val toolName = invocation.tool.name
         val displayToolName = resolveDisplayToolName(invocation.tool)
 
-        return withContext(toolRuntimeContextElement(runtimeContext)) {
+        var diagnosticResult: ToolResult? = null
+        val published = withContext(toolRuntimeContextElement(runtimeContext)) {
             var startedAtElapsedMs: Long? = null
             val collectedResults = BoundedToolResultAccumulator()
             var diagnosticError: String? = null
@@ -1934,7 +1941,6 @@ object ToolExecutionManager {
                         durationMs = null,
                         state = ToolExecutionState.NOT_EXECUTED,
                     )
-                    recordDiagnostic(invocation, changedResult)
                     publishResult(changedResult)
                     return@withContext changedResult
                 }
@@ -1959,7 +1965,6 @@ object ToolExecutionManager {
                         durationMs = null,
                         state = ToolExecutionState.NOT_EXECUTED,
                     )
-                    recordDiagnostic(invocation, notAvailableResult)
                     publishResult(notAvailableResult)
                     return@withContext notAvailableResult
                 }
@@ -2023,7 +2028,6 @@ object ToolExecutionManager {
                         durationMs = durationMs,
                         state = ToolExecutionState.COMPLETED,
                     )
-                    recordDiagnostic(invocation, emptyResult)
                     publishResult(emptyResult)
                     return@withContext emptyResult
                 }
@@ -2052,8 +2056,8 @@ object ToolExecutionManager {
                     durationMs = durationMs,
                     state = ToolExecutionState.COMPLETED,
                 )
-                recordDiagnostic(invocation, finalResult.copy(error = masked(diagnosticError)))
                 publishResult(finalResult)
+                diagnosticResult = finalResult.copy(error = masked(diagnosticError))
                 return@withContext finalResult
             } catch (cancellation: CancellationException) {
                 val start = startedAtElapsedMs
@@ -2096,6 +2100,10 @@ object ToolExecutionManager {
                 }
             }
         }
+        // A stop during diagnostic recording cannot re-enter the handler for an interrupted
+        // execution and overwrite the real result (including a parallel worker's saved result).
+        recordDiagnostic(invocation, diagnosticResult ?: published)
+        return published
     }
 
     /**

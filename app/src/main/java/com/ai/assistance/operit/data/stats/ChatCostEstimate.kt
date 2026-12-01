@@ -4,7 +4,6 @@ import android.content.Context
 import com.ai.assistance.operit.data.collects.DefaultModelPricingCollect
 import com.ai.assistance.operit.data.collects.PricingCurrency
 import com.ai.assistance.operit.data.db.AppDatabase
-import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.preferences.ApiPreferences
 import com.ai.assistance.operit.data.pricing.ModelPricingCatalogRepository
 import kotlinx.coroutines.Dispatchers
@@ -12,20 +11,27 @@ import kotlinx.coroutines.withContext
 
 data class ChatCostEstimate(val cny: Double, val incomplete: Boolean)
 
+private val kotlinWhitespace = (Char.MIN_VALUE..Char.MAX_VALUE).filter(Char::isWhitespace).joinToString("")
+
 /** A current-price estimate from saved reply usage, not a historical invoice. */
-internal suspend fun estimateChatCost(context: Context, messages: List<ChatMessage>): ChatCostEstimate =
+internal suspend fun estimateChatCost(context: Context, chatId: String): ChatCostEstimate =
     withContext(Dispatchers.IO) {
         ModelPricingCatalogRepository.getInstance(context)
-        val overrides = AppDatabase.getDatabase(context).tokenStatsDao().getAllPriceOverrides()
+        val database = AppDatabase.getDatabase(context)
+        val messages = database.messageDao().getReplyCosts(chatId, kotlinWhitespace)
+        val overrides = database.tokenStatsDao().getAllPriceOverrides()
         val preferences = ApiPreferences.getInstance(context)
         val legacy = preferences.allLegacyPriceSettings()
         val rate = preferences.usdToCnyRateWithEstimate().first
         var total = 0.0
         var incomplete = false
         for (message in messages) {
-            if (message.sender != "ai") continue
+            if (message.missingVariant) {
+                incomplete = true
+                continue
+            }
             if (message.inputTokens <= 0 && message.outputTokens <= 0) {
-                if (message.content.isNotBlank()) incomplete = true
+                if (message.hasText) incomplete = true
                 continue
             }
             val providerModel = "${message.provider}:${message.modelName}"

@@ -16,6 +16,9 @@ internal class CollaborationStopGate {
 
     fun isStopping(root: String): Boolean = root in stopping
 
+    /** Only inspected under the coordinator lock when publishing a new prediction snapshot. */
+    val stoppingRoots: Set<String> get() = stopping
+
     fun begin(root: String): Boolean {
         if (!stopping.add(root)) return false
         generations[root] = (generations[root] ?: 0L) + 1

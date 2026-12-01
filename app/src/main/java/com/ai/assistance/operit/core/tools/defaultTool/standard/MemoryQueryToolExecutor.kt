@@ -48,12 +48,44 @@ class MemoryQueryToolExecutor(private val context: Context) : ToolExecutor {
             "link_memories", "update_memory_link", "delete_memory_link",
         )
 
-        private data class QuerySnapshotState(
+        internal class QuerySnapshotState(
             val id: String,
-            val seenMemoryIds: MutableSet<Long> = ConcurrentHashMap.newKeySet<Long>(),
-            val lock: Any = Any(),
             @Volatile var lastAccessAtMs: Long = System.currentTimeMillis()
-        )
+        ) {
+            private val seenMemoryIds = HashSet<Long>()
+
+            suspend fun <T> readUnseen(
+                rankedIds: List<Long>,
+                limit: Int,
+                load: (List<Long>) -> List<Memory>,
+                format: suspend (Int, List<Memory>) -> T
+            ): T {
+                val reserved = mutableListOf<Long>()
+                val excluded = synchronized(this) {
+                    var count = 0
+                    for (id in rankedIds) {
+                        if (id in seenMemoryIds) count++ else if (reserved.size < limit) reserved.add(id)
+                    }
+                    seenMemoryIds.addAll(reserved)
+                    lastAccessAtMs = System.currentTimeMillis()
+                    count
+                }
+                // Parallel requests see these reservations while ObjectBox reads and formatting run.
+                try {
+                    val loaded = load(reserved)
+                    val result = format(excluded, loaded)
+                    if (loaded.size < reserved.size) {
+                        val found = loaded.mapTo(HashSet()) { it.id }
+                        synchronized(this) { reserved.forEach { if (it !in found) seenMemoryIds.remove(it) } }
+                    }
+                    lastAccessAtMs = System.currentTimeMillis()
+                    return result
+                } catch (failure: Throwable) {
+                    synchronized(this) { reserved.forEach(seenMemoryIds::remove) }
+                    throw failure
+                }
+            }
+        }
 
         private val querySnapshotsByProfile =
             ConcurrentHashMap<String, ConcurrentHashMap<String, QuerySnapshotState>>()
@@ -348,7 +380,7 @@ class MemoryQueryToolExecutor(private val context: Context) : ToolExecutor {
         )
 
         return try {
-            val results = memoryRepository.searchMemories(
+            val resultIds = memoryRepository.searchMemoryIds(
                 query = query,
                 folderPath = folderPath,
                 scoreMode = settings.scoreMode,
@@ -361,27 +393,19 @@ class MemoryQueryToolExecutor(private val context: Context) : ToolExecutor {
                 createdAtEndMs = endTimeMs
             )
 
-            // Keep de-duplication stable even when multiple calls share the same snapshot in parallel.
-            val (excludedBySnapshotCount, returnedMemories) = synchronized(snapshotState.lock) {
-                val excludedCount = results.count { it.id in snapshotState.seenMemoryIds }
-                val unseenResults = results.filterNot { it.id in snapshotState.seenMemoryIds }
-                val selectedResults = unseenResults.take(validLimit)
-                if (selectedResults.isNotEmpty()) {
-                    snapshotState.seenMemoryIds.addAll(selectedResults.map { it.id })
+            val formattedResult = withContext(Dispatchers.IO) {
+                snapshotState.readUnseen(resultIds, validLimit, memoryRepository::loadMemoriesByIds) { excluded, selected ->
+                    buildResultData(
+                        memoryRepository = memoryRepository,
+                        memories = selected,
+                        query = query,
+                        limit = validLimit,
+                        snapshotId = snapshotState.id,
+                        snapshotCreated = snapshotCreated,
+                        excludedBySnapshotCount = excluded
+                    )
                 }
-                snapshotState.lastAccessAtMs = System.currentTimeMillis()
-                excludedCount to selectedResults
             }
-
-            val formattedResult = buildResultData(
-                memoryRepository = memoryRepository,
-                memories = returnedMemories,
-                query = query,
-                limit = validLimit,
-                snapshotId = snapshotState.id,
-                snapshotCreated = snapshotCreated,
-                excludedBySnapshotCount = excludedBySnapshotCount
-            )
             AppLogger.d(TAG, "Memory query result for '$query':\n$formattedResult")
             ToolResult(toolName = tool.name, success = true, result = formattedResult)
         } catch (e: Exception) {

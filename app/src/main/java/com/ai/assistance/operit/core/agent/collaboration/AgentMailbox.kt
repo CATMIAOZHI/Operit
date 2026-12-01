@@ -109,6 +109,9 @@ data class CollaborationAgent(
      * [systemPrompt] still holds both parts.
      */
     val inheritedSystem: String = "",
+    /** Content-addressed context and answer in a v4 store. Legacy projections use their tree name. */
+    internal val detailFile: String? = null,
+    internal val answerFile: String? = null,
 ) {
     /** The whole system prompt: the inherited part, then the agent's own. */
     fun fullSystemPrompt(): String = CollaborationPromptHistory.withInheritedSystem(inheritedSystem, systemPrompt)
@@ -144,7 +147,7 @@ data class CollaborationState(
         copy(agents = agents.map {
             if (it.chatId in chatIds && !it.archived) it.copy(
                 archived = true, messages = emptyList(), systemPrompt = "", inheritedSystem = "", inheritedHistory = emptyList(),
-                finalAnswer = null, lastError = null,
+                finalAnswer = null, lastError = null, detailFile = null, answerFile = null,
             ) else it
         })
 

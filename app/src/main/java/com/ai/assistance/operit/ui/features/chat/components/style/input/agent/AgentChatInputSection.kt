@@ -896,12 +896,12 @@ fun AgentChatInputSection(
                     ) { pasteModifier ->
                     val longPaste = rememberLongPasteAsAttachment(
                         userMessage, !isProcessing || allowTextInputWhileProcessing,
-                        actualViewModel::handleLongPaste, onUserMessageChange,
+                        { next, pasted, shown -> actualViewModel.handleLongPaste(next, pasted, shown, currentChatId) }, onUserMessageChange,
                     )
                     ComposerPredictionTextField(
                         value = userMessage,
                         prediction = composerPrediction,
-                        onAcceptPrediction = actualViewModel::acceptComposerPrediction,
+                        onAcceptPrediction = { actualViewModel.acceptComposerPrediction(it, currentChatId) },
                         onValueChange = longPaste,
                         visualTransformation = composerTransformation,
                         placeholder = {
@@ -1215,12 +1215,12 @@ fun AgentChatInputSection(
                         ) { pasteModifier ->
                         val longPaste = rememberLongPasteAsAttachment(
                             userMessage, !isProcessing || allowTextInputWhileProcessing,
-                            actualViewModel::handleLongPaste, onUserMessageChange,
+                            { next, pasted, shown -> actualViewModel.handleLongPaste(next, pasted, shown, currentChatId) }, onUserMessageChange,
                         )
                         ComposerPredictionTextField(
                             value = userMessage,
                             prediction = composerPrediction,
-                            onAcceptPrediction = actualViewModel::acceptComposerPrediction,
+                            onAcceptPrediction = { actualViewModel.acceptComposerPrediction(it, currentChatId) },
                             onValueChange = longPaste,
                             visualTransformation = composerTransformation,
                             placeholder = {
@@ -1577,7 +1577,7 @@ fun AgentChatInputSection(
                     value = userMessage,
                     composerPrediction = composerPrediction,
                     onAcceptPrediction = { expected ->
-                        if (actualViewModel.acceptComposerPrediction(expected)) actualViewModel.userMessage.value else null
+                        if (actualViewModel.acceptComposerPrediction(expected, currentChatId)) actualViewModel.userMessage.value else null
                     },
                     onValueChange = onUserMessageChange,
                     onDismiss = { showFullscreenInput.value = false },

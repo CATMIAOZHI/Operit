@@ -9,6 +9,7 @@ import com.ai.assistance.operit.data.model.ToolParameterSchema
 import com.ai.assistance.operit.data.model.ToolPrompt
 import com.ai.assistance.operit.data.model.ToolResult
 import com.ai.assistance.operit.data.preferences.OrbitPreferences
+import com.ai.assistance.operit.data.preferences.OrbitProfile
 import com.ai.assistance.operit.data.preferences.OrbitSettings
 
 /** Tools that only an Orbit can use, in its own chat. */
@@ -161,7 +162,19 @@ internal object OrbitTools {
     }
 
     suspend fun promptParts(context: Context, chatId: String?, useEnglish: Boolean, useToolCallApi: Boolean = false): PromptParts? {
+        val orbit = preparePromptOwner(context, chatId, useEnglish) ?: return null
+        return promptParts(context, chatId, orbit, useEnglish, useToolCallApi)
+    }
+
+    /** Tool-accessible docs and templates also need initialization when using a saved model prefix. */
+    suspend fun preparePromptOwner(context: Context, chatId: String?, useEnglish: Boolean): OrbitProfile? {
         val orbit = com.ai.assistance.operit.features.orbit.OrbitMemoryScope.owner(context, chatId) ?: return null
+        com.ai.assistance.operit.features.orbit.OrbitDocs.ensure(context, orbit.id, useEnglish)
+        com.ai.assistance.operit.features.orbit.OrbitFiles.ensureTemplatesOnce(context, orbit.id)
+        return orbit
+    }
+
+    suspend fun promptParts(context: Context, chatId: String?, orbit: OrbitProfile, useEnglish: Boolean, useToolCallApi: Boolean): PromptParts {
         val name = orbit.name.replace("<", "").replace(">", "").trim()
         val body =
             if (useEnglish) {
@@ -190,10 +203,6 @@ internal object OrbitTools {
                 .joinToString("\n")
         } else controls.joinToString("\n")
         val files = com.ai.assistance.operit.features.orbit.OrbitPromptFiles
-        // The handbook tells Orbit to read docs/ in its folder; put the built-in copy there first.
-        com.ai.assistance.operit.features.orbit.OrbitDocs.ensure(context, orbit.id, useEnglish)
-        // Notebooks are read and edited with the app's file tools, which need a real file to open.
-        com.ai.assistance.operit.features.orbit.OrbitFiles.ensureTemplatesOnce(context, orbit.id)
         // File text is data inside our tags, so escape it the way memory notes are escaped.
         fun escape(text: String) = text.trim().replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         val handbook = "<orbit_handbook source=\"PROMPT.md\">\n${escape(files.prompt(context, orbit.id))}\n</orbit_handbook>"

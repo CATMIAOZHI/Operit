@@ -29,6 +29,7 @@ internal data class TranscriptRow(
     val cardFirst: Boolean = true,
     val cardLast: Boolean = true,
     val cardKey: String? = null,
+    val loadEarlier: Boolean = false,
 )
 
 /**
@@ -83,27 +84,35 @@ internal fun splitReplyStatsSources(rows: List<TranscriptRow>, messages: List<Ch
 }
 
 /** Drawing continuity also applies while the turn is streaming, before a collapse group exists. */
-private fun transcriptCardKey(messages: List<ChatMessage>, index: Int): String? {
-    val message = messages.getOrNull(index) ?: return null
+private fun transcriptCardKeys(messages: List<ChatMessage>): Array<String?> {
+    val keys = arrayOfNulls<String>(messages.size)
     fun assistantKey(row: ChatMessage) =
         if (row.sentAt > 0) "turn:${row.sentAt}" else "message:${row.timestamp}"
-    if (message.sender == "ai") return assistantKey(message)
-    if (!message.displayMode.isCollaborationEvent) return null
-    val before = (index - 1 downTo 0).firstOrNull { !messages[it].displayMode.isCollaborationEvent }
-        ?.let { messages[it] }
-    if (before?.sender == "ai" && before.displayMode != com.ai.assistance.operit.data.model.ChatMessageDisplayMode.NORMAL) {
-        return assistantKey(before)
+    var previousIntermediate: String? = null
+    for ((index, message) in messages.withIndex()) {
+        if (message.sender == "ai") keys[index] = assistantKey(message)
+        else if (message.displayMode.isCollaborationEvent) keys[index] = previousIntermediate
+        if (!message.displayMode.isCollaborationEvent) {
+            previousIntermediate = keys[index]?.takeIf {
+                message.displayMode != com.ai.assistance.operit.data.model.ChatMessageDisplayMode.NORMAL
+            }
+        }
     }
-    val after = (index + 1 until messages.size).firstOrNull { !messages[it].displayMode.isCollaborationEvent }
-        ?.let { messages[it] }
-    return after?.takeIf { it.sender == "ai" }?.let(::assistantKey)
+    var nextAssistant: String? = null
+    for (index in messages.indices.reversed()) {
+        if (!messages[index].displayMode.isCollaborationEvent) nextAssistant = keys[index]
+        else if (keys[index] == null) keys[index] = nextAssistant
+    }
+    return keys
 }
 
 /** Summary keys survive body paging and completion, unlike the first visible process message. */
 internal fun transcriptRows(
     messages: List<ChatMessage>,
     state: ResponseProcessState,
-): List<TranscriptRow> = buildList<TranscriptRow> {
+): List<TranscriptRow> {
+    val keys = transcriptCardKeys(messages)
+    return buildList<TranscriptRow> {
         val occurrences = mutableMapOf<Long, Int>()
         messages.forEachIndexed { index, message ->
             val occurrence = occurrences.getOrDefault(message.timestamp, 0)
@@ -117,6 +126,10 @@ internal fun transcriptRows(
                     add(TranscriptRow("process:${group.key}", group.headerIndex, ResponseMessageSection.HEADER, group))
                 }
                 if (state.isExpanded(group.key) || index == group.finalIndex) {
+                    if (index == group.firstIndex && state.isExpanded(group.key) && state.hasEarlier(group.key)) {
+                        add(TranscriptRow("earlier:${group.key}", -1, ResponseMessageSection.BODY, group,
+                            loadMore = true, loadEarlier = true))
+                    }
                     if (index == group.finalIndex && state.isExpanded(group.key) && state.hasMore(group.key)) {
                         add(TranscriptRow("more:${group.key}", -1, ResponseMessageSection.BODY, group, true))
                     }
@@ -125,4 +138,5 @@ internal fun transcriptRows(
                 }
             }
         }
-    }.map { row -> row.copy(cardKey = row.group?.key?.let { "group:$it" } ?: transcriptCardKey(messages, row.messageIndex)) }
+    }.map { row -> row.copy(cardKey = row.group?.key?.let { "group:$it" } ?: keys.getOrNull(row.messageIndex)) }
+}

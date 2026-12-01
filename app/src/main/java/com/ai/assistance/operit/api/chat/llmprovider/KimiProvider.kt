@@ -51,6 +51,8 @@ open class KimiProvider(
     private val requestProviderType = providerType
     private val requestEndpointHost = runCatching { java.net.URI(apiEndpoint).host }.getOrNull().orEmpty()
 
+    protected open fun applyAccountRequestOptions(json: JSONObject) = Unit
+
     override fun createRequestBody(
         context: Context,
         chatHistory: List<PromptTurn>,
@@ -76,6 +78,7 @@ open class KimiProvider(
             val jsonObject =
                 super.createRequestBodyInternal(context, chatHistory, automaticReasoning.modelParameters, stream, availableTools, preserveThinkInHistory)
             applyThinkingParams(jsonObject)
+            applyAccountRequestOptions(jsonObject)
             return createJsonRequestBody(jsonObject)
         }
 
@@ -166,6 +169,7 @@ open class KimiProvider(
             jsonObject
         }
 
+        applyAccountRequestOptions(jsonObject)
         return createJsonRequestBody(jsonObject)
     }
 

@@ -87,6 +87,7 @@ class TopBarTitleContent(val content: @Composable () -> Unit)
 
 val LocalTopBarTitleContent = compositionLocalOf<(TopBarTitleContent?) -> Unit> { {} }
 val LocalAppNavigationModel = compositionLocalOf<AppNavigationModel?> { null }
+internal val LocalActiveRouteId = compositionLocalOf<(() -> String)?> { null }
 
 enum class NavigationTransitionSource {
     DEFAULT,
@@ -604,6 +605,7 @@ fun OperitApp(
         }
         CompositionLocalProvider(
             LocalAppNavigationModel provides navigationModel,
+            LocalActiveRouteId provides remember(routerState) { { routerState.currentEntry.instanceId } },
             LocalRouteBackGuardRegistry provides routeBackGuardRegistry,
             LocalTopBarActions provides { actions: @Composable RowScope.() -> Unit ->
                 topBarActions = actions

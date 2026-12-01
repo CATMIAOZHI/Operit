@@ -13,7 +13,6 @@ import com.ai.assistance.operit.ui.theme.isLiquidGlassSupported
 import com.ai.assistance.operit.ui.theme.isWaterGlassSupported
 
 
-import android.annotation.SuppressLint
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -87,8 +86,6 @@ import com.ai.assistance.operit.ui.floating.FloatingMode
 import com.ai.assistance.operit.ui.floating.ReadOnlyTranscriptNotice
 import com.ai.assistance.operit.ui.floating.rememberIsReadOnlyTranscript
 import com.ai.assistance.operit.ui.floating.ui.window.viewmodel.FloatingChatWindowModeViewModel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
@@ -105,10 +102,12 @@ fun FloatingChatWindowInputControls(
         return
     }
     if (floatContext.showAttachmentPanel && !floatContext.showInputDialog) {
-        AttachmentPanelOverlay(floatContext, viewModel)
+        AttachmentPanelOverlay(floatContext)
     }
     if (!floatContext.showInputDialog && floatContext.onSendMessage != null) {
-        BottomInputBar(floatContext, viewModel)
+        androidx.compose.runtime.key(floatContext.composerTarget) {
+            BottomInputBar(floatContext, viewModel)
+        }
     }
 }
 
@@ -119,6 +118,11 @@ private fun BottomInputBar(
     viewModel: FloatingChatWindowModeViewModel
 ) {
     val context = LocalContext.current
+    val target = floatContext.composerTarget
+    // Fixed when this bar appears: the mode only changes by leaving it, so a bar still drawn
+    // while it animates out keeps the mode it was made for.
+    val mountedMode = remember { floatContext.windowState?.modeGeneration }
+    val ready = floatContext.isComposerTargetCurrent(target)
     val preferences = remember(context) { UserPreferencesManager.getInstance(context) }
     // Orbit keeps its own default input box, whatever style normal chats use.
     val orbitLook = com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatLook.current
@@ -141,7 +145,7 @@ private fun BottomInputBar(
     val focusManager = LocalFocusManager.current
     var isInputFocused by remember { mutableStateOf(false) }
     val hasContent = floatContext.userMessage.isNotBlank() || floatContext.attachments.isNotEmpty()
-    val core = floatContext.chatService?.getChatCore()
+    val core = floatContext.chatService?.getChatCoreOrNull()
     val isProcessing = core?.isLoading?.collectAsState()?.value ?: false
     val currentChatId = core?.currentChatId?.collectAsState()?.value
     val userWaitingChatIds = core?.getMessageProcessingDelegate()?.userWaitingChatIds?.collectAsState()?.value.orEmpty()
@@ -156,11 +160,11 @@ private fun BottomInputBar(
                 floatContext.userMessage,
                 androidx.compose.ui.text.TextRange(floatContext.userMessage.length),
             ),
-        ) { floatContext.userMessage = it.text }
+        ) { floatContext.updateDraft(target, it.text) }
     } else null
     val dictating = dictation?.isActive == true
     fun startDictation() {
-        if (dictation == null) return
+        if (dictation == null || !floatContext.isComposerTargetCurrent(target)) return
         if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) !=
             android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
@@ -187,10 +191,17 @@ private fun BottomInputBar(
     }
     fun send() {
         if ((isProcessing && !orbitLook) || !hasContent) return
-        floatContext.onSendMessage?.invoke(floatContext.userMessage, PromptFunctionType.CHAT)
-        floatContext.userMessage = ""
-        floatContext.showAttachmentPanel = false
-        releaseFocus()
+        // A keyboard's send can arrive after the window changed mode; that box is gone.
+        if (mountedMode != floatContext.windowState?.modeGeneration) {
+            floatContext.showSendRejection(null)
+            return
+        }
+        floatContext.sendTo(target, floatContext.userMessage, PromptFunctionType.CHAT) {
+            if (floatContext.isComposerTargetCurrent(target)) {
+                floatContext.showAttachmentPanel = false
+                releaseFocus()
+            }
+        }
     }
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose { AIForegroundService.setWakeListeningSuspendedForIme(context, false) }
@@ -233,8 +244,9 @@ private fun BottomInputBar(
             return
         }
         BasicTextField(
-            value = floatContext.userMessage,
-            onValueChange = { floatContext.userMessage = it },
+            enabled = ready,
+            value = if (ready) floatContext.userMessage else "",
+            onValueChange = { floatContext.updateDraft(target, it) },
             modifier = modifier.heightIn(min = 44.dp)
                 .onFocusChanged { isInputFocused = it.isFocused },
             textStyle = textStyle.copy(color = MaterialTheme.colorScheme.onSurface),
@@ -274,7 +286,8 @@ private fun BottomInputBar(
             }
             return
         }
-        IconButton(onClick = {
+        IconButton(enabled = ready, onClick = {
+            if (!floatContext.isComposerTargetCurrent(target)) return@IconButton
             releaseFocus()
             viewModel.toggleAttachmentPanel()
         }, modifier = Modifier.size(48.dp).clip(CircleShape).background(
@@ -296,8 +309,9 @@ private fun BottomInputBar(
             val keepHeard = !busy && !recording && dictation.errorText != null && dictation.liveText.isNotBlank()
             val busyText = dictation.statusText.ifBlank { stringResource(R.string.voice_draft_hint) }
             IconButton(
-                enabled = !busy,
+                enabled = ready && !busy,
                 onClick = {
+                    if (!floatContext.isComposerTargetCurrent(target)) return@IconButton
                     when {
                         recording -> dictation.finishRecording()
                         keepHeard -> dictation.confirmNow()
@@ -326,7 +340,12 @@ private fun BottomInputBar(
             }
             return
         }
-        IconButton(onClick = {
+        IconButton(enabled = ready, onClick = {
+            if (!floatContext.isComposerTargetCurrent(target)) {
+                // The chat changed under the tap: a send the user saw is answered, not dropped.
+                if (!showCancel && hasContent) floatContext.showSendRejection(null)
+                return@IconButton
+            }
             when {
                 showCancel -> floatContext.onCancelMessage?.invoke()
                 hasContent -> send()
@@ -364,11 +383,11 @@ private fun BottomInputBar(
             .clip(shape).background(if (liquidEnabled || waterEnabled) Color.Transparent else surface)
             .padding(horizontal = if (agent) 12.dp else 14.dp, vertical = 6.dp),
     ) {
-        if (floatContext.attachments.isNotEmpty()) {
+        if (ready && floatContext.attachments.isNotEmpty()) {
             LazyRow(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 items(floatContext.attachments) { attachment ->
                     AttachmentChip(attachmentInfo = attachment, onInsert = {},
-                        onRemove = { floatContext.onRemoveAttachment?.invoke(attachment.filePath) })
+                        onRemove = { floatContext.removeFrom(target, attachment.filePath) })
                 }
             }
         }
@@ -391,41 +410,31 @@ private fun BottomInputBar(
 }
 
 /** 附件面板覆盖层 */
-@SuppressLint("SuspiciousIndentation")
 @Composable
-private fun AttachmentPanelOverlay(
-    floatContext: FloatContext,
-    viewModel: FloatingChatWindowModeViewModel
-) {
+private fun AttachmentPanelOverlay(floatContext: FloatContext) {
+    val target = floatContext.composerTarget ?: return
+    if (!floatContext.isComposerTargetCurrent(target)) return
+    fun attach(request: String) {
+        if (!floatContext.isComposerTargetCurrent(target)) return
+        floatContext.attachTo(target, request)
+        floatContext.showAttachmentPanel = false
+    }
     FloatingAttachmentPanel(
         visible = floatContext.showAttachmentPanel,
-        onAttachScreenContent = {
-            floatContext.coroutineScope.launch {
-                floatContext.onAttachmentRequest?.invoke("screen_capture")
-            delay(500)
-                floatContext.showAttachmentPanel = false
-            }
-        },
-        onAttachNotifications = {
-            floatContext.coroutineScope.launch {
-            floatContext.onAttachmentRequest?.invoke("notifications_capture")
-            delay(500)
-                floatContext.showAttachmentPanel = false
-            }
-        },
-        onAttachLocation = {
-            floatContext.coroutineScope.launch {
-                floatContext.onAttachmentRequest?.invoke("location_capture")
-            delay(500)
-                floatContext.showAttachmentPanel = false
-            }
-        },
+        onAttachScreenContent = { attach("screen_capture") },
+        onAttachNotifications = { attach("notifications_capture") },
+        onAttachLocation = { attach("location_capture") },
         onAttachScreenOcr = {
-            floatContext.onModeChange(FloatingMode.SCREEN_OCR)
-            floatContext.showAttachmentPanel = false
+            if (floatContext.isComposerTargetCurrent(target)) {
+                floatContext.startScreenOcr(target)
+                floatContext.showAttachmentPanel = false
+            }
         },
         onAttachPackage = {
-            floatContext.showPackageSelector = true
+            if (floatContext.isComposerTargetCurrent(target)) {
+                floatContext.packageSelectorTarget = target
+                floatContext.showPackageSelector = true
+            }
         },
         onDismiss = { floatContext.showAttachmentPanel = false }
     )

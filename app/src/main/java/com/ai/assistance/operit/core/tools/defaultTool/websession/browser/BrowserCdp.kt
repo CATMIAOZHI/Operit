@@ -233,9 +233,11 @@ internal object BrowserCdp {
     }
 
     /** The visible page as DevTools composites it, in device pixels; null when it cannot. */
-    fun captureViewportPng(connection: CdpConnection): ByteArray? =
+    fun captureViewport(connection: CdpConnection, jpeg: Boolean): ByteArray? =
         runCatching {
-            val result = connection.send("Page.captureScreenshot", JSONObject().put("format", "png"), 5_000L)
+            val params = if (jpeg) JSONObject().put("format", "jpeg").put("quality", 92)
+                         else JSONObject().put("format", "png")
+            val result = connection.send("Page.captureScreenshot", params, 5_000L)
             Base64.decode(result.getString("data"), Base64.DEFAULT)
         }.getOrNull()
 }
@@ -335,7 +337,8 @@ internal class EngineCdpConnection(private val devTools: BrowserDevTools) : CdpC
             runCatching {
                 if (reply.isDone) return@runCatching
                 dropIfUnsent.set(devTools.execute(method, params.toString()) { ok, json -> reply.complete(ok to json) })
-                // An off-screen page answers a screenshot with its next frame; ask for one.
+                // Wake the native compositor for its CDP response. A hidden View discards this paint
+                // without copying pixels unless a separate View fallback is waiting.
                 if (method == "Page.captureScreenshot") devTools.requestFrame()
             }.onFailure { reply.complete(false to JSONObject().put("message", it.message ?: "DevTools error").toString()) }
         }

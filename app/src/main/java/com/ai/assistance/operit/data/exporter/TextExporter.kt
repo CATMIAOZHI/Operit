@@ -32,7 +32,7 @@ object TextExporter {
         val writer = StringWriter()
         writeMultipleHeader(
             context = context,
-            chatHistories = chatHistories,
+            chatCount = chatHistories.size,
             totalMessageCount = chatHistories.sumOf { it.messages.size },
             writer = writer,
         )
@@ -51,7 +51,7 @@ object TextExporter {
      */
     fun writeMultipleHeader(
         context: Context,
-        chatHistories: List<ChatHistory>,
+        chatCount: Int,
         totalMessageCount: Int,
         writer: Writer,
     ) {
@@ -66,7 +66,7 @@ object TextExporter {
                 java.time.LocalDateTime.now().format(dateFormatter)
             )
         )
-        writer.appendLine(context.getString(R.string.export_conversation_count, chatHistories.size))
+        writer.appendLine(context.getString(R.string.export_conversation_count, chatCount))
         writer.appendLine(context.getString(R.string.export_total_message_count, totalMessageCount))
         writer.appendLine()
         writer.appendLine("=".repeat(60))

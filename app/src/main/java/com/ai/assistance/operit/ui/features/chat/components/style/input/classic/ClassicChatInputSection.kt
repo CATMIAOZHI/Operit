@@ -167,6 +167,7 @@ fun ClassicChatInputSection(
     onDeletePendingQueueMessage: (Long) -> Unit = {},
     onEditPendingQueueMessage: (Long) -> Unit = {},
     onSteerPendingQueueMessage: (Long) -> Unit = {},
+    currentChatId: String? = actualViewModel.currentChatId.value,
 ) {
     val showTokenLimitDialog = remember { mutableStateOf(false) }
     val showFullscreenInput = remember { mutableStateOf(false) }
@@ -836,7 +837,8 @@ fun ClassicChatInputSection(
                     onAttach = onAttachmentRequest,
                 ) { pasteModifier ->
                 val longPaste = rememberLongPasteAsAttachment(
-                    userMessage, classicInputEnabled, actualViewModel::handleLongPaste, onUserMessageChange,
+                    userMessage, classicInputEnabled,
+                    { next, pasted, shown -> actualViewModel.handleLongPaste(next, pasted, shown, currentChatId) }, onUserMessageChange,
                 )
                 BasicTextField(
                     value = userMessage,
@@ -848,10 +850,10 @@ fun ClassicChatInputSection(
                         .heightIn(min = 24.dp)
                         .composerPredictionSemantics(userMessage, composerPrediction,
                             enabled = classicInputEnabled,
-                            onAccept = actualViewModel::acceptComposerPrediction)
+                            onAccept = { actualViewModel.acceptComposerPrediction(it, currentChatId) })
                         .composerPredictionGesture(userMessage, composerPrediction,
                             enabled = classicInputEnabled,
-                            onAccept = actualViewModel::acceptComposerPrediction)
+                            onAccept = { actualViewModel.acceptComposerPrediction(it, currentChatId) })
                         .onPreviewKeyEvent { keyEvent ->
                             if (!enableEnterToSend) {
                                 false
@@ -1155,7 +1157,9 @@ fun ClassicChatInputSection(
                 com.ai.assistance.operit.ui.features.orbit.OrbitQuoteFilesSheet(
                     orbit = chatOrbit,
                     onDismiss = { showOrbitQuote = false },
-                    onQuote = { files -> actualViewModel.attachOrbitFiles(files) },
+                    onQuote = { files ->
+                        if (actualViewModel.composerReady(currentChatId)) actualViewModel.attachOrbitFiles(files, currentChatId)
+                    },
                 )
             }
 
@@ -1164,7 +1168,7 @@ fun ClassicChatInputSection(
                     value = userMessage,
                     composerPrediction = composerPrediction,
                     onAcceptPrediction = { expected ->
-                        if (actualViewModel.acceptComposerPrediction(expected)) actualViewModel.userMessage.value else null
+                        if (actualViewModel.acceptComposerPrediction(expected, currentChatId)) actualViewModel.userMessage.value else null
                     },
                     onValueChange = onUserMessageChange,
                     onDismiss = { showFullscreenInput.value = false },

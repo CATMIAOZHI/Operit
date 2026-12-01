@@ -23,6 +23,7 @@ import android.widget.PopupWindow
 import android.widget.TextView
 import com.cefrium.CefriumBrowser
 import java.nio.ByteBuffer
+import java.util.concurrent.CountDownLatch
 
 /**
  * Shows an off-screen Cefrium tab: draws its latest frame, and hands touches, keys and the
@@ -38,14 +39,16 @@ internal class CefriumPageView(context: Context, private val page: CefriumBrowse
     private var popupFrame: Bitmap? = null
     private val popupBounds = Rect()
     private var popupShown = false
-
-    /** Frames of a page nobody sees are copied a few times a second; a refresh fetches the last one. */
-    private var lastCopyAt = 0L
-    private var refreshPosted = false
-    private val refresh = Runnable {
-        refreshPosted = false
-        page.devTools.requestFrame()
-    }
+    val hasPopupOverlay: Boolean get() = popupShown
+    private var wasSeen = false
+    private var frameWasVisible = false
+    private var captures = 0
+    private val capturing: Boolean get() = captures > 0
+    private var captureReady: CountDownLatch? = null
+    private val hasDrawableFrame get() = frame != null && (!popupShown || popupFrame != null)
+    /** A tiny copy of this tab's own last picture bridges the asynchronous repaint after resume. */
+    private class Preview(val width: Int, val height: Int, val pixels: IntArray)
+    private var preview: Preview? = null
 
     private var editable = false
     private var fieldType = ""
@@ -81,17 +84,51 @@ internal class CefriumPageView(context: Context, private val page: CefriumBrowse
 
     /* Frames. */
 
+    fun refreshFrameVisibility() {
+        val seen = isSeen()
+        if (seen == wasSeen) return
+        wasSeen = seen
+        if (seen) page.devTools.requestFrame() else if (!capturing) parkFrames()
+    }
+
+    fun requestVisibleFrame() {
+        if (isSeen()) page.devTools.requestFrame()
+    }
+
+    fun beginFrameCapture(): CountDownLatch {
+        captures++
+        if (hasDrawableFrame) return FRAME_AVAILABLE
+        val ready = captureReady?.takeIf { it.count != 0L }
+            ?: CountDownLatch(1).also { captureReady = it }
+        try {
+            page.devTools.requestFrame()
+        } catch (failure: Throwable) {
+            endFrameCapture()
+            throw failure
+        }
+        return ready
+    }
+
+    fun endFrameCapture() {
+        if (--captures == 0) {
+            captureReady = null
+            if (!isSeen()) parkFrames()
+        }
+    }
+
+    private fun signalFrameReady() {
+        if (hasDrawableFrame) captureReady?.countDown()
+    }
+
     fun onFrame(width: Int, height: Int, pixels: ByteBuffer) {
-        if (width <= 0 || height <= 0) return
-        val now = SystemClock.uptimeMillis()
-        if (!isSeen() && now - lastCopyAt < BACKGROUND_FRAME_MS) {
-            // Skipped; make sure the latest picture still arrives.
-            if (!refreshPosted) {
-                refreshPosted = true
-                postDelayed(refresh, BACKGROUND_FRAME_MS)
-            }
+        if (page.isClosed || width <= 0 || height <= 0) return
+        val seen = isSeen()
+        wasSeen = seen
+        if (!seen && !capturing) {
+            parkFrames()
             return
         }
+        if (!seen && hasDrawableFrame) return
         val target =
             frame?.takeIf { it.width == width && it.height == height }
                 ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
@@ -100,7 +137,11 @@ internal class CefriumPageView(context: Context, private val page: CefriumBrowse
                 }
         pixels.rewind()
         target.copyPixelsFromBuffer(pixels)
-        lastCopyAt = now
+        if (seen) {
+            frameWasVisible = true
+            preview = null
+        }
+        signalFrameReady()
         invalidate()
     }
 
@@ -109,6 +150,7 @@ internal class CefriumPageView(context: Context, private val page: CefriumBrowse
         if (!show) {
             popupFrame?.recycle()
             popupFrame = null
+            signalFrameReady()
         }
         invalidate()
     }
@@ -122,7 +164,8 @@ internal class CefriumPageView(context: Context, private val page: CefriumBrowse
     }
 
     fun onPopupFrame(x: Int, y: Int, width: Int, height: Int, pixels: ByteBuffer) {
-        if (width <= 0 || height <= 0) return
+        if (page.isClosed || width <= 0 || height <= 0) return
+        if (!isSeen() && (!capturing || hasDrawableFrame)) return
         val target =
             popupFrame?.takeIf { it.width == width && it.height == height }
                 ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
@@ -135,6 +178,7 @@ internal class CefriumPageView(context: Context, private val page: CefriumBrowse
         val left = (x * page.deviceScale).toInt()
         val top = (y * page.deviceScale).toInt()
         popupBounds.set(left, top, left + width, top + height)
+        signalFrameReady()
         invalidate()
     }
 
@@ -148,7 +192,20 @@ internal class CefriumPageView(context: Context, private val page: CefriumBrowse
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val bitmap = frame ?: return
+        val bitmap = frame
+        if (bitmap == null) {
+            val last = preview ?: return
+            val save = canvas.save()
+            canvas.scale(width.toFloat() / last.width, height.toFloat() / last.height)
+            @Suppress("DEPRECATION")
+            canvas.drawBitmap(last.pixels, 0, last.width, 0f, 0f, last.width, last.height, true, framePaint)
+            canvas.restoreToCount(save)
+            return
+        }
+        drawPage(canvas, bitmap, width, height)
+    }
+
+    private fun drawPage(canvas: Canvas, bitmap: Bitmap, width: Int, height: Int) {
         // The engine follows the view's size a frame later; stretch the last frame meanwhile.
         frameBounds.set(0, 0, width, height)
         canvas.drawBitmap(bitmap, null, frameBounds, framePaint)
@@ -184,13 +241,20 @@ internal class CefriumPageView(context: Context, private val page: CefriumBrowse
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         page.setDialogActivity(findActivity(rootView.context))
-        page.devTools.requestFrame()
+        refreshFrameVisibility()
     }
 
     override fun onDetachedFromWindow() {
         dismissQuickMenu()
         page.setDialogActivity(null)
         super.onDetachedFromWindow()
+        wasSeen = false
+        if (!capturing) parkFrames()
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        refreshFrameVisibility()
     }
 
     private fun findActivity(start: Context?): Activity? {
@@ -203,13 +267,41 @@ internal class CefriumPageView(context: Context, private val page: CefriumBrowse
     }
 
     fun release() {
-        removeCallbacks(refresh)
         dismissQuickMenu()
         hideKeyboard()
+        captureReady?.countDown()
+        preview = null
+        releaseFrames()
+    }
+
+    private fun parkFrames() {
+        val bitmap = frame
+        if (bitmap != null && frameWasVisible) {
+            val longest = maxOf(bitmap.width, bitmap.height)
+            val limit = minOf(longest, 160)
+            val w = (bitmap.width.toLong() * limit / longest).toInt().coerceAtLeast(1)
+            val h = (bitmap.height.toLong() * limit / longest).toInt().coerceAtLeast(1)
+            val thumb = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            try {
+                drawPage(Canvas(thumb), bitmap, w, h)
+                val pixels = IntArray(w * h)
+                thumb.getPixels(pixels, 0, w, 0, 0, w, h)
+                preview = Preview(w, h, pixels)
+            } finally {
+                thumb.recycle()
+            }
+        }
+        releaseFrames()
+    }
+
+    private fun releaseFrames() {
+        frameWasVisible = false
+        if (frame == null && popupFrame == null) return
         frame?.recycle()
         frame = null
         popupFrame?.recycle()
         popupFrame = null
+        invalidate()
     }
 
     /* Touches and keys. */
@@ -478,11 +570,11 @@ internal class CefriumPageView(context: Context, private val page: CefriumBrowse
     }
 
     private companion object {
+        val FRAME_AVAILABLE = CountDownLatch(0)
         const val TOUCH_DOWN = 0
         const val TOUCH_UP = 1
         const val TOUCH_MOVE = 2
         const val TOUCH_CANCEL = 3
-        const val BACKGROUND_FRAME_MS = 250L
         const val KEYBOARD_AFTER_TOUCH_MS = 2_000L
     }
 }

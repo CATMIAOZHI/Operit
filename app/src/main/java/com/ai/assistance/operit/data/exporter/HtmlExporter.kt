@@ -33,7 +33,7 @@ object HtmlExporter {
         val writer = StringWriter()
         writeMultipleHeader(
             context = context,
-            chatHistories = chatHistories,
+            chatCount = chatHistories.size,
             totalMessageCount = chatHistories.sumOf { it.messages.size },
             writer = writer,
         )
@@ -50,7 +50,7 @@ object HtmlExporter {
      */
     fun writeMultipleHeader(
         context: Context,
-        chatHistories: List<ChatHistory>,
+        chatCount: Int,
         totalMessageCount: Int,
         writer: Writer,
     ) {
@@ -59,7 +59,7 @@ object HtmlExporter {
         writer.appendLine("<div class=\"export-info\">")
         writer.appendLine("  <h1>${context.getString(R.string.html_export_title)}</h1>")
         writer.appendLine("  <p><strong>${context.getString(R.string.html_export_time)}:</strong> ${java.time.LocalDateTime.now().format(dateFormatter)}</p>")
-        writer.appendLine("  <p><strong>${context.getString(R.string.html_export_conversation_count)}:</strong> ${chatHistories.size}</p>")
+        writer.appendLine("  <p><strong>${context.getString(R.string.html_export_conversation_count)}:</strong> $chatCount</p>")
         writer.appendLine("  <p><strong>${context.getString(R.string.html_export_total_messages)}:</strong> $totalMessageCount</p>")
         writer.appendLine("</div>")
         writer.appendLine("<hr>")

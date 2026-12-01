@@ -95,7 +95,7 @@ object OrbitDelivery {
         var left = MAX_WAITING_PER_PASS
         for (id in dao.pendingWaitingRequests(orbitId)) {
             if (left <= 0) break
-            val replying = slots.flatMap { holder.getCore(it).activeStreamingChatIds.value }.toSet()
+            val replying = holder.streamingChatIdsNow()
             val chatId = OrbitExecutionGate.serialized {
                 val orbit = OrbitPreferences.getInstance(context).current().active
                 if (orbit?.id != orbitId || orbit.deleting) return@serialized null
@@ -140,7 +140,7 @@ object OrbitDelivery {
             if (chatId.isEmpty()) continue
             left--
             slots.forEach { slot ->
-                val core = holder.getCore(slot)
+                val core = holder.getExistingCore(slot) ?: return@forEach
                 if (core.currentChatId.value == chatId) core.reloadChatMessagesSmart(chatId)
             }
         }

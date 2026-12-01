@@ -2,7 +2,10 @@ package com.ai.assistance.operit.services.floating
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.ui.floating.FloatingMode
@@ -27,7 +30,18 @@ class FloatingWindowState(context: Context) {
     var lastWindowScale: Float = 1f
 
     // Mode state
-    val currentMode = mutableStateOf(FloatingMode.WINDOW)
+    private val mode = mutableStateOf(FloatingMode.WINDOW)
+    val currentMode: androidx.compose.runtime.State<FloatingMode> get() = mode
+    var modeGeneration by mutableLongStateOf(0L)
+        private set
+
+    fun setMode(value: FloatingMode) {
+        if (mode.value != value) {
+            modeGeneration++
+            mode.value = value
+        }
+    }
+    internal val screenOcrEntry = mutableStateOf<com.ai.assistance.operit.ui.floating.FloatingScreenOcrEntry?>(null)
     var previousMode: FloatingMode = FloatingMode.WINDOW
     val ballSize = mutableStateOf(60.dp)
     val isAtEdge = mutableStateOf(false)
@@ -92,11 +106,11 @@ class FloatingWindowState(context: Context) {
         windowHeight.value = (storedHeight.takeIf { it.isFinite() } ?: defaultHeight).coerceIn(250f, maxHeight).dp
 
         val modeName = prefs.getString("current_mode", FloatingMode.WINDOW.name)
-        currentMode.value = try {
+        setMode(try {
             FloatingMode.valueOf(modeName ?: FloatingMode.WINDOW.name)
         } catch (_: Exception) {
             FloatingMode.WINDOW
-        }
+        })
 
         val prevModeName = prefs.getString("previous_mode", FloatingMode.WINDOW.name)
         previousMode = try {

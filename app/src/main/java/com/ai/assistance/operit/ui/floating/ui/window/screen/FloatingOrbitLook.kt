@@ -100,6 +100,7 @@ internal fun rememberFloatingOrbit(chatId: String?): OrbitProfile? {
 @Composable
 internal fun FloatingOrbitScope(floatContext: FloatContext, orbit: OrbitProfile, chatId: String, content: @Composable () -> Unit) {
     val service = floatContext.chatService
+    val target = floatContext.composerTarget?.takeIf { it.chatId == chatId }
     // The WeChat channel is answered in WeChat: its reply options are shown but not tappable, as in the
     // app; until the link is read (a window come up cold) none are.
     val weixinLinks by com.ai.assistance.operit.features.orbit.OrbitWeixin.channels.collectAsState()
@@ -112,9 +113,9 @@ internal fun FloatingOrbitScope(floatContext: FloatContext, orbit: OrbitProfile,
             LocalOrbitChatLook provides true,
             LocalOrbitName provides orbitName(orbit),
             LocalOrbitActivity provides rememberOrbitActivity(orbit, chatId),
-            LocalOrbitOptionSend provides if (inWeixinChannel) null else remember(service) {
+            LocalOrbitOptionSend provides if (inWeixinChannel || target == null) null else remember(service, target) {
                 { optionChatId: String, text: String, waiting: () -> Boolean, onLost: () -> Unit ->
-                    service?.sendOrbitOption(optionChatId, text, waiting, onLost) == true
+                    optionChatId == target.chatId && service?.sendOrbitOption(target, text, waiting, onLost) == true
                 }
             },
             LocalOrbitCardsInApp provides remember(service, chatId) {

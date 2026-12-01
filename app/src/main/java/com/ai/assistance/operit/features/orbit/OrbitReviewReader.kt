@@ -112,8 +112,7 @@ internal class OrbitReviewReader private constructor(private val context: Contex
             // A reply still being written keeps its timestamp but not its text, so a window must end
             // before any turn that is still running; that turn is read whole by the next review.
             val holder = com.ai.assistance.operit.api.chat.ChatRuntimeHolder.getInstance(context)
-            val running = com.ai.assistance.operit.api.chat.ChatRuntimeSlot.values()
-                .flatMap { holder.getCore(it).activeStreamingChatIds.value }.toSet()
+            val running = holder.streamingChatIdsNow()
             val until = ids.filter { it in running }
                 .mapNotNull { dao.latestUserTimestamp(it)?.minus(1) }
                 .fold(now) { a, b -> minOf(a, b) }

@@ -146,8 +146,8 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
         private fun errorJson(message: String): String = JSONObject().put("error", message).toString()
 
         /**
-         * How far a page is, for [VisitRun]: its ready state, its text length, and how long ago
-         * the page last changed and a request last finished. The first check starts watching;
+         * How far a page is, for [VisitRun]: its ready state, whether it has readable content,
+         * and how long ago the page and network changed. The first check starts watching;
          * nothing in the page itself is replaced, so it looks like any visitor's.
          */
         private val SETTLE_PROBE_SCRIPT =
@@ -158,8 +158,38 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                     if (!watch) {
                         watch = { changed: Date.now(), loaded: Date.now() };
                         try {
-                            new MutationObserver(function() { watch.changed = Date.now(); })
-                                .observe(document, { subtree: true, childList: true, characterData: true });
+                            var oldStyle = document.createElement('span').style;
+                            function hides(style) {
+                                return style.display === 'none' || style.visibility === 'hidden' ||
+                                    style.visibility === 'collapse' || style.contentVisibility === 'hidden';
+                            }
+                            function changesContent(record) {
+                                if (record.type !== 'attributes') return true;
+                                var name = record.attributeName, el = record.target, old = record.oldValue;
+                                if (name === 'hidden' || name === 'open') return (old !== null) !== el.hasAttribute(name);
+                                if (name === 'aria-hidden' || name === 'aria-expanded') {
+                                    return (String(old).toLowerCase() === 'true') !==
+                                        (String(el.getAttribute(name)).toLowerCase() === 'true');
+                                }
+                                if (name !== 'style' || !el.style) return false;
+                                // Avoid parsing CSS or asking for computed style on transform/color animations.
+                                if (!hides(el.style) && !/(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse))\b/i.test(old || '')) return false;
+                                oldStyle.cssText = old || '';
+                                var before = hides(oldStyle), after = hides(el.style);
+                                return before !== after && hides(getComputedStyle(el)) === after;
+                            }
+                            new MutationObserver(function(records) {
+                                watch.dirtyAt = Date.now();
+                                if (records.some(function(r) { return r.type === 'childList' || r.attributeName === 'role'; })) {
+                                    watch.contentRoot = null;
+                                }
+                                if (records.some(changesContent)) watch.changed = watch.dirtyAt;
+                            }).observe(document, {
+                                subtree: true, childList: true, characterData: true,
+                                attributes: true, attributeOldValue: true,
+                                attributeFilter: ['style', 'class', 'hidden', 'open', 'aria-hidden', 'aria-expanded', 'role']
+                            });
+                            watch.observesDom = true;
                         } catch (e) {}
                         try {
                             new PerformanceObserver(function() { watch.loaded = Date.now(); })
@@ -170,9 +200,87 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                     }
                     var now = Date.now();
                     var body = document.body;
+                    // At most 128 text nodes per dirty poll. Sample across the page and give the
+                    // article its own budget so a long navigation bar or footer cannot crowd it out.
+                    function visibleSample() {
+                        if (!body) return { key: '[]', readable: false };
+                        if (!watch.contentRoot) {
+                            watch.contentRoot = body.querySelector('main, [role="main"]') || body.querySelector('article') || body;
+                        }
+                        var pieces = [], seen = new Set(), chars = 0, range = document.createRange();
+                        var left, slots, skipChrome;
+                        function walk(node, reverse) {
+                            if (!node || left-- <= 0 || slots <= 0) return;
+                            if (node.nodeType === 3) {
+                                var el = node.parentElement;
+                                if (!el || !node.length || seen.has(node)) return;
+                                seen.add(node);
+                                slots--;
+                                var head = node.substringData(0, 48);
+                                var tail = node.substringData(Math.max(head.length, node.length - 48), 48);
+                                var count = (head + tail).replace(/\s/g, '').length;
+                                if (!count || getComputedStyle(el).visibility !== 'visible') return;
+                                range.setStart(node, 0);
+                                range.setEnd(node, head.length);
+                                if (range.getBoundingClientRect().width <= 0) return;
+                                pieces.push(node.length, head, tail);
+                                chars += count;
+                                return;
+                            }
+                            if (node.localName === 'script' || node.localName === 'style' || node.localName === 'template') return;
+                            if (skipChrome && /^(header|nav|aside|footer)$/.test(node.localName)) return;
+                            var children = (node.shadowRoot || node).childNodes;
+                            for (var i = 0; children && i < children.length && left > 0 && slots > 0; i++) {
+                                walk(children[reverse ? children.length - 1 - i : i], reverse);
+                            }
+                        }
+                        function edges(root, cap, omitChrome) {
+                            skipChrome = omitChrome;
+                            for (var direction = 0; direction < 2; direction++) {
+                                left = 3 * cap;
+                                slots = cap;
+                                walk(root, direction === 1);
+                            }
+                        }
+                        function spread(root, cap) {
+                            // The live collection supports indexed reads; no array of every text
+                            // node or traversal of the whole document on each animated class change.
+                            var elements = root.getElementsByTagName('*'), size = elements.length;
+                            var count = Math.min(cap, size);
+                            skipChrome = false;
+                            for (var i = 0; i < count; i++) {
+                                var at = count === 1 ? 0 : Math.round(i * (size - 1) / (count - 1));
+                                left = 8;
+                                slots = 1;
+                                walk(elements[at], false);
+                            }
+                        }
+                        var root = watch.contentRoot;
+                        edges(body, 12, false);
+                        edges(root, 20, root === body);
+                        if (root !== body) spread(body, 21);
+                        spread(root, root === body ? 64 : 43);
+                        return { key: JSON.stringify(pieces), readable: chars >= 50 };
+                    }
+                    var text = -1;
+                    if (!watch.observesDom) {
+                        text = body ? (body.innerText || '').length : 0;
+                    } else {
+                        if (!watch.sample || watch.dirtyAt != null) {
+                            var sample = visibleSample();
+                            if (watch.sample && watch.sample.key !== sample.key) watch.changed = watch.dirtyAt;
+                            watch.sample = sample;
+                            watch.dirtyAt = null;
+                        }
+                        if (now - watch.changed >= $DOM_QUIET_MS && document.readyState === 'complete') {
+                            // An inconclusive sample leaves the empty-page grace and download fallback in charge.
+                            text = watch.sample.readable ? 50 : -1;
+                        }
+                    }
                     return JSON.stringify({
                         r: document.readyState,
-                        t: body ? (body.innerText || '').length : 0,
+                        t: text,
+                        observesDom: !!watch.observesDom,
                         m: now - watch.changed,
                         n: now - watch.loaded
                     });
@@ -651,71 +759,7 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
         return try {
             val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
             val result = json.decodeFromString<ExtractedWebData>(extractedJson)
-
-            // 将内容解析为结构化数据
-            val lines = result.content.split("\n")
-            var title = result.title
-            val metadata = mutableMapOf<String, String>()
-            var contentStartIndex = 0
-
-            // 寻找标题，假设格式是"# 标题"
-            for (i in lines.indices) {
-                val line = lines[i].trim()
-                if (line.startsWith("# ")) {
-                    title = line.substring(2).trim()
-                    contentStartIndex = i + 1
-                    break
-                }
-            }
-
-            // 寻找元数据部分
-            var inMetadata = false
-            var metadataEndIndex = contentStartIndex
-
-            for (i in contentStartIndex until lines.size) {
-                val line = lines[i].trim()
-
-                if (line == "---METADATA---") {
-                    inMetadata = true
-                    metadataEndIndex = i + 1
-                    continue
-                }
-
-                if (inMetadata) {
-                    if (line == "---CONTENT---") {
-                        metadataEndIndex = i + 1
-                        break
-                    }
-
-                    // 解析元数据，格式为"key: value"
-                    val parts = line.split(":", limit = 2)
-                    if (parts.size == 2) {
-                        val key = parts[0].trim()
-                        val value = parts[1].trim()
-                        if (key.isNotEmpty() && value.isNotEmpty()) {
-                            metadata[key] = value
-                        }
-                    }
-                }
-            }
-
-            // 提取实际内容
-            val content =
-                    if (metadataEndIndex < lines.size) {
-                        lines.subList(metadataEndIndex, lines.size).joinToString("\n")
-                    } else {
-                        // 如果没有找到元数据/内容分隔符，使用整个内容
-                        result.content
-                    }
-
-            remember(VisitWebResultData(
-                    url = url,
-                    title = title,
-                    content = content,
-                    metadata = metadata,
-                    links = result.links.map { VisitWebResultData.LinkData(it.url, it.text) },
-                    imageLinks = if (includeImageLinks) result.imageLinks else emptyList()
-            ))
+            remember(result.asVisit(url, includeImageLinks))
         } catch (e: Exception) {
             AppLogger.e(TAG, "Error parsing extracted web content", e)
             // Fallback for old format or error
@@ -2203,8 +2247,8 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
 
         /**
          * Whether the page is done, as Firecrawl Local judges it: the document is complete, the
-         * network is quiet, the page has not changed for a moment, and its text stayed the same
-         * over two checks. A page with almost no text gets [EMPTY_GRACE_MS] to produce some.
+         * network is quiet and the page has not changed for two checks. Without a DOM observer
+         * its text length detects changes. A near-empty page gets [EMPTY_GRACE_MS] to produce text.
          */
         private fun isSettled(raw: String?): Boolean {
             val now = android.os.SystemClock.uptimeMillis()
@@ -2215,8 +2259,8 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
             }
             val state = runCatching { JSONObject(org.json.JSONTokener(raw ?: "").nextValue() as String) }.getOrNull()
                 ?: return false
-            val textLength = state.optInt("t", 0)
-            val sameText = textLength == lastTextLength
+            val textLength = state.optInt("t", -1)
+            val domStable = state.optBoolean("observesDom") || textLength == lastTextLength
             lastTextLength = textLength
             val networkQuiet =
                 if (tracksNetwork) {
@@ -2224,7 +2268,7 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                 } else {
                     state.optLong("n", 0L) >= NETWORK_QUIET_MS
                 }
-            val quiet = state.optString("r") == "complete" && networkQuiet && state.optLong("m", 0L) >= DOM_QUIET_MS && sameText
+            val quiet = state.optString("r") == "complete" && networkQuiet && state.optLong("m", 0L) >= DOM_QUIET_MS && domStable
             stableChecks = if (quiet) stableChecks + 1 else 0
             return stableChecks >= 2 && (textLength >= 50 || elapsed >= EMPTY_GRACE_MS)
         }
@@ -2584,9 +2628,16 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                     // Laying the page out gets 1.2 s from here; then its plain text is used.
                     var markdownStarted = Date.now();
                     var body = document.body;
-                    var bodyText = body ? (body.innerText || '') : '';
+                    // Measure only for the main/article/clutter thresholds. Cache lengths rather than
+                    // holding the rendered string alongside the Markdown.
+                    var lengths = new WeakMap();
+                    function shownTextSize(el) {
+                        if (!lengths.has(el)) lengths.set(el, (el.innerText || '').length);
+                        return lengths.get(el);
+                    }
                     var markdown = readMarkdown(${fullPage.toString().lowercase()});
                     var fullText = markdown.text;
+                    markdown.text = null;
                     if (fullText.length > MAX_TEXT) fullText = closeFence(fullText.slice(0, MAX_TEXT)) + '\n\n[Page text cut at 2,000,000 characters]';
 
                     // Text cut anywhere: a code block left open is closed under the same indent or
@@ -2606,11 +2657,11 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                         if (!body) return { text: '', partOnly: false, plain: false };
                         var walked = toMarkdown(wholePage ? body : mainPart(), wholePage);
                         // Too little left: the guess of the main part was wrong, read it all.
-                        if (walked && !wholePage && walked.text.length < 200 && bodyText.length >= 500) {
+                        if (walked && !wholePage && walked.text.length < 200 && shownTextSize(body) >= 500) {
                             walked = toMarkdown(body, true);
                         }
                         // No time to lay the page out: its plain text, as before.
-                        if (!walked) return { text: bodyText, partOnly: false, plain: true };
+                        if (!walked) return { text: body.innerText || '', partOnly: false, plain: true };
                         return walked;
                     }
 
@@ -2626,24 +2677,22 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
 
                     // The page's shown main element, or its one big article; else the whole page.
                     function mainPart() {
-                        var total = bodyText.length;
-                        var size = function(el) { return (el.innerText || '').length; };
                         var mains = document.querySelectorAll('main, [role="main"]');
                         for (var i = 0; i < mains.length && i < 20; i++) {
                             if (Date.now() - markdownStarted > 600) return body;
                             if (!shown(mains[i])) continue;
-                            var mainSize = size(mains[i]);
-                            if (mainSize >= 200 && mainSize >= total * 0.1) return mains[i];
+                            var mainSize = shownTextSize(mains[i]);
+                            if (mainSize >= 200 && mainSize >= shownTextSize(body) * 0.1) return mains[i];
                         }
                         var articles = document.querySelectorAll('article');
                         var best = null, bestSize = 0;
                         for (var j = 0; j < articles.length && j < 50; j++) {
                             if (Date.now() - markdownStarted > 600) return body;
                             if (!shown(articles[j])) continue;
-                            var articleSize = size(articles[j]);
+                            var articleSize = shownTextSize(articles[j]);
                             if (articleSize > bestSize) { best = articles[j]; bestSize = articleSize; }
                         }
-                        if (best && bestSize >= 200 && bestSize >= total * 0.4) return best;
+                        if (best && bestSize >= 200 && bestSize >= shownTextSize(body) * 0.4) return best;
                         return body;
                     }
 
@@ -2659,7 +2708,6 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                             tbody: 1, thead: 1, tfoot: 1 };
                         // Class or id words of clutter; a wrapper holding much of the page is never dropped.
                         var CLUTTER = /(^|[\s_-])(cookies?|consent|gdpr|adverts?|advertisement|ads?|sponsored|newsletter|popup|modal|share|sharing|social|sidebar|breadcrumbs?|related|promo)([\s_-]|$)/i;
-                        var rootSize = wholePage ? 0 : (root.innerText || '').length;
                         var nodesLeft = 200000;
                         // Text gathered stops a little past the most the page can show.
                         // Text gathered stops before the most the page can show, leaving room for notes,
@@ -2684,7 +2732,7 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                             }
                             var name = (el.id || '') + ' ' + (el.getAttribute('class') || '');
                             if (name.length > 1 && name.length < 500 && CLUTTER.test(name)) {
-                                return (el.innerText || '').length < rootSize * 0.3;
+                                return shownTextSize(el) < shownTextSize(root) * 0.3;
                             }
                             return false;
                         };
@@ -3192,7 +3240,7 @@ private class FixedSizePageFrame(context: Context, private val page: View) : and
 }
 
 @kotlinx.serialization.Serializable
-private data class ExtractedWebData(
+internal data class ExtractedWebData(
     val title: String,
     val url: String,
     val content: String,
@@ -3202,6 +3250,42 @@ private data class ExtractedWebData(
 ) {
     @kotlinx.serialization.Serializable
     data class LinkInfo(val url: String, val text: String)
+
+    fun asVisit(requestedUrl: String, includeImageLinks: Boolean): VisitWebResultData {
+        val titleEnd = content.indexOf('\n')
+        val hasTitle = content.startsWith("# ") && titleEnd >= 2
+        val heading = if (hasTitle) content.substring(2, titleEnd).trim().ifEmpty { title } else title
+        val metadata = mutableMapOf<String, String>()
+        var bodyStart = if (hasTitle) titleEnd + 1 else 0
+        val metaMarker = "---METADATA---\n"
+        val contentMarker = "\n---CONTENT---\n"
+        // The producer writes "# ", the unmodified title, then two newlines. A title may
+        // itself contain a metadata marker. Only the short header is read line by line.
+        val metaStart = if (hasTitle) title.length + 4 else 0
+        if (content.startsWith(metaMarker, metaStart)) {
+            var pos = metaStart + metaMarker.length
+            val headerEnd = content.indexOf(contentMarker, pos - 1)
+            if (headerEnd >= 0) {
+                while (pos < headerEnd) {
+                    val end = content.indexOf('\n', pos)
+                    val line = content.substring(pos, end)
+                    val colon = line.indexOf(':')
+                    if (colon >= 0) {
+                        val key = line.substring(0, colon).trim()
+                        val value = line.substring(colon + 1).trim()
+                        if (key.isNotEmpty() && value.isNotEmpty()) metadata[key] = value
+                    }
+                    pos = end + 1
+                }
+                bodyStart = headerEnd + contentMarker.length
+            }
+        }
+        return VisitWebResultData(
+            url = requestedUrl, title = heading, content = content.substring(bodyStart), metadata = metadata,
+            links = links.map { VisitWebResultData.LinkData(it.url, it.text) },
+            imageLinks = if (includeImageLinks) imageLinks else emptyList()
+        )
+    }
 }
 
 /** 服务生命周期所有者 - 为Compose UI提供生命周期支持 必须在主线程上初始化 */

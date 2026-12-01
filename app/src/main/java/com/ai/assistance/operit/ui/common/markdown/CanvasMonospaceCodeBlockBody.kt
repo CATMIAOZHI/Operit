@@ -75,7 +75,6 @@ private data class CodeBlockLineRenderData(
     val text: String,
     val colorRanges: List<CodeBlockColorRange>,
     val rows: List<CodeBlockWrappedRow>,
-    val maxCells: Int,
 )
 
 private val CodeDefaultTextColor = Color(0xFFD4D4D4)
@@ -85,7 +84,7 @@ private val CodeLineNumberColor = Color(0xFF6A737D)
 internal fun CanvasMonospaceCodeBlockBody(
     code: String,
     codeLines: List<String>,
-    highlightedLines: List<AnnotatedString>?,
+    highlightLanguage: String?,
     autoWrapEnabled: Boolean,
     maxScrollableHeight: Dp,
     modifier: Modifier = Modifier,
@@ -153,17 +152,9 @@ internal fun CanvasMonospaceCodeBlockBody(
     var horizontalOffsetPx by remember(autoWrapEnabled) { mutableStateOf(0f) }
     var isHandlingTouch by remember { mutableStateOf(false) }
 
-    val displayLines =
-        remember(codeLines, highlightedLines) {
-            if (highlightedLines != null) {
-                highlightedLines
-            } else {
-                codeLines.map { AnnotatedString(it) }
-            }
-        }
     val defaultTextColorArgb =
-        remember(highlightedLines) {
-            if (highlightedLines != null) {
+        remember(highlightLanguage) {
+            if (highlightLanguage != null) {
                 CodeDefaultTextColor.toArgb()
             } else {
                 Color.White.toArgb()
@@ -203,21 +194,17 @@ internal fun CanvasMonospaceCodeBlockBody(
                 Int.MAX_VALUE
             }
 
-        val lineRenderData =
-            remember(displayLines, autoWrapEnabled, maxColumns, defaultTextColorArgb) {
-                displayLines.map { line ->
-                    buildCodeBlockLineRenderData(
-                        line = line,
-                        autoWrapEnabled = autoWrapEnabled,
-                        maxColumns = maxColumns,
-                        defaultTextColorArgb = defaultTextColorArgb,
-                    )
-                }
-            }
+        // All rows need exact heights for scrolling; only lines near the viewport need glyph
+        // ranges, wrapped row objects or syntax spans.
         val lineBlockHeightsPx =
-            remember(lineRenderData, metrics.lineHeight) {
-                FloatArray(lineRenderData.size) { index ->
-                    lineRenderData[index].rows.size.coerceAtLeast(1) * metrics.lineHeight
+            remember(codeLines, maxColumns, autoWrapEnabled, metrics.lineHeight) {
+                FloatArray(codeLines.size) { index ->
+                    var rows = 1
+                    if (autoWrapEnabled) {
+                        rows = 0
+                        visitWrappedRows(codeLines[index], maxColumns) { _, _, _ -> rows++ }
+                    }
+                    rows * metrics.lineHeight
                 }
             }
         val lineTopsPx =
@@ -247,8 +234,8 @@ internal fun CanvasMonospaceCodeBlockBody(
         val actualViewportHeightPx =
             totalContentHeightPx.coerceAtMost(maxScrollableHeightPx).coerceAtLeast(metrics.lineHeight)
         val maxLineCells =
-            remember(lineRenderData) {
-                lineRenderData.maxOfOrNull { it.maxCells }?.coerceAtLeast(1) ?: 1
+            remember(codeLines, autoWrapEnabled) {
+                if (autoWrapEnabled) 1 else codeLines.maxOfOrNull(::measureCodeBlockCells) ?: 1
             }
         val codeColumnWidthPx =
             if (autoWrapEnabled) {
@@ -287,11 +274,33 @@ internal fun CanvasMonospaceCodeBlockBody(
                     }
                 }
             }
-        val visibleLines =
-            remember(visibleRange, lineRenderData) {
-                val range = visibleRange ?: return@remember emptyList()
-                lineRenderData.subList(range.first, range.second + 1)
+        val visibleText = remember(visibleRange, codeLines) {
+            visibleRange?.let { codeLines.subList(it.first, it.second + 1) }.orEmpty()
+        }
+        val colors = remember(highlightLanguage, defaultTextColorArgb) {
+            object : android.util.LruCache<String, List<CodeBlockColorRange>>(256 * 1024) {
+                override fun sizeOf(key: String, value: List<CodeBlockColorRange>) =
+                    64 + key.length * 2 + value.size * 32
             }
+        }
+        val plainLines = remember(visibleText, autoWrapEnabled, maxColumns, colors) {
+            visibleText.map { text ->
+                val line = buildCodeBlockLineRenderData(AnnotatedString(text), autoWrapEnabled, maxColumns, defaultTextColorArgb)
+                colors.get(text)?.let { line.copy(colorRanges = it) } ?: line
+            }
+        }
+        var colored by remember(plainLines, highlightLanguage) { mutableStateOf<List<CodeBlockLineRenderData>?>(null) }
+        LaunchedEffect(plainLines, highlightLanguage) {
+            if (highlightLanguage != null) colored = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                plainLines.map { line ->
+                    val ranges = colors.get(line.text) ?: buildCodeBlockColorRanges(
+                        highlightSyntaxLine(line.text, highlightLanguage), defaultTextColorArgb,
+                    ).also { colors.put(line.text, it) }
+                    line.copy(colorRanges = ranges)
+                }
+            }
+        }
+        val visibleLines = colored ?: plainLines
         val visibleStartIndex = visibleRange?.first ?: 0
         val currentVerticalOffsetPx by rememberUpdatedState(verticalOffsetPx)
         val currentHorizontalOffsetPx by rememberUpdatedState(horizontalOffsetPx)
@@ -653,7 +662,6 @@ private fun buildCodeBlockLineRenderData(
         text = text,
         colorRanges = buildCodeBlockColorRanges(line, defaultTextColorArgb),
         rows = rows,
-        maxCells = rows.maxOfOrNull { it.cells }?.coerceAtLeast(1) ?: 1,
     )
 }
 
@@ -714,11 +722,12 @@ private fun wrapCodeBlockRows(
             ),
         )
     }
-    if (text.isEmpty()) {
-        return listOf(CodeBlockWrappedRow(start = 0, end = 0, cells = 1))
-    }
-
     val rows = ArrayList<CodeBlockWrappedRow>()
+    visitWrappedRows(text, maxColumns) { start, end, cells -> rows += CodeBlockWrappedRow(start, end, cells) }
+    return rows
+}
+
+private inline fun visitWrappedRows(text: String, maxColumns: Int, row: (Int, Int, Int) -> Unit) {
     val safeMaxColumns = maxColumns.coerceAtLeast(1)
     var rowStart = 0
     var rowCells = 0
@@ -728,7 +737,7 @@ private fun wrapCodeBlockRows(
         val nextOffset = editorNextSymbolOffset(text, offset, text.length)
         val cellWidth = editorCellWidth(text, offset, text.length).coerceAtLeast(1)
         if (rowCells > 0 && rowCells + cellWidth > safeMaxColumns) {
-            rows += CodeBlockWrappedRow(start = rowStart, end = offset, cells = rowCells.coerceAtLeast(1))
+            row(rowStart, offset, rowCells.coerceAtLeast(1))
             rowStart = offset
             rowCells = 0
         }
@@ -736,8 +745,7 @@ private fun wrapCodeBlockRows(
         offset = nextOffset
     }
 
-    rows += CodeBlockWrappedRow(start = rowStart, end = text.length, cells = rowCells.coerceAtLeast(1))
-    return rows
+    row(rowStart, text.length, rowCells.coerceAtLeast(1))
 }
 
 private fun measureCodeBlockCells(text: String): Int {

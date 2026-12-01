@@ -79,7 +79,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
 /** Application class for Operit */
@@ -564,14 +563,6 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
             // 给 UI 一个缓冲时间先完成首屏渲染
             kotlinx.coroutines.delay(800)
 
-            val imagePreloadStartTime = System.currentTimeMillis()
-            withContext(Dispatchers.IO) { ImagePoolManager.preloadFromDisk() }
-            AppLogger.d(TAG, "【启动计时】图片池磁盘预加载完成（异步/串行） - ${System.currentTimeMillis() - imagePreloadStartTime}ms")
-
-            val mediaPreloadStartTime = System.currentTimeMillis()
-            withContext(Dispatchers.IO) { MediaPoolManager.preloadFromDisk() }
-            AppLogger.d(TAG, "【启动计时】媒体池磁盘预加载完成（异步/串行） - ${System.currentTimeMillis() - mediaPreloadStartTime}ms")
-
             val toolStartTime = System.currentTimeMillis()
             val toolHandler = AIToolHandler.getInstance(this@OperitApplication)
             toolHandler.registerDefaultTools()
@@ -617,9 +608,8 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
                 .onFailure { if (it !is kotlinx.coroutines.CancellationException) AppLogger.e(TAG, "Orbit task copies stopped", it) }
         }
 
-        // The subagent store is read from disk when first used; read it here, off the main thread,
-        // so the first chat screen does not wait on it.
-        applicationScope.launch {
+        // Recover interrupted work and pending mail from the lightweight collaboration index.
+        if (isMainAppProcess()) applicationScope.launch(Dispatchers.IO) {
             runCatching {
                 com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator.getInstance(applicationContext)
             }.onFailure { AppLogger.e(TAG, "Failed to load the subagent store early", it) }

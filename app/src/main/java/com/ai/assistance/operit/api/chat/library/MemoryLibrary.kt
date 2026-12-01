@@ -708,8 +708,9 @@ object MemoryLibrary {
                 keywordWeight = searchConfig.keywordWeight,
                 tagWeight = searchConfig.tagWeight,
                 semanticWeight = searchConfig.vectorWeight,
-                edgeWeight = searchConfig.edgeWeight
-            ).take(15)
+                edgeWeight = searchConfig.edgeWeight,
+                limit = 15
+            )
 
             AppLogger.d(
                 TAG,

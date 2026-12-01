@@ -5,11 +5,50 @@ import com.ai.assistance.operit.data.model.AITool
 import com.ai.assistance.operit.data.model.ToolInvocation
 import com.ai.assistance.operit.data.model.ToolParameter
 import com.ai.assistance.operit.data.model.ToolResult
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
 
 class ToolErrorRecordTest {
+    @Test fun completedToolDiagnosticsNeverSuspendOnAFullQueue() = runTest {
+        val queue = Channel<ToolErrorRecord>(1)
+        val record = ToolErrorRecord("completed", 1, "tool", emptyList(), "error", true, emptyList())
+        val older = record.copy(id = "older")
+        assertTrue(queue.trySend(older).isSuccess)
+        val offer = async(start = CoroutineStart.UNDISPATCHED) {
+            queue.enqueueDiagnostic(record, waitForSpace = false)
+        }
+        assertTrue(offer.isCompleted)
+        assertFalse(offer.await())
+        assertEquals(older, queue.receive())
+        assertTrue(queue.tryReceive().isFailure)
+        assertTrue(queue.enqueueDiagnostic(record, waitForSpace = false))
+        assertEquals(record, queue.receive())
+        queue.close()
+        Unit
+    }
+
+    @Test fun aFullDiagnosticQueueTimesOutAndCancelledToolsLeaveNoPendingSend() = runTest {
+        val queue = Channel<ToolErrorRecord>(1)
+        val first = ToolErrorRecord("first", 1, "tool", emptyList(), "error", true, emptyList())
+        assertTrue(queue.enqueueDiagnostic(first))
+        val cancelled = async(start = CoroutineStart.UNDISPATCHED) { queue.enqueueDiagnostic(first.copy(id = "cancelled")) }
+        assertFalse(cancelled.isCompleted)
+        cancelled.cancelAndJoin()
+        assertFalse(queue.enqueueDiagnostic(first.copy(id = "timed-out")))
+        assertEquals(first, queue.receive())
+        assertTrue(queue.tryReceive().isFailure)
+        assertTrue(queue.enqueueDiagnostic(first.copy(id = "later")))
+        assertEquals("later", queue.receive().id)
+        queue.close()
+        Unit
+    }
+
     private fun declared(toolName: String) = SystemToolPrompts.fileSystemTools.tools
         .single { it.name == toolName }.parametersStructured!!.map { it.name }.toSet()
 

@@ -197,8 +197,9 @@ fun ChatArea(
     aiReferences: List<AiReference> = emptyList(),
     isLoading: Boolean,
     processMetadata: List<com.ai.assistance.operit.data.model.ChatMessageProcessMetadata> = emptyList(),
-    onLoadProcess: (suspend (Long) -> Unit)? = null,
+    onLoadProcess: (suspend (Long, Boolean) -> Unit)? = null,
     transcriptReady: Boolean = true,
+    onRetryTranscript: (() -> Unit)? = null,
     activeRunStartedAt: Long? = null,
     /** The running turn answers what the user said themselves (Orbit shows its typing dots only then). */
     orbitUserWaiting: Boolean = false,
@@ -242,8 +243,8 @@ fun ChatArea(
     hasOlderDisplayHistory: Boolean = false,
     hasNewerDisplayHistory: Boolean = false,
     isLoadingDisplayWindow: Boolean = false,
-    onLoadOlderDisplayWindow: (() -> Unit)? = null,
-    onLoadNewerDisplayWindow: (() -> Unit)? = null,
+    onLoadOlderDisplayWindow: ((Boolean, Set<Long>) -> Unit)? = null,
+    onLoadNewerDisplayWindow: ((Set<Long>) -> Unit)? = null,
     onShowLatestDisplayWindow: (() -> Unit)? = null,
     loadMessageLocatorEntries: (suspend (String, String) -> List<ChatMessageLocatorPreview>)? = null,
     onRevealMessageForLocator: (suspend (Long) -> Boolean)? = null,
@@ -276,6 +277,10 @@ fun ChatArea(
     bubbleAiContentPaddingRight: Float = 12f,
     showChatFloatingDotsAnimation: Boolean = true,
 ) {
+    if (onRetryTranscript != null) {
+        ChatHistoryLoadError(modifier, onRetryTranscript)
+        return
+    }
     if (!transcriptReady) {
         // A chat switch usually finishes within a few frames; a spinner only for a slow one, so a
         // quick switch does not flash it.
@@ -532,7 +537,12 @@ fun ChatArea(
         bottomPadding = bottomPadding,
         modifier = modifier,
         renderMessage = { renderIndex ->
-            val renderedMessage = chatHistory[renderIndex]
+            val stored = chatHistory[renderIndex]
+            val live = if (orbitLook && stored.timestamp == LocalOrbitWritingTimestamp.current)
+                LocalOrbitLiveSpeech.current?.value?.takeIf { it.first == stored.timestamp } else null
+            val renderedMessage = remember(stored, live) {
+                if (live == null) stored else stored.copy(content = live.second)
+            }
             // Once per reply: above its first slice, and above the header when the process fold
             // splits it into a header row and body rows.
             // A fold's header draws the first switch inside the fold, and its body skips that one.

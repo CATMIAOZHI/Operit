@@ -670,7 +670,7 @@ private fun renderNodeContent(
         
         // ========== 代码块：保留原组件 ==========
         MarkdownProcessorType.CODE_BLOCK -> {
-            val codeLines = content.trimAll().lines()
+            val codeLines = remember(content) { content.trimAll().lines() }
             val firstLine = codeLines.firstOrNull() ?: ""
             val language = if (firstLine.startsWith("```")) {
                 firstLine.removePrefix("```").trim()
@@ -678,10 +678,14 @@ private fun renderNodeContent(
             // A shown card keeps the name the model placed after the tag: "```a2ui card-2".
             val fenceTag = language.substringBefore(' ')
             
-            val codeContent = codeLines
-                .dropWhile { it.startsWith("```") }
-                .dropLastWhile { it.endsWith("```") }
-                .joinToString("\n")
+            val bodyLines = remember(codeLines) {
+                var first = 0
+                var end = codeLines.size
+                while (first < end && codeLines[first].startsWith("```")) first++
+                while (end > first && codeLines[end - 1].endsWith("```")) end--
+                if (first == end) listOf("") else codeLines.subList(first, end)
+            }
+            val codeContent = remember(bodyLines) { bodyLines.joinToString("\n") }
             
             // 不使用 key()，让 Compose 根据位置自然识别组件
             // 这样可以保留内部状态（如"已复制"提示、Mermaid 渲染状态）
@@ -748,6 +752,7 @@ private fun renderNodeContent(
                 code = codeContent,
                 language = language,
                 modifier = Modifier.fillMaxWidth(),
+                preparedLines = bodyLines,
                 enableDialogs = enableDialogs
             )
         }

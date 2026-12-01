@@ -6,6 +6,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -17,7 +18,21 @@ class LearningPromptSnapshotRepository internal constructor(root: File, chatId: 
     private val appVersion: String = "${com.ai.assistance.operit.BuildConfig.VERSION_CODE}:${com.ai.assistance.operit.BuildConfig.VERSION_NAME}") {
     constructor(context: Context, chatId: String) : this(File(context.filesDir,"learning_prompt_snapshots"),chatId)
     companion object {
-        private val locks = ConcurrentHashMap<String,Mutex>()
+        private class SnapshotFile(val mutex: Mutex = Mutex(), var generation: Long = 0)
+        private data class Read(val generation: Long, val data: JSONObject)
+        private val files = ConcurrentHashMap<String, SnapshotFile>()
+        private val promptReads = ThreadLocal<ConcurrentHashMap<SnapshotFile, Read>?>()
+
+        /** Includes the skill catalog and configuration tracking, which open their own repository. */
+        internal suspend fun <T> withPromptReads(block: suspend () -> T): T {
+            val reads = ConcurrentHashMap<SnapshotFile, Read>()
+            return try {
+                withContext(promptReads.asContextElement(reads)) { block() }
+            } finally {
+                reads.clear()
+            }
+        }
+
         private const val REVISION_PREFS = "system_prompt_revisions"
         /** An Orbit chat builds its prompt again at least this often, even with no nightly review. */
         private const val DAY_MS = 24L * 60 * 60 * 1000
@@ -31,9 +46,20 @@ class LearningPromptSnapshotRepository internal constructor(root: File, chatId: 
         }
     }
     private val file = File(root,LearnedSkillRepository.version(chatId)+".json")
-    private val mutex = locks.computeIfAbsent(file.absolutePath) { Mutex() }
-    private fun read() = if (file.exists()) JSONObject(file.readText()) else JSONObject()
+    private val state = files.computeIfAbsent(file.absolutePath) { SnapshotFile() }
+    private val mutex = state.mutex
+
+    // Only the building coroutine owns the parsed JSON. Separate turns share the file lock and
+    // generation, so a write through another repository invalidates their previous reads.
+    private fun read(): JSONObject {
+        val cache = promptReads.get()
+        cache?.get(state)?.takeIf { it.generation == state.generation }?.let { return it.data }
+        val data = if (file.exists()) JSONObject(file.readText()) else JSONObject()
+        cache?.put(state, Read(state.generation, data))
+        return data
+    }
     private fun write(data: JSONObject) {
+        state.generation++
         file.parentFile!!.mkdirs()
         val tmp = File.createTempFile(".snapshot-", ".tmp", file.parentFile)
         try {
@@ -41,6 +67,7 @@ class LearningPromptSnapshotRepository internal constructor(root: File, chatId: 
             Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         } finally { tmp.delete() }
         syncDirectory(file.parentFile!!)
+        promptReads.get()?.put(state, Read(state.generation, data))
     }
 
     /**
@@ -92,6 +119,21 @@ class LearningPromptSnapshotRepository internal constructor(root: File, chatId: 
 
     class IncompatiblePrefixException : IllegalStateException()
 
+    private fun boundSystem(data: JSONObject, protocol: String, lane: String, retiredProtocols: Set<String>): String? {
+        val saved = data.optJSONObject("_systems")?.optJSONObject(lane)
+            ?.takeUnless { it.optString("protocol") in retiredProtocols } ?: return null
+        if (saved.optString("protocol") != protocol) {
+            saved.put("incompatible", true)
+            write(data)
+            throw IncompatiblePrefixException()
+        }
+        if (saved.optBoolean("incompatible")) { saved.put("incompatible", false); write(data) }
+        return saved.getString("system")
+    }
+
+    internal suspend fun boundSystem(protocol: String, lane: String, retiredProtocols: Set<String>): String? =
+        withContext(Dispatchers.IO) { mutex.withLock { boundSystem(read(), protocol, lane, retiredProtocols) } }
+
     /**
      * [sections] are labelled parts of [candidate], kept beside it so a page can show what one
      * layer put into the prompt. They are saved only with a new prefix and never change it.
@@ -102,18 +144,8 @@ class LearningPromptSnapshotRepository internal constructor(root: File, chatId: 
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 val data = read()
+                boundSystem(data, protocol, lane, retiredProtocols)?.let { return@withLock it }
                 val systems = data.optJSONObject("_systems") ?: JSONObject().also { data.put("_systems", it) }
-                // A prompt saved under a protocol the app no longer has can't be kept; it is rebuilt once.
-                val saved = systems.optJSONObject(lane)?.takeUnless { it.optString("protocol") in retiredProtocols }
-                if (saved != null) {
-                    if (saved.optString("protocol") != protocol) {
-                        saved.put("incompatible", true)
-                        write(data)
-                        throw IncompatiblePrefixException()
-                    }
-                    if (saved.optBoolean("incompatible")) { saved.put("incompatible", false); write(data) }
-                    return@withLock saved.getString("system")
-                }
                 systems.put(lane, JSONObject().put("system", candidate).put("revisions", JSONObject(revisions))
                     .put("protocol", protocol).put("sections", JSONObject(sections))
                     .put("createdAt", System.currentTimeMillis()))
@@ -203,5 +235,21 @@ class LearningPromptSnapshotRepository internal constructor(root: File, chatId: 
             value
         }
     }
-    suspend fun delete() = withContext(Dispatchers.IO) { mutex.withLock { Files.deleteIfExists(file.toPath()); Unit } }
+    suspend fun delete() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            Files.deleteIfExists(file.toPath())
+            state.generation++
+        }
+        Unit
+    }
+}
+
+/** A hit keeps the exact prefix and never opens the files needed only to compose a new one. */
+internal suspend fun LearningPromptSnapshotRepository?.resolveSystem(
+    revisions: Map<String, String>, protocol: String, lane: String, retiredProtocols: Set<String>,
+    compose: suspend () -> Pair<String, Map<String, String>>,
+): String {
+    this?.boundSystem(protocol, lane, retiredProtocols)?.let { return it }
+    val (candidate, sections) = compose()
+    return this?.bindSystem(candidate, revisions, protocol, lane, sections, retiredProtocols) ?: candidate
 }

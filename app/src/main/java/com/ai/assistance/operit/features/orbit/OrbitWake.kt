@@ -18,7 +18,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -294,18 +293,10 @@ object OrbitWake {
         val holder = ChatRuntimeHolder.getInstance(app)
         val core = holder.getCore(ChatRuntimeSlot.MAIN)
         // The floating window can show the same chat; a turn there counts as busy too.
-        val floating = holder.getCore(ChatRuntimeSlot.FLOATING)
         val startedAt = android.os.SystemClock.elapsedRealtime()
         val dao = AppDatabase.getDatabase(app).orbitTaskDao()
         // Never cut into a reply or a summary; Orbit hears about it once the chat is quiet.
-        fun quietIn(c: com.ai.assistance.operit.services.ChatServiceCore) =
-            combine(c.activeStreamingChatIds, c.summarizingChatFlow(chatId)) { active, summarizing ->
-                chatId !in active && !summarizing
-            }
-        val quiet = combine(quietIn(core), quietIn(floating)) { a, b -> a && b }
-        fun quietNow() = listOf(core, floating).all {
-            chatId !in it.activeStreamingChatIds.value && !it.isSummarizingChat(chatId)
-        }
+        val quiet = holder.quietFlow(chatId)
         // Waiting for a quiet chat holds no lock, so a busy chat never holds up another chat.
         val waited = withTimeoutOrNull(minOf(idleWaitMs, totalWaitMs)) {
             if (stillWanted == null) quiet.first { it }
@@ -324,7 +315,7 @@ object OrbitWake {
         try {
         val taken = locks.computeIfAbsent(chatId) { Mutex() }.withLock {
             // Another notice may have taken the chat while this one waited for the lock.
-            if (!quietNow()) return@withLock Told.BUSY
+            if (!holder.isQuiet(chatId)) return@withLock Told.BUSY
             if (!ready()) return@withLock Told.DROPPED
             val text = noticeNow?.invoke() ?: notice
             before = withContext(Dispatchers.IO) { dao.latestAiTimestamp(chatId) } ?: 0L
@@ -449,20 +440,12 @@ object OrbitWake {
     ): T? {
         val holder = ChatRuntimeHolder.getInstance(context.applicationContext)
         val core = holder.getCore(ChatRuntimeSlot.MAIN)
-        val floating = holder.getCore(ChatRuntimeSlot.FLOATING)
-        fun quietIn(c: com.ai.assistance.operit.services.ChatServiceCore) =
-            combine(c.activeStreamingChatIds, c.summarizingChatFlow(chatId)) { active, summarizing ->
-                chatId !in active && !summarizing
-            }
-        fun quietNow() = listOf(core, floating).all {
-            chatId !in it.activeStreamingChatIds.value && !it.isSummarizingChat(chatId)
-        }
         return withTimeoutOrNull(waitMs) {
             while (true) {
-                combine(quietIn(core), quietIn(floating)) { a, b -> a && b }.first { it }
+                holder.quietFlow(chatId).first { it }
                 val done = locks.computeIfAbsent(chatId) { Mutex() }.withLock {
                     // Another turn may have taken the chat while this one waited for the lock.
-                    if (quietNow()) send(core) else null
+                    if (holder.isQuiet(chatId)) send(core) else null
                 }
                 if (done != null) return@withTimeoutOrNull done
             }

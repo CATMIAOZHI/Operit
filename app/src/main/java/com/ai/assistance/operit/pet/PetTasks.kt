@@ -118,7 +118,7 @@ class PetTasks private constructor(private val context: Context) {
                         var sequence = 0L
                         for (slot in ChatRuntimeSlot.values()) {
                             launch {
-                                val core = holder.getCore(slot)
+                                val core = holder.getExistingCore(slot) ?: holder.floatingCore.filterNotNull().first()
                                 val runs = linkedMapOf<String, PetTask>()
                                 val metadataCache = mutableMapOf<String, PetChatMetadata>()
                                 var previousMetadata: Map<String, PetChatMetadata>? = null

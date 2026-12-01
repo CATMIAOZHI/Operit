@@ -633,20 +633,13 @@ class AgentToolPermissionReviewer private constructor(context: Context) {
      */
     private suspend fun reviewerConversationIsIntact(reviewerTaskId: String): Boolean {
         val run =
-            runCatching { SubagentRunRepository.getInstance(appContext).getById(reviewerTaskId) }
+            runCatching { SubagentRunRepository.getInstance(appContext).getSummaryById(reviewerTaskId) }
                 .getOrNull()
                 ?: return false
         val childChatId = run.childChatId.takeIf(String::isNotBlank) ?: return false
         val chatHistory = chatCore.getChatHistoryDelegate()
-        if (!runCatching { chatHistory.chatExists(childChatId) }.getOrDefault(false)) return false
-        // Read whole on purpose: the continued turn reads this same chat whole to send it, so a chat
-        // that cannot be read must already fail here, before a delta is sent without its prompt.
-        val childHistory =
-            runCatching { chatHistory.getChatHistory(childChatId) }.getOrElse { return false }
-        val promptMessage = childHistory.firstOrNull { message -> message.sender == "user" }
-        if (promptMessage == null) return false
-        if (!promptMessage.content.contains(REVIEW_PROMPT_MARKER)) return false
-        return childHistory.none { message -> message.sender == "summary" }
+        return runCatching { chatHistory.hasIntactReviewPrompt(childChatId, REVIEW_PROMPT_MARKER) }
+            .getOrDefault(false)
     }
 
     /**

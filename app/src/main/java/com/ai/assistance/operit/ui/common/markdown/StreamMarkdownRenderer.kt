@@ -762,6 +762,11 @@ private object MarkdownNodeCache {
     }
 
     fun put(key: String, value: PreparedMarkdownNodes) {
+        fun compact(node: MarkdownNode) {
+            node.content.compact()
+            node.children.forEach(::compact)
+        }
+        value.nodes.forEach(::compact)
         cache.put(key, value)
     }
 

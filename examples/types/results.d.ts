@@ -620,9 +620,9 @@ export interface TerminalTaskResultData {
     runId: string;
     sessionId: string;
     status: 'queued' | 'running' | 'completed' | 'cancelled' | 'cancelling' | 'failed' | 'timed_out';
-    /** Latest tail snapshot, not a new output chunk. */
+    /** Snapshot of the command output. Current runtimes retain its beginning and end. */
     output: string;
-    outputMode: 'tail_snapshot';
+    outputMode: 'head_tail_snapshot' | 'tail_snapshot';
     /** Command result for local automation shells; null means unknown. completed is not success. */
     exitCode: number | null;
     /** Exit of the session process, separate from the command result. */

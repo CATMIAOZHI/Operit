@@ -2,21 +2,69 @@ package com.ai.assistance.operit.data.repository
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.execSQL
+import androidx.room.useWriterConnection
 import com.ai.assistance.operit.data.db.AppDatabase
 import com.ai.assistance.operit.data.model.ChatEntity
 import com.ai.assistance.operit.data.model.ChatFolderEntity
 import com.ai.assistance.operit.data.model.ChatHistory
+import com.ai.assistance.operit.data.model.ChatMessage
+import com.ai.assistance.operit.data.model.EditedUserMessage
+import com.ai.assistance.operit.data.model.MessageEntity
+import com.ai.assistance.operit.data.model.MessageVariantEntity
 import com.ai.assistance.operit.data.model.SYSTEM_UNGROUPED_FOLDER_ID
 import com.ai.assistance.operit.data.stats.JdbcSQLiteDriver
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 
 class ChatHistoryManagerPersistenceTest {
+    @Test
+    fun `refused edit and failed replacement write keep the complete original turn`() = withDatabase { db ->
+        val rows = insertEditableTurn(db)
+        val edit = EditedUserMessage(2, "original")
+        val replacement = ChatMessage(sender = "user", content = "edited", timestamp = 5)
+        assertEquals(false, db.replaceEditedTail(CURRENT_CHAT_ID, edit, replacement) { false })
+        assertEquals(false, db.replaceEditedTail(CURRENT_CHAT_ID, EditedUserMessage(2, "stale"), replacement) { true })
+        db.useWriterConnection { writer ->
+            writer.execSQL(
+                """CREATE TRIGGER fail_edit BEFORE INSERT ON messages WHEN NEW.content = 'edited'
+                   BEGIN SELECT RAISE(ABORT, 'edit write failed'); END"""
+            )
+        }
+        val failure = runCatching { db.replaceEditedTail(CURRENT_CHAT_ID, edit, replacement) { true } }.exceptionOrNull()
+        assertTrue(generateSequence(failure) { it.cause }.any { it.message.orEmpty().contains("edit write failed") })
+        assertEquals(rows.map { it.content }, db.chatContentDao().getMessagesForChat(CURRENT_CHAT_ID).map { it.content })
+        assertEquals("alternative", db.chatContentDao().getVariantsForMessage(CURRENT_CHAT_ID, 3).single().content)
+    }
+
+    @Test
+    fun `the model reads the replacement without the old reply and summary`() = withDatabase { db ->
+        insertEditableTurn(db)
+        assertEquals(listOf("old summary"), db.runtimeMessageEntities(CURRENT_CHAT_ID, null).map { it.content })
+        val replacement = ChatMessage(sender = "user", content = "edited", timestamp = 5)
+        assertEquals(true, db.replaceEditedTail(CURRENT_CHAT_ID, EditedUserMessage(2, "original"), replacement) { true })
+        assertEquals(5L, db.chatDao().getChatById(CURRENT_CHAT_ID)?.lastMessageAt)
+        assertEquals(listOf("prefix", "edited"), db.runtimeMessageEntities(CURRENT_CHAT_ID, null).map { it.content })
+        assertEquals(emptyList<MessageVariantEntity>(), db.chatContentDao().getVariantsForMessage(CURRENT_CHAT_ID, 3))
+    }
+
+    private suspend fun insertEditableTurn(db: AppDatabase): List<MessageEntity> {
+        insertFolderedCurrentChat(db)
+        val rows = listOf("user" to "prefix", "user" to "original", "ai" to "old reply", "summary" to "old summary")
+            .mapIndexed { position, (sender, content) ->
+                MessageEntity(chatId = CURRENT_CHAT_ID, sender = sender, content = content, orderIndex = position, timestamp = position + 1L)
+            }
+        db.messageDao().insertMessages(rows)
+        db.messageVariantDao().insertVariant(MessageVariantEntity(chatId = CURRENT_CHAT_ID, messageTimestamp = 3, variantIndex = 1, content = "alternative"))
+        return rows
+    }
+
     @Test
     fun `system ungrouped folder id is normalized to null`() {
         assertEquals(null, normalizeChatFolderId(SYSTEM_UNGROUPED_FOLDER_ID))

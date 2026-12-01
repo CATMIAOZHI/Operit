@@ -39,6 +39,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.ai.assistance.operit.R
+import com.ai.assistance.operit.data.model.AttachmentCapture
+import com.ai.assistance.operit.data.model.AttachmentInfo
+import com.ai.assistance.operit.services.ChatServiceCore
+import com.ai.assistance.operit.services.core.InitialChatLoadFailure
+import com.ai.assistance.operit.ui.features.chat.components.ChatHistoryLoadError
 import com.ai.assistance.operit.data.preferences.CharacterCardManager
 import com.ai.assistance.operit.data.preferences.CharacterGroupCardManager
 import com.ai.assistance.operit.data.preferences.ActivePromptManager
@@ -49,6 +54,7 @@ import com.ai.assistance.operit.data.preferences.WakeWordPreferences
 import com.ai.assistance.operit.data.repository.ChatHistoryManager
 import com.ai.assistance.operit.ui.floating.FloatContext
 import com.ai.assistance.operit.ui.floating.FloatingMode
+import com.ai.assistance.operit.ui.floating.FloatingComposerTarget
 import com.ai.assistance.operit.ui.floating.ui.fullscreen.components.BottomControlBar
 import com.ai.assistance.operit.ui.floating.ui.fullscreen.components.EditPanel
 import com.ai.assistance.operit.ui.floating.ui.fullscreen.components.MessageDisplay
@@ -64,12 +70,52 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun FloatingFullscreenMode(floatContext: FloatContext) {
+    val target = floatContext.composerTarget
+    if (target == null || !floatContext.isComposerTargetCurrent(target)) {
+        val core = floatContext.chatService?.getChatCoreOrNull()
+        androidx.compose.runtime.key(core) {
+            val history = core?.getChatHistoryDelegate()
+            val selected = core?.currentChatId?.collectAsState()?.value
+            val opening = history?.openingChatId?.collectAsState()?.value
+            val failure = history?.initialLoadFailure?.collectAsState()?.value
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
+                if (core != null && failure != null && failure.matchesSelection(selected, opening)) {
+                    ChatHistoryLoadError(Modifier.fillMaxSize()) { floatContext.retryVoiceHistory(core, failure) }
+                } else {
+                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp))
+                }
+                TextButton(
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                    onClick = {
+                        floatContext.voiceMode = false
+                        floatContext.onModeChange(FloatingMode.WINDOW)
+                    },
+                ) { Text(stringResource(R.string.floating_back_to_window)) }
+            }
+        }
+        return
+    }
+    androidx.compose.runtime.key(target, floatContext.windowState?.modeGeneration) { FullscreenConversation(floatContext, target) }
+}
+
+internal fun FloatContext.retryVoiceHistory(core: ChatServiceCore, failure: InitialChatLoadFailure) {
+    if (chatService?.getChatCoreOrNull() === core) core.getChatHistoryDelegate().retryInitialLoad(failure)
+}
+
+internal fun FloatContext.clearScreenSelections(target: FloatingComposerTarget, shown: List<AttachmentInfo>) {
+    if (isComposerTargetCurrent(target)) {
+        target.core.getAttachmentDelegate().removeSubmittedAttachments(target.chatId, shown.filter { it.isScreenSelection })
+    }
+}
+
+@Composable
+private fun FullscreenConversation(floatContext: FloatContext, target: FloatingComposerTarget) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val service = floatContext.chatService
     val autoEnterVoiceChat = remember { floatContext.voiceMode }
     var autoEnteringVoice by remember(autoEnterVoiceChat) { mutableStateOf(autoEnterVoiceChat) }
-    val viewModel = rememberFloatingFullscreenModeViewModel(context, floatContext, coroutineScope, initialWaveActive = autoEnterVoiceChat)
+    val viewModel = rememberFloatingFullscreenModeViewModel(context, floatContext, target, coroutineScope, initialWaveActive = autoEnterVoiceChat)
     
     // 偏好设置
     val preferencesManager = UserPreferencesManager.getInstance(context)
@@ -199,14 +245,6 @@ fun FloatingFullscreenMode(floatContext: FloatContext) {
         }
     }
     
-    // 监听是否需要自动勾选"圈选识别" (来自圈选识别返回)
-    LaunchedEffect(floatContext.currentMode, floatContext.pendingScreenSelection) {
-        if (floatContext.currentMode == FloatingMode.FULLSCREEN && floatContext.pendingScreenSelection) {
-            viewModel.hasOcrSelection = true
-            floatContext.pendingScreenSelection = false
-        }
-    }
-
     LaunchedEffect(viewModel.isWaveActive, autoEnteringVoice) {
         if (!viewModel.isWaveActive && !autoEnteringVoice && !viewModel.isEditMode) {
             floatContext.voiceMode = false
@@ -392,7 +430,7 @@ fun FloatingFullscreenMode(floatContext: FloatContext) {
         EditPanel(
             visible = viewModel.isEditMode,
             editableText = viewModel.editableText,
-            onTextChange = { viewModel.editableText = it },
+            onTextChange = viewModel::updateEditedText,
             onCancel = { viewModel.exitEditMode() },
             onSend = { viewModel.sendEditedMessage() },
             canSend = viewModel.canSendEditedMessage,
@@ -400,6 +438,7 @@ fun FloatingFullscreenMode(floatContext: FloatContext) {
         )
         
         // 底部控制栏
+        val shownAttachments = floatContext.attachments
         BottomControlBar(
             visible = isBottomBarVisible,
             isRecording = viewModel.isRecording,
@@ -421,15 +460,17 @@ fun FloatingFullscreenMode(floatContext: FloatContext) {
             userMessage = viewModel.inputText,
             onUserMessageChange = { viewModel.inputText = it },
             attachScreenContent = viewModel.attachScreenContent,
-            onAttachScreenContentChange = { viewModel.attachScreenContent = it },
+            onAttachScreenContentChange = { viewModel.setCaptureToggle(AttachmentCapture.SCREEN, it) },
             attachNotifications = viewModel.attachNotifications,
-            onAttachNotificationsChange = { viewModel.attachNotifications = it },
+            onAttachNotificationsChange = { viewModel.setCaptureToggle(AttachmentCapture.NOTIFICATIONS, it) },
             attachLocation = viewModel.attachLocation,
-            onAttachLocationChange = { viewModel.attachLocation = it },
-            hasOcrSelection = viewModel.hasOcrSelection,
-            onHasOcrSelectionChange = { viewModel.hasOcrSelection = it },
+            onAttachLocationChange = { viewModel.setCaptureToggle(AttachmentCapture.LOCATION, it) },
+            captureTogglesEnabled = !viewModel.captureSendInFlight,
+            hasOcrSelection = shownAttachments.any { it.isScreenSelection },
+            onClearOcrSelection = { floatContext.clearScreenSelections(target, shownAttachments) },
             isTtsMuted = viewModel.isStreamingTtsMuted,
             onToggleTtsMute = { viewModel.toggleStreamingTtsMuted() },
+            canSend = viewModel.canSendInputMessage,
             onSendClick = { viewModel.sendInputMessage() },
             volumeLevel = volumeLevel,
             modifier = Modifier.align(Alignment.BottomCenter)

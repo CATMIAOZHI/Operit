@@ -15,6 +15,37 @@ class LearningPromptSnapshotRepositoryTest {
     @get:Rule val folder = TemporaryFolder()
     private fun repo(chat: String) = LearningPromptSnapshotRepository(folder.root, chat)
 
+    @Test fun `a bound lane skips private prompt files and a new epoch reads them again`() = runBlocking {
+        val snapshot = repo("orbit")
+        var reads = 0
+        suspend fun compose(lane: String) =
+            snapshot.resolveSystem(emptyMap(), "true:FULL", lane, emptySet()) {
+                reads++
+                "private file version $reads" to mapOf("runtime" to "side chat material")
+            }
+        assertEquals("private file version 1", compose("main"))
+        assertEquals("private file version 1", compose("main"))
+        assertEquals("private file version 2", compose("voice"))
+        snapshot.beginEpoch("next summary")
+        assertEquals("private file version 3", compose("main"))
+        assertEquals(3, reads)
+    }
+
+    @Test fun `a concurrent build or delete invalidates the current prompt read session`() = runBlocking {
+        val retired = setOf("old")
+        LearningPromptSnapshotRepository.withPromptReads {
+            repo("chat").bindSystem("first", emptyMap(), protocol = "new")
+            assertEquals("first", repo("chat").boundSystem("new", "main", retired))
+            LearningPromptSnapshotRepository.withPromptReads {
+                repo("chat").delete()
+                repo("chat").bindSystem("second", emptyMap(), protocol = "new")
+            }
+            assertEquals("second", repo("chat").boundSystem("new", "main", retired))
+            assertNull(repo("chat").boundSystem("new", "voice", retired))
+            assertNull(repo("chat").boundSystem("next", "main", setOf("new")))
+        }
+    }
+
     @Test fun `an app update rebuilds the prefix once and a summary epoch keeps the build`() = runBlocking {
         fun build(version: String) = LearningPromptSnapshotRepository(folder.root, "chat", version)
         build("1").bindMemoryScope("global")

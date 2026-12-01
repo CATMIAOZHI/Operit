@@ -8,6 +8,7 @@ import com.ai.assistance.operit.data.model.AITool
 import com.ai.assistance.operit.data.model.ToolResult
 import com.ai.assistance.operit.core.tools.system.Terminal
 import com.ai.assistance.operit.core.tools.system.TerminalTaskRegistry
+import com.ai.assistance.operit.terminal.BoundedTerminalOutput
 import com.ai.assistance.operit.terminal.provider.type.HiddenExecResult
 import com.ai.assistance.operit.terminal.TerminalManager
 import com.ai.assistance.operit.terminal.view.domain.ansi.TerminalChar
@@ -23,8 +24,6 @@ class StandardTerminalCommandExecutor(private val context: Context) {
     private val TAG = "TerminalCommandExecutor"
 
     companion object {
-        // 用于将会话名称映射到会话ID
-        private val sessionNameToIdMap = ConcurrentHashMap<String, String>()
         private val taskRegistry = TerminalTaskRegistry(CoroutineScope(SupervisorJob() + Dispatchers.IO))
         // The chat that created each automation session (create_terminal_session made it for that chat).
         private val sessionOwners = ConcurrentHashMap<String, String>()
@@ -47,11 +46,15 @@ class StandardTerminalCommandExecutor(private val context: Context) {
         private fun closeWhenIdle(terminal: Terminal, sessionId: String, mark: TerminalManager.SessionUseMark, runId: String) {
             idleCloseScope.launch {
                 // The command's own processes may take a moment to exit after its prompt returned.
-                repeat(4) {
-                    delay(1_000)
+                var interval = 1_000L
+                while (true) {
+                    delay(interval)
                     when (terminal.closeSessionIfIdle(sessionId, mark, runId)) {
-                        null -> return@launch
-                        false -> Unit
+                        null -> {
+                            if (terminal.terminalState.value.sessions.none { it.id == sessionId }) forget(sessionId)
+                            return@launch
+                        }
+                        false -> interval = (interval * 2).coerceAtMost(300_000L)
                         true -> {
                             forget(sessionId)
                             return@launch
@@ -62,7 +65,7 @@ class StandardTerminalCommandExecutor(private val context: Context) {
         }
 
         private fun forget(sessionId: String) {
-            sessionNameToIdMap.entries.removeIf { it.value == sessionId }
+            oneRunSessions.remove(sessionId)
             sessionOwners.remove(sessionId)
         }
 
@@ -130,7 +133,7 @@ class StandardTerminalCommandExecutor(private val context: Context) {
             ToolResult(tool.name, true, TerminalTaskResultData(
                 result.runId, result.sessionId, status, result.output,
                 result.outputTruncated, result.terminationReason,
-                outputMode = "tail_snapshot", timedOut = result.status == "timed_out",
+                outputMode = "head_tail_snapshot", timedOut = result.status == "timed_out",
                 exitCode = result.exitCode, sessionExitCode = result.sessionExitCode,
                 screen = result.screen.takeUnless { finished }
             ))
@@ -174,8 +177,6 @@ class StandardTerminalCommandExecutor(private val context: Context) {
                         (!existingOnly || chatId == null || sessionOwners[it.id] == chatId)
                 }
                 if (existingSession != null) {
-                    // 如果存在，更新本地缓存并返回该会话
-                    sessionNameToIdMap[sessionName] = existingSession.id
                     return@runBlocking ToolResult(
                         toolName = tool.name,
                         success = true,
@@ -198,7 +199,6 @@ class StandardTerminalCommandExecutor(private val context: Context) {
 
                 // 如果 Terminal 中不存在，则创建新会话
                 val newSessionId = terminal.createSession(sessionName, automation = true, makeCurrent = !oneRun)
-                sessionNameToIdMap[sessionName] = newSessionId
                 // Sessions closed since (by a tool, the user or their process) leave no owner behind.
                 // One lock keeps a concurrent creation's fresh owner out of an older snapshot's sweep.
                 synchronized(sessionOwners) {
@@ -257,8 +257,7 @@ class StandardTerminalCommandExecutor(private val context: Context) {
 
                 // 检查会话是否存在
                 if (terminal.terminalState.value.sessions.none { it.id == sessionId }) {
-                    // 如果会话不存在，也从我们的映射中移除
-                    sessionNameToIdMap.entries.removeIf { it.value == sessionId }
+                    forget(sessionId)
                     return@runBlocking ToolResult(
                         toolName = tool.name,
                         success = false,
@@ -270,8 +269,7 @@ class StandardTerminalCommandExecutor(private val context: Context) {
                 val outputFlow = terminal.executeCommandFlow(sessionId, command)
 
                 if (outputFlow != null) {
-                    val events = mutableListOf<String>()
-                    var completionOutput: String? = null
+                    val output = BoundedTerminalOutput()
                     var exitCode = 0
                     var hasCompleted = false
                     var didTimeout = false
@@ -279,11 +277,7 @@ class StandardTerminalCommandExecutor(private val context: Context) {
                     try {
                         withTimeout(timeout) {
                             outputFlow.collect { event ->
-                                if (event.isCompleted) {
-                                    completionOutput = event.outputChunk
-                                } else if (event.outputChunk.isNotEmpty()) {
-                                    events.add(event.outputChunk)
-                                }
+                                output.append(event)
                                 if (event.isCompleted) {
                                     exitCode = if (event.terminationReason == null) 0 else -1
                                     hasCompleted = true
@@ -297,7 +291,7 @@ class StandardTerminalCommandExecutor(private val context: Context) {
                         didTimeout = true
                     }
 
-                    val fullOutput = completionOutput?.takeIf { it.isNotEmpty() } ?: events.joinToString("")
+                    val fullOutput = output.preview()
                     // Only the size: output can carry a password or key loaded into the terminal, and is masked later.
                     AppLogger.d(TAG, "Command output collected: ${fullOutput.length} chars, exitCode: $exitCode")
                     val errorMessage =
@@ -373,7 +367,7 @@ class StandardTerminalCommandExecutor(private val context: Context) {
             val terminal = Terminal.getInstance(context)
 
             if (terminal.terminalState.value.sessions.none { it.id == sessionId }) {
-                sessionNameToIdMap.entries.removeIf { it.value == sessionId }
+                forget(sessionId)
                 emit(
                     ToolResult(
                         toolName = tool.name,
@@ -402,19 +396,17 @@ class StandardTerminalCommandExecutor(private val context: Context) {
             )
 
             val outputFlow = terminal.executeCommandFlow(sessionId, command)
-            val events = mutableListOf<String>()
-            var completionOutput: String? = null
+            val output = BoundedTerminalOutput()
             var exitCode = 0
             var hasCompleted = false
             var didTimeout = false
             var chunkIndex = 0
-            var receivedChars = 0
 
             try {
                 withTimeout(timeout) {
                     outputFlow.collect { event ->
+                        output.append(event)
                         if (event.isCompleted) {
-                            completionOutput = event.outputChunk
                             exitCode = if (event.terminationReason == null) 0 else -1
                             hasCompleted = true
                             return@collect
@@ -425,8 +417,6 @@ class StandardTerminalCommandExecutor(private val context: Context) {
                             return@collect
                         }
 
-                        events.add(chunk)
-                        receivedChars += chunk.length
                         emit(
                             ToolResult(
                                 toolName = tool.name,
@@ -438,7 +428,7 @@ class StandardTerminalCommandExecutor(private val context: Context) {
                                         sessionId = sessionId,
                                         chunk = chunk,
                                         chunkIndex = chunkIndex,
-                                        receivedChars = receivedChars
+                                        receivedChars = output.total.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                                     ),
                                 error = ""
                             )
@@ -453,7 +443,7 @@ class StandardTerminalCommandExecutor(private val context: Context) {
                 didTimeout = true
             }
 
-            val fullOutput = completionOutput?.takeIf { it.isNotEmpty() } ?: events.joinToString("")
+            val fullOutput = output.preview()
             val errorMessage =
                 when {
                     didTimeout -> commandTimeoutMessage(terminal, sessionId, timeout)
@@ -601,7 +591,7 @@ class StandardTerminalCommandExecutor(private val context: Context) {
 
                 // 检查会话是否存在
                 if (terminal.terminalState.value.sessions.none { it.id == sessionId }) {
-                    sessionNameToIdMap.entries.removeIf { it.value == sessionId }
+                    forget(sessionId)
                     return@runBlocking ToolResult(
                         toolName = tool.name,
                         success = false,
@@ -665,8 +655,7 @@ class StandardTerminalCommandExecutor(private val context: Context) {
                 val terminal = Terminal.getInstance(context)
                 terminal.closeSession(sessionId)
 
-                // 从名称映射中移除
-                sessionNameToIdMap.entries.removeIf { it.value == sessionId }
+                forget(sessionId)
 
                 ToolResult(
                     toolName = tool.name,
@@ -706,7 +695,7 @@ class StandardTerminalCommandExecutor(private val context: Context) {
                 val terminal = Terminal.getInstance(context)
                 val session = terminal.terminalState.value.sessions.find { it.id == sessionId }
                 if (session == null) {
-                    sessionNameToIdMap.entries.removeIf { it.value == sessionId }
+                    forget(sessionId)
                     return@runBlocking ToolResult(
                         toolName = tool.name,
                         success = false,
