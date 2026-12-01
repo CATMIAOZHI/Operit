@@ -4,7 +4,7 @@ status: in-progress
 document_type: implementation-plan
 fork: https://github.com/CATMIAOZHI/Operit
 branch: personal/dev
-last_reviewed: 2026-11-16
+last_reviewed: 2026-12-01
 ---
 
 # 浏览器引擎路线图
@@ -17,8 +17,8 @@ last_reviewed: 2026-11-16
 
 | 版本 | 内核 | 状态 |
 |---|---|---|
-| 第一版 | 系统 WebView + 应用内 CDP | 进行中 |
-| 第二版 | Cefrium（现成的 Android Chromium 嵌入 SDK，LGPL-3.0） | 0.21.0 复测通过，待接入 |
+| 第一版 | 系统 WebView + 应用内 CDP | 已完成（普通 WebView 回退路径） |
+| 第二版 | Cefrium（现成的 Android Chromium 嵌入 SDK，LGPL-3.0） | 已默认内置（Cefrium 0.23.0，待通行密钥白名单） |
 | 第三版 | 自己编译 Chromium | 可能不需要（见第二版） |
 
 ## 第一版：WebView + 应用内 CDP
@@ -106,7 +106,7 @@ Cefrium 维护者在 [orbit#1](https://github.com/CATMIAOZHI/orbit/issues/1)（�
 ## 第二版接入进度
 
 1. 工具链与构建开关（2026-11-16，已完成）：Gradle 升到 9.7.1、AGP 升到 9.4.0，普通版仍用 JDK 21/17 构建，单测通过。命令行加 `-PoperitBrowser=true` 打出带浏览器版：加入 Cefrium 插件和 `cefrium-sdk:0.21.0`，`minSdk 29`，`BuildConfig.BROWSER_ENGINE_BUILT_IN = true`，需要 JDK 25。arm64 调试包：普通版 166 MB，带浏览器版 308 MB（`libcef.so` 压缩后 93 MB，`icudtl.dat` 9 MB）。用法见 `docs/agent/build-guide.md`。2026-12-01 升到 Cefrium 0.23.0（Chromium 158.0.8127.18）：0.23 的 Gradle 插件把各 Chromium 包的 R 写成非 final，我们 1.6 万条字符串会超出 Java 类的上限（"代码过长""常量过多"），`app/build.gradle.kts` 在生成后改回 final（本 App 不用 R8 资源压缩，不受影响）；语言改用公开的 `setAcceptLanguages`；从 0.22 起引擎的 `CefriumAppComponentFactory` 让 App 的 `Application` 不在引擎子进程里运行。0.23 起引擎会自己把 iframe 里打开其他 App 的链接（`tel:`、`intent:` 等）交给系统，App 现在在 `onBeforeNavigate` 里让用户点击的这类子框架链接也先走「打开外部应用」确认，没有点击的（广告、隐藏框架自动跳转）直接拦下不提示，子框架的网页内容（http、about、blob、data 等）照常加载。还没接入的上游新能力：网页 `<input capture>` 仍打开文件选择（按 `accept` 过滤），不直接开相机；视频画中画需要绑定 Activity 的原生窗口，我们是离屏渲染，用不了。
-2. 引擎接入（2026-11-17，已完成，待真机验证）：带浏览器版的所有浏览器标签页都跑在离屏 Cefrium 上（`app/src/browser/java`），普通版保持 WebView（`app/src/webview/java` 里是空实现）。主应用用引擎默认 Profile，Orbit 用 `orbit-<id>` Profile；CDP 走 `executeDevToolsMethod`；引擎建页失败时这个标签页自动回退 WebView。模拟器（x86_64 包）实测通过：打开网页、UA 与 Client Hints（Google Chrome 品牌、无 Cefrium 字样）、截图、点击、中文输入、GitHub 严格 CSP 登录页填字、读 DOM、异步 JS、网络日志状态码、确认弹窗、新窗口、下载交给 App 下载列表、真人触摸、App 在后台继续工作、两套登录不串号。接入中踩到的坑：
+2. 引擎接入（2026-11-17 完成接入，已在真机验证并随内置版发布）：带浏览器版的所有浏览器标签页都跑在离屏 Cefrium 上（`app/src/browser/java`），普通版保持 WebView（`app/src/webview/java` 里是空实现）。主应用用引擎默认 Profile，Orbit 用 `orbit-<id>` Profile；CDP 走 `executeDevToolsMethod`；引擎建页失败时这个标签页自动回退 WebView。模拟器（x86_64 包）与真机实测通过：打开网页、UA 与 Client Hints（Google Chrome 品牌、无 Cefrium 字样）、截图、点击、中文输入、GitHub 严格 CSP 登录页填字、读 DOM、异步 JS、网络日志状态码、确认弹窗、新窗口、下载交给 App 下载列表、真人触摸、App 在后台继续工作、两套登录不串号。接入中踩到的坑：
    - 引擎的网页进程和 GPU 进程也会创建 `OperitApplication`；沙盒进程不能注册广播，原来会一启动就崩，网页永远加载不出来。现在这些子进程跳过 App 初始化。
    - Cefrium 0.21 的 DevTools 消息编号会错位：浏览器建好前发的调用要等到第一次开始加载才发出，建好后发的调用立即发出；后者插队后前者被 CEF 改号，之后这个标签页的每个 DevTools 调用（包括带返回值的执行 JS）都被拒绝，回复也会对错号。新窗口每次都会触发。现在每个标签页在第一次开始加载前不发任何 DevTools 调用，先在 App 里排队。源码：`libcef/browser/android/cefrium_sdk_devtools.cc`（`ExecuteDevTools` 比较返回编号）、`cefrium_sdk_handlers.h`（`OnLoadStart` 才放行排队的调用）。我们报给上游（[cef-android#23](https://codeberg.org/cefrium/cef-android/issues/23)），0.23.0 已修：建好后的调用也排在前面的后面。App 里的排队仍保留，因为第一次加载没开始就停了时，引擎会一直压着调用，App 这边在加载停止或出错时放行。
    - 文档开头脚本运行时 `window.cefriumQuery` 可能还没注入，新窗口的第一个页面也可能错过开头脚本；App 的脚本桥改成调用时才找 `cefriumQuery`，并在每次执行 JS 前补上。
@@ -119,9 +119,9 @@ Cefrium 维护者在 [orbit#1](https://github.com/CATMIAOZHI/orbit/issues/1)（�
 
 ## 老用户第一次升级到内置浏览器
 
-包名、签名、versionCode 都不变，覆盖安装，聊天、记忆、设置都保留。只有浏览器数据换了地方：
+包名和签名不变（从 ry.26 起每次发版 `versionCode` 递增 1），覆盖安装，聊天、记忆、设置都保留。只有浏览器数据换了地方：
 
-- 网站登录不会跟着走：旧版的登录存在系统 WebView 里，新版用 Cefrium，看不到旧登录，要重新登录一次。待做：第一次打开网页时提示一句“浏览器换了，网站要重新登录”。
+- 网站登录不会跟着走：旧版的登录存在系统 WebView 里，新版用 Cefrium，看不到旧登录，要重新登录一次。已实现（`019026042`）：老用户升级后通过 Orbit 升级隐藏消息，由 Orbit 用自然口吻提醒网站需要重新登录。
 - 系统 WebView 里的旧登录和缓存还在手机上；引擎建页失败回退 WebView 时主应用的标签页仍会用到，暂不删除（Orbit 的标签页回退时，WebView 不支持多 Profile 就直接报错，不会用主应用的登录）。
 
 ## 通行密钥（第二版）

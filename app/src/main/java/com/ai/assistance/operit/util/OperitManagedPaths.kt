@@ -23,9 +23,9 @@ import java.io.File
  *   [Context.noBackupFilesDir] so that raw-snapshot restore does not roll back a half-finished
  *   storage migration, mirroring [com.ai.assistance.operit.data.backup.MigrationStateStore].
  */
-class OperitManagedPaths(private val context: Context) {
+class OperitManagedPaths(context: Context) {
 
-    private val appContext: Context get() = context.applicationContext
+    private val appContext = context.applicationContext
 
     // ------------------------------------------------------------------
     // Internal primary storage (filesDir). Writing here is always allowed.

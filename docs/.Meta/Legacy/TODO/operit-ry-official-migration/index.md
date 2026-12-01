@@ -2,7 +2,7 @@
 fork: https://github.com/CATMIAOZHI/Operit
 branch: feat/official-operit-migration
 base: personal/main
-status: review
+status: completed
 ---
 
 # Official Operit migration

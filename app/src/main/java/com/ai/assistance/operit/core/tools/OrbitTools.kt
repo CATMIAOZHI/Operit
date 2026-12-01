@@ -118,7 +118,7 @@ internal object OrbitTools {
                 .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
             return when {
                 owner == null -> "$toolName is part of an Orbit connector and only works in an Orbit's chats."
-                !connectorTool.kind.acts -> null
+                !connectorTool.spec.acts -> null
                 else -> "$toolName needs the user's OK on a card in the main Orbit chat; a subagent or background " +
                     "task cannot use it. Say exactly what to send or change in your result, and the main agent will do it."
             }

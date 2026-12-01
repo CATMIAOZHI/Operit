@@ -38,7 +38,7 @@ import java.util.concurrent.atomic.AtomicLong
  * @param tag 日志标签
  */
 class AnrMonitor(
-    private val context: Context, 
+    context: Context,
     private val coroutineScope: CoroutineScope,
     private val tag: String = "AnrMonitor"
 ) {
@@ -53,6 +53,7 @@ class AnrMonitor(
         private const val MAIN_THREAD_NAME = "main"
     }
     
+    private val context = context.applicationContext
     private val running = AtomicBoolean(false)
     private val lastResponseTime = AtomicLong(System.currentTimeMillis())
     private var monitoringJob: Job? = null
@@ -146,6 +147,9 @@ class AnrMonitor(
         AppLogger.d(tag, "停止ANR监控器，监控结果：ANR次数=${anrCount.get()}, 警告次数=${warningCount.get()}, 最长阻塞时间=${maxBlockDuration.get()}ms")
         monitoringJob?.cancel()
         scheduledExecutor?.shutdown()
+        synchronized(mainThreadHandler) {
+            mainThreadHandler.removeCallbacksAndMessages(null)
+        }
         
         // 如果有记录到ANR，保存报告
         if (anrCount.get() > 0 || warningCount.get() > 0) {
@@ -187,11 +191,18 @@ class AnrMonitor(
         callerInfo[key] = "[$key] $info (${SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault()).format(Date())})"
     }
     
+    // 停止和投递互斥，避免最后一次后台采样在清理队列后又留下回调。
+    private fun postWhileRunning(callback: Runnable) {
+        synchronized(mainThreadHandler) {
+            if (running.get()) mainThreadHandler.post(callback)
+        }
+    }
+
     /**
      * 检查主线程健康状态
      */
     private fun checkMainThreadHealth() {
-        mainThreadHandler.post {
+        postWhileRunning {
             reportThreadHealthy()
         }
 
@@ -226,7 +237,7 @@ class AnrMonitor(
      * 捕获主线程堆栈
      */
     private fun captureMainThreadStack() {
-        mainThreadHandler.post {
+        postWhileRunning {
             try {
                 val stackTrace = Thread.currentThread().stackTrace
                     .drop(3) // 跳过前三个元素（VM相关调用）

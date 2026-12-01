@@ -317,8 +317,8 @@ class SubagentCoordinator private constructor(context: Context) {
                     val runs =
                         normalizedChatIds
                             .flatMap { chatId ->
-                                listOfNotNull(runRepository.getByChildChatId(chatId)) +
-                                    runRepository.getByParentChatId(chatId)
+                                listOfNotNull(runRepository.getSummaryByChildChatId(chatId)) +
+                                    runRepository.getSummariesByParentChatId(chatId)
                             }
                             .distinctBy(SubagentRunEntity::id)
                     val jobs =

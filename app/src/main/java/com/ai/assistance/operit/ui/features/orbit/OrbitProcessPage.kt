@@ -123,7 +123,7 @@ private fun ProcessRecordPage(
                 }
                 is OrbitProcess.Subagent -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     com.ai.assistance.operit.data.db.AppDatabase.getDatabase(context).subagentRunDao()
-                        .getByChildChatId(process.chatId)?.status in OrbitSubagents.LIVE
+                        .getSummaryByChildChatId(process.chatId)?.status in OrbitSubagents.LIVE
                 }
                 is OrbitProcess.ChatTurn -> false
                 // Stopped, answered, or a later turn begun: this one is over.

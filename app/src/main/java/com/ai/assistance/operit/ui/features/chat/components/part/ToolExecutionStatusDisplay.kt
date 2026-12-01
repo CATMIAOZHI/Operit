@@ -30,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -439,23 +440,11 @@ private fun PermissionReviewLifecycleDisplay(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val repository = remember(context) { SubagentRunRepository.getInstance(context) }
     val chatCore =
         remember(context) {
             ChatRuntimeHolder.getInstance(context.applicationContext).getCore(ChatRuntimeSlot.MAIN)
         }
     val reviewHost = LocalSubagentChatHost.current
-    val reviewerRunFlow =
-        remember(event.reviewerTaskId, event.parentChatId, event.action.targetId) {
-            event.reviewerTaskId?.let(repository::observeById)
-                ?: repository.observeByParentChatId(event.parentChatId).map { runs ->
-                    runs.lastOrNull { run ->
-                        run.agentProfileId == AgentProfileRepository.PERMISSION_REVIEWER_ID &&
-                            run.parentToolCallId == event.action.targetId
-                    }
-                }
-        }
-    val reviewerRun by reviewerRunFlow.collectAsState(initial = null)
     var showDetails by remember(event.id) { mutableStateOf(false) }
     var overrideNowMs by remember(event.id) { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(event.exactOverrideExpiresAt) {
@@ -600,6 +589,31 @@ private fun PermissionReviewLifecycleDisplay(
     }
 
     if (showDetails && enableDialogs) {
+        val sharedRuns = LocalTranscriptRuns.current?.takeIf { it.chatId == event.parentChatId }
+        fun findReviewer(runs: List<SubagentRunEntity>): SubagentRunEntity? =
+            if (event.reviewerTaskId != null) runs.firstOrNull { it.id == event.reviewerTaskId }
+            else runs.lastOrNull {
+                it.agentProfileId == AgentProfileRepository.PERMISSION_REVIEWER_ID &&
+                    it.parentToolCallId == event.action.targetId
+            }
+        val reviewerLoaded: Boolean
+        val reviewerRun: SubagentRunEntity?
+        if (sharedRuns != null) {
+            reviewerLoaded = true
+            reviewerRun = findReviewer(sharedRuns.runs.value)
+        } else {
+            val repository = remember(context) { SubagentRunRepository.getInstance(context) }
+            val lookupState =
+                remember(repository, event.reviewerTaskId, event.parentChatId, event.action.targetId) {
+                    val runFlow =
+                        event.reviewerTaskId?.let(repository::observeSummaryById)
+                            ?: repository.observeSummariesByParentChatId(event.parentChatId).map(::findReviewer)
+                    runFlow.map { loadedRun -> true to loadedRun }
+                }.collectAsState(initial = false to null).value
+            reviewerLoaded = lookupState.first
+            reviewerRun = lookupState.second
+        }
+        val showOpenReviewer = reviewerRun != null || (!reviewerLoaded && event.reviewerTaskId != null)
         AlertDialog(
             onDismissRequest = { showDetails = false },
             title = { Text(stringResource(R.string.permission_review_detail_title)) },
@@ -810,17 +824,25 @@ private fun PermissionReviewLifecycleDisplay(
                                 runStatus,
                             )
                         )
+                    } ?: if (!reviewerLoaded) {
+                        Text(
+                            stringResource(R.string.permission_review_detail_subagent_loading),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Unit
                     }
                 }
                 com.ai.assistance.operit.ui.permissions.ToolPermissionSettingsLink(event.parentChatId) { showDetails = false }
                 }
             },
             confirmButton = {
-                if (reviewerRun != null) {
+                if (showOpenReviewer) {
                     TextButton(
+                        enabled = reviewerRun != null,
                         onClick = {
+                            val run = reviewerRun ?: return@TextButton
                             showDetails = false
-                            val run = requireNotNull(reviewerRun)
                             // Several reviews of one conversation share a reviewer chat, so name the
                             // review the reader asked for: the transcript lands on the exchange that
                             // judged it rather than on whatever the chat last showed.
@@ -843,12 +865,14 @@ private fun PermissionReviewLifecycleDisplay(
                 }
             },
             dismissButton =
-                reviewerRun?.let {
+                if (showOpenReviewer) {
                     {
                         TextButton(onClick = { showDetails = false }) {
                             Text(stringResource(R.string.close))
                         }
                     }
+                } else {
+                    null
                 },
         )
     }
@@ -1163,17 +1187,19 @@ private fun SubagentCallStatusDisplay(
     val sharedRuns = LocalTranscriptRuns.current?.takeIf { it.chatId == parentChatId }
     val runsFlow =
         remember(parentChatId, repository) {
-            parentChatId?.takeIf { it.isNotBlank() }?.let { repository.observeByParentChatId(it) }
+            parentChatId?.takeIf { it.isNotBlank() }?.let { repository.observeSummariesByParentChatId(it) }
         }
     val runs =
         sharedRuns?.runs
-            ?: (runsFlow ?: flowOf(emptyList())).collectAsState(initial = emptyList()).value
-    val run =
+            ?: (runsFlow ?: flowOf(emptyList())).collectAsState(initial = emptyList())
+    val run by
         remember(runs, callId, requestedAgentName, executionResultText, rowTime) {
-            findCallRun(
-                runs, callId, requestedAgentName,
-                agentId = collaborationCallAgentId(executionResultText), at = rowTime,
-            )
+            derivedStateOf {
+                findCallRun(
+                    runs.value, callId, requestedAgentName,
+                    agentId = collaborationCallAgentId(executionResultText), at = rowTime,
+                )
+            }
         }
     val childChatId = run?.childChatId
     val agentPath =
@@ -1267,11 +1293,11 @@ private fun SubagentTaskStatusDisplay(
                     )
             ) {
                 is SubagentRunLookup.TaskId ->
-                    repository.observeById(lookup.taskId).map { candidate ->
+                    repository.observeSummaryById(lookup.taskId).map { candidate ->
                         candidate?.takeIf { it.parentChatId == lookup.parentChatId }
                     }
                 is SubagentRunLookup.ParentCall ->
-                    repository.observeByParentToolCallId(
+                    repository.observeSummaryByParentToolCallId(
                         lookup.parentChatId,
                         lookup.callId,
                         com.ai.assistance.operit.core.agent.AgentProfileRepository
@@ -1284,8 +1310,8 @@ private fun SubagentTaskStatusDisplay(
         ?.takeIf { it.chatId == parentChatId }
     val run = if (sharedRuns != null) {
         when (val lookup = resolveSubagentRunLookup(requestedSubagentTaskId, parentChatId, callId)) {
-            is SubagentRunLookup.TaskId -> sharedRuns.runs.firstOrNull { it.id == lookup.taskId }
-            is SubagentRunLookup.ParentCall -> sharedRuns.runs.lastOrNull {
+            is SubagentRunLookup.TaskId -> sharedRuns.runs.value.firstOrNull { it.id == lookup.taskId }
+            is SubagentRunLookup.ParentCall -> sharedRuns.runs.value.lastOrNull {
                 it.parentToolCallId == lookup.callId &&
                     it.agentProfileId != com.ai.assistance.operit.core.agent.AgentProfileRepository.PERMISSION_REVIEWER_ID
             }
@@ -1386,11 +1412,6 @@ private fun SubagentTaskStatusDisplay(
     }
 
     val resolvedRun = requireNotNull(run)
-    val parentRunsFlow =
-        remember(resolvedRun.parentChatId) {
-            repository.observeByParentChatId(resolvedRun.parentChatId)
-        }
-    val parentRuns = sharedRuns?.runs ?: parentRunsFlow.collectAsState(initial = emptyList()).value
     val processingStates by chatCore.inputProcessingStateByChatId.collectAsState()
     val lastToolNames by chatCore.lastToolNameByChatId.collectAsState()
     val lastTurnToolInvocationCounts by
@@ -1415,13 +1436,16 @@ private fun SubagentTaskStatusDisplay(
     val endMs = resolvedRun.completedAt ?: nowMs
     val durationText =
         formatToolExecutionDuration(context, (endMs - startMs).coerceAtLeast(0L))
-    val queuePosition =
+    val queuePosition = if (status == SubagentRunStatus.QUEUED) {
+        val parentRuns = sharedRuns?.runs?.value ?: remember(resolvedRun.parentChatId, repository) {
+            repository.observeSummariesByParentChatId(resolvedRun.parentChatId)
+        }.collectAsState(initial = emptyList()).value
         parentRuns
             .asSequence()
             .filter { it.status == SubagentRunStatus.QUEUED.name }
-            .sortedWith(compareBy({ it.createdAt }, { it.id }))
             .indexOfFirst { it.id == resolvedRun.id }
             .let { if (it >= 0) it + 1 else 1 }
+    } else 1
     val currentTool =
         resolveSubagentDisplayedTool(
             childProcessingState = childProcessingState,

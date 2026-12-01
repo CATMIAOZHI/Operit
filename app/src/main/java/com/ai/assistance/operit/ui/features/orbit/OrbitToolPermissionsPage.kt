@@ -73,6 +73,8 @@ private class ToolFolder(val key: String, val title: String, val icon: String, v
 private val OrbitLevels = listOf(PermissionLevel.ALLOW, PermissionLevel.AUTO_REVIEW, PermissionLevel.FORBID)
 /** A tool that sends for the user is never left to the automatic review: it asks on a card instead. */
 private val OrbitSendLevels = listOf(PermissionLevel.ALLOW, PermissionLevel.ASK, PermissionLevel.FORBID)
+/** Per-card connector actions confirm every call and never offer "always allow". */
+private val OrbitConfirmEachLevels = listOf(PermissionLevel.ASK, PermissionLevel.FORBID)
 
 /**
  * Orbit's own tool permissions, a developer page. They apply to Orbit's chats and its background
@@ -115,8 +117,12 @@ internal fun OrbitToolPermissionsPage(onBack: () -> Unit) {
     }
     fun levelOf(name: String): PermissionLevel =
         orbitPermissionLevel(
-            stored?.get(name) ?: com.ai.assistance.operit.core.tools.OrbitConnectorPackages.alias(name)
-                ?.let { stored?.get(it.kind.canonical) },
+            (stored?.get(name) ?: com.ai.assistance.operit.core.tools.OrbitConnectorPackages.alias(name)
+                ?.let { stored?.get(it.spec.canonical) })?.let { level ->
+                if (com.ai.assistance.operit.features.orbit.OrbitConnectorSend.confirmsEach(name) &&
+                    level != PermissionLevel.FORBID
+                ) PermissionLevel.ASK else level
+            },
             orbitDefaultPermissionLevel(name, fullAccess, isBuiltIn),
         )
 
@@ -372,7 +378,12 @@ private fun LevelSheet(
             )
             Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)) {
                 Column {
-                    (if (default == PermissionLevel.ASK) OrbitSendLevels else OrbitLevels).forEachIndexed { index, level ->
+                    val options = when {
+                        com.ai.assistance.operit.features.orbit.OrbitConnectorSend.confirmsEach(toolName) -> OrbitConfirmEachLevels
+                        default == PermissionLevel.ASK -> OrbitSendLevels
+                        else -> OrbitLevels
+                    }
+                    options.forEachIndexed { index, level ->
                         if (index > 0) HorizontalDivider(
                             modifier = Modifier.padding(horizontal = 16.dp),
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),

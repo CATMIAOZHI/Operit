@@ -96,4 +96,70 @@ gradle_flags=("--stacktrace" "--no-daemon")
 
 chmod +x ./gradlew
 echo "run_android_checks.sh: lane=$LANE tasks=${tasks[*]}"
+if [[ "${GITHUB_ACTIONS:-}" != "true" ]]; then
+    exec ./gradlew "${tasks[@]}" "${gradle_flags[@]}"
+fi
+
+log_file="$(mktemp)"
+trap 'rm -f -- "$log_file"' EXIT
+
+if ./gradlew "${tasks[@]}" "${gradle_flags[@]}" 2>&1 | tee "$log_file"; then
+    exit 0
+else
+    statuses=("${PIPESTATUS[@]}")
+fi
+if (( statuses[1] != 0 )); then
+    exit "${statuses[1]}"
+fi
+
+# Read Gradle's single-failure summary, not incidental task output or stack traces.
+# Require every branch of the reported cause tree to end in a Maven Central 429.
+if (( statuses[0] != 1 )) || ! awk '
+    /^FAILURE: Build failed with an exception\.$/ { single_failure++ }
+    /^\* What went wrong:$/ { summary_count++; in_summary = 1; next }
+    /^\* (Try|Exception is|Get more help at):/ { in_summary = 0 }
+    in_summary && !/^[[:space:]]*$/ {
+        if (needs_cause && in_resolution && match($0, /^[[:space:]]+Required by:$/) &&
+            RLENGTH - length("Required by:") > previous_depth) {
+            required_by_indent = RLENGTH - length("Required by:")
+            next
+        }
+        if (required_by_indent && match($0, /^[[:space:]]+(project |buildscript of )/)) {
+            match($0, /^[[:space:]]+/)
+            if (RLENGTH > required_by_indent) next
+        }
+        required_by_indent = 0
+        depth = -1
+        message = $0
+        if (match(message, /^[[:space:]]*> /)) {
+            depth = RLENGTH - 2
+            message = substr(message, RLENGTH + 1)
+        }
+        if (needs_cause && depth <= previous_depth) unexpected_error = 1
+        if (in_resolution && depth <= resolution_depth) in_resolution = 0
+        previous_depth = depth
+        if (in_resolution && depth >= 0 &&
+            message ~ /^Could not (GET|HEAD) \047https:\/\/repo\.maven\.apache\.org\/maven2\/[^\047]+\047\. Received status code 429 from server:/) {
+            rate_limit = 1
+            needs_cause = 0
+        } else if (message ~ /^Could not (resolve|download) /) {
+            if (!in_resolution) resolution_depth = depth
+            in_resolution = needs_cause = 1
+        } else if (message ~ /^Could not get resource / ||
+                   (depth == -1 && message ~ /^(A problem occurred (configuring|evaluating) |Execution failed for task )/)) {
+            needs_cause = 1
+        } else {
+            unexpected_error = 1
+        }
+    }
+    END {
+        exit !(single_failure == 1 && summary_count == 1 &&
+               rate_limit && !needs_cause && !unexpected_error)
+    }
+' "$log_file"; then
+    exit "${statuses[0]}"
+fi
+
+echo "::warning::Maven Central returned HTTP 429 while resolving dependencies. Retrying Gradle once in 60 seconds."
+sleep 60
 ./gradlew "${tasks[@]}" "${gradle_flags[@]}"

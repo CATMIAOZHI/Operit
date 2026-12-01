@@ -8,6 +8,17 @@ import androidx.room.Update
 import com.ai.assistance.operit.data.model.SubagentRunEntity
 import kotlinx.coroutines.flow.Flow
 
+// List and card queries never need the serialized agent configuration kept for restoring a run.
+private const val SELECT_SUMMARY =
+    "SELECT id, parentChatId, childChatId, parentToolCallId, agentProfileId, title, status, " +
+        "createdAt, startedAt, completedAt, error, NULL AS agentConfigSnapshot, modelConfigIdSnapshot, " +
+        "modelIndexSnapshot, toolInvocationCount, externalOwnerType, externalOwnerId, modelRoundCount, archivedAt " +
+        "FROM subagent_runs "
+private const val SUMMARIES_BY_PARENT =
+    SELECT_SUMMARY + "WHERE parentChatId = :parentChatId ORDER BY createdAt ASC, id ASC"
+
+data class SubagentRunIdentifiers(val id: String, val parentToolCallId: String?)
+
 @Dao
 interface SubagentRunDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
@@ -22,8 +33,8 @@ interface SubagentRunDao {
     @Query("SELECT * FROM subagent_runs WHERE id = :taskId")
     fun observeById(taskId: String): Flow<SubagentRunEntity?>
 
-    @Query("SELECT * FROM subagent_runs ORDER BY createdAt ASC, id ASC")
-    suspend fun getAll(): List<SubagentRunEntity>
+    @Query("SELECT id, parentToolCallId FROM subagent_runs")
+    suspend fun getAllIdentifiers(): List<SubagentRunIdentifiers>
 
     @Query("SELECT * FROM subagent_runs WHERE childChatId = :childChatId")
     suspend fun getByChildChatId(childChatId: String): SubagentRunEntity?
@@ -31,13 +42,22 @@ interface SubagentRunDao {
     @Query("SELECT * FROM subagent_runs WHERE childChatId = :childChatId")
     fun observeByChildChatId(childChatId: String): Flow<SubagentRunEntity?>
 
+    @Query(SELECT_SUMMARY + "WHERE childChatId = :childChatId")
+    suspend fun getSummaryByChildChatId(childChatId: String): SubagentRunEntity?
+
+    @Query(SELECT_SUMMARY + "WHERE id = :taskId")
+    suspend fun getSummaryById(taskId: String): SubagentRunEntity?
+
+    @Query(SELECT_SUMMARY + "WHERE id = :taskId")
+    fun observeSummaryById(taskId: String): Flow<SubagentRunEntity?>
+
     @Query(
-        "SELECT * FROM subagent_runs " +
+        SELECT_SUMMARY +
             "WHERE parentChatId = :parentChatId AND parentToolCallId = :callId " +
             "AND agentProfileId != :excludedAgentProfileId " +
             "ORDER BY createdAt DESC, id DESC LIMIT 1"
     )
-    fun observeByParentToolCallId(
+    fun observeSummaryByParentToolCallId(
         parentChatId: String,
         callId: String,
         excludedAgentProfileId: String,
@@ -55,8 +75,14 @@ interface SubagentRunDao {
     )
     suspend fun getByParentChatId(parentChatId: String): List<SubagentRunEntity>
 
-    @Query("SELECT * FROM subagent_runs WHERE status IN (:statuses) ORDER BY createdAt ASC, id ASC")
-    suspend fun getByStatuses(statuses: List<String>): List<SubagentRunEntity>
+    @Query(SUMMARIES_BY_PARENT)
+    fun observeSummariesByParentChatId(parentChatId: String): Flow<List<SubagentRunEntity>>
+
+    @Query(SUMMARIES_BY_PARENT)
+    suspend fun getSummariesByParentChatId(parentChatId: String): List<SubagentRunEntity>
+
+    @Query(SELECT_SUMMARY + "WHERE status IN (:statuses) ORDER BY createdAt ASC, id ASC")
+    suspend fun getSummariesByStatuses(statuses: List<String>): List<SubagentRunEntity>
 
     @Query("SELECT childChatId FROM subagent_runs WHERE parentChatId = :parentChatId")
     suspend fun getChildChatIds(parentChatId: String): List<String>
@@ -93,6 +119,15 @@ interface SubagentRunDao {
             "ORDER BY createdAt ASC, id ASC"
     )
     suspend fun getByExternalOwnerType(ownerType: String): List<SubagentRunEntity>
+
+    @Query(
+        SELECT_SUMMARY + "WHERE externalOwnerType = :ownerType AND status IN (:statuses) " +
+            "ORDER BY createdAt ASC, id ASC"
+    )
+    suspend fun getSummariesByExternalOwnerTypeAndStatuses(
+        ownerType: String,
+        statuses: List<String>,
+    ): List<SubagentRunEntity>
 
     @Query(
         """

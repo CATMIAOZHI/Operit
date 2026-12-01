@@ -32,7 +32,7 @@ Ubuntu 终端（`terminal`、`terminal_wait` 等）是应用内置工具，不�
 
 ## 连接器
 
-连接器是用户登录授权后才能用的外部服务（现在有 Gmail、Outlook 的邮件、日历和通讯录）。每个连接器就是一个内置工具包，不出现在 `orbit_packages` 的清单里，也不用导入：
+连接器是用户登录授权后才能用的外部服务（目前支持 Gmail、Outlook、IMAP/SMTP 通用邮箱、GitHub、WebDAV 网盘、Cloudflare、Notion）。每个连接器就是一个内置工具包，不出现在 `orbit_packages` 的清单里，也不用导入：
 
 - 用 `orbit_connectors action=search` 按名字或用途找，结果给出 `package`（如 `orbit_gmail`）、是否已连接和账号。
 - 已连接的，用 `use_package` 加载这个包，再按返回的说明调用里面的工具（如 `orbit_gmail:mail`）。

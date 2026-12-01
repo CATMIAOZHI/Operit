@@ -11,7 +11,9 @@ import com.ai.assistance.operit.BuildConfig
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
+import java.text.DateFormat
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.zip.Deflater
@@ -47,6 +49,13 @@ object HeapSnapshot {
     /** An exported zip: its address to share, its name, and its folder when not Downloads/operit. */
     data class Exported(val uri: Uri, val fileName: String, val folder: String?)
 
+    /** Result of capturing a heap dump. */
+    sealed class CaptureResult {
+        data class Saved(val info: Info, val elapsedMs: Long) : CaptureResult()
+        data object NoSpace : CaptureResult()
+        data class Failed(val reason: String) : CaptureResult()
+    }
+
     @Volatile private var dumpedThisRun = false
 
     private fun dir(context: Context) = File(context.noBackupFilesDir, DIR)
@@ -64,7 +73,9 @@ object HeapSnapshot {
     /**
      * Main process, at start: removes what a dump cut off midway left behind, and snapshots past
      * their week. No dump of this process runs yet, so no temporary file is anyone's.
+     * Synchronized with capture so periodic hourly cleanups never delete an active dump's temp file.
      */
+    @Synchronized
     fun cleanUp(context: Context) {
         dir(context).listFiles()?.forEach { file ->
             val info = parse(file)
@@ -88,21 +99,52 @@ object HeapSnapshot {
     @Synchronized
     fun captureOnce(context: Context, heapUsedBytes: Long, heapMaxBytes: Long): String? {
         if (dumpedThisRun) return null
+        val result = captureInternal(context, heapUsedBytes, heapMaxBytes, markDumped = true)
+        return when (result) {
+            is CaptureResult.Saved -> "heap_snapshot=saved ms=${result.elapsedMs}"
+            CaptureResult.NoSpace -> "heap_snapshot=skipped_no_space"
+            is CaptureResult.Failed -> "heap_snapshot=failed:${result.reason}"
+        }
+    }
+
+    /**
+     * Main process (developer mode): captures a heap dump on demand without consuming the
+     * automatic [captureOnce] budget. Pauses the process for a few seconds while dumping.
+     */
+    @Synchronized
+    fun captureNow(context: Context): CaptureResult {
+        val runtime = Runtime.getRuntime()
+        val max = runtime.maxMemory()
+        val used = (runtime.totalMemory() - runtime.freeMemory()).coerceAtLeast(0L)
+        return captureInternal(context, used, max, markDumped = false)
+    }
+
+    private fun captureInternal(
+        context: Context,
+        heapUsedBytes: Long,
+        heapMaxBytes: Long,
+        markDumped: Boolean,
+    ): CaptureResult {
         val dir = dir(context).apply { mkdirs() }
-        // The older ones go first: their room is what this one needs.
-        published(context).forEach { it.file.delete() }
-        if (dir.usableSpace < heapUsedBytes * 2 + SPARE_BYTES) return "heap_snapshot=skipped_no_space"
-        dumpedThisRun = true
-        val takenAt = System.currentTimeMillis()
+        val existing = published(context)
+        val needed = heapUsedBytes * 2 + SPARE_BYTES
+        // Never delete the previous snapshot before a new one is published: if space is low or the
+        // dump fails, the older valid snapshot stays intact.
+        if (dir.usableSpace < needed) return CaptureResult.NoSpace
+        if (markDumped) dumpedThisRun = true
+        val takenAt = maxOf(System.currentTimeMillis(), (existing.firstOrNull()?.takenAt ?: 0L) + 1L)
         val name = "$PREFIX$takenAt-$heapUsedBytes-$heapMaxBytes$SUFFIX"
         val temp = File(dir, name + TEMP_SUFFIX)
+        val target = File(dir, name)
         val started = android.os.SystemClock.elapsedRealtime()
         return try {
             Debug.dumpHprofData(temp.absolutePath)
-            if (!temp.renameTo(File(dir, name))) error("rename")
-            "heap_snapshot=saved ms=${android.os.SystemClock.elapsedRealtime() - started}"
+            if (!temp.renameTo(target)) error("rename")
+            existing.forEach { if (it.file != target) it.file.delete() }
+            val elapsed = android.os.SystemClock.elapsedRealtime() - started
+            CaptureResult.Saved(Info(target, takenAt, heapUsedBytes, heapMaxBytes), elapsed)
         } catch (e: Exception) {
-            "heap_snapshot=failed:${e.javaClass.simpleName}"
+            CaptureResult.Failed(e.javaClass.simpleName)
         } finally {
             // Whatever was not published is removed, even after an OutOfMemoryError.
             temp.delete()
@@ -112,6 +154,19 @@ object HeapSnapshot {
     /** The newest kept snapshot within its week, or null. Only reads. */
     fun latest(context: Context): Info? =
         published(context).firstOrNull { System.currentTimeMillis() - it.takenAt <= KEEP_MS }
+
+    /** Formats [takenAt] as time-only when on the same local calendar day, else date and time. */
+    fun formatTakenAt(takenAt: Long, now: Long = System.currentTimeMillis()): String {
+        val takenCal = Calendar.getInstance().apply { timeInMillis = takenAt }
+        val nowCal = Calendar.getInstance().apply { timeInMillis = now }
+        val sameDay =
+            takenCal.get(Calendar.YEAR) == nowCal.get(Calendar.YEAR) &&
+                takenCal.get(Calendar.DAY_OF_YEAR) == nowCal.get(Calendar.DAY_OF_YEAR)
+        val format =
+            if (sameDay) DateFormat.getTimeInstance(DateFormat.SHORT)
+            else DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+        return format.format(Date(takenAt))
+    }
 
     /**
      * Saves [info]'s snapshot zipped into Downloads/operit (on Android 8 and 9 the app's own
@@ -175,10 +230,16 @@ object HeapSnapshot {
             writeZip(temp.outputStream(), stamp, info, source, checkActive)
             checkActive()
             val base = name.removeSuffix(".zip")
-            val file = generateSequence(1) { it + 1 }
-                .map { n -> File(folder, if (n == 1) name else "${base}_$n.zip") }
-                .first { !it.exists() }
-            if (!temp.renameTo(file)) error("Could not save ${file.name}")
+            // Include PID so concurrent exports from the main and :crash processes cannot pick the
+            // same destination and overwrite each other on POSIX rename; synchronize within this PID.
+            val pidBase = "${base}_p${android.os.Process.myPid()}"
+            val file = synchronized(exportFileLock) {
+                val target = generateSequence(1) { it + 1 }
+                    .map { n -> File(folder, if (n == 1) "$pidBase.zip" else "${pidBase}_$n.zip") }
+                    .first { !it.exists() }
+                if (!temp.renameTo(target)) error("Could not save ${target.name}")
+                target
+            }
             return Exported(
                 androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file),
                 file.name,
@@ -188,6 +249,8 @@ object HeapSnapshot {
             temp.delete()
         }
     }
+
+    private val exportFileLock = Any()
 
     /** The dump and a note of its figures; the fastest level keeps a few hundred MB from taking minutes. */
     private fun writeZip(out: OutputStream, stamp: String, info: Info, source: InputStream, checkActive: () -> Unit) {

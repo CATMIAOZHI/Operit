@@ -496,10 +496,12 @@ private fun OrbitChatPage(
     // account, when it has to be signed in to again).
     var openConnectorId by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
     var openConnectorAccount by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
+    var openConnectorAccountId by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
     var openConnectorChat by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
-    val openConnector: (String, String?, String?) -> Unit = remember(orbit.id) {
-        { id, account, chat ->
+    val openConnector: (String, String?, String?, String?) -> Unit = remember(orbit.id) {
+        { id, account, accountId, chat ->
             openConnectorAccount = account
+            openConnectorAccountId = accountId
             openConnectorChat = chat
             openConnectorId = id
             openOver(OrbitSubPage.CONNECTORS)
@@ -1022,6 +1024,7 @@ private fun OrbitChatPage(
                 onOpenWeixin = { push(OrbitSubPage.WEIXIN) })
             OrbitSubPage.CONNECTORS -> OrbitConnectorsPage(orbit, onBack = back, startConnector = openConnectorId,
                 startAccount = openConnectorAccount,
+                startAccountId = openConnectorAccountId,
                 startChat = openConnectorChat,
                 // Also not while the side menu's chat search covers the page.
                 isOnTop = {
@@ -1030,6 +1033,7 @@ private fun OrbitChatPage(
                 onStarted = {
                     openConnectorId = null
                     openConnectorAccount = null
+                    openConnectorAccountId = null
                     openConnectorChat = null
                 })
             OrbitSubPage.WEIXIN -> OrbitWeixinPage(orbit, onBack = back, onOpenChat = { chat ->
@@ -1699,7 +1703,10 @@ private fun OrbitChatPage(
                 ) {
                     // The card sits inside the system bars, so its pages need no room for them.
                     Box(Modifier.fillMaxSize().consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.systemBars)) {
-                        CompositionLocalProvider(LocalOrbitLeaveGuard provides cardLeaveGuard) {
+                        CompositionLocalProvider(
+                            LocalOrbitLeaveGuard provides cardLeaveGuard,
+                            LocalOrbitPageActive provides settingsModal,
+                        ) {
                             OrbitPushHost(
                                 entries = shownModal.drop(1),
                                 onPop = { pop() },
@@ -2632,6 +2639,8 @@ private fun OrbitSettingsPage(
                 if (settings.developerMode) {
                     SettingsRowDivider(inset = false)
                     Nav(R.string.orbit_tools_row, "shield-check", onOpenToolPermissions)
+                    SettingsRowDivider(inset = false)
+                    OrbitHeapSnapshotRow(modifier = anchor(ROW_HEAP_SNAPSHOT))
                 }
             }
 
@@ -2673,6 +2682,7 @@ private const val SWITCH_APP_LOCK = "app_lock"
 private const val ROW_CLEAR_LOGINS = "clear_logins"
 private const val ROW_LOGS = "logs"
 private const val ROW_TOOL_ERRORS = "tool_errors"
+private const val ROW_HEAP_SNAPSHOT = "heap_snapshot"
 
 /** The rows of Orbit's settings page for its search (same names and notes as shown): pages, and switches on it. */
 @Composable
@@ -2775,6 +2785,7 @@ private fun orbitSettingsEntries(
         add(entry(R.string.orbit_developer_switch, R.string.orbit_developer_switch_desc, "code-xml", developer) { onShowSwitch(SWITCH_DEVELOPER) })
         if (developerMode) {
             add(entry(R.string.orbit_tools_row, R.string.orbit_tools_row_desc, "shield-check", developer, onOpenToolPermissions))
+            add(entry(R.string.orbit_heap_snapshot_row, R.string.orbit_heap_snapshot_row_desc, "cpu", developer) { onShowSwitch(ROW_HEAP_SNAPSHOT) })
         }
     }
 }

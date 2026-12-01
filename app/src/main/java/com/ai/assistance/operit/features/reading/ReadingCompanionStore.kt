@@ -2581,8 +2581,7 @@ class ReadingCompanionStore(context: Context) :
                 com.ai.assistance.operit.data.model.SubagentRunStatus.RUNNING.name,
             )
         return subagentRepository
-            .getByExternalOwnerType(READING_COMPANION_SUBAGENT_OWNER_TYPE)
-            .filter { it.status in activeStatuses }
+            .getSummariesByExternalOwnerTypeAndStatuses(READING_COMPANION_SUBAGENT_OWNER_TYPE, activeStatuses)
             .mapNotNull { run ->
                 run.externalOwnerId
                     ?.toLongOrNull()

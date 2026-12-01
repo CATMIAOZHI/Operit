@@ -64,7 +64,6 @@ import com.ai.assistance.operit.util.CrashRecoveryState
 import com.ai.assistance.operit.util.OperitPaths
 import com.ai.assistance.operit.util.SkillRepoZipPoolManager
 import com.ai.assistance.operit.util.SerializationSetup
-import com.ai.assistance.operit.util.TextSegmenter
 import com.ai.assistance.operit.util.WaifuMessageProcessor
 import com.ai.assistance.operit.core.tools.agent.ShowerController
 import com.ai.assistance.operit.ui.common.displays.VirtualDisplayOverlay
@@ -468,13 +467,6 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
         LanguageFactory.init()
         AppLogger.d(TAG, "【启动计时】语言工厂初始化完成 - ${System.currentTimeMillis() - startTime}ms")
 
-        // 后台预热 TextSegmenter，避免首次搜索记忆时才触发 Jieba 初始化
-        applicationScope.launch {
-            val segmenterStartTime = System.currentTimeMillis()
-            TextSegmenter.initialize(applicationContext)
-            AppLogger.d(TAG, "【启动计时】TextSegmenter预热完成（异步） - ${System.currentTimeMillis() - segmenterStartTime}ms")
-        }
-        
         // Initialize WaifuMessageProcessor
         WaifuMessageProcessor.initialize(applicationContext)
         AppLogger.d(TAG, "【启动计时】WaifuMessageProcessor初始化完成 - ${System.currentTimeMillis() - startTime}ms")
@@ -796,7 +788,7 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
                     // 使用更安全的方式检查preferencesManager
                     val manager = runCatching { preferencesManager }.getOrNull()
                     if (manager != null) {
-                        manager.appLanguage.first()
+                        manager.getCurrentLanguage()
                     } else {
                         UserPreferencesManager.DEFAULT_LANGUAGE
                     }

@@ -492,6 +492,7 @@ class UserPreferencesManager private constructor(private val context: Context) {
                     preferences[APP_LANGUAGE] = languageCode
                 }
                 cachedAppLanguage.set(languageCode)
+                com.ai.assistance.operit.util.LocaleUtils.writeBootstrapLanguage(context, languageCode)
                 previous != languageCode
             }
         if (changed) LearningPromptSnapshotRepository.markChanged(context, "settings")
@@ -500,11 +501,15 @@ class UserPreferencesManager private constructor(private val context: Context) {
     // 同步获取当前语言设置
     fun getCurrentLanguage(): String {
         cachedAppLanguage.get()?.let { return it }
-        val loaded = runBlocking {
-            appLanguage.first()
+        return runBlocking {
+            appLanguageSaveMutex.withLock {
+                cachedAppLanguage.get()?.let { return@withLock it }
+                val loaded = appLanguage.first()
+                cachedAppLanguage.set(loaded)
+                com.ai.assistance.operit.util.LocaleUtils.writeBootstrapLanguage(context, loaded)
+                loaded
+            }
         }
-        cachedAppLanguage.compareAndSet(null, loaded)
-        return cachedAppLanguage.get() ?: loaded
     }
 
     suspend fun saveUiAccessibilityMode(enabled: Boolean) {

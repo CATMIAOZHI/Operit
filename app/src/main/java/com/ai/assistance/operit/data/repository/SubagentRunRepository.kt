@@ -109,12 +109,23 @@ class SubagentRunRepository internal constructor(
     fun observeByParentChatId(parentChatId: String): Flow<List<SubagentRunEntity>> =
         runDao.observeByParentChatId(parentChatId)
 
-    fun observeByParentToolCallId(
+    suspend fun getSummariesByParentChatId(parentChatId: String): List<SubagentRunEntity> =
+        runDao.getSummariesByParentChatId(parentChatId)
+
+    fun observeSummariesByParentChatId(parentChatId: String): Flow<List<SubagentRunEntity>> =
+        runDao.observeSummariesByParentChatId(parentChatId)
+
+    suspend fun getSummaryByChildChatId(childChatId: String): SubagentRunEntity? =
+        runDao.getSummaryByChildChatId(childChatId)
+
+    fun observeSummaryById(taskId: String): Flow<SubagentRunEntity?> = runDao.observeSummaryById(taskId)
+
+    fun observeSummaryByParentToolCallId(
         parentChatId: String,
         callId: String,
         excludedAgentProfileId: String,
     ): Flow<SubagentRunEntity?> =
-        runDao.observeByParentToolCallId(parentChatId, callId, excludedAgentProfileId)
+        runDao.observeSummaryByParentToolCallId(parentChatId, callId, excludedAgentProfileId)
 
     suspend fun updateStatus(
         taskId: String,
@@ -166,8 +177,8 @@ class SubagentRunRepository internal constructor(
     suspend fun getByExternalOwner(ownerType: String, ownerId: String) =
         runDao.getByExternalOwner(ownerType, ownerId)
 
-    suspend fun getByExternalOwnerType(ownerType: String) =
-        runDao.getByExternalOwnerType(ownerType)
+    suspend fun getSummariesByExternalOwnerTypeAndStatuses(ownerType: String, statuses: List<String>) =
+        runDao.getSummariesByExternalOwnerTypeAndStatuses(ownerType, statuses)
 
     /** 补链/清理解绑后由对账逻辑调用；不会删除 run 本身。 */
     suspend fun clearExternalOwner(ownerType: String, ownerId: String): Int =
