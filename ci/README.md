@@ -53,13 +53,15 @@ PR workflow 只有 `contents: read` 权限，不读取仓库 secret，也不上�
 ## Workflow frequency
 
 - `PR Check`：继续按 PR 的变更范围检查，保留合并门禁；只修改 PR 标题或说明不再重复执行整套检查。将已有 PR 改投 `main` 后，需要再推送提交或关闭后重新打开 PR，以触发新目标分支的检查。
-- `Dev Quality`：只在 `dev` 的 Android 源码、资源或构建输入变化时运行 JVM 单元测试；纯文档改动不触发，完整 Lint 通过 `Android Build` 的手动选项运行。
+- `Dev Quality`：在 `dev` 的 Android 源码、资源或构建输入变化时运行 JVM 单元测试。也可在 **Actions → Dev Quality → Run workflow** 选择 `dev`，手动运行完整检查，给 PR 预热依赖和 Gradle 缓存。测试缓存收益时，等首次运行通过，再点 **Re-run all jobs**。在两次 **Warm full Android check cache → Run full Android checks** 的日志里查 `:app:lintAnalyzeDebug` 是否显示 `FROM-CACHE`，同时比较 Artifacts 中 `operit-dev-full-profile-<run>-<attempt>` 的 HTML 耗时报告。若已有缓存，首轮也可能命中。验证 PR 复用时，再看 PR 日志中实际的 `Restored cache entry with key` 和 `FROM-CACHE`。PR 只读缓存，恢复的缓存和构建输入都可能与预热任务不同。
 - `CodeQL`：每周一 03:23 UTC 和手动运行，不随每次 push/PR 重复扫描；保留 6 种语言，Go 仅为导出项目的示例模板，不纳入扫描。
 - Nightly 发布、orbit 到 `CATMIAOZHI/Operit` 的镜像同步（`dev` → `personal/dev`，`main` → `personal/main` 和 `main`）和 Release 复制保持各自职责。
 
 ## Diagnostics
 
 检查器在日志中按规则汇总错误，并通过 GitHub annotation 标记首批文件位置。Step summary 会记录 base、head、candidate、路径作用域及快速检查结果。历史问题只显示计数，不归责给未触碰它们的 PR。
+
+GitHub Actions 中，共用的 Gradle 检查脚本只在 Gradle 的单一失败摘要明确报告 Maven Central 依赖下载 HTTP 429 时，等待 60 秒重试一次。重试仍失败时保留失败状态。
 
 ## Android dependencies
 
