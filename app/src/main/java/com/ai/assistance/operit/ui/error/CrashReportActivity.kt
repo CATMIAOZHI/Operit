@@ -17,6 +17,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -58,6 +60,7 @@ import com.ai.assistance.operit.ui.features.toolbox.screens.logcat.LogcatExportR
 import com.ai.assistance.operit.ui.main.MainActivity
 import com.ai.assistance.operit.util.AppLogger
 import com.ai.assistance.operit.util.ThrowableTextFormatter
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
@@ -77,6 +80,28 @@ class CrashReportViewModel(application: Application) : AndroidViewModel(applicat
         private set
     private var autoSave: kotlinx.coroutines.Job? = null
     private var manualExport: kotlinx.coroutines.Job? = null
+    /**
+     * The memory snapshot taken shortly before this crash (developer mode only), or null. Older
+     * ones belong to an earlier run and are not offered here.
+     */
+    var heapSnapshot by mutableStateOf<com.ai.assistance.operit.util.HeapSnapshot.Info?>(null)
+        private set
+    var exportingHeap by mutableStateOf(false)
+        private set
+    /** The exported snapshot's address and file name, or the error that stopped it. */
+    var heapExported by mutableStateOf<com.ai.assistance.operit.util.HeapSnapshot.Exported?>(null)
+        private set
+    var heapExportFailed by mutableStateOf(false)
+        private set
+    private var heapExport: kotlinx.coroutines.Job? = null
+
+    init {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            heapSnapshot = runCatching { com.ai.assistance.operit.util.HeapSnapshot.latest(getApplication()) }
+                .getOrNull()
+                ?.takeIf { System.currentTimeMillis() - it.takenAt <= HEAP_SNAPSHOT_RECENT_MS }
+        }
+    }
     /** Done once [exportLog] and [savedZip] are set. */
     private val opened = kotlinx.coroutines.CompletableDeferred<Unit>()
     @Volatile private var exportLog: LogcatExportHelper.LogSnapshot? = null
@@ -144,10 +169,50 @@ class CrashReportViewModel(application: Application) : AndroidViewModel(applicat
         if (reopening) return
         reopening = true
         viewModelScope.launch {
+            // A snapshot being zipped is stopped at once (its half file removed): it can take minutes.
+            heapExport?.cancel()
             autoSave?.join()
             manualExport?.join()
+            heapExport?.join()
             restartApp(activity)
         }
+    }
+
+    fun exportHeapSnapshot() {
+        val info = heapSnapshot ?: return
+        if (exportingHeap || reopening) return
+        exportingHeap = true
+        heapExportFailed = false
+        heapExport = viewModelScope.launch {
+            // Set the moment the zip is published, so a stop that comes just after still shows it.
+            var done: com.ai.assistance.operit.util.HeapSnapshot.Exported? = null
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val job = coroutineContext[kotlinx.coroutines.Job]
+                    done = com.ai.assistance.operit.util.HeapSnapshot.export(getApplication(), info) { job?.ensureActive() }
+                }
+                heapExported = done
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // Stopped too late to undo: the zip is saved, so it is shown (to share or delete).
+                done?.let { heapExported = it }
+                throw e
+            } catch (e: Throwable) {
+                AppLogger.e("CrashReportActivity", "Failed to export the memory snapshot", e)
+                heapExportFailed = true
+            } finally {
+                exportingHeap = false
+            }
+        }
+    }
+
+    /** Stops a snapshot being zipped; the button comes back to try again. */
+    fun cancelHeapExport() {
+        heapExport?.cancel()
+    }
+
+    private companion object {
+        /** A snapshot this recent was taken in the run that just crashed (or one just before it). */
+        const val HEAP_SNAPSHOT_RECENT_MS = 60L * 60 * 1000
     }
 
     override fun onCleared() {
@@ -255,6 +320,7 @@ fun CrashReportScreen(stackTrace: String) {
             // automatic copy is waited for after the tap.
             Button(
                 onClick = { (context as? Activity)?.let(model::reopen) ?: restartApp(context) },
+                // A snapshot still zipping is stopped by reopening; only the crash log is waited for.
                 enabled = !exporting && !model.reopening,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -309,6 +375,79 @@ fun CrashReportScreen(stackTrace: String) {
                         if (result.success && uri != null) {
                             TextButton(onClick = { shareFile(context, uri, result.fileName.orEmpty()) }) {
                                 Text(stringResource(R.string.crash_page_share))
+                            }
+                        }
+                    }
+                }
+            }
+
+            model.heapSnapshot?.let { snapshot ->
+                // Leaving the page while the snapshot zips stops it instead of losing its result.
+                androidx.activity.compose.BackHandler(enabled = model.exportingHeap) { model.cancelHeapExport() }
+                Spacer(Modifier.height(12.dp))
+                Card(
+                    Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(stringResource(R.string.crash_page_heap_title), style = MaterialTheme.typography.titleSmall)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            stringResource(
+                                R.string.crash_page_heap_body,
+                                java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(snapshot.takenAt)),
+                                android.text.format.Formatter.formatShortFileSize(context, snapshot.heapUsedBytes),
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            stringResource(R.string.crash_page_heap_warning),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        val heapExported = model.heapExported
+                        when {
+                            model.exportingHeap -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(Modifier.size(ButtonDefaults.IconSize), strokeWidth = 2.dp)
+                                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                                Text(
+                                    stringResource(R.string.crash_page_heap_exporting),
+                                    Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                TextButton(onClick = model::cancelHeapExport) {
+                                    Text(stringResource(android.R.string.cancel))
+                                }
+                            }
+                            heapExported != null -> {
+                                Text(
+                                    heapExported.folder?.let { stringResource(R.string.crash_page_heap_saved_at, "$it/${heapExported.fileName}") }
+                                        ?: stringResource(R.string.crash_page_heap_saved, heapExported.fileName),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                TextButton(onClick = { shareFile(context, heapExported.uri, heapExported.fileName) }) {
+                                    Text(stringResource(R.string.crash_page_heap_share))
+                                }
+                            }
+                            else -> {
+                                if (model.heapExportFailed) {
+                                    Text(
+                                        stringResource(R.string.crash_page_heap_failed),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = model::exportHeapSnapshot,
+                                    enabled = !model.reopening,
+                                ) {
+                                    Text(stringResource(R.string.crash_page_heap_export))
+                                }
                             }
                         }
                     }

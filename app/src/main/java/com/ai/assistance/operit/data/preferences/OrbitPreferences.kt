@@ -252,6 +252,9 @@ class OrbitPreferences private constructor(context: Context) {
 
     suspend fun current(): OrbitSettings = settingsFlow.first().also { keepSnapshot(it) }
 
+    /** Whether developer mode is on, read fresh without building the rest of the settings. */
+    suspend fun developerModeNow(): Boolean = dataStore.data.first()[DEVELOPER_MODE] ?: false
+
     /** Late tool work must fail closed once its companion starts deletion. */
     suspend fun requireModelOwner(orbitId: String): OrbitProfile =
         checkNotNull(current().orbits.firstOrNull { it.id == orbitId && !it.deleting }) {
