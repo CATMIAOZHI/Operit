@@ -137,7 +137,7 @@ fun PackageManagerScreen(
         PackageManager.getInstance(context, toolHandler)
     }
     val scope = rememberCoroutineScope()
-    val mcpRepository = remember { MCPRepository(context) }
+    val mcpRepository = remember { MCPRepository.getInstance(context) }
     val skillRepository = remember { SkillRepository.getInstance(context.applicationContext) }
 
     val envPreferences = remember { EnvPreferences.getInstance(context) }

@@ -258,16 +258,16 @@ fun CollaborationMessageCard(message: ChatMessage, horizontalPadding: androidx.c
     val currentChatId = host?.parentChatId ?: mainChatId
     val sharedRuns = LocalTranscriptRuns.current?.takeIf { it.chatId == currentChatId }
     val runsFlow = remember(currentChatId) {
-        currentChatId?.let { repository.observeByParentChatId(it) }
+        currentChatId?.let { repository.observeSummariesByParentChatId(it) }
     }
-    val runs = sharedRuns?.runs ?: (runsFlow ?: flowOf(emptyList())).collectAsState(initial = emptyList()).value
+    val runs = sharedRuns?.runs ?: (runsFlow ?: flowOf(emptyList())).collectAsState(initial = emptyList())
     Column(
         Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 1.dp),
         verticalArrangement = Arrangement.spacedBy(1.dp),
     ) {
             events.forEach { event ->
                 // A message comes from the run that wore the sender's name when it arrived.
-                val run = findCollaborationRun(runs, event.sender, message.timestamp, event.senderId)
+                val run = findCollaborationRun(runs.value, event.sender, message.timestamp, event.senderId)
                 if (run != null) {
                     SubagentRunEventCard(
                         run = run,

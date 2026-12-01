@@ -125,7 +125,7 @@ fun SettingsScreen(
         val userPreferences = remember { UserPreferencesManager.getInstance(context) }
         val legacyStorage = remember { LegacyStoragePreferences.getInstance(context) }
         val skillManager = remember { SkillManager.getInstance(context) }
-        val mcpRepository = remember { MCPRepository(context.applicationContext) }
+        val mcpRepository = remember { MCPRepository.getInstance(context) }
         val workflowRepository = remember { WorkflowRepository(context.applicationContext) }
         val scope = rememberCoroutineScope()
         var showClearCookieConfirm by remember { mutableStateOf(false) }

@@ -1455,7 +1455,7 @@
     <string name="crash_page_report_copied">打不开反馈页，已复制反馈链接</string>
     <string name="crash_page_hide_details">收起详情</string>
     <string name="crash_page_heap_title">已保存内存快照</string>
-    <string name="crash_page_heap_body">%1$s 内存快满时（已用 %2$s），开发者模式自动保存了一份内存快照，能看出内存被什么占满了。如果需要帮忙排查，可以导出后私下发给你信任的开发者。</string>
+    <string name="crash_page_heap_body">%1$s 开发者模式保存了一份内存快照（当时已用 %2$s），能看出内存被什么占满了。如果需要帮忙排查，可以导出后私下发给你信任的开发者。</string>
     <string name="crash_page_heap_warning">快照里有当时内存中的全部内容，包括聊天、记忆和密钥。只发给你信任的人，不要公开上传。</string>
     <string name="crash_page_heap_export">导出内存快照</string>
     <string name="crash_page_heap_share">分享内存快照</string>
@@ -1463,6 +1463,25 @@
     <string name="crash_page_heap_saved">已保存到 下载/operit/%1$s。用完后记得手动删掉它。</string>
     <string name="crash_page_heap_saved_at">已保存到 %1$s。用完后记得手动删掉它。</string>
     <string name="crash_page_heap_failed">内存快照导出失败，可能是存储空间不够。</string>
+    <string name="orbit_heap_snapshot_row">内存快照</string>
+    <string name="orbit_heap_snapshot_row_desc">导出已保存的内存快照，或立即抓取当前内存用于排查闪退</string>
+    <string name="orbit_heap_snapshot_saved_subtitle">已保存（%1$s，已用 %2$s）</string>
+    <string name="orbit_heap_snapshot_empty_subtitle">暂无已保存快照，点此立即抓取</string>
+    <string name="orbit_heap_snapshot_capturing">正在抓取内存快照，应用会短暂停顿几秒…</string>
+    <string name="orbit_heap_snapshot_sheet_body">已保存 %1$s 的内存快照（当时已用 %2$s）。\n\n快照里有当时内存中的全部内容，包括聊天、记忆和密钥。只发给你信任的人，不要公开上传。</string>
+    <string name="orbit_heap_snapshot_capture_title">抓取当前内存快照</string>
+    <string name="orbit_heap_snapshot_capture_body">抓取时会把当前进程内存完整写到本地文件（应用会短暂停顿几秒，保留 7 天，不会自动上传）。快照含聊天、记忆和密钥，只发给你信任的人。</string>
+    <string name="orbit_heap_snapshot_capture_now">立即抓取</string>
+    <string name="orbit_heap_snapshot_recapture">重新抓取当前内存</string>
+    <string name="orbit_heap_snapshot_recapture_title">替换现有内存快照？</string>
+    <string name="orbit_heap_snapshot_recapture_body">重新抓取会让应用短暂停顿几秒，成功后会替换掉手机里已保存的旧快照（旧快照仅保留最新一份）。</string>
+    <string name="orbit_heap_snapshot_stale">内存快照已更新或已失效，已刷新状态</string>
+    <string name="orbit_heap_snapshot_export_done">内存快照已导出</string>
+    <string name="orbit_heap_snapshot_captured">已抓取内存快照（已用 %1$s）</string>
+    <string name="orbit_heap_snapshot_no_space">存储空间不足，无法抓取内存快照</string>
+    <string name="orbit_heap_snapshot_capture_failed">抓取内存快照失败（%1$s）</string>
+    <string name="orbit_heap_snapshot_exporting_title">正在导出内存快照</string>
+    <string name="orbit_heap_snapshot_cancel_export">取消导出</string>
     
     <!-- 模型提示词设置屏幕 -->
     <string name="model_prompts_title">提示词设置</string>
@@ -8632,6 +8651,7 @@
     <string name="permission_review_detail_authorization">用户授权：%1$s</string>
     <string name="permission_review_detail_rationale">审核结论：%1$s</string>
     <string name="permission_review_detail_subagent_status">审核子任务：%1$s</string>
+    <string name="permission_review_detail_subagent_loading">正在读取审核子任务状态…</string>
     <string name="permission_review_detail_failure">失败原因：%1$s</string>
     <string name="permission_review_value_low">低</string>
     <string name="permission_review_value_medium">中</string>

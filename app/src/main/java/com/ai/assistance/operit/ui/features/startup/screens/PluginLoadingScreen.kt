@@ -955,7 +955,7 @@ class PluginLoadingState {
                         orchestrationScope,
                     )
                 }
-                val mcpRepository = MCPRepository(appContext)
+                val mcpRepository = MCPRepository.getInstance(appContext)
                 val pluginDiscovery = runCatching {
                     updateMessage(appContext.getString(R.string.plugin_loading_list))
                     mcpRepository.refreshPluginList()

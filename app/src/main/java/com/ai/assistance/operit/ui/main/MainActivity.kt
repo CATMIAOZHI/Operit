@@ -93,7 +93,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.ai.assistance.operit.data.mcp.MCPRepository
 import com.ai.assistance.operit.data.backup.MigrationStateStore
 import com.ai.assistance.operit.data.backup.MigrationStatePolicy
 import com.ai.assistance.operit.data.backup.RawSnapshotBackupManager
@@ -183,7 +182,6 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
     private lateinit var agreementPreferences: AgreementPreferences
     private lateinit var launchModePreferences: LaunchModePreferences
     private lateinit var anrMonitor: AnrMonitor
-    private lateinit var mcpRepository: MCPRepository
 
     // ======== MCP插件状态 ========
     private val pluginLoadingState = processPluginLoadingState
@@ -935,10 +933,11 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
         // 初始化MCP服务器并启动插件
         // 轻微延迟让首帧 Compose 完成，避免启动阶段后台重任务立刻抢占导致掉帧
         val lease = processStartupLease
+        val appContext = applicationContext
         processStartupScope.launch {
             delay(500)
-            val startedNow = pluginLoadingState.initializeMCPServer(
-                applicationContext,
+            val startedNow = processPluginLoadingState.initializeMCPServer(
+                appContext,
                 com.ai.assistance.operit.ui.features.startup.screens.PluginStartupScope.APP_BOOT,
                 initialTimeoutOwner = startupTimeoutOwner,
                 reservedInitializationLease = initializationReservation,
@@ -1131,9 +1130,6 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
     private fun initializeComponents() {
         // 初始化工具处理器（工具注册已在Application中完成）
         toolHandler = AIToolHandler.getInstance(this)
-
-        // 初始化MCP仓库
-        mcpRepository = MCPRepository(this)
 
         anrMonitor = AnrMonitor(this, lifecycleScope)
 

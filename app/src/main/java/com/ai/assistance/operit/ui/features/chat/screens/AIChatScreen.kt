@@ -332,14 +332,36 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
         ?.takeIf { orbitLook }
     val isOrbitWeixinChannel = orbitChannel != null
     val subagentRunRepository = remember(context) { SubagentRunRepository.getInstance(context) }
-    val currentSubagentRunFlow =
-        remember(isSubagentChat, currentChatView?.id) {
-            currentChatView
-                ?.takeIf { isSubagentChat }
-                ?.let { subagentRunRepository.observeByChildChatId(it.id) }
-                ?: flowOf(null)
+    val sharedCurrentSubagentRun =
+        currentChatView
+            ?.takeIf { isSubagentChat }
+            ?.let { chat ->
+                key(chat.id, subagentRunRepository) {
+                    val runState =
+                        remember { subagentRunRepository.observeByChildChatId(chat.id) }
+                            .collectAsState(initial = null)
+                    remember {
+                        com.ai.assistance.operit.ui.features.chat.components.CurrentSubagentRunState(
+                            chat.id,
+                            runState,
+                        )
+                    }
+                }
+            }
+    val currentSubagentRun =
+        sharedCurrentSubagentRun?.run?.value?.takeIf { it.childChatId == currentChatView?.id }
+    val sharedParentChatId =
+        if (isSubagentChat) currentChatView?.parentChatId else currentChatView?.id
+    val sharedParentRuns =
+        sharedParentChatId?.let { parentId ->
+            key(parentId, subagentRunRepository) {
+                val runs = remember { subagentRunRepository.observeSummariesByParentChatId(parentId) }
+                    .collectAsState(initial = emptyList())
+                remember {
+                    com.ai.assistance.operit.ui.features.chat.components.TranscriptRunSnapshot(parentId, runs)
+                }
+            }
         }
-    val currentSubagentRun by currentSubagentRunFlow.collectAsState(initial = null)
     val exitHiddenReadingAuditRun = {
         val auditChildChatId = currentChatView?.id ?: currentChatId.orEmpty()
         val rememberedReturnChatId =
@@ -1149,6 +1171,8 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
                                 with(density) { orbitNoteHeightPx.toDp() },
                             com.ai.assistance.operit.ui.features.chat.components.LocalSubagentTranscriptRole provides
                                 transcriptSubagentName.takeIf { isReadOnlyTranscript && it.isNotBlank() },
+                            com.ai.assistance.operit.ui.features.chat.components.LocalTranscriptRuns provides sharedParentRuns,
+                            com.ai.assistance.operit.ui.features.chat.components.LocalCurrentSubagentRun provides sharedCurrentSubagentRun,
                         ) {
                         ChatScreenContent(
                                 modifier = Modifier.fillMaxSize(),

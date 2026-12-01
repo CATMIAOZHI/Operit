@@ -61,11 +61,15 @@ import kotlinx.coroutines.sync.withLock
  * - 读取时内部优先，旧版 `Download/Operit/mcp_plugins/<pluginId>` 仅在 legacy MCP
  *   读取开关开启时作为只读兼容源（见 [resolvePluginPackageDir]）。
  */
-class MCPRepository(private val context: Context) {
-    private val mcpLocalServer = MCPLocalServer.getInstance(context)
+class MCPRepository private constructor(private val context: Context) {
+    // Lazily resolved so getting the singleton on the main thread (e.g. cold-start route restore)
+    // never triggers MCPLocalServer's synchronous disk/DataStore init; the IO collector below
+    // resolves it off the main thread.
+    private val mcpLocalServer: MCPLocalServer by lazy { MCPLocalServer.getInstance(context) }
 
     private val paths = OperitManagedPaths(context)
-    private val legacyPrefs = LegacyStoragePreferences.getInstance(context)
+    private val legacyPrefs: LegacyStoragePreferences by lazy { LegacyStoragePreferences.getInstance(context) }
+    private val scanLock = Any()
 
     companion object {
         private const val TAG = "MCPRepository"
@@ -73,6 +77,13 @@ class MCPRepository(private val context: Context) {
         private const val CONNECT_TIMEOUT = 10000
         private const val READ_TIMEOUT = 15000
         private val legacyReadSwitchMutex = Mutex()
+
+        @Volatile private var instance: MCPRepository? = null
+
+        fun getInstance(context: Context): MCPRepository =
+            instance ?: synchronized(this) {
+                instance ?: MCPRepository(context.applicationContext).also { instance = it }
+            }
     }
 
     // UI状态管理
@@ -109,9 +120,8 @@ class MCPRepository(private val context: Context) {
     }
 
     init {
-        loadPluginsFromMCPLocalServer()
-        
-        // 监听MCPLocalServer的配置变化
+        // 在后台监听 MCPLocalServer 的配置变化；StateFlow 会立即重放当前值完成首次扫描，
+        // 避免在单例构造/主线程上同步做磁盘扫描与 runBlocking。
         CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
             mcpLocalServer.pluginMetadata.collect {
                 // 当插件元数据发生变化时，重新加载插件列表
@@ -130,6 +140,7 @@ class MCPRepository(private val context: Context) {
      * 从MCPLocalServer加载插件信息（主要数据源）
      */
     private fun loadPluginsFromMCPLocalServer() {
+        synchronized(scanLock) {
         try {
             val pluginMetadata = mcpLocalServer.getAllPluginMetadata()
 
@@ -186,6 +197,7 @@ class MCPRepository(private val context: Context) {
 
         } catch (e: Exception) {
             AppLogger.e(TAG, "从MCPLocalServer加载插件失败", e)
+        }
         }
     }
 

@@ -277,7 +277,7 @@ class MCPStarter(private val context: Context) {
     ): Boolean {
         try {
             val mcpLocalServer = MCPLocalServer.getInstance(context)
-            val mcpRepository = MCPRepository(context)
+            val mcpRepository = MCPRepository.getInstance(context)
             AppLogger.d(TAG, "Refreshing MCP config before starting plugin: $pluginId")
             mcpRepository.refreshPluginList()
 
@@ -556,7 +556,7 @@ class MCPStarter(private val context: Context) {
     ) {
         starterScope.launch {
             try {
-                val mcpRepository = MCPRepository(context)
+                val mcpRepository = MCPRepository.getInstance(context)
                 val mcpLocalServer = MCPLocalServer.getInstance(context)
                 AppLogger.d(TAG, "Refreshing MCP config before batch startup")
                 mcpRepository.refreshPluginList()
@@ -816,7 +816,7 @@ class MCPStarter(private val context: Context) {
         progressListener: PluginStartProgressListener
     ): VerificationResult {
         val mcpLocalServer = MCPLocalServer.getInstance(context)
-        val mcpRepository = MCPRepository(context)
+        val mcpRepository = MCPRepository.getInstance(context)
         val pluginInfo = mcpRepository.getInstalledPluginInfo(pluginId)
 
         if (!mcpLocalServer.isRuntimeActivationAllowed(pluginId)) {
@@ -907,7 +907,7 @@ class MCPStarter(private val context: Context) {
         progressListener: PluginStartProgressListener? = null
     ): String? {
         try {
-            val mcpRepository = MCPRepository(context)
+            val mcpRepository = MCPRepository.getInstance(context)
             val pluginInfo = mcpRepository.getInstalledPluginInfo(pluginId) ?: return null
             val mcpLocalServer = MCPLocalServer.getInstance(context)
             if (!mcpLocalServer.isRuntimeActivationAllowed(pluginId)) return null
@@ -1143,7 +1143,7 @@ class MCPStarter(private val context: Context) {
      */
     private suspend fun registerToolsForVerifiedPlugins(results: List<VerificationResult>) {
         try {
-            val mcpRepository = MCPRepository(context)
+            val mcpRepository = MCPRepository.getInstance(context)
             val successfulPluginIds = results
                 .filter { it.isResponding }
                 .map { it.pluginId }
@@ -1168,7 +1168,7 @@ class MCPStarter(private val context: Context) {
      */
     private suspend fun generateMissingDescriptions(results: List<VerificationResult>) {
         try {
-            val mcpRepository = MCPRepository(context)
+            val mcpRepository = MCPRepository.getInstance(context)
             val mcpLocalServer = MCPLocalServer.getInstance(context)
 
             // 筛选出成功响应的插件
@@ -1233,9 +1233,10 @@ class MCPStarter(private val context: Context) {
         val results = mutableListOf<VerificationResult>()
 
         try {
-            val mcpRepository = MCPRepository(context)
+            val mcpRepository = MCPRepository.getInstance(context)
             val mcpLocalServer = MCPLocalServer.getInstance(context)
 
+            mcpRepository.refreshInstalledPlugins()
             // Get plugins whose runtime workspaces are ready
             val pluginList = mcpRepository.installedPluginIds.first()
             val runtimeReadyPlugins = pluginList.filter { pluginId ->

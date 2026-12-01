@@ -76,9 +76,35 @@ fun MCPConfigScreen(
     onOpenTerminalStartupServices: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val appContext = remember(context) { context.applicationContext }
+    val mcpLocalServer by produceState<MCPLocalServer?>(initialValue = null, appContext) {
+        value = withContext(Dispatchers.IO) { MCPLocalServer.getInstance(appContext) }
+    }
+    val readyServer = mcpLocalServer
+    if (readyServer == null) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+        return
+    }
+    MCPConfigScreenContent(
+        mcpLocalServer = readyServer,
+        searchQuery = searchQuery,
+        onOpenTerminalStartupServices = onOpenTerminalStartupServices,
+    )
+}
+
+@SuppressLint("StateFlowValueCalledInComposition")
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MCPConfigScreenContent(
+    mcpLocalServer: MCPLocalServer,
+    searchQuery: String,
+    onOpenTerminalStartupServices: () -> Unit,
+) {
+    val context = LocalContext.current
     val activity = context as? androidx.activity.ComponentActivity
-    val mcpLocalServer = remember { MCPLocalServer.getInstance(context) }
-    val mcpRepository = remember { MCPRepository(context) }
+    val mcpRepository = remember { MCPRepository.getInstance(context) }
 
     val scope = rememberCoroutineScope()
 

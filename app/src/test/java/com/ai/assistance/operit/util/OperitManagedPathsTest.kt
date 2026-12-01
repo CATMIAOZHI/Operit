@@ -1,11 +1,14 @@
 package com.ai.assistance.operit.util
 
+import android.content.Context
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
 import java.io.File
 
 /**
@@ -19,6 +22,22 @@ import java.io.File
  *   internal wins on conflict, legacy flag is queryable without holding a model).
  */
 class OperitManagedPathsTest {
+
+    @Test
+    fun pathsContinueToUseTheApplicationObtainedAtConstruction() {
+        val caller = mock<Context>()
+        val application = mock<Context>()
+        whenever(caller.applicationContext).thenReturn(application)
+        val root = kotlin.io.path.createTempDirectory("managed-paths").toFile()
+        try {
+            whenever(application.filesDir).thenReturn(root)
+            val paths = OperitManagedPaths(caller)
+            whenever(caller.applicationContext).thenThrow(IllegalStateException("Caller was destroyed"))
+            assertEquals(File(root, "operit"), paths.internalRoot)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 
     @Test
     fun legacyDirectoryNames_matchHistoricalHardcodes() {
