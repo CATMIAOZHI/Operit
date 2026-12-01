@@ -3,7 +3,6 @@ package com.ai.assistance.operit.ui.features.chat.components.attachments
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Base64
 import android.widget.Toast
@@ -29,6 +28,7 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -73,6 +74,21 @@ data class ChatAttachment(
     val content: String = ""
 )
 
+private sealed class PreviewLoad<out T>(val result: T?) {
+    data object Loading : PreviewLoad<Nothing>(null)
+    class Finished<T>(result: T?) : PreviewLoad<T>(result)
+}
+
+@Composable
+private fun <I : Any, T> loadPreview(input: I?, read: (I) -> T?): PreviewLoad<T> {
+    if (input == null) return PreviewLoad.Finished(null)
+    return key(input) {
+        produceState<PreviewLoad<T>>(PreviewLoad.Loading) {
+            value = PreviewLoad.Finished(withContext(Dispatchers.IO) { read(input) })
+        }.value
+    }
+}
+
 @Composable
 fun AttachmentViewerDialog(
     visible: Boolean,
@@ -95,54 +111,14 @@ fun AttachmentViewerDialog(
         attachment.id.takeIf { it.startsWith("media_pool:") }?.removePrefix("media_pool:")
     }
 
-    val mediaPoolFileState = produceState<File?>(initialValue = null, key1 = mediaPoolId, key2 = attachment.mimeType) {
-        if (mediaPoolId.isNullOrBlank()) return@produceState
-        // mediaPoolId 会被当成预览文件名使用，来自消息标签时必须仍是简单名字。
-        if (!isSimplePoolCacheId(mediaPoolId)) return@produceState
-
-        val mediaData = MediaPoolManager.getMedia(mediaPoolId) ?: return@produceState
-        val estimatedBytes = MediaBase64Limiter.estimateDecodedSizeBytes(mediaData.base64)
-        if (estimatedBytes == null || estimatedBytes > 20 * 1024 * 1024) {
-            AppLogger.w("AttachmentViewerDialog", "Media pool item too large to preview: $mediaPoolId, estimatedBytes=$estimatedBytes")
-            return@produceState
-        }
-        val bytes = try {
-            Base64.decode(mediaData.base64, Base64.DEFAULT)
-        } catch (e: Exception) {
-            AppLogger.e("AttachmentViewerDialog", "Failed to decode media base64: $mediaPoolId", e)
-            return@produceState
-        }
-
-        if (bytes.size > 20 * 1024 * 1024) {
-            AppLogger.w("AttachmentViewerDialog", "Media pool item too large to preview after decode: $mediaPoolId, bytes=${bytes.size}")
-            return@produceState
-        }
-
-        val dir = File(context.cacheDir, "media_pool_preview")
-        withContext(Dispatchers.IO) {
-            if (!dir.exists()) {
-                dir.mkdirs()
-            }
-        }
-
-        val ext = fileExtForMimeType(mediaData.mimeType)
-        val outFile = File(dir, "$mediaPoolId.$ext")
-        try {
-            withContext(Dispatchers.IO) {
-                outFile.writeBytes(bytes)
-            }
-            value = outFile
-        } catch (e: Exception) {
-            AppLogger.e("AttachmentViewerDialog", "Failed to write media pool file: $mediaPoolId", e)
-        }
-    }
+    val mediaPoolFile = loadPreview(mediaPoolId) { id -> readMediaPreview(context, id) }
 
     val fileFromPath = remember(attachment.id) {
         val maybe = runCatching { File(attachment.id) }.getOrNull()
         if (maybe != null && maybe.exists()) maybe else null
     }
 
-    val file = mediaPoolFileState.value ?: fileFromPath
+    val file = mediaPoolFile.result ?: fileFromPath
 
     val fileUri = remember(attachment.id, file) {
         when {
@@ -153,19 +129,13 @@ fun AttachmentViewerDialog(
         }
     }
 
-    val imageBitmapState = produceState<Bitmap?>(initialValue = null, key1 = attachment.id, key2 = attachment.mimeType) {
-        if (!isImage) return@produceState
-        val uri = fileUri ?: return@produceState
-        val bytes = try {
-            withContext(Dispatchers.IO) {
-                readBytesLimited(context, uri, 20 * 1024 * 1024)
-            }
+    val image = loadPreview(fileUri.takeIf { isImage }) { uri ->
+        try {
+            readBytesLimited(context, uri, 20 * 1024 * 1024)?.let { ImageBitmapLimiter.decodeDownsampledBitmap(it) }
         } catch (e: Exception) {
-            AppLogger.e("AttachmentViewerDialog", "Failed to read image bytes: $uri", e)
+            AppLogger.e("AttachmentViewerDialog", "Failed to load image preview: $uri", e)
             null
-        } ?: return@produceState
-
-        value = ImageBitmapLimiter.decodeDownsampledBitmap(bytes)
+        }
     }
 
     val textContentState = produceState<String?>(initialValue = attachment.content.takeIf { it.isNotBlank() }, key1 = attachment.id, key2 = attachment.content, key3 = attachment.mimeType) {
@@ -240,8 +210,13 @@ fun AttachmentViewerDialog(
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
                 when {
+                    mediaPoolFile === PreviewLoad.Loading || image === PreviewLoad.Loading -> {
+                        Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(28.dp))
+                        }
+                    }
                     isImage -> {
-                        if (imageBitmapState.value != null) {
+                        if (image.result != null) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -249,7 +224,7 @@ fun AttachmentViewerDialog(
                                     .clip(RoundedCornerShape(8.dp))
                             ) {
                                 Image(
-                                    bitmap = imageBitmapState.value!!.asImageBitmap(),
+                                    bitmap = image.result.asImageBitmap(),
                                     contentDescription = null,
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -389,6 +364,23 @@ private fun isTextLikeMimeType(mimeType: String): Boolean {
         mt.contains("yaml") ||
         mt.contains("yml") ||
         mt.contains("csv")
+}
+
+private fun readMediaPreview(context: Context, id: String): File? {
+    if (!isSimplePoolCacheId(id)) return null
+    val media = MediaPoolManager.getMedia(id) ?: return null
+    val limit = MediaBase64Limiter.DEFAULT_MAX_DECODED_BYTES
+    val estimate = MediaBase64Limiter.estimateDecodedSizeBytes(media.base64) ?: return null
+    if (estimate > limit) return null
+    return try {
+        val bytes = Base64.decode(media.base64, Base64.DEFAULT)
+        if (bytes.size > limit) return null
+        val dir = File(context.cacheDir, "media_pool_preview").apply { mkdirs() }
+        File(dir, "$id.${fileExtForMimeType(media.mimeType)}").also { it.writeBytes(bytes) }
+    } catch (e: Exception) {
+        AppLogger.e("AttachmentViewerDialog", "Failed to prepare media preview: $id", e)
+        null
+    }
 }
 
 private fun fileExtForMimeType(mimeType: String): String {

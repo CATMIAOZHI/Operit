@@ -13,13 +13,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.job
-import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -32,6 +35,17 @@ data class ToolErrorPage(
     val records: List<ToolErrorRecord> = emptyList(),
     val total: Long = 0,
 )
+
+/** A diagnostic producer waits briefly for a slot. Exactly one of sending and timing out can win. */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal suspend fun Channel<ToolErrorRecord>.enqueueDiagnostic(record: ToolErrorRecord, waitForSpace: Boolean = true): Boolean {
+    if (trySend(record).isSuccess) return true
+    if (!waitForSpace) return false
+    return select {
+        onSend(record) { true }
+        onTimeout(100L) { false }
+    }
+}
 
 /** A separate diagnostic database: no chat history schema or message content is changed. */
 class ToolErrorRepository internal constructor(context: Context) {
@@ -60,10 +74,17 @@ class ToolErrorRepository internal constructor(context: Context) {
     val changes = revision.asStateFlow()
     private val writeError = MutableStateFlow(false)
     val recordingFailed = writeError.asStateFlow()
+    private val dropped = MutableStateFlow(0L)
+    val overflowCount = dropped.asStateFlow()
+    private val pending = Channel<ToolErrorRecord>(capacity = 4)
+    private val writer = scope.launch {
+        for (record in pending) writeRecord(record)
+    }
 
     /** Finish queued writes before closing an explicitly owned diagnostic store. */
     internal suspend fun close() = withContext(Dispatchers.IO) {
-        scope.coroutineContext.job.children.toList().joinAll()
+        pending.close()
+        writer.join()
         scope.cancel()
         mutex.withLock { helper.close() }
     }
@@ -73,26 +94,34 @@ class ToolErrorRepository internal constructor(context: Context) {
         AppLogger.e("ToolErrorRepository", "Failed to record tool diagnostics", error)
     }
 
-    fun record(record: ToolErrorRecord) {
-        scope.launch {
-            try {
-                mutex.withLock {
-                    val values = ContentValues().apply {
-                        put("id", record.id)
-                        put("occurred_at", record.occurredAt)
-                        put("tool_name", record.toolName)
-                        put("execution_failed", if (record.executionFailed) 1 else 0)
-                        put("parameter_issue", if (record.undeclaredParameters.isNotEmpty()) 1 else 0)
-                        put("payload", record.toJson())
-                    }
-                    val inserted = helper.writableDatabase.insertWithOnConflict(
-                        "tool_errors", null, values, SQLiteDatabase.CONFLICT_IGNORE,
-                    )
-                    if (inserted != -1L) revision.value += 1
+    suspend fun record(record: ToolErrorRecord, waitForSpace: Boolean = true) {
+        if (pending.enqueueDiagnostic(record, waitForSpace)) return
+        val count = dropped.updateAndGet { it + 1 }
+        writeError.value = true
+        if ((count and (count - 1)) == 0L) {
+            // File logging itself can wait for a slow disk. Keep the tool's overload path bounded.
+            android.util.Log.w("ToolErrorRepository", "Diagnostic queue overloaded: $count records omitted")
+        }
+    }
+
+    private suspend fun writeRecord(record: ToolErrorRecord) {
+        try {
+            mutex.withLock {
+                val values = ContentValues().apply {
+                    put("id", record.id)
+                    put("occurred_at", record.occurredAt)
+                    put("tool_name", record.toolName)
+                    put("execution_failed", if (record.executionFailed) 1 else 0)
+                    put("parameter_issue", if (record.undeclaredParameters.isNotEmpty()) 1 else 0)
+                    put("payload", record.toJson())
                 }
-            } catch (e: Exception) {
-                reportRecordingFailure(e)
+                val inserted = helper.writableDatabase.insertWithOnConflict(
+                    "tool_errors", null, values, SQLiteDatabase.CONFLICT_IGNORE,
+                )
+                if (inserted != -1L) revision.value += 1
             }
+        } catch (e: Exception) {
+            reportRecordingFailure(e)
         }
     }
 
@@ -117,11 +146,11 @@ class ToolErrorRepository internal constructor(context: Context) {
             }
         }
 
-    private fun counts(db: SQLiteDatabase, since: Long): List<ToolErrorCount> =
+    private fun counts(db: SQLiteDatabase, since: Long, throughRow: Long = Long.MAX_VALUE): List<ToolErrorCount> =
         buildList {
             db.rawQuery(
-                "SELECT tool_name, COUNT(*), SUM(execution_failed), SUM(parameter_issue) FROM tool_errors WHERE occurred_at >= ? GROUP BY tool_name ORDER BY COUNT(*) DESC, tool_name",
-                arrayOf(since.toString()),
+                "SELECT tool_name, COUNT(*), SUM(execution_failed), SUM(parameter_issue) FROM tool_errors WHERE occurred_at >= ? AND rowid <= ? GROUP BY tool_name ORDER BY COUNT(*) DESC, tool_name",
+                arrayOf(since.toString(), throughRow.toString()),
             ).use { cursor ->
                 while (cursor.moveToNext()) add(ToolErrorCount(cursor.getString(0), cursor.getLong(1), cursor.getLong(2), cursor.getLong(3)))
             }
@@ -138,44 +167,48 @@ class ToolErrorRepository internal constructor(context: Context) {
             }
         }
 
-    /** Each matching record's JSON, oldest first, from one consistent snapshot. */
-    suspend fun forEachPayload(toolName: String?, since: Long, action: (String) -> Unit) =
+    // Records are inserted once and never updated or deleted. A highest rowid therefore fixes
+    // the snapshot across cursor windows, including when a new record has an older timestamp.
+    private suspend fun <T> withExportSnapshot(action: (SQLiteDatabase, Long) -> T): T =
         withContext(Dispatchers.IO) {
-            mutex.withLock {
-                val toolFilter = if (toolName == null) "" else " AND tool_name = ?"
-                val arguments = if (toolName == null) arrayOf(since.toString()) else arrayOf(since.toString(), toolName)
-                helper.readableDatabase.rawQuery(
-                    "SELECT payload FROM tool_errors WHERE occurred_at >= ?$toolFilter ORDER BY occurred_at, id",
-                    arguments,
-                ).use { cursor -> while (cursor.moveToNext()) action(cursor.getString(0)) }
+            val db = mutex.withLock { helper.readableDatabase.also { it.acquireReference() } }
+            try {
+                val throughRow = db.rawQuery("SELECT COALESCE(MAX(rowid), 0) FROM tool_errors", null)
+                    .use { cursor -> check(cursor.moveToFirst()); cursor.getLong(0) }
+                action(db, throughRow)
+            } finally {
+                db.releaseReference()
             }
         }
 
+    private fun readPayloads(db: SQLiteDatabase, throughRow: Long, toolName: String?, since: Long, action: (String) -> Unit) {
+        val toolFilter = if (toolName == null) "" else " AND tool_name = ?"
+        val arguments = listOfNotNull(since.toString(), throughRow.toString(), toolName).toTypedArray()
+        db.rawQuery(
+            "SELECT payload FROM tool_errors WHERE occurred_at >= ? AND rowid <= ?$toolFilter ORDER BY occurred_at, id",
+            arguments,
+        ).use { cursor -> while (cursor.moveToNext()) action(cursor.getString(0)) }
+    }
+
+    /** Each matching record's JSON, oldest first, from one consistent snapshot. */
+    suspend fun forEachPayload(toolName: String?, since: Long, action: (String) -> Unit) =
+        withExportSnapshot { db, throughRow -> readPayloads(db, throughRow, toolName, since, action) }
+
     /** Stream all matching records, not just the visible page, from one consistent snapshot. */
     suspend fun export(output: OutputStream, toolName: String?, since: Long) =
-        withContext(Dispatchers.IO) {
-            mutex.withLock {
-                val db = helper.readableDatabase
-                ZipOutputStream(output).use { zip ->
-                    zip.putNextEntry(ZipEntry("summary.json"))
-                    zip.write(Json.encodeToString(counts(db, since).filter {
-                        toolName == null || it.toolName == toolName
-                    }).toByteArray(Charsets.UTF_8))
-                    zip.closeEntry()
-                    zip.putNextEntry(ZipEntry("errors.jsonl"))
-                    val toolFilter = if (toolName == null) "" else " AND tool_name = ?"
-                    val arguments = if (toolName == null) arrayOf(since.toString()) else arrayOf(since.toString(), toolName)
-                    db.rawQuery(
-                        "SELECT payload FROM tool_errors WHERE occurred_at >= ?$toolFilter ORDER BY occurred_at, id",
-                        arguments,
-                    ).use { cursor ->
-                        while (cursor.moveToNext()) {
-                            zip.write(cursor.getString(0).toByteArray(Charsets.UTF_8))
-                            zip.write('\n'.code)
-                        }
-                    }
-                    zip.closeEntry()
+        withExportSnapshot { db, throughRow ->
+            ZipOutputStream(output).use { zip ->
+                zip.putNextEntry(ZipEntry("summary.json"))
+                zip.write(Json.encodeToString(counts(db, since, throughRow).filter {
+                    toolName == null || it.toolName == toolName
+                }).toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("errors.jsonl"))
+                readPayloads(db, throughRow, toolName, since) { payload ->
+                    zip.write(payload.toByteArray(Charsets.UTF_8))
+                    zip.write('\n'.code)
                 }
+                zip.closeEntry()
             }
         }
 }

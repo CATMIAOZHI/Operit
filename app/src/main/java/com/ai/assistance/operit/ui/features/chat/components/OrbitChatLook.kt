@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -668,6 +669,24 @@ val LocalOrbitTurnFloor = compositionLocalOf<Long?> { null }
 
 /** The time of the Orbit reply being written now, if any; its bubbles are not picked one by one. */
 val LocalOrbitWritingTimestamp = compositionLocalOf<Long?> { null }
+internal val LocalOrbitLiveSpeech = compositionLocalOf<androidx.compose.runtime.State<Pair<Long, String>?>?> { null }
+
+/** Only appearing or disappearing changes the list. The active row reads its text itself. */
+@Composable
+internal fun rememberOrbitSpeechRows(
+    messages: List<ChatMessage>,
+    spoken: List<ChatMessage>,
+    live: androidx.compose.runtime.State<Pair<Long, String>?>,
+): List<ChatMessage> {
+    val shape by remember(live) {
+        androidx.compose.runtime.derivedStateOf { live.value?.let { it.first to it.second.isNotBlank() } }
+    }
+    return remember(messages, spoken, shape) {
+        androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+            OrbitSpeech.withLive(messages, spoken, live.value)
+        }
+    }
+}
 
 /** Whether [message] can be part of the reply now loading, given [floor] from [rememberOrbitTurnFloor]. */
 fun orbitInCurrentTurn(message: ChatMessage?, floor: Long?): Boolean =
@@ -1236,6 +1255,17 @@ object OrbitSpeech {
         }.getOrNull()
     }
 
+    // The key names the original tool result even on another page. Rewriting JSON to add it
+    // also requires escaping characters that could be interpreted as markup again.
+    internal fun keyedCards(timestamp: Long, cards: List<String>): List<OrbitToolCard> =
+        cards.mapIndexed { i, card ->
+            val generated = com.ai.assistance.operit.features.orbit.OrbitReactions.pieceKey("card", timestamp, i)
+            val field = com.ai.assistance.operit.features.orbit.OrbitChatCards.PIECE_KEY
+            val saved = if (card.contains("\"$field\"")) runCatching { org.json.JSONObject(card).optString(field) }.getOrNull() else null
+            val key = saved?.takeIf { it.isNotBlank() } ?: generated
+            OrbitToolCard(timestamp, key, inert(com.ai.assistance.operit.features.orbit.OrbitChatCards.withPieceKey(card, key)))
+        }
+
     /**
      * The chat as an Orbit chat shows it. The list keeps its length and order, because message
      * actions point at messages by position; rows with nothing to say are skipped when drawn
@@ -1245,14 +1275,22 @@ object OrbitSpeech {
      * Cards Orbit's tools made during a turn are sent after its reply, like Muse: they move to the
      * last row of that turn, and while Orbit is still working ([busy]) the newest turn holds them back.
      */
-    fun history(messages: List<ChatMessage>, busy: Boolean = false, splitSteps: Boolean = true): List<ChatMessage> {
+    fun history(messages: List<ChatMessage>, busy: Boolean = false, splitSteps: Boolean = true): List<ChatMessage> =
+        windowHistory(messages, busy, splitSteps)
+
+    internal fun windowHistory(
+        messages: List<ChatMessage>, busy: Boolean = false, splitSteps: Boolean = true,
+        earlierCards: List<OrbitToolCard> = emptyList(), lastReplyOutside: Boolean = false,
+        onTurnCards: ((Long, List<OrbitToolCard>) -> Unit)? = null,
+    ): List<ChatMessage> {
         val out = ArrayList<ChatMessage>(messages.size)
-        val pending = mutableListOf<String>()
+        val pending = earlierCards.associateByTo(linkedMapOf()) { it.key }
         var lastAi = -1
         fun flush() {
             if (lastAi >= 0 && pending.isNotEmpty()) {
                 val row = out[lastAi]
-                out[lastAi] = row.copy(content = (row.content + pending.joinToString("") { "\n\n```$ORBIT_CARD_FENCE\n$it\n```" }).trim())
+                out[lastAi] = row.copy(content = (row.content + pending.values.joinToString("") { "\n\n```$ORBIT_CARD_FENCE\n${it.json}\n```" }).trim())
+                onTurnCards?.invoke(row.timestamp, pending.values.toList())
             }
             pending.clear()
         }
@@ -1261,21 +1299,17 @@ object OrbitSpeech {
                 flush()
                 lastAi = -1
             }
-            if (message.sender != "ai" || message.displayMode.isCollaborationEvent) {
+            if (message.sender != "ai" || message.displayMode.isCollaborationEvent ||
+                message.displayMode == ChatMessageDisplayMode.HIDDEN_PLACEHOLDER) {
                 out += message
                 continue
             }
             val (speech, cards) = splitCards(of(message.content, splitSteps))
-            // Each card remembers the message it came from, so it keeps its reactions once moved.
-            // Writing the key writes the JSON again, so it is made inert again too.
-            pending += cards.mapIndexed { i, card ->
-                inert(com.ai.assistance.operit.features.orbit.OrbitChatCards.withPieceKey(card,
-                    com.ai.assistance.operit.features.orbit.OrbitReactions.pieceKey("card", message.timestamp, i)))
-            }
+            keyedCards(message.timestamp, cards).associateByTo(pending) { it.key }
             lastAi = out.size
             out += message.copy(content = speech, contentStream = null)
         }
-        if (!busy) flush()
+        if (!busy && !lastReplyOutside) flush()
         return out
     }
 
@@ -1316,6 +1350,127 @@ object OrbitSpeech {
             (message.sender == "ai" && message.content.isBlank())
 }
 
+/** Ordinary Markdown passes through live cleanup unchanged. Once a control sequence is present,
+ * use the canonical parser at its boundaries and extend only a confirmed visible or hidden run. */
+internal class OrbitLiveProjection {
+    private val shown = StringBuilder()
+    private enum class Run { MARKDOWN, VISIBLE, THINKING, PARSE }
+    private var run = Run.MARKDOWN
+    private var lineSensitive = false
+    private var newlines = 0
+    private data class Checkpoint(val raw: Int, val shown: Int, val newlines: Int)
+    private val checkpoints = ArrayDeque<Checkpoint>()
+    var rawLength = 0
+        private set
+
+    private fun checkpoint() {
+        if (checkpoints.isEmpty() || rawLength - checkpoints.last().raw >= 4096) {
+            checkpoints.addLast(Checkpoint(rawLength, shown.length, newlines))
+            if (checkpoints.size > 256) checkpoints.removeFirst()
+        }
+    }
+
+    private fun structural(c: Char) = c == '<' || c == '>' || c == '[' || c == ']' ||
+        c == '`' || c == '~' || c == '\uE000' || c == '\uE001'
+
+    // Both spellings can be split between chunks, including an orbit-card label separated from
+    // its opening backticks by arbitrarily many spaces. Check only the overlap at this boundary.
+    private fun addsMarker(delta: String, marker: String): Boolean {
+        val overlap = minOf(shown.length, marker.length - 1)
+        return delta.contains(marker, ignoreCase = true) || (overlap > 0 &&
+            (shown.substring(shown.length - overlap) + delta.take(marker.length - 1)).contains(marker, ignoreCase = true))
+    }
+
+    fun accepts(delta: String): Boolean = when (run) {
+        Run.MARKDOWN -> delta.none { it == '<' || it == '\uE000' || it == '\uE001' } &&
+            !addsMarker(delta, ORBIT_CARD_FENCE) && !addsMarker(delta, "[[orbit-options")
+        Run.VISIBLE -> delta.none { structural(it) || (lineSensitive && (it == '\n' || it == '\r')) } &&
+            !addsMarker(delta, ORBIT_CARD_FENCE) && !addsMarker(delta, "[[orbit-options")
+        Run.THINKING -> '<' !in delta
+        Run.PARSE -> false
+    }
+
+    private fun appendPlain(text: String) {
+        for (c in text) {
+            if (shown.isEmpty() && c.isWhitespace()) continue
+            if (c == '\n') {
+                if (newlines < 2) shown.append(c)
+                newlines = (newlines + 1).coerceAtMost(2)
+            } else {
+                newlines = 0
+                shown.append(c)
+            }
+        }
+    }
+
+    fun extend(delta: String): String {
+        if (run != Run.THINKING) appendPlain(delta)
+        rawLength += delta.length
+        checkpoint()
+        if (run == Run.THINKING) return ""
+        var end = shown.length
+        while (end > 0 && shown[end - 1].isWhitespace()) end--
+        return shown.substring(0, end)
+    }
+
+    fun rewind(unchangedThrough: Int) {
+        // Checkpoints belong to one run. A parse that changes earlier output drops them all.
+        while (checkpoints.isNotEmpty() && checkpoints.last().raw > unchangedThrough) checkpoints.removeLast()
+        val point = checkpoints.lastOrNull()
+        if (point != null) {
+            shown.setLength(point.shown)
+            newlines = point.newlines
+            rawLength = point.raw
+        } else {
+            run = Run.MARKDOWN
+            shown.clear()
+            newlines = 0
+            rawLength = 0
+        }
+    }
+
+    fun rebuild(raw: String): String {
+        checkpoints.clear()
+        rewind(0)
+        // A mention of "orbit-card" in prose is still literal. Only the fence and options
+        // introducers can make otherwise ordinary Markdown go through live cleanup.
+        if (raw.none { it == '<' || it == '\uE000' || it == '\uE001' } &&
+            !raw.contains("[[orbit-options", ignoreCase = true) &&
+            !(raw.contains(ORBIT_CARD_FENCE) && raw.contains("```"))) return extend(raw)
+        rawLength = raw.length
+        if (raw.startsWith("<think>", ignoreCase = true) && raw.indexOf('<', 7) < 0) {
+            run = Run.THINKING
+            checkpoint()
+            return ""
+        }
+        run = Run.PARSE
+        val result = OrbitSpeech.live(raw)
+        val lastDelimiter = raw.indexOfLast(::structural)
+        if (lastDelimiter >= 0 && raw[lastDelimiter] in ">][`~") {
+            // A hidden run may end in words identical to already-visible speech. Establish
+            // visibility with a fresh literal through the real parser before extending it.
+            val probe = "zzOrbitProjectionProbezz"
+            if (!raw.contains(probe)) {
+                val observed = OrbitSpeech.live(raw + probe)
+                if (observed.endsWith(probe) && observed.dropLast(probe.length).trimEnd() == result) {
+                    run = Run.VISIBLE
+                    // On a line holding a control tag or option, a newline can change how the
+                    // Markdown fence around a removed step is interpreted.
+                    lineSensitive = raw.lastIndexOf('\n') <= raw.lastIndexOfAny(charArrayOf('<', '>', '[', ']'))
+                    shown.append(observed, 0, observed.length - probe.length)
+                    newlines = when {
+                        shown.endsWith("\n\n") -> 2
+                        shown.endsWith("\n") -> 1
+                        else -> 0
+                    }
+                    checkpoint()
+                }
+            }
+        }
+        return result
+    }
+}
+
 /**
  * What Orbit has said so far in [message] while it is being written, read from its replayable
  * stream and refreshed a few times a second. Null when there is no reply being written.
@@ -1335,6 +1490,8 @@ fun rememberOrbitLiveSpeech(message: ChatMessage?): androidx.compose.runtime.Sta
         val tracker = com.ai.assistance.operit.util.stream.TextStreamRevisionTracker()
         var processedEvents = 0
         var processedChars = 0
+        val projection = OrbitLiveProjection()
+        var unchangedThrough: Int? = null
         fun drainRevisions() {
             val channel = carrier?.eventChannel ?: return
             // Only the events not seen yet, without copying the whole history on every chunk.
@@ -1346,7 +1503,10 @@ fun rememberOrbitLiveSpeech(message: ChatMessage?): androidx.compose.runtime.Sta
                 processedEvents++
                 when (event.eventType) {
                     com.ai.assistance.operit.util.stream.TextStreamEventType.SAVEPOINT -> tracker.savepoint(event.id)
-                    com.ai.assistance.operit.util.stream.TextStreamEventType.ROLLBACK -> tracker.rollback(event.id)
+                    com.ai.assistance.operit.util.stream.TextStreamEventType.ROLLBACK -> if (tracker.rollback(event.id) != null) {
+                        val length = tracker.currentContent().length
+                        unchangedThrough = minOf(unchangedThrough ?: length, length)
+                    }
                 }
             }
         }
@@ -1354,8 +1514,19 @@ fun rememberOrbitLiveSpeech(message: ChatMessage?): androidx.compose.runtime.Sta
         var dirty = false
         suspend fun show() {
             dirty = false
-            val snapshot = tracker.currentContent().toString()
-            value = timestamp to kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { OrbitSpeech.live(snapshot) }
+            unchangedThrough?.let { if (it < projection.rawLength) projection.rewind(it) }
+            unchangedThrough = null
+            val raw = tracker.currentContent()
+            val start = projection.rawLength
+            val delta = if (start == 0) raw.toString() else raw.substringFrom(start)
+            val snapshot = when {
+                start == 0 -> delta
+                projection.accepts(delta) -> null
+                else -> raw.toString()
+            }
+            value = timestamp to kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                if (snapshot == null) projection.extend(delta) else projection.rebuild(snapshot)
+            }
             shownAt = android.os.SystemClock.uptimeMillis()
         }
         // One refresher shows the latest text at most every 200 ms, and also when no next chunk

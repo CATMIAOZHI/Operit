@@ -23,6 +23,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.agent.SubagentCoordinator
 import com.ai.assistance.operit.data.backup.OperitBackupDirs
+import com.ai.assistance.operit.data.dao.ChatContentDao
 import com.ai.assistance.operit.data.dao.ChatDao
 import com.ai.assistance.operit.data.dao.ChatFolderDao
 import com.ai.assistance.operit.data.db.AppDatabase
@@ -32,6 +33,7 @@ import com.ai.assistance.operit.data.model.ChatKind
 import com.ai.assistance.operit.data.model.ChatFolderEntity
 import com.ai.assistance.operit.data.model.ChatHistory
 import com.ai.assistance.operit.data.model.ChatMessage
+import com.ai.assistance.operit.data.model.EditedUserMessage
 import com.ai.assistance.operit.data.model.ChatMessageDisplayMode
 import com.ai.assistance.operit.data.model.ChatMessageLocatorPreview
 import com.ai.assistance.operit.data.model.ChatTodoPriority
@@ -85,7 +87,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
-import java.io.BufferedOutputStream
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 import java.io.ByteArrayOutputStream
 import java.io.FileOutputStream
 import java.io.InputStreamReader
@@ -93,9 +97,7 @@ import java.io.OutputStreamWriter
 import java.nio.charset.StandardCharsets
 import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
-import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
 
 // 仅保留这个DataStore用于存储当前聊天ID
 private val Context.currentChatIdDataStore by preferencesDataStore(name = "current_chat_id")
@@ -169,42 +171,63 @@ internal val OPERIT_ARCHIVE_SUBAGENT_RUN_SNAPSHOT_COLUMNS =
 internal val OPERIT_ARCHIVE_CHAT_TODO_SNAPSHOT_COLUMNS =
     listOf("chatId", "position", "content", "status", "priority")
 
+private const val ARCHIVE_CHAT_METADATA = "id, createdAt, updatedAt, inputTokens, outputTokens, " +
+    "currentWindowSize, `group`, folderId, displayOrder, workspace, workspaceEnv, parentChatId, chatKind, " +
+    "characterCardName, characterGroupId, locked, pinned, isFavorite, lastMessageAt, isHidden, hiddenReason"
+
+internal fun archiveTextProjection(column: String): String =
+    "'' AS $column, length(CAST($column AS BLOB)) AS ${column}ByteCount, " +
+        "coalesce(substr(CAST($column AS BLOB), 1, 4096), X'') AS ${column}ChunkBytes"
+
 internal const val OPERIT_ARCHIVE_CONTENT_CHUNK_BYTE_COUNT = 65_536
 internal const val OPERIT_ARCHIVE_CONTENT_INITIAL_PROJECTION =
     "COALESCE(" +
         "SUBSTR(CAST(content AS BLOB), 1, $OPERIT_ARCHIVE_CONTENT_CHUNK_BYTE_COUNT), X'') " +
         "AS contentChunkBytes, LENGTH(CAST(content AS BLOB)) AS contentByteCount"
-internal const val OPERIT_ARCHIVE_CONTENT_CHUNK_EXPRESSION =
-    "SUBSTR(CAST(content AS BLOB), ?, ?)"
+internal fun archiveChunkExpression(column: String): String = "SUBSTR(CAST($column AS BLOB), ?, ?)"
 
-internal fun materializeOperitArchiveUtf8Content(
+internal fun writeOperitArchiveString(
+    writer: java.io.Writer,
     initialChunk: ByteArray,
     contentByteCount: Long,
-    entityDescription: String,
     readChunk: (startByte: Long, byteCount: Int) -> ByteArray?,
-): String {
-    if (contentByteCount <= initialChunk.size.toLong()) {
-        return initialChunk.toString(StandardCharsets.UTF_8)
+) {
+    writer.append('"')
+    forEachArchiveTextChunk(initialChunk, contentByteCount, readChunk) { text ->
+        val quoted = Json.encodeToString(text)
+        writer.write(quoted, 1, quoted.length - 2)
     }
+    writer.append('"')
+}
 
-    val content = ByteArrayOutputStream(initialChunk.size * 2)
-    content.write(initialChunk)
-    var startByte = initialChunk.size.toLong() + 1L
-    while (startByte <= contentByteCount) {
-        val chunk =
-            checkNotNull(readChunk(startByte, OPERIT_ARCHIVE_CONTENT_CHUNK_BYTE_COUNT)) {
-                "Archived chat row disappeared while reading content: $entityDescription"
-            }
-        check(chunk.isNotEmpty()) {
-            "Archived chat content ended before its recorded length: $entityDescription"
-        }
-        content.write(chunk)
-        startByte += chunk.size
+internal fun forEachArchiveTextChunk(
+    initialChunk: ByteArray,
+    contentByteCount: Long,
+    readChunk: (startByte: Long, byteCount: Int) -> ByteArray?,
+    consume: (String) -> Unit,
+) {
+    if (initialChunk.size.toLong() == contentByteCount) {
+        consume(initialChunk.toString(Charsets.UTF_8))
+        return
     }
-    check(content.size().toLong() == contentByteCount) {
-        "Archived chat content length changed while reading: $entityDescription"
+    val decoder = Charsets.UTF_8.newDecoder()
+        .onMalformedInput(java.nio.charset.CodingErrorAction.REPLACE)
+    var carry = byteArrayOf()
+    var offset = 0L
+    while (offset < contentByteCount) {
+        val part = if (offset == 0L && initialChunk.isNotEmpty()) initialChunk
+            else checkNotNull(readChunk(offset + 1, OPERIT_ARCHIVE_CONTENT_CHUNK_BYTE_COUNT))
+        check(part.isNotEmpty() && part.size <= contentByteCount - offset) { "Incomplete archive text" }
+        offset += part.size
+        val input = java.nio.ByteBuffer.wrap(if (carry.isEmpty()) part else carry + part)
+        val chars = java.nio.CharBuffer.allocate(input.remaining())
+        val result = decoder.decode(input, chars, offset == contentByteCount)
+        check(result.isUnderflow)
+        carry = ByteArray(input.remaining()).also { input.get(it) }
+        chars.flip()
+        consume(chars.toString())
     }
-    return content.toByteArray().toString(StandardCharsets.UTF_8)
+    check(carry.isEmpty())
 }
 
 internal fun remapArchivedParentToolCallIds(
@@ -495,40 +518,6 @@ class ChatHistoryManager private constructor(private val context: Context) {
         }
     }
 
-    private suspend fun loadDisplayHistory(chatHistory: ChatHistory): ChatHistory {
-        val messages = loadChatMessages(chatHistory.id)
-        return chatHistory.copy(messages = messages)
-    }
-
-    private suspend fun loadDisplayHistories(chatHistories: List<ChatHistory>): List<ChatHistory> {
-        val completeHistories = mutableListOf<ChatHistory>()
-        for (chatHistory in chatHistories) {
-            completeHistories.add(loadDisplayHistory(chatHistory))
-        }
-        return completeHistories
-    }
-
-    private suspend fun buildFolderPathsByChatId(
-        chatHistories: List<ChatHistory>,
-    ): Map<String, String> {
-        val folderById = chatFolderDao.getFolders().associateBy { it.id }
-        val pathMemo = mutableMapOf<String, String?>()
-        fun resolve(folderId: String, visiting: MutableSet<String>): String? {
-            pathMemo[folderId]?.let { return it }
-            val folder = folderById[folderId] ?: return null
-            if (!visiting.add(folderId)) return null
-            val parentPath = folder.parentFolderId?.let { resolve(it, visiting) }
-            visiting.remove(folderId)
-            val path = if (parentPath.isNullOrBlank()) folder.name else "$parentPath / ${folder.name}"
-            pathMemo[folderId] = path
-            return path
-        }
-        return chatHistories.mapNotNull { history ->
-            val path = history.folderId?.let { resolve(it, mutableSetOf()) }
-            if (path == null) null else history.id to path
-        }.toMap()
-    }
-
     private fun Cursor.stringOrNull(column: String): String? =
         getColumnIndexOrThrow(column).let { index -> if (isNull(index)) null else getString(index) }
 
@@ -568,45 +557,13 @@ class ChatHistoryManager private constructor(private val context: Context) {
             contextPolicyJson = stringOrNull("contextPolicyJson"),
         )
 
-    private fun SQLiteDatabase.materializeSnapshotContent(
-        initialChunk: ByteArray,
-        contentByteCount: Long,
-        entityId: Long,
-        chunkQuery: String,
-    ): String =
-        materializeOperitArchiveUtf8Content(
-            initialChunk = initialChunk,
-            contentByteCount = contentByteCount,
-            entityDescription = "entityId=$entityId",
-        ) { startByte, byteCount ->
-                rawQuery(
-                    chunkQuery,
-                    arrayOf(
-                        startByte.toString(),
-                        byteCount.toString(),
-                        entityId.toString(),
-                    ),
-                ).use { cursor ->
-                    check(cursor.moveToFirst()) { "Archived chat row disappeared while reading content" }
-                    cursor.getBlob(0)
-                }
-        }
-
-    private fun Cursor.toSnapshotMessageEntity(snapshot: SQLiteDatabase): MessageEntity {
+    private fun Cursor.toSnapshotMessageMetadata(): MessageEntity {
         val messageId = getLong(getColumnIndexOrThrow("messageId"))
         return MessageEntity(
             messageId = messageId,
             chatId = getString(getColumnIndexOrThrow("chatId")),
             sender = getString(getColumnIndexOrThrow("sender")),
-            content =
-                snapshot.materializeSnapshotContent(
-                    initialChunk = getBlob(getColumnIndexOrThrow("contentChunkBytes")),
-                    contentByteCount = getLong(getColumnIndexOrThrow("contentByteCount")),
-                    entityId = messageId,
-                    chunkQuery =
-                        "SELECT $OPERIT_ARCHIVE_CONTENT_CHUNK_EXPRESSION " +
-                            "FROM messages WHERE messageId = ?",
-                ),
+            content = "",
             timestamp = getLong(getColumnIndexOrThrow("timestamp")),
             orderIndex = getInt(getColumnIndexOrThrow("orderIndex")),
             roleName = getString(getColumnIndexOrThrow("roleName")),
@@ -625,22 +582,14 @@ class ChatHistoryManager private constructor(private val context: Context) {
         )
     }
 
-    private fun Cursor.toSnapshotMessageVariantEntity(snapshot: SQLiteDatabase): MessageVariantEntity {
+    private fun Cursor.toSnapshotVariantMetadata(): MessageVariantEntity {
         val variantId = getLong(getColumnIndexOrThrow("variantId"))
         return MessageVariantEntity(
             variantId = variantId,
             chatId = getString(getColumnIndexOrThrow("chatId")),
             messageTimestamp = getLong(getColumnIndexOrThrow("messageTimestamp")),
             variantIndex = getInt(getColumnIndexOrThrow("variantIndex")),
-            content =
-                snapshot.materializeSnapshotContent(
-                    initialChunk = getBlob(getColumnIndexOrThrow("contentChunkBytes")),
-                    contentByteCount = getLong(getColumnIndexOrThrow("contentByteCount")),
-                    entityId = variantId,
-                    chunkQuery =
-                        "SELECT $OPERIT_ARCHIVE_CONTENT_CHUNK_EXPRESSION " +
-                            "FROM message_variants WHERE variantId = ?",
-                ),
+            content = "",
             roleName = getString(getColumnIndexOrThrow("roleName")),
             provider = getString(getColumnIndexOrThrow("provider")),
             modelName = getString(getColumnIndexOrThrow("modelName")),
@@ -680,202 +629,172 @@ class ChatHistoryManager private constructor(private val context: Context) {
             archivedAt = longOrNull("archivedAt"),
         )
 
-    private fun buildOperitArchivedChatFromSnapshot(
-        snapshot: SQLiteDatabase,
-        chatEntity: ChatEntity,
-    ): OperitArchivedChat {
-        val messageEntities =
-            snapshot.rawQuery(
-                """
-                SELECT messageId, chatId, sender,
-                    $OPERIT_ARCHIVE_CONTENT_INITIAL_PROJECTION,
-                    timestamp, orderIndex, roleName, selectedVariantIndex, provider, modelName,
-                    inputTokens, outputTokens, cachedInputTokens, sentAt, outputDurationMs,
-                    waitDurationMs, completedAt, displayMode, isFavorite
-                FROM messages WHERE chatId = ? ORDER BY orderIndex
-                """.trimIndent(),
-                arrayOf(chatEntity.id),
-            ).use { cursor ->
-                buildList {
-                    while (cursor.moveToNext()) add(cursor.toSnapshotMessageEntity(snapshot))
-                }
-            }
-        val variantsByTimestamp =
-            snapshot.rawQuery(
-                """
-                SELECT variantId, chatId, messageTimestamp, variantIndex,
-                    $OPERIT_ARCHIVE_CONTENT_INITIAL_PROJECTION,
-                    roleName, provider, modelName, inputTokens, outputTokens, cachedInputTokens,
-                    sentAt, outputDurationMs, waitDurationMs, completedAt
-                FROM message_variants
-                WHERE chatId = ? ORDER BY messageTimestamp, variantIndex
-                """.trimIndent(),
-                arrayOf(chatEntity.id),
-            ).use { cursor ->
-                buildList {
-                    while (cursor.moveToNext()) add(cursor.toSnapshotMessageVariantEntity(snapshot))
-                }
-            }.groupBy { it.messageTimestamp }
-        val archivedMessages =
-            messageEntities.map { messageEntity ->
-                val messageVariants = variantsByTimestamp[messageEntity.timestamp].orEmpty()
-                OperitArchivedMessage(
-                    baseMessage =
-                        messageEntity.toChatMessage().copy(
-                            variantCount = messageVariants.size + 1,
-                        ),
-                    variants = messageVariants.map(OperitArchivedMessageVariant::fromEntity),
-                )
-            }
-        val archivedTodos =
-            snapshot.rawQuery(
-                "SELECT content, status, priority FROM chat_todos " +
-                    "WHERE chatId = ? ORDER BY position",
-                arrayOf(chatEntity.id),
-            ).use { cursor ->
-                buildList {
-                    while (cursor.moveToNext()) {
-                        add(
-                            OperitArchivedTodo(
-                                content = cursor.getString(cursor.getColumnIndexOrThrow("content")),
-                                status =
-                                    ChatTodoStatus.valueOf(
-                                        cursor.getString(cursor.getColumnIndexOrThrow("status"))
-                                    ),
-                                priority =
-                                    ChatTodoPriority.valueOf(
-                                        cursor.getString(cursor.getColumnIndexOrThrow("priority"))
-                                    ),
-                            )
-                        )
-                    }
-                }
-            }
-        val history =
-            chatEntity.toChatHistory(emptyList()).copy(
-                folderId = normalizeChatFolderId(chatEntity.folderId),
-            )
-        return OperitArchivedChat.fromChatHistory(history, archivedMessages, archivedTodos)
+    /** Keep the serializer's field names and order, writing only the large fields separately. */
+    private inline fun BufferedWriter.writeArchiveObject(metadata: JsonObject, writeField: (String) -> Boolean) {
+        append('{')
+        metadata.entries.forEachIndexed { index, (name, value) ->
+            if (index > 0) append(',')
+            append(Json.encodeToString(name)).append(':')
+            if (!writeField(name)) append(value.toString())
+        }
+        append('}')
     }
 
-    private fun createOperitArchiveSqliteSnapshot(snapshotFile: File) {
-        val sourceFile = context.getDatabasePath("app_database")
-        require(sourceFile.isFile) { "Chat database does not exist" }
-        SQLiteDatabase.openOrCreateDatabase(snapshotFile, null).use { sqliteDb ->
-            sqliteDb.execSQL(
-                "ATTACH DATABASE ? AS operit_export_source",
-                arrayOf(sourceFile.absolutePath),
-            )
-            try {
-                sqliteDb.beginTransaction()
-                try {
-                    sqliteDb.execSQL(
-                        """
-                        CREATE TABLE chats AS
-                        SELECT id, title, createdAt, updatedAt, inputTokens, outputTokens,
-                               currentWindowSize, `group`, folderId, displayOrder, workspace,
-                               workspaceEnv, parentChatId, chatKind, characterCardName, characterGroupId,
-                               locked, pinned, isFavorite, lastMessageAt, isHidden, hiddenReason, contextPolicyJson
-                        FROM operit_export_source.chats
-                        """.trimIndent(),
-                    )
-                    sqliteDb.execSQL(
-                        """
-                        CREATE TABLE chat_folders AS
-                        SELECT id, name, parentFolderId, displayOrder, createdAt
-                        FROM operit_export_source.chat_folders
-                        """.trimIndent(),
-                    )
-                    sqliteDb.execSQL(
-                        """
-                        CREATE TABLE messages AS
-                        SELECT messageId, chatId, sender, content, timestamp, orderIndex, roleName,
-                               selectedVariantIndex, provider, modelName, inputTokens, outputTokens,
-                               cachedInputTokens, sentAt, outputDurationMs, waitDurationMs,
-                               completedAt, displayMode, isFavorite
-                        FROM operit_export_source.messages
-                        """.trimIndent(),
-                    )
-                    sqliteDb.execSQL(
-                        """
-                        CREATE TABLE message_variants AS
-                        SELECT variantId, chatId, messageTimestamp, variantIndex, content, roleName,
-                               provider, modelName, inputTokens, outputTokens, cachedInputTokens,
-                               sentAt, outputDurationMs, waitDurationMs, completedAt
-                        FROM operit_export_source.message_variants
-                        """.trimIndent(),
-                    )
-                    sqliteDb.execSQL(
-                        """
-                        CREATE TABLE subagent_runs AS
-                        SELECT ${OPERIT_ARCHIVE_SUBAGENT_RUN_SNAPSHOT_COLUMNS.joinToString()}
-                        FROM operit_export_source.subagent_runs
-                        """.trimIndent(),
-                    )
-                    sqliteDb.execSQL(
-                        """
-                        CREATE TABLE chat_todos AS
-                        SELECT ${OPERIT_ARCHIVE_CHAT_TODO_SNAPSHOT_COLUMNS.joinToString()}
-                        FROM operit_export_source.chat_todos
-                        """.trimIndent(),
-                    )
-                    sqliteDb.execSQL(
-                        "CREATE INDEX messages_export_order ON messages(chatId, orderIndex)"
-                    )
-                    sqliteDb.execSQL(
-                        "CREATE INDEX variants_export_order ON " +
-                            "message_variants(chatId, messageTimestamp, variantIndex)"
-                    )
-                    sqliteDb.execSQL(
-                        "CREATE INDEX todos_export_order ON chat_todos(chatId, position)"
-                    )
-                    sqliteDb.setTransactionSuccessful()
-                } finally {
-                    sqliteDb.endTransaction()
-                }
-            } finally {
-                sqliteDb.execSQL("DETACH DATABASE operit_export_source")
+    private suspend inline fun BufferedWriter.writeArchiveRows(cursor: Cursor, writeRow: (Cursor) -> Unit) {
+        cursor.use {
+            val job = currentCoroutineContext()
+            append('[')
+            while (it.moveToNext()) {
+                job.ensureActive()
+                if (it.position > 0) append(',')
+                writeRow(it)
+            }
+            append(']')
+        }
+    }
+
+    private suspend fun BufferedWriter.writeArchiveText(snapshot: SQLiteDatabase, row: Cursor, table: String, column: String = "content") {
+        val job = currentCoroutineContext()
+        job.ensureActive()
+        val bytes = row.longOrNull("${column}ByteCount")
+        if (bytes == null) {
+            append("null")
+            return
+        }
+        val rowId = row.getLong(row.getColumnIndexOrThrow("archiveRowId")).toString()
+        val first = row.getColumnIndex("${column}ChunkBytes")
+        val initial = if (first < 0) byteArrayOf() else row.getBlob(first)
+        writeOperitArchiveString(this, initial, bytes) { start, count ->
+            job.ensureActive()
+            snapshot.rawQuery("SELECT ${archiveChunkExpression(column)} FROM $table WHERE rowid = ?",
+                arrayOf(start.toString(), count.toString(), rowId)).use {
+                check(it.moveToFirst())
+                it.getBlob(0)
             }
         }
     }
 
-    private suspend fun exportOperitArchiveJsonStream(
-        file: File,
+    private suspend fun BufferedWriter.writeArchivedChat(snapshot: SQLiteDatabase, chat: Cursor) {
+        val entity = chat.toSnapshotChatEntity()
+        val history = entity.toChatHistory(emptyList()).copy(folderId = normalizeChatFolderId(entity.folderId))
+        val header = OperitArchivedChat.fromChatHistory(history, emptyList())
+        writeArchiveObject(operitArchiveJson.encodeToJsonElement(header).jsonObject) { field ->
+            when (field) {
+                "messages" -> writeArchivedMessages(snapshot, entity.id)
+                "todos" -> writeArchiveRows(snapshot.rawQuery(
+                    "SELECT rowid AS archiveRowId, $OPERIT_ARCHIVE_CONTENT_INITIAL_PROJECTION, status, priority " +
+                        "FROM chat_todos WHERE chatId = ? ORDER BY position", arrayOf(entity.id))) { row ->
+                    val todo = OperitArchivedTodo("", ChatTodoStatus.valueOf(row.getString(row.getColumnIndexOrThrow("status"))),
+                        ChatTodoPriority.valueOf(row.getString(row.getColumnIndexOrThrow("priority"))))
+                    writeArchiveObject(operitArchiveJson.encodeToJsonElement(todo).jsonObject) { name ->
+                        if (name == "content") writeArchiveText(snapshot, row, "chat_todos")
+                        name == "content"
+                    }
+                }
+                "contextPolicyJson", "title" -> writeArchiveText(snapshot, chat, "chats", field)
+                else -> return@writeArchiveObject false
+            }
+            true
+        }
+    }
+
+    private suspend fun BufferedWriter.writeArchivedMessages(snapshot: SQLiteDatabase, chatId: String) {
+        val rows = snapshot.rawQuery("""
+            SELECT m.rowid AS archiveRowId, messageId, chatId, sender, $OPERIT_ARCHIVE_CONTENT_INITIAL_PROJECTION,
+                timestamp, orderIndex, roleName, selectedVariantIndex, provider, modelName, inputTokens, outputTokens,
+                cachedInputTokens, sentAt, outputDurationMs, waitDurationMs, completedAt, displayMode, isFavorite,
+                (SELECT COUNT(*) FROM message_variants v WHERE v.chatId = m.chatId AND v.messageTimestamp = m.timestamp) AS variants
+            FROM messages m WHERE chatId = ? ORDER BY orderIndex
+        """.trimIndent(), arrayOf(chatId))
+        writeArchiveRows(rows) { row ->
+            val count = row.getInt(row.getColumnIndexOrThrow("variants"))
+            val message = row.toSnapshotMessageMetadata().toChatMessage().copy(variantCount = count + 1)
+            append("{\"baseMessage\":")
+            writeArchiveObject(operitArchiveJson.encodeToJsonElement(message).jsonObject) { name ->
+                if (name == "content") writeArchiveText(snapshot, row, "messages")
+                name == "content"
+            }
+            append(",\"variants\":")
+            if (count == 0) append("[]")
+            else writeArchivedVariants(snapshot, chatId, message.timestamp)
+            append('}')
+        }
+    }
+
+    private suspend fun BufferedWriter.writeArchivedVariants(snapshot: SQLiteDatabase, chatId: String, timestamp: Long) {
+        val rows = snapshot.rawQuery("""
+            SELECT rowid AS archiveRowId, variantId, chatId, messageTimestamp, variantIndex, $OPERIT_ARCHIVE_CONTENT_INITIAL_PROJECTION,
+                roleName, provider, modelName, inputTokens, outputTokens, cachedInputTokens, sentAt, outputDurationMs, waitDurationMs, completedAt
+            FROM message_variants WHERE chatId = ? AND messageTimestamp = ? ORDER BY variantIndex
+        """.trimIndent(), arrayOf(chatId, timestamp.toString()))
+        writeArchiveRows(rows) { row ->
+            val variant = OperitArchivedMessageVariant.fromEntity(row.toSnapshotVariantMetadata())
+            writeArchiveObject(operitArchiveJson.encodeToJsonElement(variant).jsonObject) { name ->
+                if (name == "content") writeArchiveText(snapshot, row, "message_variants")
+                name == "content"
+            }
+        }
+    }
+
+    private fun createSqliteSnapshot(snapshotFile: File, checkActive: () -> Unit, copyTables: (ChatSnapshotCopy) -> Unit,
+        indexTables: (SQLiteDatabase) -> Unit) {
+        val sourceFile = context.getDatabasePath("app_database")
+        require(sourceFile.isFile) { "Chat database does not exist" }
+        SQLiteDatabase.openOrCreateDatabase(snapshotFile, null).use { sqliteDb ->
+            copyChatSnapshot(database, sourceFile, sqliteDb, checkActive, copyTables)
+            checkActive()
+            indexTables(sqliteDb)
+        }
+    }
+
+    private fun copyArchiveTables(snapshot: ChatSnapshotCopy) {
+        snapshot.table("chats", "$ARCHIVE_CHAT_METADATA, title, contextPolicyJson")
+        snapshot.table("chat_folders", "id, name, parentFolderId, displayOrder, createdAt")
+        snapshot.table("messages", """
+            messageId, chatId, sender, content, timestamp, orderIndex, roleName,
+            selectedVariantIndex, provider, modelName, inputTokens, outputTokens,
+            cachedInputTokens, sentAt, outputDurationMs, waitDurationMs,
+            completedAt, displayMode, isFavorite
+        """.trimIndent())
+        snapshot.table("message_variants", """
+            variantId, chatId, messageTimestamp, variantIndex, content, roleName,
+            provider, modelName, inputTokens, outputTokens, cachedInputTokens,
+            sentAt, outputDurationMs, waitDurationMs, completedAt
+        """.trimIndent())
+        snapshot.table("subagent_runs", OPERIT_ARCHIVE_SUBAGENT_RUN_SNAPSHOT_COLUMNS.joinToString())
+        snapshot.table("chat_todos", OPERIT_ARCHIVE_CHAT_TODO_SNAPSHOT_COLUMNS.joinToString())
+    }
+
+    private fun indexArchiveTables(sqliteDb: SQLiteDatabase) {
+        sqliteDb.execSQL("CREATE INDEX messages_export_order ON messages(chatId, orderIndex)")
+        sqliteDb.execSQL("CREATE INDEX variants_export_order ON message_variants(chatId, messageTimestamp, variantIndex)")
+        sqliteDb.execSQL("CREATE INDEX todos_export_order ON chat_todos(chatId, position)")
+    }
+
+    private suspend fun <T> withExportSnapshot(
+        copyTables: (ChatSnapshotCopy) -> Unit,
+        indexTables: (SQLiteDatabase) -> Unit,
+        write: suspend (SQLiteDatabase) -> T,
     ) = operitArchiveExportMutex.withLock {
-        AppLogger.d(TAG, "开始流式导出 Operit 聊天记录，目标=${file.absolutePath}")
         val snapshotFile =
             File(context.cacheDir, "operit_chat_export_${java.util.UUID.randomUUID()}.db")
         try {
-            createOperitArchiveSqliteSnapshot(snapshotFile)
+            val job = currentCoroutineContext()
+            createSqliteSnapshot(snapshotFile, { job.ensureActive() }, copyTables, indexTables)
             SQLiteDatabase.openDatabase(
                 snapshotFile.absolutePath,
                 null,
                 SQLiteDatabase.OPEN_READONLY,
-            ).use { snapshot ->
-                val archivedFolders =
-                    snapshot.rawQuery(
-                        "SELECT id, name, parentFolderId, displayOrder, createdAt FROM chat_folders " +
-                            "WHERE id != ? ORDER BY displayOrder, createdAt, id",
-                        arrayOf(SYSTEM_UNGROUPED_FOLDER_ID),
-                    ).use { cursor ->
-                        buildList {
-                            while (cursor.moveToNext()) {
-                                add(
-                                    OperitArchivedFolder(
-                                        id = cursor.getString(cursor.getColumnIndexOrThrow("id")),
-                                        name = cursor.getString(cursor.getColumnIndexOrThrow("name")),
-                                        parentFolderId = cursor.stringOrNull("parentFolderId"),
-                                        displayOrder =
-                                            cursor.getLong(
-                                                cursor.getColumnIndexOrThrow("displayOrder")
-                                            ),
-                                        createdAt =
-                                            cursor.getLong(cursor.getColumnIndexOrThrow("createdAt")),
-                                    )
-                                )
-                            }
-                        }
-                    }
+            ).use { write(it) }
+        } finally {
+            listOf("", "-journal", "-wal", "-shm").forEach { suffix ->
+                File("${snapshotFile.absolutePath}$suffix").delete()
+            }
+        }
+    }
+
+    internal suspend fun exportOperitArchiveJsonStream(file: File): Int =
+        withExportSnapshot(::copyArchiveTables, ::indexArchiveTables) { snapshot ->
                 val chatCount =
                     snapshot.rawQuery("SELECT COUNT(*) FROM chats", emptyArray()).use { cursor ->
                         check(cursor.moveToFirst())
@@ -891,28 +810,40 @@ class ChatHistoryManager private constructor(private val context: Context) {
                     writer.append("  \"formatVersion\": ${OperitChatArchive.CURRENT_FORMAT_VERSION},\n")
                     writer.append("  \"exportedAt\": ${System.currentTimeMillis()},\n")
                     writer.append("  \"folders\": ")
-                    writer.append(operitArchiveJson.encodeToString(archivedFolders))
+                    val folders = snapshot.rawQuery(
+                        "SELECT rowid AS archiveRowId, id, ${archiveTextProjection("name")}, parentFolderId, displayOrder, createdAt " +
+                            "FROM chat_folders WHERE id != ? ORDER BY displayOrder, createdAt, id",
+                        arrayOf(SYSTEM_UNGROUPED_FOLDER_ID))
+                    writer.writeArchiveRows(folders) { row ->
+                        val folder = OperitArchivedFolder(
+                            id = row.getString(row.getColumnIndexOrThrow("id")), name = "",
+                            parentFolderId = row.stringOrNull("parentFolderId"),
+                            displayOrder = row.getLong(row.getColumnIndexOrThrow("displayOrder")),
+                            createdAt = row.getLong(row.getColumnIndexOrThrow("createdAt")))
+                        writer.writeArchiveObject(operitArchiveJson.encodeToJsonElement(folder).jsonObject) { field ->
+                            if (field == "name") writer.writeArchiveText(snapshot, row, "chat_folders", field)
+                            field == "name"
+                        }
+                    }
                     writer.append(",\n")
                     writer.append("  \"chats\": [")
 
                     snapshot.rawQuery(
-                        "SELECT * FROM chats ORDER BY pinned DESC, displayOrder ASC",
+                        "SELECT rowid AS archiveRowId, $ARCHIVE_CHAT_METADATA, ${archiveTextProjection("title")}, " +
+                            "${archiveTextProjection("contextPolicyJson")} " +
+                            "FROM chats ORDER BY pinned DESC, displayOrder ASC",
                         emptyArray(),
                     ).use { cursor ->
                         var index = 0
                         while (cursor.moveToNext()) {
-                            val archivedChat =
-                                buildOperitArchivedChatFromSnapshot(
-                                    snapshot,
-                                    cursor.toSnapshotChatEntity(),
-                                )
+                            currentCoroutineContext().ensureActive()
                             if (index == 0) writer.append('\n') else writer.append(",\n")
-                            writer.append(operitArchiveJson.encodeToString(archivedChat))
+                            writer.writeArchivedChat(snapshot, cursor)
                             index++
                             if (index % 20 == 0 || index == chatCount) {
                                 AppLogger.d(
                                     TAG,
-                                    "流式导出进度: $index/$chatCount，chatId=${archivedChat.id}，messages=${archivedChat.messages.size}",
+                                    "流式导出进度: $index/$chatCount",
                                 )
                             }
                         }
@@ -920,19 +851,22 @@ class ChatHistoryManager private constructor(private val context: Context) {
 
                     if (chatCount > 0) writer.append('\n')
                     writer.append("  ],\n")
-                    val archivedSubagentRuns =
-                        snapshot.rawQuery(
-                            "SELECT * FROM subagent_runs ORDER BY createdAt ASC, id ASC",
-                            emptyArray(),
-                        ).use { cursor ->
-                            buildList {
-                                while (cursor.moveToNext()) {
-                                    add(cursor.toArchivedSubagentRun())
-                                }
-                            }
-                        }
                     writer.append("  \"subagentRuns\": ")
-                    writer.append(operitArchiveJson.encodeToString(archivedSubagentRuns))
+                    val textFields = setOf("agentConfigSnapshot", "error", "title")
+                    val runProjection = OPERIT_ARCHIVE_SUBAGENT_RUN_SNAPSHOT_COLUMNS.joinToString { column ->
+                        if (column in textFields) archiveTextProjection(column)
+                        else column
+                    }
+                    val runs = snapshot.rawQuery(
+                        "SELECT rowid AS archiveRowId, $runProjection FROM subagent_runs ORDER BY createdAt ASC, id ASC",
+                        emptyArray())
+                    writer.writeArchiveRows(runs) { row ->
+                        val metadata = operitArchiveJson.encodeToJsonElement(row.toArchivedSubagentRun()).jsonObject
+                        writer.writeArchiveObject(metadata) { name ->
+                            if (name in textFields) writer.writeArchiveText(snapshot, row, "subagent_runs", name)
+                            name in textFields
+                        }
+                    }
                     writer.append('\n')
                     writer.append("}\n")
                 }
@@ -940,16 +874,8 @@ class ChatHistoryManager private constructor(private val context: Context) {
                     TAG,
                     "流式导出 Operit 聊天记录完成，共 $chatCount 个会话，目标=${file.absolutePath}",
                 )
-            }
-        } finally {
-            listOf(
-                snapshotFile,
-                File("${snapshotFile.absolutePath}-journal"),
-                File("${snapshotFile.absolutePath}-wal"),
-                File("${snapshotFile.absolutePath}-shm"),
-            ).forEach { it.delete() }
+                chatCount
         }
-    }
 
     private suspend fun consumeImportedArchiveChat(
         archivedChat: OperitArchivedChat,
@@ -1973,7 +1899,7 @@ class ChatHistoryManager private constructor(private val context: Context) {
      * of thousands of chats on every table change ran a phone out of memory. Holds the last real
      * list; nothing is emitted before the first read.
      */
-    internal val allChatHistoriesUpdatesFlow: Flow<List<ChatHistory>> =
+    internal val allChatHistoriesUpdatesFlow =
         chatDao
             .getAllChats()
             .toHistoryFlow()
@@ -1982,6 +1908,7 @@ class ChatHistoryManager private constructor(private val context: Context) {
             .shareIn(historyFlowScope, SharingStarted.WhileSubscribed(5_000, 0), replay = 1)
 
     val allChatHistoriesInternalFlow: Flow<List<ChatHistory>> = allChatHistoriesUpdatesFlow
+    val allChatCount: Flow<Int> get() = chatDao.observeAllChatCount()
 
     /** Default UI data source. Subagent child chats are entered only through task navigation. */
     val chatHistoriesFlow =
@@ -2344,7 +2271,7 @@ class ChatHistoryManager private constructor(private val context: Context) {
     }
 
     // 获取当前聊天ID
-    private val _currentChatIdFlow: Flow<String?> =
+    internal val persistedCurrentChatId: Flow<String?> =
         context.currentChatIdDataStore.data
             .catch { exception ->
                 if (exception is IOException) {
@@ -2357,7 +2284,7 @@ class ChatHistoryManager private constructor(private val context: Context) {
 
     // 转换为StateFlow以便共享
     val currentChatIdFlow =
-        _currentChatIdFlow.stateIn(
+        persistedCurrentChatId.stateIn(
             CoroutineScope(Dispatchers.IO + SupervisorJob()),
             SharingStarted.Lazily,
             null
@@ -2594,29 +2521,7 @@ class ChatHistoryManager private constructor(private val context: Context) {
     }
 
     private suspend fun persistMessageLocked(chatId: String, messageToPersist: ChatMessage): ChatMessage {
-        database.withTransaction {
-            val nextOrderIndex = (messageDao.getMaxOrderIndex(chatId) ?: -1) + 1
-            val messageEntity =
-                MessageEntity.fromChatMessage(
-                    chatId = chatId,
-                    message = messageToPersist,
-                    orderIndex = nextOrderIndex,
-                )
-            messageDao.insertMessage(messageEntity)
-            chatDao.advanceLastMessageAt(chatId, messageToPersist.timestamp)
-
-            chatDao.getChatById(chatId)?.let { chat ->
-                chatDao.updateChatMetadata(
-                    chatId = chatId,
-                    title = chat.title,
-                    timestamp = System.currentTimeMillis(),
-                    inputTokens = chat.inputTokens,
-                    outputTokens = chat.outputTokens,
-                    currentWindowSize = chat.currentWindowSize
-                )
-            }
-        }
-
+        database.withTransaction { database.appendMessageRow(chatId, messageToPersist) }
         return messageToPersist
     }
 
@@ -2776,6 +2681,19 @@ class ChatHistoryManager private constructor(private val context: Context) {
             }
         }
     }
+
+    internal suspend fun replaceEditedUserMessage(
+        chatId: String,
+        edit: EditedUserMessage,
+        replacement: ChatMessage,
+        admit: () -> Boolean,
+    ): Boolean = chatMutex(chatId).withLock {
+        database.replaceEditedTail(chatId, edit, replacement, admit)
+    }
+
+    /** The history from [timestamp] on, as an edit confirmed now expects to find it later. */
+    internal suspend fun editTailMark(chatId: String, timestamp: Long): ChatContentDao.TailMark =
+        chatContentDao.getTailMark(chatId, timestamp)
 
     // 添加单条消息，并返回最终持久化的消息
     suspend fun addMessage(chatId: String, message: ChatMessage): ChatMessage {
@@ -2949,107 +2867,150 @@ class ChatHistoryManager private constructor(private val context: Context) {
         clearTodosAfterUpdate: Boolean,
     ) {
         chatMutex(chatId).withLock {
-            try {
-                database.withTransaction {
-                    // Only the stored row's place and whether it was empty are needed; a reply being
-                    // written is saved about once a second, and reading back its whole text each
-                    // time grew with the reply.
-                    val existingMessage = chatContentDao.getMessageSlotByTimestamp(chatId, message.timestamp)
-
-                    if (existingMessage != null) {
-                        if (message.selectedVariantIndex > 0) {
-                            val existingVariant =
-                                chatContentDao.getVariantForMessage(
-                                    chatId,
-                                    message.timestamp,
-                                    message.selectedVariantIndex,
-                                ) ?: throw IllegalStateException(
-                                    "Missing variant ${message.selectedVariantIndex} for message ${message.timestamp}",
-                                )
-                            messageVariantDao.updateVariant(
-                                MessageVariantEntity.fromChatMessage(
-                                    chatId = chatId,
-                                    messageTimestamp = message.timestamp,
-                                    variantIndex = message.selectedVariantIndex,
-                                    message = message,
-                                    variantId = existingVariant.variantId,
-                                )
-                            )
-                            messageDao.updateSelectedVariantIndex(
-                                chatId,
-                                message.timestamp,
-                                message.selectedVariantIndex,
-                            )
-                            if (clearTodosAfterUpdate) {
-                                chatTodoDao.deleteByChatId(chatId)
-                            }
-                            chatDao.getChatById(chatId)?.let { chat ->
-                                chatDao.updateChatMetadata(
-                                    chatId = chatId,
-                                    title = chat.title,
-                                    timestamp = System.currentTimeMillis(),
-                                    inputTokens = chat.inputTokens,
-                                    outputTokens = chat.outputTokens,
-                                    currentWindowSize = chat.currentWindowSize
-                                )
-                            }
-                            return@withTransaction
-                        }
-
-                        val shouldUpdateChatMetadata =
-                            message.contentStream == null ||
-                                (existingMessage.contentEmpty && message.content.isNotEmpty())
-                        val updatedMessageEntity =
-                            MessageEntity.fromChatMessage(
-                                chatId = chatId,
-                                message = message,
-                                orderIndex = existingMessage.orderIndex,
-                                messageId = existingMessage.messageId
-                            )
-                        messageDao.updateMessage(updatedMessageEntity)
-
-                        if (shouldUpdateChatMetadata) {
-                            chatDao.getChatById(chatId)?.let { chat ->
-                                chatDao.updateChatMetadata(
-                                    chatId = chatId,
-                                    title = chat.title,
-                                    timestamp = System.currentTimeMillis(),
-                                    inputTokens = chat.inputTokens,
-                                    outputTokens = chat.outputTokens,
-                                    currentWindowSize = chat.currentWindowSize
-                                )
-                            }
-                        }
-                    } else {
-                        val nextOrderIndex = (messageDao.getMaxOrderIndex(chatId) ?: -1) + 1
-                        val messageEntity =
-                            MessageEntity.fromChatMessage(
-                                chatId = chatId,
-                                message = message,
-                                orderIndex = nextOrderIndex,
-                            )
-                        messageDao.insertMessage(messageEntity)
-                        chatDao.advanceLastMessageAt(chatId, message.timestamp)
-
-                        chatDao.getChatById(chatId)?.let { chat ->
-                            chatDao.updateChatMetadata(
-                                chatId = chatId,
-                                title = chat.title,
-                                timestamp = System.currentTimeMillis(),
-                                inputTokens = chat.inputTokens,
-                                outputTokens = chat.outputTokens,
-                                currentWindowSize = chat.currentWindowSize
-                            )
-                        }
-                    }
-                    if (clearTodosAfterUpdate) {
-                        chatTodoDao.deleteByChatId(chatId)
-                    }
-                }
-            } catch (e: Exception) {
-                throw e
+            database.withTransaction {
+                writeMessage(chatId, message, clearTodosAfterUpdate, insertIfMissing = true)
             }
         }
+    }
+
+    /**
+     * Saves a memory edit as one change: [edited] and [fragments] are rewritten in place and
+     * [deleted] removed. False, with nothing changed, when [edited] or a fragment is no longer
+     * stored: an edit never brings back a message deleted while it was open.
+     */
+    suspend fun saveEditedMessages(
+        chatId: String,
+        edited: ChatMessage,
+        fragments: List<ChatMessage>,
+        deleted: Set<Long>,
+    ): Boolean = chatMutex(chatId).withLock {
+        database.withTransaction {
+            val writes = (fragments + edited).filter { it.timestamp !in deleted }
+            // Each row is looked up once: the check and the write share the stored place.
+            val slots = writes.map { chatContentDao.getMessageSlotByTimestamp(chatId, it.timestamp) ?: return@withTransaction false }
+            deleted.forEach { timestamp ->
+                messageVariantDao.deleteVariantsForMessage(chatId, timestamp)
+                messageDao.deleteMessageByTimestamp(chatId, timestamp)
+            }
+            if (deleted.isNotEmpty()) chatDao.recalculateLastMessageAt(chatId)
+            writes.forEachIndexed { i, message ->
+                writeMessage(chatId, message, clearTodosAfterUpdate = false, insertIfMissing = false, slot = slots[i], touchChat = false)
+            }
+            chatTodoDao.deleteByChatId(chatId)
+            chatDao.touchChat(chatId, System.currentTimeMillis())
+            true
+        }
+    }
+
+    /**
+     * Writes [message] inside a running transaction; false when it is not stored and may not be
+     * added. [slot] is the stored place when already read; [touchChat] false leaves marking the
+     * chat changed to the caller, once for a batch.
+     */
+    private suspend fun writeMessage(
+        chatId: String,
+        message: ChatMessage,
+        clearTodosAfterUpdate: Boolean,
+        insertIfMissing: Boolean,
+        slot: ChatContentDao.MessageSlot? = null,
+        touchChat: Boolean = true,
+    ): Boolean {
+        // Only the stored row's place and whether it was empty are needed; a reply being
+        // written is saved about once a second, and reading back its whole text each
+        // time grew with the reply.
+        val existingMessage = slot ?: chatContentDao.getMessageSlotByTimestamp(chatId, message.timestamp)
+
+        if (existingMessage == null && !insertIfMissing) return false
+        if (existingMessage != null) {
+            if (message.selectedVariantIndex > 0) {
+                val existingVariant =
+                    chatContentDao.getVariantForMessage(
+                        chatId,
+                        message.timestamp,
+                        message.selectedVariantIndex,
+                    ) ?: throw IllegalStateException(
+                        "Missing variant ${message.selectedVariantIndex} for message ${message.timestamp}",
+                    )
+                messageVariantDao.updateVariant(
+                    MessageVariantEntity.fromChatMessage(
+                        chatId = chatId,
+                        messageTimestamp = message.timestamp,
+                        variantIndex = message.selectedVariantIndex,
+                        message = message,
+                        variantId = existingVariant.variantId,
+                    )
+                )
+                messageDao.updateSelectedVariantIndex(
+                    chatId,
+                    message.timestamp,
+                    message.selectedVariantIndex,
+                )
+                if (clearTodosAfterUpdate) {
+                    chatTodoDao.deleteByChatId(chatId)
+                }
+                if (touchChat) chatDao.getChatById(chatId)?.let { chat ->
+                    chatDao.updateChatMetadata(
+                        chatId = chatId,
+                        title = chat.title,
+                        timestamp = System.currentTimeMillis(),
+                        inputTokens = chat.inputTokens,
+                        outputTokens = chat.outputTokens,
+                        currentWindowSize = chat.currentWindowSize
+                    )
+                }
+                return true
+            }
+
+            val shouldUpdateChatMetadata =
+                message.contentStream == null ||
+                    (existingMessage.contentEmpty && message.content.isNotEmpty())
+            val updatedMessageEntity =
+                MessageEntity.fromChatMessage(
+                    chatId = chatId,
+                    message = message,
+                    orderIndex = existingMessage.orderIndex,
+                    messageId = existingMessage.messageId
+                )
+            messageDao.updateMessage(updatedMessageEntity)
+
+            if (shouldUpdateChatMetadata && touchChat) {
+                chatDao.getChatById(chatId)?.let { chat ->
+                    chatDao.updateChatMetadata(
+                        chatId = chatId,
+                        title = chat.title,
+                        timestamp = System.currentTimeMillis(),
+                        inputTokens = chat.inputTokens,
+                        outputTokens = chat.outputTokens,
+                        currentWindowSize = chat.currentWindowSize
+                    )
+                }
+            }
+        } else {
+            val nextOrderIndex = (messageDao.getMaxOrderIndex(chatId) ?: -1) + 1
+            val messageEntity =
+                MessageEntity.fromChatMessage(
+                    chatId = chatId,
+                    message = message,
+                    orderIndex = nextOrderIndex,
+                )
+            messageDao.insertMessage(messageEntity)
+            chatDao.advanceLastMessageAt(chatId, message.timestamp)
+
+            chatDao.getChatById(chatId)?.let { chat ->
+                chatDao.updateChatMetadata(
+                    chatId = chatId,
+                    title = chat.title,
+                    timestamp = System.currentTimeMillis(),
+                    inputTokens = chat.inputTokens,
+                    outputTokens = chat.outputTokens,
+                    currentWindowSize = chat.currentWindowSize
+                )
+            }
+        }
+        if (clearTodosAfterUpdate) {
+            chatTodoDao.deleteByChatId(chatId)
+        }
+        return true
     }
 
     /** The message and its outbox acknowledgement must commit together, under the normal chat lock. */
@@ -3095,14 +3056,14 @@ class ChatHistoryManager private constructor(private val context: Context) {
     ): Int {
         return chatMutex(chatId).withLock {
             database.withTransaction {
-                val baseMessage =
-                    chatContentDao.getMessageByTimestamp(chatId, messageTimestamp)
+                val sender =
+                    messageDao.getMessageSender(chatId, messageTimestamp)
                         ?: throw IllegalArgumentException("Message $messageTimestamp does not exist in chat $chatId")
-                if (baseMessage.sender != "ai") {
+                if (sender != "ai") {
                     throw IllegalArgumentException("Only AI messages can have regenerated variants")
                 }
                 val nextVariantIndex =
-                    chatContentDao.getVariantsForMessage(chatId, messageTimestamp).size + 1
+                    messageVariantDao.countForMessage(chatId, messageTimestamp) + 1
                 messageVariantDao.insertVariant(
                     MessageVariantEntity.fromChatMessage(
                         chatId = chatId,
@@ -3134,13 +3095,14 @@ class ChatHistoryManager private constructor(private val context: Context) {
     ) {
         chatMutex(chatId).withLock {
             database.withTransaction {
-                chatContentDao.getMessageByTimestamp(chatId, messageTimestamp)
+                messageDao.getMessageSender(chatId, messageTimestamp)
                     ?: throw IllegalArgumentException("Message $messageTimestamp does not exist in chat $chatId")
                 if (selectedVariantIndex > 0) {
-                    chatContentDao.getVariantForMessage(chatId, messageTimestamp, selectedVariantIndex)
-                        ?: throw IllegalArgumentException(
+                    if (!messageVariantDao.variantExists(chatId, messageTimestamp, selectedVariantIndex)) {
+                        throw IllegalArgumentException(
                             "Variant $selectedVariantIndex does not exist for message $messageTimestamp",
                         )
+                    }
                 }
                 messageDao.updateSelectedVariantIndex(chatId, messageTimestamp, selectedVariantIndex)
                 chatTodoDao.deleteByChatId(chatId)
@@ -3285,6 +3247,17 @@ class ChatHistoryManager private constructor(private val context: Context) {
         context.currentChatIdDataStore.edit { preferences ->
             preferences[PreferencesKeys.CURRENT_CHAT_ID] = chatId
         }
+    }
+
+    internal suspend fun selectCreatedChat(chatId: String, canSelect: (String?) -> Boolean): Boolean {
+        var selected = false
+        context.currentChatIdDataStore.edit { preferences ->
+            if (canSelect(preferences[PreferencesKeys.CURRENT_CHAT_ID])) {
+                preferences[PreferencesKeys.CURRENT_CHAT_ID] = chatId
+                selected = true
+            }
+        }
+        return selected
     }
 
     // 清除当前聊天ID
@@ -3535,10 +3508,12 @@ class ChatHistoryManager private constructor(private val context: Context) {
         characterCardName: String?,
         characterGroupId: String?,
         openingMessage: ChatMessage? = null,
+        chatId: String? = null,
     ): ChatHistory {
         val initialHistory =
             buildNewChatHistory(
                 folderId = null,
+                chatId = chatId,
                 characterCardName = characterCardName,
                 characterGroupId = characterGroupId,
                 contextPolicyJson = com.ai.assistance.operit.data.preferences.ChatContextPreferences(context)
@@ -3742,6 +3717,15 @@ class ChatHistoryManager private constructor(private val context: Context) {
         return updated
     }
 
+    fun observeVisibleChatTitle(chatId: String): Flow<String?> = chatDao.observeVisibleChatTitle(chatId)
+
+    /** Seed the title from an already loaded list while Room opens its observation for this id. */
+    internal fun cachedVisibleChatTitle(chatId: String): String? {
+        val snapshot = allChatHistoriesUpdatesFlow.replayCache.lastOrNull() ?: chatHistoriesFlow.value
+        val chat = snapshot.firstOrNull { it.id == chatId } ?: return null
+        return if (chat.isHidden || chat.chatKind == ChatKind.SUBAGENT.name) "" else chat.title
+    }
+
     suspend fun getChatTitle(chatId: String): String? {
         return kotlinx.coroutines.withContext(Dispatchers.IO) {
             try {
@@ -3752,6 +3736,9 @@ class ChatHistoryManager private constructor(private val context: Context) {
             }
         }
     }
+
+    suspend fun hasIntactReviewPrompt(chatId: String, marker: String): Boolean =
+        messageDao.hasIntactReviewPrompt(chatId, marker)
 
     // 直接加载聊天消息
     suspend fun loadChatMessagesOrThrow(chatId: String): List<ChatMessage> =
@@ -3970,80 +3957,24 @@ class ChatHistoryManager private constructor(private val context: Context) {
      * @return 生成的文件绝对路径，失败时返回null
      */
     suspend fun exportChatHistoriesToDownloads(format: ExportFormat): String? =
+        exportChatBackupToDownloads(format)?.file?.absolutePath
+
+    data class ChatExportResult(val file: File, val chatCount: Int)
+
+    suspend fun exportChatBackupToDownloads(format: ExportFormat): ChatExportResult? =
         withContext(Dispatchers.IO) {
             try {
-                val chatHistoriesBasic = allChatHistoriesInternalFlow.first()
-                val folderPathsByChatId = buildFolderPathsByChatId(chatHistoriesBasic)
-
                 val exportDir = OperitBackupDirs.chatDir()
-
                 val dateFormat = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.getDefault())
                 val timestamp = dateFormat.format(Date())
-
-                val exportFile = when (format) {
-                    ExportFormat.MARKDOWN -> {
-                        val completeHistories = loadDisplayHistories(chatHistoriesBasic)
-                        val zipFile = File(exportDir, "chat_backup_$timestamp.zip")
-                        val usedNames = HashSet<String>()
-                        ZipOutputStream(BufferedOutputStream(FileOutputStream(zipFile))).use { zos ->
-                            for (history in completeHistories) {
-                                val content =
-                                    MarkdownExporter.exportSingle(
-                                        context,
-                                        history,
-                                        folderPathsByChatId[history.id],
-                                    )
-                                // 处理文件名中的非法字符
-                                var safeTitle = history.title.replace(Regex("[\\\\/:*?\"<>|]"), "_")
-                                // 避免文件名过长
-                                if (safeTitle.length > 50) {
-                                    safeTitle = safeTitle.substring(0, 50)
-                                }
-                                safeTitle = safeTitle.trim()
-                                
-                                // 确保文件名唯一
-                                var baseName = "$safeTitle.md"
-                                var counter = 1
-                                while (usedNames.contains(baseName)) {
-                                    baseName = "$safeTitle ($counter).md"
-                                    counter++
-                                }
-                                usedNames.add(baseName)
-
-                                zos.putNextEntry(ZipEntry(baseName))
-                                zos.write(content.toByteArray())
-                                zos.closeEntry()
-                            }
-                        }
-                        zipFile
-                    }
-
-                    ExportFormat.JSON -> {
-                        val file = File(exportDir, "chat_backup_$timestamp.json")
-                        exportOperitArchiveJsonStream(file)
-                        file
-                    }
-
-                    ExportFormat.HTML, ExportFormat.TXT -> {
-                        val extension = if (format == ExportFormat.HTML) "html" else "txt"
-                        val file = File(exportDir, "chat_backup_$timestamp.$extension")
-                        try {
-                            writePagedTextExport(file, format, chatHistoriesBasic, folderPathsByChatId)
-                        } catch (error: Exception) {
-                            file.delete()
-                            throw error
-                        }
-                        file
-                    }
-
-                    ExportFormat.CSV -> {
-                        val file = File(exportDir, "chat_backup_$timestamp.json")
-                        exportOperitArchiveJsonStream(file)
-                        file
-                    }
+                val extension = when (format) {
+                    ExportFormat.MARKDOWN -> "zip"
+                    ExportFormat.HTML -> "html"
+                    ExportFormat.TXT -> "txt"
+                    ExportFormat.JSON, ExportFormat.CSV -> "json"
                 }
-
-                exportFile.absolutePath
+                val file = File(exportDir, "chat_backup_${timestamp}_${java.util.UUID.randomUUID()}.$extension")
+                ChatExportResult(file, exportChatBackup(file, format))
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 AppLogger.e(TAG, "导出聊天记录失败", e)
@@ -4051,56 +3982,21 @@ class ChatHistoryManager private constructor(private val context: Context) {
             }
         }
 
-    private suspend fun writePagedTextExport(
-        file: File,
-        format: ExportFormat,
-        histories: List<ChatHistory>,
-        folderPaths: Map<String, String>,
-    ) {
-        val html = format == ExportFormat.HTML
-        // Keep counts, pages and selected variants in one read view while retaining only a page.
-        database.withTransaction {
-            val counts = histories.associate { history ->
-                history.id to messageDao.countMessagesForChatUpToTimestamp(history.id, null)
-            }
-            file.bufferedWriter().use { writer ->
-                if (html) {
-                    HtmlExporter.writeMultipleHeader(context, histories, counts.values.sum(), writer)
-                } else {
-                    TextExporter.writeMultipleHeader(context, histories, counts.values.sum(), writer)
+    internal suspend fun exportChatBackup(file: File, format: ExportFormat): Int {
+        val staging = File.createTempFile(".chat_backup_", ".tmp", file.absoluteFile.parentFile)
+        try {
+            val count = when (format) {
+                ExportFormat.JSON, ExportFormat.CSV -> exportOperitArchiveJsonStream(staging)
+                else -> withExportSnapshot(::copyDisplayTables, ::indexDisplayTables) { snapshot ->
+                    val job = currentCoroutineContext()
+                    RenderedChatSnapshot(snapshot, context) { job.ensureActive() }.write(staging, format)
                 }
-                for ((index, history) in histories.withIndex()) {
-                    currentCoroutineContext().ensureActive()
-                    val count = counts.getValue(history.id)
-                    if (html) {
-                        HtmlExporter.writeConversationSeparator(writer, index)
-                        HtmlExporter.writeConversationHeader(context, writer, history, count, folderPaths[history.id])
-                    } else {
-                        TextExporter.writeConversationSeparator(writer, index)
-                        TextExporter.writeConversationHeader(context, history, writer, count, folderPaths[history.id])
-                    }
-                    var offset = 0
-                    while (offset < count) {
-                        currentCoroutineContext().ensureActive()
-                        val rows = chatContentDao.getMessagesForChatAscRange(history.id, offset, 32)
-                        check(rows.isNotEmpty()) { "Export page missing for ${history.id}" }
-                        for ((pageIndex, message) in hydrateMessages(history.id, rows).withIndex()) {
-                            val jobContext = currentCoroutineContext()
-                            if (html) {
-                                HtmlExporter.appendMessageHtml(context, writer, message) { jobContext.ensureActive() }
-                            } else {
-                                if (offset + pageIndex > 0) writer.appendLine()
-                                TextExporter.writeMessage(context, writer, message) { jobContext.ensureActive() }
-                            }
-                        }
-                        offset += rows.size
-                    }
-                    if (html) HtmlExporter.writeConversationFooter(writer)
-                    else TextExporter.writeConversationFooter(writer)
-                }
-                if (html) HtmlExporter.writeMultipleFooter(context, writer)
-                else TextExporter.writeMultipleFooter(context, writer)
             }
+            currentCoroutineContext().ensureActive()
+            java.nio.file.Files.move(staging.toPath(), file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            return count
+        } finally {
+            staging.delete()
         }
     }
 
@@ -4386,10 +4282,12 @@ class ChatHistoryManager private constructor(private val context: Context) {
         }
     }
 
-    suspend fun hasUserMessage(chatId: String): Boolean {
+    /** With [before], only user messages older than it count: an edit replaces its own row and the rest after it. */
+    suspend fun hasUserMessage(chatId: String, before: Long? = null): Boolean {
         return withContext(Dispatchers.IO) {
             try {
-                messageDao.existsUserMessage(chatId)
+                if (before == null) messageDao.existsUserMessage(chatId)
+                else messageDao.existsUserMessageBefore(chatId, before)
             } catch (e: Exception) {
                 AppLogger.e(TAG, "检查聊天是否存在用户消息失败", e)
                 false
@@ -4480,18 +4378,7 @@ class ChatHistoryManager private constructor(private val context: Context) {
         return withContext(Dispatchers.IO) {
             try {
                 repairRepeatedIntermediateMessages(chatId)
-                val latestSummaryTimestamp = messageDao.getLatestSummaryTimestamp(chatId)
-                val messageEntities =
-                    when {
-                        latestSummaryTimestamp != null &&
-                            (afterTimestampExclusive == null || latestSummaryTimestamp > afterTimestampExclusive) ->
-                            chatContentDao.getMessagesForChatFromTimestampAsc(chatId, latestSummaryTimestamp)
-                        afterTimestampExclusive != null ->
-                            // "After" as "from the next millisecond on", a plain range on the chat's index.
-                            if (afterTimestampExclusive == Long.MAX_VALUE) emptyList()
-                            else chatContentDao.getMessagesForChatFromTimestampAsc(chatId, afterTimestampExclusive + 1)
-                        else -> chatContentDao.getMessagesForChat(chatId)
-                    }
+                val messageEntities = database.runtimeMessageEntities(chatId, afterTimestampExclusive)
                 hydrateMessages(chatId, messageEntities)
             } catch (e: Exception) {
                 AppLogger.e(TAG, "加载运行态聊天消息失败", e)
@@ -4713,6 +4600,31 @@ class ChatHistoryManager private constructor(private val context: Context) {
                 emptyList()
             }
         }
+    }
+
+    /**
+     * True when a message from [startTimestampInclusive] on (as shown, with its selected version)
+     * passes [test]. Reads a page at a time and stops at the first match; throws when a page
+     * cannot be read, so a caller never takes "unreadable" for "none".
+     */
+    suspend fun anyMessageFrom(
+        chatId: String,
+        startTimestampInclusive: Long,
+        pageSize: Int = 32,
+        test: (ChatMessage) -> Boolean,
+    ): Boolean = withContext(Dispatchers.IO) {
+        var afterTimestamp = startTimestampInclusive
+        var afterMessageId = Long.MIN_VALUE
+        while (true) {
+            val page = chatContentDao.getMessagesForChatPageAsc(chatId, afterTimestamp, afterMessageId, pageSize)
+            if (page.isEmpty()) return@withContext false
+            if (hydrateMessages(chatId, page).any(test)) return@withContext true
+            if (page.size < pageSize) return@withContext false
+            afterTimestamp = page.last().timestamp
+            afterMessageId = page.last().messageId
+        }
+        @Suppress("UNREACHABLE_CODE")
+        false
     }
 
     suspend fun loadChatMessagesWindow(
@@ -5118,6 +5030,45 @@ class ChatHistoryManager private constructor(private val context: Context) {
             }
         }
     }
+}
+
+internal suspend fun AppDatabase.runtimeMessageEntities(chatId: String, after: Long?): List<MessageEntity> {
+    val summary = messageDao().getLatestSummaryTimestamp(chatId)
+    return when {
+        summary != null && (after == null || summary > after) -> chatContentDao().getMessagesForChatFromTimestampAsc(chatId, summary)
+        after == null -> chatContentDao().getMessagesForChat(chatId)
+        after == Long.MAX_VALUE -> emptyList()
+        else -> chatContentDao().getMessagesForChatFromTimestampAsc(chatId, after + 1)
+    }
+}
+
+private suspend fun AppDatabase.appendMessageRow(chatId: String, message: ChatMessage) {
+    val nextOrderIndex = (messageDao().getMaxOrderIndex(chatId) ?: -1) + 1
+    messageDao().insertMessage(MessageEntity.fromChatMessage(chatId, message, nextOrderIndex))
+    chatDao().advanceLastMessageAt(chatId, message.timestamp)
+    chatDao().getChatById(chatId)?.let { chat ->
+        chatDao().updateChatMetadata(
+            chatId = chatId,
+            title = chat.title,
+            timestamp = System.currentTimeMillis(),
+            inputTokens = chat.inputTokens,
+            outputTokens = chat.outputTokens,
+            currentWindowSize = chat.currentWindowSize,
+        )
+    }
+}
+
+internal suspend fun AppDatabase.replaceEditedTail(
+    chatId: String,
+    edit: EditedUserMessage,
+    replacement: ChatMessage,
+    admit: () -> Boolean,
+): Boolean = chatContentDao().replaceUserMessageIfCurrent(chatId, edit.timestamp, edit.originalContent, edit.tail, admit) {
+    messageVariantDao().deleteVariantsFrom(chatId, edit.timestamp)
+    messageDao().deleteMessagesFrom(chatId, edit.timestamp)
+    chatTodoDao().deleteByChatId(chatId)
+    chatDao().recalculateLastMessageAt(chatId)
+    appendMessageRow(chatId, replacement)
 }
 
 internal fun mergePersistedChatEntity(

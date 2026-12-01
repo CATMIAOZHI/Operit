@@ -29,7 +29,7 @@ class CollaborationCoordinator private constructor(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val core get() = ChatRuntimeHolder.getInstance(appContext).getCore(ChatRuntimeSlot.MAIN)
     private val runner get() = SubagentCoordinator.getInstance(appContext)
-    private var state = store.load().let { loaded ->
+    private var state = store.loadIndex().let { loaded ->
         // Mail saved before envelopes carried a sender ID gets it now. Unread mail keeps its sender
         // from being archived, so the live agent at that path is the one that wrote it.
         val liveChat = loaded.agents.filterNot { it.archived }.associate { (it.rootChatId to it.path) to it.chatId }
@@ -42,7 +42,7 @@ class CollaborationCoordinator private constructor(context: Context) {
                 status = CollaborationStatus.INTERRUPTED,
                 lastError = "Application stopped during the agent turn",
             ) else it
-        }).also { if (it != loaded) store.save(it) }
+        }).let { if (it != loaded) store.save(it) else it }
     }
     private val jobs = mutableMapOf<String, Job>()
     private val reservations = mutableSetOf<String>()
@@ -60,10 +60,18 @@ class CollaborationCoordinator private constructor(context: Context) {
     private fun key(root: String, path: String) = "$root:$path"
     private val _composerPredictionRevision = kotlinx.coroutines.flow.MutableStateFlow(0L)
     val composerPredictionRevision: kotlinx.coroutines.flow.StateFlow<Long> = _composerPredictionRevision
+    private val predictionGate = ComposerPredictionCollaborationGate(state.agents)
 
     private fun write(next: CollaborationState) {
-        store.save(next)
-        state = next
+        try {
+            predictionGate.duringCommit(next.agents) { state = store.save(next) }
+        } finally {
+            _composerPredictionRevision.value += 1L
+        }
+    }
+
+    private fun runtimeChanged() {
+        predictionGate.updateRuntime(jobs.keys, reservations, deleting, stopGate.stoppingRoots)
         _composerPredictionRevision.value += 1L
     }
 
@@ -102,26 +110,18 @@ class CollaborationCoordinator private constructor(context: Context) {
     }
 
     /** Read-only eligibility check; unlike list/caller, this never creates a collaboration root. */
-    fun blocksComposerPrediction(chatId: String): Boolean = synchronized(lock) {
-        val caller = state.agents.firstOrNull { it.chatId == chatId }
-        val root = caller?.rootChatId ?: chatId
-        composerPredictionBlockedByCollaboration(
-            rootChatId = root,
-            callerIsAgent = caller != null && caller.path != AgentPath.ROOT,
-            deleting = chatId in deleting,
-            stopping = stopGate.isStopping(root),
-            jobKeys = jobs.keys,
-            reservationKeys = reservations,
-            agents = state.agents.filterNot { it.archived },
-        )
-    }
+    fun blocksComposerPrediction(chatId: String): Boolean = predictionGate.blocks(chatId)
 
     fun reasoningEffort(chatId: String?): String? = synchronized(lock) {
         state.agents.firstOrNull { it.chatId == chatId }?.reasoningEffort
     }
 
-    internal fun contextSnapshot(chatId: String?): CollaborationAgent? = synchronized(lock) {
+    internal fun agentIndex(chatId: String?): CollaborationAgent? = synchronized(lock) {
         state.agents.firstOrNull { it.chatId == chatId && it.path != AgentPath.ROOT }
+    }
+
+    internal fun contextSnapshot(chatId: String?): CollaborationAgent? = synchronized(lock) {
+        agentIndex(chatId)?.let(store::context)
     }
 
     /** See [CollaborationAgent.workSince]; null for chats that are not live subagents. */
@@ -142,7 +142,7 @@ class CollaborationCoordinator private constructor(context: Context) {
 
     fun checkpoint(chatId: String, history: List<PromptTurn>, cutoff: Long) {
         synchronized(lock) {
-            val agent = requireNotNull(state.agents.firstOrNull { it.chatId == chatId && !it.archived })
+            val agent = store.context(requireNotNull(state.agents.firstOrNull { it.chatId == chatId && !it.archived }))
             write(state.update(CollaborationTextSharing.share(agent.copy(
                 inheritedHistory = history.map {
                     CollaborationTurn(it.kind.name, it.content, it.toolName,
@@ -179,7 +179,7 @@ class CollaborationCoordinator private constructor(context: Context) {
     }
 
     /** Live agents in the caller's tree: the root, then at most [limit] subagents, most recently active first. */
-    fun list(chatId: String, prefix: String?, limit: Int = LIST_LIMIT): AgentListing = synchronized(lock) {
+    fun list(chatId: String, prefix: String?, limit: Int = LIST_LIMIT, includeDetails: Boolean = true): AgentListing = synchronized(lock) {
         val caller = caller(chatId)
         val resolvedPrefix = prefix?.let { AgentPath.resolve(caller.path, it) }
         val matched = state.agents.filter {
@@ -193,7 +193,7 @@ class CollaborationCoordinator private constructor(context: Context) {
                 it.copy(status = CollaborationStatus.RUNNING)
             } else it
         }
-        AgentListing(shown, subagents.size)
+        AgentListing(if (includeDetails) store.resolveAll(shown) else shown, subagents.size)
     }
 
     /** What list_agents shows: [agents] (root first) and how many live subagents there are in all. */
@@ -206,11 +206,11 @@ class CollaborationCoordinator private constructor(context: Context) {
      * under it, and never while it or anything under it is among the [keep] most recent, runs, is
      * creating a child, has mail waiting, or has sent mail another agent has not taken yet.
      */
-    private fun archiveOverflow(root: String, keep: Int) {
-        val live = state.agents.filter { it.rootChatId == root && it.path != AgentPath.ROOT && !it.archived }
-        if (live.size <= keep) return
+    private fun archiveOverflow(candidateState: CollaborationState, root: String, keep: Int): CollaborationState {
+        val live = candidateState.agents.filter { it.rootChatId == root && it.path != AgentPath.ROOT && !it.archived }
+        if (live.size <= keep) return candidateState
         val recent = live.takeLast(keep).mapTo(mutableSetOf()) { it.path }
-        val pendingSenders = state.agents.filter { it.rootChatId == root && !it.archived }
+        val pendingSenders = candidateState.agents.filter { it.rootChatId == root && !it.archived }
             .flatMap { it.messages }.mapTo(mutableSetOf()) { it.sender }
         val creatingParents = pendingParents.values.toSet()
         // Reserved names under an agent: a child of it is being created.
@@ -253,7 +253,7 @@ class CollaborationCoordinator private constructor(context: Context) {
                 children[agent.path]?.let(pending::addAll)
             }
         }
-        if (archived.isNotEmpty()) write(state.archive(archived))
+        return if (archived.isEmpty()) candidateState else candidateState.archive(archived)
     }
 
     suspend fun spawn(
@@ -282,13 +282,15 @@ class CollaborationCoordinator private constructor(context: Context) {
             require(chatId !in deleting) { "Parent chat is being deleted" }
             stopGate.checkCurrent(parent.rootChatId, generation)
             // Room for the new one; archived names can be taken again.
-            archiveOverflow(parent.rootChatId, LIVE_LIMIT - 1)
+            val trimmed = archiveOverflow(state, parent.rootChatId, LIVE_LIMIT - 1)
+            if (trimmed !== state) write(trimmed)
             require(state.find(parent.rootChatId, path) == null && reservation !in reservations) {
                 "Agent task name already exists: $path"
             }
             checkCapacity(parent.rootChatId, limits.maxActive)
             reservations.add(reservation)
             pendingParents[reservation] = chatId
+            runtimeChanged()
         }
         val created = CompletableDeferred<CollaborationAgent>()
         // The parent's prompt comes first, exactly as the parent sent it, so the provider can reuse
@@ -382,6 +384,7 @@ class CollaborationCoordinator private constructor(context: Context) {
                                 val shared = CollaborationTextSharing.share(newAgent, state.agents)
                                 write(state.update(shared))
                                 reservations.remove(reservation)
+                                runtimeChanged()
                                 shared
                             }
                             created.complete(agent)
@@ -396,7 +399,7 @@ class CollaborationCoordinator private constructor(context: Context) {
                         jobs.remove(reservation)
                         reservations.remove(reservation)
                         pendingParents.remove(reservation)
-                        _composerPredictionRevision.value += 1L
+                        runtimeChanged()
                         val latest = state.find(parent.rootChatId, path)
                         if (latest != null && !stopGate.isStopping(latest.rootChatId) &&
                             latest.status != CollaborationStatus.INTERRUPTED && latest.chatId !in deleting &&
@@ -413,13 +416,14 @@ class CollaborationCoordinator private constructor(context: Context) {
                     if (jobs[reservation] === job) jobs.remove(reservation)
                     reservations.remove(reservation)
                     pendingParents.remove(reservation)
-                    _composerPredictionRevision.value += 1L
+                    runtimeChanged()
                 }
             }
             synchronized(lock) {
                 require(chatId !in deleting) { "Parent chat is being deleted" }
                 stopGate.checkCurrent(parent.rootChatId, generation)
                 jobs[reservation] = job
+                runtimeChanged()
                 job.start()
             }
             return created.await()
@@ -428,6 +432,7 @@ class CollaborationCoordinator private constructor(context: Context) {
                 if (!created.isCompleted) jobs[reservation]?.cancel()
                 reservations.remove(reservation)
                 pendingParents.remove(reservation)
+                runtimeChanged()
             }
             throw error
         }
@@ -470,11 +475,12 @@ class CollaborationCoordinator private constructor(context: Context) {
                 senderId = caller.chatId, sentAt = System.currentTimeMillis(), sentZone = java.time.ZoneId.systemDefault().id,
             )
             val enqueued = state.enqueue(caller.rootChatId, message)
-            write(if (!followup) enqueued else {
+            val next = if (!followup) enqueued else {
                 val queued = requireNotNull(enqueued.find(receiver.rootChatId, receiver.path))
                 enqueued.update(queued.copy(workSince = workSinceFrom(caller, message.sentAt ?: System.currentTimeMillis())))
-            })
-            if (wake) startExisting(requireNotNull(state.find(receiver.rootChatId, receiver.path)))
+            }
+            if (wake) startExisting(requireNotNull(next.find(receiver.rootChatId, receiver.path)), next)
+            else write(next)
             receiver.chatId
         }
         deliverPending(reached)
@@ -482,12 +488,14 @@ class CollaborationCoordinator private constructor(context: Context) {
     }
 
     /** Called with the lifecycle lock held so two follow-ups cannot start the same agent twice. */
-    private fun startExisting(agent: CollaborationAgent) {
+    private fun startExisting(entry: CollaborationAgent, queued: CollaborationState = state) {
+        val agent = store.context(entry)
         val jobKey = key(agent.rootChatId, agent.path)
         val inputs = agent.messages
+        // A waking follow-up publishes its queued mail and running status in one manifest.
+        write(queued.update(entry.copy(status = CollaborationStatus.RUNNING, lastError = null)))
         deliveries.addAll(inputs.map { it.id })
         possiblyPersisted.addAll(inputs.map { it.id })
-        write(state.update(agent.copy(status = CollaborationStatus.RUNNING, lastError = null)))
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 val orbitTask = com.ai.assistance.operit.features.orbit.OrbitTaskExecution.resolve(appContext, agent.chatId)
@@ -526,7 +534,7 @@ class CollaborationCoordinator private constructor(context: Context) {
                 synchronized(lock) {
                     deliveries.removeAll(inputs.map { it.id }.toSet())
                     jobs.remove(jobKey)
-                    _composerPredictionRevision.value += 1L
+                    runtimeChanged()
                     val latest = state.find(agent.rootChatId, agent.path)
                     if (latest != null && !stopGate.isStopping(latest.rootChatId) &&
                         latest.status != CollaborationStatus.INTERRUPTED && latest.chatId !in deleting &&
@@ -536,6 +544,7 @@ class CollaborationCoordinator private constructor(context: Context) {
             }
         }
         jobs[jobKey] = job
+        runtimeChanged()
         job.invokeOnCompletion { cause ->
             // A terminal notification must be enqueued while this job is still registered.
             // Otherwise a caller could snapshot no job, an empty mailbox and an unreported status
@@ -547,7 +556,7 @@ class CollaborationCoordinator private constructor(context: Context) {
                 ) finish(agent.rootChatId, agent.path, null, cause)
                 deliveries.removeAll(inputs.map { it.id }.toSet())
                 jobs.remove(jobKey)
-                _composerPredictionRevision.value += 1L
+                runtimeChanged()
             }
         }
         job.start()
@@ -568,20 +577,20 @@ class CollaborationCoordinator private constructor(context: Context) {
                 ?: "$path: $status${errorText?.let { ": $it" }.orEmpty()}"
             val finished = state.update(agent.copy(
                 status = status, lastError = errorText,
-                finalAnswer = text.takeIf { status == CollaborationStatus.COMPLETED },
+                finalAnswer = text.takeIf { status == CollaborationStatus.COMPLETED }, answerFile = null,
             ))
             if (agent.chatId in deleting || agent.parentPath == null) {
                 write(finished)
                 return
             }
             // Commit the terminal state and its parent notification together.
-            write(finished.enqueue(root, AgentMessage(
+            val notified = finished.enqueue(root, AgentMessage(
                 UUID.randomUUID().toString(), path, agent.parentPath,
                 if (status == CollaborationStatus.COMPLETED) AgentMessageKind.FINAL_ANSWER else AgentMessageKind.STATUS,
                 text.ifBlank { "$path completed with an empty response" },
                 senderId = agent.chatId, sentAt = System.currentTimeMillis(), sentZone = java.time.ZoneId.systemDefault().id,
-            )))
-            archiveOverflow(root, LIVE_LIMIT)
+            ))
+            write(archiveOverflow(notified, root, LIVE_LIMIT))
         }
         val parentChatId = synchronized(lock) {
             val agent = state.find(root, path)
@@ -800,6 +809,7 @@ class CollaborationCoordinator private constructor(context: Context) {
             // A stop meant for one turn: checked again right before anything is cancelled.
             if (!stillWanted()) return
             if (!stopGate.begin(root)) return
+            runtimeChanged()
             jobs.filterKeys { it.startsWith("$root:") }.values.toList().also { jobs ->
                 jobs.forEach { it.cancel() }
             }
@@ -813,7 +823,10 @@ class CollaborationCoordinator private constructor(context: Context) {
         } finally {
             withContext(NonCancellable) {
                 affected.joinAll()
-                synchronized(lock) { stopGate.end(root) }
+                synchronized(lock) {
+                    stopGate.end(root)
+                    runtimeChanged()
+                }
             }
         }
     }
@@ -822,6 +835,7 @@ class CollaborationCoordinator private constructor(context: Context) {
         val affected = synchronized(lock) {
             require(chatIds.none { it in deleting }) { "Chat deletion is already in progress" }
             deleting.addAll(chatIds)
+            runtimeChanged()
             jobs.filter { (jobKey, _) ->
                 pendingParents[jobKey] in chatIds ||
                     state.agents.any {
@@ -849,6 +863,7 @@ class CollaborationCoordinator private constructor(context: Context) {
                         possiblyPersisted.removeAll(removedMessages)
                     }
                     deleting.removeAll(chatIds.toSet())
+                    runtimeChanged()
                 }
             }
         }

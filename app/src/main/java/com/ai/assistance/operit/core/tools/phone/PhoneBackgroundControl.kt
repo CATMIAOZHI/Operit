@@ -6,7 +6,6 @@ import android.content.Context
 import android.os.PowerManager
 import android.view.KeyEvent
 import com.ai.assistance.operit.api.chat.ChatRuntimeHolder
-import com.ai.assistance.operit.api.chat.ChatRuntimeSlot
 import com.ai.assistance.operit.api.chat.enhance.ToolExecutionManager
 import com.ai.assistance.operit.api.chat.llmprovider.MediaLinkParser
 import com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator
@@ -858,7 +857,7 @@ internal object PhoneBackgroundControl {
                 val current = pending() ?: return@launch
                 val told = runCatching {
                     val coordinator = CollaborationCoordinator.getInstance(app)
-                    val agent = coordinator.contextSnapshot(current.ownerChat)
+                    val agent = coordinator.agentIndex(current.ownerChat)
                     if (agent != null) {
                         if (!consume()) return@launch
                         try {
@@ -896,7 +895,7 @@ internal object PhoneBackgroundControl {
         val coordinator = CollaborationCoordinator.getInstance(app)
         if (coordinator.isAgent(chatId)) return@runCatching coordinator.isAgentRunning(chatId)
         val holder = ChatRuntimeHolder.getInstance(app)
-        listOf(ChatRuntimeSlot.MAIN, ChatRuntimeSlot.FLOATING).any { chatId in holder.getCore(it).activeStreamingChatIds.value }
+        chatId in holder.streamingChatIdsNow()
     }.getOrDefault(false)
 
     /** A small picture of [id]'s screen for its card; null when there is none. */

@@ -133,7 +133,7 @@ object OrbitCompanion {
             .withChatDeletionsPrepared(chatIds) {
                 val runtimes = ChatRuntimeHolder.getInstance(appContext)
                 ChatRuntimeSlot.entries.forEach { slot ->
-                    chatIds.forEach { runtimes.getCore(slot).prepareChatDeletion(it) }
+                    runtimes.getExistingCore(slot)?.let { core -> chatIds.forEach { core.prepareChatDeletion(it) } }
                 }
                 orbit.memorySpaceId?.let { UserPreferencesManager.getInstance(appContext).deleteMemorySpace(it) }
             }

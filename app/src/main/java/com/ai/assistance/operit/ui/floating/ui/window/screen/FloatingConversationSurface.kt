@@ -39,15 +39,20 @@ import com.ai.assistance.operit.ui.main.MainActivity
 @Composable
 internal fun FloatingConversationSurface(floatContext: FloatContext, fullscreen: Boolean) {
     val viewModel = rememberFloatingChatWindowModeViewModel(floatContext)
-    val core = floatContext.chatService?.getChatCore()
-    val chatId = core?.currentChatId?.collectAsState()?.value
-    val histories = core?.chatHistories?.collectAsState()?.value.orEmpty()
+    val core = floatContext.chatService?.getChatCoreOrNull()
+    val chatId = key(core) { core?.currentChatId?.collectAsState()?.value }
+    val histories = key(core) { core?.chatHistories?.collectAsState()?.value.orEmpty() }
+    val openingChatId = key(core) { core?.getChatHistoryDelegate()?.openingChatId?.collectAsState()?.value }
+    val selectionResolved = key(core) { core?.getChatHistoryDelegate()?.initialSelectionResolved?.collectAsState()?.value }
     // The window showing Orbit's chat is Orbit's: its look, its name, and only its own chats.
     val orbit = rememberFloatingOrbit(chatId)
-    val chatTitle = histories.firstOrNull { it.id == chatId }?.title?.takeIf(String::isNotBlank)
+    val titleId = openingChatId ?: chatId
+    val chatTitle = histories.firstOrNull { it.id == titleId }?.title?.takeIf(String::isNotBlank)
     val title = when {
-        orbit != null && chatId == orbit.chatId -> com.ai.assistance.operit.ui.features.orbit.orbitName(orbit)
-        else -> chatTitle ?: stringResource(R.string.floating_empty_title)
+        orbit != null && titleId == orbit.chatId -> com.ai.assistance.operit.ui.features.orbit.orbitName(orbit)
+        titleId != null -> chatTitle ?: "…"
+        selectionResolved != true -> "…"
+        else -> stringResource(R.string.floating_empty_title)
     }
     var menu by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(false) }
@@ -205,22 +210,7 @@ internal fun FloatingConversationSurface(floatContext: FloatContext, fullscreen:
                     CompositionLocalProvider(
                         com.ai.assistance.operit.ui.features.chat.components.LocalOrbitBottomNoteLift provides noteLift,
                     ) {
-                    if (floatContext.messages.isEmpty()) {
-                        Column(
-                            Modifier.align(Alignment.Center).padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Icon(Icons.Default.ChatBubbleOutline, null, Modifier.size(32.dp),
-                                tint = MaterialTheme.colorScheme.primary)
-                            Text(stringResource(R.string.floating_empty_title), style = MaterialTheme.typography.titleMedium)
-                            Text(stringResource(R.string.floating_empty_body), style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                        }
-                    } else {
-                        ChatMessagesView(floatContext, viewModel)
-                    }
+                        ChatMessagesView(floatContext, viewModel, showEmptyState = true)
                     }
                     // Orbit: "added" notes rise just above its message box, as on its page (the
                     // window then leaves out its own note at the top, from the same chat and mode).
@@ -303,7 +293,8 @@ internal fun FloatingConversationSurface(floatContext: FloatContext, fullscreen:
                 }
             }
             RecentChatSelectorOverlay(floatContext, history) { history = false }
-            if (floatContext.showPackageSelector) {
+            val packageTarget = floatContext.packageSelectorTarget
+            if (floatContext.showPackageSelector && floatContext.isComposerTargetCurrent(packageTarget)) {
                 fun dismissPackages() {
                     releaseFocus()
                     floatContext.showPackageSelector = false
@@ -327,13 +318,13 @@ internal fun FloatingConversationSurface(floatContext: FloatContext, fullscreen:
                                 style = MaterialTheme.typography.titleMedium)
                             Spacer(Modifier.height(12.dp))
                             com.ai.assistance.operit.ui.features.chat.components.PackageSelectorContent(
-                                chatId = remember { floatContext.chatService?.getChatCore()?.currentChatId?.value },
+                                chatId = packageTarget?.chatId,
                                 modifier = Modifier.weight(1f, fill = false),
                                 onSearchFocusChanged = {
                                     floatContext.onInputFocusRequest?.invoke(it)
                                 },
                                 onPackageSelected = { packageName ->
-                                    floatContext.onAttachmentRequest?.invoke("package_attach:$packageName")
+                                    floatContext.attachTo(packageTarget, "package_attach:$packageName")
                                     dismissPackages()
                                 },
                             )

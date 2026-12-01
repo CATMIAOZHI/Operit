@@ -728,6 +728,7 @@ open class OpenAIProvider(
     }
 
     protected fun logFinalOutput(tag: String, content: CharSequence, prefix: String = "Final output: ") {
+        if (!AppLogger.logResponseBodies) return
         val finalOutput = content.toString()
         if (finalOutput.isBlank()) {
             AppLogger.d(tag, "${prefix.trimEnd()}[empty]")
@@ -2161,21 +2162,6 @@ open class OpenAIProvider(
     }
 
     /**
-     * 创建 Tool Call 累积对象
-     */
-    private fun createToolCallAccumulator(index: Int): JSONObject {
-        return JSONObject().apply {
-            put("index", index)
-            put("id", "")
-            put("type", "function")
-            put("function", JSONObject().apply {
-                put("name", "")
-                put("arguments", "")
-            })
-        }
-    }
-
-    /**
      * 检查是否已被取消，如果是则抛出异常
      */
     private fun checkCancellation(context: Context, exception: Exception? = null) {
@@ -2458,7 +2444,7 @@ open class OpenAIProvider(
         var reasoningObserved: Boolean = false,
         var suppressedReasoningAfterTool: Boolean = false,
         var isFirstResponse: Boolean = true,
-        val accumulatedToolCalls: MutableMap<Int, JSONObject> = mutableMapOf(),
+        val accumulatedToolCalls: MutableMap<Int, StreamingToolCall> = mutableMapOf(),
         val toolCallState: ToolCallState = ToolCallState(),
         var lastProcessedToolIndex: Int? = null,
         val imageBuffers: MutableMap<Int, ImageBufferState> = mutableMapOf(),
@@ -2500,39 +2486,10 @@ open class OpenAIProvider(
         if (useResponsesApi && index in state.emittedResponsesToolIndices) return false
         queueToolOutput(index, state)
 
-        // 获取或创建该index的累积对象
-        val accumulated = state.accumulatedToolCalls.getOrPut(index) {
-            createToolCallAccumulator(index)
-        }
-
-        // 更新id和type
-        deltaCall.optString("id", "").let {
-            if (it.isNotEmpty()) accumulated.put("id", it)
-        }
-        deltaCall.optString("type", "").let {
-            if (it.isNotEmpty()) accumulated.put("type", it)
-        }
-
-        // 处理function字段
+        val accumulated = state.accumulatedToolCalls.getOrPut(index) { StreamingToolCall() }
         val deltaFunction = deltaCall.optJSONObject("function") ?: return false
-        val accFunction = accumulated.getJSONObject("function")
-        
-        // 处理工具名
-        val name = deltaFunction.optProviderToolName() ?: ""
-        if (name.isNotEmpty()) {
-            accFunction.put("name", name)
-        }
-        
-        // 处理参数
-        val args = deltaFunction.optString("arguments", "")
-        if (args.isNotEmpty()) {
-            val currentArgs = accFunction.optString("arguments", "")
-            val mergedArgs = mergeCanonicalArgs(currentArgs, args)
-            val changed = mergedArgs != currentArgs
-            if (changed) {
-                accFunction.put("arguments", mergedArgs)
-            }
-        }
+        deltaFunction.optProviderToolName()?.let { accumulated.name = it }
+        accumulated.appendArguments(deltaFunction.optString("arguments", ""))
 
         return true
     }
@@ -2559,11 +2516,8 @@ open class OpenAIProvider(
     }
 
     private fun isToolCallCompleteAtSwitch(index: Int, state: StreamingState): Boolean {
-        val function = state.accumulatedToolCalls[index]?.optJSONObject("function") ?: return false
-        if (function.optProviderToolName().isNullOrEmpty()) return false
-        val arguments = function.optString("arguments", "")
-        if (arguments.isEmpty()) return false
-        return runCatching { JSONObject(arguments) }.isSuccess
+        val call = state.accumulatedToolCalls[index] ?: return false
+        return call.name.isNotEmpty() && call.isCompleteObject()
     }
 
     private suspend fun emitCompletedToolCall(
@@ -2571,12 +2525,12 @@ open class OpenAIProvider(
         state: StreamingState,
         emitter: StreamEmitter,
     ): Boolean {
-        val function = state.accumulatedToolCalls[index]?.optJSONObject("function") ?: return false
-        val name = function.optProviderToolName() ?: ""
+        val call = state.accumulatedToolCalls[index] ?: return false
+        val name = call.name
         if (name.isEmpty()) return false
 
-        val arguments = function.optString("arguments", "")
-        if (arguments.isNotEmpty() && runCatching { JSONObject(arguments) }.isFailure) {
+        val arguments = call.argumentsText()
+        if (arguments.isNotEmpty() && !call.isCompleteObject()) {
             StreamLogger.w(
                 "OpenAIProvider",
                 "丢弃无法安全闭合的流式 tool envelope，并保留其后的常规正文",
@@ -2605,19 +2559,6 @@ open class OpenAIProvider(
         emitter.handleJsonEvents(events)
         emitter.emitTag("\n</$toolTagName>")
         return true
-    }
-
-    /**
-     * 合并 tool arguments（单一路径）：
-     * - 默认将 incoming 视为增量追加；
-     * - 若 incoming 为前缀扩展快照（incoming startsWith existing），则直接替换为快照。
-     */
-    private fun mergeCanonicalArgs(existing: String, incoming: String): String {
-        if (incoming.isEmpty()) return existing
-        if (existing.isEmpty()) return incoming
-
-        // 增量通道：默认直接追加；若供应商偶发回传完整快照，则直接切换为快照值。
-        return if (incoming.startsWith(existing)) incoming else existing + incoming
     }
 
     /**

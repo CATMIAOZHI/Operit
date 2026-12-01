@@ -22,6 +22,10 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class TerminalStartupServicePolicyTest {
+    @Test fun `released process handles distinguish a starting service from one that exited`() {
+        assertFalse(startupSessionExited(closed = false, process = null))
+        assertTrue(startupSessionExited(closed = true, process = null))
+    }
     @Test
     fun `collector readiness means a zero-replay shared flow is subscribed`() = runBlocking {
         val events = MutableSharedFlow<String>()

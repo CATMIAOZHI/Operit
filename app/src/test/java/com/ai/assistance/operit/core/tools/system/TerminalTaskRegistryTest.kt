@@ -33,12 +33,36 @@ class TerminalTaskRegistryTest {
     private fun event(id: String, text: String, done: Boolean = false) =
         CommandExecutionEvent(id, "session", text, done)
 
+    @Test fun `running and timed out previews count upstream and local omissions once`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val registry = TerminalTaskRegistry(scope, outputLimit = 8)
+            val ready = CompletableDeferred<Unit>()
+            val id = registry.start(CHAT, "session", 500) { id -> flow {
+                val notice = "\n[… 100 characters omitted …]\n"
+                emit(event(id, "ab${notice}cdefgh").copy(outputCut = true,
+                    originalOutputChars = 108, noticeStart = 2, noticeLength = notice.length))
+                emit(event(id, "xy"))
+                ready.complete(Unit)
+                awaitCancellation()
+            } }
+            ready.await()
+            val live = registry.poll(CHAT, id, 0)
+            assertEquals("running", live.status)
+            assertEquals("ab\n[… 103 characters omitted …]\nfgh\nxy", live.output)
+            val timedOut = registry.poll(CHAT, id, 2000)
+            assertEquals("timed_out", timedOut.status)
+            assertEquals(live.output, timedOut.output)
+            assertTrue(timedOut.outputTruncated)
+        } finally { scope.cancel() }
+    }
+
     @Test fun `bridge JSON preserves timeout and output semantics`() {
         val result = TerminalTaskResultData("run", "session", "timed_out", "tail", false,
-            "execution_timeout", "tail_snapshot", true, null, null, null)
+            "execution_timeout", "head_tail_snapshot", true, null, null, null)
         val json = Json.parseToJsonElement(result.toJson()).jsonObject
         assertEquals("true", json.getValue("timedOut").jsonPrimitive.content)
-        assertEquals("tail_snapshot", json.getValue("outputMode").jsonPrimitive.content)
+        assertEquals("head_tail_snapshot", json.getValue("outputMode").jsonPrimitive.content)
         assertEquals("null", json.getValue("exitCode").toString())
     }
 
@@ -127,7 +151,7 @@ class TerminalTaskRegistryTest {
                 emit(event(id, "0123456789", true))
             } }
             val result = registry.poll(CHAT, id, 1_000)
-            assertEquals("23456789", result.output)
+            assertEquals("01\n[… 2 characters omitted …]\n456789", result.output)
             assertTrue(result.outputTruncated)
             val active = registry.start(CHAT, "session", 10_000) { flow { awaitCancellation() } }
             assertEquals(active, registry.latest(CHAT, "session"))

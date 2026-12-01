@@ -131,7 +131,7 @@ internal object FloatingOrbit {
 
     private fun runtimes(context: Context): List<ChatServiceCore> {
         val holder = ChatRuntimeHolder.getInstance(context.applicationContext)
-        return ChatRuntimeSlot.entries.map(holder::getCore)
+        return ChatRuntimeSlot.entries.mapNotNull(holder::getExistingCore)
     }
 
     /**
@@ -350,7 +350,7 @@ internal object FloatingOrbit {
      */
     fun sendOption(
         context: Context, core: ChatServiceCore, chatId: String, text: String,
-        waiting: () -> Boolean, onLost: () -> Unit,
+        admissionAllowed: () -> Boolean, waiting: () -> Boolean, onLost: () -> Unit,
     ) {
         pending.launch {
             // The WeChat channel is answered in WeChat; read its link first if the window came up cold.
@@ -358,13 +358,25 @@ internal object FloatingOrbit {
                 onLost()
                 return@launch
             }
-            if (busyRuntime(context, chatId) != null) {
+            val busy = busyRuntime(context, chatId) != null
+            if (!admissionAllowed()) {
+                onLost()
+                return@launch
+            }
+            if (busy) {
                 val id = ids.incrementAndGet()
                 show(id, chatId, text)
                 if (!steer(context, core, chatId, text, emptyList(), id = id, onLost = onLost)) {
                     sendWhenFree(context, core, chatId, text, emptyList(), shownAs = id to text, onLost = onLost)
                 }
-            } else if (!core.trySendUserMessageToExistingChat(chatId, text, ChatTurnOptions(useComposerReply = false))) {
+            } else if (!core.trySendUserMessageToExistingChat(
+                    chatId, text, ChatTurnOptions(useComposerReply = false),
+                    admissionAllowed = admissionAllowed,
+                )) {
+                if (!admissionAllowed()) {
+                    onLost()
+                    return@launch
+                }
                 sendWhenFree(context, core, chatId, text, emptyList(), onLost = onLost)
             }
             withTimeoutOrNull(30 * 60_000L) {

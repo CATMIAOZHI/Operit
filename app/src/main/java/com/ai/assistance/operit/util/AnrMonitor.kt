@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Debug
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import com.ai.assistance.operit.util.AppLogger
 import com.ai.assistance.operit.R
 import androidx.lifecycle.Lifecycle
@@ -55,7 +56,11 @@ class AnrMonitor(
     
     private val context = context.applicationContext
     private val running = AtomicBoolean(false)
-    private val lastResponseTime = AtomicLong(System.currentTimeMillis())
+    private var heartbeatSentAt = -1L
+    private var heartbeatWarned = false
+    private var heartbeatDumped = false
+    private val sampleLock = Any()
+    private var lastSavedCount = 0
     private var monitoringJob: Job? = null
     private val mainThreadHandler = Handler(Looper.getMainLooper())
     
@@ -76,8 +81,6 @@ class AnrMonitor(
     // 最后一次获取到的主线程引用
     private var mainThread: Thread? = null
     
-    // 上次ANR的分析结果，用于去重
-    private var lastAnrAnalysis: String? = null
     
     /**
      * 开始ANR监控
@@ -89,7 +92,6 @@ class AnrMonitor(
         }
         
         AppLogger.d(tag, "启动ANR监控器")
-        lastResponseTime.set(System.currentTimeMillis())
         
         // 尝试获取主线程引用
         try {
@@ -149,25 +151,34 @@ class AnrMonitor(
         scheduledExecutor?.shutdown()
         synchronized(mainThreadHandler) {
             mainThreadHandler.removeCallbacksAndMessages(null)
+            heartbeatSentAt = -1L
         }
         
-        // 如果有记录到ANR，保存报告
-        if (anrCount.get() > 0 || warningCount.get() > 0) {
-            saveAnrReport()
+        // Wait off the UI thread for any in-flight sample to finish collecting its stack.
+        CoroutineScope(Dispatchers.IO).launch { savePendingReport() }
+    }
+
+    // Two stops may overlap on IO. Sampling continues while the report file is written.
+    @Synchronized
+    private fun savePendingReport() {
+        val report = synchronized(sampleLock) {
+            if (anrCount.get() + warningCount.get() == lastSavedCount) return
+            Report(anrCount.get(), warningCount.get(), maxBlockDuration.get(), stackTraces.toList())
         }
+        if (saveAnrReport(report)) lastSavedCount = report.anrs + report.warnings
     }
     
     /**
      * 报告主线程正常响应
      */
     fun reportThreadHealthy() {
-        lastResponseTime.set(System.currentTimeMillis())
+        synchronized(mainThreadHandler) { heartbeatSentAt = -1L }
     }
     
     /**
      * 报告主线程响应缓慢
      */
-    fun reportSlowResponse(responseTime: Long) {
+    fun reportSlowResponse(responseTime: Long): Unit = synchronized(sampleLock) {
         if (responseTime > WARNING_THRESHOLD_MS) {
             warningCount.incrementAndGet()
             if (responseTime > maxBlockDuration.get()) {
@@ -191,76 +202,41 @@ class AnrMonitor(
         callerInfo[key] = "[$key] $info (${SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault()).format(Date())})"
     }
     
-    // 停止和投递互斥，避免最后一次后台采样在清理队列后又留下回调。
-    private fun postWhileRunning(callback: Runnable) {
-        synchronized(mainThreadHandler) {
-            if (running.get()) mainThreadHandler.post(callback)
-        }
-    }
-
     /**
      * 检查主线程健康状态
      */
     private fun checkMainThreadHealth() {
-        postWhileRunning {
-            reportThreadHealthy()
-        }
-
-        val now = System.currentTimeMillis()
-        val lastResponse = lastResponseTime.get()
-        val timeSinceLastResponse = now - lastResponse
-        
-        if (timeSinceLastResponse > WARNING_THRESHOLD_MS) {
-            // 主线程可能被阻塞
-            val message = context.getString(R.string.anr_main_thread_not_responding, timeSinceLastResponse)
-            
-            if (timeSinceLastResponse > ANR_THRESHOLD_MS) {
-                // 已超过ANR阈值
-                AppLogger.e(tag, "$message - 可能发生ANR!")
-                anrCount.incrementAndGet()
-                
-                // 记录堆栈跟踪 - 使用增强的堆栈捕获
-                captureFullThreadDump()
-                
-                if (timeSinceLastResponse > maxBlockDuration.get()) {
-                    maxBlockDuration.set(timeSinceLastResponse)
-                }
-            } else {
-                // 超过警告阈值但未到ANR阈值
-                AppLogger.w(tag, "$message - 警告")
-                warningCount.incrementAndGet()
-            }
-        }
+        synchronized(sampleLock) { sampleHeartbeat() }
     }
-    
-    /**
-     * 捕获主线程堆栈
-     */
-    private fun captureMainThreadStack() {
-        postWhileRunning {
-            try {
-                val stackTrace = Thread.currentThread().stackTrace
-                    .drop(3) // 跳过前三个元素（VM相关调用）
-                    .joinToString("\n") { "    at $it" }
-                    
-                val timeStamp = System.currentTimeMillis()
-                val trace = Pair(timeStamp, stackTrace)
-                
-                synchronized(stackTraces) {
-                    stackTraces.add(trace)
-                    // 限制堆栈历史数量
-                    if (stackTraces.size > MAX_STACK_TRACES) {
-                        stackTraces.removeAt(0)
-                    }
-                }
-                
-                // 分析堆栈
-                val analysis = analyzeStackTrace(stackTrace)
-                
-                AppLogger.e(tag, "主线程堆栈跟踪:\n$stackTrace\n$analysis")
-            } catch (e: Exception) {
-                AppLogger.e(tag, "捕获堆栈失败", e)
+
+    private fun sampleHeartbeat() {
+        val elapsed = synchronized(mainThreadHandler) {
+            if (!running.get()) return
+            val now = SystemClock.uptimeMillis()
+            if (heartbeatSentAt < 0) {
+                heartbeatSentAt = now
+                heartbeatWarned = false
+                heartbeatDumped = false
+                mainThreadHandler.post { reportThreadHealthy() }
+                return
             }
+            val age = now - heartbeatSentAt
+            if (age > maxBlockDuration.get() && age > WARNING_THRESHOLD_MS) maxBlockDuration.set(age)
+            when {
+                age > ANR_THRESHOLD_MS && !heartbeatDumped -> heartbeatDumped = true
+                age in (WARNING_THRESHOLD_MS + 1)..ANR_THRESHOLD_MS && !heartbeatWarned -> heartbeatWarned = true
+                else -> return
+            }
+            age
+        }
+        val message = context.getString(R.string.anr_main_thread_not_responding, elapsed)
+        if (elapsed > ANR_THRESHOLD_MS) {
+            anrCount.incrementAndGet()
+            AppLogger.e(tag, "$message - 可能发生ANR!")
+            captureFullThreadDump()
+        } else {
+            warningCount.incrementAndGet()
+            AppLogger.w(tag, "$message - 警告")
         }
     }
     
@@ -312,15 +288,6 @@ class AnrMonitor(
             // 添加主线程分析
             val analysis = analyzeStackTrace(mainThreadStack)
             
-            // 检查是否和上次ANR相同，如果相同则不输出
-            if (analysis == lastAnrAnalysis) {
-                AppLogger.w(tag, "检测到重复的ANR，跳过输出")
-                return
-            }
-            
-            // 更新上次ANR分析结果
-            lastAnrAnalysis = analysis
-
             sbDump.append(context.getString(R.string.anr_analysis_section, analysis))
 
             // 获取并添加调用者信息
@@ -335,11 +302,9 @@ class AnrMonitor(
             val trace = Pair(timestamp, sbDump.toString())
             
             // 更新堆栈跟踪历史
-            synchronized(stackTraces) {
-                stackTraces.add(trace)
-                if (stackTraces.size > MAX_STACK_TRACES) {
-                    stackTraces.removeAt(0)
-                }
+            stackTraces.add(trace)
+            if (stackTraces.size > MAX_STACK_TRACES) {
+                stackTraces.removeAt(0)
             }
             
             // 输出到日志
@@ -347,8 +312,6 @@ class AnrMonitor(
             
         } catch (e: Exception) {
             AppLogger.e(tag, "捕获线程转储失败", e)
-            // 失败时尝试旧方法
-            captureMainThreadStack()
         }
     }
     
@@ -388,22 +351,25 @@ class AnrMonitor(
     /**
      * 保存ANR报告到文件
      */
-    private fun saveAnrReport() {
+    private data class Report(val anrs: Int, val warnings: Int, val maxBlockMs: Long, val stacks: List<Pair<Long, String>>)
+
+    private fun saveAnrReport(report: Report): Boolean {
+        var incomplete: File? = null
         try {
             val dateFormat = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault())
             val timestamp = dateFormat.format(Date())
-            val fileName = "anr_report_${timestamp}.txt"
-            
-            val file = File(context.getExternalFilesDir("anr_reports"), fileName)
-            file.parentFile?.mkdirs()
+            val dir = context.getExternalFilesDir("anr_reports") ?: return false
+            dir.mkdirs()
+            val file = File.createTempFile("anr_report_${timestamp}_", ".txt", dir)
+            incomplete = file
             
             FileOutputStream(file).use { fos ->
                 OutputStreamWriter(fos).use { writer ->
                     writer.write(context.getString(R.string.anr_report_header))
                     writer.write(context.getString(R.string.anr_report_time, SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())))
-                    writer.write(context.getString(R.string.anr_report_anr_count, anrCount.get()))
-                    writer.write(context.getString(R.string.anr_report_warning_count, warningCount.get()))
-                    writer.write(context.getString(R.string.anr_report_max_block, maxBlockDuration.get()))
+                    writer.write(context.getString(R.string.anr_report_anr_count, report.anrs))
+                    writer.write(context.getString(R.string.anr_report_warning_count, report.warnings))
+                    writer.write(context.getString(R.string.anr_report_max_block, report.maxBlockMs))
 
                     writer.write(context.getString(R.string.anr_system_info_header))
                     writer.write(context.getString(R.string.anr_android_version, android.os.Build.VERSION.SDK_INT))
@@ -415,12 +381,10 @@ class AnrMonitor(
                     writer.write(context.getString(R.string.anr_free_memory, rt.freeMemory() / 1024 / 1024))
 
                     writer.write(context.getString(R.string.anr_stack_trace_history_header))
-                    synchronized(stackTraces) {
-                        stackTraces.forEach { (time, stack) ->
-                            val timeStr = SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault()).format(Date(time))
-                            writer.write(context.getString(R.string.anr_time, timeStr))
-                            writer.write("$stack\n\n")
-                        }
+                    report.stacks.forEach { (time, stack) ->
+                        val timeStr = SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault()).format(Date(time))
+                        writer.write(context.getString(R.string.anr_time, timeStr))
+                        writer.write("$stack\n\n")
                     }
 
                     writer.write(context.getString(R.string.anr_caller_info_header))
@@ -430,9 +394,13 @@ class AnrMonitor(
                 }
             }
             
+            incomplete = null
             AppLogger.i(tag, "ANR报告已保存到: ${file.absolutePath}")
+            return true
         } catch (e: Exception) {
+            runCatching { incomplete?.delete() }
             AppLogger.e(tag, "保存ANR报告失败", e)
+            return false
         }
     }
-} 
+}

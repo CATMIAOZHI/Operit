@@ -18,6 +18,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -172,6 +177,8 @@ internal fun MessageEditor(
     memoryFragments: List<MemoryEditFragment>,
     onMemoryFragmentsChange: (List<MemoryEditFragment>) -> Unit,
     memoryAnchorTimestamp: Long? = null,
+    /** A save is on its way: the editor takes no input, so nothing typed now is lost when it closes. */
+    busy: Boolean = false,
 ) {
     val context = LocalContext.current
     val initialParts = remember {
@@ -204,6 +211,7 @@ internal fun MessageEditor(
     }
 
     fun saveEditor() {
+        if (busy) return
         if (memoryFragments.isNotEmpty()) {
             val updated = updatedMemoryEditorFragments(memoryFragments, initialParts, partsState)
             onMemoryFragmentsChange(updated)
@@ -215,9 +223,20 @@ internal fun MessageEditor(
     }
 
     OrbitAwareDialog(
-        onDismissRequest = onCancel,
+        // Not closed while saving, not even by a swipe begun now: a failed save keeps the text.
+        onDismissRequest = { if (!busy) onCancel() },
+        dismissEnabled = !busy,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        // The dialog is its own window: its focus is cleared here, not the page's behind it.
+        val dialogFocus = androidx.compose.ui.platform.LocalFocusManager.current
+        val busyFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+        LaunchedEffect(busy) {
+            if (busy) {
+                dialogFocus.clearFocus(force = true)
+                runCatching { busyFocus.requestFocus() }
+            }
+        }
         Surface(
             modifier = Modifier
                 .widthIn(max = 520.dp)
@@ -227,7 +246,11 @@ internal fun MessageEditor(
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 1.dp
         ) {
-            Column {
+            Box {
+            Column(
+                // While saving, nothing in it can be reached by accessibility actions either.
+                modifier = if (busy) Modifier.clearAndSetSemantics {} else Modifier
+            ) {
                 // Header
                 Row(
                     modifier = Modifier
@@ -581,6 +604,21 @@ internal fun MessageEditor(
                         }
                     }
                 }
+            }
+            if (busy) {
+                // Covers the editor while it saves: taps, drags and keys stop here.
+                Box(
+                    Modifier.matchParentSize()
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                            }
+                        }
+                        .focusRequester(busyFocus)
+                        .onPreviewKeyEvent { true }
+                        .focusable()
+                )
+            }
             }
         }
     }

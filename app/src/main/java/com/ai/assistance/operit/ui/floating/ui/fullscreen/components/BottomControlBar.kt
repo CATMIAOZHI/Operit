@@ -132,10 +132,12 @@ fun BottomControlBar(
     onAttachNotificationsChange: (Boolean) -> Unit,
     attachLocation: Boolean,
     onAttachLocationChange: (Boolean) -> Unit,
+    captureTogglesEnabled: Boolean,
     hasOcrSelection: Boolean,
-    onHasOcrSelectionChange: (Boolean) -> Unit,
+    onClearOcrSelection: () -> Unit,
     isTtsMuted: Boolean,
     onToggleTtsMute: () -> Unit,
+    canSend: Boolean,
     onSendClick: () -> Unit,
     volumeLevel: Float,
     modifier: Modifier = Modifier
@@ -161,6 +163,7 @@ fun BottomControlBar(
     var allowBlankFocus by remember { mutableStateOf(false) }
     val pillHeight = 48.dp
     val holdToSpeakTriggerMs = 450L
+    val composerTarget = floatContext.composerTarget
     val iconRegionWidth = 72.dp
     // 取消区域：大致拖出胶囊高度（56dp）之外才算取消
     val cancelThresholdPx = with(density) { pillHeight.toPx() }
@@ -197,7 +200,6 @@ fun BottomControlBar(
                 else -> Color.White
             }
 
-            val canSend = userMessage.isNotBlank() || attachScreenContent || attachNotifications || attachLocation || hasOcrSelection
             val glowPadding = 10.dp
             val glowBaseColors = listOf(
                 Color(0xFF42A5F5),
@@ -244,6 +246,7 @@ fun BottomControlBar(
                         text = stringResource(R.string.floating_screen_content),
                         icon = Icons.Default.Check,
                         showIcon = attachScreenContent,
+                        enabled = captureTogglesEnabled,
                         onClick = { onAttachScreenContentChange(!attachScreenContent) }
                     )
 
@@ -255,6 +258,7 @@ fun BottomControlBar(
                         text = stringResource(R.string.floating_notification),
                         icon = Icons.Default.Check,
                         showIcon = attachNotifications,
+                        enabled = captureTogglesEnabled,
                         onClick = { onAttachNotificationsChange(!attachNotifications) }
                     )
 
@@ -266,6 +270,7 @@ fun BottomControlBar(
                         text = stringResource(R.string.floating_position),
                         icon = Icons.Default.Check,
                         showIcon = attachLocation,
+                        enabled = captureTogglesEnabled,
                         onClick = { onAttachLocationChange(!attachLocation) }
                     )
 
@@ -280,11 +285,11 @@ fun BottomControlBar(
                         onClick = {
                             if (hasOcrSelection) {
                                 // 已有圈选内容，点击清除
-                                onHasOcrSelectionChange(false)
+                                onClearOcrSelection()
                             } else if (isScreenOcrMode) {
                                 floatContext.onModeChange(floatContext.previousMode)
-                            } else {
-                                floatContext.onModeChange(FloatingMode.SCREEN_OCR)
+                            } else if (composerTarget != null && floatContext.isComposerTargetCurrent(composerTarget)) {
+                                floatContext.startScreenOcr(composerTarget)
                             }
                         }
                     )

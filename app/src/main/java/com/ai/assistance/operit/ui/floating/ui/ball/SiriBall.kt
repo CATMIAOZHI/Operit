@@ -26,12 +26,7 @@ import androidx.compose.ui.unit.sp
 import com.ai.assistance.operit.ui.floating.FloatContext
 import kotlin.math.*
 
-import androidx.compose.ui.platform.LocalContext
-import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.model.InputProcessingState
-import com.ai.assistance.operit.data.model.PromptFunctionType
-import com.ai.assistance.operit.ui.floating.voice.SpeechInteractionManager
-import kotlinx.coroutines.launch
 
 // 内部状态枚举
 private const val StateIdle = 0
@@ -57,48 +52,7 @@ fun SiriBall(
     
     // 交互状态
     var ballState by remember { mutableIntStateOf(StateIdle) }
-    var pressStartTime by remember { mutableStateOf(0L) }
     val particleSystem = rememberParticleSystem()
-    
-    // 语音交互管理器
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val speechManager = remember(context, scope) {
-        SpeechInteractionManager(
-            context = context,
-            coroutineScope = scope,
-            onSpeechResult = { text, _ ->
-                // 收到语音结果，发送消息
-                floatContext.onSendMessage?.invoke(text, PromptFunctionType.VOICE)
-            },
-            onStateChange = { msg ->
-                // 根据状态消息判断是否需要重置状态
-                if (msg == context.getString(R.string.floating_didnt_hear_clearly)) {
-                    ballState = StateIdle
-                }
-            }
-        )
-    }
-
-    // 初始化与清理语音服务
-    DisposableEffect(Unit) {
-        scope.launch {
-            speechManager.initialize()
-            // 尝试获取焦点以便能从麦克风录音
-            val view = floatContext.chatService?.getComposeView()
-            speechManager.requestFocus(view)
-        }
-        onDispose {
-            speechManager.cleanup()
-        }
-    }
-
-    // 收集语音识别结果流并反馈给管理器处理
-    LaunchedEffect(speechManager) {
-        speechManager.recognitionResultFlow.collect { result ->
-            speechManager.handleRecognitionResult(result.text, result.isFinal)
-        }
-    }
     
     // 监听 AI 处理状态，完成后触发结果展示
     val aiState by floatContext.inputProcessingState
@@ -271,31 +225,6 @@ fun SiriBall(
                     onTap = {
                         onClick()
                     }
-                    // 长按功能已禁用
-                    // onPress = {
-                    //     pressStartTime = System.currentTimeMillis()
-                    //     ballState = StatePressing
-                    //     // 开始录音
-                    //     speechManager.startListening()
-                    //     
-                    //     val released = tryAwaitRelease()
-                    //     // 松手逻辑
-                    //     if (released) {
-                    //         if (System.currentTimeMillis() - pressStartTime >= 300) {
-                    //             // 长按结束 -> 停止录音并发送 -> 进入 Loading 等待 AI 回复
-                    //             speechManager.stopListening(isCancel = false)
-                    //             ballState = StateLoading
-                    //         } else {
-                    //             // 短按 -> 取消录音 -> 重置为 Idle (onTap 会接管)
-                    //             speechManager.stopListening(isCancel = true)
-                    //             ballState = StateIdle
-                    //         }
-                    //     } else {
-                    //         // 手势被取消 -> 取消录音
-                    //         speechManager.stopListening(isCancel = true)
-                    //         ballState = StateIdle
-                    //     }
-                    // }
                 )
             },
         contentAlignment = Alignment.Center

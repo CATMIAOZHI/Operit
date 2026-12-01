@@ -1274,6 +1274,13 @@ private fun OrbitChatPage(
                 // view the same way the top-left button does, with the same slide.
                 CompositionLocalProvider(
                     LocalOrbitChatLook provides !devView,
+                    com.ai.assistance.operit.ui.features.chat.screens.LocalComposerRouteVisible provides { expected ->
+                        val shown = talkChatId.takeIf { it in orbit.talkChatIds || it == justCreatedChatId } ?: orbit.chatId
+                        OrbitPreferences.getInstance(context).snapshot.activeOrbitId == orbit.id &&
+                            expected == shown && !devChatView && tab == OrbitTab.CHAT && !showChats &&
+                            !showProfile && !sidebarSearch && stackNames.isEmpty() && !chatSearchOpen &&
+                            !showImport && editingFile == null && devPicture == null && !inChannel
+                    },
                     LocalOrbitOpenPage provides openCardPage,
                     LocalOrbitOpenConnector provides openConnector,
                     // Keeping, copying and sharing messages of the chat on screen.

@@ -55,8 +55,9 @@ import com.ai.assistance.operit.ui.features.chat.components.style.bubble.LocalBu
 import com.ai.assistance.operit.ui.features.chat.components.style.bubble.rememberBubbleAiRenderSettings
 import androidx.compose.ui.text.rememberTextMeasurer
 import com.ai.assistance.operit.ui.common.markdown.LocalTranscriptTextMeasurer
+import com.ai.assistance.operit.services.core.canPrefetchTranscriptPage
 
-private data class TranscriptBookmark(val key: String, val offset: Int, val timestamp: Long?)
+private data class TranscriptBookmark(val key: String, val offset: Int, val timestamp: Long?, val lastTimestamp: Long?)
 private object TranscriptBookmarks {
     private val entries = LinkedHashMap<String, TranscriptBookmark>()
     fun get(chatId: String) = entries[chatId]
@@ -64,6 +65,10 @@ private object TranscriptBookmarks {
         entries.remove(chatId)
         entries[chatId] = value
         if (entries.size > 100) entries.remove(entries.keys.first())
+        value.timestamp?.let { first ->
+            val last = value.lastTimestamp ?: first
+            com.ai.assistance.operit.services.core.TranscriptViewport.record(chatId, minOf(first, last)..maxOf(first, last))
+        }
     }
 }
 
@@ -78,8 +83,8 @@ internal fun VirtualTranscript(
     hasOlder: Boolean,
     hasNewer: Boolean,
     loadingPage: Boolean,
-    onOlder: (() -> Unit)?,
-    onNewer: (() -> Unit)?,
+    onOlder: ((preserveTail: Boolean, hiddenSteps: Set<Long>) -> Unit)?,
+    onNewer: ((hiddenSteps: Set<Long>) -> Unit)?,
     onLatest: (() -> Unit)?,
     loadLocator: (suspend (String, String) -> List<ChatMessageLocatorPreview>)?,
     reveal: (suspend (Long) -> Boolean)?,
@@ -161,14 +166,18 @@ internal fun VirtualTranscript(
     }
     // Skipped rows are dropped before cards are formed, and each remaining row is a card of its own,
     // so a hidden step never squares off or merges the bubbles around it.
-    val baseRows = transcriptRows(messages, process).let { all ->
+    val expandedIds = TranscriptExpansionState.expandedIds(chatId)
+    val groupKeys = remember(process.groups) { process.groups.values.mapTo(hashSetOf()) { it.key } }
+    val expandedProcesses = groupKeys.filterTo(hashSetOf(), process.isExpanded)
+    val incomplete = groupKeys.filterTo(hashSetOf(), process.hasMore)
+    val earlierProcesses = groupKeys.filterTo(hashSetOf(), process.hasEarlier)
+    val baseRows = remember(messages, process.groups, process.showSummary, expandedProcesses, incomplete, earlierProcesses, skipMessage) {
+        val all = transcriptRows(messages, process)
         if (skipMessage == null) all
         // Rows without a message (a page's "more" link) are part of the hidden steps too.
         else all.filter { row -> messages.getOrNull(row.messageIndex)?.let { !skipMessage(it) } == true }
             .map { it.copy(cardKey = it.key) }
     }
-    val expandedIds = TranscriptExpansionState.expandedIds(chatId)
-    val expandedProcesses = process.groups.values.filter { process.isExpanded(it.key) }.mapTo(hashSetOf()) { it.key }
     val currentFollowingChange by rememberUpdatedState(onFollowingChange)
     val toggleExpansion = remember(chatId) {
         { id: String ->
@@ -331,7 +340,9 @@ internal fun VirtualTranscript(
     }
     // Waits for the switch lines only for a place on the opening page, and not past the cover.
     val restoreWaits = holdRestore && restoreOnPage && !restoreCoverExpired
-    LaunchedEffect(chatId, rows.map { it.key to it.preparingMarkdown }, restoring, restoreUnavailable, restoreWaits) {
+    val restoreKeys = remember(rows) { rows.map { it.key to it.preparingMarkdown } }
+    val rowKeys = remember(rows) { rows.map { it.key } }
+    LaunchedEffect(chatId, restoreKeys, restoring, restoreUnavailable, restoreWaits) {
         if (!restoring || bookmark == null || restoreWaits) return@LaunchedEffect
         onFollowingChange?.invoke(false)
         val index = rows.indexOfFirst { it.key == bookmark.key }
@@ -403,7 +414,11 @@ internal fun VirtualTranscript(
         val row = currentRows.firstOrNull { it.key == item.key.toString() } ?: return null
         val timestamp = currentMessages.getOrNull(row.messageIndex)?.timestamp
             ?: row.group?.let { currentMessages.getOrNull(it.finalIndex)?.timestamp }
-        return TranscriptBookmark(row.key,listState.firstVisibleItemScrollOffset,timestamp)
+        val lastTimestamp = listState.layoutInfo.visibleItemsInfo.asReversed().firstNotNullOfOrNull { visible ->
+            currentRows.getOrNull(visible.index)?.takeIf { it.key == visible.key }
+                ?.let { currentMessages.getOrNull(it.messageIndex)?.timestamp }
+        }
+        return TranscriptBookmark(row.key,listState.firstVisibleItemScrollOffset,timestamp,lastTimestamp)
     }
     LaunchedEffect(chatId, listState) {
         snapshotFlow { if (restoring) null else currentBookmark() }.collect { value ->
@@ -438,32 +453,71 @@ internal fun VirtualTranscript(
         layout.visibleItemsInfo.firstNotNullOfOrNull { item ->
             val row = currentRows.getOrNull(item.index)
             val next = currentRows.getOrNull(item.index + 1)
-            when {
-                row?.loadMore == true -> row.group?.key
+            val sentinel = when {
+                row?.loadMore == true -> row
                 next?.loadMore == true && item.offset + item.size <= layout.viewportEndOffset + viewport ->
-                    next.group?.key
+                    next
                 else -> null
+            }
+            sentinel?.group?.let { group ->
+                val edgeIndex = if (sentinel.loadEarlier) group.firstIndex else group.finalIndex
+                // A page may replace exactly as many bodies as it adds.
+                val edge = if (sentinel.loadEarlier) currentMessages.getOrNull(edgeIndex)?.timestamp
+                    else currentMessages.getOrNull(edgeIndex - 1)?.timestamp
+                Triple(group.key, sentinel.loadEarlier, edge)
             }
         }
     } }
     LaunchedEffect(processPrefetchKey, messages.size) {
-        processPrefetchKey?.let { process.loadMore(it) }
+        processPrefetchKey?.let { (key, earlier) ->
+            if (earlier) process.loadEarlier(key) else process.loadMore(key)
+        }
+    }
+    // A physical Orbit page can be entirely hidden tool steps, leaving no row to scroll from.
+    val orbitCardsReady = LocalOrbitWindowCardsReady.current
+    val hiddenSteps = remember(messages, baseRows, orbitCardsReady, skipMessage) {
+        if (skipMessage == null || !orbitCardsReady) emptySet() else {
+            val drawn = baseRows.mapTo(hashSetOf()) { it.messageIndex }
+            messages.indices.filter { it !in drawn }.mapTo(hashSetOf()) { messages[it].timestamp }
+        }
+    }
+    val emptyOrbitPage = skipMessage != null && orbitCardsReady && baseRows.isEmpty() && messages.isNotEmpty()
+    var skippedEmptyPage by remember(chatId) { mutableStateOf<Pair<Boolean, Long>?>(null) }
+    var fillNewer by remember(chatId) { mutableStateOf(false) }
+    LaunchedEffect(emptyOrbitPage, messages.firstOrNull()?.timestamp, messages.lastOrNull()?.timestamp,
+        direction, following, hasNewer, hasOlder, loadingPage, restoring) {
+        if (!emptyOrbitPage) {
+            skippedEmptyPage = null
+            return@LaunchedEffect
+        }
+        if (loadingPage || restoring || (following && hasNewer)) return@LaunchedEffect
+        if (skippedEmptyPage == null || direction != 0) fillNewer = direction > 0 || (direction == 0 && !hasOlder)
+        val cursor = if (fillNewer) messages.last().timestamp else messages.first().timestamp
+        val request = fillNewer to cursor
+        if ((if (fillNewer) hasNewer else hasOlder) && request != skippedEmptyPage) {
+            skippedEmptyPage = request
+            if (fillNewer) onNewer?.invoke(hiddenSteps)
+            else onOlder?.invoke(following && !hasNewer, hiddenSteps)
+        }
     }
     LaunchedEffect(direction, nearStart, nearEnd, atEnd, loadingPage, hasOlder, hasNewer, pageRetry,
-        restoring, messages.firstOrNull()?.timestamp, messages.lastOrNull()?.timestamp) {
-        if (loadingPage || restoring) return@LaunchedEffect
+        restoring, orbitCardsReady, messages.firstOrNull()?.timestamp, messages.lastOrNull()?.timestamp) {
+        if (loadingPage || restoring || !orbitCardsReady || emptyOrbitPage) return@LaunchedEffect
         val cursor = if (direction < 0) messages.firstOrNull()?.timestamp else messages.lastOrNull()?.timestamp
         val request = cursor?.let { direction to it }
         fun requestPage(load: (() -> Unit)?) {
-            if (request != null && lastPageRequest != request && pagesWithoutMovement < 3) {
+            if (request != null && canPrefetchTranscriptPage(request, lastPageRequest, pagesWithoutMovement, hiddenSteps)) {
                 lastPageRequest = request
                 pagesWithoutMovement++
                 load?.invoke()
             }
         }
         when {
-            direction < 0 && nearStart && hasOlder -> requestPage(onOlder)
-            direction > 0 && nearEnd && hasNewer -> requestPage(onNewer)
+            direction < 0 && nearStart && hasOlder -> requestPage {
+                onFollowingChange?.invoke(false)
+                onOlder?.invoke(false, hiddenSteps)
+            }
+            direction > 0 && nearEnd && hasNewer -> requestPage { onNewer?.invoke(hiddenSteps) }
             direction > 0 && atEnd && !hasNewer -> onFollowingChange?.invoke(true)
         }
     }
@@ -522,7 +576,7 @@ internal fun VirtualTranscript(
             }
         }
     }
-    LaunchedEffect(pendingJump, jumpToken, rows.map { it.key }, loadingPage) {
+    LaunchedEffect(pendingJump, jumpToken, rowKeys, loadingPage, orbitCardsReady) {
         val timestamp = pendingJump ?: run {
             pieceSpot.target = null
             pendingPiece = null
@@ -536,6 +590,7 @@ internal fun VirtualTranscript(
             return@LaunchedEffect
         }
         val piece = pendingPiece?.takeIf { it.first == timestamp }?.second
+        if (piece?.startsWith("card:") == true && !orbitCardsReady) return@LaunchedEffect
         val fork = com.ai.assistance.operit.features.orbit.OrbitChatFork
         // Orbit shows a turn's cards at the end of its reply, so a card lands where it shows now.
         val shownTimestamp = when {
@@ -555,7 +610,7 @@ internal fun VirtualTranscript(
             // rows (or the page's loading) run this again; a page that never starts still lands it.
             if (!retry && hasNewer && onNewer != null && index >= rows.size - 3) {
                 jumpTopUp = timestamp
-                onNewer()
+                onNewer(hiddenSteps)
                 kotlinx.coroutines.delay(3000)
             }
             // On the second pass the target is usually on screen already: it moves only by the rest.
@@ -582,7 +637,7 @@ internal fun VirtualTranscript(
             if (!listState.canScrollForward && hasNewer && onNewer != null && jumpTopUp != timestamp) {
                 // Taller rows than guessed above: the target still could not reach the top.
                 jumpTopUp = timestamp
-                onNewer()
+                onNewer(hiddenSteps)
                 kotlinx.coroutines.delay(3000)
             }
             pendingJump = null
@@ -599,13 +654,20 @@ internal fun VirtualTranscript(
     val jumpRequest = TranscriptJumpHost.pendingFor(chatId)
     var jumpSearched by remember(chatId) { mutableStateOf<Long?>(null) }
     var jumpLocatedAt by remember(chatId) { mutableStateOf<Long?>(null) }
-    LaunchedEffect(jumpRequest?.token, rows.map { it.key }) {
+    LaunchedEffect(jumpRequest?.token, rowKeys) {
         val request = jumpRequest ?: return@LaunchedEffect
         // A search result names its message: load the page holding it if needed, then land there.
-        request.timestamp?.let { timestamp ->
+        request.timestamp?.let { source ->
             // A drag while the target's page loads means the reader went their own way.
             val since = requestDrags?.takeIf { it.first == request.token }?.second
                 ?: userDrags.also { requestDrags = request.token to it }
+            val timestamp = if (look && (request.piece?.startsWith("card:") == true ||
+                    (request.piece == null && messages.none { it.timestamp == source && !OrbitSpeech.hidden(it) }))) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    orbitJumpTimestamp(com.ai.assistance.operit.data.db.AppDatabase.getDatabase(context).chatContentDao(),
+                        chatId, source, request.piece)
+                }
+            } else source
             if (messages.none { it.timestamp == timestamp } && reveal?.invoke(timestamp) != true) {
                 TranscriptJumpHost.consume(request.token)
                 return@LaunchedEffect

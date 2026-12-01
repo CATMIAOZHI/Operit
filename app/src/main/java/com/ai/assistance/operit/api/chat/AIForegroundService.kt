@@ -1142,7 +1142,6 @@ class AIForegroundService : Service() {
         }
         wakeListeningSuspendedForIme = lastRequestedImeVisible
         AppLogger.d(TAG, "AI 前台服务创建。")
-        chatRuntimeHolder
         createNotificationChannel()
         val notification = createNotification()
         com.ai.assistance.operit.core.application.CompanionNotification.startForeground(

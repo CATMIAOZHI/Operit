@@ -69,6 +69,7 @@ import com.ai.assistance.operit.ui.features.chat.components.style.input.agent.Ag
 import com.ai.assistance.operit.ui.features.chat.components.style.input.classic.ClassicChatInputSection
 import com.ai.assistance.operit.ui.features.chat.components.style.input.common.ChatInputEvents
 import com.ai.assistance.operit.ui.features.chat.components.style.input.common.ChatInputHookContext
+import com.ai.assistance.operit.ui.features.chat.components.style.input.common.ChatInputHookResult
 import com.ai.assistance.operit.ui.features.chat.components.style.input.common.ChatInputHookRegistry
 import com.ai.assistance.operit.ui.features.chat.components.style.input.common.ChatInputSubmitActions
 import com.ai.assistance.operit.ui.features.chat.components.style.input.classic.ClassicChatSettingsBar
@@ -105,6 +106,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.isActive
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextRange
@@ -278,6 +280,8 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     val modelName by actualViewModel.modelName.collectAsState()
     val chatHistory by actualViewModel.chatHistory.collectAsState()
     val displayedChatId by actualViewModel.displayedChatId.collectAsState()
+    val openingChatId by actualViewModel.openingChatId.collectAsState()
+    val initialSelectionResolved by actualViewModel.initialSelectionResolved.collectAsState()
     // 仅对当前会话显示处理中状态（影响“停止/发送”按钮）
     val isLoading by actualViewModel.currentChatIsLoading.collectAsState()
     val errorMessage by actualViewModel.errorMessage.collectAsState()
@@ -455,7 +459,6 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     var showModelSuggestionDialog by remember { mutableStateOf(false) }
     
     // 添加记忆文件夹选择对话框状态
-    var showMemoryFolderDialog by remember { mutableStateOf(false) }
 
     // 当模型名称加载后，检查是否为建议更换的模型
     LaunchedEffect(modelName) {
@@ -609,6 +612,12 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
         !isFloatingMode && !embedded && currentChatId?.let { it in orbitChatIds } == true -> null
         else -> currentChatId
     }
+    val composerReady = currentChatId == composerChatId &&
+        com.ai.assistance.operit.services.core.chatWindowReady(composerChatId, displayedChatId, openingChatId, initialSelectionResolved)
+    val composerSurface = rememberComposerSurface(
+        actualViewModel, chatIdOverride, isCurrentScreen && !isReadOnlyTranscript && !orbitDevView && !isOrbitWeixinChannel, composerChatId,
+    )
+    var showMemoryFolderDialog by remember(composerReady, composerChatId) { mutableStateOf(false) }
     // The shown chat's own thinking level; a chat that never set one shows the saved level.
     val thinkingQualityLevel =
         com.ai.assistance.operit.ui.features.orbit.rememberChatThinkingLevel(composerChatId)
@@ -665,7 +674,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
         // The reply being written, even when the user spoke again or a card landed below it.
         displayedChatHistory.lastOrNull { it.sender == "ai" && it.contentStream != null && !it.displayMode.isCollaborationEvent }
     } else null
-    val orbitLiveSpeech by com.ai.assistance.operit.ui.features.chat.components.rememberOrbitLiveSpeech(orbitStreaming)
+    val orbitLiveSpeech = com.ai.assistance.operit.ui.features.chat.components.rememberOrbitLiveSpeech(orbitStreaming)
     // Only the newest turn can still be in progress; an older page of the chat is never held back.
     // Until the reply now loading has a row of its own, the last turn on screen is a finished one
     // and keeps its cards.
@@ -679,18 +688,15 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     } else null
     val orbitTurnBusy = isLoading && !hasNewerDisplayHistory &&
         com.ai.assistance.operit.ui.features.chat.components.orbitInCurrentTurn(displayedChatHistory.lastOrNull(), orbitTurnFloor)
-    val orbitSpokenHistory = remember(displayedChatHistory, orbitLook, orbitTurnBusy) {
-        // Cards from Orbit's tools wait until its reply is done, then follow it as their own message.
-        if (orbitLook) com.ai.assistance.operit.ui.features.chat.components.OrbitSpeech.history(displayedChatHistory, busy = orbitTurnBusy)
-        else displayedChatHistory
-    }
-    val orbitSpeechHistory = remember(displayedChatHistory, orbitSpokenHistory, orbitLook, orbitLiveSpeech) {
-        if (orbitLook) {
-            com.ai.assistance.operit.ui.features.chat.components.OrbitSpeech.withLive(
-                displayedChatHistory, orbitSpokenHistory, orbitLiveSpeech,
-            )
-        } else displayedChatHistory
-    }
+    val orbitSpokenHistory = if (orbitLook) com.ai.assistance.operit.ui.features.chat.components.rememberOrbitWindowHistory(
+        displayedChatId, displayedChatHistory, actualViewModel.processMetadata.collectAsState().value,
+        actualViewModel.historyReload.collectAsState().value,
+        actualViewModel.hasOlderDisplayHistory.collectAsState().value,
+        hasNewerDisplayHistory, orbitTurnBusy,
+    ) else null
+    val orbitSpeechHistory = if (orbitSpokenHistory != null) com.ai.assistance.operit.ui.features.chat.components.rememberOrbitSpeechRows(
+        displayedChatHistory, orbitSpokenHistory.rows, orbitLiveSpeech,
+    ) else displayedChatHistory
     val displayedChatHistories = remember(
         chatHistories,
         activePrompt,
@@ -1166,7 +1172,9 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
                         androidx.compose.runtime.CompositionLocalProvider(
                             com.ai.assistance.operit.ui.features.chat.components.LocalLongScreenshotEnabled provides longScreenshotEnabled,
                             com.ai.assistance.operit.ui.features.chat.components.LocalOrbitTurnFloor provides orbitTurnFloor,
+                            com.ai.assistance.operit.ui.features.chat.components.LocalOrbitWindowCardsReady provides (orbitSpokenHistory?.cardsReady != false),
                             com.ai.assistance.operit.ui.features.chat.components.LocalOrbitWritingTimestamp provides orbitStreaming?.timestamp,
+                            com.ai.assistance.operit.ui.features.chat.components.LocalOrbitLiveSpeech provides orbitLiveSpeech,
                             com.ai.assistance.operit.ui.features.chat.components.LocalOrbitBottomNoteLift provides
                                 with(density) { orbitNoteHeightPx.toDp() },
                             com.ai.assistance.operit.ui.features.chat.components.LocalSubagentTranscriptRole provides
@@ -1176,6 +1184,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
                         ) {
                         ChatScreenContent(
                                 modifier = Modifier.fillMaxSize(),
+                                admissionAllowed = composerSurface,
                                 expectedChatId = chatIdOverride,
                                 headerContent = headerContent,
                                 configurationNotice = {
@@ -1266,7 +1275,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
                         }
                     }
 
-                    if (!isReadOnlyTranscript && !orbitDevView && !isOrbitWeixinChannel) {
+                    if (!isReadOnlyTranscript && !orbitDevView && !isOrbitWeixinChannel) key(actualViewModel, composerChatId) {
                         Box(
                             modifier =
                                 Modifier
@@ -1276,8 +1285,9 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
                                     }
                                     .graphicsLayer { translationY = -inputBarTranslationYPx }
                         ) {
-                            ChatInputBottomBar(
+                            if (composerReady) ChatInputBottomBar(
                                 actualViewModel = actualViewModel,
+                                admissionAllowed = composerSurface,
                                 inputStyle = inputStyle,
                                 currentChatId = composerChatId,
                                 inputMenuRuntime = chatViewRuntime,
@@ -1316,7 +1326,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
                                 characterCardBoundMemoryProfileId =
                                         characterCardBoundMemoryProfileId,
                                 onShowMemoryFolderDialog = {
-                                    showMemoryFolderDialog = true
+                                    if (actualViewModel.composerReady(composerChatId)) showMemoryFolderDialog = true
                                 },
                                 onRequestAutoScrollToBottom = requestAutoScrollToBottom,
                                 onDockHeightChange = { bottomDockHeightPx = it },
@@ -1458,8 +1468,9 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
         }
 
         // No "/" shortcuts or "@" mentions in Orbit's chat.
-        if (!orbitLook && !orbitDevView) MentionSuggestionOverlay(
+        if (composerReady && !orbitLook && !orbitDevView) MentionSuggestionOverlay(
             actualViewModel = actualViewModel,
+            chatId = composerChatId,
             bottomBarHeightPx = bottomBarHeightPx,
             inputBarTranslationYPx = inputBarTranslationYPx,
             panelStyle =
@@ -1744,7 +1755,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
         visible = showMemoryFolderDialog,
         onDismiss = { showMemoryFolderDialog = false },
         onConfirm = { selectedFolders ->
-            actualViewModel.captureMemoryFolders(selectedFolders)
+            actualViewModel.captureMemoryFolders(selectedFolders, composerChatId)
         }
     )
 }
@@ -1752,6 +1763,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
 @Composable
 private fun ChatInputBottomBar(
     actualViewModel: ChatViewModel,
+    admissionAllowed: () -> Boolean,
     inputStyle: String,
     currentChatId: String?,
     inputMenuRuntime: String,
@@ -1841,9 +1853,10 @@ private fun ChatInputBottomBar(
         currentChatId?.let(pendingQueueStates::get) ?: PendingMessageQueueState()
     val pendingQueueMessages = pendingQueueState.messages
     val isPendingQueueExpanded = pendingQueueState.isExpanded
-    val waifuMergeBuffer = remember(currentChatId) { mutableStateListOf<String>() }
+    val waifuMergeBuffer = remember(currentChatId) {
+        com.ai.assistance.operit.ui.features.chat.viewmodel.WaifuMergeBuffer()
+    }
     val latestQueueBlocked = rememberUpdatedState(isQueueBlocked)
-    val latestCurrentChatId = rememberUpdatedState(currentChatId)
 
     fun buildChatInputHookContext(
         eventName: String,
@@ -1874,7 +1887,7 @@ private fun ChatInputBottomBar(
     }
 
     fun handleUserMessageChange(value: TextFieldValue) {
-        actualViewModel.updateUserMessage(value)
+        if (!actualViewModel.updateUserMessage(value, currentChatId)) return
         ChatInputHookRegistry.dispatchNotification(
             buildChatInputHookContext(
                 eventName = ChatInputEvents.INPUT_CHANGED,
@@ -1888,64 +1901,64 @@ private fun ChatInputBottomBar(
     fun showChatInputHookMessage(message: String?) {
         val normalizedMessage = message?.trim().orEmpty()
         if (normalizedMessage.isNotBlank()) {
-            Toast.makeText(context, normalizedMessage, Toast.LENGTH_SHORT).show()
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                Toast.makeText(context.applicationContext, normalizedMessage, Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
+    fun accepted(event: ChatInputHookContext, notices: List<String?>, keepFocus: Boolean) {
+        ChatInputHookRegistry.dispatchNotification(event)
+        notices.filterNotNull().distinct().forEach(::showChatInputHookMessage)
+        coroutineScope.launch {
+            if (!admissionAllowed() || !actualViewModel.composerReady(currentChatId)) return@launch
+            if (!keepFocus) focusManager.clearFocus()
+            onRequestAutoScrollToBottom()
+        }
+    }
+
+    fun cancelBufferedMessages() {
+        waifuMergeBuffer.cancel(actualViewModel::showBufferedRejection)
+    }
+    DisposableEffect(waifuMergeBuffer) { onDispose { cancelBufferedMessages() } }
     LaunchedEffect(
         currentChatId,
+        admissionAllowed,
         waifuMergeBuffer.size,
         isWaifuModeEnabled,
         isWaifuMergeSendEnabled,
         waifuMergeSendDelayMs
     ) {
-        if (!isWaifuModeEnabled || !isWaifuMergeSendEnabled) {
-            waifuMergeBuffer.clear()
+        if (!admissionAllowed() || !isWaifuModeEnabled || !isWaifuMergeSendEnabled) {
+            cancelBufferedMessages()
             return@LaunchedEffect
         }
-        if (waifuMergeBuffer.isEmpty()) {
+        if (waifuMergeBuffer.size == 0) {
             return@LaunchedEffect
         }
 
         delay(waifuMergeSendDelayMs.toLong())
         snapshotFlow { latestQueueBlocked.value }.first { blocked -> !blocked }
 
-        val messages = waifuMergeBuffer.toList()
+        val messages = waifuMergeBuffer.take()
         if (messages.isEmpty()) {
             return@LaunchedEffect
         }
 
-        val chatId = latestCurrentChatId.value
-        if (chatId.isNullOrBlank()) {
-            Toast.makeText(
-                context,
-                context.getString(R.string.chat_please_create_new_chat),
-                Toast.LENGTH_SHORT,
-            ).show()
-            return@LaunchedEffect
-        }
-
-        val triggerText = messages.last()
-        val removedVisibleMessage =
-            actualViewModel.removeLastVisibleUserMessageFromCurrentChat(triggerText)
-        if (!removedVisibleMessage) {
-            return@LaunchedEffect
-        }
-        waifuMergeBuffer.clear()
-
-        focusManager.clearFocus()
-        actualViewModel.sendTextMessage(triggerText)
-        onRequestAutoScrollToBottom()
-        ChatInputHookRegistry.dispatchNotification(
-            buildChatInputHookContext(
+        val buffered = messages.last()
+        val triggerText = buffered.submittedText
+        val event = buildChatInputHookContext(
                 eventName = ChatInputEvents.SUBMITTED,
                 text = triggerText,
                 selectionStart = triggerText.length,
                 selectionEnd = triggerText.length,
                 source = "waifu_merge",
-                submitSource = "waifu_merge"
+                submitSource = "waifu_merge",
+                attachmentCount = 0,
             )
-        )
+        actualViewModel.sendMergedVisibleMessage(buffered, admissionAllowed) {
+            accepted(event, messages.map { it.noticeMessage }, keepFocus = false)
+        }
     }
 
     fun restorePendingQueueItem(chatId: String, item: PendingQueueMessageItem) {
@@ -1959,6 +1972,7 @@ private fun ChatInputBottomBar(
 
     fun cancelPendingQueueMessageById(id: Long): PendingQueueMessageItem? {
         val chatId = currentChatId ?: return null
+        if (!actualViewModel.composerReady(chatId)) return null
         return actualViewModel.cancelPendingQueueMessage(chatId, id)
     }
 
@@ -1997,32 +2011,8 @@ private fun ChatInputBottomBar(
                             return@launch
                         }
                     }
-                    showChatInputHookMessage(submitDecision.noticeMessage)
                     val finalText = submitDecision.text ?: item.text
-
-                    // In an Orbit chat the keyboard stays up, so the user can keep typing like in a messenger.
-                    if (!orbitChat && currentChatId !in orbitOwnedChatIds) focusManager.clearFocus()
-                    if (
-                        !actualViewModel.trySendQueuedTextMessage(
-                            finalText,
-                            chatId = queueChatId,
-                            chatGeneration = item.chatGeneration,
-                            attachments = item.attachments,
-                            replyToMessage = item.replyToMessage,
-                            queueItemId = item.id,
-                        )
-                    ) {
-                        restorePendingQueueItem(queueChatId, item)
-                        queueItemResolved = true
-                        actualViewModel.showToast(context.getString(R.string.chat_queue_send_deferred))
-                        return@launch
-                    }
-                    queueItemResolved = true
-                    if (latestCurrentChatId.value == queueChatId) {
-                        onRequestAutoScrollToBottom()
-                    }
-                    ChatInputHookRegistry.dispatchNotification(
-                        buildChatInputHookContext(
+                    val event = buildChatInputHookContext(
                             eventName = ChatInputEvents.SUBMITTED,
                             text = finalText,
                             selectionStart = finalText.length,
@@ -2032,7 +2022,18 @@ private fun ChatInputBottomBar(
                             chatId = queueChatId,
                             attachmentCount = item.attachments.size,
                         )
-                    )
+                    val keepFocus = orbitChat || currentChatId in orbitOwnedChatIds
+                    actualViewModel.sendQueuedTextMessage(
+                        finalText, chatId = queueChatId, chatGeneration = item.chatGeneration,
+                        attachments = item.attachments, replyToMessage = item.replyToMessage, queueItemId = item.id,
+                    ) { wasAccepted ->
+                        if (wasAccepted) accepted(event, listOf(submitDecision.noticeMessage), keepFocus)
+                        else {
+                            restorePendingQueueItem(queueChatId, item)
+                            actualViewModel.showToast(context.getString(R.string.chat_queue_send_deferred))
+                        }
+                    }
+                    queueItemResolved = true
                 } finally {
                     if (!queueItemResolved) {
                         restorePendingQueueItem(queueChatId, item)
@@ -2043,12 +2044,13 @@ private fun ChatInputBottomBar(
 
     fun steerPendingQueueMessage(id: Long) {
         val chatId = currentChatId ?: return
+        if (!admissionAllowed() || !actualViewModel.composerReady(chatId)) return actualViewModel.showComposerRejection()
         if (actualViewModel.steeringTurnId(chatId) == null && isSendTriggeredSummarizing) {
             // While the history is summarized before a send, the message goes out after that reply.
             actualViewModel.showToast(context.getString(R.string.chat_steer_after_compaction))
         }
         val item = removePendingQueueMessageById(id) ?: return
-        coroutineScope.launch {
+        coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
             var resolved = false
             try {
                 val decision = ChatInputHookRegistry.dispatchSubmitRequested(
@@ -2060,6 +2062,10 @@ private fun ChatInputBottomBar(
                         attachmentCount = item.attachments.size,
                     )
                 )
+                if (!admissionAllowed() || !actualViewModel.composerReady(chatId)) {
+                    actualViewModel.showComposerRejection()
+                    return@launch
+                }
                 when (decision.action) {
                     ChatInputSubmitActions.BLOCK -> {
                         showChatInputHookMessage(decision.message)
@@ -2071,7 +2077,6 @@ private fun ChatInputBottomBar(
                         return@launch
                     }
                 }
-                showChatInputHookMessage(decision.noticeMessage)
                 val finalItem = item.copy(text = decision.text ?: item.text)
                 // Into the running reply; when it cannot take it (not open yet, or refused), the
                 // message waits for the chat to be free in the shared line, so later ones (also the
@@ -2082,6 +2087,7 @@ private fun ChatInputBottomBar(
                 if (!resolved) {
                     actualViewModel.showToast(context.getString(R.string.chat_steer_unavailable))
                 } else {
+                    showChatInputHookMessage(decision.noticeMessage)
                     ChatInputHookRegistry.dispatchNotification(
                         buildChatInputHookContext(
                             eventName = ChatInputEvents.SUBMITTED, text = finalItem.text,
@@ -2115,16 +2121,12 @@ private fun ChatInputBottomBar(
     val queueAddedMessage = stringResource(R.string.chat_queue_added)
     val attachmentStillAdding = stringResource(R.string.chat_processing_attachment)
     fun enqueueDraftToPendingQueue() {
-        val draftText = userMessage.text.trim()
-        if (draftText.isBlank() && actualViewModel.attachments.value.isEmpty()) return
         val chatId = currentChatId ?: return
 
         actualViewModel.enqueuePendingQueueMessage(
             chatId = chatId,
-            text = draftText,
             isQueueBlocked = isQueueBlocked,
-        ) ?: return
-        actualViewModel.updateUserMessage(TextFieldValue(""))
+        ) ?: return actualViewModel.showComposerRejection()
         actualViewModel.showToast(queueAddedMessage)
     }
 
@@ -2132,15 +2134,11 @@ private fun ChatInputBottomBar(
     // If that turn can no longer take it, it stays in the queue and is sent when the turn ends.
     val steerWhileBusy = orbitChat || currentChatId in orbitOwnedChatIds
     fun steerDraftIntoCurrentTurn() {
-        val draftText = userMessage.text.trim()
-        if (draftText.isBlank() && actualViewModel.attachments.value.isEmpty()) return
         val chatId = currentChatId ?: return
         val id = actualViewModel.enqueuePendingQueueMessage(
             chatId = chatId,
-            text = draftText,
             isQueueBlocked = isQueueBlocked,
-        ) ?: return
-        actualViewModel.updateUserMessage(TextFieldValue(""))
+        ) ?: return actualViewModel.showComposerRejection()
         steerPendingQueueMessage(id)
         // The user just sent it: follow the newest messages again, so it shows.
         onRequestAutoScrollToBottom()
@@ -2151,104 +2149,108 @@ private fun ChatInputBottomBar(
     val queueOrSteerDraft: () -> Unit = {
         // As for sending: the draft belongs to the chat the view model holds, so it waits until
         // that is the chat on screen.
-        if (currentChatId == actualViewModel.currentChatId.value) {
+        if (admissionAllowed() && actualViewModel.composerReady(currentChatId)) {
             // An attachment still being added (a long paste) would miss this message: wait a moment.
             if (actualViewModel.attachmentsPending(currentChatId)) {
                 actualViewModel.showToast(attachmentStillAdding)
             } else if (steerWhileBusy) steerDraftIntoCurrentTurn() else enqueueDraftToPendingQueue()
-        }
+        } else actualViewModel.showComposerRejection()
     }
 
-    val pleaseCreateNewChatMessage = stringResource(R.string.chat_please_create_new_chat)
-    val sendMessage: () -> Unit = {
-        coroutineScope.launch {
-            // The composer belongs to the chat on screen. While the view model still holds another
-            // (a side chat being opened, or Orbit's chat just after leaving Orbit), sending would
-            // reach that one; the switch takes a moment, so such a tap does nothing.
-            if (currentChatId != actualViewModel.currentChatId.value) return@launch
-            if (currentChatId.isNullOrBlank()) {
-                Toast.makeText(
-                    context,
-                    pleaseCreateNewChatMessage,
-                    Toast.LENGTH_SHORT,
-                ).show()
-                return@launch
-            }
-            val expectedChatId = currentChatId
-            // An attachment still being added (a long paste) would miss this message: wait a moment.
-            if (actualViewModel.attachmentsPending(expectedChatId)) {
-                actualViewModel.showToast(attachmentStillAdding)
-                return@launch
-            }
+    val sendMessage: () -> Unit = send@{
+        val expectedChatId = currentChatId
+        val click = actualViewModel.captureComposerClick(expectedChatId)
+        if (!admissionAllowed() || click == null) {
+            actualViewModel.showComposerRejection()
+            return@send
+        }
+        val submitted = click.edit
+        val snapshot = click.submission
+        if (submitted.text.isBlank() && snapshot.attachments.isEmpty()) return@send
+        if (actualViewModel.attachmentsPending(expectedChatId)) {
+            actualViewModel.showToast(attachmentStillAdding)
+            return@send
+        }
 
-            val submitDecision =
-                ChatInputHookRegistry.dispatchSubmitRequested(
-                    buildChatInputHookContext(
-                        eventName = ChatInputEvents.SUBMIT_REQUESTED,
-                        submitSource = "send"
-                    )
-                )
-            // The hook may take a while: the chat may have changed meanwhile, and its draft is not ours.
-            if (expectedChatId != actualViewModel.currentChatId.value) return@launch
-            // ...or a long paste may have started becoming an attachment.
+        suspend fun applyDecision(submitDecision: ChatInputHookResult) {
+            // A paste may have started becoming an attachment while the hook was waiting.
             if (actualViewModel.attachmentsPending(expectedChatId)) {
                 actualViewModel.showToast(attachmentStillAdding)
-                return@launch
+                return
             }
             when (submitDecision.action) {
                 ChatInputSubmitActions.BLOCK -> {
-                    showChatInputHookMessage(submitDecision.message)
-                    return@launch
+                    if (submitDecision.message.isNullOrBlank()) actualViewModel.showComposerRejection()
+                    else showChatInputHookMessage(submitDecision.message)
+                    return
                 }
                 ChatInputSubmitActions.CONSUME -> {
                     if (submitDecision.clearInput) {
-                        actualViewModel.updateUserMessage(TextFieldValue(""))
+                        actualViewModel.updateUserMessage(TextFieldValue(""), expectedChatId)
                         actualViewModel.resetAttachmentPanelState()
                     }
                     showChatInputHookMessage(submitDecision.message)
-                    return@launch
+                    return
                 }
             }
-            showChatInputHookMessage(submitDecision.noticeMessage)
-
-            val finalText = submitDecision.text ?: userMessage.text
-            if (finalText != userMessage.text) {
-                actualViewModel.updateUserMessage(
-                    TextFieldValue(
-                        text = finalText,
-                        selection = TextRange(finalText.length)
-                    )
-                )
-            }
+            val finalText = submitDecision.text ?: submitted.text
             val shouldUseWaifuMergeSend =
                 isWaifuModeEnabled &&
                     isWaifuMergeSendEnabled &&
-                    actualViewModel.attachments.value.isEmpty() &&
-                    replyToMessage == null &&
+                    snapshot.attachments.isEmpty() &&
+                    snapshot.reply == null &&
                     finalText.isNotBlank()
-            if (shouldUseWaifuMergeSend) {
+            if (shouldUseWaifuMergeSend && expectedChatId != null) {
                 val visibleText = finalText.trim()
-                waifuMergeBuffer.add(visibleText)
-                actualViewModel.addVisibleUserMessageToCurrentChat(visibleText)
-                actualViewModel.updateUserMessage(TextFieldValue(""))
+                val ownerJob = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+                val buffered = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    actualViewModel.addVisibleComposerMessage(click, visibleText, submitDecision.noticeMessage) {
+                        ownerJob?.isActive == true && admissionAllowed()
+                    }
+                }
+                if (buffered == null) {
+                    actualViewModel.showComposerRejection()
+                    return
+                }
+                if (!admissionAllowed() || !actualViewModel.composerReady(expectedChatId) ||
+                    !kotlinx.coroutines.currentCoroutineContext().isActive) {
+                    actualViewModel.showBufferedRejection()
+                    return
+                }
+                waifuMergeBuffer.add(buffered)
                 actualViewModel.resetAttachmentPanelState()
                 focusManager.clearFocus()
                 onRequestAutoScrollToBottom()
-                return@launch
+                return
             }
             // In an Orbit chat the keyboard stays up for the next message, like in a messenger.
-            if (!steerWhileBusy) focusManager.clearFocus()
-            actualViewModel.sendUserMessage()
-            actualViewModel.resetAttachmentPanelState()
-            onRequestAutoScrollToBottom()
-            ChatInputHookRegistry.dispatchNotification(
-                buildChatInputHookContext(
+            val event = buildChatInputHookContext(
                     eventName = ChatInputEvents.SUBMITTED,
                     text = finalText,
                     selectionStart = finalText.length,
                     selectionEnd = finalText.length,
+                    attachmentCount = snapshot.attachments.size,
                     submitSource = "send"
                 )
+            click.submit(
+                finalText,
+                dispatch = { input, result ->
+                    actualViewModel.sendCapturedComposerMessage(input, admissionAllowed = admissionAllowed, onResult = result)
+                },
+                onAccepted = { accepted(event, listOf(submitDecision.noticeMessage), keepFocus = steerWhileBusy) },
+                onRejected = actualViewModel::showComposerRejection,
+            )
+        }
+        coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            click.submitAfterHook(
+                buildChatInputHookContext(
+                    eventName = ChatInputEvents.SUBMIT_REQUESTED, text = submitted.text,
+                    selectionStart = submitted.selection.start, selectionEnd = submitted.selection.end,
+                    attachmentCount = snapshot.attachments.size, submitSource = "send",
+                ),
+                stillCurrent = { admissionAllowed() && actualViewModel.composerClickUnchanged(it) },
+                onRejected = actualViewModel::showComposerRejection,
+                proceed = ::applyDecision,
             )
         }
     }
@@ -2273,21 +2275,21 @@ private fun ChatInputBottomBar(
                 enableEnterToSend = enableEnterToSend,
                 onSendMessage = sendMessage,
                 onQueueMessage = queueOrSteerDraft,
-                onCancelMessage = actualViewModel::cancelCurrentMessage,
+                onCancelMessage = { if (currentChatId != null && actualViewModel.composerReady(currentChatId)) actualViewModel.cancelMessage(currentChatId) },
                 isLoading = isLoading,
                 inputState = inputState,
                 allowTextInputWhileProcessing = true,
-                onAttachmentRequest = actualViewModel::handleAttachment,
+                onAttachmentRequest = { actualViewModel.handleAttachment(it, currentChatId) },
                 attachments = attachments,
-                onRemoveAttachment = actualViewModel::removeAttachment,
-                onInsertAttachment = actualViewModel::insertAttachmentReference,
-                onEditAttachment = actualViewModel::replaceEditedImage,
-                onAttachScreenContent = actualViewModel::captureScreenContent,
-                onAttachNotifications = actualViewModel::captureNotifications,
-                onAttachLocation = actualViewModel::captureLocation,
+                onRemoveAttachment = { actualViewModel.removeAttachment(it, currentChatId) },
+                onInsertAttachment = { actualViewModel.insertAttachmentReference(it, currentChatId) },
+                onEditAttachment = { path, file, name -> actualViewModel.replaceEditedImage(path, file, name, currentChatId) },
+                onAttachScreenContent = { actualViewModel.captureScreenContent(currentChatId) },
+                onAttachNotifications = { actualViewModel.captureNotifications(currentChatId) },
+                onAttachLocation = { actualViewModel.captureLocation(currentChatId) },
                 onAttachMemory = onShowMemoryFolderDialog,
-                onAttachPackage = actualViewModel::attachPackage,
-                onTakePhoto = actualViewModel::handleTakenPhoto,
+                onAttachPackage = { actualViewModel.attachPackage(it, currentChatId) },
+                onTakePhoto = { actualViewModel.handleTakenPhoto(it, currentChatId) },
                 hasBackgroundImage = hasBackgroundImage,
                 chatInputTransparent = chatInputTransparent,
                 chatInputFloating = chatInputFloating,
@@ -2343,14 +2345,15 @@ private fun ChatInputBottomBar(
                 },
                 onEditPendingQueueMessage = { id ->
                     // Taken back into the input box it belongs to: not while another chat's box still shows.
-                    if (currentChatId != null && currentChatId == actualViewModel.currentChatId.value) cancelPendingQueueMessageById(id)?.let { queueItem ->
+                    if (currentChatId != null && actualViewModel.composerReady(currentChatId)) cancelPendingQueueMessageById(id)?.let { queueItem ->
                         val text = queueItem.text
-                        actualViewModel.restoreQueuedAttachments(queueItem)
+                        actualViewModel.restoreQueuedAttachments(currentChatId, queueItem)
                         actualViewModel.updateUserMessage(
                             TextFieldValue(
                                 text = text,
                                 selection = TextRange(text.length),
                             ),
+                            currentChatId,
                         )
                     }
                 },
@@ -2360,27 +2363,28 @@ private fun ChatInputBottomBar(
         } else {
             ClassicChatInputSection(
                 actualViewModel = actualViewModel,
+                currentChatId = currentChatId,
                 userMessage = userMessage,
                 composerPrediction = composerPrediction,
                 onUserMessageChange = { value -> handleUserMessageChange(value) },
                 enableEnterToSend = enableEnterToSend,
                 onSendMessage = sendMessage,
                 onQueueMessage = queueOrSteerDraft,
-                onCancelMessage = actualViewModel::cancelCurrentMessage,
+                onCancelMessage = { if (currentChatId != null && actualViewModel.composerReady(currentChatId)) actualViewModel.cancelMessage(currentChatId) },
                 isLoading = isLoading,
                 inputState = inputState,
                 allowTextInputWhileProcessing = true,
-                onAttachmentRequest = actualViewModel::handleAttachment,
+                onAttachmentRequest = { actualViewModel.handleAttachment(it, currentChatId) },
                 attachments = attachments,
-                onRemoveAttachment = actualViewModel::removeAttachment,
-                onInsertAttachment = actualViewModel::insertAttachmentReference,
-                onEditAttachment = actualViewModel::replaceEditedImage,
-                onAttachScreenContent = actualViewModel::captureScreenContent,
-                onAttachNotifications = actualViewModel::captureNotifications,
-                onAttachLocation = actualViewModel::captureLocation,
+                onRemoveAttachment = { actualViewModel.removeAttachment(it, currentChatId) },
+                onInsertAttachment = { actualViewModel.insertAttachmentReference(it, currentChatId) },
+                onEditAttachment = { path, file, name -> actualViewModel.replaceEditedImage(path, file, name, currentChatId) },
+                onAttachScreenContent = { actualViewModel.captureScreenContent(currentChatId) },
+                onAttachNotifications = { actualViewModel.captureNotifications(currentChatId) },
+                onAttachLocation = { actualViewModel.captureLocation(currentChatId) },
                 onAttachMemory = onShowMemoryFolderDialog,
-                onAttachPackage = actualViewModel::attachPackage,
-                onTakePhoto = actualViewModel::handleTakenPhoto,
+                onAttachPackage = { actualViewModel.attachPackage(it, currentChatId) },
+                onTakePhoto = { actualViewModel.handleTakenPhoto(it, currentChatId) },
                 hasBackgroundImage = hasBackgroundImage,
                 chatInputTransparent = chatInputTransparent,
                 chatInputFloating = chatInputFloating,
@@ -2410,14 +2414,15 @@ private fun ChatInputBottomBar(
                 },
                 onEditPendingQueueMessage = { id ->
                     // Taken back into the input box it belongs to: not while another chat's box still shows.
-                    if (currentChatId != null && currentChatId == actualViewModel.currentChatId.value) cancelPendingQueueMessageById(id)?.let { queueItem ->
+                    if (currentChatId != null && actualViewModel.composerReady(currentChatId)) cancelPendingQueueMessageById(id)?.let { queueItem ->
                         val text = queueItem.text
-                        actualViewModel.restoreQueuedAttachments(queueItem)
+                        actualViewModel.restoreQueuedAttachments(currentChatId, queueItem)
                         actualViewModel.updateUserMessage(
                             TextFieldValue(
                                 text = text,
                                 selection = TextRange(text.length),
                             ),
+                            currentChatId,
                         )
                     }
                 },
@@ -2431,6 +2436,7 @@ private fun ChatInputBottomBar(
 @Composable
 private fun MentionSuggestionOverlay(
     actualViewModel: ChatViewModel,
+    chatId: String?,
     bottomBarHeightPx: Int,
     inputBarTranslationYPx: Float,
     panelStyle: MentionSuggestionPanelStyle,
@@ -2472,11 +2478,12 @@ private fun MentionSuggestionOverlay(
                             ) { it / 4 },
                         ),
                 viewModel = actualViewModel,
+                currentChatId = chatId,
                 panelStyle = panelStyle,
                 onFileSelected = { relativePath ->
-                    actualViewModel.selectMentionWorkspaceEntry(relativePath)
+                    actualViewModel.selectMentionWorkspaceEntry(relativePath, chatId)
                 },
-                onPackageSelected = actualViewModel::selectMentionPackage,
+                onPackageSelected = { actualViewModel.selectMentionPackage(it, chatId) },
             )
         }
     }

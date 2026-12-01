@@ -3,12 +3,15 @@ package com.ai.assistance.operit.ui.floating.ui.fullscreen.viewmodel
 import android.content.Context
 import androidx.compose.runtime.*
 import com.ai.assistance.operit.R
+import com.ai.assistance.operit.data.model.AttachmentCapture
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.InputProcessingState
 import com.ai.assistance.operit.data.model.PromptFunctionType
 import com.ai.assistance.operit.data.preferences.WakeWordPreferences
 import com.ai.assistance.operit.ui.floating.FloatContext
+import com.ai.assistance.operit.ui.floating.FloatingComposerTarget
 import com.ai.assistance.operit.ui.floating.isReadOnlyTranscript
+import com.ai.assistance.operit.ui.floating.retainFloatingVoiceDraft
 import com.ai.assistance.operit.ui.floating.ui.fullscreen.XmlTextProcessor
 import com.ai.assistance.operit.ui.floating.voice.SpeechInteractionManager
 import com.ai.assistance.operit.util.AppLogger
@@ -16,6 +19,7 @@ import com.ai.assistance.operit.util.TtsSegmenter
 import com.ai.assistance.operit.util.XmlTagStripper
 import com.ai.assistance.operit.util.stream.Stream
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filter
@@ -29,12 +33,21 @@ import kotlinx.coroutines.withTimeoutOrNull
 private const val TAG = "FloatingFullscreenViewModel"
 private const val FULLSCREEN_TTS_CAPTURE_SUPPRESS_MS = 1200L
 
+internal fun fullscreenHasSendContent(text: String, hasFiles: Boolean, captureRequested: Boolean): Boolean =
+    text.isNotBlank() || hasFiles || captureRequested
+
 class FloatingFullscreenModeViewModel(
     private val context: Context,
     private val floatContext: FloatContext,
+    private val target: FloatingComposerTarget,
     private val coroutineScope: CoroutineScope,
     initialWaveActive: Boolean
 ) {
+    // The screen and its recognizer have one lifetime per composer target. A late ASR result,
+    // picker or keyboard callback still belongs to the target that started it.
+    private val modeGeneration = floatContext.windowState?.modeGeneration
+    private fun inOriginalMode() = modeGeneration == floatContext.windowState?.modeGeneration
+    private fun canUseComposer() = inOriginalMode() && floatContext.isComposerTargetCurrent(target)
     // ===== 状态定义 =====
     var aiMessage by mutableStateOf(context.getString(R.string.floating_hold_microphone_to_speak))
     
@@ -46,15 +59,71 @@ class FloatingFullscreenModeViewModel(
     var showBottomControls by mutableStateOf(true)
     var isEditMode by mutableStateOf(false)
     var editableText by mutableStateOf("")
+        private set
+    private var draftBeforeEdit: String? = null
+    private var inputPreparation: Job? = null
     var inputText: String
         get() = floatContext.userMessage
-        set(value) { floatContext.userMessage = value }
+        set(value) { floatContext.updateDraft(target, value) }
     var showDragHints by mutableStateOf(false)
 
     var attachScreenContent by mutableStateOf(false)
     var attachNotifications by mutableStateOf(false)
     var attachLocation by mutableStateOf(false)
-    var hasOcrSelection by mutableStateOf(false)
+
+    private fun captureToggle(kind: AttachmentCapture) = when (kind) {
+        AttachmentCapture.SCREEN -> attachScreenContent
+        AttachmentCapture.NOTIFICATIONS -> attachNotifications
+        AttachmentCapture.LOCATION -> attachLocation
+    }
+
+    /** Turning a toggle off also takes out what it captured for a send that did not go through. */
+    fun setCaptureToggle(kind: AttachmentCapture, on: Boolean) {
+        // From the send tap until the send is taken or refused, what was captured is fixed.
+        if (captureSendInFlight) return
+        when (kind) {
+            AttachmentCapture.SCREEN -> attachScreenContent = on
+            AttachmentCapture.NOTIFICATIONS -> attachNotifications = on
+            AttachmentCapture.LOCATION -> attachLocation = on
+        }
+        if (!on) discardCaptured(kind)
+    }
+
+    private fun discardCaptured(kind: AttachmentCapture) {
+        if (canUseComposer()) target.core.getAttachmentDelegate().discardCaptured(target.chatId, kind)
+    }
+
+    /**
+     * True from a send's tap until it is taken or refused. This screen sends one message at a
+     * time: the send button and the capture toggles wait, and only that send unlocks them.
+     */
+    var captureSendInFlight by mutableStateOf(false)
+        private set
+    @Volatile private var sendAttempt = 0L
+
+    private fun beginSend(): Long? {
+        if (captureSendInFlight) return null
+        captureSendInFlight = true
+        return ++sendAttempt
+    }
+
+    private fun endSend(attempt: Long) {
+        if (attempt == sendAttempt) captureSendInFlight = false
+    }
+
+    /**
+     * What a toggle that is now off captured never goes with a message: a capture left by a send
+     * that did not go through stays only while its toggle is on. Every send from this screen
+     * checks this first.
+     */
+    private fun dropUntoggledCaptures() {
+        AttachmentCapture.entries.forEach { if (!captureToggle(it)) discardCaptured(it) }
+    }
+
+    init {
+        // A reopened screen starts with every toggle off.
+        dropUntoggledCaptures()
+    }
     var isStreamingTtsMuted by mutableStateOf(false)
     
     val isInitialLoad = mutableStateOf(true)
@@ -71,7 +140,10 @@ class FloatingFullscreenModeViewModel(
      var microphoneMuted by mutableStateOf(false)
          private set
      val isPlaybackSuppressed get() = playbackSuppressed
-     val canSendEditedMessage get() = !isAiBusy()
+     val canSendEditedMessage get() = canUseComposer() && !isCurrentChatReadOnly() && !isAiBusy() && !captureSendInFlight
+     private val captureRequested get() = attachScreenContent || attachNotifications || attachLocation
+     val canSendInputMessage get() = canUseComposer() && !isCurrentChatReadOnly() && !captureSendInFlight &&
+         fullscreenHasSendContent(inputText, floatContext.attachments.isNotEmpty(), captureRequested)
      val hasSpeechPlayback get() = speechQueueBusy || speechManager.voiceService.isSpeaking
      private var speechQueueBusy by mutableStateOf(false)
      private var speechQueueGeneration = 0L
@@ -95,32 +167,66 @@ class FloatingFullscreenModeViewModel(
     val speechManager = SpeechInteractionManager(
         context = context,
         coroutineScope = coroutineScope,
-        onSpeechResult = { text, _ -> 
-            // 收到最终语音结果后直接发送，不再写入底部输入框
+        onSpeechResult = result@{ text, _ ->
             val finalText = text.trim()
+            if (!canUseComposer()) {
+                if (finalText.isNotEmpty()) {
+                    retainFloatingVoiceDraft(target, finalText)
+                    if (isWaveActive && !interruptionCapture) floatContext.showSendRejection(null)
+                }
+                return@result
+            }
             if (finalText.isNotEmpty() && !isWaveActive) {
-                inputText = finalText
-                voiceStatus = context.getString(R.string.voice_draft_ready)
-                aiMessage = voiceStatus
+                retainFloatingVoiceDraft(target, finalText)
+                showVoiceDraftReady()
             } else if (finalText.isNotEmpty() && interruptionCapture) {
                 stopSpeaking()
-                editableText = finalText
-                isEditMode = true
+                beginEditing(finalText)
                 interruptionCapture = false
                 voiceStatus = context.getString(R.string.voice_interruption_draft)
             } else if (finalText.isNotEmpty()) {
                 if (isCurrentChatReadOnly()) {
+                    retainFloatingVoiceDraft(target, finalText)
                     aiMessage = context.getString(R.string.floating_chat_subagent_read_only)
+                    voiceStatus = aiMessage
                 } else {
-                    aiMessage = context.getString(R.string.floating_thinking)
-                    coroutineScope.launch {
-                        prepareVoiceCaptureForAiTurn()
-                        try {
-                            maybeAutoAttachByKeyword(finalText)
-                        } catch (_: Exception) {
+                    coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        // Taken before anything is captured: while another message from this screen
+                        // is on its way, nothing is added to the box it is sending from.
+                        val attempt = beginSend() ?: run {
+                            retainFloatingVoiceDraft(target, finalText)
+                            floatContext.showSendRejection(null)
+                            return@launch
                         }
-                        floatContext.onSendMessage?.invoke(finalText, PromptFunctionType.VOICE)
-                        awaitAiTurnAndResumeVoiceCapture()
+                        var handedOff = false
+                        try {
+                            try {
+                                maybeAutoAttachByKeyword(finalText)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                retainFloatingVoiceDraft(target, finalText)
+                                floatContext.showSendRejection(null)
+                                throw e
+                            }
+                            catch (_: Exception) { }
+                            if (!inOriginalMode()) {
+                                retainFloatingVoiceDraft(target, finalText)
+                                floatContext.showSendRejection(null)
+                                return@launch
+                            }
+                            dropUntoggledCaptures()
+                            handedOff = floatContext.sendTo(target, finalText, PromptFunctionType.VOICE, consumeDraft = false, onRejected = { owner ->
+                                endSend(attempt)
+                                retainFloatingVoiceDraft(owner, finalText)
+                            }) {
+                                endSend(attempt)
+                                if (canUseComposer()) {
+                                    prepareVoiceCaptureForAiTurn()
+                                    awaitAiTurnAndResumeVoiceCapture()
+                                }
+                            }
+                        } finally {
+                            if (!handedOff) endSend(attempt)
+                        }
                     }
                 }
             }
@@ -133,6 +239,12 @@ class FloatingFullscreenModeViewModel(
             }
         }
     )
+
+    private fun showVoiceDraftReady() {
+        voiceStatus = context.getString(R.string.voice_draft_ready)
+        aiMessage = voiceStatus
+    }
+
     
     // 代理属性，方便 UI 访问
     val isRecording: Boolean get() = speechManager.isRecording
@@ -193,9 +305,8 @@ class FloatingFullscreenModeViewModel(
      * sends as well; stopping here keeps this surface from waiting for a turn that cannot start.
      */
     private fun isCurrentChatReadOnly(): Boolean {
-        val core = floatContext.chatService?.getChatCore() ?: return false
-        val chatId = core.currentChatId.value ?: return false
-        return core.chatHistories.value.firstOrNull { it.id == chatId }.isReadOnlyTranscript()
+        val chatId = target.chatId ?: return false
+        return target.core.chatHistories.value.firstOrNull { it.id == chatId }.isReadOnlyTranscript()
     }
 
     private fun shouldInterceptCenterAvatarClick(): Boolean {
@@ -424,7 +535,7 @@ class FloatingFullscreenModeViewModel(
     // ===== 语音交互 =====
 
     fun startVoiceCapture(interruption: Boolean = false) {
-        if (microphoneMuted) return
+        if (microphoneMuted || !canUseComposer()) return
         interruptionCapture = interruption
         interruptionSpeechDetected = false
         if (!interruption) playbackSuppressed = false
@@ -519,6 +630,7 @@ class FloatingFullscreenModeViewModel(
     }
 
     fun handleRecognitionResult(resultText: String, isFinal: Boolean) {
+        if (!canUseComposer()) return
         if (isWaveActive && !interruptionCapture && System.currentTimeMillis() < suppressRecognitionUntilMs) {
             return
         }
@@ -661,13 +773,30 @@ class FloatingFullscreenModeViewModel(
     // ===== 编辑模式 =====
 
     fun enterEditMode(text: String) {
+        if (!canUseComposer()) return
         coroutineScope.launch { speechManager.stopListening(isCancel = true) }
-        editableText = text
-        isEditMode = true
+        beginEditing(text)
         aiMessage = context.getString(R.string.floating_edit_your_message)
+    }
+
+    private fun beginEditing(text: String) {
+        draftBeforeEdit = inputText.takeIf { it.isEmpty() || it == text }
+        isEditMode = true
+        editableText = text
+        if (draftBeforeEdit != null) inputText = text
+    }
+
+    fun updateEditedText(text: String) {
+        if (!canUseComposer()) return
+        if (draftBeforeEdit != null && inputText == editableText) inputText = text
+        editableText = text
     }
     
     fun exitEditMode(resumeListening: Boolean = true) {
+        draftBeforeEdit?.let { previous ->
+            if (canUseComposer() && inputText == editableText) inputText = previous
+        }
+        draftBeforeEdit = null
         isEditMode = false
         editableText = ""
         aiMessage = context.getString(R.string.floating_hold_microphone_to_speak)
@@ -677,107 +806,154 @@ class FloatingFullscreenModeViewModel(
     }
     
     fun sendEditedMessage() {
+        if (!canUseComposer()) {
+            if (editableText.isNotBlank()) {
+                retainFloatingVoiceDraft(target, editableText)
+                floatContext.showSendRejection(null)
+            }
+            return
+        }
         if (isAiBusy()) {
             voiceStatus = context.getString(R.string.voice_draft_wait)
             return
         }
         if (isCurrentChatReadOnly()) {
             aiMessage = context.getString(R.string.floating_chat_subagent_read_only)
-            isEditMode = false
-            editableText = ""
             return
         }
         if (editableText.isNotBlank()) {
-            playbackSuppressed = false
-            prepareVoiceCaptureForAiTurn()
-            floatContext.onSendMessage?.invoke(editableText, PromptFunctionType.VOICE)
-            awaitAiTurnAndResumeVoiceCapture()
-            isEditMode = false
-            editableText = ""
-            aiMessage = context.getString(R.string.floating_thinking)
+            val submitted = editableText
+            val attempt = beginSend() ?: run {
+                voiceStatus = context.getString(R.string.voice_draft_wait)
+                return
+            }
+            dropUntoggledCaptures()
+            val sent = floatContext.sendTo(target, submitted, PromptFunctionType.VOICE, consumeDraft = draftBeforeEdit != null, onRejected = { owner ->
+                endSend(attempt)
+                retainFloatingVoiceDraft(owner, submitted)
+            }) {
+                endSend(attempt)
+                if (canUseComposer()) {
+                    playbackSuppressed = false
+                    prepareVoiceCaptureForAiTurn()
+                    awaitAiTurnAndResumeVoiceCapture()
+                    if (editableText == submitted) {
+                        draftBeforeEdit = null
+                        isEditMode = false
+                        editableText = ""
+                    }
+                    aiMessage = context.getString(R.string.floating_thinking)
+                }
+            }
+            if (!sent) endSend(attempt)
         }
     }
     
     fun sendInputMessage() {
-        val text = inputText.trim()
-        if (text.isEmpty() && !attachScreenContent && !attachNotifications && !attachLocation && !hasOcrSelection) return
+        if (!canUseComposer()) {
+            floatContext.showSendRejection(null)
+            return
+        }
+        if (inputPreparation?.isActive == true) return
+        val text = inputText
+        val hasFiles = target.core.getAttachmentDelegate().attachmentsFor(target.chatId).isNotEmpty()
+        if (!fullscreenHasSendContent(text, hasFiles, captureRequested)) return
         if (isCurrentChatReadOnly()) {
             aiMessage = context.getString(R.string.floating_chat_subagent_read_only)
-            inputText = ""
             return
         }
 
-        // 立即清理UI状态，不等待协程
-        playbackSuppressed = false
         val shouldCaptureScreen = attachScreenContent
         val shouldCaptureNotifications = attachNotifications
         val shouldCaptureLocation = attachLocation
-        
-        inputText = ""
-        attachScreenContent = false
-        attachNotifications = false
-        attachLocation = false
-        hasOcrSelection = false
-        aiMessage = context.getString(R.string.floating_thinking)
 
-        prepareVoiceCaptureForAiTurn()
-
-        coroutineScope.launch {
+        val attempt = beginSend() ?: return
+        inputPreparation = coroutineScope.launch {
+            var handedOff = false
             try {
-                maybeAutoAttachByKeyword(text)
-            } catch (_: Exception) {
-            }
-            try {
-                val attachmentDelegate = floatContext.chatService?.getChatCore()?.getAttachmentDelegate()
-                if (shouldCaptureScreen) {
-                    attachmentDelegate?.captureScreenContent()
-                }
-                if (shouldCaptureNotifications) {
-                    attachmentDelegate?.captureNotifications()
-                }
-                if (shouldCaptureLocation) {
-                    attachmentDelegate?.captureLocation()
-                }
-                // hasOcrSelection 的附件已经在 FloatingScreenOcrScreen 中添加了
-            } catch (_: Exception) {
-            }
+                try {
+                    maybeAutoAttachByKeyword(text)
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { }
+                try {
+                    val attachments = target.core.getAttachmentDelegate()
+                    if (shouldCaptureScreen && canUseComposer()) {
+                        // A send that did not go through left its capture; this one takes a fresh one.
+                        discardCaptured(AttachmentCapture.SCREEN)
+                        attachments.captureScreenContent(target.chatId, AttachmentCapture.SCREEN)
+                    }
+                    if (shouldCaptureNotifications && canUseComposer()) {
+                        discardCaptured(AttachmentCapture.NOTIFICATIONS)
+                        attachments.captureNotifications(target = target.chatId, capture = AttachmentCapture.NOTIFICATIONS)
+                    }
+                    if (shouldCaptureLocation && canUseComposer()) {
+                        discardCaptured(AttachmentCapture.LOCATION)
+                        attachments.captureLocation(target = target.chatId, capture = AttachmentCapture.LOCATION)
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { }
+                dropUntoggledCaptures()
 
-            floatContext.onSendMessage?.invoke(text, PromptFunctionType.VOICE)
-            awaitAiTurnAndResumeVoiceCapture()
+                if (!inOriginalMode()) {
+                    floatContext.showSendRejection(null)
+                    return@launch
+                }
+                handedOff = floatContext.sendTo(target, text, PromptFunctionType.VOICE,
+                    onRejected = { endSend(attempt) }) {
+                    endSend(attempt)
+                    if (canUseComposer()) {
+                        if (shouldCaptureScreen) attachScreenContent = false
+                        if (shouldCaptureNotifications) attachNotifications = false
+                        if (shouldCaptureLocation) attachLocation = false
+                        playbackSuppressed = false
+                        aiMessage = context.getString(R.string.floating_thinking)
+                        prepareVoiceCaptureForAiTurn()
+                        awaitAiTurnAndResumeVoiceCapture()
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // Leaving the screen stopped it before it was handed over: say it did not go out.
+                if (!handedOff) floatContext.showSendRejection(null)
+                throw e
+            } finally {
+                // Refused on the spot, or never handed over: the toggles can change again.
+                if (!handedOff) endSend(attempt)
+            }
         }
     }
 
     private suspend fun maybeAutoAttachByKeyword(text: String) {
-        if (text.isBlank()) return
+        if (text.isBlank() || !canUseComposer()) return
 
         wakePrefs.migrateVoiceAutoAttachItemsIfNeeded()
 
         val enabled = wakePrefs.voiceAutoAttachEnabledFlow.first()
         if (!enabled) return
 
-        val attachmentDelegate = floatContext.chatService?.getChatCore()?.getAttachmentDelegate() ?: return
+        val attachmentDelegate = target.core.getAttachmentDelegate()
 
         val items = wakePrefs.voiceAutoAttachItemsFlow.first()
         items
             .asSequence()
             .filter { it.enabled }
             .forEach { item ->
+                if (!canUseComposer()) return
                 val keywordConfig = item.keywords.trim()
                 if (keywordConfig.isBlank()) return@forEach
                 if (!matchesAnyKeyword(text, keywordConfig)) return@forEach
 
                 when (item.type) {
                     WakeWordPreferences.VoiceAutoAttachType.SCREEN_OCR -> {
-                        attachmentDelegate.captureScreenContent()
+                        attachmentDelegate.captureScreenContent(target.chatId)
                     }
                     WakeWordPreferences.VoiceAutoAttachType.NOTIFICATIONS -> {
-                        attachmentDelegate.captureNotifications()
+                        attachmentDelegate.captureNotifications(target = target.chatId)
                     }
                     WakeWordPreferences.VoiceAutoAttachType.LOCATION -> {
-                        attachmentDelegate.captureLocation()
+                        attachmentDelegate.captureLocation(target = target.chatId)
                     }
                     WakeWordPreferences.VoiceAutoAttachType.TIME -> {
-                        attachmentDelegate.captureCurrentTime()
+                        attachmentDelegate.captureCurrentTime(target.chatId)
                     }
                 }
             }
@@ -799,8 +975,9 @@ class FloatingFullscreenModeViewModel(
  fun rememberFloatingFullscreenModeViewModel(
      context: Context,
      floatContext: FloatContext,
+     target: FloatingComposerTarget,
      coroutineScope: CoroutineScope,
      initialWaveActive: Boolean
- ) = remember(context, initialWaveActive) {
-     FloatingFullscreenModeViewModel(context, floatContext, coroutineScope, initialWaveActive)
+ ) = remember(context, floatContext, target, coroutineScope, initialWaveActive) {
+     FloatingFullscreenModeViewModel(context, floatContext, target, coroutineScope, initialWaveActive)
  }

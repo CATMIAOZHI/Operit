@@ -4,6 +4,8 @@ import androidx.room.withTransaction
 import com.ai.assistance.operit.data.db.AppDatabase
 import com.ai.assistance.operit.data.model.ChatEntity
 import com.ai.assistance.operit.data.model.ChatKind
+import com.ai.assistance.operit.data.model.MessageEntity
+import com.ai.assistance.operit.data.model.MessageVariantEntity
 import com.ai.assistance.operit.data.model.SubagentRunEntity
 import com.ai.assistance.operit.data.model.SubagentRunStatus
 import java.util.UUID
@@ -88,41 +90,10 @@ internal class ChatBranchRepository(
         copiedSourceChatIds: MutableSet<String>,
         copiedChatIds: MutableMap<String, String>,
     ): Int {
-        val referencedCallIds =
-            extractPersistedToolCallIds(
-                buildList {
-                    addAll(
-                        chatContentDao
-                            .getMessagesForChatInRangeAsc(
-                                chatId = sourceParentChatId,
-                                afterTimestampExclusive = null,
-                                beforeTimestampExclusive = null,
-                                upToTimestampInclusive = upToTimestampInclusive,
-                            )
-                            .map { it.content }
-                    )
-                    addAll(
-                        chatContentDao
-                            .getVariantsForChat(sourceParentChatId)
-                            .asSequence()
-                            .filter {
-                                upToTimestampInclusive == null ||
-                                    it.messageTimestamp <= upToTimestampInclusive
-                            }
-                            .map { it.content }
-                    )
-                }
-            )
-        if (referencedCallIds.isEmpty()) return 0
-
+        val matchedRunIds = findReferencedRunIds(sourceParentChatId, upToTimestampInclusive)
+        if (matchedRunIds.isEmpty()) return 0
         var copiedCount = 0
         val taskIdRemap = mutableMapOf<String, String>()
-        // Filter with lightweight summaries first so unrelated runs never load agentConfigSnapshot,
-        // and release the summary list before recursing into child subagent trees.
-        val matchedRunIds =
-            subagentRunDao
-                .getSummariesByParentChatId(sourceParentChatId)
-                .mapNotNull { run -> run.id.takeIf { run.parentToolCallId in referencedCallIds } }
         val childrenToClone = mutableListOf<Pair<String, String>>()
         for (runId in matchedRunIds) {
             val sourceRun = subagentRunDao.getById(runId) ?: continue
@@ -173,23 +144,71 @@ internal class ChatBranchRepository(
         return copiedCount
     }
 
+    private suspend fun findReferencedRunIds(chatId: String, cutoff: Long?): List<String> {
+        val runs = subagentRunDao.getSummariesByParentChatId(chatId)
+        val remaining = runs.mapNotNullTo(mutableSetOf()) { it.parentToolCallId?.takeIf(String::isNotBlank) }
+        if (remaining.isEmpty()) return emptyList()
+        val matched = mutableSetOf<String>()
+        fun scan(content: String) {
+            for (id in persistedToolCallIds(content)) {
+                if (remaining.remove(id)) matched.add(id)
+                if (remaining.isEmpty()) break
+            }
+        }
+        visitPages(chatId, cutoff ?: Long.MAX_VALUE, remaining::isEmpty, { scan(it.content) }, { scan(it.content) })
+        return runs.mapNotNull { run -> run.id.takeIf { run.parentToolCallId in matched } }
+    }
+
+    private suspend fun visitPages(
+        chatId: String,
+        cutoff: Long,
+        done: () -> Boolean,
+        onMessage: suspend (MessageEntity) -> Unit,
+        onVariant: suspend (MessageVariantEntity) -> Unit,
+    ) {
+        var time = Long.MIN_VALUE
+        var id = Long.MIN_VALUE
+        val pageSize = 8
+        while (!done()) {
+            val page = chatContentDao.getMessagesForChatPageAsc(chatId, time, id, pageSize, cutoff)
+            for (row in page) {
+                onMessage(row)
+                if (done()) return
+            }
+            if (page.size < pageSize) break
+            time = page.last().timestamp
+            id = page.last().messageId
+        }
+        time = Long.MIN_VALUE
+        var index = Int.MIN_VALUE
+        while (!done()) {
+            val page = chatContentDao.getVariantPage(chatId, time, index, cutoff, pageSize)
+            for (row in page) {
+                onVariant(row)
+                if (done()) return
+            }
+            if (page.size < pageSize) break
+            time = page.last().messageTimestamp
+            index = page.last().variantIndex
+        }
+    }
+
     private suspend fun remapCopiedTaskIds(
         targetChatId: String,
         taskIdRemap: Map<String, String>,
     ) {
         if (taskIdRemap.isEmpty()) return
-        chatContentDao.getMessagesForChat(targetChatId).forEach { message ->
+        visitPages(targetChatId, Long.MAX_VALUE, { false }, { message ->
             val content = remapPersistedTaskIds(message.content, taskIdRemap)
             if (content != message.content) {
                 messageDao.updateMessage(message.copy(content = content))
             }
-        }
-        chatContentDao.getVariantsForChat(targetChatId).forEach { variant ->
+        }, { variant ->
             val content = remapPersistedTaskIds(variant.content, taskIdRemap)
             if (content != variant.content) {
                 messageVariantDao.updateVariant(variant.copy(content = content))
             }
-        }
+        })
     }
 
     private suspend fun copyMessagesAndVariants(
@@ -240,15 +259,8 @@ private val persistedToolCallIdAttribute =
         RegexOption.IGNORE_CASE,
     )
 
-internal fun extractPersistedToolCallIds(contents: Iterable<String>): Set<String> =
-    contents
-        .asSequence()
-        .flatMap { content ->
-            persistedToolCallIdAttribute
-                .findAll(content)
-                .mapNotNull { match -> match.groupValues.getOrNull(1)?.takeIf(String::isNotBlank) }
-        }
-        .toSet()
+internal fun persistedToolCallIds(content: String): Sequence<String> =
+    persistedToolCallIdAttribute.findAll(content).map { it.groupValues[1] }.filter(String::isNotBlank)
 
 internal fun remapPersistedTaskIds(
     content: String,

@@ -12,9 +12,17 @@ import androidx.compose.runtime.Stable
  * 4. 适用于流式内容构建场景
  */
 class SmartString(initialContent: String = "") {
-    private val builder = StringBuilder(initialContent)
-    private var cachedString: String? = if (initialContent.isEmpty()) "" else initialContent
-    private var lastLength = initialContent.length
+    private var builder: StringBuilder? = null
+    private var cachedString: String? = initialContent
+
+    private fun writable(): StringBuilder =
+        builder ?: StringBuilder(checkNotNull(cachedString)).also { builder = it }
+
+    /** Parsed static nodes keep their immutable text. A later edit can reopen the builder. */
+    internal fun compact() {
+        toString()
+        builder = null
+    }
     
     /**
      * 追加字符串内容
@@ -23,7 +31,7 @@ class SmartString(initialContent: String = "") {
      */
     operator fun plus(content: String): SmartString {
         if (content.isNotEmpty()) {
-            builder.append(content)
+            writable().append(content)
             cachedString = null // 标记缓存失效
         }
         return this
@@ -35,7 +43,7 @@ class SmartString(initialContent: String = "") {
      * @return 返回自身以支持链式调用
      */
     operator fun plus(char: Char): SmartString {
-        builder.append(char)
+        writable().append(char)
         cachedString = null // 标记缓存失效
         return this
     }
@@ -45,63 +53,53 @@ class SmartString(initialContent: String = "") {
      * @return 字符串表示
      */
     override fun toString(): String {
-        val currentLength = builder.length
-        
-        // 如果长度没变且有缓存，直接返回缓存
-        if (currentLength == lastLength && cachedString != null) {
-            return cachedString!!
-        }
-        
-        // 内容已变化，重新生成字符串并缓存
-        lastLength = currentLength
-        cachedString = builder.toString()
-        return cachedString!!
+        return cachedString ?: checkNotNull(builder).toString().also { cachedString = it }
     }
     
     /**
      * 获取当前长度
      */
     val length: Int
-        get() = builder.length
+        get() = builder?.length ?: checkNotNull(cachedString).length
     
     /**
      * 判断是否为空
      */
-    fun isEmpty(): Boolean = builder.isEmpty()
+    fun isEmpty(): Boolean = length == 0
     
     /**
      * 判断是否非空
      */
-    fun isNotEmpty(): Boolean = builder.isNotEmpty()
+    fun isNotEmpty(): Boolean = length != 0
     
     /**
      * 清空内容
      */
     fun clear() {
-        builder.clear()
+        builder?.clear()
         cachedString = ""
-        lastLength = 0
     }
 
     /** Truncates accumulated content without creating an immutable String snapshot. */
     fun truncate(length: Int): SmartString {
-        require(length in 0..builder.length) {
-            "truncate length $length is outside 0..${builder.length}"
+        require(length in 0..this.length) {
+            "truncate length $length is outside 0..${this.length}"
         }
-        if (length != builder.length) {
-            builder.setLength(length)
-            cachedString = if (length == 0) "" else null
-            lastLength = length
+        if (length != this.length) {
+            val current = builder
+            if (current == null) cachedString = checkNotNull(cachedString).substring(0, length)
+            else {
+                current.setLength(length)
+                cachedString = if (length == 0) "" else null
+            }
         }
         return this
     }
 
     /** Replaces accumulated content while preserving this buffer instance. */
     fun replace(content: String): SmartString {
-        builder.clear()
-        builder.append(content)
+        builder?.apply { clear(); append(content) }
         cachedString = content
-        lastLength = content.length
         return this
     }
     
@@ -109,12 +107,15 @@ class SmartString(initialContent: String = "") {
      * 截取字符串
      */
     fun take(n: Int): String {
-        return if (n >= builder.length) {
+        return if (n >= length) {
             toString()
         } else {
-            builder.substring(0, n)
+            builder?.substring(0, n) ?: checkNotNull(cachedString).substring(0, n)
         }
     }
+
+    fun substringFrom(start: Int): String =
+        builder?.substring(start) ?: checkNotNull(cachedString).substring(start)
     
     /**
      * 追加内容（兼容 StringBuilder 风格）

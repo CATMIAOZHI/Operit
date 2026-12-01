@@ -21,7 +21,6 @@ import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.data.model.AttachmentInfo
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.InputProcessingState
-import com.ai.assistance.operit.data.model.PromptFunctionType
 import com.ai.assistance.operit.services.FloatingChatService
 import com.ai.assistance.operit.services.floating.FloatingWindowState
 import com.ai.assistance.operit.ui.features.chat.components.ChatToastHost
@@ -84,11 +83,11 @@ fun FloatingChatWindow(
         currentX: Float = 0f,
         currentY: Float = 0f,
         saveWindowState: (() -> Unit)? = null,
-        onSendMessage: ((String, PromptFunctionType) -> Unit)? = null,
+        onSendMessage: FloatingSend? = null,
         onCancelMessage: (() -> Unit)? = null,
-        onAttachmentRequest: ((String) -> Unit)? = null,
+        onAttachmentRequest: FloatingAttachmentAction? = null,
         attachments: List<AttachmentInfo> = emptyList(),
-        onRemoveAttachment: ((String) -> Unit)? = null,
+        onRemoveAttachment: FloatingAttachmentAction? = null,
         onInputFocusRequest: ((Boolean) -> Unit)? = null,
         chatService: FloatingChatService? = null,
         windowState: FloatingWindowState? = null,
@@ -125,9 +124,27 @@ fun FloatingChatWindow(
                     windowState = windowState,
                     inputProcessingState = inputProcessingState
             )
-    val chatCore = chatService?.getChatCore()
-    val selectedChatId = chatCore?.currentChatId?.collectAsState()?.value
-    SideEffect { floatContext.draftKey = selectedChatId.orEmpty() }
+    val chatCore = chatService?.getChatCoreOrNull()
+    val selectedChatId = key(chatCore) { chatCore?.currentChatId?.collectAsState()?.value }
+    val composerTarget = key(chatCore) {
+        val history = chatCore?.getChatHistoryDelegate()
+        val shown = history?.displayedChatId?.collectAsState()?.value
+        val opening = history?.openingChatId?.collectAsState()?.value
+        val resolved = history?.initialSelectionResolved?.collectAsState()?.value
+        val generation = history?.selectionGeneration?.collectAsState()?.value
+        if (chatCore != null && chatService != null && generation != null &&
+            com.ai.assistance.operit.services.core.chatWindowReady(selectedChatId, shown, opening, resolved))
+            FloatingComposerTarget(chatCore, selectedChatId, generation, chatService.routeGeneration) else null
+    }
+    SideEffect {
+        if (composerTarget != floatContext.composerTarget) {
+            floatContext.showAttachmentPanel = false
+            floatContext.showPackageSelector = false
+            floatContext.packageSelectorTarget = null
+        }
+        floatContext.composerTarget = composerTarget
+        floatContext.attachments = composerTarget?.let { it.core.getAttachmentDelegate().attachmentsFor(it.chatId) }.orEmpty()
+    }
     val toastEventState =
         chatCore?.getUiStateDelegate()?.toastEvent?.collectAsState(initial = null)
             ?: remember { mutableStateOf<String?>(null) }

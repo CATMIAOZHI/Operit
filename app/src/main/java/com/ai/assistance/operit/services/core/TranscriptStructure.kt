@@ -8,7 +8,9 @@ internal data class TranscriptTurn(
     val finalTimestamp: Long,
     val memberTimestamps: Set<Long>,
     val durationMs: Long,
-)
+) {
+    val steps: List<Long> by lazy { memberTimestamps.filter { it != finalTimestamp }.sorted() }
+}
 
 /** Rows written by the app to report the transcript rather than to take part in a turn. */
 internal const val TRANSCRIPT_SUMMARY_SENDER: String = "summary"
@@ -106,6 +108,10 @@ internal class TranscriptStructure(val rows: List<ChatMessageProcessMetadata>) {
         topLevelRows = rows.filter { row ->
             turnByTimestamp[row.timestamp]?.let { it.finalTimestamp == row.timestamp } ?: true
         }
+    }
+
+    val turnByKey: Map<Long, TranscriptTurn> by lazy {
+        buildMap { for (turn in turns) if (!containsKey(turn.key)) put(turn.key, turn) }
     }
 
     /**

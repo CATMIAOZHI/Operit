@@ -25,7 +25,7 @@ internal fun ChatHistory?.isReadOnlyTranscript(): Boolean =
 /** Applies the read-only transcript rule to the chat the floating surface currently displays. */
 @Composable
 internal fun rememberIsReadOnlyTranscript(floatContext: FloatContext): Boolean {
-    val core = floatContext.chatService?.getChatCore() ?: return false
+    val core = floatContext.chatService?.getChatCoreOrNull() ?: return false
     val histories by core.chatHistories.collectAsState(initial = emptyList())
     val currentChatId by core.currentChatId.collectAsState(initial = null)
     return remember(histories, currentChatId) {

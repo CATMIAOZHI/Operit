@@ -1259,7 +1259,9 @@ class StandardChatManagerTool(private val context: Context) {
     /**
      * 启动对话服务
      */
-    suspend fun startChatService(tool: AITool): ToolResult {
+    suspend fun startChatService(tool: AITool): ToolResult = startChatService(tool, null)
+
+    internal suspend fun startChatService(tool: AITool, screenOcrChatId: String?): ToolResult {
         return try {
             val initialModeParam = tool.parameters.find { it.name == "initial_mode" }?.value?.trim()
             val autoEnterVoiceChatParam =
@@ -1334,6 +1336,11 @@ class StandardChatManagerTool(private val context: Context) {
             val intent = Intent(appContext, FloatingChatService::class.java)
             if (initialMode != null) {
                 intent.putExtra("INITIAL_MODE", initialMode.name)
+            }
+            if (initialMode == FloatingMode.SCREEN_OCR && screenOcrChatId != null) {
+                checkChatScope(screenOcrChatId)
+                intent.putExtra(FloatingChatService.EXTRA_CHAT_SLOT, ChatRuntimeSlot.FLOATING.name)
+                intent.putExtra(FloatingChatService.EXTRA_CHAT_ID, screenOcrChatId)
             }
             if (autoEnterVoiceChat == true) {
                 intent.putExtra(FloatingChatService.EXTRA_AUTO_ENTER_VOICE_CHAT, true)
@@ -1411,9 +1418,11 @@ class StandardChatManagerTool(private val context: Context) {
     /**
      * 创建新的对话
      */
-    suspend fun createNewChat(tool: AITool): ToolResult {
+    suspend fun createNewChat(tool: AITool): ToolResult = createNewChat(tool, null)
+
+    internal suspend fun createNewChat(tool: AITool, targetCore: ChatServiceCore?): ToolResult {
         return try {
-            if (!ensureServiceConnected()) {
+            if (targetCore == null && !ensureServiceConnected()) {
                 return ToolResult(
                     toolName = tool.name,
                     success = false,
@@ -1422,7 +1431,7 @@ class StandardChatManagerTool(private val context: Context) {
                 )
             }
 
-            val core = chatCore ?: return ToolResult(
+            val core = targetCore ?: chatCore ?: return ToolResult(
                 toolName = tool.name,
                 success = false,
                 result = ChatCreationResultData(chatId = ""),

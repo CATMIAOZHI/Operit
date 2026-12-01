@@ -44,6 +44,7 @@ import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.ActivePrompt
 
 import com.ai.assistance.operit.data.preferences.UserPreferencesManager
+import com.ai.assistance.operit.data.repository.ChatHistoryManager
 import com.ai.assistance.operit.ui.features.chat.viewmodel.ChatViewModel
 import com.ai.assistance.operit.ui.features.chat.viewmodel.ChatHistoryDisplayMode
 import com.ai.assistance.operit.ui.features.chat.components.style.bubble.BubbleImageStyleConfig
@@ -52,6 +53,7 @@ import com.ai.assistance.operit.ui.features.chat.components.style.cursor.CursorS
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
@@ -86,13 +88,23 @@ private data class MessageRevertRequest(
     val index: Int,
     val removesToolCalls: Boolean,
     val editedContent: String? = null,
+    val targetTimestamp: Long? = null,
+    /** For an edit: the history the confirmation was read from; the edit fails if it changed. */
+    val tail: com.ai.assistance.operit.data.dao.ChatContentDao.TailMark? = null,
+    /** For an edit: the chat and the text the row had when the editor opened. */
+    val chatId: String? = null,
+    val originalContent: String? = null,
 )
+
+/** The row an editor was opened on, fixed then, so a later window refresh cannot swap it. */
+private data class EditTarget(val chatId: String, val timestamp: Long, val originalContent: String)
 
 @SuppressLint("UnusedBoxWithConstraintsScope")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreenContent(
         modifier: Modifier = Modifier,
+        admissionAllowed: () -> Boolean,
         paddingValues: PaddingValues,
         bottomInset: Dp = 0.dp,
          actualViewModel: ChatViewModel,
@@ -165,6 +177,11 @@ fun ChatScreenContent(
 
     // Multi-select mode state
     var isMultiSelectMode by remember { mutableStateOf(false) }
+    if (isMultiSelectMode) DisposableEffect(currentChatId) {
+        val viewport = com.ai.assistance.operit.services.core.TranscriptViewport
+        viewport.beginSelection(currentChatId)
+        onDispose { viewport.endSelection(currentChatId) }
+    }
     val selectionScope = androidx.compose.runtime.rememberCoroutineScope()
     val transcriptSelection = remember(currentChatId) { TranscriptSelection(selectionScope) }
     var selectedMessageIndices by transcriptSelection.forMessages(chatHistory)
@@ -362,15 +379,67 @@ fun ChatScreenContent(
     var exportErrorMessage by remember { mutableStateOf<String?>(null) }
     var webContentDir by remember { mutableStateOf<File?>(null) }
     var editingMessageType by remember { mutableStateOf<String?>(null) }
+    var editingTarget by remember { mutableStateOf<EditTarget?>(null) }
     // 这一轮回复里的协作消息：它们各自是独立消息，编辑器里按发生顺序作为内容片段呈现。
     val editingMemoryFragments = remember { mutableStateOf<List<MemoryEditFragment>>(emptyList()) }
     var pendingRollback by remember { mutableStateOf<MessageRevertRequest?>(null) }
     var pendingRewind by remember { mutableStateOf<MessageRevertRequest?>(null) }
+    // The edit-and-resend check lives with this screen: if the screen goes while it reads, the
+    // check is cancelled and the edit goes back to its chat instead of to a confirmation no one sees.
+    val editCheckScope = rememberCoroutineScope()
+    // One edit-and-resend at a time: a second one while a check or confirmation waits goes back to its chat.
+    val editCheckJob = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
+    var memorySaveInFlight by remember { mutableStateOf(false) }
+    /** A confirmation that can no longer be shown here: its edit goes back to its own chat, said once. */
+    fun dropPendingRewind() {
+        val pending = pendingRewind ?: return
+        pendingRewind = null
+        val chatId = pending.chatId
+        val edited = pending.editedContent
+        if (chatId != null && edited != null) actualViewModel.refuseEditResend(chatId, edited)
+    }
+    LaunchedEffect(currentChatId) {
+        if (pendingRewind?.chatId != currentChatId) dropPendingRewind()
+    }
+    // The screen going away with a confirmation still shown: its edit goes back to its chat.
+    DisposableEffect(Unit) {
+        onDispose { dropPendingRewind() }
+    }
     val hasOlderDisplayHistory by actualViewModel.hasOlderDisplayHistory.collectAsState()
     val processMetadata by actualViewModel.processMetadata.collectAsState()
     val displayedChatId by actualViewModel.displayedChatId.collectAsState()
+    val openingChatId by actualViewModel.openingChatId.collectAsState()
+    val initialLoadFailure by actualViewModel.initialLoadFailure.collectAsState()
+    val retryTranscript: (() -> Unit)? = initialLoadFailure?.takeIf {
+        it.matchesSelection(currentChatId, openingChatId, expectedChatId)
+    }?.let { failure -> { actualViewModel.retryInitialLoad(failure) } }
     val hasNewerDisplayHistory by actualViewModel.hasNewerDisplayHistory.collectAsState()
     val isLoadingDisplayWindow by actualViewModel.isLoadingDisplayWindow.collectAsState()
+    val transcriptReady = displayedChatId == currentChatId && (openingChatId == null || openingChatId == currentChatId) &&
+        (expectedChatId == null || currentChatId == expectedChatId)
+    val developerView = lockTranscript && LocalShowHiddenChatRows.current && transcriptReady
+    // The floating window may be showing the same core. Its physical page stays intact while the
+    // read-only developer view also shows the final answer of a process cut by that page.
+    val displayedRows = if (developerView) key(currentChatId) {
+        val timestamps = remember(chatHistory) { chatHistory.mapTo(hashSetOf()) { it.timestamp } }
+        val missing = remember(timestamps, processMetadata) {
+            actualViewModel.missingOrbitProcessFinals(currentChatId, timestamps)
+        }
+        if (missing.isEmpty()) chatHistory else {
+            val manager = remember(context) { ChatHistoryManager.getInstance(context) }
+            val finals by key(missing) {
+                produceState(emptyList<ChatMessage>(), processMetadata) {
+                    value = manager.loadChatMessagesByTimestamps(currentChatId, missing)
+                }
+            }
+            remember(chatHistory, finals) {
+                if (finals.isEmpty()) chatHistory else (chatHistory + finals).sortedBy { it.timestamp }
+            }
+        }
+    } else chatHistory
+    val loadProcess: suspend (Long, Boolean) -> Unit = if (developerView) {
+        { key, earlier -> actualViewModel.loadDeveloperTranscriptProcess(currentChatId, key, earlier) }
+    } else actualViewModel::loadTranscriptProcess
     
     // 监听朗读状态
     val isSpeechSessionActive by actualViewModel.isSpeechSessionActive.collectAsState()
@@ -384,7 +453,7 @@ fun ChatScreenContent(
             editingMessageIndex.value = null
             editingMemoryFragments.value = emptyList()
             pendingRollback = null
-            pendingRewind = null
+            dropPendingRewind()
         }
     }
     LaunchedEffect(isSpeechSessionActive, isSpeechPaused, isAutoReadEnabled) {
@@ -395,6 +464,9 @@ fun ChatScreenContent(
     }
     // 打开编辑器的那一刻才去读这一轮的协作消息，所以回调本身可以一直复用，不受转录刷新影响。
     val latestChatHistory by rememberUpdatedState(chatHistory)
+    val latestChatId by rememberUpdatedState(currentChatId)
+    val latestTranscriptLocked by rememberUpdatedState(transcriptLocked)
+    val latestAdmission by rememberUpdatedState(admissionAllowed)
     val orbitLookForEdit by rememberUpdatedState(LocalOrbitChatLook.current)
     val onSelectMessageToEditCallback = remember(
         editingMessageIndex,
@@ -414,6 +486,7 @@ fun ChatScreenContent(
             editingMessageIndex.value = index
             editingMessageContent.value = (stored ?: message).content
             editingMessageType = senderType
+            editingTarget = EditTarget(latestChatId, message.timestamp, (stored ?: message).content)
             editingMemoryFragments.value =
                 if (senderType == "ai") {
                     collaborationMemoryFragments(source, index, includeAssistant = true)
@@ -451,18 +524,20 @@ fun ChatScreenContent(
         val failed by failedFlow.collectAsState()
         val timestamps = failed[currentChatId].orEmpty()
         val latestScroll by androidx.compose.runtime.rememberUpdatedState(onAutoScrollToBottomChange)
-        remember(timestamps, actualViewModel) {
+        remember(timestamps, actualViewModel, currentChatId, admissionAllowed) {
             OrbitUnsentMessages(timestamps) { message ->
                 // Follow the chat again, so the reply that comes is in view.
-                if (actualViewModel.resendUnsentMessage(message)) latestScroll(true)
+                if (actualViewModel.resendUnsentMessage(currentChatId, message, admissionAllowed)) latestScroll(true)
             }
         }
     } else null
     androidx.compose.runtime.CompositionLocalProvider(
         com.ai.assistance.operit.ui.common.dynamicui.LocalDynamicUiSubmit provides
-            if (transcriptLocked) null else actualViewModel::submitDynamicUi,
+            if (transcriptLocked) null else { owner, text -> actualViewModel.submitDynamicUi(owner, text, admissionAllowed) },
         com.ai.assistance.operit.ui.features.orbit.LocalOrbitOptionSend provides
-            if (transcriptLocked) null else actualViewModel::sendOrbitOption,
+            if (transcriptLocked) null else { id, text, waiting, onLost ->
+                actualViewModel.sendOrbitOption(id, text, waiting, onLost, admissionAllowed)
+            },
         LocalOrbitUnsentMessages provides unsentInChat,
     ) {
     Box(modifier = modifier.fillMaxSize().padding(paddingValues)) {
@@ -472,7 +547,7 @@ fun ChatScreenContent(
             // 覆盖模式：Header浮动在ChatArea之上
             Box(modifier = Modifier.fillMaxSize()) {
                 ChatArea(
-                        chatHistory = chatHistory,
+                        chatHistory = displayedRows,
                         currentChatId = currentChatId,
                         isLoading = isLoading,
                         activeRunStartedAt = activeRunStartedAt[currentChatId],
@@ -520,21 +595,18 @@ fun ChatScreenContent(
                         },
                         onCreateBranch = { timestamp -> actualViewModel.createBranch(timestamp) },
                         onInsertSummary = { message -> actualViewModel.insertSummary(message) },
-                        onMentionRoleFromAvatar = { roleName -> actualViewModel.insertRoleMention(roleName) },
+                        onMentionRoleFromAvatar = { roleName -> actualViewModel.insertRoleMention(roleName, currentChatId) },
                         autoScrollToBottom = autoScrollToBottom,
                         onAutoScrollToBottomChange = onAutoScrollToBottomChange,
                         hasOlderDisplayHistory = hasOlderDisplayHistory,
                         processMetadata = processMetadata,
-                        onLoadProcess = actualViewModel::loadTranscriptProcess,
-                        transcriptReady = displayedChatId == currentChatId && (expectedChatId == null || currentChatId == expectedChatId),
+                        onLoadProcess = loadProcess,
+                        transcriptReady = transcriptReady,
+                        onRetryTranscript = retryTranscript,
                         hasNewerDisplayHistory = hasNewerDisplayHistory,
                         isLoadingDisplayWindow = isLoadingDisplayWindow,
-                        onLoadOlderDisplayWindow = {
-                            actualViewModel.loadOlderMessagesForCurrentChat()
-                        },
-                        onLoadNewerDisplayWindow = {
-                            actualViewModel.loadNewerMessagesForCurrentChat()
-                        },
+                        onLoadOlderDisplayWindow = actualViewModel::loadOlderMessagesForCurrentChat,
+                        onLoadNewerDisplayWindow = actualViewModel::loadNewerMessagesForCurrentChat,
                         onShowLatestDisplayWindow = {
                             actualViewModel.showLatestMessagesForCurrentChat()
                         },
@@ -625,7 +697,7 @@ fun ChatScreenContent(
                 )
                 configurationNotice()
                 ChatArea(
-                        chatHistory = chatHistory,
+                        chatHistory = displayedRows,
                         currentChatId = currentChatId,
                         isLoading = isLoading,
                         activeRunStartedAt = activeRunStartedAt[currentChatId],
@@ -673,21 +745,18 @@ fun ChatScreenContent(
                         onCreateBranch = { timestamp -> actualViewModel.createBranch(timestamp) },
                         onInsertSummary = { message -> actualViewModel.insertSummary(message) },
                         onAutoReadMessage = { content -> actualViewModel.enableAutoReadAndSpeak(content) },
-                        onMentionRoleFromAvatar = { roleName -> actualViewModel.insertRoleMention(roleName) },
+                        onMentionRoleFromAvatar = { roleName -> actualViewModel.insertRoleMention(roleName, currentChatId) },
                         autoScrollToBottom = autoScrollToBottom,
                         onAutoScrollToBottomChange = onAutoScrollToBottomChange,
                         hasOlderDisplayHistory = hasOlderDisplayHistory,
                         processMetadata = processMetadata,
-                        onLoadProcess = actualViewModel::loadTranscriptProcess,
-                        transcriptReady = displayedChatId == currentChatId && (expectedChatId == null || currentChatId == expectedChatId),
+                        onLoadProcess = loadProcess,
+                        transcriptReady = transcriptReady,
+                        onRetryTranscript = retryTranscript,
                         hasNewerDisplayHistory = hasNewerDisplayHistory,
                         isLoadingDisplayWindow = isLoadingDisplayWindow,
-                        onLoadOlderDisplayWindow = {
-                            actualViewModel.loadOlderMessagesForCurrentChat()
-                        },
-                        onLoadNewerDisplayWindow = {
-                            actualViewModel.loadNewerMessagesForCurrentChat()
-                        },
+                        onLoadOlderDisplayWindow = actualViewModel::loadOlderMessagesForCurrentChat,
+                        onLoadNewerDisplayWindow = actualViewModel::loadNewerMessagesForCurrentChat,
                         onShowLatestDisplayWindow = {
                             actualViewModel.showLatestMessagesForCurrentChat()
                         },
@@ -785,9 +854,13 @@ fun ChatScreenContent(
                     selectedMessageIndices = emptySet()
                     selectedMessagePieces = emptyMap()
                 }
+                val liveSpeech = LocalOrbitLiveSpeech.current
                 fun exportPicked(work: suspend (Set<Long>, List<ChatMessage>, Map<Long, Set<Int>>) -> Unit) {
                     if (pickedExportJob?.isActive == true) return
-                    val history = chatHistory
+                    val latest = liveSpeech?.value
+                    val history = if (latest == null) chatHistory else chatHistory.map {
+                        if (it.timestamp == latest.first) it.copy(content = latest.second) else it
+                    }
                     // Waits for "select to here" (no other can start meanwhile); closing selecting
                     // cancels the wait, so it never reads another selection.
                     pickedExportJob = orbitMessageHost.scope.launch {
@@ -1394,22 +1467,34 @@ fun ChatScreenContent(
                 onMemoryFragmentsChange = { updatedFragments ->
                     editingMemoryFragments.value = updatedFragments
                 },
+                busy = memorySaveInFlight,
                 onCancel = {
                     editingMessageIndex.value = null
                     editingMessageContent.value = ""
                     editingMemoryFragments.value = emptyList()
                 },
                 onSave = {
-                    val index = editingMessageIndex.value
-                    if (index != null) {
+                    val target = editingTarget
+                    // The row the editor was opened on, found again by its time: a window refresh
+                    // may have moved it, and another row may now sit at the old place.
+                    val source = target?.takeIf { it.chatId == currentChatId }
+                        ?.let { t -> chatHistory.firstOrNull { it.timestamp == t.timestamp } }
+                    if (memorySaveInFlight) {
+                        // A save is already on its way; the editor closes when it is stored.
+                    } else if (editingMessageIndex.value != null && (target == null || source == null)) {
+                        // Nothing to save into: the editor stays open so the text is not lost.
+                        actualViewModel.showEditTargetGone()
+                    } else if (target != null && source != null) {
+                        val savedContent = editingMessageContent.value
                         val editedMessage =
-                            chatHistory[index].copy(
-                                content = editingMessageContent.value,
+                            source.copy(
+                                content = savedContent,
                                 contentStream = null
                             )
                         val fragments = editingMemoryFragments.value
+                        memorySaveInFlight = true
                         actualViewModel.saveMemoryEdit(
-                            index = index,
+                            chatId = target.chatId,
                             editedMessage = editedMessage,
                             fragmentContents =
                                 fragments
@@ -1423,31 +1508,67 @@ fun ChatScreenContent(
                                     },
                             deletedFragments =
                                 fragments.filter { it.deleted }.map { it.timestamp }.toSet(),
-                        )
+                        ) { saved ->
+                            memorySaveInFlight = false
+                            // Closed only once stored, and only if it still shows what was saved.
+                            if (saved && editingTarget == target && editingMessageIndex.value != null &&
+                                editingMessageContent.value == savedContent && editingMemoryFragments.value == fragments
+                            ) {
+                                editingMessageIndex.value = null
+                                editingMessageContent.value = ""
+                                editingMemoryFragments.value = emptyList()
+                            }
+                        }
                     }
-                    editingMessageIndex.value = null
-                    editingMessageContent.value = ""
-                    editingMemoryFragments.value = emptyList()
                 },
                 onResend = {
                     val index = editingMessageIndex.value
-                    if (index != null) {
-                        val editedContent = editingMessageContent.value
-
+                    val target = editingTarget
+                    val editedContent = editingMessageContent.value
+                    if (target != null && (index == null || target.chatId != currentChatId ||
+                            !actualViewModel.composerReady(currentChatId) ||
+                            editCheckJob[0]?.isActive == true || pendingRewind != null)
+                    ) {
+                        // Clicked, but this chat cannot take it now: the edit waits in its own chat.
+                        actualViewModel.refuseEditResend(target.chatId, editedContent)
+                    } else if (index != null && target != null) {
                         // 编辑并重发同样会删除此后的轮次，无论是否绑定工作区都要先确认改动不会被撤回。
-                        coroutineScope.launch {
+                        // Entered at once: a cancel from now on always reaches the catch below.
+                        editCheckJob[0] = editCheckScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                            val check = try {
+                                actualViewModel.checkEditResend(target.chatId, target.timestamp)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                // Left the screen while it was read: keep the edit, say it once.
+                                actualViewModel.refuseEditResend(target.chatId, editedContent)
+                                throw e
+                            }
+                            // Another chat opened while it was read (this scope outlives a switch):
+                            // the confirmation would show in the wrong chat, so it is refused.
+                            // Also refused when this screen became read-only or stopped taking messages meanwhile.
+                            if (check?.tail == null || latestChatId != target.chatId || pendingRewind != null ||
+                                !isActive || latestTranscriptLocked || !latestAdmission()
+                            ) {
+                                // Busy, or the history changed while it was read: refused now, with
+                                // the edit kept in the message box, rather than after a confirmation.
+                                actualViewModel.refuseEditResend(target.chatId, editedContent)
+                                return@launch
+                            }
                             pendingRewind =
                                 MessageRevertRequest(
                                     index = index,
-                                    removesToolCalls =
-                                        actualViewModel.willRevertDropToolCalls(index),
+                                    removesToolCalls = check.removesToolCalls,
                                     editedContent = editedContent,
+                                    targetTimestamp = target.timestamp,
+                                    tail = check.tail,
+                                    chatId = target.chatId,
+                                    originalContent = target.originalContent,
                                 )
                         }
                     }
                     editingMessageIndex.value = null
                     editingMessageContent.value = ""
                     editingMemoryFragments.value = emptyList()
+                    editingTarget = null
                 },
                 showResendButton = editingMessageType == "user"
             )
@@ -1470,16 +1591,30 @@ fun ChatScreenContent(
 
         val rewindRequest = pendingRewind
         val rewindEditedContent = rewindRequest?.editedContent
-        if (rewindRequest != null && rewindEditedContent != null) {
+        val rewindTimestamp = rewindRequest?.targetTimestamp
+        val rewindChatId = rewindRequest?.chatId
+        val rewindOriginal = rewindRequest?.originalContent
+        if (rewindRequest != null && rewindEditedContent != null && rewindTimestamp != null &&
+            rewindChatId != null && rewindOriginal != null
+        ) {
             MessageRevertConfirmDialog(
                 mode = MessageRevertMode.EDIT_AND_RESEND,
                 removedRangeHasToolCalls = rewindRequest.removesToolCalls,
                 onConfirm = {
-                    actualViewModel.rewindAndResendMessage(rewindRequest.index, rewindEditedContent)
-                    pendingRewind = null
+                    // Taken first, so a second tap cannot send it again.
+                    if (pendingRewind === rewindRequest) {
+                        pendingRewind = null
+                        actualViewModel.rewindAndResendMessage(
+                            rewindChatId, rewindTimestamp, rewindOriginal, rewindEditedContent, rewindRequest.tail, admissionAllowed,
+                        )
+                    }
                 },
                 onDismiss = {
-                    pendingRewind = null
+                    // Not sent: the edit is kept in the chat's message box.
+                    if (pendingRewind === rewindRequest) {
+                        pendingRewind = null
+                        actualViewModel.keepEditDraft(rewindChatId, rewindEditedContent)
+                    }
                 }
             )
         }

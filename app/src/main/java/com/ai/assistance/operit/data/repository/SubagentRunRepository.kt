@@ -95,6 +95,8 @@ class SubagentRunRepository internal constructor(
 
     suspend fun getById(taskId: String): SubagentRunEntity? = runDao.getById(taskId)
 
+    suspend fun getSummaryById(taskId: String): SubagentRunEntity? = runDao.getSummaryById(taskId)
+
     fun observeById(taskId: String): Flow<SubagentRunEntity?> = runDao.observeById(taskId)
 
     suspend fun getByChildChatId(childChatId: String): SubagentRunEntity? =

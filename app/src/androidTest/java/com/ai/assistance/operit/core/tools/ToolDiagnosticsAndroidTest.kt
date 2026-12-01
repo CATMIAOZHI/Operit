@@ -17,8 +17,14 @@ import com.ai.assistance.operit.data.model.ToolParameter
 import com.ai.assistance.operit.data.model.ToolResult
 import com.ai.assistance.operit.ui.features.toolbox.screens.logcat.ToolErrorExportHelper
 import java.io.File
+import java.io.FilterOutputStream
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.runBlocking
@@ -134,5 +140,40 @@ class ToolDiagnosticsAndroidTest {
         InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply {
             putString("stream", "\nValidated fixture export: ${file.absolutePath}\n")
         })
+    }
+
+    @Test fun slowZipDoesNotBlockTheWriterOrIncludeBackdatedInserts() = runBlocking {
+        fun record(id: String, time: Long) = ToolErrorRecord(id, time, "tool", emptyList(), "error", true, emptyList())
+        repository.record(record("before", 200))
+        withTimeout(5_000) { repository.changes.first { it == 1L } }
+        val started = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val file = File(context.cacheDir, "slow.zip")
+        val export = async(Dispatchers.IO) {
+            val output = object : FilterOutputStream(file.outputStream()) {
+                private fun awaitDestination() {
+                    if (started.complete(Unit)) check(release.await(10, TimeUnit.SECONDS))
+                }
+                override fun write(b: Int) { awaitDestination(); out.write(b) }
+                override fun write(b: ByteArray, off: Int, len: Int) { awaitDestination(); out.write(b, off, len) }
+            }
+            repository.export(output, null, 0)
+        }
+        try {
+            withTimeout(5_000) {
+                started.await()
+                repository.record(record("during", 100))
+                repository.changes.first { it == 2L }
+            }
+        } finally {
+            release.countDown()
+        }
+        export.await()
+        ZipFile(file).use { zip ->
+            val summary = zip.getInputStream(zip.getEntry("summary.json")).bufferedReader().use { it.readText() }
+            assertEquals(1L, Json.decodeFromString<List<ToolErrorCount>>(summary).single().count)
+            val row = zip.getInputStream(zip.getEntry("errors.jsonl")).bufferedReader().use { it.readLines().single() }
+            assertEquals("before", Json.decodeFromString<ToolErrorRecord>(row).id)
+        }
     }
 }

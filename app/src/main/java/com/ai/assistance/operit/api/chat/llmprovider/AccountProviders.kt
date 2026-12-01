@@ -7,8 +7,6 @@ import com.ai.assistance.operit.data.api.ProviderAccountManager
 import com.ai.assistance.operit.data.model.ApiProviderType
 import com.ai.assistance.operit.data.model.ModelOption
 import com.ai.assistance.operit.data.model.ModelParameter
-import com.ai.assistance.operit.data.model.ToolPrompt
-import com.ai.assistance.operit.core.chat.hooks.PromptTurn
 import com.ai.assistance.operit.data.preferences.ApiPreferences
 import java.io.IOException
 import java.security.MessageDigest
@@ -190,14 +188,7 @@ class GrokAccountProvider(
     override fun applyRequestIdentityHeaders(builder: Request.Builder, logicalRequestId: String) {
         builder.header("x-grok-req-id", logicalRequestId)
     }
-    override fun createRequestBody(
-        context: Context, chatHistory: List<PromptTurn>, modelParameters: List<ModelParameter<*>>,
-        enableThinking: Boolean, stream: Boolean, availableTools: List<ToolPrompt>?,
-        preserveThinkInHistory: Boolean,
-    ): RequestBody {
-        val body = super.createRequestBody(context, chatHistory, modelParameters, enableThinking,
-            stream, availableTools, preserveThinkInHistory)
-        val json = JSONObject(Buffer().also { body.writeTo(it) }.readUtf8())
+    override fun applyAccountRequestOptions(json: JSONObject) {
         if (json.has("reasoning_effort")) {
             val effort = GrokAccountPolicy.effort(modelName, json.getString("reasoning_effort"))
             if (effort == null) json.remove("reasoning_effort") else json.put("reasoning_effort", effort)
@@ -206,7 +197,6 @@ class GrokAccountProvider(
             val messages = json.optJSONArray("messages")
             if (messages != null) for (i in 0 until messages.length()) messages.optJSONObject(i)?.remove("reasoning_content")
         }
-        return createJsonRequestBody(json)
     }
     override suspend fun getModelsList(context: Context): Result<List<ModelOption>> =
         try { Result.success(manager.availableGrokModels()) }

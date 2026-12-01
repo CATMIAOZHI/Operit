@@ -83,7 +83,14 @@ class JvmSupportSQLiteDatabase(private val connection: Connection) : SupportSQLi
             override fun clearBindings() = statement.clearParameters()
             override fun close() = statement.close()
         })
-        return JvmCursor(statement.executeQuery(), statement)
+        // Room steps PRAGMA assignments through this query API as well. A JDBC statement
+        // may complete successfully without producing a result set.
+        return try {
+            JvmCursor(if (statement.execute()) statement.resultSet else null, statement)
+        } catch (error: Exception) {
+            statement.close()
+            throw error
+        }
     }
 
     override fun query(query: SupportSQLiteQuery, cancellationSignal: CancellationSignal?): Cursor =
@@ -192,12 +199,12 @@ class JvmSupportSQLiteDatabase(private val connection: Connection) : SupportSQLi
 
 /** 最小 android.database.Cursor 实现：迁移路径只用到读取行与列。 */
 private class JvmCursor(
-    private val resultSet: ResultSet,
+    private val resultSet: ResultSet?,
     private val closeable: AutoCloseable? = null,
 ) : Cursor {
 
-    private val rows: List<Array<Any?>> = materialize(resultSet)
-    private val columnNames: Array<String> = columnNames(resultSet.metaData)
+    private val rows: List<Array<Any?>> = resultSet?.let(::materialize).orEmpty()
+    private val columnNames: Array<String> = resultSet?.let { columnNames(it.metaData) } ?: emptyArray()
     private val columnIndexByName: Map<String, Int> =
         columnNames.withIndex().associate { (index, name) -> name.lowercase() to index }
     private var position = -1
@@ -307,8 +314,8 @@ private class JvmCursor(
     override fun close() {
         if (!closed) {
             closed = true
+            resultSet?.close()
             closeable?.close()
-            resultSet.close()
         }
     }
 

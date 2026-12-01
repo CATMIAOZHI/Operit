@@ -68,6 +68,16 @@ internal fun layoutScaleOf(page: BrowserPage?, density: Float): Float =
 internal interface EngineBrowserPage : BrowserPage {
     var events: BrowserPageEvents?
     val devTools: BrowserDevTools
+    /** Temporarily lets the native compositor draw even if the page is paused. Main thread. */
+    fun beginScreenshot()
+    fun endScreenshot()
+    /** Pins the app's frame for a screenshot. The latch opens when the view can be drawn. Main thread. */
+    fun beginFrameCapture(): java.util.concurrent.CountDownLatch
+    fun endFrameCapture()
+    /** An ancestor's alpha changed without a window/visibility callback. Main thread. */
+    fun refreshFrameVisibility()
+    /** An engine popup is drawn separately from DevTools' page surface. */
+    val hasPopupOverlay: Boolean
 
     /** Whether requests go to [BrowserPageEvents.interceptRequest]; on only while the tab has request rules. */
     var interceptsRequests: Boolean

@@ -1,5 +1,17 @@
 package com.ai.assistance.operit.data.model
 
+/**
+ * The user row an accepted edit replaces together with the replies that followed it.
+ * [tail] is what the history looked like from that row on when the user confirmed the edit.
+ */
+class EditedUserMessage(
+    val timestamp: Long,
+    val originalContent: String,
+    val tail: com.ai.assistance.operit.data.dao.ChatContentDao.TailMark? = null,
+) {
+    internal val stored = kotlinx.coroutines.CompletableDeferred<Boolean>()
+}
+
 data class ChatTurnOptions(
     val persistTurn: Boolean = true,
     val notifyReply: Boolean? = null,
@@ -78,6 +90,7 @@ data class ChatTurnOptions(
     val resendsMessageTimestamp: Long? = null,
     /** In-process only: when the send entry took this message, for the request timing log (LlmPerf). */
     val perfStartMs: Long? = null,
+    val replacedUserMessage: EditedUserMessage? = null,
 )
 
 /**

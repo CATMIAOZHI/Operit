@@ -216,21 +216,21 @@ fun AppContent(
 
     // 获取聊天历史管理器
     val chatHistoryManager = ChatHistoryManager.getInstance(context)
-    val currentChatId = chatHistoryManager.currentChatIdFlow.collectAsState(initial = null).value
-    val chatHistories =
-            chatHistoryManager.chatHistoriesFlow.collectAsState(initial = emptyList()).value
+    val currentChatId by chatHistoryManager.currentChatIdFlow.collectAsState()
+    val currentChatTitle = currentChatId?.let { id ->
+        key(id) {
+            val initialTitle = remember(chatHistoryManager, id) {
+                chatHistoryManager.cachedVisibleChatTitle(id) ?: "…"
+            }
+            remember(chatHistoryManager, id) { chatHistoryManager.observeVisibleChatTitle(id) }
+                .collectAsState(initial = initialTitle).value.orEmpty()
+        }
+    }.orEmpty()
 
     // Get custom chat title from preferences
     val customChatTitle by preferencesManager.customChatTitle.collectAsState(initial = null)
 
 
-    // 当前聊天标题
-    val currentChatTitle =
-            if (currentChatId != null) {
-                chatHistories.find { it.id == currentChatId }?.title ?: ""
-            } else {
-                ""
-            }
     // 屏幕缓存 Map - 保存已访问过的屏幕，使其状态得以保留
     val screenCache = remember { mutableStateMapOf<String, @Composable () -> Unit>() }
     val screenKeepAliveCache = remember { mutableStateMapOf<String, Boolean>() }

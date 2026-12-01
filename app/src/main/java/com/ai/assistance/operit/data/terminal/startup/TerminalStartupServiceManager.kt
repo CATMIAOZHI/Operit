@@ -53,6 +53,10 @@ private const val PROCESS_START_GRACE_MS = 1_000L
 private const val HEALTH_POLL_INTERVAL_MS = 250L
 private const val DELETED_SERVICE_OPERATION = Long.MIN_VALUE
 
+/** A released process handle is also null during startup. The final lifecycle flag distinguishes the two. */
+internal fun startupSessionExited(closed: Boolean, process: Process?): Boolean =
+    closed || (process != null && !process.isAlive)
+
 internal fun <T> SharedFlow<T>.signalCollectorSubscription(
     collectorReady: CompletableDeferred<Unit>,
 ): Flow<T> = onSubscription { collectorReady.complete(Unit) }
@@ -823,7 +827,7 @@ class TerminalStartupServiceManager private constructor(context: Context) {
             val session = terminal.terminalState.value.sessions.firstOrNull { it.id == sessionId }
                 ?: return AttemptResult(false, true, sessionClosedMessage(), sessionId)
             val process = session.terminalSession?.process
-            if (process != null && !process.isAlive) {
+            if (startupSessionExited(session.commandLifecycle.closed, process)) {
                 return AttemptResult(false, false, processExitedDuringStartupMessage(), sessionId)
             }
             val port = config.healthCheckPort
@@ -891,7 +895,7 @@ class TerminalStartupServiceManager private constructor(context: Context) {
                     return@launch
                 }
                 val process = session.terminalSession?.process
-                val processExited = process != null && !process.isAlive
+                val processExited = startupSessionExited(session.commandLifecycle.closed, process)
                 val tcpUnhealthy = config.healthCheckPort?.let { port ->
                     if (isTcpReachable(config.healthCheckHost, port)) {
                         tcpFailureCount = 0

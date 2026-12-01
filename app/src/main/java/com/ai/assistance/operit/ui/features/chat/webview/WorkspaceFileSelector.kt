@@ -104,13 +104,13 @@ private sealed interface WorkspaceFileSuggestionLoadState {
 fun MentionSuggestionPanel(
     modifier: Modifier = Modifier,
     viewModel: ChatViewModel,
+    currentChatId: String?,
     panelStyle: MentionSuggestionPanelStyle,
     onFileSelected: (String) -> Unit,
     onPackageSelected: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val chatHistories by viewModel.chatHistories.collectAsState()
-    val currentChatId by viewModel.currentChatId.collectAsState()
     val searchQuery by viewModel.mentionSearchQuery.collectAsState()
     val suggestionTriggerChar by viewModel.mentionSuggestionTriggerChar.collectAsState()
     val draft by viewModel.userMessage.collectAsState()
@@ -260,7 +260,7 @@ fun MentionSuggestionPanel(
                     }
                     Column(
                         Modifier.fillMaxWidth().clickable(enabled = valid) {
-                            viewModel.executeChatShortcut(shortcut, draft.text)
+                            viewModel.executeChatShortcut(shortcut, draft.text, currentChatId)
                         }.padding(horizontal = 12.dp, vertical = 8.dp),
                     ) {
                         Text("/${shortcut.command}", color = MaterialTheme.colorScheme.primary)

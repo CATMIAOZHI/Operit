@@ -375,8 +375,8 @@ private fun ChatBackupSettingsContent() {
     }
 
     LaunchedEffect(Unit) {
-        chatHistoryManager.allChatHistoriesInternalFlow.collect { chatHistories ->
-            totalChatCount = chatHistories.size
+        chatHistoryManager.allChatCount.collect { count ->
+            totalChatCount = count
         }
     }
 
@@ -1685,11 +1685,9 @@ private fun ChatBackupSettingsContent() {
                 scope.launch {
                     operationState = ChatHistoryOperation.EXPORTING
                     try {
-                        val filePath = chatHistoryManager.exportChatHistoriesToDownloads(selectedExportFormat)
-                        if (filePath != null) {
+                        val export = chatHistoryManager.exportChatBackupToDownloads(selectedExportFormat)
+                        if (export != null) {
                             operationState = ChatHistoryOperation.EXPORTED
-                            val chatCount =
-                                chatHistoryManager.allChatHistoriesInternalFlow.first().size
                             val formatName = when (selectedExportFormat) {
                                 ExportFormat.JSON -> context.getString(R.string.backup_format_json)
                                 ExportFormat.MARKDOWN -> context.getString(R.string.backup_format_markdown)
@@ -1699,9 +1697,9 @@ private fun ChatBackupSettingsContent() {
                             }
                             operationMessage = context.getString(
                                 R.string.backup_chat_export_result_success,
-                                chatCount,
+                                export.chatCount,
                                 formatName,
-                                filePath
+                                export.file.absolutePath
                             )
                         } else {
                             operationState = ChatHistoryOperation.FAILED

@@ -603,18 +603,40 @@ internal class CefriumBrowserPage private constructor(
     }
 
     override fun captureVisible(): Bitmap? = view.copyFrame()
+    override val hasPopupOverlay get() = view.hasPopupOverlay
+
+    private var screenshotUsers = 0
+    private var paused = false
+
+    override fun beginScreenshot() {
+        check(!closed) { "The tab is closed" }
+        if (paused && screenshotUsers == 0) browser.setPageVisible(true)
+        screenshotUsers++
+    }
+
+    override fun endScreenshot() {
+        if (--screenshotUsers == 0 && !closed && paused) browser.setPageVisible(false)
+    }
+
+    override fun beginFrameCapture() = view.beginFrameCapture()
+    override fun endFrameCapture() = view.endFrameCapture()
+    override fun refreshFrameVisibility() = view.refreshFrameVisibility()
 
     // Hides the page and holds its media without touching the tab's mute, as WebView's onPause does.
     override fun onPause() {
         if (closed) return
-        browser.setPageVisible(false)
+        paused = true
+        if (screenshotUsers == 0) browser.setPageVisible(false)
         browser.suspendMedia()
     }
 
     override fun onResume() {
         if (closed) return
+        val wasPaused = paused
+        paused = false
         browser.setPageVisible(true)
         browser.resumeMedia()
+        if (wasPaused) view.requestVisibleFrame()
     }
 
     override fun destroy() {

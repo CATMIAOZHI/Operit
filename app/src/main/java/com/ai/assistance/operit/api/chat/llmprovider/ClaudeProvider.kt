@@ -186,6 +186,7 @@ class ClaudeProvider(
     }
 
     private fun logFinalOutput(content: CharSequence, prefix: String = "Claude final output: ") {
+        if (!AppLogger.logResponseBodies) return
         val finalOutput = content.toString()
         if (finalOutput.isBlank()) {
             AppLogger.d("AIService", "${prefix.trimEnd()}[empty]")
