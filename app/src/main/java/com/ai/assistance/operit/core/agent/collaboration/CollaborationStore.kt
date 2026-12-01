@@ -120,7 +120,8 @@ internal class CollaborationStore(
                 val tree = json.decodeFromString<CollaborationState>(access.read(treeFile(name)))
                 require(tree.version == 1 && tree.agents.isNotEmpty() &&
                     tree.agents.all { it.rootChatId == root }) { "Invalid collaboration tree" }
-                tree.agents
+                // Shaped for memory as each tree is read, so the copies of one tree go at once.
+                CollaborationTextSharing.fromDisk(tree.agents)
             }
             segments = manifest.archiveSegments.mapValues { (root, list) ->
                 list.map { segment ->
@@ -138,7 +139,7 @@ internal class CollaborationStore(
         } else if (access.exists(legacy)) {
             json.decodeFromString<CollaborationState>(access.read(legacy)).also {
                 require(it.version == 1) { "Unsupported subagent v2 storage version" }
-            }
+            }.let { it.copy(agents = CollaborationTextSharing.fromDisk(it.agents)) }
         } else CollaborationState()
         committed = state.agents.filterNot { it.archived }.groupBy { it.rootChatId }
         committedSegments = segments
@@ -149,7 +150,9 @@ internal class CollaborationStore(
 
     private fun writeSegment(agents: List<CollaborationAgent>): String {
         val name = "${UUID.randomUUID()}.json"
-        access.write(treeFile(name), json.encodeToString(CollaborationState(agents = agents)))
+        // Each agent's whole system prompt in one piece, the format an older app reads.
+        access.write(treeFile(name), json.encodeToString(
+            CollaborationState(agents = agents.map(CollaborationTextSharing::forDisk))))
         return name
     }
 

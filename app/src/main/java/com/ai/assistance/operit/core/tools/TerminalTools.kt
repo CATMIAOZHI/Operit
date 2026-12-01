@@ -4,6 +4,7 @@ import android.content.Context
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.api.chat.enhance.ToolExecutionManager
 import com.ai.assistance.operit.core.tools.defaultTool.ToolGetter
+import com.ai.assistance.operit.core.tools.defaultTool.standard.StandardTerminalCommandExecutor
 import com.ai.assistance.operit.data.model.AITool
 import com.ai.assistance.operit.data.model.SystemToolPromptCategory
 import com.ai.assistance.operit.data.model.ToolParameter
@@ -195,7 +196,8 @@ internal object TerminalTools {
     private fun defaultSessionName() = chatSuffix().let { if (it.isEmpty()) DEFAULT_SESSION else "${DEFAULT_SESSION}_$it" }
 
     private fun backgroundSessionName() =
-        chatSuffix().let { if (it.isEmpty()) BACKGROUND_SESSION else "${BACKGROUND_SESSION}_$it" } + "_" + System.currentTimeMillis()
+        chatSuffix().let { if (it.isEmpty()) BACKGROUND_SESSION else "${BACKGROUND_SESSION}_$it" } +
+            "_" + java.util.UUID.randomUUID().toString().take(8)
 
     private class Failure(message: String) : Exception(message)
 
@@ -252,17 +254,31 @@ internal object TerminalTools {
         return this
     }
 
-    /** The session [name] of this chat, made if missing, or with [existingOnly] only one this chat made. */
-    private fun session(context: Context, name: String, existingOnly: Boolean = false): TerminalSessionCreationResultData {
+    /**
+     * The session [name] of this chat, made if missing, or with [existingOnly] only one this chat made;
+     * with [oneRun] always a new one for a single background run.
+     */
+    private fun session(
+        context: Context,
+        name: String,
+        existingOnly: Boolean = false,
+        oneRun: Boolean = false,
+    ): TerminalSessionCreationResultData {
         val result = ToolGetter.getTerminalCommandExecutor(context).createOrGetSession(
-            call("create_terminal_session", "session_name" to name, "existing_only" to if (existingOnly) "true" else null)
+            call("create_terminal_session", "session_name" to name, "existing_only" to if (existingOnly) "true" else null),
+            oneRun,
         ).orFail()
         return result.result as? TerminalSessionCreationResultData ?: throw Failure(result.result.toString())
     }
 
-    private fun task(context: Context, action: String, vararg params: Pair<String, String?>): TerminalTaskResultData {
+    private fun task(
+        context: Context,
+        action: String,
+        vararg params: Pair<String, String?>,
+        oneRun: Boolean = false,
+    ): TerminalTaskResultData {
         val result = ToolGetter.getTerminalCommandExecutor(context)
-            .terminalTask(call("${action}_terminal_task", *params), action).orFail()
+            .terminalTask(call("${action}_terminal_task", *params), action, oneRun).orFail()
         return result.result as? TerminalTaskResultData ?: throw Failure(result.result.toString())
     }
 
@@ -299,9 +315,19 @@ internal object TerminalTools {
         val timeoutMs = safeInteger(param(tool, "timeoutMs")!!)
         if (timeoutMs == null || timeoutMs < 3000) throw Failure("timeoutMs must be an integer of at least 3000")
         val requestedYield = waitMs(param(tool, "yieldMs"))
-        val session = session(context, if (background) backgroundSessionName() else defaultSessionName())
-        val result = task(context, "start", "session_id" to session.sessionId, "command" to command,
-            "timeout_ms" to timeoutMs.toString(), "yield_ms" to (if (background) 0L else requestedYield).toString())
+        // A background run gets a session of its own: closed once the run is over and left nothing
+        // running, and at once when the run could not start.
+        val session = if (background) session(context, backgroundSessionName(), oneRun = true)
+            else session(context, defaultSessionName())
+        val result = try {
+            task(context, "start", "session_id" to session.sessionId, "command" to command,
+                "timeout_ms" to timeoutMs.toString(), "yield_ms" to (if (background) 0L else requestedYield).toString(),
+                oneRun = background)
+        } catch (e: Failure) {
+            // Only when its command was never sent and no one took the session over.
+            if (background) StandardTerminalCommandExecutor.discardOneRunSession(context, session.sessionId)
+            throw e
+        }
         // Earlier runs of this chat still going: a stuck one keeps running (and printing) until its own
         // timeout even when a new terminal is started for the same work.
         val chatId = ToolExecutionManager.currentToolRuntimeContext()?.callerChatId
