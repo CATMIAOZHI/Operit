@@ -29,6 +29,8 @@ class QueuedCommandCancellationTest {
             install("sessionManager", sessions)
             install("coroutineScope", scope)
             install("_commandExecutionEvents", MutableSharedFlow<CommandExecutionEvent>())
+            install("commandEventQueue", TerminalManager::class.java.getDeclaredField("commandEventQueue")
+                .type.getDeclaredConstructor().newInstance())
             val session = sessions.createNewSession("test", TerminalType.LOCAL)
             val running = CommandHistoryItem("a", "$ ", "less file", "", true)
             session.currentExecutingCommand = running

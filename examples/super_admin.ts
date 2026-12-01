@@ -48,7 +48,7 @@ METADATA
             "description": { "zh": "等待或查询shell返回的runId，仅结束本次等待，不重新执行命令、不取消任务。", "en": "Wait for or inspect a shell runId. Ending the wait neither reruns nor cancels the command." },
             "parameters": [
                 { "name": "runId", "description": { "zh": "shell返回的任务编号。", "en": "Task ID returned by shell." }, "type": "string", "required": true },
-                { "name": "yieldMs", "description": { "zh": "等待0～30000毫秒，默认10000。", "en": "Wait 0..30000 ms, default 10000." }, "type": "string", "required": false }
+                { "name": "yieldMs", "description": { "zh": "通常省略（默认最多等10000毫秒）。范围5000～30000，0～4999按5000。任务结束或本轮收到新聊天消息时会提前返回。", "en": "Usually omit it (waits at most 10000 ms). Range 5000..30000; 0..4999 count as 5000. Returns early when the task ends or new chat input reaches this turn." }, "type": "string", "required": false }
             ]
         },
         {
@@ -90,7 +90,8 @@ const superAdmin = (function () {
         if (!params.runId?.trim()) throw new Error("runId is required");
         if (Object.prototype.hasOwnProperty.call(params, "command"))
             throw new Error("shell_wait does not execute commands; use shell.");
-        return Tools.System.shellTask.poll(params.runId, waitMs(params.yieldMs));
+        // A poll ends as soon as the task finishes or new input arrives; shorter waits only add calls.
+        return Tools.System.shellTask.poll(params.runId, Math.max(waitMs(params.yieldMs), 5000));
     }
 
     async function shell_cancel(params: { runId: string }): Promise<any> {

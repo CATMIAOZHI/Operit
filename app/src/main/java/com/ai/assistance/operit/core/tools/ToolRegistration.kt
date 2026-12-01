@@ -1381,11 +1381,7 @@ fun registerAllTools(handler: AIToolHandler, context: Context) {
                 // agent's) wakes it early. A sleep inside a package's script runs its full time: the
                 // call the model made there is the package's, and its steps may count on the wait.
                 val runtime = ToolExecutionManager.currentToolRuntimeContext()
-                val inbox = runtime?.takeIf { it.permissionCheckedToolName == tool.name }?.callerChatId?.let {
-                    com.ai.assistance.operit.api.chat.ChatRuntimeHolder.getInstance(context)
-                        .getCore(com.ai.assistance.operit.api.chat.ChatRuntimeSlot.MAIN)
-                        .getMessageProcessingDelegate().turnInputInbox(it)
-                }
+                val inbox = runtime?.takeIf { it.permissionCheckedToolName == tool.name }?.turnInputInbox
                 val started = android.os.SystemClock.elapsedRealtime()
                 // On a background thread; stopping the turn interrupts it.
                 val woken = runBlocking(Dispatchers.IO) {

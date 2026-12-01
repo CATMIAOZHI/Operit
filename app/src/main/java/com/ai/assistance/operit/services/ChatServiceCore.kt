@@ -161,8 +161,11 @@ class ChatServiceCore(
             context = context,
             coroutineScope = coroutineScope,
             getEnhancedAiService = { enhancedAiService },
-            getFullChatHistory = { chatId -> chatHistoryDelegate.getChatHistory(chatId) },
-            getRuntimeChatHistory = { chatId -> chatHistoryDelegate.getRuntimeChatHistory(chatId) },
+            getLatestChatMessage = { chatId -> chatHistoryDelegate.getChatHistoryTail(chatId, 1).lastOrNull() },
+            getRuntimeChatHistory = { chatId, after -> chatHistoryDelegate.getRuntimeChatHistory(chatId, after) },
+            findLatestUserMessageSentAt = { chatId, sentAt ->
+                chatHistoryDelegate.findLatestUserMessageSentAt(chatId, sentAt)
+            },
             hasUserMessage = { chatId -> chatHistoryDelegate.hasUserMessage(chatId) },
             addMessageToChat = { chatId, message ->
                 chatHistoryDelegate.addMessageToChat(message, chatId)

@@ -103,7 +103,16 @@ data class CollaborationAgent(
      * Lets a running agent count toward the main chat's turn that set it going.
      */
     val workSince: Long? = null,
-)
+    /**
+     * The parent's system prompt this agent's own [systemPrompt] follows, kept apart so the agents
+     * of one parent can share one copy of it. Empty for agents saved before it was kept apart: their
+     * [systemPrompt] still holds both parts.
+     */
+    val inheritedSystem: String = "",
+) {
+    /** The whole system prompt: the inherited part, then the agent's own. */
+    fun fullSystemPrompt(): String = CollaborationPromptHistory.withInheritedSystem(inheritedSystem, systemPrompt)
+}
 
 /**
  * Durable input remains queued until the model loop acknowledges its history handoff.
@@ -134,7 +143,7 @@ data class CollaborationState(
     fun archive(chatIds: Set<String>): CollaborationState =
         copy(agents = agents.map {
             if (it.chatId in chatIds && !it.archived) it.copy(
-                archived = true, messages = emptyList(), systemPrompt = "", inheritedHistory = emptyList(),
+                archived = true, messages = emptyList(), systemPrompt = "", inheritedSystem = "", inheritedHistory = emptyList(),
                 finalAnswer = null, lastError = null,
             ) else it
         })

@@ -97,6 +97,23 @@ data class ChatRecallPart(val messageId: Long, val chatId: String, val sender: S
 /** Who wrote a reply, without its text. */
 data class ReplyModelRow(val provider: String, val modelName: String)
 
+/** How many saved variants a message has besides its original text. */
+data class MessageVariantCountRow(val messageTimestamp: Long, val variantCount: Int)
+
+/**
+ * Who a message speaks as, without its text: the row's own sender, role name and display mode, and
+ * the role name of the variant it shows (null when it shows its original text or that variant is gone).
+ */
+data class MessageRoleRow(
+    val messageId: Long,
+    val timestamp: Long,
+    val sender: String,
+    val roleName: String,
+    val displayMode: String,
+    val selectedVariantIndex: Int,
+    val selectedVariantRoleName: String?,
+)
+
 /** Reads message text in bounded rows so a single large message cannot overflow CursorWindow. */
 @Dao
 abstract class ChatContentDao {
@@ -424,6 +441,51 @@ abstract class ChatContentDao {
     open suspend fun getMessagesByTimestamps(chatId: String, timestamps: List<Long>): List<MessageEntity> =
         materializeMessages(queryMessagesByTimestamps(chatId, timestamps))
 
+    @Query(
+        MESSAGE_CONTENT_ROW_QUERY +
+            " WHERE chatId = :chatId" +
+            " AND timestamp >= :afterTimestamp" +
+            " AND (timestamp > :afterTimestamp OR (timestamp = :afterTimestamp AND messageId > :afterMessageId))" +
+            " ORDER BY timestamp ASC, messageId ASC LIMIT :limit"
+    )
+    protected abstract suspend fun queryMessagesForChatPageAsc(
+        chatId: String,
+        afterTimestamp: Long,
+        afterMessageId: Long,
+        limit: Int,
+    ): List<MessageContentRow>
+
+    /**
+     * One page of a chat, oldest first, strictly after the row at ([afterTimestamp], [afterMessageId]).
+     * The message id breaks timestamp ties, so paging never skips or repeats a row.
+     */
+    @Transaction
+    open suspend fun getMessagesForChatPageAsc(
+        chatId: String,
+        afterTimestamp: Long,
+        afterMessageId: Long,
+        limit: Int,
+    ): List<MessageEntity> =
+        materializeMessages(queryMessagesForChatPageAsc(chatId, afterTimestamp, afterMessageId, limit))
+
+    @Query(
+        "SELECT m.messageId, m.timestamp, m.sender, m.roleName, m.displayMode, m.selectedVariantIndex," +
+            " (SELECT v.roleName FROM message_variants v WHERE v.chatId = m.chatId" +
+            " AND v.messageTimestamp = m.timestamp AND v.variantIndex = m.selectedVariantIndex LIMIT 1)" +
+            " AS selectedVariantRoleName" +
+            " FROM messages m WHERE m.chatId = :chatId ORDER BY m.timestamp ASC, m.messageId ASC"
+    )
+    abstract suspend fun getMessageRolesForChat(chatId: String): List<MessageRoleRow>
+
+    @Query(
+        "SELECT m.messageId, m.timestamp, m.sender, m.roleName, m.displayMode, m.selectedVariantIndex," +
+            " (SELECT v.roleName FROM message_variants v WHERE v.chatId = m.chatId" +
+            " AND v.messageTimestamp = m.timestamp AND v.variantIndex = m.selectedVariantIndex LIMIT 1)" +
+            " AS selectedVariantRoleName" +
+            " FROM messages m WHERE m.chatId = :chatId AND m.timestamp = :timestamp ORDER BY m.messageId ASC"
+    )
+    abstract suspend fun getMessageRolesAt(chatId: String, timestamp: Long): List<MessageRoleRow>
+
     @Query(MESSAGE_CONTENT_ROW_QUERY + " WHERE messageId IN (:messageIds)")
     protected abstract suspend fun queryMessagesByIds(messageIds: List<Long>): List<MessageContentRow>
 
@@ -488,6 +550,25 @@ abstract class ChatContentDao {
         messageTimestamps.distinct().chunked(900).flatMap { timestamps ->
             materializeVariants(querySelectedVariantsForMessages(chatId, timestamps))
         }
+
+    @Query(
+        "SELECT messageTimestamp, COUNT(*) AS variantCount FROM message_variants" +
+            " WHERE chatId = :chatId AND messageTimestamp IN (:messageTimestamps)" +
+            " GROUP BY messageTimestamp"
+    )
+    protected abstract suspend fun queryVariantCountsForMessages(
+        chatId: String,
+        messageTimestamps: List<Long>,
+    ): List<MessageVariantCountRow>
+
+    /** How many saved variants each of these messages has, without reading any variant's text. */
+    open suspend fun getVariantCountsForMessages(
+        chatId: String,
+        messageTimestamps: List<Long>,
+    ): Map<Long, Int> =
+        messageTimestamps.distinct().chunked(900).flatMap { timestamps ->
+            queryVariantCountsForMessages(chatId, timestamps)
+        }.associate { row -> row.messageTimestamp to row.variantCount }
 
     @Query(
         MESSAGE_VARIANT_CONTENT_ROW_QUERY +

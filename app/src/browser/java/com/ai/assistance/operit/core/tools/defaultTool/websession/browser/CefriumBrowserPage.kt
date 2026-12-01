@@ -72,13 +72,12 @@ internal class CefriumBrowserPage private constructor(
     private val startScripts = mutableListOf<StartScript>()
 
     /**
-     * DevTools calls wait here until the page's first load starts. The engine (Cefrium 0.21)
-     * holds calls made before the browser exists until then, but sends calls made just after it
-     * exists at once; a call in that gap overtakes the held ones, DevTools renumbers them, and
-     * from then on every call of the tab is refused with "the method was not accepted" and
-     * replies reach the wrong callers. Sending nothing before the first load start avoids it. A
-     * first load that never starts (refused, failed early, turned into a download) still opens
-     * them once it stops: the browser exists by then, and the engine holds nothing of ours.
+     * DevTools calls wait here until the page's first load starts. The engine holds calls made
+     * before the browser exists, and from Cefrium 0.23 every call behind them, until its first
+     * load starts (0.21 sent a call made in that gap at once, which got every later call of the
+     * tab refused). A first load that never starts (refused, failed early, turned into a
+     * download) would leave them all waiting; held here, they still go once it stops: the
+     * browser exists by then, and the engine holds nothing of ours.
      */
     private var devToolsOpen = false
     private class HeldCall(val method: String, val params: String, val callback: CefriumBrowser.DevToolsCallback?)
@@ -162,11 +161,15 @@ internal class CefriumBrowserPage private constructor(
 
         /**
          * The languages each profile last told pages, so a load sets them again only after the
-         * phone's change. Main thread.
+         * phone's change; null after a failed setting, which the next load tries again. A profile
+         * listed here follows the phone's later changes. Main thread.
          */
-        private val profileLanguages = HashMap<CefriumProfile, String>()
+        private val profileLanguages = HashMap<CefriumProfile, String?>()
 
-        /** The engine's profile preference setter; public from Cefrium 0.22 as setAcceptLanguages. */
+        /**
+         * The engine's profile preference setter, for intl.selected_languages; the accepted
+         * languages go through the public [CefriumProfile.setAcceptLanguages].
+         */
         private val setProfilePreference by lazy {
             CefriumProfile::class.java
                 .getDeclaredMethod("setPreference", String::class.java, String::class.java)
@@ -185,19 +188,21 @@ internal class CefriumBrowserPage private constructor(
          */
         private fun applyPhoneLanguages(profile: CefriumProfile, languages: String = phoneLanguages().joinToString(",")) {
             if (profileLanguages[profile] == languages) return
-            // The selected languages too: Chrome's language settings rebuild the accepted ones from them.
-            val set = runCatching {
-                listOf("intl.selected_languages", "intl.accept_languages").all { name ->
-                    setProfilePreference.invoke(profile, name, JSONObject.quote(languages)) == true
-                }
-            }.onFailure { AppLogger.w(PAGE_TAG, "Profile languages were not set: ${it.message}") }.getOrDefault(false)
-            if (set) {
-                profileLanguages[profile] = languages
+            // The selected languages too: Chrome's language settings rebuild the accepted ones
+            // from them. Only through the private setter; the accepted ones go through the public one.
+            val selected = runCatching {
+                setProfilePreference.invoke(profile, "intl.selected_languages", JSONObject.quote(languages)) == true
+            }.onFailure { AppLogger.w(PAGE_TAG, "Profile selected languages were not set: ${it.message}") }.getOrDefault(false)
+            val accepted = runCatching { profile.setAcceptLanguages(languages) }
+                .onFailure { AppLogger.w(PAGE_TAG, "Profile languages were not set: ${it.message}") }.getOrDefault(false)
+            // Kept only when both took, so a half-set profile is set again at the next load.
+            profileLanguages[profile] = languages.takeIf { selected && accepted }
+            if (selected && accepted) {
                 // The default and incognito profiles have no name.
                 val name = profile.name?.takeIf { it.isNotEmpty() } ?: if (profile.isIncognito) "(incognito)" else "(default)"
                 AppLogger.i(PAGE_TAG, "Profile $name languages: $languages")
             } else {
-                AppLogger.w(PAGE_TAG, "The engine refused the profile languages $languages")
+                AppLogger.w(PAGE_TAG, "The engine refused the profile languages $languages (selected=$selected, accepted=$accepted)")
             }
         }
 
@@ -267,6 +272,10 @@ internal class CefriumBrowserPage private constructor(
         private const val MAX_QUEUED_CHARS_PER_FRAME = 4_000_000L
         private const val MAX_QUEUED_CHARS_PER_TAB = 16_000_000L
         private const val MAX_UNANSWERED_DEVTOOLS = 64
+
+        /** What frames load as web content; a frame's navigation to any other scheme leaves the browser. */
+        private val FRAME_CONTENT_SCHEMES =
+            setOf("", "http", "https", "about", "blob", "data", "javascript", "file", "filesystem", "chrome", "chrome-extension")
         // A file field opens shortly after the tap that pressed it.
         private const val USER_FILE_CHOOSER_TOUCH_MS = 3_000L
 
@@ -735,8 +744,18 @@ internal class CefriumBrowserPage private constructor(
 
     private fun navigationClient() =
         object : CefriumNavigationClient {
-            override fun onBeforeNavigate(browser: CefriumBrowser, request: CefriumNavigationRequest): Boolean =
-                request.isForMainFrame && events?.shouldOverrideNavigation(request.url) == true
+            override fun onBeforeNavigate(browser: CefriumBrowser, request: CefriumNavigationRequest): Boolean {
+                if (request.isForMainFrame) return events?.shouldOverrideNavigation(request.url) == true
+                // A frame's link to another app (tel:, intent:, an app's own scheme), which the
+                // engine hands to Android itself from 0.23, asks first as the page's own links do.
+                // The frame's web content stays the engine's.
+                val scheme = request.url.substringBefore(':', "").lowercase()
+                if (scheme in FRAME_CONTENT_SCHEMES) return false
+                // Without a tap (an ad's or a hidden frame's redirect) it goes nowhere and asks
+                // nothing, as Chrome blocks it too.
+                if (!request.hasGesture()) return true
+                return events?.shouldOverrideNavigation(request.url, mainFrame = false) == true
+            }
 
             override fun onLoadStart(browser: CefriumBrowser, url: String) {
                 // The blank page a stuck window loads (see isWindow) is not a page of its own: the

@@ -261,7 +261,7 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
                     val compatibilityFailure = initializeMainApplicationLocked()
                     if (compatibilityFailure == null) {
                         mainApplicationInitialized = true
-                        MemoryDiagnostics.start(this)
+                        MemoryDiagnostics.start(this, mainProcess = isMainAppProcess())
                         if (isMainAppProcess()) applicationScope.launch {
                             com.ai.assistance.operit.ui.features.toolbox.screens.logcat.LogcatExportHelper
                                 .cleanUpSavedCrashes(applicationContext)

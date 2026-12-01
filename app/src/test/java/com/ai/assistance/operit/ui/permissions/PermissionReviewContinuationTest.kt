@@ -47,7 +47,7 @@ class PermissionReviewContinuationTest {
         reviewerTaskId: String = "task-1",
     ) = PermissionReviewContinuation(
         reviewerTaskId = reviewerTaskId,
-        cursor = requireNotNull(permissionReviewCursor(historyRead, timingScopeId)) {
+        cursor = requireNotNull(permissionReviewCursor(PermissionReviewHistory.of(historyRead), timingScopeId)) {
             "the cursor needs a history to point at"
         },
         policyVersion = policy,
@@ -70,7 +70,7 @@ class PermissionReviewContinuationTest {
         retainedInstructionsHash = retainedHash,
         workspaceKey = workspaceKey,
         modelKey = modelKey,
-        history = history,
+        history = PermissionReviewHistory.of(history),
         timingScopeId = timingScopeId,
         liveAssistantContent = liveAssistantContent,
         maxChars = maxChars,
@@ -221,14 +221,14 @@ class PermissionReviewContinuationTest {
 
     @Test
     fun cursorIsNullForAnEmptyHistory() {
-        assertNull(permissionReviewCursor(emptyList(), null))
+        assertNull(permissionReviewCursor(PermissionReviewHistory.of(emptyList()), null))
     }
 
     @Test
     fun cursorIsNullWhenNothingHasSettledYet() {
         val streaming = listOf(message(200, sender = "ai", roleName = "assistant"))
 
-        assertNull(permissionReviewCursor(streaming, "200"))
+        assertNull(permissionReviewCursor(PermissionReviewHistory.of(streaming), "200"))
     }
 
     @Test
@@ -256,7 +256,7 @@ class PermissionReviewContinuationTest {
 
     @Test
     fun everySettledEntryIsStillInTheCursor() {
-        val history = listOf(message(100), message(200))
+        val history = PermissionReviewHistory.of(listOf(message(100), message(200)))
 
         assertEquals("no turn under review means nothing is volatile", 2, permissionReviewStableHistorySize(history, null))
         assertEquals(
@@ -268,7 +268,7 @@ class PermissionReviewContinuationTest {
             "the user turn is settled even while its answer is written",
             1,
             permissionReviewStableHistorySize(
-                listOf(message(100), message(200, sender = "ai", roleName = "assistant")),
+                PermissionReviewHistory.of(listOf(message(100), message(200, sender = "ai", roleName = "assistant"))),
                 "200",
             ),
         )
@@ -321,7 +321,7 @@ class PermissionReviewContinuationTest {
                 historySize = 2,
                 prefixHash = permissionReviewHistoryHash(history, 2),
             ),
-            permissionReviewCursor(history, null),
+            permissionReviewCursor(PermissionReviewHistory.of(history), null),
         )
         assertNotEquals(
             "a longer prefix is a different prefix",
@@ -361,6 +361,181 @@ class PermissionReviewContinuationTest {
             baseHash,
             permissionReviewHistoryHash(listOf(message(100, content = "content"), message(200)), 2),
         )
+    }
+
+    private fun streamed(
+        messages: List<PermissionReviewTranscriptMessage>,
+        wantedPrefixSize: Int? = null,
+    ): PermissionReviewHistory =
+        PermissionReviewHistoryBuilder(wantedPrefixSize).apply { messages.forEach(::add) }.build()
+
+    private fun longHistory(count: Int, editedTimestamp: Long? = null) =
+        (1..count).map { index ->
+            val timestamp = index * 100L
+            message(timestamp, content = if (timestamp == editedTimestamp) "edited" else "content-$timestamp")
+        }
+
+    @Test
+    fun aStreamedHistoryHashesLikeTheWholeList() {
+        val messages = longHistory(5)
+        val history = streamed(messages, wantedPrefixSize = 2)
+
+        assertEquals(5, history.size)
+        for (size in listOf(2, 4, 5)) {
+            assertEquals(
+                "prefix $size",
+                permissionReviewHistoryHash(messages, size),
+                history.prefixHash(size),
+            )
+        }
+        assertEquals(
+            permissionReviewCursor(PermissionReviewHistory.of(messages), null),
+            permissionReviewCursor(history, null),
+        )
+    }
+
+    @Test
+    fun anEmptyStreamHasNothingToPointAt() {
+        val history = streamed(emptyList())
+
+        assertEquals(0, history.size)
+        assertNull(permissionReviewCursor(history, null))
+    }
+
+    @Test
+    fun aLongHistoryKeepsOnlyItsTailYetContinues() {
+        val read = longHistory(200)
+        val continuation =
+            continuationFor(read).copy(cursor = requireNotNull(permissionReviewCursor(streamed(read), null)))
+        val later = streamed(longHistory(203), wantedPrefixSize = continuation.cursor.historySize)
+
+        assertEquals(PERMISSION_REVIEW_KEPT_ENTRIES, later.recent.size)
+        val result =
+            permissionReviewDelta(
+                continuation = continuation,
+                conversationIsIntact = true,
+                policyVersion = policyVersion,
+                retainedInstructionsHash = retainedHash,
+                workspaceKey = workspaceKey,
+                modelKey = modelKey,
+                history = later,
+                timingScopeId = null,
+                liveAssistantContent = null,
+            )
+
+        assertEquals(
+            "[user]\ncontent-20100\n[user]\ncontent-20200\n[user]\ncontent-20300\n",
+            result?.addedTranscript,
+        )
+    }
+
+    @Test
+    fun anEditLongBeforeTheKeptTailStillRefusesTheContinuation() {
+        val read = longHistory(200)
+        val continuation =
+            continuationFor(read).copy(cursor = requireNotNull(permissionReviewCursor(streamed(read), null)))
+        val edited = streamed(longHistory(201, editedTimestamp = 300), wantedPrefixSize = 200)
+
+        assertNull(
+            "the whole prefix the run read is checked, not only the entries still kept",
+            permissionReviewDelta(
+                continuation = continuation,
+                conversationIsIntact = true,
+                policyVersion = policyVersion,
+                retainedInstructionsHash = retainedHash,
+                workspaceKey = workspaceKey,
+                modelKey = modelKey,
+                history = edited,
+                timingScopeId = null,
+                liveAssistantContent = null,
+            ),
+        )
+    }
+
+    @Test
+    fun aDeltaLongerThanTheTailStillContinuesWhileItFitsTheBudget() {
+        val read = longHistory(10)
+        val continuation = continuationFor(read)
+        val all = longHistory(10 + PERMISSION_REVIEW_KEPT_ENTRIES + 1)
+        val later = streamed(all, wantedPrefixSize = 10)
+        val inMemory = PermissionReviewHistory.of(all)
+
+        fun deltaOf(history: PermissionReviewHistory) =
+            permissionReviewDelta(
+                continuation = continuation,
+                conversationIsIntact = true,
+                policyVersion = policyVersion,
+                retainedInstructionsHash = retainedHash,
+                workspaceKey = workspaceKey,
+                modelKey = modelKey,
+                history = history,
+                timingScopeId = null,
+                liveAssistantContent = null,
+            )
+
+        assertNotNull(deltaOf(later))
+        assertEquals("the same delta a whole-history read gives", deltaOf(inMemory), deltaOf(later))
+    }
+
+    private fun streamedDeltaEqualsWholeRead(read: List<PermissionReviewTranscriptMessage>, all: List<PermissionReviewTranscriptMessage>): PermissionReviewDelta? {
+        val continuation = continuationFor(read)
+        fun deltaOf(history: PermissionReviewHistory) =
+            permissionReviewDelta(
+                continuation = continuation,
+                conversationIsIntact = true,
+                policyVersion = policyVersion,
+                retainedInstructionsHash = retainedHash,
+                workspaceKey = workspaceKey,
+                modelKey = modelKey,
+                history = history,
+                timingScopeId = null,
+                liveAssistantContent = null,
+            )
+        val whole = deltaOf(PermissionReviewHistory.of(all))
+        assertEquals(whole, deltaOf(streamed(all, wantedPrefixSize = read.size)))
+        return whole
+    }
+
+    @Test
+    fun manyTinyNewEntriesStillContinueWithinTheBudget() {
+        val read = longHistory(3)
+        val tiny = (1..2_001).map { index -> message(10_000L + index, sender = "ai", roleName = "", content = "x") }
+
+        assertNotNull(streamedDeltaEqualsWholeRead(read, read + tiny))
+    }
+
+    @Test
+    fun oneHugeNewEntryIsCutLikeBeforeAndStillContinues() {
+        val read = longHistory(3)
+        val added =
+            listOf(message(10_000L, sender = "ai", roleName = "", content = "y".repeat(2_000_001))) +
+                (1..65).map { index -> message(20_000L + index, sender = "ai", roleName = "", content = "x") }
+
+        assertNotNull(streamedDeltaEqualsWholeRead(read, read + added))
+    }
+
+    @Test
+    fun newEntriesPastOneBudgetRebuildBothWays() {
+        val read = longHistory(3)
+        val big = (1..10).map { index -> message(10_000L + index, content = "z".repeat(3_000)) }
+
+        assertNull(streamedDeltaEqualsWholeRead(read, read + big))
+    }
+
+    @Test
+    fun theLiveAnswerKeepsItsLabelWhenItIsOlderThanTheKeptTail() {
+        val answer = message(100, sender = "ai", roleName = "Orbit", content = "old reply")
+        val history = listOf(answer) + longHistory(PERMISSION_REVIEW_KEPT_ENTRIES + 5).map {
+            it.copy(timestamp = it.timestamp + 1_000)
+        }
+        val streamedHistory =
+            PermissionReviewHistoryBuilder(wantedPrefixSize = null, timingScopeId = "100")
+                .apply { history.forEach(::add) }
+                .build()
+
+        assertEquals("Orbit", streamedHistory.persistedLiveAssistant("100")?.roleName)
+        assertEquals("", streamedHistory.persistedLiveAssistant("100")?.content)
+        assertNull(streamedHistory.persistedLiveAssistant("200"))
     }
 
     @Test

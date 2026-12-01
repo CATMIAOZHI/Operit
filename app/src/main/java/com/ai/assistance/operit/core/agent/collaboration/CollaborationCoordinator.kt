@@ -143,13 +143,13 @@ class CollaborationCoordinator private constructor(context: Context) {
     fun checkpoint(chatId: String, history: List<PromptTurn>, cutoff: Long) {
         synchronized(lock) {
             val agent = requireNotNull(state.agents.firstOrNull { it.chatId == chatId && !it.archived })
-            write(state.update(agent.copy(
+            write(state.update(CollaborationTextSharing.share(agent.copy(
                 inheritedHistory = history.map {
                     CollaborationTurn(it.kind.name, it.content, it.toolName,
                         it.metadata.mapValues { entry -> CollaborationMetadata.from(entry.value) })
                 },
                 historyCutoff = cutoff,
-            )))
+            ), state.agents)))
         }
     }
 
@@ -333,10 +333,10 @@ class CollaborationCoordinator private constructor(context: Context) {
             ACTIVE_PACKAGES_SECTION
             AVAILABLE_TOOLS_SECTION
         """.trimIndent()
-        val systemPrompt = CollaborationPromptHistory.withInheritedSystem(inheritedSystem,
-            listOf(if (includeProfilePrompt) profile.systemPrompt else "", agentRules)
-                .filter { it.isNotBlank() }.joinToString("\n\n")
-                .let { collaborationSystemPromptForScope(it, orbitEnvelope) })
+        val ownSystem = listOf(if (includeProfilePrompt) profile.systemPrompt else "", agentRules)
+            .filter { it.isNotBlank() }.joinToString("\n\n")
+            .let { collaborationSystemPromptForScope(it, orbitEnvelope) }
+        val systemPrompt = CollaborationPromptHistory.withInheritedSystem(inheritedSystem, ownSystem)
         try {
             val inheritedHistory = CollaborationPromptHistory.inheritedPrefix(
                 inherited.filter { it.kind != PromptTurnKind.SYSTEM.name }, path,
@@ -363,21 +363,26 @@ class CollaborationCoordinator private constructor(context: Context) {
                         onRunCreated = { run ->
                             com.ai.assistance.operit.features.orbit.OrbitTaskExecution.bindChild(
                                 appContext, chatId, run.childChatId)
-                            val agent = CollaborationAgent(
+                            val newAgent = CollaborationAgent(
                                 rootChatId = parent.rootChatId, path = path, chatId = run.childChatId,
                                 runId = run.id, parentPath = parent.path, profileId = profileId,
-                                systemPrompt = systemPrompt, modelConfigId = run.modelConfigIdSnapshot,
+                                // Kept as two parts: the parent's, shared with its other agents, and its own.
+                                systemPrompt = ownSystem, inheritedSystem = inheritedSystem.takeIf { it.isNotBlank() }.orEmpty(),
+                                modelConfigId = run.modelConfigIdSnapshot,
                                 modelIndex = run.modelIndexSnapshot, status = CollaborationStatus.RUNNING,
                                 inheritedHistory = inheritedHistory,
                                 reasoningEffort = reasoningEffort ?: parent.reasoningEffort.takeIf { inheritModel },
                                 roleCardId = roleCardId ?: parent.roleCardId,
                                 workSince = workSinceFrom(parent, assignment.sentAt ?: System.currentTimeMillis()),
                             )
-                            synchronized(lock) {
+                            // Shared and written under one lock, so agents created at once share too.
+                            val agent = synchronized(lock) {
                                 require(chatId !in deleting) { "Parent chat is being deleted" }
                                 stopGate.checkCurrent(parent.rootChatId, generation)
-                                write(state.update(agent))
+                                val shared = CollaborationTextSharing.share(newAgent, state.agents)
+                                write(state.update(shared))
                                 reservations.remove(reservation)
+                                shared
                             }
                             created.complete(agent)
                         },
@@ -499,7 +504,7 @@ class CollaborationCoordinator private constructor(context: Context) {
                             inputs.joinToString("\n\n") { it.render(orbitEnvelope) },
                     subagentType = agent.profileId, taskId = agent.runId,
                     parentModelConfigId = agent.modelConfigId, parentModelIndex = agent.modelIndex,
-                    collaborationSystemPrompt = CollaborationPromptHistory.mapOwnSystem(agent.systemPrompt) {
+                    collaborationSystemPrompt = CollaborationPromptHistory.mapOwnSystem(agent.fullSystemPrompt()) {
                         collaborationSystemPromptForScope(it, orbitEnvelope)
                     },
                     providerSessionId = agent.rootChatId,

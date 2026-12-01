@@ -338,9 +338,30 @@ class AgentToolPermissionReviewer private constructor(context: Context) {
         )
         val isOrbitTask = com.ai.assistance.operit.data.db.AppDatabase.getDatabase(appContext)
             .orbitTaskDao().binding(parentChatId) != null
-        val history = loadPermissionReviewTranscriptMessages(chatCore, if (isOrbitTask) rootChatId else parentChatId)
         val rememberedContinuation =
             if (serialized) PermissionReviewContinuationStore.get(parentChatId) else null
+        // Read page by page: only the newest entries and the prefix hashes stay, so a long-lived
+        // parent chat is not held whole while the reviewer model answers.
+        val history =
+            try {
+                loadPermissionReviewHistory(
+                    chatCore,
+                    if (isOrbitTask) rootChatId else parentChatId,
+                    cursorSize = rememberedContinuation?.cursor?.historySize,
+                    timingScopeId = reviewContext.timingScopeId,
+                )
+            } catch (cancelled: CancellationException) {
+                // The event is already published as in progress: a review cancelled while it reads
+                // ends the way one cancelled while it waits for the reviewer does.
+                completeEvent(
+                    reviewId,
+                    PermissionReviewStatus.ABORTED,
+                    PermissionReviewResponsePolicy.REVIEW_CANCELLED_RATIONALE,
+                )
+                throw cancelled
+            }
+        // Worked out now, so nothing but this small cursor has to outlive the review's wait.
+        val nextCursor = permissionReviewCursor(history, reviewContext.timingScopeId)
         // The remembered message is what carries the policy, so a continuation is only used once the
         // run is confirmed to still hold it. The reviewer's own turns are kept out of the automatic
         // summary, and this is the belt to that suspenders: nothing else would notice a conversation
@@ -370,10 +391,13 @@ class AgentToolPermissionReviewer private constructor(context: Context) {
                 reviewContext = reviewContext,
                 transcript =
                     buildPermissionReviewTranscript(
-                        history = history,
+                        history = history.recent,
                         timingScopeId = reviewContext.timingScopeId,
                         liveAssistantContent = reviewContext.liveAssistantContent,
                         maxMessages = REVIEWER_MAX_TRANSCRIPT_MESSAGES,
+                        findPersistedLiveAssistant = {
+                            history.persistedLiveAssistant(reviewContext.timingScopeId)
+                        },
                     ),
                 retainedInstructions = retainedInstructions,
                 policySnapshot = policySnapshot,
@@ -474,8 +498,7 @@ class AgentToolPermissionReviewer private constructor(context: Context) {
                                     recordPermissionReviewContinuation(
                                         parentChatId = parentChatId,
                                         reviewerTaskId = result.run.id,
-                                        history = history,
-                                        timingScopeId = reviewContext.timingScopeId,
+                                        cursor = nextCursor,
                                         policyVersion = policySnapshot.version,
                                         retainedInstructionsHash = retainedInstructions.hash,
                                         workspaceKey = permissionReviewWorkspaceKey(reviewContext),
@@ -616,6 +639,8 @@ class AgentToolPermissionReviewer private constructor(context: Context) {
         val childChatId = run.childChatId.takeIf(String::isNotBlank) ?: return false
         val chatHistory = chatCore.getChatHistoryDelegate()
         if (!runCatching { chatHistory.chatExists(childChatId) }.getOrDefault(false)) return false
+        // Read whole on purpose: the continued turn reads this same chat whole to send it, so a chat
+        // that cannot be read must already fail here, before a delta is sent without its prompt.
         val childHistory =
             runCatching { chatHistory.getChatHistory(childChatId) }.getOrElse { return false }
         val promptMessage = childHistory.firstOrNull { message -> message.sender == "user" }
@@ -631,14 +656,13 @@ class AgentToolPermissionReviewer private constructor(context: Context) {
     private fun recordPermissionReviewContinuation(
         parentChatId: String,
         reviewerTaskId: String,
-        history: List<PermissionReviewTranscriptMessage>,
-        timingScopeId: String?,
+        cursor: PermissionReviewCursor?,
         policyVersion: String,
         retainedInstructionsHash: String,
         workspaceKey: String,
         modelKey: String,
     ) {
-        val cursor = permissionReviewCursor(history, timingScopeId) ?: return
+        if (cursor == null) return
         PermissionReviewContinuationStore.record(
             parentChatId = parentChatId,
             continuation =

@@ -204,6 +204,8 @@ object ToolExecutionManager {
         val resolvedMemorySpaceId: String? = null,
         val dynamicUiRunId: String? = null,
         val parentModelAcceptsToolAudio: Boolean = false,
+        /** The calling turn's own input inbox: a message steered into this turn wakes a tool's wait. */
+        val turnInputInbox: com.ai.assistance.operit.core.chat.TurnInputInbox? = null,
     )
 
     internal class BoundedToolResultAccumulator(
@@ -912,6 +914,7 @@ object ToolExecutionManager {
         resolvedMemorySpaceId: String? = null,
         dynamicUiRunId: String? = null,
         parentModelAcceptsToolAudio: Boolean = false,
+        turnInputInbox: com.ai.assistance.operit.core.chat.TurnInputInbox? = null,
     ): List<ToolResult> = coroutineScope {
         // Marks of calls let through by Orbit's lookup default live only as long as their batch.
         val batchTargetIds = invocations.map { it.callId ?: "$timingScopeId:${it.invocationIndex}" }
@@ -992,6 +995,7 @@ object ToolExecutionManager {
                         subagentToolLoopGuard = subagentToolLoopGuard,
                         resolvedMemorySpaceId = resolvedMemorySpaceId,
                         dynamicUiRunId = dynamicUiRunId,
+                        turnInputInbox = turnInputInbox,
                     )
                 val reviewedSuffixResults =
                     executeInvocations(
@@ -1017,6 +1021,7 @@ object ToolExecutionManager {
                         subagentToolLoopGuard = subagentToolLoopGuard,
                         resolvedMemorySpaceId = resolvedMemorySpaceId,
                         dynamicUiRunId = dynamicUiRunId,
+                        turnInputInbox = turnInputInbox,
                     )
                 return@coroutineScope commonPrefixResults + reviewedSuffixResults
             }
@@ -1186,6 +1191,7 @@ object ToolExecutionManager {
                 batchSize = boundInvocations.size.coerceAtLeast(1),
                 resolvedMemorySpaceId = resolvedMemorySpaceId,
                 dynamicUiRunId = dynamicUiRunId,
+                turnInputInbox = turnInputInbox,
             )
 
         // 1. 顶层工具暴露模式拦截

@@ -24,7 +24,7 @@ When git works, use git; do not route around it through the REST API (blobs, tre
 
 Symptom: `terminal` returns `status: running` and a `runId`, and `output` is empty.
 
-- The command is still running. Call `terminal_wait` with the `runId` to keep waiting and get the latest output and final status; use `terminal_cancel` to stop it.
+- The command is still running. Call `terminal_wait` with just the `runId` to keep waiting (it waits at most 10 seconds and returns early when the command ends or new chat input arrives) and get the latest output and final status; use `terminal_cancel` to stop it.
 - Do not start other commands to guess whether the process is alive or the output exists.
 - For commands with long logs (builds, downloads), redirect output to a file and read the part you need when it ends.
 

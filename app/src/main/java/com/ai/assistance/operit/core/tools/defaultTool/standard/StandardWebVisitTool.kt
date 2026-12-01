@@ -2335,12 +2335,13 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
                     pageTitle.value = title
                 }
 
-                override fun shouldOverrideNavigation(url: String): Boolean {
+                override fun shouldOverrideNavigation(url: String, mainFrame: Boolean): Boolean {
                     val scheme = runCatching { android.net.Uri.parse(url).scheme?.lowercase() }.getOrNull()
                     if (scheme != "http" && scheme != "https" && scheme != "about") {
                         AppLogger.w(TAG, "Blocked navigation to unsupported URL scheme: ${siteForLog(url)}")
                         return true
                     }
+                    if (!mainFrame) return false
                     mainUrls += url
                     // The caller's headers go with the first request only: the engine names no
                     // method here, and loading again would turn a form's POST into a GET.

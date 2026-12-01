@@ -1454,6 +1454,15 @@
     <string name="crash_page_report">反馈问题</string>
     <string name="crash_page_report_copied">打不开反馈页，已复制反馈链接</string>
     <string name="crash_page_hide_details">收起详情</string>
+    <string name="crash_page_heap_title">已保存内存快照</string>
+    <string name="crash_page_heap_body">%1$s 内存快满时（已用 %2$s），开发者模式自动保存了一份内存快照，能看出内存被什么占满了。如果需要帮忙排查，可以导出后私下发给你信任的开发者。</string>
+    <string name="crash_page_heap_warning">快照里有当时内存中的全部内容，包括聊天、记忆和密钥。只发给你信任的人，不要公开上传。</string>
+    <string name="crash_page_heap_export">导出内存快照</string>
+    <string name="crash_page_heap_share">分享内存快照</string>
+    <string name="crash_page_heap_exporting">正在压缩，文件比较大，要等一会儿…</string>
+    <string name="crash_page_heap_saved">已保存到 下载/operit/%1$s。用完后记得手动删掉它。</string>
+    <string name="crash_page_heap_saved_at">已保存到 %1$s。用完后记得手动删掉它。</string>
+    <string name="crash_page_heap_failed">内存快照导出失败，可能是存储空间不够。</string>
     
     <!-- 模型提示词设置屏幕 -->
     <string name="model_prompts_title">提示词设置</string>
@@ -9970,7 +9979,7 @@
     <string name="orbit_section_developer">开发者</string>
     <string name="orbit_section_help">帮助与关于</string>
     <string name="orbit_developer_switch">开发者模式</string>
-    <string name="orbit_developer_switch_desc">在任务列表顶部显示“原始对话”：用普通聊天界面打开 Orbit 的对话，能看到全部思考、工具调用，聊天中隐藏的消息（比如表情通知、静默结束）也会标出来。后台任务的详情也会显示完整指令。</string>
+    <string name="orbit_developer_switch_desc">在任务列表顶部显示“原始对话”：用普通聊天界面打开 Orbit 的对话，能看到全部思考、工具调用，聊天中隐藏的消息（比如表情通知、静默结束）也会标出来。后台任务的详情也会显示完整指令。内存快满时，Orbit 会在手机里自动保存一份内存快照，方便排查崩溃（保存时会卡几秒；快照里有聊天和密钥，只留在本机，超过 7 天自动删除）。</string>
     <string name="orbit_tools_row">每个工具的权限</string>
     <string name="orbit_tools_row_desc">Orbit 自己的一套，和主应用分开</string>
     <string name="orbit_tools_title">工具权限</string>

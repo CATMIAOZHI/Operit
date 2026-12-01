@@ -8,7 +8,7 @@ buildscript {
         classpath("io.objectbox:objectbox-gradle-plugin:$objectboxVersion")
         // The Cefrium plugin, left out only for a build without the engine (-PoperitBrowser=false).
         if (gradle.startParameter.projectProperties["operitBrowser"] != "false") {
-            classpath("com.cefrium:cefrium-gradle-plugin:0.21.0")
+            classpath("com.cefrium:cefrium-gradle-plugin:0.23.0")
         }
     }
 }

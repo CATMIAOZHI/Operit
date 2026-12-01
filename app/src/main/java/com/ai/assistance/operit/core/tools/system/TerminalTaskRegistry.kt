@@ -45,8 +45,26 @@ internal class TerminalTaskRegistry(
 
     private val runs = linkedMapOf<String, Run>()
 
+    /** For the memory samples: runs still going, and the output characters all kept runs hold. */
     @Synchronized
-    fun start(owner: String?, sessionId: String, timeoutMs: Long, collect: (String) -> Flow<CommandExecutionEvent>): String {
+    fun stats(): Pair<Int, Long> =
+        runs.values.count { !it.done.isCompleted } to runs.values.sumOf { it.output.length.toLong() + (it.screen?.length ?: 0) }
+
+    /** Runs the chat [owner] started that are still going, other than [except]; none without a chat. */
+    @Synchronized
+    fun stillRunning(owner: String?, except: String): List<String> =
+        if (owner.isNullOrBlank()) emptyList()
+        else runs.values.filter { it.owner == owner && it.id != except && !it.done.isCompleted }.map { it.id }
+
+    @Synchronized
+    fun start(
+        owner: String?,
+        sessionId: String,
+        timeoutMs: Long,
+        /** Called with the run's id (its command's id) once it is over (done, failed, timed out or cancelled); must not block. */
+        onDone: ((String) -> Unit)? = null,
+        collect: (String) -> Flow<CommandExecutionEvent>,
+    ): String {
         while (runs.size >= capacity) {
             val expired = runs.entries.firstOrNull { it.value.done.isCompleted }
                 ?: error("Too many active terminal tasks; wait for or cancel an existing task.")
@@ -65,11 +83,17 @@ internal class TerminalTaskRegistry(
                             } else if (event.outputChunk.isEmpty()) run.output
                             else if (run.output.isEmpty()) event.outputChunk
                             else run.output + "\n" + event.outputChunk
-                            run.truncated = run.truncated || text.length > outputLimit
+                            run.truncated = run.truncated || text.length > outputLimit ||
+                                event.outputCut || event.screenCut
                             run.output = text.takeLast(outputLimit)
                             event.screen?.let {
                                 run.screen = it.takeLast(12_000)
                                 run.screenFullscreen = event.screenFullscreen
+                            }
+                            // The final screen was left out: an earlier one is no longer the last.
+                            if (event.screenCut) {
+                                run.screen = null
+                                run.screenFullscreen = false
                             }
                             if (event.isCompleted) {
                                 run.exitCode = event.exitCode
@@ -110,6 +134,7 @@ internal class TerminalTaskRegistry(
                     run.done.complete(Unit)
                 }
             }
+            onDone?.let { runCatching { it(id) } }
         }
         run.job.start()
         return id

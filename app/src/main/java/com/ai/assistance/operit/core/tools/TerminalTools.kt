@@ -4,6 +4,7 @@ import android.content.Context
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.api.chat.enhance.ToolExecutionManager
 import com.ai.assistance.operit.core.tools.defaultTool.ToolGetter
+import com.ai.assistance.operit.core.tools.defaultTool.standard.StandardTerminalCommandExecutor
 import com.ai.assistance.operit.data.model.AITool
 import com.ai.assistance.operit.data.model.SystemToolPromptCategory
 import com.ai.assistance.operit.data.model.ToolParameter
@@ -13,6 +14,7 @@ import com.ai.assistance.operit.data.model.ToolResult
 import com.ai.assistance.operit.data.preferences.ApiPreferences
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -111,8 +113,10 @@ internal object TerminalTools {
                 parametersStructured = listOf(
                     ToolParameterSchema("runId", "string", t("terminal 返回的任务ID，建议传入。", "Task ID returned by terminal; recommended."), false),
                     ToolParameterSchema("sessionId", "string", t("兼容：不传runId时查询此会话最近任务。", "Compatibility: latest task in this session when runId is omitted."), false),
-                    ToolParameterSchema("yieldMs", "string", t("本次等待0–30000毫秒，默认10000。", "Wait 0–30000 ms; default 10000."), false),
-                    ToolParameterSchema("timeoutMs", "string", t("旧参数，作为等待时间使用，最多30000毫秒，不取消任务。", "Legacy wait alias, capped at 30000 ms; never cancels the task."), false),
+                    ToolParameterSchema("yieldMs", "string", t(
+                        "通常省略（默认最多等10000毫秒）。范围5000–30000，0–4999按5000。命令结束或本轮收到新聊天消息时会提前返回。结果里的yieldMsUsed是本次的等待上限，不是实际耗时。",
+                        "Usually omit it (waits at most 10000 ms). Range 5000–30000; 0–4999 count as 5000. Returns early when the command ends or new chat input reaches this turn. yieldMsUsed in the result is this call's wait limit, not the time taken."), false),
+                    ToolParameterSchema("timeoutMs", "string", t("旧参数，作为等待时间使用，按5000–30000毫秒处理，不取消任务。", "Legacy wait alias, kept within 5000–30000 ms; never cancels the task."), false),
                 ),
             ),
             ToolPrompt(
@@ -192,7 +196,8 @@ internal object TerminalTools {
     private fun defaultSessionName() = chatSuffix().let { if (it.isEmpty()) DEFAULT_SESSION else "${DEFAULT_SESSION}_$it" }
 
     private fun backgroundSessionName() =
-        chatSuffix().let { if (it.isEmpty()) BACKGROUND_SESSION else "${BACKGROUND_SESSION}_$it" } + "_" + System.currentTimeMillis()
+        chatSuffix().let { if (it.isEmpty()) BACKGROUND_SESSION else "${BACKGROUND_SESSION}_$it" } +
+            "_" + java.util.UUID.randomUUID().toString().take(8)
 
     private class Failure(message: String) : Exception(message)
 
@@ -235,6 +240,12 @@ internal object TerminalTools {
         return parsed
     }
 
+    /**
+     * Shortest terminal_wait. A poll ends as soon as the command finishes or new input arrives, so a
+     * shorter wait only adds calls: a model polling every second spent a tool round per second.
+     */
+    private const val MIN_POLL_MS = 5_000L
+
     private fun call(name: String, vararg params: Pair<String, String?>): AITool =
         AITool(name, params.mapNotNull { (key, value) -> value?.let { ToolParameter(key, it) } })
 
@@ -243,17 +254,31 @@ internal object TerminalTools {
         return this
     }
 
-    /** The session [name] of this chat, made if missing, or with [existingOnly] only one this chat made. */
-    private fun session(context: Context, name: String, existingOnly: Boolean = false): TerminalSessionCreationResultData {
+    /**
+     * The session [name] of this chat, made if missing, or with [existingOnly] only one this chat made;
+     * with [oneRun] always a new one for a single background run.
+     */
+    private fun session(
+        context: Context,
+        name: String,
+        existingOnly: Boolean = false,
+        oneRun: Boolean = false,
+    ): TerminalSessionCreationResultData {
         val result = ToolGetter.getTerminalCommandExecutor(context).createOrGetSession(
-            call("create_terminal_session", "session_name" to name, "existing_only" to if (existingOnly) "true" else null)
+            call("create_terminal_session", "session_name" to name, "existing_only" to if (existingOnly) "true" else null),
+            oneRun,
         ).orFail()
         return result.result as? TerminalSessionCreationResultData ?: throw Failure(result.result.toString())
     }
 
-    private fun task(context: Context, action: String, vararg params: Pair<String, String?>): TerminalTaskResultData {
+    private fun task(
+        context: Context,
+        action: String,
+        vararg params: Pair<String, String?>,
+        oneRun: Boolean = false,
+    ): TerminalTaskResultData {
         val result = ToolGetter.getTerminalCommandExecutor(context)
-            .terminalTask(call("${action}_terminal_task", *params), action).orFail()
+            .terminalTask(call("${action}_terminal_task", *params), action, oneRun).orFail()
         return result.result as? TerminalTaskResultData ?: throw Failure(result.result.toString())
     }
 
@@ -290,15 +315,36 @@ internal object TerminalTools {
         val timeoutMs = safeInteger(param(tool, "timeoutMs")!!)
         if (timeoutMs == null || timeoutMs < 3000) throw Failure("timeoutMs must be an integer of at least 3000")
         val requestedYield = waitMs(param(tool, "yieldMs"))
-        val session = session(context, if (background) backgroundSessionName() else defaultSessionName())
-        val result = task(context, "start", "session_id" to session.sessionId, "command" to command,
-            "timeout_ms" to timeoutMs.toString(), "yield_ms" to (if (background) 0L else requestedYield).toString())
+        // A background run gets a session of its own: closed once the run is over and left nothing
+        // running, and at once when the run could not start.
+        val session = if (background) session(context, backgroundSessionName(), oneRun = true)
+            else session(context, defaultSessionName())
+        val result = try {
+            task(context, "start", "session_id" to session.sessionId, "command" to command,
+                "timeout_ms" to timeoutMs.toString(), "yield_ms" to (if (background) 0L else requestedYield).toString(),
+                oneRun = background)
+        } catch (e: Failure) {
+            // Only when its command was never sent and no one took the session over.
+            if (background) StandardTerminalCommandExecutor.discardOneRunSession(context, session.sessionId)
+            throw e
+        }
+        // Earlier runs of this chat still going: a stuck one keeps running (and printing) until its own
+        // timeout even when a new terminal is started for the same work.
+        val chatId = ToolExecutionManager.currentToolRuntimeContext()?.callerChatId
+        val earlier = com.ai.assistance.operit.core.tools.defaultTool.standard.StandardTerminalCommandExecutor
+            .runningFor(chatId, result.runId).takeLast(8)
+        val reminder: Map<String, JsonElement> = if (earlier.isEmpty()) emptyMap() else mapOf(
+            "otherRunningRunIds" to JsonArray(earlier.map(::JsonPrimitive)),
+            "otherRunningNote" to JsonPrimitive(
+                "Earlier terminal runs of this chat are still running. If one is stuck or no longer needed, " +
+                    "stop it with terminal_cancel(runId) instead of leaving it to its timeout."),
+        )
         taskJson(result, mapOf(
             "command" to JsonPrimitive(command),
             "background" to JsonPrimitive(background),
             "timeoutMsUsed" to JsonPrimitive(timeoutMs),
             "context_preserved" to JsonPrimitive(!session.isNewSession && result.status != "failed" && !result.timedOut),
-        ))
+        ) + reminder)
     }
 
     fun wait(context: Context, tool: AITool): ToolResult = respond(context, tool) {
@@ -306,13 +352,15 @@ internal object TerminalTools {
         val legacyWait = param(tool, "timeoutMs")?.let {
             safeInteger(it)?.takeIf { v -> v >= 0 } ?: throw Failure("timeoutMs must be a non-negative integer")
         }
-        val yieldMs = param(tool, "yieldMs")?.let { waitMs(it) } ?: legacyWait?.coerceAtMost(30_000L) ?: 10_000L
+        val yieldMs = (param(tool, "yieldMs")?.let { waitMs(it) } ?: legacyWait?.coerceAtMost(30_000L) ?: 10_000L)
+            .coerceAtLeast(MIN_POLL_MS)
         // Ids are passed on as given (an empty one for the terminal to refuse), as the package did.
         val runId = param(tool, "runId")
         // Waiting never starts a terminal: without runId or sessionId only this chat's own one is read.
         val sessionId = param(tool, "sessionId")
             ?: if (runId.isNullOrEmpty()) session(context, defaultSessionName(), existingOnly = true).sessionId else null
-        taskJson(task(context, "poll", "run_id" to runId, "session_id" to sessionId, "yield_ms" to yieldMs.toString()))
+        taskJson(task(context, "poll", "run_id" to runId, "session_id" to sessionId, "yield_ms" to yieldMs.toString()),
+            mapOf("yieldMsUsed" to JsonPrimitive(yieldMs)))
     }
 
     fun cancel(context: Context, tool: AITool): ToolResult = respond(context, tool) {

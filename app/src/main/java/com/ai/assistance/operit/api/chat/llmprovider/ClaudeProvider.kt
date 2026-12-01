@@ -37,7 +37,6 @@ import java.util.UUID
 import kotlinx.coroutines.*
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -1155,7 +1154,7 @@ class ClaudeProvider(
             RequestBodyLog.write("AIService", "Claude请求体: ", jsonObject)
         }
         return BuiltRequestBody(
-            body = jsonObject.toString().toByteArray(Charsets.UTF_8).toRequestBody(JSON),
+            body = JsonBytesRequestBody(jsonObject.toString().toByteArray(Charsets.UTF_8), JSON),
             thinkingFormat = appliedThinkingFormat,
         )
     }

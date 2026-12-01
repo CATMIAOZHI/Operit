@@ -6,9 +6,11 @@ selected STANDARD, Shizuku or ROOT permission. It is separate from Ubuntu Termin
 - `shell(command, timeoutMs?, yieldMs?)`: total execution limit defaults to
   120,000 ms (range 1,000–1,800,000); request wait defaults to 10,000 ms
   (range 0–30,000). Use `yieldMs=0` to return immediately.
-- `shell_wait(runId, yieldMs?)`: inspect or wait for the same task. New chat input
-  may end this wait without stopping execution. Never rerun a command merely
-  because a wait ended.
+- `shell_wait(runId, yieldMs?)`: inspect or wait for the same task. The wait
+  limit defaults to 10,000 ms (range 5,000–30,000; 0–4,999 count as 5,000) and
+  ends early when the task finishes. New chat input may end this
+  wait without stopping execution. Never rerun a command merely because a wait
+  ended.
 - `shell_cancel(runId)`: request cancellation and wait briefly for cleanup.
   Poll again if the result is still `cancelling`.
 

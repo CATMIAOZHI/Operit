@@ -82,9 +82,9 @@ class Terminal internal constructor(private val terminalManager: TerminalManager
     /**
      * 创建新的终端会话 - 同步等待初始化完成
      */
-    suspend fun createSession(title: String? = null, automation: Boolean = false): String {
+    suspend fun createSession(title: String? = null, automation: Boolean = false, makeCurrent: Boolean = true): String {
         AppLogger.d(TAG, "Creating new terminal session and waiting for initialization")
-        val newSession = terminalManager.createNewSession(title, automation = automation)
+        val newSession = terminalManager.createNewSession(title, makeCurrent = makeCurrent, automation = automation)
         AppLogger.d(TAG, "Session ${newSession.id} initialized successfully")
         return newSession.id
     }
@@ -112,6 +112,16 @@ class Terminal internal constructor(private val terminalManager: TerminalManager
     fun closeSession(sessionId: String) {
         terminalManager.closeSession(sessionId)
     }
+
+    /** [sessionId] before a run, to close it once the run is over; see TerminalManager.sessionUseMark. */
+    fun sessionUseMark(sessionId: String): TerminalManager.SessionUseMark? = terminalManager.sessionUseMark(sessionId)
+
+    /** Closes [sessionId] once its one run [commandId] is over and idle; see TerminalManager.closeSessionIfIdle. */
+    fun closeSessionIfIdle(sessionId: String, mark: TerminalManager.SessionUseMark, commandId: String): Boolean? =
+        terminalManager.closeSessionIfIdle(sessionId, mark, commandId)
+
+    /** Closes [sessionId] if never used; see TerminalManager.closeSessionIfUnused. */
+    fun closeSessionIfUnused(sessionId: String): Boolean = terminalManager.closeSessionIfUnused(sessionId)
 
     suspend fun closeSessionAndAwait(sessionId: String, timeoutMs: Long): Boolean =
         terminalManager.closeSessionAndAwait(sessionId, timeoutMs)

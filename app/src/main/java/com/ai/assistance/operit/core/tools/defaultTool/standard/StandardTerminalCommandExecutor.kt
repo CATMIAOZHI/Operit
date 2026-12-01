@@ -9,6 +9,7 @@ import com.ai.assistance.operit.data.model.ToolResult
 import com.ai.assistance.operit.core.tools.system.Terminal
 import com.ai.assistance.operit.core.tools.system.TerminalTaskRegistry
 import com.ai.assistance.operit.terminal.provider.type.HiddenExecResult
+import com.ai.assistance.operit.terminal.TerminalManager
 import com.ai.assistance.operit.terminal.view.domain.ansi.TerminalChar
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
@@ -28,6 +29,49 @@ class StandardTerminalCommandExecutor(private val context: Context) {
         // The chat that created each automation session (create_terminal_session made it for that chat).
         private val sessionOwners = ConcurrentHashMap<String, String>()
 
+        /** For the memory samples: terminal runs still going, and the output characters kept for all runs. */
+        fun taskStats(): Pair<Int, Long> = taskRegistry.stats()
+
+        /** Runs the chat [chatId] started that are still going, other than [except]. */
+        fun runningFor(chatId: String?, except: String): List<String> = taskRegistry.stillRunning(chatId, except)
+
+        private val idleCloseScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        /** One-run sessions not yet given their run; only the first run started in one may close it. */
+        private val oneRunSessions = ConcurrentHashMap.newKeySet<String>()
+
+        /**
+         * Closes the one-run session [sessionId] once its run is over, nothing uses it and it has no
+         * process it did not have at [mark], before the run. A server or other job the command left
+         * running keeps it open, so that job keeps running.
+         */
+        private fun closeWhenIdle(terminal: Terminal, sessionId: String, mark: TerminalManager.SessionUseMark, runId: String) {
+            idleCloseScope.launch {
+                // The command's own processes may take a moment to exit after its prompt returned.
+                repeat(4) {
+                    delay(1_000)
+                    when (terminal.closeSessionIfIdle(sessionId, mark, runId)) {
+                        null -> return@launch
+                        false -> Unit
+                        true -> {
+                            forget(sessionId)
+                            return@launch
+                        }
+                    }
+                }
+            }
+        }
+
+        private fun forget(sessionId: String) {
+            sessionNameToIdMap.entries.removeIf { it.value == sessionId }
+            sessionOwners.remove(sessionId)
+        }
+
+        /** Closes the one-run session [sessionId] whose run never started, unless someone took it over. */
+        fun discardOneRunSession(context: Context, sessionId: String) {
+            oneRunSessions.remove(sessionId)
+            if (Terminal.getInstance(context).closeSessionIfUnused(sessionId)) forget(sessionId)
+        }
+
         /** The open terminal session [sessionId] was created by the chat [chatId] for itself. */
         fun chatOwnsSession(context: Context, chatId: String, sessionId: String): Boolean {
             if (sessionOwners[sessionId] != chatId) return false
@@ -39,14 +83,15 @@ class StandardTerminalCommandExecutor(private val context: Context) {
         }
     }
 
-    fun terminalTask(tool: AITool, action: String): ToolResult {
-        val chatId = com.ai.assistance.operit.api.chat.enhance.ToolExecutionManager
-            .currentToolRuntimeContext()?.callerChatId
-        val inbox = chatId?.let {
-            com.ai.assistance.operit.api.chat.ChatRuntimeHolder.getInstance(context)
-                .getCore(com.ai.assistance.operit.api.chat.ChatRuntimeSlot.MAIN)
-                .getMessageProcessingDelegate().turnInputInbox(it)
-        }
+    /**
+     * Starts, polls or cancels a run. [oneRun]: the start is the one background run of a session
+     * just made for it by [createOrGetSession] with oneRun, which it then closes once idle.
+     */
+    fun terminalTask(tool: AITool, action: String, oneRun: Boolean = false): ToolResult {
+        val runtime = com.ai.assistance.operit.api.chat.enhance.ToolExecutionManager.currentToolRuntimeContext()
+        val chatId = runtime?.callerChatId
+        // The calling turn's own inbox, whichever window (main or floating Orbit) runs it.
+        val inbox = runtime?.turnInputInbox
         return runBlocking {
         var startedId: String? = null
         try {
@@ -60,7 +105,10 @@ class StandardTerminalCommandExecutor(private val context: Context) {
                 require(command.isNotBlank()) { "command must not be empty." }
                 val timeoutMs = param("timeout_ms")?.toLongOrNull() ?: 1_800_000L
                 require(timeoutMs >= 3_000L) { "timeout_ms must be at least 3000." }
-                taskRegistry.start(chatId, sessionId, timeoutMs) { commandId ->
+                // The one run of a one-run session closes it when the run leaves nothing behind.
+                val mark = if (oneRun && oneRunSessions.remove(sessionId)) terminal.sessionUseMark(sessionId) else null
+                val onDone = mark?.let { m -> { runId: String -> closeWhenIdle(terminal, sessionId, m, runId) } }
+                taskRegistry.start(chatId, sessionId, timeoutMs, onDone) { commandId ->
                     terminal.executeCommandFlow(sessionId, command, commandId)
                 }.also { startedId = it }
             } else {
@@ -95,8 +143,12 @@ class StandardTerminalCommandExecutor(private val context: Context) {
         }
     }
 
-    /** 创建或获取一个终端会话 */
-    fun createOrGetSession(tool: AITool): ToolResult {
+    /**
+     * 创建或获取一个终端会话。With [oneRun], always a new session for one background run: it does
+     * not replace the terminal shown to the user, and the first run started in it closes it once
+     * that run is over and idle.
+     */
+    fun createOrGetSession(tool: AITool, oneRun: Boolean = false): ToolResult {
         return runBlocking {
             try {
                 val sessionName = tool.parameters.find { it.name == "session_name" }?.value
@@ -117,7 +169,7 @@ class StandardTerminalCommandExecutor(private val context: Context) {
                 val existingOnly = tool.parameters.find { it.name == "existing_only" }?.value?.trim() == "true"
 
                 // 修正：直接检查 Terminal 单例中是否已存在同名会话，而不是依赖本地缓存
-                val existingSession = terminal.terminalState.value.sessions.find {
+                val existingSession = if (oneRun) null else terminal.terminalState.value.sessions.find {
                     it.title == sessionName && it.automation && !it.commandLifecycle.closed &&
                         (!existingOnly || chatId == null || sessionOwners[it.id] == chatId)
                 }
@@ -145,7 +197,7 @@ class StandardTerminalCommandExecutor(private val context: Context) {
                 }
 
                 // 如果 Terminal 中不存在，则创建新会话
-                val newSessionId = terminal.createSession(sessionName, automation = true)
+                val newSessionId = terminal.createSession(sessionName, automation = true, makeCurrent = !oneRun)
                 sessionNameToIdMap[sessionName] = newSessionId
                 // Sessions closed since (by a tool, the user or their process) leave no owner behind.
                 // One lock keeps a concurrent creation's fresh owner out of an older snapshot's sweep.
@@ -155,6 +207,7 @@ class StandardTerminalCommandExecutor(private val context: Context) {
                     sessionOwners.keys.retainAll(openIds)
                     chatId?.let { sessionOwners[newSessionId] = it }
                 }
+                if (oneRun) oneRunSessions += newSessionId
 
                 ToolResult(
                     toolName = tool.name,

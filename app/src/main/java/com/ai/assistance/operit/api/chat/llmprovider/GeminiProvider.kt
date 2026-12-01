@@ -44,7 +44,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import com.ai.assistance.operit.api.chat.llmprovider.MediaLinkParser
@@ -305,7 +304,8 @@ open class GeminiProvider(
     // HTTP客户端
     // private val client: OkHttpClient = HttpClientFactory.instance
 
-    private val JSON = "application/json".toMediaType()
+    /** What a text body has always gone out as (OkHttp names the charset of a String body). */
+    private val JSON_UTF8 = "application/json; charset=utf-8".toMediaType()
 
     // 活跃请求，用于取消流式请求
     private var activeCall: Call? = null
@@ -1638,7 +1638,7 @@ open class GeminiProvider(
                         if (AppLogger.logRequestBodies) RequestBodyLog.write(TAG, context.getString(R.string.gemini_request_body_json), json)
                         // An account route takes the request object as it is, without a text round trip.
                         if (antigravity != null && !usingInteractions) AntigravityTransport.JsonBody(json)
-                        else json.toString().toRequestBody(JSON)
+                        else JsonBytesRequestBody(json.toString().toByteArray(Charsets.UTF_8), JSON_UTF8)
                     }
                 }
                 val parent = attemptParent
