@@ -143,6 +143,7 @@ object OrbitCompanion {
         // WeChat stops first and drops what it holds: a poll still running could write its store back.
         OrbitWeixin.forget(appContext, orbitId)
         // Its vault and forget plan are encrypted outside the Orbit's folder.
+        OrbitServiceAccounts.deleteForOrbit(appContext, orbitId)
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { OrbitSecretFile.deleteAllForOrbit(appContext, orbitId) }
         OrbitVault.forgetCached(orbitId)
         OrbitMailAccounts.forgetCached(orbitId)

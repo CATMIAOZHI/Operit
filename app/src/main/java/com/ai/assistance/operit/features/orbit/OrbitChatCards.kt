@@ -524,17 +524,48 @@ internal object OrbitVaultNotice {
      */
     fun sendConnectorConnected(context: Context, orbit: OrbitProfile, chatId: String,
         connector: OrbitConnectorCatalog.Connector, account: OrbitMailAccount) {
+        sendConnectorConnected(
+            context = context,
+            orbit = orbit,
+            chatId = chatId,
+            connector = connector,
+            accountLabel = account.email,
+            stillConnected = { app -> OrbitMailAccounts.list(app, orbit.id).any { it.id == account.id && !it.needsSignIn } },
+            mailOnly = !account.calendar,
+        )
+    }
+
+    fun sendConnectorConnected(context: Context, orbit: OrbitProfile, chatId: String,
+        connector: OrbitConnectorCatalog.Connector, account: OrbitServiceAccount) {
+        sendConnectorConnected(
+            context = context,
+            orbit = orbit,
+            chatId = chatId,
+            connector = connector,
+            accountLabel = account.label,
+            stillConnected = { app -> OrbitServiceAccounts.list(app, orbit.id, connector.id).any { it.id == account.id && !it.needsSignIn } },
+            mailOnly = false,
+        )
+    }
+
+    private fun sendConnectorConnected(
+        context: Context,
+        orbit: OrbitProfile,
+        chatId: String,
+        connector: OrbitConnectorCatalog.Connector,
+        accountLabel: String,
+        stillConnected: suspend (Context) -> Boolean,
+        mailOnly: Boolean,
+    ) {
         val target = chatId.ifBlank { orbit.chatId }
         if (target.isBlank()) return
         val app = context.applicationContext
         val pkg = connector.packageName
-        val email = account.email
-        // Signed in a way that allowed mail but not calendar and contacts (Outlook's code sign-in).
-        val mailOnly = !account.calendar
+        val email = accountLabel
         val wanted: suspend () -> Boolean = {
             com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(app).current()
                 .orbitForChat(target)?.id == orbit.id &&
-                OrbitMailAccounts.list(app, orbit.id).any { it.id == account.id && !it.needsSignIn }
+                stillConnected(app)
         }
         val notice = if (LocaleUtils.usesEnglishPrompt(app)) {
             "$MARKER ${connector.name} connected\n" +

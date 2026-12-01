@@ -47,9 +47,13 @@ internal object OrbitConnectorSend {
      */
     private val ORBIT_SENDING = setOf(MAIL_SEND, CALENDAR_CHANGE)
 
-    /** Mail sending and calendar changes, by their own name or a connector package's ("orbit_gmail:mail_send"). */
-    fun confirmsEach(toolName: String?): Boolean =
-        toolName != null && com.ai.assistance.operit.core.tools.OrbitConnectorPackages.canonical(toolName) in ORBIT_SENDING
+    /** Mail sending, calendar changes, and every connector action tool confirm card-by-card. */
+    fun confirmsEach(toolName: String?): Boolean {
+        if (toolName == null) return false
+        val canonical = com.ai.assistance.operit.core.tools.OrbitConnectorPackages.canonical(toolName)
+        if (canonical in ORBIT_SENDING) return true
+        return com.ai.assistance.operit.core.tools.OrbitConnectorPackages.specForCanonical(canonical)?.acts == true
+    }
 
     /** A card for one of Orbit's own tools: its title, what it shows, and the exact call the app makes once allowed. */
     class Prepared(val title: String, val detail: String, val params: List<ToolParameter>)
@@ -106,19 +110,22 @@ internal object OrbitConnectorSend {
         // under the native tool's name with the account it chose.
         val alias = com.ai.assistance.operit.core.tools.OrbitConnectorPackages.alias(tool.name)
         val native = com.ai.assistance.operit.core.tools.OrbitConnectorPackages.canonical(tool.name)
-        // The old tool names only run cards already made; a new mail or change goes through a connector.
-        if (alias == null && tool.name in ORBIT_SENDING) {
+        // Canonical connector names only execute already-sealed cards; new calls must use the package alias.
+        if (alias == null && confirmsEach(tool.name)) {
             return "$PREFIX\nNot ${if (tool.name == MAIL_SEND) "sent" else "changed"}. ${tool.name} is now part of each " +
                 "mail connector's package: find it with orbit_connectors search, load its package with use_package, " +
                 "and call that package's tool instead."
         }
-        val mail = native == MAIL_SEND
+        val mail = native == MAIL_SEND || native == com.ai.assistance.operit.core.tools.OrbitImapTools.SEND
         val verb = if (mail) "sent" else "changed"
         val prepared = if (confirmsEach(tool.name)) {
             try {
                 val call = tool.copy(name = native)
+                val spec = alias?.spec ?: com.ai.assistance.operit.core.tools.OrbitConnectorPackages.specForCanonical(native)
                 val make: suspend () -> Prepared = {
-                    if (mail) com.ai.assistance.operit.core.tools.OrbitMailTools.prepare(context, orbit, call)
+                    val prep = spec?.prepare
+                    if (prep != null) prep(context, orbit, call)
+                    else if (native == MAIL_SEND) com.ai.assistance.operit.core.tools.OrbitMailTools.prepare(context, orbit, call)
                     else com.ai.assistance.operit.core.tools.OrbitCalendarTools.prepare(context, orbit, call)
                 }
                 if (alias != null) com.ai.assistance.operit.core.tools.OrbitConnectorPackages.scoped(alias) { make() } else make()
@@ -137,15 +144,21 @@ internal object OrbitConnectorSend {
             return if (mail) "$PREFIX\nNot sent. This email (text and quoted original) is longer than " +
                 "${OrbitApprovals.MAX_DETAIL} characters, too long for its card. Keep it one email to the same people: " +
                 "shorten the text, or ask the user what to cut."
-            else if (prepared != null) "$PREFIX\nNot changed. This event is longer than ${OrbitApprovals.MAX_DETAIL} " +
+            else if (native == CALENDAR_CHANGE) "$PREFIX\nNot changed. This event is longer than ${OrbitApprovals.MAX_DETAIL} " +
                 "characters, too long for its card: shorten the description."
+            else if (prepared != null) "$PREFIX\nNot changed. This request is longer than ${OrbitApprovals.MAX_DETAIL} " +
+                "characters, too long for its card to show in full: shorten the text or split it into smaller writes."
             else "$PREFIX\nNot sent. This call is longer than ${OrbitApprovals.MAX_DETAIL} characters, too long for the " +
                 "user to read on an approval card. Split it into shorter messages and send them one by one."
         }
         val title = prepared?.title ?: context.getString(R.string.orbit_send_card_title, tool.name)
-        val action = JSONObject().put("type", RUN_TOOL).put("tool", if (prepared != null) native else tool.name).put("params", JSONArray().apply {
-            shown.forEach { put(JSONObject().put("name", it.name).put("value", it.value)) }
-        }).toString()
+        val action = JSONObject()
+            .put("type", RUN_TOOL)
+            .put("tool", if (prepared != null) native else tool.name)
+            .put("permission_tool", tool.name)
+            .put("params", JSONArray().apply {
+                shown.forEach { put(JSONObject().put("name", it.name).put("value", it.value)) }
+            }).toString()
         val approval = try {
             OrbitApprovals.request(context, orbit.id, chatId, title.take(OrbitApprovals.MAX_TITLE), detail, action)
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -201,17 +214,30 @@ internal object OrbitConnectorSend {
         english: Boolean, always: Boolean): String {
         val tool = approvedTool(action)
         val name = tool.name
+        val permTool = action.optString("permission_tool").takeIf { it.isNotBlank() } ?: name
+        val chatId = approval.chatId.ifBlank { orbit.chatId }
+        val perms = ToolPermissionSystem.getInstance(context)
+        val level = perms.getEffectivePermissionLevel(permTool, chatId)
+        val canonicalLevel = if (permTool != name) perms.getEffectivePermissionLevel(name, chatId) else level
+        if (level == PermissionLevel.FORBID || canonicalLevel == PermissionLevel.FORBID) {
+            val reason = if (english) "Forbidden by current Orbit tool permissions."
+            else "当前权限设置已禁止此工具执行。"
+            return context.getString(R.string.orbit_send_failed, permTool, reason)
+        }
         val runtime = ToolExecutionManager.ToolRuntimeContext(
-            callerName = orbit.name.ifBlank { null }, callerChatId = approval.chatId.ifBlank { orbit.chatId },
+            callerName = orbit.name.ifBlank { null }, callerChatId = chatId,
         )
         val result = withContext(Dispatchers.IO + ToolExecutionManager.toolRuntimeContextElement(runtime)) {
-            // A mail or calendar change the user allowed is made as stored on its card, straight
-            // from here: the tools the model calls only ever make cards.
+            // Any approved connector action (mail, calendar, GitHub, WebDAV, Cloudflare, Notion)
+            // runs straight from here using the exact card parameters; model calls only make cards.
             if (name == MAIL_SEND) {
                 return@withContext com.ai.assistance.operit.core.tools.OrbitMailTools.sendApproved(context, orbit, tool.parameters)
             }
             if (name == CALENDAR_CHANGE) {
                 return@withContext com.ai.assistance.operit.core.tools.OrbitCalendarTools.changeApproved(context, orbit, tool.parameters)
+            }
+            com.ai.assistance.operit.core.tools.OrbitConnectorPackages.specForCanonical(name)?.runApproved?.let { runApproved ->
+                return@withContext runApproved(context, orbit, tool.parameters)
             }
             val handler = AIToolHandler.getInstance(context)
             val executor = requireNotNull(handler.getToolExecutorOrActivate(name)) { "Tool not found: $name" }

@@ -32,7 +32,7 @@ Import other packages as needed. Orbit's package list and switches are independe
 
 ## Connectors
 
-Connectors are outside services that work once the user signs in (for now the mail, calendar and contacts of Gmail and Outlook). Each connector is a built-in package; it is not listed by `orbit_packages` and needs no import:
+Connectors are outside services that work once the user signs in (currently Gmail, Outlook, IMAP/SMTP mail, GitHub, WebDAV storage, Cloudflare, and Notion). Each connector is a built-in package; it is not listed by `orbit_packages` and needs no import:
 
 - Find one with `orbit_connectors action=search` by name or purpose; the result gives its `package` (such as `orbit_gmail`), whether it is connected, and the accounts.
 - For a connected one, load the package with `use_package` and call its tools as described (such as `orbit_gmail:mail`).

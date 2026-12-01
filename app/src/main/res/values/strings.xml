@@ -9956,7 +9956,7 @@
     <string name="orbit_access_full">完全访问</string>
     <string name="orbit_access_review">自动审核（快速）</string>
     <string name="orbit_access_help">两种档位的区别是要不要先让审核检查一下；用连接器对外发消息时，都会先在聊天里放卡片问你。在开发者模式里单独设过的工具，仍按单独的设置。</string>
-    <string name="orbit_access_full_desc">工具直接执行，不经过审核。最快，但请确认你信任它。用连接器对外发消息仍会先在聊天里问你，选“始终允许”后才直接发。</string>
+    <string name="orbit_access_full_desc">工具直接执行，不经过审核。最快，但请确认你信任它。连接器的发信、改日程，以及 GitHub、网盘、Cloudflare、Notion 的写入操作仍会每次在聊天里出卡确认。</string>
     <string name="orbit_access_review_desc">Orbit 自己的工具直接执行；终端、文件、浏览器等通用工具先自动审核再执行。</string>
     <string name="orbit_vault_desc">%1$s 使用的密码、API 密钥和 OAuth 登录。点进去查看、修改或删除，OAuth 凭据不显示原值，%1$s 始终看不到保存的值。</string>
     <string name="orbit_vault_search_hint">搜索网站、账号或密钥名称</string>

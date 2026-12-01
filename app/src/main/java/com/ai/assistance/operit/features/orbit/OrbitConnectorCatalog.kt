@@ -10,8 +10,8 @@ import com.ai.assistance.operit.R
  * and which tools that brings; [accounts] reads which accounts this Orbit has connected.
  */
 internal object OrbitConnectorCatalog {
-    /** One connected account: its address, and whether the user must sign in again. */
-    class Account(val email: String, val needsSignIn: Boolean)
+    /** One connected account: its display label (email/username/workspace), optional subtitle, and sign-in state. */
+    class Account(val email: String, val needsSignIn: Boolean, val subtitle: String = "", val id: String = "")
 
     class Connector(
         val id: String,
@@ -34,7 +34,12 @@ internal object OrbitConnectorCatalog {
     private suspend fun mailAccounts(context: Context, orbitId: String, provider: OrbitMailProvider): List<Account> =
         if (!OrbitMailAccounts.connected(context, orbitId)) emptyList()
         else OrbitMailAccounts.list(context, orbitId).filter { it.provider == provider }
-            .map { Account(it.email, it.needsSignIn) }
+            .map { Account(it.email, it.needsSignIn, id = it.id) }
+
+    private suspend fun serviceAccounts(context: Context, orbitId: String, connectorId: String): List<Account> =
+        if (!OrbitServiceAccounts.connected(context, orbitId)) emptyList()
+        else OrbitServiceAccounts.list(context, orbitId, connectorId)
+            .map { Account(it.label, it.needsSignIn, it.subtitle, id = it.id) }
 
     val all: List<Connector> = listOf(
         Connector(
@@ -61,6 +66,59 @@ internal object OrbitConnectorCatalog {
             icon = "mail",
             mail = OrbitMailProvider.OUTLOOK,
         ),
+        Connector(
+            id = OrbitImapBox.CONNECTOR_ID, name = "IMAP / SMTP",
+            aliases = listOf("imap", "smtp", "qq", "qq邮箱", "qq mail", "163", "网易", "网易邮箱", "126",
+                "icloud", "icloud mail", "苹果邮箱", "foxmail", "企业邮箱", "通用邮箱", "邮箱", "邮件", "mail", "email"),
+            summary = "Standard IMAP/SMTP mailbox (QQ Mail, 163, iCloud, enterprise or custom mail): read, search, draft and send mail.",
+            capabilities = listOf("mail"),
+            packageName = "orbit_imap",
+            accounts = { c, o -> serviceAccounts(c, o, OrbitImapBox.CONNECTOR_ID) },
+            description = R.string.orbit_connector_imap_desc,
+            icon = "inbox",
+        ),
+        Connector(
+            id = OrbitGitHubBox.CONNECTOR_ID, name = "GitHub",
+            aliases = listOf("github", "git", "repo", "repos", "issue", "issues", "pr", "pull request",
+                "actions", "ci", "仓库", "代码", "开源"),
+            summary = "GitHub account: repositories, issues, pull requests, notifications, Actions runs and files.",
+            capabilities = listOf("repos", "issues", "pulls", "notifications", "actions"),
+            packageName = "orbit_github",
+            accounts = { c, o -> serviceAccounts(c, o, OrbitGitHubBox.CONNECTOR_ID) },
+            description = R.string.orbit_connector_github_desc,
+            icon = "github",
+        ),
+        Connector(
+            id = OrbitWebDavBox.CONNECTOR_ID, name = "WebDAV",
+            aliases = listOf("webdav", "dav", "nas", "坚果云", "jianguoyun", "nextcloud", "owncloud",
+                "alist", "网盘", "云盘", "存储", "storage", "drive", "cloud drive", "files"),
+            summary = "WebDAV cloud drive or NAS (Jianguoyun, Nextcloud, Alist, self-hosted NAS): browse, read, download and upload files.",
+            capabilities = listOf("files", "storage"),
+            packageName = "orbit_webdav",
+            accounts = { c, o -> serviceAccounts(c, o, OrbitWebDavBox.CONNECTOR_ID) },
+            description = R.string.orbit_connector_webdav_desc,
+            icon = "hard-drive",
+        ),
+        Connector(
+            id = OrbitCloudflareBox.CONNECTOR_ID, name = "Cloudflare",
+            aliases = listOf("cloudflare", "cf", "dns", "workers", "pages", "cdn", "domain", "域名", "云flare", "部署"),
+            summary = "Cloudflare account: domains/zones and plan tiers, DNS records, Workers, Pages deployments and cache purge.",
+            capabilities = listOf("dns", "workers", "pages", "zones"),
+            packageName = "orbit_cloudflare",
+            accounts = { c, o -> serviceAccounts(c, o, OrbitCloudflareBox.CONNECTOR_ID) },
+            description = R.string.orbit_connector_cloudflare_desc,
+            icon = "cloud",
+        ),
+        Connector(
+            id = OrbitNotionBox.CONNECTOR_ID, name = "Notion",
+            aliases = listOf("notion", "notes", "wiki", "docs", "database", "笔记", "知识库", "文档"),
+            summary = "Notion workspace: search shared pages and databases, read pages, query databases, create or append notes.",
+            capabilities = listOf("pages", "databases", "notes"),
+            packageName = "orbit_notion",
+            accounts = { c, o -> serviceAccounts(c, o, OrbitNotionBox.CONNECTOR_ID) },
+            description = R.string.orbit_connector_notion_desc,
+            icon = "book-open",
+        ),
     )
 
     fun byId(id: String?): Connector? = all.firstOrNull { it.id == id?.trim()?.lowercase() }
@@ -70,8 +128,11 @@ internal object OrbitConnectorCatalog {
 
     /** [connector]'s accounts as last read, without reading anything; null when not known yet. */
     fun cachedAccounts(connector: Connector, orbitId: String): List<Account>? {
-        val provider = connector.mail ?: return null
-        return OrbitMailAccounts.cached(orbitId)?.filter { it.provider == provider }?.map { Account(it.email, it.needsSignIn) }
+        val provider = connector.mail
+        if (provider != null) {
+            return OrbitMailAccounts.cached(orbitId)?.filter { it.provider == provider }?.map { Account(it.email, it.needsSignIn, id = it.id) }
+        }
+        return OrbitServiceAccounts.cached(orbitId, connector.id)?.map { Account(it.label, it.needsSignIn, it.subtitle, id = it.id) }
     }
 
     /** The connectors matching [query], best first; an empty query lists them in catalog order. */

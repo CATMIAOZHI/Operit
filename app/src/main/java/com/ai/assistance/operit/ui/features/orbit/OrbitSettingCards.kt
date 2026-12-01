@@ -70,19 +70,19 @@ internal val LocalOrbitOpenPage = compositionLocalOf<((OrbitCardPage) -> Unit)?>
  * Opens the connectors page straight into signing in to one connector, by its catalog id, and for
  * one account when it has to be signed in to again.
  */
-/** Opens a connector's sign-in: connector id, the account to sign in to again, the card's chat. */
-internal val LocalOrbitOpenConnector = compositionLocalOf<((String, String?, String?) -> Unit)?> { null }
+/** Opens a connector's sign-in: connector id, optional account label, optional stable account id, and card chat. */
+internal val LocalOrbitOpenConnector = compositionLocalOf<((String, String?, String?, String?) -> Unit)?> { null }
 
 /** A card's title row: its tile, a title and one line under it. */
 @Composable
-private fun CardHeading(icon: String, title: String, sub: String) {
+private fun CardHeading(icon: String, title: String, sub: String, minSubLines: Int = 1) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         CardTile(icon)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                minLines = minSubLines, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -329,29 +329,45 @@ internal fun OrbitConnectorCard(card: JSONObject) {
     val context = LocalContext.current
     val orbitId = card.optString("orbit_id")
     val wanted = card.optString("account").trim().takeIf { it.isNotEmpty() }
-    val version by com.ai.assistance.operit.features.orbit.OrbitMailAccounts.changes.collectAsState()
+    val wantedId = card.optString("account_id").trim().takeIf { it.isNotEmpty() }
+    val mailVersion by com.ai.assistance.operit.features.orbit.OrbitMailAccounts.changes.collectAsState()
+    val serviceVersion by com.ai.assistance.operit.features.orbit.OrbitServiceAccounts.changes.collectAsState()
+    val version = mailVersion + serviceVersion
     // Starts from what was last read, so a card scrolled back into view does not change size.
     val accounts by produceState(catalog.cachedAccounts(connector, orbitId), connector.id, orbitId, version) {
         value = withContext(Dispatchers.IO) { runCatching { connector.accounts(context, orbitId) }.getOrNull() } ?: value
     }
     // Only once the accounts are read: before that the card stays neutral, so it never says a
     // sign-in has run out when it has not.
-    val relogin = wanted != null &&
-        accounts.orEmpty().any { a -> a.email.equals(wanted, ignoreCase = true) && a.needsSignIn }
+    val isReloginCard = wantedId != null || wanted != null
+    val targetAccount = if (isReloginCard) {
+        accounts.orEmpty().firstOrNull { a ->
+            when {
+                wantedId != null -> a.id == wantedId
+                wanted != null -> a.email.equals(wanted, ignoreCase = true)
+                else -> false
+            }
+        }
+    } else null
+    val relogin = targetAccount != null && targetAccount.needsSignIn
+    val reloginGone = isReloginCard && accounts != null && targetAccount == null
     val emails = accounts.orEmpty().map { it.email }
     CardColumn {
         if (relogin) {
             CardHeading(connector.icon, stringResource(R.string.orbit_connector_card_relogin_title, connector.name),
-                stringResource(R.string.orbit_connector_card_relogin_sub, wanted.orEmpty()))
+                stringResource(R.string.orbit_connector_card_relogin_sub, targetAccount?.email ?: wanted.orEmpty()), minSubLines = 2)
+        } else if (reloginGone) {
+            CardHeading(connector.icon, stringResource(R.string.orbit_connector_card_relogin_title, connector.name),
+                stringResource(R.string.orbit_connectors_account_removed), minSubLines = 2)
         } else {
             CardHeading(connector.icon, stringResource(R.string.orbit_connector_card_title, connector.name),
-                stringResource(connector.description))
+                stringResource(connector.description), minSubLines = 2)
         }
         // Always one line, so the card keeps its size while the accounts are read.
         Spacer(Modifier.height(10.dp))
         Text(
                 when {
-                    accounts == null || relogin -> ""
+                    accounts == null || relogin || reloginGone -> ""
                     emails.isEmpty() -> stringResource(R.string.orbit_connector_card_none)
                     emails.size == 1 -> stringResource(R.string.orbit_connector_card_one, emails[0])
                     else -> stringResource(R.string.orbit_connector_card_many, emails[0], emails.size)
@@ -366,13 +382,21 @@ internal fun OrbitConnectorCard(card: JSONObject) {
         CardButton(
             when {
                 inApp != null -> stringResource(R.string.orbit_floating_card_open)
-                relogin -> stringResource(R.string.orbit_connector_card_relogin)
+                relogin || reloginGone -> stringResource(R.string.orbit_connector_card_relogin)
                 emails.isEmpty() -> stringResource(R.string.orbit_connector_card_connect)
                 else -> stringResource(R.string.orbit_connector_card_add)
             },
-            enabled = inApp != null || (open != null && accounts != null),
+            enabled = inApp != null || (open != null && accounts != null && !reloginGone),
         ) {
-            if (inApp != null) inApp() else open?.invoke(connector.id, wanted.takeIf { relogin }, chatId)
+            if (inApp != null) {
+                inApp()
+            } else if (relogin) {
+                val targetLabel = targetAccount?.email ?: wanted
+                val targetId = wantedId ?: targetAccount?.id?.takeIf { it.isNotEmpty() }
+                open?.invoke(connector.id, targetLabel, targetId, chatId)
+            } else if (!reloginGone) {
+                open?.invoke(connector.id, null, null, chatId)
+            }
         }
     }
 }

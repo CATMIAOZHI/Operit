@@ -464,7 +464,10 @@ internal object OrbitApprovals {
 
     /** What to say about a send that already started once and is not sent again. */
     private fun alreadyDone(context: Context, a: Approval): String = context.getString(
-        if (OrbitConnectorSend.toolOf(a.action) == com.ai.assistance.operit.core.tools.OrbitMailTools.SEND)
+        if (OrbitConnectorSend.toolOf(a.action) in setOf(
+                com.ai.assistance.operit.core.tools.OrbitMailTools.SEND,
+                com.ai.assistance.operit.core.tools.OrbitImapTools.SEND,
+            ))
             com.ai.assistance.operit.R.string.orbit_approval_already_sent_mail
         else com.ai.assistance.operit.R.string.orbit_approval_already_done)
 

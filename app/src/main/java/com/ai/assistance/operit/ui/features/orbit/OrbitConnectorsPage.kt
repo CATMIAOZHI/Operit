@@ -37,6 +37,8 @@ import com.ai.assistance.operit.features.orbit.OrbitMailAccounts
 import com.ai.assistance.operit.features.orbit.OrbitMailAuth
 import com.ai.assistance.operit.features.orbit.OrbitMailAuthError
 import com.ai.assistance.operit.features.orbit.OrbitMailProvider
+import com.ai.assistance.operit.features.orbit.OrbitServiceAccount
+import com.ai.assistance.operit.features.orbit.OrbitServiceAccounts
 import com.ai.assistance.operit.ui.features.settings.components.SettingsCard
 import com.ai.assistance.operit.ui.features.settings.components.SettingsRowDivider
 import com.ai.assistance.operit.ui.features.settings.components.settingsCardColor
@@ -60,6 +62,13 @@ private sealed interface MailSignIn {
     data class Failed(val provider: OrbitMailProvider, val expected: String?, val error: String, val inOrbit: Boolean) : MailSignIn
     /** The service answered; the mailbox is being checked and saved. */
     object Connecting : MailSignIn
+}
+
+/** Either an OAuth mail account or a service connector account pending disconnect confirmation. */
+private sealed interface DisconnectTarget {
+    val label: String
+    data class Mail(val account: OrbitMailAccount) : DisconnectTarget { override val label get() = account.email }
+    data class Service(val account: OrbitServiceAccount) : DisconnectTarget { override val label get() = account.label }
 }
 
 /** A failure in the user's words. */
@@ -98,6 +107,7 @@ internal fun OrbitConnectorsPage(
     onBack: () -> Unit,
     startConnector: String? = null,
     startAccount: String? = null,
+    startAccountId: String? = null,
     startChat: String? = null,
     isOnTop: () -> Boolean = { true },
     onStarted: () -> Unit = {},
@@ -106,21 +116,38 @@ internal fun OrbitConnectorsPage(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val version by OrbitMailAccounts.changes.collectAsState()
-    val accounts by produceState<List<OrbitMailAccount>?>(null, orbit.id, version) {
+    val serviceVersion by OrbitServiceAccounts.changes.collectAsState()
+    val accounts by produceState(OrbitMailAccounts.cached(orbit.id), orbit.id, version) {
         value = runCatching { OrbitMailAccounts.list(context, orbit.id) }.getOrDefault(emptyList())
     }
+    var serviceLoadError by remember(orbit.id, serviceVersion) { mutableStateOf(false) }
+    val serviceAccounts by produceState<List<OrbitServiceAccount>?>(OrbitServiceAccounts.cached(orbit.id), orbit.id, serviceVersion) {
+        serviceLoadError = false
+        try {
+            value = OrbitServiceAccounts.list(context, orbit.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            com.ai.assistance.operit.util.AppLogger.e("OrbitConnectorsPage", "Failed to load service accounts", e)
+            serviceLoadError = true
+        }
+    }
     var signIn by remember { mutableStateOf<MailSignIn?>(null) }
+    var activeServiceConnectorId by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
+    var activeServiceExistingId by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
-    var disconnect by remember { mutableStateOf<OrbitMailAccount?>(null) }
+    var disconnect by remember { mutableStateOf<DisconnectTarget?>(null) }
     var disconnecting by remember { mutableStateOf(false) }
     // The chat whose card started the sign-in on screen; a sign-in the user starts here tells no one.
-    var cardChat by remember { mutableStateOf<String?>(null) }
+    var cardChat by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
     val cardColor = settingsCardColor(false)
 
     fun stop() {
         job?.cancel()
         job = null
         signIn = null
+        activeServiceConnectorId = null
+        activeServiceExistingId = null
         cardChat = null
     }
 
@@ -139,11 +166,25 @@ internal fun OrbitConnectorsPage(
         job = null
     }
 
+    fun finishedService(connector: OrbitConnectorCatalog.Connector, account: OrbitServiceAccount) {
+        Toast.makeText(context, context.getString(R.string.orbit_connectors_done, account.label), Toast.LENGTH_SHORT).show()
+        val chat = cardChat
+        cardChat = null
+        if (chat != null) {
+            com.ai.assistance.operit.features.orbit.OrbitVaultNotice
+                .sendConnectorConnected(context, orbit, chat, connector, account)
+        }
+        activeServiceConnectorId = null
+        activeServiceExistingId = null
+    }
+
     /** Asks where to sign in. */
     fun choose(provider: OrbitMailProvider, expected: String?) {
         job?.cancel()
         job = null
         cardChat = null
+        activeServiceConnectorId = null
+        activeServiceExistingId = null
         signIn = MailSignIn.Choose(provider, expected)
     }
 
@@ -221,9 +262,24 @@ internal fun OrbitConnectorsPage(
         }
     }
 
-    /** Starts signing in to [connector] ([expected]: an account to sign in to again); all so far are mailboxes. */
-    fun connect(connector: OrbitConnectorCatalog.Connector, expected: String? = null) {
-        connector.mail?.let { choose(it, expected) }
+    /** Starts signing in to [connector] ([expected]: an account to sign in to again). */
+    fun connect(connector: OrbitConnectorCatalog.Connector, expected: String? = null, existingService: OrbitServiceAccount? = null) {
+        val mailProvider = connector.mail
+        if (mailProvider != null) {
+            choose(mailProvider, expected)
+        } else {
+            job?.cancel()
+            job = null
+            signIn = null
+            cardChat = null
+            val match = existingService ?: expected?.let { wanted ->
+                serviceAccounts.orEmpty().firstOrNull {
+                    it.connectorId == connector.id && it.label.equals(wanted, ignoreCase = true)
+                }
+            }
+            activeServiceConnectorId = connector.id
+            activeServiceExistingId = match?.id
+        }
     }
 
     // A chat card asked to sign in to one connector: opened once the page has slid in (at the
@@ -231,14 +287,41 @@ internal fun OrbitConnectorsPage(
     // first drops the request.
     val latestOnStarted by rememberUpdatedState(onStarted)
     DisposableEffect(Unit) { onDispose { latestOnStarted() } }
-    LaunchedEffect(startConnector, startAccount, startChat) {
+    LaunchedEffect(startConnector, startAccount, startAccountId, startChat) {
         if (startConnector == null) return@LaunchedEffect
         val scale = android.provider.Settings.Global.getFloat(context.contentResolver,
             android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f).coerceIn(0f, 10f)
         kotlinx.coroutines.delay((OrbitMotion.PUSH_MS * scale).toLong() + 50)
         if (isOnTop()) OrbitConnectorCatalog.byId(startConnector)?.let {
-            connect(it, startAccount)
-            cardChat = startChat.orEmpty()
+            if (it.mail == null && (startAccountId != null || startAccount != null)) {
+                val listed = try {
+                    OrbitServiceAccounts.list(context, orbit.id, it.id)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    com.ai.assistance.operit.util.AppLogger.e("OrbitConnectorsPage", "Failed to load account for reconnect", e)
+                    null
+                }
+                if (!isOnTop()) return@let
+                if (listed == null) {
+                    Toast.makeText(context, R.string.orbit_connectors_err_other, Toast.LENGTH_SHORT).show()
+                } else {
+                    val existing = if (startAccountId != null) {
+                        listed.firstOrNull { acc -> acc.id == startAccountId }
+                    } else {
+                        listed.firstOrNull { acc -> acc.label.equals(startAccount, ignoreCase = true) }
+                    }
+                    if (existing == null) {
+                        Toast.makeText(context, R.string.orbit_connectors_account_removed, Toast.LENGTH_SHORT).show()
+                    } else {
+                        connect(it, startAccount, existing)
+                        cardChat = startChat.orEmpty()
+                    }
+                }
+            } else if (isOnTop()) {
+                connect(it, startAccount, null)
+                cardChat = startChat.orEmpty()
+            }
         }
         onStarted()
     }
@@ -246,11 +329,16 @@ internal fun OrbitConnectorsPage(
     var query by rememberSaveable(orbit.id) { mutableStateOf("") }
     val found = remember(query) { OrbitConnectorCatalog.search(query) }
     // The search finds connectors; the accounts shown are those of the connectors found.
-    val connected = remember(accounts, found) {
+    val connectedMail = remember(accounts, found) {
         val ids = found.mapTo(hashSetOf()) { it.id }
         accounts.orEmpty().filter { OrbitConnectorCatalog.forMail(it.provider)?.id in ids }
     }
-    val counts = remember(accounts) { accounts.orEmpty().groupingBy { it.provider }.eachCount() }
+    val connectedServices = remember(serviceAccounts, found) {
+        val ids = found.mapTo(hashSetOf()) { it.id }
+        serviceAccounts.orEmpty().filter { it.connectorId in ids }
+    }
+    val mailCounts = remember(accounts) { accounts.orEmpty().groupingBy { it.provider }.eachCount() }
+    val serviceCounts = remember(serviceAccounts) { serviceAccounts.orEmpty().groupingBy { it.connectorId }.eachCount() }
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -274,14 +362,25 @@ internal fun OrbitConnectorsPage(
                 OrbitSearchField(query, onChange = { query = it }, stringResource(R.string.orbit_connectors_search_hint),
                     Modifier.padding(top = 4.dp))
             }
-            if (connected.isNotEmpty()) {
+            if (connectedMail.isNotEmpty() || connectedServices.isNotEmpty()) {
                 item(key = "connected_label") { SectionLabel(stringResource(R.string.orbit_connectors_connected)) }
                 item(key = "connected") {
                     SettingsCard(backgroundColor = cardColor, contentPadding = PaddingValues(0.dp)) {
-                        connected.forEachIndexed { index, account ->
-                            if (index > 0) SettingsRowDivider(inset = false)
+                        var rowIndex = 0
+                        connectedMail.forEach { account ->
+                            if (rowIndex++ > 0) SettingsRowDivider(inset = false)
                             AccountRow(account, onSignInAgain = { choose(account.provider, account.email) },
-                                onDisconnect = { disconnect = account })
+                                onDisconnect = { disconnect = DisconnectTarget.Mail(account) })
+                        }
+                        connectedServices.forEach { account ->
+                            if (rowIndex++ > 0) SettingsRowDivider(inset = false)
+                            val connector = OrbitConnectorCatalog.byId(account.connectorId)
+                            ServiceAccountRow(
+                                account = account,
+                                connector = connector,
+                                onReconnect = { if (connector != null) connect(connector, account.label, account) },
+                                onDisconnect = { disconnect = DisconnectTarget.Service(account) },
+                            )
                         }
                     }
                 }
@@ -299,7 +398,8 @@ internal fun OrbitConnectorsPage(
                 }
             } else {
                 items(found, key = { "c_" + it.id }) { connector ->
-                    ConnectorRow(connector, connector.mail?.let { counts[it] } ?: 0, cardColor) { connect(connector) }
+                    val count = connector.mail?.let { mailCounts[it] } ?: serviceCounts[connector.id] ?: 0
+                    ConnectorRow(connector, count, cardColor) { connect(connector) }
                 }
             }
             item(key = "privacy") {
@@ -412,10 +512,62 @@ internal fun OrbitConnectorsPage(
         null -> Unit
     }
 
-    disconnect?.let { account ->
+    val activeConnector = activeServiceConnectorId?.let(OrbitConnectorCatalog::byId)
+    if (activeConnector != null) {
+        val existingId = activeServiceExistingId
+        if (existingId != null) {
+            val loaded = serviceAccounts
+            when {
+                loaded == null && !serviceLoadError -> OrbitDialog(
+                    onDismissRequest = ::stop,
+                    title = stringResource(R.string.orbit_connector_card_relogin_title, activeConnector.name),
+                    text = { Waiting(stringResource(R.string.orbit_connectors_loading)) },
+                    dismissButton = cancelButton,
+                )
+                loaded == null && serviceLoadError -> androidx.compose.runtime.LaunchedEffect(existingId, serviceLoadError) {
+                    Toast.makeText(context, R.string.orbit_connectors_err_other, Toast.LENGTH_SHORT).show()
+                    stop()
+                }
+                else -> {
+                    val existingMatch = loaded!!.firstOrNull { it.id == existingId && it.connectorId == activeConnector.id }
+                    if (existingMatch == null) {
+                        androidx.compose.runtime.LaunchedEffect(existingId, loaded) {
+                            Toast.makeText(context, R.string.orbit_connectors_account_removed, Toast.LENGTH_SHORT).show()
+                            stop()
+                        }
+                    } else {
+                        androidx.compose.runtime.key(activeConnector.id, existingMatch.id) {
+                            OrbitServiceConnectDialog(
+                                orbitId = orbit.id,
+                                connector = activeConnector,
+                                existing = existingMatch,
+                                onDismiss = ::stop,
+                                onConnected = { saved -> finishedService(activeConnector, saved) },
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            androidx.compose.runtime.key(activeConnector.id, "new") {
+                OrbitServiceConnectDialog(
+                    orbitId = orbit.id,
+                    connector = activeConnector,
+                    existing = null,
+                    onDismiss = ::stop,
+                    onConnected = { saved -> finishedService(activeConnector, saved) },
+                )
+            }
+        }
+    }
+
+    disconnect?.let { target ->
         OrbitConfirmDialog(
-            title = stringResource(R.string.orbit_connectors_disconnect_title, account.email),
-            message = stringResource(R.string.orbit_connectors_disconnect_text),
+            title = stringResource(R.string.orbit_connectors_disconnect_title, target.label),
+            message = stringResource(
+                if (target is DisconnectTarget.Mail) R.string.orbit_connectors_disconnect_text
+                else R.string.orbit_connectors_disconnect_service_text
+            ),
             confirmLabel = stringResource(R.string.orbit_connectors_disconnect),
             destructive = true,
             onDismiss = { if (!disconnecting) disconnect = null },
@@ -424,7 +576,10 @@ internal fun OrbitConnectorsPage(
                 disconnecting = true
                 scope.launch {
                     try {
-                        OrbitMailAccounts.remove(context, orbit.id, account.id)
+                        when (target) {
+                            is DisconnectTarget.Mail -> OrbitMailAccounts.remove(context, orbit.id, target.account.id)
+                            is DisconnectTarget.Service -> OrbitServiceAccounts.remove(context, orbit.id, target.account.id)
+                        }
                         disconnect = null
                     } catch (e: CancellationException) {
                         throw e
@@ -573,6 +728,45 @@ private fun AccountRow(account: OrbitMailAccount, onSignInAgain: () -> Unit, onD
             )
             if (account.needsSignIn || !account.calendar) TextButton(onClick = onSignInAgain, contentPadding = PaddingValues(0.dp)) {
                 Text(stringResource(R.string.orbit_connectors_sign_in_again))
+            }
+        }
+        TextButton(onClick = onDisconnect) {
+            Text(stringResource(R.string.orbit_connectors_disconnect), color = MaterialTheme.colorScheme.error)
+        }
+    }
+}
+@Composable
+private fun ServiceAccountRow(
+    account: OrbitServiceAccount,
+    connector: OrbitConnectorCatalog.Connector?,
+    onReconnect: () -> Unit,
+    onDisconnect: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ConnectorMark(connector?.icon ?: "plug")
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(account.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val secondary = buildString {
+                append(connector?.name ?: account.connectorId)
+                if (account.subtitle.isNotEmpty() && !account.subtitle.equals(connector?.name, true)) {
+                    append(" · ").append(account.subtitle)
+                }
+            }
+            Text(
+                if (account.needsSignIn) stringResource(R.string.orbit_connectors_needs_sign_in) else secondary,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (account.needsSignIn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (account.needsSignIn) {
+                TextButton(onClick = onReconnect, contentPadding = PaddingValues(0.dp)) {
+                    Text(stringResource(R.string.orbit_connectors_reconnect_btn))
+                }
             }
         }
         TextButton(onClick = onDisconnect) {
