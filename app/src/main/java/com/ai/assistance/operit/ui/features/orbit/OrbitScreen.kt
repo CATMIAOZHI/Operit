@@ -496,10 +496,12 @@ private fun OrbitChatPage(
     // account, when it has to be signed in to again).
     var openConnectorId by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
     var openConnectorAccount by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
+    var openConnectorAccountId by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
     var openConnectorChat by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
-    val openConnector: (String, String?, String?) -> Unit = remember(orbit.id) {
-        { id, account, chat ->
+    val openConnector: (String, String?, String?, String?) -> Unit = remember(orbit.id) {
+        { id, account, accountId, chat ->
             openConnectorAccount = account
+            openConnectorAccountId = accountId
             openConnectorChat = chat
             openConnectorId = id
             openOver(OrbitSubPage.CONNECTORS)
@@ -1022,6 +1024,7 @@ private fun OrbitChatPage(
                 onOpenWeixin = { push(OrbitSubPage.WEIXIN) })
             OrbitSubPage.CONNECTORS -> OrbitConnectorsPage(orbit, onBack = back, startConnector = openConnectorId,
                 startAccount = openConnectorAccount,
+                startAccountId = openConnectorAccountId,
                 startChat = openConnectorChat,
                 // Also not while the side menu's chat search covers the page.
                 isOnTop = {
@@ -1030,6 +1033,7 @@ private fun OrbitChatPage(
                 onStarted = {
                     openConnectorId = null
                     openConnectorAccount = null
+                    openConnectorAccountId = null
                     openConnectorChat = null
                 })
             OrbitSubPage.WEIXIN -> OrbitWeixinPage(orbit, onBack = back, onOpenChat = { chat ->

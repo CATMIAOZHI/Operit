@@ -498,8 +498,14 @@ class ToolPermissionSystem private constructor(private val context: Context) {
             // A connector package's tool keeps what the user chose for the mail or calendar tool it replaced.
             val stored = (preferences[orbitToolPermissionKey(toolName)]
                 ?: com.ai.assistance.operit.core.tools.OrbitConnectorPackages.alias(toolName)
-                    ?.let { preferences[orbitToolPermissionKey(it.kind.canonical)] })
+                    ?.let { preferences[orbitToolPermissionKey(it.spec.canonical)] })
                 ?.let { PermissionLevel.fromString(it) }
+                ?.let { level ->
+                    // Per-card connector actions never allow "always allow" overrides; keep FORBID only.
+                    if (com.ai.assistance.operit.features.orbit.OrbitConnectorSend.confirmsEach(toolName) &&
+                        level != PermissionLevel.FORBID
+                    ) PermissionLevel.ASK else level
+                }
             return orbitPermissionLevel(
                 storedToolLevel = stored,
                 defaultToolLevel = orbitDefaultPermissionLevel(

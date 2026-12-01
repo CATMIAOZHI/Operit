@@ -9981,7 +9981,7 @@
     <string name="orbit_access_full">Full access</string>
     <string name="orbit_access_review">Auto review (fast)</string>
     <string name="orbit_access_help">The difference is whether a quick automatic review checks each call first. Either way, sending messages out through a connector asks you with a card in the chat. Tools you set individually in developer mode keep their own setting.</string>
-    <string name="orbit_access_full_desc">Tools run right away with no review. Fastest; only use it if you trust Orbit. Sending messages out through a connector still asks you in the chat first, until you choose \"Always allow\".</string>
+    <string name="orbit_access_full_desc">Tools run right away with no review. Fastest; only use it if you trust Orbit. Sending mail through a connector, changing calendar events, and writing to GitHub, WebDAV, Cloudflare, or Notion still ask you on a card in the chat every time.</string>
     <string name="orbit_access_review_desc">Orbit\'s own tools run right away; general tools like terminal, files and browser get a quick automatic review first.</string>
     <string name="orbit_vault_desc">Passwords, API keys and OAuth logins used by %1$s. Tap an entry to see, change or delete it. OAuth credential values are never displayed; %1$s never sees any saved value.</string>
     <string name="orbit_vault_search_hint">Search sites, accounts or key names</string>
