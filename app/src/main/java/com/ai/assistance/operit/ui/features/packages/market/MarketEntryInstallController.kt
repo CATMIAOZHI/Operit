@@ -23,7 +23,7 @@ class MarketEntryInstallController(
 ) {
     private val appContext = context.applicationContext
     private val skillRepository = SkillRepository.getInstance(appContext)
-    private val mcpRepository = MCPRepository(appContext)
+    private val mcpRepository = MCPRepository.getInstance(appContext)
     private val packageManager =
         PackageManager.getInstance(appContext, AIToolHandler.getInstance(appContext))
 

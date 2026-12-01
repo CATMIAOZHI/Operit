@@ -1474,7 +1474,7 @@
     <string name="crash_page_report_copied">Could not open the feedback page; its link was copied</string>
     <string name="crash_page_hide_details">Hide details</string>
     <string name="crash_page_heap_title">Memory snapshot saved</string>
-    <string name="crash_page_heap_body">At %1$s, when memory was nearly full (%2$s in use), developer mode saved a memory snapshot that shows what filled it. If you want help finding the cause, export it and send it privately to a developer you trust.</string>
+    <string name="crash_page_heap_body">Developer mode saved a memory snapshot at %1$s (%2$s in use) that shows what filled memory. If you want help finding the cause, export it and send it privately to a developer you trust.</string>
     <string name="crash_page_heap_warning">The snapshot holds everything that was in memory, including chats, memories and keys. Send it only to someone you trust, and never post it publicly.</string>
     <string name="crash_page_heap_export">Export memory snapshot</string>
     <string name="crash_page_heap_share">Share memory snapshot</string>
@@ -1482,6 +1482,25 @@
     <string name="crash_page_heap_saved">Saved to Downloads/operit/%1$s. Delete it yourself once you are done with it.</string>
     <string name="crash_page_heap_saved_at">Saved to %1$s. Delete it yourself once you are done with it.</string>
     <string name="crash_page_heap_failed">Could not export the memory snapshot; storage may be full.</string>
+    <string name="orbit_heap_snapshot_row">Memory snapshot</string>
+    <string name="orbit_heap_snapshot_row_desc">Export a saved memory snapshot or capture current memory to trace crashes</string>
+    <string name="orbit_heap_snapshot_saved_subtitle">Saved (%1$s, %2$s used)</string>
+    <string name="orbit_heap_snapshot_empty_subtitle">No saved snapshot yet; tap to capture now</string>
+    <string name="orbit_heap_snapshot_capturing">Capturing memory snapshot; the app will pause a few seconds…</string>
+    <string name="orbit_heap_snapshot_sheet_body">Saved snapshot from %1$s (%2$s in use).\n\nThe snapshot holds everything that was in memory, including chats, memories and keys. Send it only to someone you trust, and never post it publicly.</string>
+    <string name="orbit_heap_snapshot_capture_title">Capture memory snapshot</string>
+    <string name="orbit_heap_snapshot_capture_body">Saves the app\'s current memory to a local file (pauses the app a few seconds, kept for 7 days, never uploaded automatically). It holds chats, memories and keys; send it only to someone you trust.</string>
+    <string name="orbit_heap_snapshot_capture_now">Capture now</string>
+    <string name="orbit_heap_snapshot_recapture">Capture current memory again</string>
+    <string name="orbit_heap_snapshot_recapture_title">Replace saved memory snapshot?</string>
+    <string name="orbit_heap_snapshot_recapture_body">Capturing again pauses the app for a few seconds and replaces the existing saved snapshot once complete (only the latest snapshot is kept).</string>
+    <string name="orbit_heap_snapshot_stale">Memory snapshot was replaced or expired; status refreshed</string>
+    <string name="orbit_heap_snapshot_export_done">Memory snapshot exported</string>
+    <string name="orbit_heap_snapshot_captured">Memory snapshot saved (%1$s used)</string>
+    <string name="orbit_heap_snapshot_no_space">Not enough storage space to capture a memory snapshot</string>
+    <string name="orbit_heap_snapshot_capture_failed">Could not capture memory snapshot (%1$s)</string>
+    <string name="orbit_heap_snapshot_exporting_title">Exporting memory snapshot</string>
+    <string name="orbit_heap_snapshot_cancel_export">Cancel export</string>
     
     <!-- Model Prompts Settings Screen -->
     <string name="model_prompts_title">Prompt Settings</string>
@@ -8657,6 +8676,7 @@
     <string name="permission_review_detail_authorization">User authorization: %1$s</string>
     <string name="permission_review_detail_rationale">Decision: %1$s</string>
     <string name="permission_review_detail_subagent_status">Review subagent: %1$s</string>
+    <string name="permission_review_detail_subagent_loading">Loading review subagent status…</string>
     <string name="permission_review_detail_failure">Failure: %1$s</string>
     <string name="permission_review_value_low">Low</string>
     <string name="permission_review_value_medium">Medium</string>

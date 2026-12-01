@@ -107,10 +107,12 @@ internal fun VirtualTranscript(
     val runRepository = remember(context) {
         com.ai.assistance.operit.data.repository.SubagentRunRepository.getInstance(context)
     }
-    val runs by remember(chatId, runRepository) {
-        runRepository.observeByParentChatId(chatId)
-    }.collectAsState(initial = emptyList())
-    val runSnapshot = remember(chatId, runs) { TranscriptRunSnapshot(chatId, runs) }
+    val inheritedSnapshot = LocalTranscriptRuns.current?.takeIf { it.chatId == chatId }
+    val runSnapshot = inheritedSnapshot ?: key(chatId, runRepository) {
+        val runs = remember { runRepository.observeSummariesByParentChatId(chatId) }
+            .collectAsState(initial = emptyList())
+        remember { TranscriptRunSnapshot(chatId, runs) }
+    }
     // Voice started in this chat keeps playing while scrolled away and stops when the chat goes
     // (another chat, another page, the app lock).
     val voiceScope = remember(chatId) { VoiceScope() }

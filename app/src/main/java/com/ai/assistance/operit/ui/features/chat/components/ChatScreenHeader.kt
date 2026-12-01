@@ -15,6 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -98,12 +99,18 @@ fun ChatScreenHeader(
         } else {
             currentChat?.id
         }
-    val parentRunsFlow =
-        remember(managementParentChatId) {
-            managementParentChatId?.let(repository::observeByParentChatId)
-                ?: flowOf(emptyList())
+    val sharedParentRuns = LocalTranscriptRuns.current?.takeIf { it.chatId == managementParentChatId }
+    val parentRuns =
+        if (sharedParentRuns != null) {
+            sharedParentRuns.runs.value
+        } else {
+            val parentRunsFlow =
+                remember(managementParentChatId) {
+                    managementParentChatId?.let(repository::observeSummariesByParentChatId)
+                        ?: flowOf(emptyList())
+                }
+            parentRunsFlow.collectAsState(initial = emptyList()).value
         }
-    val parentRuns by parentRunsFlow.collectAsState(initial = emptyList())
     remember(context) { PermissionReviewEventRepository.initialize(context); true }
     val permissionReviewEvents by PermissionReviewEventRepository.events.collectAsState()
     val permissionReviewCount =
@@ -214,11 +221,22 @@ fun ChatScreenHeader(
     val outputTokenCount by actualViewModel.outputTokenCount.collectAsState()
 
     if (currentChat?.chatKind == ChatKind.SUBAGENT.name) {
-        val runFlow =
-            remember(currentChat.id) {
-                repository.observeByChildChatId(currentChat.id)
+        val sharedRunState = LocalCurrentSubagentRun.current?.takeIf { it.childChatId == currentChat.id }
+        val run =
+            if (sharedRunState != null) {
+                sharedRunState.run.value?.takeIf { it.childChatId == currentChat.id }
+            } else {
+                key(currentChat.id, repository) {
+                    remember { repository.observeByChildChatId(currentChat.id) }
+                        .collectAsState(initial = null)
+                        .value
+                        ?.takeIf { it.childChatId == currentChat.id }
+                }
             }
-        val run by runFlow.collectAsState(initial = null)
+        val agentName =
+            remember(run?.agentConfigSnapshot, run?.agentProfileId) {
+                resolveSubagentAgentName(run)
+            }
         val parentTitle =
             remember(run?.parentChatId, chatHistories) {
                 chatHistories.firstOrNull { it.id == run?.parentChatId }?.title
@@ -229,7 +247,7 @@ fun ChatScreenHeader(
             modifier = modifier,
             title = run?.title ?: currentChat.title,
             parentTitle = parentTitle,
-            agentName = resolveSubagentAgentName(run),
+            agentName = agentName,
             siblingRuns = parentRuns,
             currentChildChatId = currentChat.id,
             transparent = chatHeaderTransparent,

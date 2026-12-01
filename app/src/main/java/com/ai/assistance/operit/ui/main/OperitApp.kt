@@ -30,7 +30,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ai.assistance.operit.core.tools.AIToolHandler
 import com.ai.assistance.operit.core.tools.packTool.PackageManager
 import com.ai.assistance.operit.core.config.DistributionConfig
-import com.ai.assistance.operit.data.mcp.MCPRepository
 import com.ai.assistance.operit.data.security.PluginDenylistRepository
 import com.ai.assistance.operit.data.preferences.ApiPreferences
 import com.ai.assistance.operit.data.preferences.DisplayPreferencesManager
@@ -491,17 +490,6 @@ fun OperitApp(
         displayPreferencesManager.enableNavigationAnimation
             .collectAsState(initial = true)
             .value
-
-    // Create an instance of MCPRepository
-    val mcpRepository = remember { MCPRepository(context) }
-
-    // Initialize MCP plugin status
-    LaunchedEffect(Unit) {
-        launch {
-            // First scan local installed plugins
-            mcpRepository.syncInstalledStatus()
-        }
-    }
 
     // Calculate drawer width for phone mode
     val drawerWidth = (screenWidthDp * 0.75).dp // Drawer width is 3/4 of screen width

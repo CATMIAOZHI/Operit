@@ -1423,7 +1423,7 @@ class ChatHistoryManager private constructor(private val context: Context) {
                 chat.id to resolvedId
             }
 
-        val localRuns = subagentRunDao.getAll()
+        val localRuns = subagentRunDao.getAllIdentifiers()
         val localTaskIds = localRuns.mapTo(hashSetOf()) { it.id }
         val allocatedTaskIds =
             hashSetOf<String>().apply {

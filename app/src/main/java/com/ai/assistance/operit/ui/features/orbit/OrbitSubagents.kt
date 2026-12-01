@@ -73,7 +73,7 @@ internal object OrbitSubagents {
                 is OrbitProcess.Learning -> return@withContext emptyList()
             }
             val manager = ChatHistoryManager.getInstance(context)
-            val runs = dao.getByParentChatId(parentChatId).filter(::isWorker)
+            val runs = dao.getSummariesByParentChatId(parentChatId).filter(::isWorker)
             val window = turnWindow(AppDatabase.getDatabase(context).messageDao(), process, messages)
             if (window == null) {
                 return@withContext (runs + descendants(dao, runs)).sortedBy { it.createdAt }
@@ -96,10 +96,10 @@ internal object OrbitSubagents {
             val owned = LinkedHashMap<String, SubagentRunEntity>()
             runs.filter { it.parentToolCallId in calls }.forEach { owned[it.childChatId] = it }
             reached.filterNot { it in owned }.forEach { chat ->
-                (byChat[chat] ?: dao.getByChildChatId(chat)?.takeIf(::isWorker))?.let { owned[chat] = it }
+                (byChat[chat] ?: dao.getSummaryByChildChatId(chat)?.takeIf(::isWorker))?.let { owned[chat] = it }
             }
             collaboration.chatsWorkingSince(parentChatId, window).filterNot { it in owned }.forEach { chat ->
-                (byChat[chat] ?: dao.getByChildChatId(chat)?.takeIf(::isWorker))?.let { owned[chat] = it }
+                (byChat[chat] ?: dao.getSummaryByChildChatId(chat)?.takeIf(::isWorker))?.let { owned[chat] = it }
             }
             if (owned.isEmpty()) return@withContext emptyList()
             // What they started belongs here when it was started during the turn or asked for in it.
@@ -139,7 +139,7 @@ internal object OrbitSubagents {
     private suspend fun topChat(dao: com.ai.assistance.operit.data.dao.SubagentRunDao, run: SubagentRunEntity): String {
         var top = run
         repeat(MAX_DEPTH) {
-            top = dao.getByChildChatId(top.parentChatId)?.takeIf(::isWorker) ?: return top.parentChatId
+            top = dao.getSummaryByChildChatId(top.parentChatId)?.takeIf(::isWorker) ?: return top.parentChatId
         }
         return top.parentChatId
     }
@@ -153,7 +153,7 @@ internal object OrbitSubagents {
             val dao = AppDatabase.getDatabase(context).subagentRunDao()
             val manager = ChatHistoryManager.getInstance(context)
             val updated = records.map { old ->
-                dao.getById(old.run.id)?.let { cache.record(manager, it) } ?: old
+                dao.getSummaryById(old.run.id)?.let { cache.record(manager, it) } ?: old
             }
             val known = updated.mapTo(HashSet()) { it.run.childChatId }
             // Also look under a run that just ended, or one woken and finished again between two
@@ -176,7 +176,7 @@ internal object OrbitSubagents {
         var depth = 0
         while (parents.isNotEmpty() && depth++ < MAX_DEPTH) {
             val next = parents.flatMap { parent ->
-                dao.getByParentChatId(parent).filter { isWorker(it) && known.add(it.childChatId) }
+                dao.getSummariesByParentChatId(parent).filter { isWorker(it) && known.add(it.childChatId) }
             }
             found += next
             parents = next.map { it.childChatId }
@@ -264,7 +264,7 @@ internal object OrbitSubagents {
      */
     suspend fun liveOwners(context: Context): List<LiveOwner> = withContext(Dispatchers.IO) {
         val dao = AppDatabase.getDatabase(context).subagentRunDao()
-        val live = dao.getByStatuses(LIVE.toList()).filter(::isWorker)
+        val live = dao.getSummariesByStatuses(LIVE.toList()).filter(::isWorker)
         if (live.isEmpty()) return@withContext emptyList()
         val collaboration = com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator.getInstance(context)
         live.map { run ->
@@ -289,7 +289,7 @@ internal object OrbitSubagents {
             var depth = 0
             while (parents.isNotEmpty() && depth++ < MAX_DEPTH) {
                 parents = parents.flatMap { parent ->
-                    dao.getByParentChatId(parent).filter { isWorker(it) && seen.add(it.childChatId) }
+                    dao.getSummariesByParentChatId(parent).filter { isWorker(it) && seen.add(it.childChatId) }
                 }.also { found += it }.map { it.childChatId }
             }
             found.sortedByDescending { it.createdAt }
@@ -302,7 +302,7 @@ internal object OrbitSubagents {
         withContext(Dispatchers.IO) {
             val dao = AppDatabase.getDatabase(context).subagentRunDao()
             chatIds.distinct().flatMap { parent ->
-                dao.getByParentChatId(parent).filter {
+                dao.getSummariesByParentChatId(parent).filter {
                     it.agentProfileId == com.ai.assistance.operit.core.agent.AgentProfileRepository.PERMISSION_REVIEWER_ID
                 }
             }.sortedByDescending { it.createdAt }.take(limit)

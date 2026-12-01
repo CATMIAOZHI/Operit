@@ -117,50 +117,58 @@ internal class ChatBranchRepository(
 
         var copiedCount = 0
         val taskIdRemap = mutableMapOf<String, String>()
-        subagentRunDao
-            .getByParentChatId(sourceParentChatId)
-            .filter { run -> run.parentToolCallId in referencedCallIds }
-            .forEach { sourceRun ->
-                val sourceChild = requireNotNull(chatDao.getChatById(sourceRun.childChatId)) {
-                    "Subagent child chat does not exist: ${sourceRun.childChatId}"
-                }
-                if (!copiedSourceChatIds.add(sourceChild.id)) {
-                    return@forEach
-                }
-
-                val childCopy =
-                    sourceChild.copy(
-                        id = UUID.randomUUID().toString(),
-                        parentChatId = targetParentChatId,
-                        chatKind = ChatKind.SUBAGENT.name,
-                    )
-                chatDao.insertChat(childCopy)
-                copiedChatIds[sourceChild.id] = childCopy.id
-                copyMessagesAndVariants(
-                    sourceChatId = sourceChild.id,
-                    targetChatId = childCopy.id,
-                    upToTimestampInclusive = null,
-                )
-                chatDao.recalculateLastMessageAt(childCopy.id)
-                val copiedRun =
-                    sourceRun.copyForBranch(
-                        branchTaskId = UUID.randomUUID().toString(),
-                        branchParentChatId = targetParentChatId,
-                        branchChildChatId = childCopy.id,
-                        snapshotAt = System.currentTimeMillis(),
-                    )
-                subagentRunDao.insert(copiedRun)
-                taskIdRemap[sourceRun.id] = copiedRun.id
-                copiedCount++
-                copiedCount +=
-                    cloneReferencedSubagentTree(
-                        sourceParentChatId = sourceChild.id,
-                        targetParentChatId = childCopy.id,
-                        upToTimestampInclusive = null,
-                        copiedSourceChatIds = copiedSourceChatIds,
-                        copiedChatIds = copiedChatIds,
-                    )
+        // Filter with lightweight summaries first so unrelated runs never load agentConfigSnapshot,
+        // and release the summary list before recursing into child subagent trees.
+        val matchedRunIds =
+            subagentRunDao
+                .getSummariesByParentChatId(sourceParentChatId)
+                .mapNotNull { run -> run.id.takeIf { run.parentToolCallId in referencedCallIds } }
+        val childrenToClone = mutableListOf<Pair<String, String>>()
+        for (runId in matchedRunIds) {
+            val sourceRun = subagentRunDao.getById(runId) ?: continue
+            val sourceChild = requireNotNull(chatDao.getChatById(sourceRun.childChatId)) {
+                "Subagent child chat does not exist: ${sourceRun.childChatId}"
             }
+            if (!copiedSourceChatIds.add(sourceChild.id)) {
+                continue
+            }
+
+            val childCopy =
+                sourceChild.copy(
+                    id = UUID.randomUUID().toString(),
+                    parentChatId = targetParentChatId,
+                    chatKind = ChatKind.SUBAGENT.name,
+                )
+            chatDao.insertChat(childCopy)
+            copiedChatIds[sourceChild.id] = childCopy.id
+            copyMessagesAndVariants(
+                sourceChatId = sourceChild.id,
+                targetChatId = childCopy.id,
+                upToTimestampInclusive = null,
+            )
+            chatDao.recalculateLastMessageAt(childCopy.id)
+            val copiedRun =
+                sourceRun.copyForBranch(
+                    branchTaskId = UUID.randomUUID().toString(),
+                    branchParentChatId = targetParentChatId,
+                    branchChildChatId = childCopy.id,
+                    snapshotAt = System.currentTimeMillis(),
+                )
+            subagentRunDao.insert(copiedRun)
+            taskIdRemap[sourceRun.id] = copiedRun.id
+            copiedCount++
+            childrenToClone += sourceChild.id to childCopy.id
+        }
+        for ((sourceChildId, targetChildId) in childrenToClone) {
+            copiedCount +=
+                cloneReferencedSubagentTree(
+                    sourceParentChatId = sourceChildId,
+                    targetParentChatId = targetChildId,
+                    upToTimestampInclusive = null,
+                    copiedSourceChatIds = copiedSourceChatIds,
+                    copiedChatIds = copiedChatIds,
+                )
+        }
         remapCopiedTaskIds(targetParentChatId, taskIdRemap)
         return copiedCount
     }

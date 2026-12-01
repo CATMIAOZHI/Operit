@@ -123,8 +123,14 @@ object LocaleUtils {
      */
     fun getCurrentLanguage(context: Context): String {
         try {
+            // During Application.attachBaseContext, applicationContext is still null and
+            // PreferenceDataStoreSingletonDelegate throws NPE. Read the SharedPreferences mirror.
             val savedLanguage =
+                if (context.applicationContext == null) {
+                    readBootstrapLanguage(context).orEmpty()
+                } else {
                     UserPreferencesManager.getInstance(context).getCurrentLanguage()
+                }
             if (savedLanguage.isNotEmpty() && savedLanguage != LanguageCodes.AUTO) {
                 return resolveSupportedLanguageCode(savedLanguage)
             }
@@ -133,6 +139,22 @@ object LocaleUtils {
         }
 
         return getCurrentSystemLanguage(context)
+    }
+
+    private const val BOOTSTRAP_PREFS_NAME = "operit_locale_bootstrap"
+    private const val KEY_BOOTSTRAP_LANGUAGE = "app_language"
+
+    internal fun readBootstrapLanguage(context: Context): String? =
+        context.getSharedPreferences(BOOTSTRAP_PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_BOOTSTRAP_LANGUAGE, null)
+
+    internal fun writeBootstrapLanguage(context: Context, languageCode: String) {
+        runCatching {
+            context.getSharedPreferences(BOOTSTRAP_PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_BOOTSTRAP_LANGUAGE, languageCode)
+                .apply()
+        }
     }
 
     /** 获取系统当前语言 */

@@ -3,6 +3,7 @@ package com.ai.assistance.operit.ui.features.orbit
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.text.format.Formatter
 import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.runtime.Composable
@@ -21,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -36,8 +39,14 @@ import com.ai.assistance.operit.ui.features.settings.components.SettingsRowDivid
 import com.ai.assistance.operit.ui.features.settings.components.SettingsSectionTitle
 import com.ai.assistance.operit.ui.features.toolbox.screens.logcat.LogcatExportHelper
 import com.ai.assistance.operit.ui.features.toolbox.screens.logcat.ToolErrorExportHelper
+import com.ai.assistance.operit.util.AppLogger
+import com.ai.assistance.operit.util.HeapSnapshot
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class LogExport { APP, TOOL_ERRORS }
 
@@ -255,4 +264,255 @@ private fun shareLog(context: Context, log: SavedLog) {
 
 private fun logToast(context: Context, message: String) {
     Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+}
+
+/**
+ * Developer-mode settings row to inspect, export, or manually capture a local heap snapshot.
+ * Leaving the page cancels any in-flight zip export so no half-written file stays in Downloads.
+ */
+@Composable
+internal fun OrbitHeapSnapshotRow(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
+    val pageActive = LocalOrbitPageActive.current
+    val pageActiveState = rememberUpdatedState(pageActive)
+    val scope = rememberCoroutineScope()
+    var loaded by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    var snapshot by remember { mutableStateOf<HeapSnapshot.Info?>(null) }
+    var capturing by remember { mutableStateOf(false) }
+    var exporting by remember { mutableStateOf(false) }
+    var exportJob by remember { mutableStateOf<Job?>(null) }
+    var sheetOpen by remember { mutableStateOf(false) }
+    var recaptureConfirmOpen by remember { mutableStateOf(false) }
+    var cancelSheetOpen by remember { mutableStateOf(false) }
+    var exported by remember { mutableStateOf<HeapSnapshot.Exported?>(null) }
+
+    suspend fun refreshLatest(): HeapSnapshot.Info? {
+        val latest = withContext(Dispatchers.IO) {
+            runCatching { HeapSnapshot.latest(context.applicationContext) }.getOrNull()
+        }
+        snapshot = latest
+        loaded = true
+        return latest
+    }
+
+    LaunchedEffect(pageActive) {
+        if (pageActive) {
+            refreshLatest()
+        } else {
+            // Pushing a subpage or dismissing the settings card keeps this composable alive
+            // during transitions; cancel in-flight export and hide sheets so nothing pops over
+            // another page.
+            exportJob?.cancel()
+            sheetOpen = false
+            recaptureConfirmOpen = false
+            cancelSheetOpen = false
+            exported = null
+        }
+    }
+
+    fun startCapture() {
+        if (capturing || exporting || refreshing) return
+        capturing = true
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    HeapSnapshot.captureNow(context.applicationContext)
+                }
+                when (result) {
+                    is HeapSnapshot.CaptureResult.Saved -> {
+                        snapshot = result.info
+                        val size = Formatter.formatShortFileSize(context, result.info.heapUsedBytes)
+                        logToast(context, resources.getString(R.string.orbit_heap_snapshot_captured, size))
+                    }
+                    HeapSnapshot.CaptureResult.NoSpace -> {
+                        refreshLatest()
+                        logToast(context, resources.getString(R.string.orbit_heap_snapshot_no_space))
+                    }
+                    is HeapSnapshot.CaptureResult.Failed -> {
+                        refreshLatest()
+                        logToast(context, resources.getString(R.string.orbit_heap_snapshot_capture_failed, result.reason))
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.e("OrbitHeapSnapshotRow", "Failed to capture heap snapshot", e)
+                refreshLatest()
+                logToast(context, resources.getString(R.string.orbit_heap_snapshot_capture_failed, e.javaClass.simpleName))
+            } finally {
+                capturing = false
+            }
+        }
+    }
+
+    fun startExport(info: HeapSnapshot.Info) {
+        if (capturing || exporting || refreshing) return
+        exporting = true
+        exportJob = scope.launch {
+            var done: HeapSnapshot.Exported? = null
+            try {
+                withContext(Dispatchers.IO) {
+                    val job = coroutineContext[Job]
+                    done = HeapSnapshot.export(context.applicationContext, info) { job?.ensureActive() }
+                }
+                if (pageActiveState.value) exported = done
+            } catch (e: CancellationException) {
+                if (pageActiveState.value) done?.let { exported = it }
+                throw e
+            } catch (e: Exception) {
+                AppLogger.e("OrbitHeapSnapshotRow", "Failed to export heap snapshot", e)
+                val stillExists = withContext(Dispatchers.IO) { info.file.isFile }
+                if (!stillExists) {
+                    refreshLatest()
+                    logToast(context, resources.getString(R.string.orbit_heap_snapshot_stale))
+                } else {
+                    logToast(context, resources.getString(R.string.crash_page_heap_failed))
+                }
+            } finally {
+                exporting = false
+                cancelSheetOpen = false
+                exportJob = null
+            }
+        }
+    }
+
+    fun openSheetFresh() {
+        if (!loaded || capturing || exporting || refreshing) return
+        refreshing = true
+        scope.launch {
+            try {
+                refreshLatest()
+                if (pageActiveState.value) sheetOpen = true
+            } finally {
+                refreshing = false
+            }
+        }
+    }
+
+    val current = snapshot
+    val subtitle = when {
+        capturing -> stringResource(R.string.orbit_heap_snapshot_capturing)
+        exporting -> stringResource(R.string.crash_page_heap_exporting)
+        !loaded -> null
+        current != null -> stringResource(
+            R.string.orbit_heap_snapshot_saved_subtitle,
+            HeapSnapshot.formatTakenAt(current.takenAt),
+            Formatter.formatShortFileSize(context, current.heapUsedBytes),
+        )
+        else -> stringResource(R.string.orbit_heap_snapshot_empty_subtitle)
+    }
+    val busy = capturing || exporting
+
+    SettingsNavRow(
+        modifier = modifier,
+        title = stringResource(R.string.orbit_heap_snapshot_row),
+        subtitle = subtitle,
+        icon = CardIcons.get("lucide:cpu"),
+        searchable = false,
+        onClick = {
+            when {
+                !loaded || capturing || refreshing -> Unit
+                exporting -> cancelSheetOpen = true
+                else -> openSheetFresh()
+            }
+        },
+        trailing = if (busy) ({ CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) }) else null,
+    )
+
+    if (pageActive && sheetOpen && !busy) {
+        if (current != null) {
+            val timeText = HeapSnapshot.formatTakenAt(current.takenAt)
+            val sizeText = Formatter.formatShortFileSize(context, current.heapUsedBytes)
+            TaskConfirmSheet(
+                icon = "cpu",
+                title = stringResource(R.string.orbit_heap_snapshot_row),
+                message = stringResource(R.string.orbit_heap_snapshot_sheet_body, timeText, sizeText),
+                confirmText = stringResource(R.string.crash_page_heap_export),
+                dismissText = stringResource(R.string.cancel),
+                destructive = false,
+                extra = {
+                    OutlinedButton(
+                        onClick = {
+                            sheetOpen = false
+                            recaptureConfirmOpen = true
+                        },
+                    ) {
+                        Text(stringResource(R.string.orbit_heap_snapshot_recapture))
+                    }
+                },
+                onDismiss = { sheetOpen = false },
+                onConfirm = {
+                    sheetOpen = false
+                    startExport(current)
+                },
+            )
+        } else {
+            TaskConfirmSheet(
+                icon = "cpu",
+                title = stringResource(R.string.orbit_heap_snapshot_capture_title),
+                message = stringResource(R.string.orbit_heap_snapshot_capture_body),
+                confirmText = stringResource(R.string.orbit_heap_snapshot_capture_now),
+                dismissText = stringResource(R.string.cancel),
+                destructive = false,
+                onDismiss = { sheetOpen = false },
+                onConfirm = {
+                    sheetOpen = false
+                    startCapture()
+                },
+            )
+        }
+    }
+
+    if (pageActive && recaptureConfirmOpen && !busy) {
+        TaskConfirmSheet(
+            icon = "cpu",
+            title = stringResource(R.string.orbit_heap_snapshot_recapture_title),
+            message = stringResource(R.string.orbit_heap_snapshot_recapture_body),
+            confirmText = stringResource(R.string.orbit_heap_snapshot_capture_now),
+            dismissText = stringResource(R.string.cancel),
+            destructive = false,
+            onDismiss = { recaptureConfirmOpen = false },
+            onConfirm = {
+                recaptureConfirmOpen = false
+                startCapture()
+            },
+        )
+    }
+
+    if (pageActive && cancelSheetOpen && exporting) {
+        TaskConfirmSheet(
+            icon = "cpu",
+            title = stringResource(R.string.orbit_heap_snapshot_exporting_title),
+            message = stringResource(R.string.crash_page_heap_exporting),
+            confirmText = stringResource(R.string.orbit_heap_snapshot_cancel_export),
+            dismissText = stringResource(R.string.orbit_log_export_ok),
+            destructive = true,
+            onDismiss = { cancelSheetOpen = false },
+            onConfirm = {
+                cancelSheetOpen = false
+                exportJob?.cancel()
+            },
+        )
+    }
+
+    if (pageActive) exported?.let { saved ->
+        val message = saved.folder?.let {
+            stringResource(R.string.crash_page_heap_saved_at, "$it/${saved.fileName}")
+        } ?: stringResource(R.string.crash_page_heap_saved, saved.fileName)
+        TaskConfirmSheet(
+            icon = "file-check",
+            title = stringResource(R.string.orbit_heap_snapshot_export_done),
+            message = message,
+            confirmText = stringResource(R.string.crash_page_heap_share),
+            dismissText = stringResource(R.string.orbit_log_export_ok),
+            destructive = false,
+            onDismiss = { exported = null },
+            onConfirm = {
+                exported = null
+                shareLog(context, SavedLog(saved.fileName, saved.uri))
+            },
+        )
+    }
 }

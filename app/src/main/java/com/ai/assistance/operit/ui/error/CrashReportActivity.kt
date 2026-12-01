@@ -81,8 +81,8 @@ class CrashReportViewModel(application: Application) : AndroidViewModel(applicat
     private var autoSave: kotlinx.coroutines.Job? = null
     private var manualExport: kotlinx.coroutines.Job? = null
     /**
-     * The memory snapshot taken shortly before this crash (developer mode only), or null. Older
-     * ones belong to an earlier run and are not offered here.
+     * The latest kept memory snapshot within its 7-day retention window (developer mode only), or
+     * null. A process can hover near 92% for hours before OOM, so older same-run dumps are kept.
      */
     var heapSnapshot by mutableStateOf<com.ai.assistance.operit.util.HeapSnapshot.Info?>(null)
         private set
@@ -99,7 +99,6 @@ class CrashReportViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             heapSnapshot = runCatching { com.ai.assistance.operit.util.HeapSnapshot.latest(getApplication()) }
                 .getOrNull()
-                ?.takeIf { System.currentTimeMillis() - it.takenAt <= HEAP_SNAPSHOT_RECENT_MS }
         }
     }
     /** Done once [exportLog] and [savedZip] are set. */
@@ -208,11 +207,6 @@ class CrashReportViewModel(application: Application) : AndroidViewModel(applicat
     /** Stops a snapshot being zipped; the button comes back to try again. */
     fun cancelHeapExport() {
         heapExport?.cancel()
-    }
-
-    private companion object {
-        /** A snapshot this recent was taken in the run that just crashed (or one just before it). */
-        const val HEAP_SNAPSHOT_RECENT_MS = 60L * 60 * 1000
     }
 
     override fun onCleared() {
@@ -396,7 +390,7 @@ fun CrashReportScreen(stackTrace: String) {
                         Text(
                             stringResource(
                                 R.string.crash_page_heap_body,
-                                java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(snapshot.takenAt)),
+                                com.ai.assistance.operit.util.HeapSnapshot.formatTakenAt(snapshot.takenAt),
                                 android.text.format.Formatter.formatShortFileSize(context, snapshot.heapUsedBytes),
                             ),
                             style = MaterialTheme.typography.bodyMedium,
