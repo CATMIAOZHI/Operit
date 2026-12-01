@@ -1,6 +1,7 @@
 name: Dev Quality
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - dev
@@ -41,7 +42,7 @@ on:
       - 'ci/script/prepare_android_dependencies.py'
 
 concurrency:
-  group: dev-quality-${{ github.ref }}
+  group: dev-quality-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -57,6 +58,7 @@ env:
 jobs:
   quality:
     name: JVM unit tests
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
 
@@ -177,3 +179,49 @@ jobs:
           if [[ "$outcome" == "failure" ]]; then
             echo "::warning::Unit tests failed. Download the reports artifact to review."
           fi
+
+  # Match PR Check's job ID so setup-gradle can prefer the full-check cache.
+  android-full:
+    name: Warm full Android check cache
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout dev
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+          submodules: false
+
+      - name: Prepare Android full environment
+        uses: ./.github/actions/android-checks
+        with:
+          lane: full
+          java-version: ${{ env.JAVA_VERSION }}
+          android-build-tools-version: ${{ env.ANDROID_BUILD_TOOLS_VERSION }}
+          gradle-cache-read-only: 'false'
+          dependency-cache-read-only: 'false'
+
+      - name: Run full Android checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          mkdir -p "$gradle_home"
+          {
+            echo "org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+            echo "kotlin.compiler.execution.strategy=in-process"
+          } >> "$gradle_home/gradle.properties"
+          bash ci/script/run_android_checks.sh --lane full --profile --console plain
+
+      - name: Upload Gradle profile
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: operit-dev-full-profile-${{ github.run_number }}-${{ github.run_attempt }}
+          path: build/reports/profile/**
+          if-no-files-found: warn
+          retention-days: 14
