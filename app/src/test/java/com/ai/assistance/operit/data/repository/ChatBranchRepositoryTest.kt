@@ -23,7 +23,7 @@ class ChatBranchRepositoryTest {
 
         assertEquals(
             setOf("call-parent", "call-variant"),
-            extractPersistedToolCallIds(contents),
+            contents.asSequence().flatMap(::persistedToolCallIds).toSet(),
         )
     }
 

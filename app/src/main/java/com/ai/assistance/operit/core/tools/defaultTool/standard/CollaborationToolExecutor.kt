@@ -105,7 +105,7 @@ class CollaborationToolExecutor(context: Context) : ToolExecutor {
                 }
                 "list_agents" -> {
                   val limits = coordinator.limitsFor(chatId)
-                  val listing = coordinator.list(chatId, optional("path_prefix"))
+                  val listing = coordinator.list(chatId, optional("path_prefix"), includeDetails = false)
                   val shownSubagents = listing.agents.count { it.path != com.ai.assistance.operit.core.agent.collaboration.AgentPath.ROOT }
                   buildJsonObject {
                     put("max_active_subagents", limits.maxActive)

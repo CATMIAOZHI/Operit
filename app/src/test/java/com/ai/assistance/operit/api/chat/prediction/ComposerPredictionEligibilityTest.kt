@@ -27,8 +27,11 @@ class ComposerPredictionEligibilityTest {
     @Test fun descendantsMustSettleAndMailboxMustBeConsumedBeforePrediction() {
         val root = CollaborationAgent(rootChatId = "chat", path = AgentPath.ROOT, chatId = "chat")
         val child = root.copy(path = "/root/child", chatId = "child", status = CollaborationStatus.RUNNING)
-        fun blocked(agents: List<CollaborationAgent>, jobs: Set<String> = emptySet(), reservations: Set<String> = emptySet()) =
-            composerPredictionBlockedByCollaboration("chat", false, false, false, jobs, reservations, agents)
+        fun blocked(agents: List<CollaborationAgent>, jobs: Set<String> = emptySet(), reservations: Set<String> = emptySet()): Boolean {
+            val gate = ComposerPredictionCollaborationGate(agents)
+            gate.updateRuntime(jobs, reservations, emptySet(), emptySet())
+            return gate.blocks("chat")
+        }
         assertTrue(blocked(listOf(root, child)))
         val completed = child.copy(status = CollaborationStatus.COMPLETED)
         assertTrue(blocked(listOf(root, completed), jobs = setOf("chat:/root/child")))

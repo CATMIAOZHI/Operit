@@ -3370,6 +3370,8 @@
     <string name="chat_regenerating_single">Regenerating this reply...</string>
     <string name="chat_regenerate_single_failed">Failed to regenerate reply: %1$s</string>
     <string name="chat_regenerate_busy">Another message is still being processed. Please try again later</string>
+    <string name="chat_send_rejected_draft_kept">Message not sent. Your draft and attachments have been kept.</string>
+    <string name="chat_waifu_send_rejected_kept">Message not sent. The original message is still in your chat history.</string>
     <string name="chat_switch_variant_failed">Failed to switch reply: %1$s</string>
     <string name="chat_message_variant_counter">%1$d/%2$d</string>
     <string name="chat_previous_variant">Previous reply</string>
@@ -8894,6 +8896,7 @@
     <string name="floating_compact">Switch to compact window</string>
     <string name="floating_voice_mode">Voice conversation</string>
     <string name="floating_empty_title">Start a conversation</string>
+    <string name="chat_history_load_failed">Couldn’t load this conversation.</string>
     <string name="floating_empty_body">Ask a question or attach your screen, files, and more.</string>
     <string name="floating_resize_hint">Drag to resize window</string>
     <string name="floating_return_to_text">Back to text chat</string>

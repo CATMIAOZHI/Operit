@@ -36,9 +36,10 @@ internal data class BrowserConsoleEntry(
     val level: String,
     val message: String,
     val sourceId: String? = null,
-    val lineNumber: Int? = null,
-    val timestamp: Long = System.currentTimeMillis()
-)
+    val lineNumber: Int? = null
+) {
+    val storedChars: Int get() = level.length + message.length + (sourceId?.length ?: 0)
+}
 
 internal data class BrowserNetworkRequestEntry(
     val method: String,
@@ -208,28 +209,16 @@ internal typealias BrowserToolActionMarkers = StandardBrowserSessionTools.Browse
 internal typealias BrowserToolActionSettlement = StandardBrowserSessionTools.BrowserActionSettlement
 internal typealias BrowserSnapshotSession = BrowserToolSession
 
-internal fun StandardBrowserSessionTools.latestConsoleTimestamp(session: BrowserToolSession): Long =
-    synchronized(session.consoleEntries) {
-        session.consoleEntries.lastOrNull()?.timestamp ?: 0L
-    }
-
 internal fun StandardBrowserSessionTools.appendConsoleEntry(
     session: BrowserToolSession,
     entry: BrowserConsoleEntry
 ) {
-    synchronized(session.consoleEntries) {
-        session.consoleEntries += entry
-        if (session.consoleEntries.size > StandardBrowserSessionTools.MAX_EVENT_LOG_ENTRIES) {
-            session.consoleEntries.removeAt(0)
-        }
-    }
+    session.consoleLog.append(entry)
     notifySessionStateChanged(session)
 }
 
 internal fun StandardBrowserSessionTools.clearEventLogs(session: BrowserToolSession) {
-    synchronized(session.consoleEntries) {
-        session.consoleEntries.clear()
-    }
+    session.consoleLog.clear()
     synchronized(session.networkEntries) {
         session.networkEntries.clear()
     }
@@ -284,21 +273,57 @@ internal fun StandardBrowserSessionTools.awaitSessionStateChange(
     }
 }
 
-internal fun StandardBrowserSessionTools.renderAllConsoleMessages(
-    session: BrowserToolSession,
-    level: String
-): String {
-    val threshold = consoleSeverity(level)
-    val messages =
-        synchronized(session.consoleEntries) {
-            session.consoleEntries.toList()
-        }.filter { consoleSeverity(it.level) <= threshold }
-    if (messages.isEmpty()) {
-        return "No console messages."
+internal data class RenderedConsoleLog(val text: String, val retentionNote: String?)
+
+internal class BrowserConsoleLog {
+    private val entries = ArrayDeque<BrowserConsoleEntry>()
+    private var chars = 0
+    private var discarded = 0L
+    @get:Synchronized var sequence = 0L
+        private set
+
+    @Synchronized fun append(entry: BrowserConsoleEntry) {
+        val bounded = entry.copy(
+            message = clipConsoleField(entry.message, 2_000),
+            sourceId = entry.sourceId?.let { clipConsoleField(it, 512) }
+        )
+        entries.addLast(bounded)
+        chars += bounded.storedChars
+        sequence++
+        while (chars > 256_000 || entries.size > StandardBrowserSessionTools.MAX_EVENT_LOG_ENTRIES) {
+            chars -= entries.removeFirst().storedChars
+            discarded++
+        }
     }
-    return messages.joinToString("\n") { entry ->
-        val source = if (!entry.sourceId.isNullOrBlank()) " (${entry.sourceId}:${entry.lineNumber ?: 0})" else ""
-        "- [${normalizeConsoleLevel(entry.level)}] ${clipConsoleMessage(entry.message)}$source"
+
+    @Synchronized fun clear() {
+        entries.clear()
+        chars = 0
+        discarded = 0
+    }
+
+    fun render(level: String? = null, after: Long = 0L): RenderedConsoleLog? {
+        val (retained, note) = synchronized(this) {
+            // Sequence numbers survive a clear and distinguish entries arriving in the same millisecond.
+            val beforeRetained = sequence - entries.size
+            val omitted = (beforeRetained - after).coerceIn(0L, discarded)
+            val note = if (omitted == 0L) null else
+                "Only retained console messages are shown. $omitted earlier entries " +
+                    "(#${beforeRetained - omitted + 1} through #$beforeRetained, across all levels) were discarded by this tab's log limits."
+            val skip = (after - beforeRetained).coerceIn(0L, entries.size.toLong()).toInt()
+            entries.drop(skip) to note
+        }
+        val threshold = level?.let(::consoleSeverity)
+        val messages = if (threshold == null) retained else retained.filter { consoleSeverity(it.level) <= threshold }
+        if (messages.isEmpty() && note == null) return null
+        val lines = messages.joinToString("\n") { entry ->
+            val source = if (!entry.sourceId.isNullOrBlank()) " (${entry.sourceId}:${entry.lineNumber ?: 0})" else ""
+            "- [${normalizeConsoleLevel(entry.level)}] ${entry.message}$source"
+        }
+        val text = if (note == null) lines else {
+            lines.ifEmpty { "No matching messages among the retained entries." } + "\n" + note
+        }
+        return RenderedConsoleLog(text, note)
     }
 }
 
@@ -306,24 +331,16 @@ internal fun StandardBrowserSessionTools.renderNewConsoleMessages(
     session: BrowserToolSession,
     marker: Long
 ): String? {
-    val messages =
-        synchronized(session.consoleEntries) {
-            session.consoleEntries.filter { it.timestamp > marker }
-        }
-    if (messages.isEmpty()) {
-        return null
-    }
-    val text =
-        messages.joinToString("\n") { entry ->
-            val source = if (!entry.sourceId.isNullOrBlank()) " (${entry.sourceId}:${entry.lineNumber ?: 0})" else ""
-            "- [${normalizeConsoleLevel(entry.level)}] ${clipConsoleMessage(entry.message)}$source"
-        }
-    return inlineOrSaved(text, "console_messages", "log", keepTail = true, limit = 6_000)
+    val log = session.consoleLog.render(after = marker) ?: return null
+    return inlineOrSaved(log.text, "console_messages", "log", keepTail = true, limit = 6_000)
 }
 
 /** One very long console line (a dumped object, a minified stack) should not take over the reply. */
-private fun clipConsoleMessage(message: String): String =
-    if (message.length <= 2_000) message else message.take(2_000) + " ... (${message.length - 2_000} more characters)"
+private fun clipConsoleField(text: String, limit: Int): String {
+    if (text.length <= limit) return text
+    val end = if (text[limit - 1].isHighSurrogate() && text[limit].isLowSurrogate()) limit - 1 else limit
+    return "${text.substring(0, end)} ... (${text.length - end} more characters, ${text.length} total)"
+}
 
 internal fun StandardBrowserSessionTools.renderNetworkRequestLog(
     session: BrowserToolSession,
@@ -440,7 +457,7 @@ internal fun StandardBrowserSessionTools.captureActionMarkers(
     BrowserToolActionMarkers(
         initialSessionId = session.id,
         initialUrl = readCurrentUrl(session.page, session.currentUrl).ifBlank { session.currentUrl },
-        consoleTimestamp = latestConsoleTimestamp(session),
+        consoleSequence = session.consoleLog.sequence,
         downloadTimestamp = latestProfileDownloadEventAt(BrowserDownloadOwner.of(session)),
         snapshotGeneration = session.lastSnapshot?.generation ?: 0L,
         startedAt = System.currentTimeMillis(),
@@ -612,7 +629,7 @@ internal fun StandardBrowserSessionTools.settleBrowserAction(
                 registry = finalRegistry,
                 session = activeSession,
                 snapshot = snapshot,
-                consoleMarker = if (activeSession.id == markers.initialSessionId) markers.consoleTimestamp else 0L,
+                consoleMarker = if (activeSession.id == markers.initialSessionId) markers.consoleSequence else 0L,
                 downloadMarker = markers.downloadTimestamp,
                 timedOut = false,
                 snapshotNote = snapshotNote
@@ -652,7 +669,7 @@ internal fun StandardBrowserSessionTools.settleBrowserAction(
         registry = finalRegistry,
         session = activeSession,
         snapshot = snapshot,
-        consoleMarker = if (activeSession.id == markers.initialSessionId) markers.consoleTimestamp else 0L,
+        consoleMarker = if (activeSession.id == markers.initialSessionId) markers.consoleSequence else 0L,
         downloadMarker = markers.downloadTimestamp,
         timedOut = true,
         snapshotNote = snapshotNote

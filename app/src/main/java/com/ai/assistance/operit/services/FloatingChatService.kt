@@ -47,6 +47,10 @@ import com.ai.assistance.operit.services.floating.FloatingWindowManager
 import com.ai.assistance.operit.services.floating.FloatingWindowState
 import com.ai.assistance.operit.services.floating.StatusIndicatorStyle
 import com.ai.assistance.operit.ui.floating.isReadOnlyTranscript
+import com.ai.assistance.operit.ui.floating.FloatingComposerTarget
+import com.ai.assistance.operit.ui.floating.FloatingSendResult
+import com.ai.assistance.operit.ui.floating.FloatContext
+import com.ai.assistance.operit.services.floating.FloatingOrbit
 import com.ai.assistance.operit.ui.floating.FloatingMode
 import com.ai.assistance.operit.util.AppLogger
 import com.ai.assistance.operit.util.FileUtils
@@ -90,6 +94,9 @@ class FloatingChatService : Service(), FloatingWindowCallback {
     private var boundForOrbit = false
     /** Choosing Orbit's chat for a window opened without one; a later explicit chat cancels it. */
     private var orbitRouting: kotlinx.coroutines.Job? = null
+    private var pendingWindowRoute by mutableStateOf<Any?>(null)
+    internal var routeGeneration by androidx.compose.runtime.mutableLongStateOf(0L)
+        private set
     var currentChatSlot: ChatRuntimeSlot = ChatRuntimeSlot.FLOATING
         private set
     private var coreObservation: kotlinx.coroutines.Job? = null
@@ -108,6 +115,7 @@ class FloatingChatService : Service(), FloatingWindowCallback {
     private var hasHandledStartCommand = false
 
     companion object {
+        private val routeIds = java.util.concurrent.atomic.AtomicLong()
         private const val ACTION_CLOSE = "com.ai.assistance.operit.action.CLOSE_FLOATING_CHAT"
         private const val BRING_INTO_VIEW_UNPLACED_MESSAGE =
             "Expected BringIntoViewRequester to not be used before parents are placed."
@@ -310,11 +318,9 @@ class FloatingChatService : Service(), FloatingWindowCallback {
                     )
             serviceScope.launch {
                 val holder = ChatRuntimeHolder.getInstance(applicationContext)
-                val activeRuns = combine(ChatRuntimeSlot.entries.map { holder.getCore(it).activeStreamingChatIds }) { runs ->
-                    runs.any { it.isNotEmpty() }
-                }
+                val activeRuns = holder.activeConversationCount
                 combine(activeRuns, snapshotFlow { windowState.currentMode.value }) { active, mode ->
-                    active || mode == FloatingMode.VOICE_BALL || mode == FloatingMode.FULLSCREEN
+                    active > 0 || mode == FloatingMode.VOICE_BALL || mode == FloatingMode.FULLSCREEN
                 }.collect { needsWakeLock ->
                     if (needsWakeLock) acquireWakeLock() else releaseWakeLock()
                 }
@@ -369,6 +375,7 @@ class FloatingChatService : Service(), FloatingWindowCallback {
     private fun bindChatCore(slot: ChatRuntimeSlot) {
         val core = ChatRuntimeHolder.getInstance(applicationContext).getCore(slot)
         if (selectedCore === core) return
+        routeGeneration = routeIds.incrementAndGet()
         coreObservation?.cancel()
         selectedCore = core
         currentChatSlot = slot
@@ -393,7 +400,10 @@ class FloatingChatService : Service(), FloatingWindowCallback {
      * mode a window opened from outside goes to Orbit. Otherwise a window that only showed Orbit
      * goes back to its own runtime.
      */
-    private fun routeOrbit(openedFromApp: Boolean) {
+    private fun routeOrbit(openedFromApp: Boolean, screenOcr: com.ai.assistance.operit.ui.floating.FloatingScreenOcrEntry? = null) {
+        val request = Any()
+        routeGeneration = routeIds.incrementAndGet()
+        pendingWindowRoute = request
         orbitRouting?.cancel()
         val main = ChatRuntimeHolder.getInstance(applicationContext).getCore(ChatRuntimeSlot.MAIN)
         val mainChatId = main.currentChatId.value
@@ -402,17 +412,24 @@ class FloatingChatService : Service(), FloatingWindowCallback {
             val target = com.ai.assistance.operit.services.floating.FloatingOrbit.target(
                 applicationContext, mainChatId, openedFromApp,
             )
+            if (pendingWindowRoute !== request) return@launch
             if (target == null) {
                 if (boundForOrbit) {
                     boundForOrbit = false
                     bindChatCore(ChatRuntimeSlot.FLOATING)
                 }
+                screenOcr?.routed(boundCore, boundCore.getChatHistoryDelegate().openingChatId.value ?: boundCore.currentChatId.value)
                 return@launch
             }
             val (slot, chatId) = target
             boundForOrbit = true
             bindChatCore(slot)
+            screenOcr?.routed(boundCore, chatId)
             if (boundCore.currentChatId.value != chatId) boundCore.switchChatLocal(chatId)
+        }.also { job ->
+            job.invokeOnCompletion {
+                if (pendingWindowRoute === request) pendingWindowRoute = null
+            }
         }
     }
 
@@ -435,7 +452,15 @@ class FloatingChatService : Service(), FloatingWindowCallback {
 
         try {
 
+            val keepIfExists = intent?.getBooleanExtra(EXTRA_KEEP_IF_EXISTS, false) == true
+            val isFirstStart = !hasHandledStartCommand
+            val screenOcr = if (intent?.getStringExtra("INITIAL_MODE") == FloatingMode.SCREEN_OCR.name &&
+                (isFirstStart || !keepIfExists)) {
+                com.ai.assistance.operit.ui.floating.FloatingScreenOcrEntry()
+                    .also { windowState.screenOcrEntry.value = it }
+            } else null
             intent?.getStringExtra(EXTRA_CHAT_SLOT)?.let { name ->
+                pendingWindowRoute = null
                 orbitRouting?.cancel()
                 orbitRouting = null
                 boundForOrbit = false
@@ -444,12 +469,12 @@ class FloatingChatService : Service(), FloatingWindowCallback {
                     boundCore.switchChatLocal(it)
                 }
                 if (intent.getStringExtra(EXTRA_CHAT_ID).isNullOrBlank() && boundCore.currentChatId.value == null) boundCore.createNewChat()
+                screenOcr?.routed(boundCore, intent.getStringExtra(EXTRA_CHAT_ID)
+                    ?: boundCore.getChatHistoryDelegate().openingChatId.value ?: boundCore.currentChatId.value)
             }
 
-            val keepIfExists = intent?.getBooleanExtra(EXTRA_KEEP_IF_EXISTS, false) == true
-            val isFirstStart = !hasHandledStartCommand
             if (intent != null && !intent.hasExtra(EXTRA_CHAT_SLOT) && !(keepIfExists && !isFirstStart)) {
-                routeOrbit(openedFromApp = intent.getBooleanExtra(EXTRA_OPENED_FROM_APP, false))
+                routeOrbit(openedFromApp = intent.getBooleanExtra(EXTRA_OPENED_FROM_APP, false), screenOcr = screenOcr)
             }
             if (keepIfExists && instance != null && !isFirstStart) {
                 AppLogger.d(TAG, "Service already running; keep_if_exists=true, skip mode change")
@@ -458,8 +483,12 @@ class FloatingChatService : Service(), FloatingWindowCallback {
                 intent?.getStringExtra("INITIAL_MODE")?.let { modeName ->
                     try {
                         val mode = FloatingMode.valueOf(modeName)
-                        if (isFirstStart) windowState.currentMode.value = mode
-                        else switchToMode(mode)
+                        if (isFirstStart) {
+                            if (mode == FloatingMode.SCREEN_OCR && windowState.currentMode.value != mode) {
+                                windowState.previousMode = windowState.currentMode.value
+                            }
+                            windowState.setMode(mode)
+                        } else switchToMode(mode)
                         AppLogger.d(TAG, "Set mode from intent: $mode")
                     } catch (e: IllegalArgumentException) {
                         AppLogger.w(TAG, "Invalid mode name in intent: $modeName")
@@ -663,23 +692,86 @@ class FloatingChatService : Service(), FloatingWindowCallback {
         }
     }
 
-    private fun handleAttachmentRequest(request: String) {
-        AppLogger.d(TAG, "Attachment request received: $request")
+    internal fun acceptsComposerTarget(target: FloatingComposerTarget): Boolean =
+        isServiceReady && target.matchesRoute(getChatCoreOrNull(), routeGeneration)
+
+    override fun onAttachmentRequest(target: FloatingComposerTarget, request: String) {
+        if (!acceptsComposerTarget(target)) return
+        val empty = target.chatId == null
+        if (empty) synchronized(emptyImportLock) { emptyImportsInFlight.merge(target, 1, Int::plus) }
         serviceScope.launch {
+            val files = target.core.getAttachmentDelegate()
+            val added = java.util.Collections.synchronizedList(mutableListOf<AttachmentInfo>())
             try {
-                // 直接使用 boundCore 的 AttachmentDelegate 处理附件
-                boundCore.handleAttachment(request)
-                AppLogger.d(TAG, "附件已添加: $request")
+                if (acceptsComposerTarget(target)) files.importAttachment(request, target.chatId, added)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 AppLogger.e(TAG, "Error handling attachment request", e)
+            } finally {
+                if (empty) settleEmptyImport(target, files, synchronized(added) { added.toList() })
             }
         }
     }
 
-    fun removeAttachment(filePath: String) {
-        AppLogger.d(TAG, "移除附件: $filePath")
-        // 直接使用 boundCore 的 AttachmentDelegate 移除附件
-        boundCore.removeAttachment(filePath)
+    /*
+     * A file still being imported for an empty composer when its first message went out lands in
+     * the empty box only after that chat was made; it follows the message into that chat instead
+     * of waiting in the next empty composer. Keyed by the composer it was picked in; only what
+     * that import itself added moves, and never what the message already took.
+     */
+    private class EmptySend(submitted: List<AttachmentInfo>) {
+        val submitted: MutableSet<AttachmentInfo> =
+            java.util.Collections.newSetFromMap(java.util.IdentityHashMap<AttachmentInfo, Boolean>()).apply { addAll(submitted) }
+        var opening = true
+        var chatId: String? = null
+        val late = mutableListOf<AttachmentInfo>()
+    }
+    private val emptyImportLock = Any()
+    private val emptyImportsInFlight = mutableMapOf<FloatingComposerTarget, Int>()
+    private val emptySends = mutableMapOf<FloatingComposerTarget, EmptySend>()
+
+    private fun startEmptySend(target: FloatingComposerTarget, submitted: List<AttachmentInfo>) {
+        synchronized(emptyImportLock) { emptySends[target] = EmptySend(submitted) }
+    }
+
+    private fun settleEmptyImport(
+        target: FloatingComposerTarget,
+        files: com.ai.assistance.operit.services.core.AttachmentDelegate,
+        added: List<AttachmentInfo>,
+    ) {
+        val route = synchronized(emptyImportLock) {
+            val left = (emptyImportsInFlight[target] ?: 1) - 1
+            if (left > 0) emptyImportsInFlight[target] = left else emptyImportsInFlight.remove(target)
+            val send = emptySends[target] ?: return
+            val late = added.filterNot(send.submitted::contains)
+            if (left <= 0 && !send.opening) emptySends.remove(target)
+            if (send.opening) {
+                send.late += late
+                null
+            } else {
+                send.chatId?.let { it to late }
+            }
+        }
+        if (route != null && route.second.isNotEmpty()) files.moveSubmittedAttachments(null, route.first, route.second)
+    }
+
+    /** The first message's chat is [chatId] (null when none was made); imports picked before follow. */
+    private fun claimEmptyImports(target: FloatingComposerTarget, chatId: String?) {
+        val late = synchronized(emptyImportLock) {
+            val send = emptySends[target] ?: return
+            send.opening = false
+            send.chatId = chatId
+            if (!emptyImportsInFlight.containsKey(target)) emptySends.remove(target)
+            send.late.toList().also { send.late.clear() }
+        }
+        if (chatId != null && late.isNotEmpty()) {
+            target.core.getAttachmentDelegate().moveSubmittedAttachments(null, chatId, late)
+        }
+    }
+
+    override fun onRemoveAttachment(target: FloatingComposerTarget, filePath: String) {
+        if (acceptsComposerTarget(target)) target.core.getAttachmentDelegate().discardAttachment(filePath, target.chatId)
     }
 
     override fun onDestroy() {
@@ -752,6 +844,7 @@ class FloatingChatService : Service(), FloatingWindowCallback {
     }
 
     override fun onClose() {
+        isServiceReady = false
         AppLogger.d(TAG, "Close request from window manager")
         try {
             AIForegroundService.setWakeListeningSuspendedForFloatingFullscreen(
@@ -790,101 +883,116 @@ class FloatingChatService : Service(), FloatingWindowCallback {
         stopSelf()
     }
 
-    override fun onSendMessage(message: String, promptType: PromptFunctionType) {
-        AppLogger.d(TAG, "onSendMessage: $message, promptType: $promptType")
-        
-        // 直接使用 boundCore 发送消息，不再通过 SharedFlow
-        val targetCore = boundCore
-        // The input has been cleared already: the send goes on even if the window closes meanwhile.
-        com.ai.assistance.operit.services.floating.FloatingOrbit.launch {
+    private val pendingComposerSends = mutableSetOf<FloatingComposerTarget>()
+
+    override fun onSendMessage(target: FloatingComposerTarget, message: String, promptType: PromptFunctionType,
+                               onResult: FloatingSendResult): Boolean {
+        var reported = false
+        var rejectionHint: String? = null
+        fun report(owner: FloatingComposerTarget, accepted: Boolean): Boolean {
+            if (!reported) {
+                reported = true
+                onResult(owner, accepted, rejectionHint)
+            }
+            return accepted
+        }
+        if (!acceptsComposerTarget(target)) return report(target, false)
+        val modeGeneration = windowState.modeGeneration
+        fun canAdmit(route: FloatingComposerTarget) =
+            windowState.modeGeneration == modeGeneration && acceptsComposerTarget(route)
+        val targetCore = target.core
+        val files = targetCore.getAttachmentDelegate()
+        val submitted = files.attachmentsFor(target.chatId)
+        if (message.isBlank() && submitted.isEmpty() || !pendingComposerSends.add(target)) return report(target, false)
+        fun dispatch(chatId: String, route: FloatingComposerTarget) = FloatingOrbit.launch {
+            if (route != target && !pendingComposerSends.add(route)) {
+                pendingComposerSends.remove(target)
+                files.moveSubmittedAttachments(null, chatId, submitted)
+                report(route, false)
+                return@launch
+            }
+            var awaitingAdmission = false
+            fun finish(accepted: Boolean) {
+                if (reported) return
+                pendingComposerSends.remove(target)
+                pendingComposerSends.remove(route)
+                if (accepted) {
+                    files.removeSubmittedAttachments(target.chatId, submitted)
+                } else if (target.chatId == null) {
+                    files.moveSubmittedAttachments(null, chatId, submitted)
+                }
+                report(route, accepted)
+            }
             try {
-                // A subagent chat is a read-only transcript; nothing in the floating surface may
-                // append a user message to it.
-                val chatId = targetCore.currentChatId.value
-                if (chatId != null && targetCore.getChatMetadata(chatId).isReadOnlyTranscript()) {
-                    AppLogger.w(TAG, "忽略发送：Subagent 对话为只读记录")
-                    return@launch
-                }
-                val orbitSettings = com.ai.assistance.operit.services.floating.FloatingOrbit.settings(applicationContext)
-                // The WeChat channel is answered in WeChat: the words go back into the box, and it says so.
-                fun keepForWeixin(channelChatId: String) {
-                    val restored = !com.ai.assistance.operit.ui.floating.FloatContext.hasDraft(channelChatId)
-                    if (restored) com.ai.assistance.operit.ui.floating.FloatContext.restoreDraft(channelChatId, message)
-                    android.widget.Toast.makeText(
-                        applicationContext,
-                        if (restored) getString(R.string.orbit_weixin_continue_there) else getString(R.string.orbit_send_lost, message),
-                        android.widget.Toast.LENGTH_LONG,
-                    ).show()
-                }
-                if (chatId != null && com.ai.assistance.operit.services.floating.FloatingOrbit.isWeixinChannel(
-                        applicationContext, orbitSettings, chatId)) {
-                    keepForWeixin(chatId)
+                if (!canAdmit(route)) return@launch
+                val metadata = targetCore.getChatMetadata(chatId) ?: return@launch
+                if (metadata.isReadOnlyTranscript()) return@launch
+                val orbitSettings = FloatingOrbit.settings(applicationContext)
+                if (FloatingOrbit.isWeixinChannel(applicationContext, orbitSettings, chatId)) {
+                    rejectionHint = getString(R.string.orbit_weixin_continue_there)
                     return@launch
                 }
                 if (com.ai.assistance.operit.features.orbit.OrbitAppLock.isLocked(applicationContext, orbitSettings, chatId)) {
-                    if (chatId != null) {
-                        if (!com.ai.assistance.operit.ui.floating.FloatContext.hasDraft(chatId)) {
-                            com.ai.assistance.operit.ui.floating.FloatContext.restoreDraft(chatId, message)
-                        } else {
-                            android.widget.Toast.makeText(
-                                applicationContext, getString(R.string.orbit_send_lost, message),
-                                android.widget.Toast.LENGTH_LONG,
-                            ).show()
-                        }
-                        com.ai.assistance.operit.services.floating.FloatingOrbit.openInApp(applicationContext, chatId)
-                    }
+                    if (canAdmit(route)) FloatingOrbit.openInApp(applicationContext, chatId)
                     return@launch
                 }
-                val orbit = com.ai.assistance.operit.services.floating.FloatingOrbit.owner(orbitSettings, chatId)
-                if (orbit != null && chatId != null &&
-                    com.ai.assistance.operit.services.floating.FloatingOrbit.busyRuntime(applicationContext, chatId) != null) {
-                    // Talking to Orbit while it replies goes into that reply instead of waiting.
-                    // The reply may run in the app's runtime (a background task); the message goes
-                    // there. The window's attachments go with the message and leave the composer once taken.
-                    val attachments = targetCore.attachments.value
-                    if (message.isBlank() && attachments.isEmpty()) return@launch
-                    targetCore.clearAttachments()
-                    com.ai.assistance.operit.services.floating.FloatingOrbit.sendWhileBusy(
-                        applicationContext, targetCore, chatId, message, attachments,
+                if (!canAdmit(route)) return@launch
+                val orbit = FloatingOrbit.owner(orbitSettings, chatId)
+                val busy = orbit != null && FloatingOrbit.busyRuntime(applicationContext, chatId) != null
+                if (!canAdmit(route) || FloatingOrbit.isWeixinChannelNow(chatId)) return@launch
+                if (busy) {
+                    FloatingOrbit.sendWhileBusy(
+                        applicationContext, targetCore, chatId, message, submitted,
                     ) {
-                        AppLogger.w(TAG, "Orbit 悬浮窗消息未发出")
-                        // Back into the window's composer, whole, only when nothing new is in it (no text,
-                        // no files), so a new message never picks up the old one's parts.
-                        val restored = !com.ai.assistance.operit.ui.floating.FloatContext.hasDraft(chatId) &&
-                            targetCore.attachments.value.isEmpty() &&
-                            (attachments.isEmpty() || targetCore.currentChatId.value == chatId)
+                        val restored = !FloatContext.hasDraft(chatId) && files.attachmentsFor(chatId).isEmpty()
                         if (restored) {
-                            com.ai.assistance.operit.ui.floating.FloatContext.restoreDraft(chatId, message)
-                            targetCore.getAttachmentDelegate().addAttachments(attachments)
+                            FloatContext.restoreDraft(chatId, message)
+                            files.addAttachments(submitted, chatId)
                         }
                         android.widget.Toast.makeText(
                             applicationContext,
                             if (restored) getString(R.string.orbit_send_lost_restored)
-                            else getString(R.string.orbit_send_lost, message.ifBlank { attachments.joinToString("、") { it.fileName } }),
+                            else getString(R.string.orbit_send_lost, message.ifBlank { submitted.joinToString("、") { it.fileName } }),
                             android.widget.Toast.LENGTH_LONG,
                         ).show()
                     }
+                    finish(true)
                     return@launch
                 }
-                // The chat may have changed while the checks above waited; the channel still sends nothing.
-                val sendingTo = targetCore.currentChatId.value
-                if (sendingTo != null && com.ai.assistance.operit.services.floating.FloatingOrbit.isWeixinChannelNow(sendingTo)) {
-                    keepForWeixin(sendingTo)
-                    return@launch
-                }
-                // Capture the selected runtime before suspending.
-                targetCore.sendUserMessage(
-                    // Orbit answers voice like chat: same model, reasoning and prompt.
+                awaitingAdmission = targetCore.getMessageCoordinationDelegate().trySendUserMessageToExistingChat(
                     promptFunctionType = if (orbit != null) PromptFunctionType.CHAT else promptType,
-                    messageTextOverride = message,
+                    chatId = chatId, messageText = message, attachments = submitted,
                     turnOptions = com.ai.assistance.operit.data.model.ChatTurnOptions(useComposerReply = false),
+                    admissionAllowed = { canAdmit(route) },
+                    onComposerResult = { ok -> FloatingOrbit.launch { finish(ok) } },
                 )
-                
-                AppLogger.d(TAG, "消息已通过 boundCore 发送")
             } catch (e: Exception) {
                 AppLogger.e(TAG, "发送消息时出错", e)
+            } finally {
+                if (!awaitingAdmission) finish(false)
             }
         }
+        val chatId = target.chatId
+        if (chatId != null) {
+            dispatch(chatId, target)
+            return true
+        }
+        val history = targetCore.getChatHistoryDelegate()
+        startEmptySend(target, submitted)
+        return history.createChatForEmptyComposer(
+            onReady = { id ->
+                claimEmptyImports(target, id)
+                dispatch(id, target.copy(chatId = id, selectionGeneration = history.selectionGeneration.value))
+            },
+            onUnavailable = { id ->
+                claimEmptyImports(target, id)
+                FloatingOrbit.launch {
+                    pendingComposerSends.remove(target)
+                    if (id != null) files.moveSubmittedAttachments(null, id, submitted)
+                    report(target.copy(chatId = id), false)
+                }
+            },
+        )
     }
 
     override fun onCancelMessage() {
@@ -892,14 +1000,6 @@ class FloatingChatService : Service(), FloatingWindowCallback {
         
         // 直接使用 boundCore 取消消息，不再通过 SharedFlow
         boundCore.cancelCurrentMessage()
-    }
-
-    override fun onAttachmentRequest(request: String) {
-        handleAttachmentRequest(request)
-    }
-
-    override fun onRemoveAttachment(filePath: String) {
-        removeAttachment(filePath)
     }
 
     override fun getMessages(): List<ChatMessage> = chatMessages.value
@@ -1003,17 +1103,20 @@ class FloatingChatService : Service(), FloatingWindowCallback {
      * @return ChatServiceCore 聊天服务核心实例
      */
     fun getChatCore(): ChatServiceCore = boundCore
+    internal fun getChatCoreOrNull(): ChatServiceCore? = selectedCore.takeIf { pendingWindowRoute == null }
 
     /** A reply option tapped in Orbit's chat in this window; false when that chat is not shown. */
-    fun sendOrbitOption(chatId: String, text: String, waiting: () -> Boolean, onLost: () -> Unit): Boolean {
-        val core = boundCore
-        if (core.currentChatId.value != chatId || text.isBlank()) return false
+    fun sendOrbitOption(target: FloatingComposerTarget, text: String, waiting: () -> Boolean, onLost: () -> Unit): Boolean {
+        val chatId = target.chatId ?: return false
+        if (!acceptsComposerTarget(target) || text.isBlank()) return false
         if (com.ai.assistance.operit.services.floating.FloatingOrbit.isWeixinChannelNow(chatId)) return false
         if (com.ai.assistance.operit.features.orbit.OrbitAppLock.isLocked(
                 applicationContext, com.ai.assistance.operit.data.preferences.OrbitPreferences
                     .getInstance(applicationContext).loadedSnapshot(), chatId,
             )) return false
-        com.ai.assistance.operit.services.floating.FloatingOrbit.sendOption(applicationContext, core, chatId, text, waiting, onLost)
+        val modeGeneration = windowState.modeGeneration
+        FloatingOrbit.sendOption(applicationContext, target.core, chatId, text,
+            { windowState.modeGeneration == modeGeneration && acceptsComposerTarget(target) }, waiting, onLost)
         return true
     }
 

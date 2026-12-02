@@ -17,6 +17,9 @@ interface ChatDao {
     @Query("SELECT * FROM chats ORDER BY pinned DESC, displayOrder ASC")
     fun getAllChats(): Flow<List<ChatEntity>>
 
+    @Query("SELECT COUNT(*) FROM chats")
+    fun observeAllChatCount(): Flow<Int>
+
     @Query(
         "SELECT * FROM chats WHERE chatKind != 'SUBAGENT' AND isHidden = 0 " +
             "ORDER BY pinned DESC, displayOrder ASC"
@@ -45,6 +48,9 @@ interface ChatDao {
     /** 根据ID获取单个聊天 */
     @Query("SELECT * FROM chats WHERE id = :chatId")
     suspend fun getChatById(chatId: String): ChatEntity?
+
+    @Query("SELECT title FROM chats WHERE id = :chatId AND chatKind != 'SUBAGENT' AND isHidden = 0")
+    fun observeVisibleChatTitle(chatId: String): Flow<String?>
 
     @Query("SELECT contextPolicyJson FROM chats WHERE id = :chatId")
     fun observeContextPolicy(chatId: String): Flow<String?>
@@ -75,6 +81,10 @@ interface ChatDao {
             outputTokens: Int,
             currentWindowSize: Int
     )
+
+    /** Marks the chat changed, without reading it back. */
+    @Query("UPDATE chats SET updatedAt = :timestamp WHERE id = :chatId")
+    suspend fun touchChat(chatId: String, timestamp: Long)
 
     /** 插入消息后只向前推进派生缓存，不允许较旧消息倒退最近时间。 */
     @Query(

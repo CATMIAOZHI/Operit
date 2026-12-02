@@ -75,6 +75,10 @@ object AppLogger {
     @Volatile
     var logRequestBodies: Boolean = false
 
+    /** Opt in to dumping the complete successful model output during diagnostics. */
+    @Volatile
+    var logResponseBodies: Boolean = false
+
     @Volatile
     private var logFile: File? = null
     @Volatile

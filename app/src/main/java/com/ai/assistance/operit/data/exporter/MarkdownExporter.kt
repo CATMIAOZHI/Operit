@@ -17,8 +17,13 @@ object MarkdownExporter {
      * 导出单个对话为 Markdown
      */
     fun exportSingle(context: Context, chatHistory: ChatHistory, folderPath: String? = null): String {
-        val sb = StringBuilder()
+        return buildString {
+            writeHeader(this, context, chatHistory, folderPath, chatHistory.messages.size)
+            chatHistory.messages.forEach { appendMessage(this, it) }
+        }
+    }
 
+    fun writeHeader(sb: Appendable, context: Context, chatHistory: ChatHistory, folderPath: String?, count: Int) {
         // 结构化元数据注释 (简化格式)
         // 格式: key=value, key=value
         val metaParts = mutableListOf<String>()
@@ -39,7 +44,7 @@ object MarkdownExporter {
         if (folderPath != null) {
             sb.appendLine("folder: $folderPath")
         }
-        sb.appendLine("messages: ${chatHistory.messages.size}")
+        sb.appendLine("messages: $count")
         sb.appendLine("---")
         sb.appendLine()
 
@@ -57,12 +62,6 @@ object MarkdownExporter {
         sb.appendLine("---")
         sb.appendLine()
 
-        // 消息内容
-        for (message in chatHistory.messages) {
-            appendMessage(sb, message)
-        }
-
-        return sb.toString()
     }
     
     /**
@@ -100,7 +99,7 @@ object MarkdownExporter {
     /**
      * 添加单条消息
      */
-    private fun appendMessage(sb: StringBuilder, message: ChatMessage) {
+    fun appendMessage(sb: Appendable, message: ChatMessage, writeContent: () -> Unit = { sb.append(message.content) }) {
         // 消息元数据注释 (简化格式)
         val msgParts = mutableListOf<String>()
         
@@ -130,7 +129,8 @@ object MarkdownExporter {
         }
         
         // 消息内容
-        sb.appendLine(message.content)
+        writeContent()
+        sb.appendLine()
         sb.appendLine()
     }
 }

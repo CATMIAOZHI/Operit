@@ -151,6 +151,7 @@ private fun geminiReplaySha256(bytes: ByteArray): String =
 internal class GeminiReplayContentAccumulator {
     private val parts = JSONArray()
     private var lastPlainTextPart: JSONObject? = null
+    private var pendingText: StringBuilder? = null
     private var requiresReplay = false
     private var role = "model"
 
@@ -168,6 +169,7 @@ internal class GeminiReplayContentAccumulator {
 
     fun buildContentOrNull(): JSONObject? {
         if (!requiresReplay || parts.length() == 0) return null
+        flushPlainText()
         return JSONObject().apply {
             put("role", role)
             put("parts", JSONArray(parts.toString()))
@@ -177,6 +179,7 @@ internal class GeminiReplayContentAccumulator {
     /** Interrupted drafts must not replay function calls that have never been dispatched. */
     fun buildInterruptedContentOrNull(): JSONObject? {
         if (!requiresReplay) return null
+        flushPlainText()
         val retained = JSONArray()
         for (index in 0 until parts.length()) {
             val part = parts.getJSONObject(index)
@@ -209,6 +212,7 @@ internal class GeminiReplayContentAccumulator {
         inlineDataFile: GeminiReplayInlineDataFile?,
     ) {
         if (sourcePart.has("inlineData") || sourcePart.has("inline_data")) {
+            flushPlainText()
             val part = JSONObject(sourcePart.toString())
             if (inlineDataFile != null) {
                 val inlineDataKey = if (part.has("inlineData")) "inlineData" else "inline_data"
@@ -239,6 +243,7 @@ internal class GeminiReplayContentAccumulator {
             part.has("text") && keys.all { key -> key == "text" || key == "thought" }
 
         if (!isPlainTextPart) {
+            flushPlainText()
             requiresReplay = true
             parts.put(part)
             lastPlainTextPart = null
@@ -251,14 +256,18 @@ internal class GeminiReplayContentAccumulator {
             previous != null &&
                 previous.optBoolean("thought", false) == thought
         ) {
-            previous.put(
-                "text",
-                previous.optString("text", "") + part.optString("text", ""),
-            )
+            val buffer = pendingText ?: StringBuilder(previous.optString("text", "")).also { pendingText = it }
+            buffer.append(part.optString("text", ""))
         } else {
+            flushPlainText()
             parts.put(part)
             lastPlainTextPart = part
         }
+    }
+
+    private fun flushPlainText() {
+        pendingText?.let { lastPlainTextPart?.put("text", it.toString()) }
+        pendingText = null
     }
 }
 
@@ -1322,6 +1331,7 @@ open class GeminiProvider(
     }
 
     private fun logFinalOutput(content: CharSequence, prefix: String = "Gemini final output: ") {
+        if (!AppLogger.logResponseBodies) return
         val finalOutput = content.toString()
         if (finalOutput.isBlank()) {
             AppLogger.d(TAG, "${prefix.trimEnd()}[empty]")
@@ -2128,9 +2138,9 @@ open class GeminiProvider(
                             }
 
                             // 尝试作为完整JSON解析
-                            val possibleComplete = completeJsonBuilder.toString()
                             try {
                                 if (jsonDepth == 0) {
+                                    val possibleComplete = completeJsonBuilder.toString()
                                     logDebug("尝试解析完整JSON: ${possibleComplete.take(50)}...")
                                     val jsonContent =
                                             if (jsonStartSymbol == '[') {

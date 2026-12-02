@@ -438,9 +438,7 @@ internal object OrbitBrowserWatch {
         val coordinator = CollaborationCoordinator.getInstance(app)
         if (coordinator.isAgent(work.executorChatId)) return coordinator.isAgentRunning(work.executorChatId)
         val holder = ChatRuntimeHolder.getInstance(app)
-        return listOf(ChatRuntimeSlot.MAIN, ChatRuntimeSlot.FLOATING).any {
-            work.executorChatId in holder.getCore(it).activeStreamingChatIds.value
-        }
+        return work.executorChatId in holder.streamingChatIdsNow()
     }
 
     private fun known(work: Work): Boolean =
@@ -820,7 +818,7 @@ internal object OrbitBrowserWatch {
                         current.control != Control.NONE) return@launch
                 }
                 val coordinator = CollaborationCoordinator.getInstance(app)
-                val agent = coordinator.contextSnapshot(work.executorChatId)
+                val agent = coordinator.agentIndex(work.executorChatId)
                 if (agent == null) wake(work, notice)
                 else runCatching {
                     // The page belongs to this executor; resuming the parent would give it a
@@ -856,7 +854,7 @@ internal object OrbitBrowserWatch {
                 if (coordinator.stopAgentForUser(work.executorChatId)) wake(work, OrbitBrowserNotice.stopped(english))
             } else {
                 val holder = ChatRuntimeHolder.getInstance(app)
-                listOf(ChatRuntimeSlot.MAIN, ChatRuntimeSlot.FLOATING).map(holder::getCore)
+                ChatRuntimeSlot.entries.mapNotNull(holder::getExistingCore)
                     .filter { work.executorChatId in it.activeStreamingChatIds.value }
                     .forEach { it.cancelMessage(work.executorChatId) }
             }

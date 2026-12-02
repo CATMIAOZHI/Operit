@@ -31,7 +31,6 @@ import java.util.Date
 import java.util.LinkedHashSet
 import java.util.Locale
 import java.util.UUID
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
@@ -2609,6 +2608,48 @@ internal fun StandardBrowserSessionTools.takeScreenshot(
     fullPage: Boolean,
     ref: String?
 ): BrowserScreenshotResult {
+    val engine = session.page as? EngineBrowserPage
+        ?: return captureScreenshot(session, filename, type, fullPage, ref)
+    // Acquisition and release run on the same looper, even if the caller times out or loses control.
+    var started = false
+    try {
+        runOnMainSync {
+            engine.beginScreenshot()
+            started = true
+        }
+        return captureScreenshot(session, filename, type, fullPage, ref)
+    } finally {
+        StandardBrowserSessionTools.mainHandler.post { if (started) engine.endScreenshot() }
+    }
+}
+
+/** Only the View fallback needs app-owned pixels. Release them as soon as the caller has made its copy. */
+private fun <T> StandardBrowserSessionTools.readScreenshotView(session: BrowserToolSession, draw: () -> T): T {
+    val engine = session.page as? EngineBrowserPage
+    var pinned = false
+    try {
+        if (engine != null) {
+            val ready = runOnMainSync { engine.beginFrameCapture().also { pinned = true } }
+            check(ready.count == 0L || (android.os.Looper.myLooper() != android.os.Looper.getMainLooper() && ready.await(2, TimeUnit.SECONDS))) {
+                "The tab has not drawn its frame yet. Wait for it to load and try again."
+            }
+        }
+        return runOnMainSync {
+            check(StandardBrowserSessionTools.sessions[session.id] === session) { "The tab is closed" }
+            draw()
+        }
+    } finally {
+        if (engine != null) StandardBrowserSessionTools.mainHandler.post { if (pinned) engine.endFrameCapture() }
+    }
+}
+
+private fun StandardBrowserSessionTools.captureScreenshot(
+    session: BrowserToolSession,
+    filename: String?,
+    type: String,
+    fullPage: Boolean,
+    ref: String?
+): BrowserScreenshotResult {
     if (!fullPage && ref == null) {
         captureViewportWithDevtools(session, filename, type)?.let { return BrowserScreenshotResult(it) }
     }
@@ -2617,7 +2658,7 @@ internal fun StandardBrowserSessionTools.takeScreenshot(
         // Awake first (without bringing it to the front): a page put to rest draws nothing, and
         // DevTools would wait for it in vain.
         runOnMainSync<Unit> {
-            if (StandardBrowserSessionTools.sessions[session.id] === session) runCatching {
+            if (session.page !is EngineBrowserPage && StandardBrowserSessionTools.sessions[session.id] === session) runCatching {
                 session.page.onResume()
                 session.page.view.visibility = android.view.View.VISIBLE
             }
@@ -2626,9 +2667,8 @@ internal fun StandardBrowserSessionTools.takeScreenshot(
         // An engine tab takes whole-page pictures only through DevTools: without one, the part it
         // last drew, or nothing when it has drawn nothing yet.
         if (!runOnMainSync { session.page.webViewOrNull != null }) {
-            val visible = runOnMainSync {
-                session.page.takeIf { StandardBrowserSessionTools.sessions[session.id] === session }?.captureVisible()
-            } ?: throw RuntimeException("No picture of the page could be taken: the tab is closed or has not drawn yet. " +
+            val visible = readScreenshotView(session) { session.page.captureVisible() }
+                ?: throw RuntimeException("No picture of the page could be taken: the tab is closed or has not drawn yet. " +
                 "Wait for it to load and try again, or use browser_snapshot")
             val output = try {
                 val resolvedType = if (type == "jpg") "jpeg" else type
@@ -2648,22 +2688,10 @@ internal fun StandardBrowserSessionTools.takeScreenshot(
     }
     // Only taking the picture needs the main thread; compressing and saving it would hold up the screen.
     val resolvedType = if (type == "jpg") "jpeg" else type
-    val bitmap = runOnMainSync {
-        ensureSessionAttachedOnMain(session.id)
-            when {
-                fullPage ->
-                    captureFullPageBitmap(
-                        session.page,
-                        session.viewportWidthPx,
-                        session.viewportHeightPx
-                    )
-                else ->
-                    captureViewportBitmap(
-                        session.page,
-                        session.viewportWidthPx,
-                        session.viewportHeightPx
-                    )
-            }
+    val bitmap = readScreenshotView(session) {
+        if (session.page !is EngineBrowserPage) ensureSessionAttachedOnMain(session.id)
+        if (fullPage) captureFullPageBitmap(session.page, session.viewportWidthPx, session.viewportHeightPx)
+        else captureViewportBitmap(session.page, session.viewportWidthPx, session.viewportHeightPx)
     }
     val path = try {
         val output = resolveBrowserOutputFile(filename, "page", if (resolvedType == "png") "png" else "jpg")
@@ -2747,7 +2775,7 @@ private fun StandardBrowserSessionTools.captureElementScreenshot(
     type: String,
     ref: String
 ): BrowserScreenshotResult {
-    runOnMainSync<Unit> { ensureSessionAttachedOnMain(session.id) }
+    if (session.page !is EngineBrowserPage) runOnMainSync<Unit> { ensureSessionAttachedOnMain(session.id) }
     val geometry =
         elementGeometry(session.page, ref, "center")
             ?: throw BrowserInputException("Ref $ref was not found in the current snapshot. Capture a new snapshot and retry.")
@@ -2765,8 +2793,8 @@ private fun StandardBrowserSessionTools.captureElementScreenshot(
         geometry.left < geometry.visualLeft || geometry.top < geometry.visualTop ||
             right > geometry.visualLeft + geometry.visualWidth || bottom > geometry.visualTop + geometry.visualHeight
     // Only the picture is taken on the main thread; compressing and saving it would hold up the screen.
-    val cropped = runOnMainSync {
-        ensureSessionAttachedOnMain(session.id)
+    val cropped = readScreenshotView(session) {
+        if (session.page !is EngineBrowserPage) ensureSessionAttachedOnMain(session.id)
         val page = session.page
         val bitmap = captureViewportBitmap(page, session.viewportWidthPx, session.viewportHeightPx)
         try {
@@ -2815,69 +2843,56 @@ private fun StandardBrowserSessionTools.captureViewportWithDevtools(
 ): String? {
     if (!BrowserCdp.screenshotsWork(session.id)) return null
     val connection = BrowserCdp.connection(this, session) ?: return null
+    val savePng = type == "png"
     val size =
         runOnMainSync {
-            ensureSessionAttachedOnMain(session.id)
-            Pair(
-                session.viewportWidthPx ?: session.page.view.width,
-                session.viewportHeightPx ?: session.page.view.height
-            )
-        }
-    if (size.first <= 0 || size.second <= 0) return null
-    // The target goes through the usual screenshot budget before anything is decoded.
-    val bitmap = runCatching { createBrowserScreenshotBitmap(size.first, size.second) }.getOrNull() ?: return null
-    val drawn =
-        try {
-            val png = BrowserCdp.captureViewportPng(connection)
-            png != null && drawDevtoolsPng(png, bitmap)
-        } catch (e: Throwable) {
-            bitmap.recycle()
-            throw e
-        }
-    if (!drawn) {
-        bitmap.recycle()
+            if (session.page !is EngineBrowserPage) ensureSessionAttachedOnMain(session.id)
+            if ((session.page as? EngineBrowserPage)?.hasPopupOverlay == true) return@runOnMainSync null
+            val view = session.page.view
+            val width = session.viewportWidthPx ?: view.width
+            val height = session.viewportHeightPx ?: view.height
+            Triple(width, height, !savePng && width == view.width && height == view.height)
+        } ?: return null
+    val (width, height, requestJpeg) = size
+    if (runCatching { checkBrowserScreenshotSize(width, height) }.isFailure) return null
+    // Keep the source lossless when a resize is expected.
+    val bytes = BrowserCdp.captureViewport(connection, jpeg = requestJpeg)
+    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    if (bytes != null) android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bytes == null || bounds.outWidth <= 0 || bounds.outHeight <= 0) {
         BrowserCdp.markScreenshotFailed(session.id)
         return null
     }
-    val resolvedType = if (type == "jpg") "jpeg" else type
-    val output = resolveBrowserOutputFile(filename, "page", if (resolvedType == "png") "png" else "jpg")
-    try {
-        writeBitmapAtomically(bitmap, output, png = resolvedType == "png")
-    } finally {
-        bitmap.recycle()
+    val output = resolveBrowserOutputFile(filename, "page", if (savePng) "png" else "jpg")
+    val mimeType = if (savePng) "image/png" else "image/jpeg"
+    if (bounds.outMimeType == mimeType && bounds.outWidth == width && bounds.outHeight == height) {
+        writeFileAtomically(output) { it.write(bytes) }
+        return output.absolutePath
     }
-    return output.absolutePath
-}
-
-/**
- * Draws a DevTools PNG (device pixels) into [target] (screenshot pixels). It is decoded at the
- * largest power-of-two reduction that still covers the target, so a dense screen never needs a
- * full device-pixel bitmap.
- */
-private fun drawDevtoolsPng(png: ByteArray, target: Bitmap): Boolean {
-    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    android.graphics.BitmapFactory.decodeByteArray(png, 0, png.size, bounds)
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
+    // Decode close to the requested size on dense screens, including for PNG-to-JPEG conversion.
     var sample = 1
-    while (bounds.outWidth / (sample * 2) >= target.width && bounds.outHeight / (sample * 2) >= target.height) {
+    while (bounds.outWidth / 2 / sample >= width && bounds.outHeight / 2 / sample >= height) {
         sample *= 2
     }
     val decoded =
         android.graphics.BitmapFactory.decodeByteArray(
-            png, 0, png.size,
+            bytes, 0, bytes.size,
             android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
-        ) ?: return false
+        ) ?: run {
+            BrowserCdp.markScreenshotFailed(session.id)
+            return null
+        }
     try {
-        Canvas(target).drawBitmap(
-            decoded,
-            null,
-            android.graphics.Rect(0, 0, target.width, target.height),
-            android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
-        )
+        val scaled = Bitmap.createScaledBitmap(decoded, width, height, true)
+        try {
+            writeBitmapAtomically(scaled, output, png = savePng)
+        } finally {
+            if (scaled !== decoded) scaled.recycle()
+        }
     } finally {
         decoded.recycle()
     }
-    return true
+    return output.absolutePath
 }
 
 internal fun StandardBrowserSessionTools.captureViewportBitmap(
@@ -3040,6 +3055,11 @@ internal fun StandardBrowserSessionTools.resolveFullPageCssSize(
 }
 
 internal fun StandardBrowserSessionTools.createBrowserScreenshotBitmap(width: Int, height: Int): Bitmap {
+    checkBrowserScreenshotSize(width, height)
+    return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+}
+
+private fun checkBrowserScreenshotSize(width: Int, height: Int) {
     require(width > 0 && height > 0) { "Screenshot dimensions must be positive" }
     require(
         width <= StandardBrowserSessionTools.MAX_SCREENSHOT_DIMENSION_PX &&
@@ -3051,7 +3071,6 @@ internal fun StandardBrowserSessionTools.createBrowserScreenshotBitmap(width: In
     require(pixelCount <= StandardBrowserSessionTools.MAX_SCREENSHOT_PIXEL_COUNT) {
         "Screenshot dimensions ${width}x$height exceed the safe pixel budget"
     }
-    return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
 }
 
 internal fun StandardBrowserSessionTools.resolveElementRect(

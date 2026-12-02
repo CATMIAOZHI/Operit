@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +77,9 @@ import com.ai.assistance.operit.core.tools.AIToolHandler
 import com.ai.assistance.operit.data.model.AITool
 import com.ai.assistance.operit.data.model.AttachmentInfo
 import com.ai.assistance.operit.ui.floating.FloatContext
+import com.ai.assistance.operit.ui.floating.FloatingComposerTarget
+import com.ai.assistance.operit.ui.floating.FloatingMode
+import com.ai.assistance.operit.ui.floating.FloatingScreenOcrEntry
 import com.ai.assistance.operit.util.OperitPaths
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -276,8 +280,53 @@ private enum class SelectionDragHandle {
     BOTTOM,
 }
 
+internal fun FloatContext.addScreenSelection(entry: FloatingScreenOcrEntry, selection: AttachmentInfo): Boolean {
+    val target = entry.target ?: return false
+    val window = windowState ?: return false
+    if (window.screenOcrEntry.value !== entry || window.currentMode.value != FloatingMode.SCREEN_OCR ||
+        !isComposerTargetCurrent(target)) return false
+    return target.core.getAttachmentDelegate()
+        .addAttachments(listOf(selection.copy(isScreenSelection = true)), target.chatId).isNotEmpty()
+}
+
 @Composable
 fun FloatingScreenOcrScreen(floatContext: FloatContext) {
+    val window = floatContext.windowState ?: return
+    val entry = window.screenOcrEntry.value
+    val ready = floatContext.composerTarget?.takeIf(floatContext::isComposerTargetCurrent)
+    val target = entry?.target
+    if (entry == null || (target != null && floatContext.chatService?.acceptsComposerTarget(target) != true) ||
+        (ready != null && entry.expectedCore != null && !entry.matches(ready))) {
+        LaunchedEffect(entry) {
+            if (window.screenOcrEntry.value === entry && window.currentMode.value == FloatingMode.SCREEN_OCR) {
+                floatContext.onModeChange(floatContext.previousMode)
+            }
+        }
+        return
+    }
+    if (target == null || target != ready) {
+        LaunchedEffect(entry, ready, entry.expectedCore) {
+            if (window.screenOcrEntry.value === entry && window.currentMode.value == FloatingMode.SCREEN_OCR &&
+                floatContext.isComposerTargetCurrent(ready)) entry.bind(ready)
+        }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Surface(shape = RoundedCornerShape(24.dp)) {
+                Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(Modifier.size(28.dp))
+                    TextButton(onClick = { floatContext.onModeChange(floatContext.previousMode) }) {
+                        Text(stringResource(R.string.back))
+                    }
+                }
+            }
+        }
+        return
+    }
+    androidx.compose.runtime.key(entry) { ScreenSelection(floatContext, entry, target) }
+}
+
+@Composable
+private fun ScreenSelection(floatContext: FloatContext, entry: FloatingScreenOcrEntry, target: FloatingComposerTarget) {
+    val cropScope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val density = androidx.compose.ui.platform.LocalDensity.current
     val handleRadiusPx = with(density) { 18.dp.toPx() }
@@ -768,10 +817,9 @@ fun FloatingScreenOcrScreen(floatContext: FloatContext) {
                             val srcBitmap = screenshotBitmap ?: return@Button
                             val bounds = computeCropBounds(srcBitmap, rect, overlaySize) ?: return@Button
 
-                            val attachmentDelegate = floatContext.chatService
-                                ?.getChatCore()?.getAttachmentDelegate() ?: return@Button
+                            if (!floatContext.isComposerTargetCurrent(target)) return@Button
                             isBusy = true
-                            addJob = floatContext.coroutineScope.launch {
+                            addJob = cropScope.launch {
                                 var imageFile: File? = null
                                 try {
                                     val file = withContext(Dispatchers.IO) {
@@ -794,18 +842,16 @@ fun FloatingScreenOcrScreen(floatContext: FloatContext) {
                                             if (cropped !== srcBitmap) cropped.recycle()
                                         }
                                     }
-                                    attachmentDelegate.addAttachments(listOf(AttachmentInfo(
+                                    val selection = AttachmentInfo(
                                         filePath = file.absolutePath,
                                         fileName = "screen_selection.png",
                                         mimeType = "image/png",
                                         fileSize = file.length()
-                                    )))
+                                    )
+                                    if (!floatContext.addScreenSelection(entry, selection)) return@launch
                                     imageFile = null
 
                                     showToast(context.getString(R.string.screen_ocr_selection_content_captured))
-
-                                    // Set pending flag for Auto-Check in Fullscreen
-                                    floatContext.pendingScreenSelection = true
 
                                     floatContext.onModeChange(floatContext.previousMode)
                                 } catch (cancelled: kotlinx.coroutines.CancellationException) {

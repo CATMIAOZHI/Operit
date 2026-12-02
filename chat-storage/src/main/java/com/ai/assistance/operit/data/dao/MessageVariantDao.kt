@@ -9,6 +9,12 @@ import com.ai.assistance.operit.data.model.MessageVariantEntity
 
 @Dao
 interface MessageVariantDao {
+    @Query("SELECT COUNT(*) FROM message_variants WHERE chatId = :chatId AND messageTimestamp = :timestamp")
+    suspend fun countForMessage(chatId: String, timestamp: Long): Int
+
+    @Query("SELECT EXISTS(SELECT 1 FROM message_variants WHERE chatId = :chatId AND messageTimestamp = :timestamp AND variantIndex = :variantIndex)")
+    suspend fun variantExists(chatId: String, timestamp: Long, variantIndex: Int): Boolean
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertVariant(variant: MessageVariantEntity): Long
 

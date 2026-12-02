@@ -144,7 +144,6 @@ internal object OrbitWeixin {
     @Volatile private var online = false
     private val inboxWake = Channel<Unit>(Channel.CONFLATED)
     private val outboxWake = Channel<Unit>(Channel.CONFLATED)
-    private val chatIdFlow = MutableStateFlow<String?>(null)
     private val _status = MutableStateFlow<Status?>(null)
     /** The running Orbit's WeChat link; null until read. */
     val status: StateFlow<Status?> = _status
@@ -236,6 +235,8 @@ internal object OrbitWeixin {
             if (next != now) {
                 store(context, orbitId).write(encode(next))
                 cache = orbitId to next
+                // Collection stopped at its cursor while the queue was full.
+                if (now.outbox.size >= MAX_OUTBOX && next.outbox.size < MAX_OUTBOX) outboxWake.trySend(Unit)
             }
             next
         }.also { publish(orbitId, it) }
@@ -248,7 +249,6 @@ internal object OrbitWeixin {
             lastSentAt = s.lastSentAt, waitingToSend = s.outbox.size, waitingToDeliver = s.inbox.size,
             connectedAt = s.connectedAt,
         )
-        chatIdFlow.value = s?.chatId
         val channel = ChatChannel(orbitId, s?.chatId, s != null && s.staleSince > 0L)
         _channels.update { if (it[orbitId] == channel) it else it + (orbitId to channel) }
     }
@@ -738,17 +738,9 @@ internal object OrbitWeixin {
         return Inbound(id, prefix(english) + words.ifEmpty { if (english) "(sent ${files.size} file(s))" else "（发来${files.size}个文件）" }, files)
     }
 
-    private fun cores(context: Context) = ChatRuntimeHolder.getInstance(context).let {
-        listOf(it.getCore(ChatRuntimeSlot.MAIN), it.getCore(ChatRuntimeSlot.FLOATING))
-    }
+    private fun quietNow(context: Context, chatId: String) = ChatRuntimeHolder.getInstance(context).isQuiet(chatId)
 
-    private fun quietNow(context: Context, chatId: String) = cores(context).all {
-        chatId !in it.activeStreamingChatIds.value && !it.isSummarizingChat(chatId)
-    }
-
-    private fun quietFlow(context: Context, chatId: String) = cores(context).map { c ->
-        combine(c.activeStreamingChatIds, c.summarizingChatFlow(chatId)) { active, summarizing -> chatId !in active && !summarizing }
-    }.let { (a, b) -> combine(a, b) { x, y -> x && y } }
+    private fun quietFlow(context: Context, chatId: String) = ChatRuntimeHolder.getInstance(context).quietFlow(chatId)
 
     private suspend fun deliverLoop(context: Context, orbitId: String) {
         // The last look into the chat for a handed-over message, so waiting never turns into scanning.
@@ -895,16 +887,23 @@ internal object OrbitWeixin {
     private suspend fun replyLoop(context: Context, orbitId: String) = kotlinx.coroutines.coroutineScope {
         // Every time the WeChat chat settles, what Orbit said there since the last look goes out.
         launch {
-            chatIdFlow.flatMapLatest { id -> if (id == null) flowOf(false) else quietFlow(context, id) }
-                .distinctUntilChanged()
+            _channels.map { it[orbitId]?.chatId }.distinctUntilChanged().flatMapLatest { id ->
+                if (id == null) flowOf(false) else {
+                    val messages = com.ai.assistance.operit.data.db.AppDatabase.getDatabase(context).messageDao()
+                    combine(quietFlow(context, id).distinctUntilChanged(), messages.observeNewestTimestamp(id).distinctUntilChanged()) {
+                        quiet, _ -> quiet
+                    }
+                }
+            }
                 .collectLatest { quiet -> if (quiet) { delay(1_500L); outboxWake.trySend(Unit) } }
         }
-        var waitMs = 60_000L
+        var retryIn: Long? = null
         while (true) {
-            withTimeoutOrNull(waitMs) { outboxWake.receive() }
+            val timeout = retryIn
+            if (timeout == null) outboxWake.receive() else withTimeoutOrNull(timeout) { outboxWake.receive() }
             val s = load(context, orbitId) ?: return@coroutineScope
             collectReplies(context, orbitId, s)
-            waitMs = sendWaiting(context, orbitId)
+            retryIn = sendWaiting(context, orbitId)
         }
     }
 
@@ -1008,10 +1007,10 @@ internal object OrbitWeixin {
     }
 
     /** Sends what waits, oldest first; gives how long to wait before trying again. */
-    private suspend fun sendWaiting(context: Context, orbitId: String): Long {
+    private suspend fun sendWaiting(context: Context, orbitId: String): Long? {
         while (true) {
-            val s = load(context, orbitId) ?: return 60_000L
-            val item = s.outbox.firstOrNull { !it.parked } ?: return 60_000L
+            val s = load(context, orbitId) ?: return null
+            val item = s.outbox.firstOrNull { !it.parked } ?: return null
             if (s.staleSince > 0L) return 5 * 60_000L
             try {
                 sendOne(context, s, item)

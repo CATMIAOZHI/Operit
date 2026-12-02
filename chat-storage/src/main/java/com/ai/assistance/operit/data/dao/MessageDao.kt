@@ -15,9 +15,48 @@ data class OrbitForkSource(
     val selectedVariantIndex: Int,
 )
 
+data class ReplyCostRow(
+    val provider: String,
+    val modelName: String,
+    val inputTokens: Int,
+    val cachedInputTokens: Int,
+    val outputTokens: Int,
+    val hasText: Boolean,
+    val missingVariant: Boolean = false,
+)
+
 /** 消息DAO接口，定义对消息表的数据访问方法 */
 @Dao
 interface MessageDao {
+    @Query("""
+        SELECT COALESCE((SELECT instr(CASE WHEN m.selectedVariantIndex = 0 THEN m.content ELSE v.content END, :marker) > 0
+            FROM messages m LEFT JOIN message_variants v ON v.chatId = m.chatId
+                AND v.messageTimestamp = m.timestamp AND v.variantIndex = m.selectedVariantIndex
+            WHERE m.chatId = :chatId AND m.sender = 'user' ORDER BY m.timestamp, m.messageId LIMIT 1), 0)
+        AND EXISTS (SELECT 1 FROM chats WHERE id = :chatId)
+        AND NOT EXISTS (SELECT 1 FROM messages WHERE chatId = :chatId AND sender = 'summary')
+        AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.chatId = :chatId AND m.selectedVariantIndex != 0
+            AND NOT EXISTS (SELECT 1 FROM message_variants v WHERE v.chatId = m.chatId
+                AND v.messageTimestamp = m.timestamp AND v.variantIndex = m.selectedVariantIndex))
+    """)
+    suspend fun hasIntactReviewPrompt(chatId: String, marker: String): Boolean
+
+    @Query("""
+        SELECT COALESCE(v.provider, m.provider) AS provider, COALESCE(v.modelName, m.modelName) AS modelName,
+            COALESCE(v.inputTokens, m.inputTokens) AS inputTokens, COALESCE(v.cachedInputTokens, m.cachedInputTokens) AS cachedInputTokens,
+            COALESCE(v.outputTokens, m.outputTokens) AS outputTokens,
+            CASE WHEN COALESCE(v.inputTokens, m.inputTokens) <= 0 AND COALESCE(v.outputTokens, m.outputTokens) <= 0
+                THEN trim(COALESCE(v.content, m.content), :whitespace) != '' ELSE 0 END AS hasText,
+            (m.selectedVariantIndex != 0 AND v.variantId IS NULL) AS missingVariant
+        FROM messages m LEFT JOIN message_variants v ON m.selectedVariantIndex != 0 AND v.chatId = m.chatId
+            AND v.messageTimestamp = m.timestamp AND v.variantIndex = m.selectedVariantIndex
+        WHERE m.chatId = :chatId AND m.sender = 'ai' ORDER BY m.timestamp, m.messageId
+    """)
+    suspend fun getReplyCosts(chatId: String, whitespace: String): List<ReplyCostRow>
+
+    @Query("SELECT sender FROM messages WHERE chatId = :chatId AND timestamp = :timestamp LIMIT 1")
+    suspend fun getMessageSender(chatId: String, timestamp: Long): String?
+
     /** Select source identities before reading any potentially large body or unused variants. */
     @Query("""
         SELECT timestamp, sender, displayMode, selectedVariantIndex FROM messages
@@ -158,11 +197,18 @@ interface MessageDao {
 
     /** Repair repeated persistence of sealed AI segments; differing content or metadata survives. */
     @Query("""
+        WITH candidates AS (
+            SELECT timestamp FROM messages
+            WHERE chatId = :chatId AND sender = 'ai' AND displayMode = 'ASSISTANT_INTERMEDIATE'
+            GROUP BY timestamp HAVING COUNT(*) > 1
+        )
         DELETE FROM messages
         WHERE chatId = :chatId AND sender = 'ai' AND displayMode = 'ASSISTANT_INTERMEDIATE'
+          AND timestamp IN (SELECT timestamp FROM candidates)
           AND messageId NOT IN (
             SELECT MIN(messageId) FROM messages
             WHERE chatId = :chatId AND sender = 'ai' AND displayMode = 'ASSISTANT_INTERMEDIATE'
+              AND timestamp IN (SELECT timestamp FROM candidates)
             GROUP BY chatId, sender, content, timestamp, roleName, selectedVariantIndex,
                 provider, modelName, inputTokens, outputTokens, cachedInputTokens,
                 sentAt, outputDurationMs, waitDurationMs, completedAt, displayMode, isFavorite
@@ -191,6 +237,9 @@ interface MessageDao {
     /** The chat's newest message time, found at the end of its time index. */
     @Query("SELECT MAX(timestamp) FROM messages WHERE chatId = :chatId")
     suspend fun newestTimestamp(chatId: String): Long?
+
+    @Query("SELECT MAX(timestamp) FROM messages WHERE chatId = :chatId")
+    fun observeNewestTimestamp(chatId: String): kotlinx.coroutines.flow.Flow<Long?>
 
     @Query(
         """
@@ -313,6 +362,11 @@ interface MessageDao {
     )
     suspend fun existsUserMessage(chatId: String): Boolean
 
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM messages WHERE chatId = :chatId AND sender = 'user' AND timestamp < :beforeTimestamp LIMIT 1)"
+    )
+    suspend fun existsUserMessageBefore(chatId: String, beforeTimestamp: Long): Boolean
+
     /** True when the user wrote a visible message in [chatId] after [afterTimestamp]. */
     @Query(
         "SELECT EXISTS(SELECT 1 FROM messages WHERE chatId = :chatId AND sender = 'user' AND displayMode = 'NORMAL' AND timestamp > :afterTimestamp LIMIT 1)"
@@ -424,7 +478,11 @@ interface MessageDao {
     )
 
     /** 查找包含特定关键词的聊天ID列表（不重复） */
-    @Query("SELECT DISTINCT chatId FROM messages WHERE content LIKE '%' || :query || '%' ESCAPE '\\' COLLATE NOCASE")
+    @Query("""
+        SELECT c.id FROM chats c WHERE c.chatKind != 'SUBAGENT' AND c.isHidden = 0
+          AND EXISTS (SELECT 1 FROM messages m WHERE m.chatId = c.id
+            AND m.content LIKE '%' || :query || '%' ESCAPE '\' COLLATE NOCASE)
+    """)
     suspend fun searchChatIdsByContent(query: String): List<String>
 
     /** 批量重命名消息中的角色名 */

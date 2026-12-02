@@ -13,10 +13,12 @@ import com.ai.assistance.operit.core.tools.DirectoryListingData
 import com.ai.assistance.operit.core.tools.FileContentData
 import com.ai.assistance.operit.core.tools.FileExistsData
 import com.ai.assistance.operit.data.model.AITool
+import com.ai.assistance.operit.data.model.AttachmentCapture
 import com.ai.assistance.operit.data.model.AttachmentInfo
 import com.ai.assistance.operit.data.model.ToolParameter
 import com.ai.assistance.operit.data.skill.SkillRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -34,7 +36,7 @@ import java.util.Locale
  * attachments
  */
 class AttachmentDelegate(private val context: Context, private val toolHandler: AIToolHandler,
-    private val chatIdProvider: () -> String? = { null }) {
+    private val chatIdProvider: (() -> String?)? = null) {
     companion object {
         private const val TAG = "AttachmentDelegate"
         private const val PACKAGE_ATTACHMENT_PREFIX = "package_attach:"
@@ -47,37 +49,57 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
     private val attachmentListLock = Any()
 
     /**
-     * Each chat keeps its own unsent attachments, like its typed draft: [_attachments] holds the
-     * open chat's, the others wait here until their chat opens again. A file picked in a side chat
-     * then never goes out with the main chat's next message.
+     * Null is the draft before a chat is selected. A late picker result for that draft must
+     * survive the next selection without becoming part of the newly opened conversation.
      */
     private var activeChatId: String? = null
-    private val otherChats = HashMap<String, List<AttachmentInfo>>()
+    private val drafts = HashMap<String?, List<AttachmentInfo>>()
 
     /** The chat now open is [chatId]; its attachments show and the previous chat's are kept for it. */
     fun setActiveChat(chatId: String?) {
         synchronized(attachmentListLock) {
-            val previous = activeChatId
-            if (previous == chatId) return
-            val current = _attachments.value
-            if (previous != null) {
-                if (current.isEmpty()) otherChats.remove(previous) else otherChats[previous] = current
-            }
+            if (activeChatId == chatId) return
             activeChatId = chatId
-            // Picked before any chat was known: they belong to the first one opened.
-            _attachments.value = chatId?.let { otherChats.remove(it) } ?: if (previous == null) current else emptyList()
+            _attachments.value = listFor(chatId)
         }
     }
 
     /** The chat an attachment being prepared now goes to, even if another chat opens meanwhile. */
-    private fun targetChat(): String? = synchronized(attachmentListLock) { activeChatId }
+    private fun targetChat(): String? =
+        if (chatIdProvider != null) chatIdProvider.invoke() else synchronized(attachmentListLock) { activeChatId }
 
     private fun listFor(target: String?): List<AttachmentInfo> =
-        if (target == activeChatId) _attachments.value else otherChats[target].orEmpty()
+        drafts[target].orEmpty()
 
     private fun setList(target: String?, list: List<AttachmentInfo>) {
+        if (list.isEmpty()) drafts.remove(target) else drafts[target] = list
         if (target == activeChatId) _attachments.value = list
-        else if (target != null) { if (list.isEmpty()) otherChats.remove(target) else otherChats[target] = list }
+    }
+
+    fun attachmentsFor(chatId: String?): List<AttachmentInfo> =
+        synchronized(attachmentListLock) { listFor(chatId) }
+
+    private fun submittedInstances(submitted: List<AttachmentInfo>) =
+        java.util.IdentityHashMap<AttachmentInfo, Boolean>(submitted.size).apply {
+            submitted.forEach { put(it, true) }
+        }
+
+    /** An edit or a re-added attachment may have the same path and content as the one sent. */
+    fun removeSubmittedAttachments(chatId: String?, submitted: List<AttachmentInfo>) {
+        if (submitted.isEmpty()) return
+        synchronized(attachmentListLock) {
+            setList(chatId, listFor(chatId).filterNot(submittedInstances(submitted)::containsKey))
+        }
+    }
+
+    fun moveSubmittedAttachments(from: String?, to: String, submitted: List<AttachmentInfo>) {
+        if (from == to || submitted.isEmpty()) return
+        synchronized(attachmentListLock) {
+            val (moving, remaining) = listFor(from).partition(submittedInstances(submitted)::containsKey)
+            if (moving.isEmpty()) return
+            addAttachments(moving, to)
+            setList(from, remaining)
+        }
     }
 
     // Events
@@ -119,11 +141,24 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
             if (toAdd.isNotEmpty() || currentList != before) {
                 setList(target, currentList + toAdd)
             }
+            addedSink.get()?.addAll(toAdd)
             return toAdd
         }
     }
 
-    private fun appendAttachment(attachment: AttachmentInfo, target: String? = targetChat()): AttachmentInfo {
+    /** Set while [importAttachment] runs: what this one import put in the box. */
+    private val addedSink = ThreadLocal<MutableList<AttachmentInfo>?>()
+
+    /**
+     * Imports [filePath] like [handleAttachment] and returns exactly the entries this import put
+     * in [targetChatId]'s box into [added] (a synchronized list the caller owns, so it still has
+     * them when the import is cancelled after adding), whatever other imports add meanwhile.
+     */
+    suspend fun importAttachment(filePath: String, targetChatId: String?, added: MutableList<AttachmentInfo>) {
+        withContext(addedSink.asContextElement(added)) { handleAttachment(filePath, targetChatId) }
+    }
+
+    private fun appendAttachment(attachment: AttachmentInfo, target: String?): AttachmentInfo {
         synchronized(attachmentListLock) {
             val currentList = listFor(target)
             val usedFileNames = currentList.mapTo(mutableSetOf()) { it.fileName }
@@ -135,13 +170,14 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
                         attachment.copy(fileName = uniqueFileName)
                     }
             setList(target, currentList + attachmentToAdd)
+            addedSink.get()?.add(attachmentToAdd)
             return attachmentToAdd
         }
     }
 
-    private fun replaceAttachmentByPath(attachment: AttachmentInfo) {
+    private fun replaceAttachmentByPath(attachment: AttachmentInfo, target: String?) {
         synchronized(attachmentListLock) {
-            val currentList = _attachments.value.filterNot { it.filePath == attachment.filePath }
+            val currentList = listFor(target).filterNot { it.filePath == attachment.filePath }
             val usedFileNames = currentList.mapTo(mutableSetOf()) { it.fileName }
             val uniqueFileName = uniqueAttachmentFileName(attachment.fileName, usedFileNames)
             val attachmentToAdd =
@@ -150,7 +186,13 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
                     } else {
                         attachment.copy(fileName = uniqueFileName)
                     }
-            _attachments.value = currentList + attachmentToAdd
+            setList(target, currentList + attachmentToAdd)
+            addedSink.get()?.let { added ->
+                synchronized(added) {
+                    added.removeAll { it.filePath == attachment.filePath }
+                    added.add(attachmentToAdd)
+                }
+            }
         }
     }
 
@@ -198,9 +240,9 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
     }
 
     /** Handles a photo taken by the camera */
-    suspend fun handleTakenPhoto(uri: Uri) =
+    suspend fun handleTakenPhoto(uri: Uri, targetChatId: String? = targetChat()) =
             withContext(Dispatchers.IO) {
-                val target = targetChat()
+                val target = targetChatId
                 try {
                     val fileName = "camera_${System.currentTimeMillis()}.jpg"
                     val tempFile = createTempFileFromUri(uri, fileName, chatId = target)
@@ -229,16 +271,15 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
                 }
             }
 
-    suspend fun attachPackage(packageName: String) =
-            withContext(Dispatchers.IO) { attachPackageInternal(packageName) }
+    suspend fun attachPackage(packageName: String, targetChatId: String? = targetChat()) =
+            withContext(Dispatchers.IO) { attachPackageInternal(packageName, targetChatId) }
 
     /**
      * Quotes an Orbit's own files in the input box. The files themselves are attached, not copies:
      * the message only tells Orbit where they are, and it reads them when it needs to.
      */
-    suspend fun attachOrbitFiles(files: List<java.io.File>, targetChatId: String? = null) =
+    suspend fun attachOrbitFiles(files: List<java.io.File>, targetChatId: String? = targetChat()) =
             withContext(Dispatchers.IO) {
-                val target = targetChatId ?: targetChat()
                 val found = files.filter { it.isFile }
                 found.forEach {
                     com.ai.assistance.operit.features.orbit.OrbitUploads.retainReference(context, it.absolutePath)
@@ -252,16 +293,16 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
                             fileSize = file.length(),
                             orbitReference = true,
                     )
-                }, target)
+                }, targetChatId)
                 val missing = files.size - found.size
                 if (missing > 0) _toastEvent.emit(context.getString(R.string.orbit_quote_files_missing, missing))
             }
 
     /** Handles a file or image attachment selected by the user 确保在IO线程执行所有文件操作 */
-    suspend fun handleAttachment(filePath: String, targetChatId: String? = null): Boolean =
+    suspend fun handleAttachment(filePath: String, targetChatId: String? = targetChat()): Boolean =
             withContext(Dispatchers.IO) {
                 // Copying can take a while; the file goes to the chat it was picked in.
-                val target = targetChatId ?: targetChat()
+                val target = targetChatId
                 try {
                     when {
                         filePath == "screen_capture" -> {
@@ -277,7 +318,7 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
                             return@withContext true
                         }
                         filePath.startsWith(PACKAGE_ATTACHMENT_PREFIX) -> {
-                            attachPackageInternal(filePath.removePrefix(PACKAGE_ATTACHMENT_PREFIX).trim())
+                            attachPackageInternal(filePath.removePrefix(PACKAGE_ATTACHMENT_PREFIX).trim(), target)
                             return@withContext true
                         }
                     }
@@ -352,7 +393,7 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
             }
 
     /** The Orbit whose chat is open, or null for an ordinary chat. Reads settings; call off the main thread. */
-    private fun orbitForCurrentChat(chatId: String? = chatIdProvider()): String? =
+    private fun orbitForCurrentChat(chatId: String?): String? =
         try {
             com.ai.assistance.operit.features.orbit.OrbitUploads.orbitFor(context, chatId)
         } catch (e: Exception) {
@@ -366,7 +407,7 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
             fileName: String,
             deferTrim: Boolean = false,
             /** The chat the file is for; its Orbit, if any, keeps the copy. */
-            chatId: String? = chatIdProvider(),
+            chatId: String?,
     ): java.io.File? =
             withContext(Dispatchers.IO) {
                 // In an Orbit chat the file goes to that Orbit's own folder, so it lasts.
@@ -416,14 +457,13 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
                 }
             }
 
-    private suspend fun attachPackageInternal(packageName: String) {
+    private suspend fun attachPackageInternal(packageName: String, chatId: String?) {
         if (packageName.isBlank()) {
             _toastEvent.emit(context.getString(R.string.attachment_package_failed, packageName))
             return
         }
 
         val packageManager = PackageManager.getInstance(context, toolHandler)
-        val chatId = chatIdProvider()
         val isStandardPackage =
             packageManager.getAvailablePackages().containsKey(packageName) &&
                 !packageManager.isToolPkgContainer(packageName)
@@ -464,18 +504,18 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
                 fileSize = packageContent.length.toLong(),
                 content = packageContent
             )
-        replaceAttachmentByPath(attachmentInfo)
+        replaceAttachmentByPath(attachmentInfo, chatId)
         _toastEvent.emit(context.getString(R.string.attachment_package_added, packageName))
     }
 
-    fun removePackageAttachment(packageName: String) {
+    fun removePackageAttachment(packageName: String, targetChatId: String? = targetChat()) {
         val normalizedPackageName = packageName.trim()
         if (normalizedPackageName.isEmpty()) return
 
-        removeAttachment(packageAttachmentPath(normalizedPackageName))
+        removeAttachment(packageAttachmentPath(normalizedPackageName), targetChatId)
     }
 
-    fun isAttachedMention(token: String): Boolean = attachments.value.any {
+    fun isAttachedMention(token: String, targetChatId: String? = targetChat()): Boolean = attachmentsFor(targetChatId).any {
         it.filePath == packageAttachmentPath(token) ||
             it.filePath == workspaceMentionAttachmentPath(normalizeWorkspaceRelativePath(token))
     }
@@ -484,6 +524,7 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
         workspacePath: String,
         relativePath: String,
         workspaceEnv: String? = null,
+        targetChatId: String? = targetChat(),
     ) = withContext(Dispatchers.IO) {
         val normalizedRelativePath = normalizeWorkspaceRelativePath(relativePath)
         if (workspacePath.isBlank() || normalizedRelativePath.isBlank()) {
@@ -526,13 +567,13 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
                 content = content,
             )
 
-        replaceAttachmentByPath(attachmentInfo)
+        replaceAttachmentByPath(attachmentInfo, targetChatId)
     }
 
-    fun removeWorkspaceMentionAttachment(relativePath: String) {
+    fun removeWorkspaceMentionAttachment(relativePath: String, targetChatId: String? = targetChat()) {
         val normalizedRelativePath = normalizeWorkspaceRelativePath(relativePath)
         if (normalizedRelativePath.isEmpty()) return
-        removeAttachment(workspaceMentionAttachmentPath(normalizedRelativePath))
+        removeAttachment(workspaceMentionAttachmentPath(normalizedRelativePath), targetChatId)
     }
 
     private fun packageAttachmentPath(packageName: String): String {
@@ -675,9 +716,9 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
     }
 
     /** Removes an attachment by its file path */
-    fun removeAttachment(filePath: String) {
+    fun removeAttachment(filePath: String, targetChatId: String? = targetChat()) {
         synchronized(attachmentListLock) {
-            _attachments.value = _attachments.value.filter { it.filePath != filePath }
+            setList(targetChatId, listFor(targetChatId).filterNot { it.filePath == filePath })
         }
     }
 
@@ -687,10 +728,11 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
      * [removeAttachment] alone, so queued files stay.) A quoted Orbit file is the file itself and
      * is never deleted here; nor is a path no longer in the box (a second tap on its ✕).
      */
-    fun discardAttachment(filePath: String) {
+    fun discardAttachment(filePath: String, targetChatId: String? = targetChat()) {
         val upload = synchronized(attachmentListLock) {
-            val attachment = _attachments.value.firstOrNull { it.filePath == filePath }
-            _attachments.value = _attachments.value.filter { it.filePath != filePath }
+            val before = listFor(targetChatId)
+            val attachment = before.firstOrNull { it.filePath == filePath }
+            setList(targetChatId, before.filterNot { it.filePath == filePath })
             attachment != null && !attachment.orbitReference
         }
         if (!upload || com.ai.assistance.operit.features.orbit.OrbitUploads.isReferenced(filePath)) return
@@ -706,6 +748,17 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
     private val discardScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
 
     /**
+     * Takes out what a fullscreen capture toggle put in [chatId]'s box, as if each were removed
+     * with its ✕: a screenshot kept as an Orbit upload goes too, since it was never sent.
+     */
+    fun discardCaptured(chatId: String?, capture: AttachmentCapture) {
+        val paths = synchronized(attachmentListLock) {
+            listFor(chatId).filter { it.capture == capture }.map { it.filePath }
+        }
+        paths.forEach { discardAttachment(it, chatId) }
+    }
+
+    /**
      * Swaps the picture at [oldPath] for [edited], an edited copy, keeping its place in the box,
      * and returns once it is there. The copy is stored like any picture the user adds (an Orbit's
      * upload in an Orbit chat); the old one goes as when taken out with its ✕, so a quoted Orbit
@@ -717,17 +770,16 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
             oldPath: String,
             edited: java.io.File,
             fileName: String,
+            targetChatId: String? = targetChat(),
             keepOld: () -> Boolean = { false },
     ) =
             withContext(Dispatchers.IO) {
                 // Gone from the box meanwhile: nothing to replace.
-                if (synchronized(attachmentListLock) { _attachments.value.none { it.filePath == oldPath } }) {
-                    return@withContext
-                }
+                val original = attachmentsFor(targetChatId).firstOrNull { it.filePath == oldPath } ?: return@withContext
                 // In an Orbit chat the copy is that Orbit's upload; room is made only once it has
                 // replaced the old picture, so a replacement that falls through costs no older upload.
-                val orbitId = orbitForCurrentChat()
-                val stored = createTempFileFromUri(Uri.fromFile(edited), fileName, deferTrim = true)
+                val orbitId = orbitForCurrentChat(targetChatId)
+                val stored = createTempFileFromUri(Uri.fromFile(edited), fileName, deferTrim = true, chatId = targetChatId)
                 check(stored != null && stored.exists()) { context.getString(R.string.attachment_edit_save_failed) }
                 var placed = false
                 try {
@@ -738,19 +790,19 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
                     // one go: either the send took the old picture (and keeps it), or it sees the new one.
                     withContext(Dispatchers.Main.immediate) {
                         synchronized(attachmentListLock) {
-                            val list = _attachments.value
-                            val index = list.indexOfFirst { it.filePath == oldPath }
+                            val list = listFor(targetChatId)
+                            val index = list.indexOfFirst { it === original }
                             if (index >= 0 && !keepOld()) {
                                 val old = list[index]
                                 val others = list.filterIndexed { i, _ -> i != index }.mapTo(mutableSetOf()) { it.fileName }
-                                _attachments.value = list.toMutableList().also {
+                                setList(targetChatId, list.toMutableList().also {
                                     it[index] = AttachmentInfo(
                                             filePath = stored.absolutePath,
                                             fileName = uniqueAttachmentFileName(fileName, others),
                                             mimeType = mimeType,
                                             fileSize = size,
                                     )
-                                }
+                                })
                                 placed = true
                                 // Started here, with the swap: the editor closing now (its picture is
                                 // replaced) cannot stop the old upload's removal or the room making.
@@ -791,21 +843,24 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
     }
 
     /** Clears the attachments of [chatId], by default the chat on screen. */
-    fun clearAttachments(chatId: String? = null) {
+    fun clearAttachments(chatId: String? = targetChat()) {
         synchronized(attachmentListLock) {
-            setList(chatId ?: activeChatId, emptyList())
+            setList(chatId, emptyList())
         }
     }
 
     /** Update attachments with a new list */
-    fun updateAttachments(newAttachments: List<AttachmentInfo>) {
+    fun updateAttachments(newAttachments: List<AttachmentInfo>, targetChatId: String? = targetChat()) {
         synchronized(attachmentListLock) {
-            _attachments.value = newAttachments
+            setList(targetChatId, newAttachments.toList())
         }
     }
 
     /** Captures the screen as an image attachment, using the same image path as selected regions. */
-    suspend fun captureScreenContent(target: String? = targetChat()) = withContext(Dispatchers.IO) {
+    suspend fun captureScreenContent(
+        target: String? = targetChat(),
+        capture: AttachmentCapture? = null,
+    ) = withContext(Dispatchers.IO) {
         var capturedFile: File? = null
         var attachmentFile: File? = null
         try {
@@ -851,7 +906,8 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
                 filePath = snapshot.absolutePath,
                 fileName = "screenshot.png",
                 mimeType = "image/png",
-                fileSize = snapshot.length()
+                fileSize = snapshot.length(),
+                capture = capture,
             ), target)
             attachmentFile = null
             _toastEvent.emit(context.getString(R.string.attachment_screen_content_added))
@@ -867,7 +923,11 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
     }
 
     /** 获取设备当前通知并作为附件添加到消息 使用get_notifications AITool获取通知数据 确保在IO线程中执行 */
-    suspend fun captureNotifications(limit: Int = 10, target: String? = targetChat()) =
+    suspend fun captureNotifications(
+        limit: Int = 10,
+        target: String? = targetChat(),
+        capture: AttachmentCapture? = null,
+    ) =
             withContext(Dispatchers.IO) {
                 try {
                     // 创建工具参数
@@ -896,7 +956,8 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
                                         fileName = "notifications.json",
                                         mimeType = "application/json",
                                         fileSize = notificationsContent.length.toLong(),
-                                        content = notificationsContent
+                                        content = notificationsContent,
+                                        capture = capture,
                                 )
 
                         appendAttachment(attachmentInfo, target)
@@ -912,7 +973,11 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
             }
 
     /** 获取设备当前位置并作为附件添加到消息 使用get_device_location AITool获取位置数据 确保在IO线程中执行 */
-    suspend fun captureLocation(highAccuracy: Boolean = true, target: String? = targetChat()) =
+    suspend fun captureLocation(
+        highAccuracy: Boolean = true,
+        target: String? = targetChat(),
+        capture: AttachmentCapture? = null,
+    ) =
             withContext(Dispatchers.IO) {
                 try {
                     // 创建工具参数
@@ -941,7 +1006,8 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
                                         fileName = "location.json",
                                         mimeType = "application/json",
                                         fileSize = locationContent.length.toLong(),
-                                        content = locationContent
+                                        content = locationContent,
+                                        capture = capture,
                                 )
 
                         appendAttachment(attachmentInfo, target)
@@ -957,7 +1023,7 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
             }
 
     /** 获取当前时间并作为附件添加到消息 */
-    suspend fun captureCurrentTime() =
+    suspend fun captureCurrentTime(target: String? = targetChat()) =
             withContext(Dispatchers.IO) {
                 try {
                     val captureId = "time_${System.currentTimeMillis()}"
@@ -974,7 +1040,7 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
                             content = content
                         )
 
-                    appendAttachment(attachmentInfo)
+                    appendAttachment(attachmentInfo, target)
 
                     _toastEvent.emit(context.getString(R.string.attachment_time_added))
                 } catch (e: Exception) {
@@ -987,7 +1053,7 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
      * 捕获记忆文件夹并作为附件添加到消息
      * @param folderPaths 选中的记忆文件夹路径列表
      */
-    suspend fun captureMemoryFolders(folderPaths: List<String>) =
+    suspend fun captureMemoryFolders(folderPaths: List<String>, targetChatId: String? = targetChat()) =
             withContext(Dispatchers.IO) {
                 try {
                     if (folderPaths.isEmpty()) {
@@ -1011,7 +1077,7 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
                                     content = memoryContext
                             )
 
-                    appendAttachment(attachmentInfo)
+                    appendAttachment(attachmentInfo, targetChatId)
 
                     val folderCountText = if (folderPaths.size == 1) {
                         context.getString(R.string.attachment_memory_folder_added, folderPaths[0])

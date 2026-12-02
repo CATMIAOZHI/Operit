@@ -45,7 +45,19 @@ import com.ai.assistance.operit.ui.floating.FloatingMode
 import com.ai.assistance.operit.ui.permissions.PermissionReviewEventRepository
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+
+@Composable
+private fun headerChatTitle(viewModel: ChatViewModel, id: String?): String? {
+    if (id == null) return null
+    val histories = viewModel.chatHistories
+    return key(histories, id) {
+        remember { histories.map { all -> all.firstOrNull { it.id == id }?.title }.distinctUntilChanged() }
+            .collectAsState(initial = remember { histories.value.firstOrNull { it.id == id }?.title }).value
+    }
+}
 
 @Composable
 fun useFloatingWindowLauncher(
@@ -81,9 +93,10 @@ fun ChatScreenHeader(
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val currentChatId by actualViewModel.currentChatId.collectAsState()
-    val chatHistories by actualViewModel.chatHistories.collectAsState()
-    val currentChat = remember(currentChatId, chatHistories) {
-        chatHistories.firstOrNull { it.id == currentChatId }
+    val histories = actualViewModel.chatHistories
+    val currentChat = key(histories, currentChatId) {
+        remember { histories.map { all -> all.firstOrNull { it.id == currentChatId } }.distinctUntilChanged() }
+            .collectAsState(initial = remember { histories.value.firstOrNull { it.id == currentChatId } }).value
     }
     val isHiddenReadingAuditRun =
         currentChat?.chatKind == ChatKind.SUBAGENT.name &&
@@ -129,11 +142,8 @@ fun ChatScreenHeader(
     val hasActiveRun = remember(visibleParentRuns) {
         visibleParentRuns.any { it.isActiveSubagentRun() }
     }
-    val managementParentTitle =
-        remember(managementParentChatId, chatHistories) {
-            chatHistories.firstOrNull { it.id == managementParentChatId }?.title
-                ?: managementParentChatId.orEmpty()
-        }
+    val managementParentTitle = if (managementParentChatId == currentChat?.id) currentChat?.title.orEmpty()
+        else headerChatTitle(actualViewModel, managementParentChatId) ?: managementParentChatId.orEmpty()
     var showSubagentManager by rememberSaveable { mutableStateOf(false) }
 
     if (showSubagentManager && managementParentChatId != null) {
@@ -237,12 +247,8 @@ fun ChatScreenHeader(
             remember(run?.agentConfigSnapshot, run?.agentProfileId) {
                 resolveSubagentAgentName(run)
             }
-        val parentTitle =
-            remember(run?.parentChatId, chatHistories) {
-                chatHistories.firstOrNull { it.id == run?.parentChatId }?.title
-                    ?: run?.parentChatId
-                    ?: currentChat.parentChatId.orEmpty()
-            }
+        val parentTitle = if (run?.parentChatId == managementParentChatId) managementParentTitle
+            else headerChatTitle(actualViewModel, run?.parentChatId) ?: run?.parentChatId ?: currentChat.parentChatId.orEmpty()
         SubagentChatHeader(
             modifier = modifier,
             title = run?.title ?: currentChat.title,

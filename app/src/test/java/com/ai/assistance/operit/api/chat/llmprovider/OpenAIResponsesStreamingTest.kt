@@ -26,6 +26,28 @@ import org.mockito.Mockito
 
 class OpenAIResponsesStreamingTest {
     @Test
+    fun interleavedToolArgumentsMatchTheProviderSnapshotAndJsonRulesAtEveryBoundary() {
+        val calls = List(3) { StreamingToolCall() }
+        val expected = MutableList(3) { "" }
+        val fragments = listOf(
+            0 to """{"code":"}""", 1 to """{"nested":{""", 2 to "{'s':'{",
+            0 to "\\\"", 1 to "{\"nested\":{\"arr\":[1,\"scratch\"",
+            2 to "}'}", 0 to "more", 1 to "]}", 1 to "}",
+            0 to "\"}", 0 to """{"code":"}\"more"}""",
+        )
+        for ((index, incoming) in fragments) {
+            val previous = expected[index]
+            expected[index] = if (incoming.startsWith(previous)) incoming else previous + incoming
+            calls[index].appendArguments(incoming)
+            for (i in calls.indices) {
+                val valid = runCatching { org.json.JSONObject(expected[i]) }.isSuccess
+                assertEquals(expected[i], valid, calls[i].isCompleteObject())
+                assertEquals(expected[i], calls[i].argumentsText())
+            }
+        }
+    }
+
+    @Test
     fun downstreamCancellation_isNotSwallowedAsJsonError() = runBlocking {
         val sseBody =
             listOf(

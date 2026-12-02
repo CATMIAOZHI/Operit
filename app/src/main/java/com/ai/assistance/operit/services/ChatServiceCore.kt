@@ -17,6 +17,7 @@ import com.ai.assistance.operit.services.core.MessageCoordinationDelegate
 import com.ai.assistance.operit.services.core.MessageProcessingDelegate
 import com.ai.assistance.operit.services.core.ChatTurnTerminalSignal
 import com.ai.assistance.operit.services.core.TokenStatisticsDelegate
+import com.ai.assistance.operit.services.core.TranscriptViewport
 import com.ai.assistance.operit.core.tools.AIToolHandler
 import com.ai.assistance.operit.ui.features.chat.viewmodel.UiStateDelegate
 import com.ai.assistance.operit.util.stream.SharedStream
@@ -128,6 +129,10 @@ class ChatServiceCore(
             onScrollToBottom = {
                 messageProcessingDelegate.scrollToBottom()
             },
+            bindComposerChat = { chatId, adoptEmpty ->
+                if (::messageProcessingDelegate.isInitialized) messageProcessingDelegate.setActiveDraftChat(chatId, adoptEmpty)
+                attachmentDelegate.setActiveChat(chatId)
+            },
             onStableHistoryLoaded = { chatId ->
                 if (::messageCoordinationDelegate.isInitialized &&
                     !messageProcessingDelegate.isChatLoading(chatId) &&
@@ -141,12 +146,9 @@ class ChatServiceCore(
 
         coroutineScope.launch {
             chatHistoryDelegate.currentChatId.collect { chatId ->
+                if (chatHistoryDelegate.currentChatId.value != chatId) return@collect
                 apiConfigDelegate.setContextChatId(chatId)
                 tokenStatisticsDelegate.setActiveChatId(chatId)
-                if (::messageProcessingDelegate.isInitialized) {
-                    messageProcessingDelegate.setActiveDraftChat(chatId)
-                }
-                attachmentDelegate.setActiveChat(chatId)
                 if (chatId != null) {
                     tokenStatisticsDelegate.bindChatService(
                         chatId,
@@ -166,9 +168,12 @@ class ChatServiceCore(
             findLatestUserMessageSentAt = { chatId, sentAt ->
                 chatHistoryDelegate.findLatestUserMessageSentAt(chatId, sentAt)
             },
-            hasUserMessage = { chatId -> chatHistoryDelegate.hasUserMessage(chatId) },
+            hasUserMessage = { chatId, before -> chatHistoryDelegate.hasUserMessage(chatId, before) },
             addMessageToChat = { chatId, message ->
                 chatHistoryDelegate.addMessageToChat(message, chatId)
+            },
+            replaceEditedUserMessage = { chatId, edit, replacement ->
+                chatHistoryDelegate.replaceEditedUserMessage(chatId, edit, replacement)
             },
             removeResentOriginal = { chatId, timestamp ->
                 chatHistoryDelegate.removeResentLeftovers(chatId, listOf(timestamp))
@@ -567,6 +572,8 @@ class ChatServiceCore(
         turnOptions: ChatTurnOptions,
         attachments: List<AttachmentInfo> = emptyList(),
         replyToMessage: ChatMessage? = null,
+        admissionAllowed: (() -> Boolean)? = null,
+        onComposerResult: ((Boolean) -> Unit)? = null,
     ): Boolean =
         messageCoordinationDelegate.trySendUserMessageToExistingChat(
             promptFunctionType = PromptFunctionType.CHAT,
@@ -575,6 +582,8 @@ class ChatServiceCore(
             attachments = attachments,
             turnOptions = turnOptions,
             replyToMessage = replyToMessage,
+            admissionAllowed = admissionAllowed,
+            onComposerResult = onComposerResult,
         )
 
     // 聊天历史相关
@@ -589,7 +598,9 @@ class ChatServiceCore(
         get() = chatHistoryDelegate.displayedChatId
 
     val currentChatProcessMetadata get() = chatHistoryDelegate.processMetadata
-    suspend fun loadTranscriptProcess(key: Long) = chatHistoryDelegate.loadTranscriptProcess(key)
+    val currentChatHistoryReload get() = chatHistoryDelegate.historyReload
+    suspend fun loadTranscriptProcess(key: Long, earlier: Boolean = false, viewport: (String) -> LongRange? = TranscriptViewport::get) =
+        chatHistoryDelegate.loadTranscriptProcess(key, earlier, viewport = viewport)
 
     val currentChatHasOlderDisplayHistory: StateFlow<Boolean>
         get() = chatHistoryDelegate.hasOlderDisplayHistory
@@ -699,15 +710,15 @@ class ChatServiceCore(
         chatHistoryDelegate.reloadChatMessagesSmart(chatId)
     }
 
-    fun loadOlderMessagesForCurrentChat() {
+    fun loadOlderMessagesForCurrentChat(viewport: (String) -> LongRange? = TranscriptViewport::get, hiddenSteps: Set<Long> = emptySet()) {
         coroutineScope.launch {
-            chatHistoryDelegate.loadOlderMessagesForCurrentChat()
+            chatHistoryDelegate.loadOlderMessagesForCurrentChat(viewport = viewport, hiddenSteps = hiddenSteps)
         }
     }
 
-    fun loadNewerMessagesForCurrentChat() {
+    fun loadNewerMessagesForCurrentChat(viewport: (String) -> LongRange? = TranscriptViewport::get, hiddenSteps: Set<Long> = emptySet()) {
         coroutineScope.launch {
-            chatHistoryDelegate.loadNewerMessagesForCurrentChat()
+            chatHistoryDelegate.loadNewerMessagesForCurrentChat(viewport = viewport, hiddenSteps = hiddenSteps)
         }
     }
 

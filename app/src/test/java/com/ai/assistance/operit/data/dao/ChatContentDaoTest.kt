@@ -4,9 +4,18 @@ import android.content.Context
 import androidx.room.Room
 import com.ai.assistance.operit.data.db.AppDatabase
 import com.ai.assistance.operit.data.model.ChatEntity
+import com.ai.assistance.operit.data.model.ChatMessage
+import com.ai.assistance.operit.data.model.ChatMessageProcessMetadata
 import com.ai.assistance.operit.data.model.MessageEntity
 import com.ai.assistance.operit.data.model.MessageVariantEntity
 import com.ai.assistance.operit.data.stats.JdbcSQLiteDriver
+import com.ai.assistance.operit.features.orbit.OrbitChatFork
+import com.ai.assistance.operit.ui.features.chat.components.OrbitSpeech
+import com.ai.assistance.operit.ui.features.chat.components.OrbitConfirmedCards
+import com.ai.assistance.operit.ui.features.chat.components.OrbitToolCard
+import com.ai.assistance.operit.ui.features.chat.components.orbitContiguousPages
+import com.ai.assistance.operit.ui.features.chat.components.orbitJumpTimestamp
+import com.ai.assistance.operit.ui.features.chat.components.readEarlierOrbitCards
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -18,6 +27,113 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 
 class ChatContentDaoTest {
+    @Test fun `Orbit cards across physical pages keep their source key and final reply`() = runBlocking {
+        val chat = "window-cards"
+        database.chatDao().insertChat(ChatEntity(id = chat, title = chat))
+        val dao = database.chatContentDao()
+        val card = """<tool_result_ab12 name="orbit_file" status="success"><content>{"orbit_card":{"kind":"file","name":"a.md"}}</content></tool_result_ab12>"""
+        suspend fun row(time: Int, sender: String, text: String, mode: String = "NORMAL", variant: Int = 0) {
+            database.messageDao().insertMessage(MessageEntity(chatId = chat, sender = sender, content = text,
+                timestamp = time.toLong(), orderIndex = time, displayMode = mode, selectedVariantIndex = variant))
+        }
+        row(1, "ai", card)
+        row(2, "user", "new turn")
+        row(3, "ai", "old", variant = 1)
+        database.messageVariantDao().insertVariant(MessageVariantEntity(chatId = chat, messageTimestamp = 3,
+            variantIndex = 1, content = card))
+        row(4, "ai", card, variant = 1)
+        database.messageVariantDao().insertVariant(MessageVariantEntity(chatId = chat, messageTimestamp = 4,
+            variantIndex = 1, content = "selected words"))
+        row(5, "ai", "intro$card")
+        for (time in 6..71) row(time, "ai", "<think>work</think>")
+        row(72, "ai", "final")
+        row(73, "ai", "collab", mode = "COLLABORATION_TASK")
+        row(74, "ai", "", mode = "HIDDEN_PLACEHOLDER")
+        row(75, "user", "next", mode = "HIDDEN_PLACEHOLDER")
+        row(76, "ai", card)
+
+        assertEquals(listOf(OrbitCardSourceRow(3, 1), OrbitCardSourceRow(5, null)),
+            dao.orbitCardSources(chat, Long.MIN_VALUE, 70))
+        val old = listOf(ChatMessage("ai", card, timestamp = 3))
+        assertEquals("", OrbitSpeech.windowHistory(old, lastReplyOutside = true).single().content)
+        val earlier = readEarlierOrbitCards(dao, chat, 72)
+        val tail = listOf(ChatMessage("ai", "final", timestamp = 72))
+        val confirmed = OrbitConfirmedCards()
+        val shown = OrbitSpeech.windowHistory(tail, earlierCards = earlier, onTurnCards = { host, cards ->
+            confirmed.byHost = mapOf(host to cards)
+        })
+        assertEquals(listOf("72", "card:3:0", "card:5:0"),
+            OrbitSpeech.pieceList(shown.single().content, 72, english = true).map { it.key })
+        assertEquals(72L, OrbitChatFork.pieceTimestamp(shown, "card:3:0"))
+        assertEquals(72L, orbitJumpTimestamp(dao, chat, 3, null))
+        assertEquals(72L, orbitJumpTimestamp(dao, chat, 5, "card:5:0"))
+        assertEquals(5L, orbitJumpTimestamp(dao, chat, 5, null))
+        assertEquals("final", OrbitSpeech.windowHistory(tail, busy = true, earlierCards = earlier).single().content)
+        assertEquals(emptyList<OrbitToolCard>(), readEarlierOrbitCards(dao, chat, 76))
+
+        val all = (2L..72L).map { ChatMessageProcessMetadata(it, if (it == 2L) "user" else "ai", "NORMAL", 0, 0, 0, 0) }
+        assertEquals(listOf(old, tail), orbitContiguousPages(old + tail, all))
+        // Page start moves in both directions before the next database read completes.
+        val shifted = listOf(ChatMessage("ai", "intro$card", timestamp = 5)) + tail
+        val pending = OrbitSpeech.windowHistory(shifted, earlierCards = confirmed.prefix(72, 5, all))
+        assertEquals(shown.single().content, pending.last().content)
+        assertEquals(listOf("card:3:0", "card:5:0"), confirmed.prefix(72, 72, all).map { it.key })
+        // A newly loaded variant which no longer has a card replaces even a confirmed card.
+        val edited = listOf(ChatMessage("ai", "changed", timestamp = 5, selectedVariantIndex = 1)) + tail
+        val changed = OrbitSpeech.windowHistory(edited, earlierCards = confirmed.prefix(72, 5, all))
+        assertEquals(listOf("72", "card:3:0"), OrbitSpeech.pieceList(changed.last().content, 72, true).map { it.key })
+        val replacement = listOf(ChatMessage("ai", card.replace("a.md", "b.md"), timestamp = 5)) + tail
+        val merged = OrbitSpeech.windowHistory(replacement, earlierCards = earlier)
+        val mergedCards = OrbitSpeech.pieceList(merged.last().content, 72, true)
+        assertEquals(listOf("72", "card:3:0", "card:5:0"), mergedCards.map { it.key })
+        assertEquals(true, mergedCards.last().content.contains("b.md"))
+        // Fresh SQL replaces the prefix, including a removed source and a different variant.
+        database.messageDao().deleteMessageByTimestamp(chat, 3)
+        database.messageDao().updateSelectedVariantIndex(chat, 4, 0)
+        val fresh = readEarlierOrbitCards(dao, chat, 72)
+        val updated = OrbitSpeech.windowHistory(tail, earlierCards = fresh)
+        assertEquals(listOf("72", "card:4:0", "card:5:0"), OrbitSpeech.pieceList(updated.single().content, 72, true).map { it.key })
+        assertEquals(listOf("card:5:0"), confirmed.prefix(72, 72, all.filterNot { it.timestamp == 3L }).map { it.key })
+        assertEquals(listOf("card:5:0"), confirmed.prefix(72, 72, all.map { if (it.timestamp == 4L) it.copy(sender = "user") else it }).map { it.key })
+        assertEquals(emptyList<OrbitToolCard>(), confirmed.prefix(76, 72, all))
+        assertEquals(emptyList<OrbitToolCard>(), OrbitConfirmedCards().prefix(72, 72, all))
+    }
+
+    @Test fun `review continuity checks the shown first user message and rejects missing variants or summaries`() = runBlocking {
+        val messages = database.messageDao()
+        val variants = database.messageVariantDao()
+        database.chatDao().insertChat(ChatEntity(id = "review", title = "Review"))
+        fun row(time: Long, role: String, text: String) = MessageEntity(
+            chatId = "review", sender = role, content = text, timestamp = time, orderIndex = time.toInt())
+        messages.insertMessage(row(1, "user", "original"))
+        messages.insertMessage(row(2, "user", "marker"))
+        assertEquals(false, messages.hasIntactReviewPrompt("review", "marker"))
+        variants.insertVariant(MessageVariantEntity(chatId = "review", messageTimestamp = 1, variantIndex = 1, content = "the marker"))
+        messages.updateSelectedVariantIndex("review", 1, 1)
+        assertEquals(true, messages.hasIntactReviewPrompt("review", "marker"))
+        messages.updateSelectedVariantIndex("review", 2, 9)
+        assertEquals(false, messages.hasIntactReviewPrompt("review", "marker"))
+        messages.updateSelectedVariantIndex("review", 2, 0)
+        messages.insertMessage(row(3, "summary", "cut"))
+        assertEquals(false, messages.hasIntactReviewPrompt("review", "marker"))
+    }
+
+    @Test fun `cost projection uses selected usage and tests unicode whitespace without returning text`() = runBlocking {
+        val messages = database.messageDao()
+        database.chatDao().insertChat(ChatEntity(id = "cost", title = "Cost"))
+        val base = MessageEntity(chatId = "cost", sender = "ai", content = "old", timestamp = 1,
+            orderIndex = 1, provider = "base", modelName = "first", inputTokens = 1, selectedVariantIndex = 1)
+        messages.insertMessage(base)
+        database.messageVariantDao().insertVariant(MessageVariantEntity(chatId = "cost", messageTimestamp = 1,
+            variantIndex = 1, content = "new", provider = "selected", modelName = "next", inputTokens = 9,
+            cachedInputTokens = 2, outputTokens = 3))
+        messages.insertMessage(base.copy(timestamp = 2, selectedVariantIndex = 0, inputTokens = 0, content = "\t\u3000"))
+        messages.insertMessage(base.copy(timestamp = 3, selectedVariantIndex = 0, inputTokens = 0, content = "\u0000"))
+        val costs = messages.getReplyCosts("cost", "\t\u3000")
+        assertEquals(ReplyCostRow("selected", "next", 9, 2, 3, false), costs.first())
+        assertEquals(listOf(false, false, true), costs.map { it.hasText })
+    }
+
     @Test fun `Orbit fork metadata respects cutoff visibility and selected variant`() = runBlocking {
         database.chatDao().insertChat(ChatEntity(id="fork", title="Fork"))
         database.chatDao().insertChat(ChatEntity(id="other", title="Other"))
@@ -140,6 +256,43 @@ class ChatContentDaoTest {
     }
 
     @Test
+    fun `an edit confirmed before a newer message arrives does not replace that history`() = runBlocking {
+        val chat = "edit-tail"
+        database.chatDao().insertChat(ChatEntity(id = chat, title = chat))
+        val dao = database.chatContentDao()
+        suspend fun row(time: Int, sender: String, text: String) {
+            database.messageDao().insertMessage(MessageEntity(chatId = chat, sender = sender, content = text,
+                timestamp = time.toLong(), orderIndex = time))
+        }
+        row(5, "user", "first")
+        row(10, "user", "hi")
+        row(11, "ai", "reply")
+        val confirmed = dao.getTailMark(chat, 10)
+        row(12, "ai", "written by another window")
+
+        var replaced = 0
+        assertEquals(false, dao.replaceUserMessageIfCurrent(chat, 10, "hi", confirmed, { true }) { replaced++ })
+        // A merged Waifu message replaces only itself, and only while it is still the last row.
+        assertEquals(false, dao.replaceUserMessageIfCurrent(chat, 10, "hi", ChatContentDao.TailMark(1, 10), { true }) { replaced++ })
+        assertEquals(0, replaced)
+        assertEquals(true, dao.replaceUserMessageIfCurrent(chat, 10, "hi", dao.getTailMark(chat, 10), { true }) { replaced++ })
+        assertEquals(1, replaced)
+
+        // A new version of a later reply, or switching which version shows, also changes the mark.
+        val beforeVersion = dao.getTailMark(chat, 10)
+        database.messageVariantDao().insertVariant(MessageVariantEntity(chatId = chat, messageTimestamp = 11,
+            variantIndex = 1, content = "another reply"))
+        val withVersion = dao.getTailMark(chat, 10)
+        assertEquals(false, withVersion == beforeVersion)
+        database.messageDao().updateSelectedVariantIndex(chat, 11, 1)
+        assertEquals(false, dao.getTailMark(chat, 10) == withVersion)
+
+        // Editing the first message counts as a first message again, so the title is made anew.
+        assertEquals(false, database.messageDao().existsUserMessageBefore(chat, 5))
+        assertEquals(true, database.messageDao().existsUserMessageBefore(chat, 10))
+    }
+
+    @Test
     fun `FTS tracks edits and deletion with bounded snippets and visible filtered sessions`() = runBlocking {
         val dao = database.chatContentDao()
         database.chatDao().insertChat(ChatEntity(id="fts",title="FTS",characterCardName="work"))
@@ -242,6 +395,21 @@ class ChatContentDaoTest {
             afterId = page.last().messageId
         }
         assertEquals(stamps.indices.map { "row-$it" }, seen)
+        assertEquals(seen.take(4), dao.getMessagesForChatPageAsc(chatId, Long.MIN_VALUE, Long.MIN_VALUE, 10, 2).map { it.content })
+    }
+
+    @Test
+    fun `branch variant pages preserve equal timestamps and stop at cutoff`() = runBlocking {
+        val chat = "branch-variants"
+        database.chatDao().insertChat(ChatEntity(id = chat, title = chat))
+        for (stamp in 1L..3L) for (index in 1..3) {
+            database.messageVariantDao().insertVariant(MessageVariantEntity(chatId = chat, messageTimestamp = stamp,
+                variantIndex = index, content = "$stamp/$index"))
+        }
+        val dao = database.chatContentDao()
+        val first = dao.getVariantPage(chat, Long.MIN_VALUE, Int.MIN_VALUE, 2L, 2)
+        val rest = dao.getVariantPage(chat, first.last().messageTimestamp, first.last().variantIndex, 2L, 20)
+        assertEquals(listOf("1/1", "1/2", "1/3", "2/1", "2/2", "2/3"), (first + rest).map { it.content })
     }
 
     @Test

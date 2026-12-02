@@ -6,6 +6,9 @@ import com.ai.assistance.operit.core.chat.hooks.PromptHookContext
 import com.ai.assistance.operit.core.chat.hooks.PromptHookRegistry
 import com.ai.assistance.operit.core.chat.hooks.PromptTurn
 import com.ai.assistance.operit.core.chat.hooks.PromptTurnKind
+import com.ai.assistance.operit.data.preferences.LearningPromptSnapshotRepository
+import com.ai.assistance.operit.data.preferences.OrbitProfile
+import com.ai.assistance.operit.data.preferences.resolveSystem
 import com.ai.assistance.operit.core.chat.hooks.SummaryHookContext
 import com.ai.assistance.operit.core.chat.hooks.SummaryHookRegistry
 import com.ai.assistance.operit.core.chat.hooks.buildActivePromptHookMetadata
@@ -587,7 +590,7 @@ class ConversationService(
             if (!effectiveChatHistory.any { it.kind == PromptTurnKind.SYSTEM }) {
                 // Built in a method of its own: inline here it made this one too large for
                 // ART's fast interpreter (see MessageProcessingDelegate.SendTurn).
-                val (savedSystem, useEnglish) =
+                val (savedSystem, useEnglish) = LearningPromptSnapshotRepository.withPromptReads {
                     buildSystemPrompt(
                         chatId = chatId,
                         workspacePath = workspacePath,
@@ -614,6 +617,7 @@ class ConversationService(
                         effectiveChatHistory = effectiveChatHistory,
                         activePromptMetadata = activePromptMetadata,
                     )
+                }
                 resolvedUseEnglish = useEnglish
                 preparedHistory.add(
                     0,
@@ -728,7 +732,7 @@ class ConversationService(
     /** Who speaks in the prompt [buildSystemPrompt] writes, and the template it is written from. */
     private class PromptRole(
         val activeCard: com.ai.assistance.operit.data.model.CharacterCard?,
-        val orbitParts: com.ai.assistance.operit.core.tools.OrbitTools.PromptParts?,
+        val orbit: OrbitProfile?,
         val orbitFolderNote: String?,
         val introPrompt: String,
         val inheritedSystemPrompt: String?,
@@ -741,7 +745,6 @@ class ConversationService(
             effectiveRoleCardId: String?,
             promptFunctionType: PromptFunctionType,
             isSubTask: Boolean,
-            useToolCallApi: Boolean,
             customSystemPromptTemplate: String?,
     ): PromptRole {
         // 根据功能类型获取对应的提示词
@@ -751,22 +754,21 @@ class ConversationService(
         // An Orbit chat takes its persona from the Orbit's own Soul.md, not a role card. Its
         // parts sit around the app's system prompt (see OrbitTools.promptParts), so the
         // intro slot is left empty for it.
-        val orbitParts =
+        val orbit =
             if (ConversationPromptIsolationPolicy.allowPersonalContext(isSubTask)) {
-                com.ai.assistance.operit.core.tools.OrbitTools.promptParts(
-                    context, chatId, LocaleUtils.usesEnglishPrompt(context), useToolCallApi)
+                com.ai.assistance.operit.core.tools.OrbitTools.preparePromptOwner(context, chatId, LocaleUtils.usesEnglishPrompt(context))
             } else {
                 null
             }
         // A subagent of an Orbit gets none of its private prompt, only where its folder is.
         val orbitFolderNote =
-            if (orbitParts == null && isSubTask) {
+            if (orbit == null && isSubTask) {
                 com.ai.assistance.operit.core.tools.OrbitTools.subagentFolderNote(
                     context, chatId, LocaleUtils.usesEnglishPrompt(context))
             } else {
                 null
             }
-        val introPrompt = if (orbitParts != null) "" else activeCard?.let {
+        val introPrompt = if (orbit != null) "" else activeCard?.let {
             characterCardManager.combinePrompts(
                 it.id,
                 promptFunctionType = promptFunctionType
@@ -782,7 +784,7 @@ class ConversationService(
                 requestTemplate = customSystemPromptTemplate,
                 globalTemplate =
                     // The main app's custom template is its own setting; an Orbit uses the built-in one.
-                    if (isSubTask || orbitParts != null) {
+                    if (isSubTask || orbit != null) {
                         ""
                     } else {
                         apiPreferences.customSystemPromptTemplateFlow.first()
@@ -792,7 +794,7 @@ class ConversationService(
                     .splitInheritedSystem(it) else null to it
             }
         return PromptRole(
-            activeCard, orbitParts, orbitFolderNote, introPrompt, inheritedSystemPrompt, finalCustomSystemPromptTemplate,
+            activeCard, orbit, orbitFolderNote, introPrompt, inheritedSystemPrompt, finalCustomSystemPromptTemplate,
         )
     }
 
@@ -840,10 +842,9 @@ class ConversationService(
 
         val effectiveRoleCardId = roleCardId?.takeIf { it.isNotBlank() }
         val role = loadPromptRole(
-            chatId, effectiveRoleCardId, promptFunctionType, isSubTask, useToolCallApi, customSystemPromptTemplate,
+            chatId, effectiveRoleCardId, promptFunctionType, isSubTask, customSystemPromptTemplate,
         )
         val activeCard = role.activeCard
-        val orbitParts = role.orbitParts
         val orbitFolderNote = role.orbitFolderNote
         val introPrompt = role.introPrompt
         val inheritedSystemPrompt = role.inheritedSystemPrompt
@@ -894,9 +895,9 @@ class ConversationService(
 
         // The prompt is written in a function of its own, so neither half of this one is too
         // large for ART's fast interpreter.
-        suspend fun writeSystemPrompt(): String {
+        suspend fun composeBaseSystem(): String {
             // 获取系统提示词，现在传入workspacePath和识图配置状态
-            val systemPrompt = SystemPromptConfig.getSystemPromptWithCustomPrompts(
+            return SystemPromptConfig.getSystemPromptWithCustomPrompts(
                 context = context,
                 packageManager = packageManager,
                 chatId = chatId,
@@ -936,14 +937,12 @@ class ConversationService(
                 // Orbit does not use the main app's attached repositories.
                 if (privateOwner != null) com.ai.assistance.operit.core.config.SystemToolPrompts.withoutRepoEnvironment(it) else it
             }.let { own -> inheritedSystemPrompt?.let { "$it\n\n$own" } ?: own }
+        }
 
-            // 构建waifu特殊规则。Orbit 有自己的身份和性格，主应用的老婆模式规则不进 Orbit。
-            val waifuRulesText =
-                if (orbitParts == null && allowPersonalContext && waifuPreferences.enableWaifuModeFlow.first()) {
-                    buildWaifuRulesText()
-                } else {
-                    ""
-                }
+        suspend fun composePersonalLayers(systemPrompt: String, waifuRulesText: String): Pair<String, Map<String, String>> {
+            val orbitParts = role.orbit?.let { orbit ->
+                com.ai.assistance.operit.core.tools.OrbitTools.promptParts(context, chatId, orbit, useEnglish, useToolCallApi)
+            }
             // 构建最终的系统提示词：先放少变的部分，Orbit 的 Soul、记忆、资料放最后
             val finalSystemPrompt = buildString {
                 if (orbitParts != null) {
@@ -1010,22 +1009,22 @@ class ConversationService(
                 "runtime" to replacePromptPlaceholders(orbitParts.runtime, aiName),
                 "tools" to replacePromptPlaceholders(systemPrompt.trim(), aiName),
             ) else emptyMap()
-            val savedSystem = try {
-                learningSnapshot?.bindSystem(finalSystemPromptWithReplacements, promptRevisions,
-                    // ":FULL" is kept from when tools had another mode, so saved prompts stay valid.
-                    "$useToolCallApi:FULL",
-                    listOf(roleCardId.orEmpty(), proxyCard?.id.orEmpty(), promptFunctionType.name,
-                        enableGroupOrchestrationHint.toString()).joinToString("|"),
-                    sections = promptSections,
-                    // The removed CLI tool mode's prompt listed tools that are gone.
-                    retiredProtocols = setOf("true:CLI", "false:CLI"))
-                    ?: finalSystemPromptWithReplacements
-            } catch (_: com.ai.assistance.operit.data.preferences.LearningPromptSnapshotRepository.IncompatiblePrefixException) {
-                throw IllegalStateException(context.getString(R.string.system_prefix_protocol_changed))
-            }
-            return savedSystem
+            return finalSystemPromptWithReplacements to promptSections
         }
-        return writeSystemPrompt() to useEnglish
+        return try {
+            // Hooks and configuration tracking run even when the exact model prefix is already bound.
+            val system = composeBaseSystem()
+            val waifuRules = if (role.orbit == null && allowPersonalContext && waifuPreferences.enableWaifuModeFlow.first()) {
+                buildWaifuRulesText()
+            } else ""
+            val lane = listOf(roleCardId.orEmpty(), proxyCard?.id.orEmpty(), promptFunctionType.name,
+                enableGroupOrchestrationHint.toString()).joinToString("|")
+            learningSnapshot.resolveSystem(promptRevisions, "$useToolCallApi:FULL", lane, setOf("true:CLI", "false:CLI")) {
+                composePersonalLayers(system, waifuRules)
+            } to useEnglish
+        } catch (_: LearningPromptSnapshotRepository.IncompatiblePrefixException) {
+            throw IllegalStateException(context.getString(R.string.system_prefix_protocol_changed))
+        }
     }
 
     /**
@@ -1105,6 +1104,15 @@ class ConversationService(
                     metadata = sourceMetadata,
                 )
             )
+            return
+        }
+
+        val only = xmlTags.singleOrNull()
+        if (only != null && only[0] == "text") {
+            val text = only[1].trim()
+            if (text.isNotEmpty()) {
+                conversationHistory.add(PromptTurn(kind = PromptTurnKind.ASSISTANT, content = text, metadata = sourceMetadata))
+            }
             return
         }
 

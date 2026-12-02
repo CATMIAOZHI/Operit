@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.core.tools.system
 
 import com.ai.assistance.operit.terminal.CommandExecutionEvent
+import com.ai.assistance.operit.terminal.BoundedTerminalOutput
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
@@ -30,11 +31,11 @@ internal class TerminalTaskRegistry(
         val screenFullscreen: Boolean = false,
     )
 
-    private class Run(val id: String, val sessionId: String, val owner: String?) {
+    private class Run(val id: String, val sessionId: String, val owner: String?, outputLimit: Int) {
         val done = CompletableDeferred<Unit>()
         lateinit var job: Job
         var status = "running"
-        var output = ""
+        val output = BoundedTerminalOutput(outputLimit)
         var truncated = false
         var reason: String? = null
         var exitCode: Int? = null
@@ -71,21 +72,18 @@ internal class TerminalTaskRegistry(
             runs.remove(expired.key)
         }
         val id = UUID.randomUUID().toString()
-        val run = Run(id, sessionId, owner)
+        val run = Run(id, sessionId, owner, outputLimit)
         runs[id] = run
         run.job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 withTimeout(timeoutMs) {
                     collect(id).collect { event ->
                         synchronized(this@TerminalTaskRegistry) {
-                            val text = if (event.isCompleted) {
-                                event.outputChunk.ifEmpty { run.output }
-                            } else if (event.outputChunk.isEmpty()) run.output
-                            else if (run.output.isEmpty()) event.outputChunk
-                            else run.output + "\n" + event.outputChunk
-                            run.truncated = run.truncated || text.length > outputLimit ||
-                                event.outputCut || event.screenCut
-                            run.output = text.takeLast(outputLimit)
+                            if (event.outputChunk.isNotEmpty()) {
+                                run.output.append(event, separator = "\n")
+                                run.truncated = run.truncated || run.output.omitted > 0
+                            }
+                            run.truncated = run.truncated || event.outputCut || event.screenCut
                             event.screen?.let {
                                 run.screen = it.takeLast(12_000)
                                 run.screenFullscreen = event.screenFullscreen
@@ -168,7 +166,7 @@ internal class TerminalTaskRegistry(
             }
         }
         return synchronized(this) {
-            Snapshot(run.id, run.sessionId, run.status, run.output.takeLast(12_000),
+            Snapshot(run.id, run.sessionId, run.status, run.output.preview(12_000),
                 run.truncated || run.output.length > 12_000, run.reason,
                 run.exitCode, run.sessionExitCode, run.screen, run.screenFullscreen)
         }

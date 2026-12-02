@@ -38,6 +38,7 @@ import com.ai.assistance.operit.data.preferences.FunctionConfigMapping
 import com.ai.assistance.operit.services.ChatServiceUiBridge
 import com.ai.assistance.operit.util.ChatMarkupRegex
 import com.ai.assistance.operit.util.ChatUtils
+import com.ai.assistance.operit.util.stream.Stream
 import com.ai.assistance.operit.util.LocaleUtils
 import com.ai.assistance.operit.data.repository.MemoryAutoSaveCandidateRepository
 import com.ai.assistance.operit.api.chat.compaction.ContextCompaction
@@ -215,6 +216,7 @@ class MessageCoordinationDelegate(
     private val pendingAutoContinuationByChatId =
         ConcurrentHashMap<String, PendingAutoContinuationRequest>()
     private val pendingModelPreparationByChatId = ConcurrentHashMap<String, Job>()
+    private val pendingGroupComposers = ConcurrentHashMap.newKeySet<String>()
 
     /** A send to [chatId] is still choosing and loading its model; another send is refused until then. */
     fun isPreparingModel(chatId: String): Boolean = pendingModelPreparationByChatId.containsKey(chatId)
@@ -421,6 +423,94 @@ class MessageCoordinationDelegate(
         return newWindowSize
     }
 
+    private fun composerSubmission(chatId: String?, text: String? = null, takeDraft: Boolean = true): ComposerSubmission {
+        val draft = if (chatId == null) messageProcessingDelegate.userMessage.value.text else messageProcessingDelegate.draftForChat(chatId)
+        return ComposerSubmission(
+            chatId, draft, text, takeDraft, attachmentDelegate.attachmentsFor(chatId), uiBridge.getReplyToMessage(chatId),
+        )
+    }
+
+    internal fun captureComposerSubmission(expectedChatId: String?): ComposerSubmission? =
+        if (chatHistoryDelegate.composerReady(expectedChatId)) composerSubmission(expectedChatId) else null
+
+    private fun takeSubmittedComposer(targetId: String, submitted: ComposerSubmission) {
+        if (submitted.draftToClear == null) return
+        if (submitted.clearsDraftText) messageProcessingDelegate.clearSubmittedDraft(targetId, submitted.draftToClear)
+        attachmentDelegate.removeSubmittedAttachments(submitted.sourceChatId, submitted.attachments)
+        if (submitted.stillQuotes(uiBridge.getReplyToMessage(targetId))) {
+            uiBridge.clearReplyToMessage(targetId)
+        }
+        if (chatHistoryDelegate.currentChatId.value == targetId) uiBridge.resetAttachmentPanelState()
+    }
+
+    private fun restoreFirstComposer(createdId: String?, submitted: ComposerSubmission, dispatched: Boolean) {
+        if (createdId == null || submitted.sourceChatId != null) return
+        // Dispatch starts after the text slot has been adopted. A competing selection can precede that.
+        if (!dispatched) submitted.draftToClear?.let { messageProcessingDelegate.restoreFirstChatDraft(createdId, it) }
+        submitted.restoreFirstChatFilesAndReply(createdId, attachmentDelegate, uiBridge)
+    }
+
+    fun trySendComposerMessage(
+        expectedChatId: String?,
+        promptFunctionType: PromptFunctionType = PromptFunctionType.CHAT,
+        messageTextOverride: String? = null,
+        admissionAllowed: (() -> Boolean)? = null,
+        onComposerResult: ((Boolean) -> Unit)? = null,
+        takeComposerDraft: Boolean = messageTextOverride == null,
+    ): Boolean {
+        val captured = captureComposerSubmission(expectedChatId)
+        if (captured == null) {
+            onComposerResult?.invoke(false)
+            return false
+        }
+        return trySendCapturedComposerMessage(
+            captured.withText(messageTextOverride ?: captured.text, takeComposerDraft), promptFunctionType, admissionAllowed, onComposerResult,
+        )
+    }
+
+    internal fun trySendCapturedComposerMessage(
+        submission: ComposerSubmission,
+        promptFunctionType: PromptFunctionType = PromptFunctionType.CHAT,
+        admissionAllowed: (() -> Boolean)? = null,
+        onComposerResult: ((Boolean) -> Unit)? = null,
+        turnOptions: ChatTurnOptions = ChatTurnOptions(),
+    ): Boolean = submitWithComposerResult(onComposerResult) { report ->
+        val submitted = submission
+        val expectedChatId = submitted.sourceChatId
+        if (!chatHistoryDelegate.composerReady(expectedChatId) || admissionAllowed?.invoke() == false) return@submitWithComposerResult false
+        if (submitted.text.isBlank() && submitted.attachments.isEmpty()) return@submitWithComposerResult false
+        fun send(id: String): Boolean {
+            val admission = ComposerAdmission.forSelection(chatHistoryDelegate.selectionGeneration) {
+                chatHistoryDelegate.composerReady(id) && admissionAllowed?.invoke() != false
+            }
+            fun finish(accepted: Boolean) {
+                try {
+                    if (!accepted) restoreFirstComposer(id, submitted, dispatched = true)
+                } finally {
+                    report(accepted)
+                }
+            }
+            return submitWithComposerResult(::finish) { complete ->
+                sendMessageInternal(
+                    promptFunctionType, chatIdOverride = id, composer = submitted, onComposerResult = complete,
+                    turnOptions = turnOptions,
+                    admission = admission,
+                )
+            }
+        }
+        if (expectedChatId != null) return@submitWithComposerResult send(expectedChatId)
+        chatHistoryDelegate.createChatForEmptyComposer(
+            onReady = { id -> send(id) },
+            onUnavailable = { createdId ->
+                try {
+                    restoreFirstComposer(createdId, submitted, dispatched = false)
+                } finally {
+                    report(false)
+                }
+            },
+        )
+    }
+
     /**
      * 发送用户消息
      * 检查是否有当前对话，如果没有则自动创建新对话
@@ -435,57 +525,34 @@ class MessageCoordinationDelegate(
         chatModelIndexOverride: Int? = null,
         turnOptions: ChatTurnOptions = ChatTurnOptions()
     ) {
-        // 仅在没有指定 chatId 的情况下，才需要确保有当前对话
+        fun send(target: String?, submitted: ComposerSubmission? = null, report: ((Boolean) -> Unit)? = null) = sendMessageInternal(
+            promptFunctionType,
+            roleCardIdOverride = roleCardIdOverride,
+            chatIdOverride = target,
+            messageTextOverride = messageTextOverride,
+            proxySenderNameOverride = proxySenderNameOverride,
+            chatModelConfigIdOverride = chatModelConfigIdOverride,
+            chatModelIndexOverride = chatModelIndexOverride,
+            turnOptions = turnOptions,
+            composer = submitted,
+            onComposerResult = report,
+        )
         if (chatIdOverride.isNullOrBlank() && chatHistoryDelegate.currentChatId.value == null) {
-            AppLogger.d(TAG, "当前没有活跃对话，自动创建新对话")
-
-            // 使用 coroutineScope 启动协程
-            coroutineScope.launch {
-                // 使用现有的createNewChat方法创建新对话
-                chatHistoryDelegate.createNewChat()
-
-                // 等待对话ID更新
-                var waitCount = 0
-                while (chatHistoryDelegate.currentChatId.value == null && waitCount < 10) {
-                    delay(100) // 短暂延迟等待对话创建完成
-                    waitCount++
-                }
-
-                if (chatHistoryDelegate.currentChatId.value == null) {
-                    AppLogger.e(TAG, "创建新对话超时，无法发送消息")
-                    uiStateDelegate.showErrorMessage(context.getString(R.string.chat_cannot_create_new))
-                    return@launch
-                }
-                AppLogger.d(
-                    TAG,
-                    "新对话创建完成，ID: ${chatHistoryDelegate.currentChatId.value}，现在发送消息"
-                )
-
-                // 对话创建完成后，发送消息
-                sendMessageInternal(
-                    promptFunctionType,
-                    roleCardIdOverride = roleCardIdOverride,
-                    chatIdOverride = chatIdOverride,
-                    messageTextOverride = messageTextOverride,
-                    proxySenderNameOverride = proxySenderNameOverride,
-                    chatModelConfigIdOverride = chatModelConfigIdOverride,
-                    chatModelIndexOverride = chatModelIndexOverride,
-                    turnOptions = turnOptions
-                )
-            }
-        } else {
-            // 已有对话，直接发送消息
-            sendMessageInternal(
-                promptFunctionType,
-                roleCardIdOverride = roleCardIdOverride,
-                chatIdOverride = chatIdOverride,
-                messageTextOverride = messageTextOverride,
-                proxySenderNameOverride = proxySenderNameOverride,
-                chatModelConfigIdOverride = chatModelConfigIdOverride,
-                chatModelIndexOverride = chatModelIndexOverride,
-                turnOptions = turnOptions
+            val submitted = composerSubmission(null, messageTextOverride, messageTextOverride == null && !turnOptions.deliveredByTool)
+            chatHistoryDelegate.createChatForEmptyComposer(
+                onReady = { id ->
+                    submitWithComposerResult({ accepted ->
+                        if (!accepted) restoreFirstComposer(id, submitted, dispatched = true)
+                    }) { report -> send(id, submitted, report) }
+                },
+                onUnavailable = { createdId ->
+                    restoreFirstComposer(createdId, submitted, dispatched = false)
+                    val error = context.getString(R.string.chat_cannot_create_new)
+                    uiStateDelegate.showErrorMessage(error)
+                    messageProcessingDelegate.finishUnstartedTurn(createdId.orEmpty(), turnOptions, error)
+                },
             )
-        }
+        } else send(chatIdOverride)
     }
 
     fun trySendUserMessageToExistingChat(
@@ -498,19 +565,29 @@ class MessageCoordinationDelegate(
         /** Sent with exactly this content (a message sent again) instead of building it from [messageText]. */
         prebuiltUserMessage: ChatMessage? = null,
         skipSummaryCheck: Boolean = false,
+        admissionAllowed: (() -> Boolean)? = null,
+        onComposerResult: ((Boolean) -> Unit)? = null,
     ): Boolean {
-        if (chatId.isBlank()) return false
-        return sendMessageInternal(
-            promptFunctionType = promptFunctionType,
-            skipSummaryCheck = skipSummaryCheck,
-            chatIdOverride = chatId,
-            messageTextOverride = messageText,
-            attachmentsOverride = attachments,
-            prebuiltUserMessage = prebuiltUserMessage,
-            // A message that carries its own quote leaves whatever the composer quotes now alone.
-            turnOptions = if (replyToMessage != null) turnOptions.copy(useComposerReply = false) else turnOptions,
-            replyToMessageOverride = replyToMessage,
-        )
+        fun send(report: ((Boolean) -> Unit)?): Boolean {
+            if (chatId.isBlank()) return false
+            return sendMessageInternal(
+                promptFunctionType = promptFunctionType,
+                skipSummaryCheck = skipSummaryCheck,
+                chatIdOverride = chatId,
+                messageTextOverride = messageText,
+                attachmentsOverride = attachments,
+                prebuiltUserMessage = prebuiltUserMessage,
+                // A message that carries its own quote leaves whatever the composer quotes now alone.
+                turnOptions = if (replyToMessage != null) turnOptions.copy(useComposerReply = false) else turnOptions,
+                replyToMessageOverride = replyToMessage,
+                admission = admissionAllowed?.let { allowed ->
+                    ComposerAdmission.forSelection(chatHistoryDelegate.selectionGeneration) { chatHistoryDelegate.composerReady(chatId) && allowed() }
+                },
+                onComposerResult = report,
+            )
+        }
+        return if (onComposerResult == null && admissionAllowed == null) send(null)
+        else submitWithComposerResult(onComposerResult, ::send)
     }
 
     suspend fun regenerateSingleAiMessage(index: Int) {
@@ -569,6 +646,7 @@ class MessageCoordinationDelegate(
                 resolvedChatModelIndexOverride)
 
         chatHistoryDelegate.clearTodoSnapshot(chatId)
+        var previewStream: Stream<String>? = null
         try {
             messageProcessingDelegate.regenerateAiMessageVariant(
                 chatId = chatId,
@@ -594,6 +672,7 @@ class MessageCoordinationDelegate(
                 groupOrchestrationMode = groupOrchestrationMode,
                 groupParticipantNamesText = groupParticipantNamesText,
                 onVariantPreviewStarted = { previewMessage ->
+                    previewStream = checkNotNull(previewMessage.contentStream)
                     chatHistoryDelegate.addMessageToChat(
                         previewMessage.copy(
                             content = "",
@@ -608,6 +687,7 @@ class MessageCoordinationDelegate(
                     chatHistoryDelegate.addMessageVariant(
                         timestamp = targetMessage.timestamp,
                         message = variantMessage,
+                        previewStream = checkNotNull(previewStream),
                         chatIdOverride = chatId,
                     )
                     runCatching {
@@ -626,17 +706,10 @@ class MessageCoordinationDelegate(
                 },
             )
         } catch (e: Exception) {
-            if (chatHistoryDelegate.currentChatId.value == chatId) {
-                runCatching {
-                    chatHistoryDelegate.addMessageToChat(
-                        targetMessage.copy(
-                            contentStream = null,
-                            isVariantPreview = true,
-                        ),
-                        chatIdOverride = chatId,
-                    )
-                }.onFailure {
-                    AppLogger.w(TAG, "单条重新生成失败后恢复聊天显示失败", it)
+            previewStream?.let { owned ->
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    runCatching { chatHistoryDelegate.discardVariantPreview(chatId, targetMessage.timestamp, owned) }
+                        .onFailure { AppLogger.w(TAG, "单条重新生成失败后恢复聊天显示失败", it) }
                 }
             }
             throw e
@@ -667,7 +740,11 @@ class MessageCoordinationDelegate(
         groupParticipantNamesText: String? = null,
         turnOptions: ChatTurnOptions = ChatTurnOptions(),
         replyToMessageOverride: ChatMessage? = null,
+        composer: ComposerSubmission? = null,
+        admission: ComposerAdmission? = null,
+        onComposerResult: ((Boolean) -> Unit)? = null,
     ): Boolean {
+        if (admission?.canPrepare() == false) return false
         val isBackgroundSend =
             !chatIdOverride.isNullOrBlank() && chatIdOverride != chatHistoryDelegate.currentChatId.value
         // A turn that disables the summary keeps its chat intact: a later turn may continue that
@@ -708,11 +785,8 @@ class MessageCoordinationDelegate(
         if (!isAutoContinuation) {
             cancelPendingAutoContinuation(chatId, restoreIdleIfPendingState = false)
         }
-        if (
-            turnOptions.persistTurn &&
-            !turnOptions.isSubTask &&
-            enableGroupOrchestration &&
-            shouldRunGroupOrchestration(
+        val groupId = if (turnOptions.persistTurn && !turnOptions.isSubTask && enableGroupOrchestration) {
+            groupForOrchestration(
                 chatId = chatId,
                 promptFunctionType = promptFunctionType,
                 isContinuation = isContinuation,
@@ -721,28 +795,40 @@ class MessageCoordinationDelegate(
                 roleCardIdOverride = roleCardIdOverride,
                 proxySenderNameOverride = proxySenderNameOverride,
                 messageTextOverride = messageTextOverride,
-                chatIdOverride = chatIdOverride
+                chatIdOverride = chatIdOverride.takeIf { composer == null }
             )
-        ) {
+        } else null
+        if (groupId != null) {
+            val groupInput = composer ?: composerSubmission(chatId)
+            if (messageProcessingDelegate.isChatLoading(chatId) || !pendingGroupComposers.add(chatId)) return false
+            var handedOff = false
             coroutineScope.launch {
                 val handled = runCatching {
                     orchestrateGroupConversation(
                         chatId = chatId,
+                        groupId = groupId,
                         promptFunctionType = promptFunctionType,
-                        turnOptions = turnOptions
+                        turnOptions = turnOptions,
+                        submitted = groupInput,
+                        admission = admission,
+                        onUserMessageSaved = {
+                            handedOff = true
+                            onComposerResult?.invoke(true)
+                        },
                     )
                 }.getOrElse { throwable ->
-                    AppLogger.e(TAG, "群组编排失败，回退普通发送", throwable)
+                    if (throwable is CancellationException) throw throwable
+                    AppLogger.e(TAG, "群组编排失败", throwable)
                     false
                 }
-                if (!handled) {
-                    sendMessageInternal(
+                if (!handled && !handedOff) {
+                    handedOff = sendMessageInternal(
                         promptFunctionType = promptFunctionType,
                         isContinuation = isContinuation,
                         skipSummaryCheck = skipSummaryCheck,
                         isAutoContinuation = isAutoContinuation,
                         roleCardIdOverride = roleCardIdOverride,
-                        chatIdOverride = chatIdOverride,
+                        chatIdOverride = chatId,
                         messageTextOverride = messageTextOverride,
                         proxySenderNameOverride = proxySenderNameOverride,
                         chatModelConfigIdOverride = chatModelConfigIdOverride,
@@ -750,9 +836,15 @@ class MessageCoordinationDelegate(
                         suppressUserMessageInHistory = suppressUserMessageInHistory,
                         forceDisableSummary = summaryDisabled,
                         enableGroupOrchestration = false,
-                        turnOptions = turnOptions
+                        turnOptions = turnOptions,
+                        composer = groupInput,
+                        admission = admission,
+                        onComposerResult = onComposerResult,
                     )
                 }
+            }.invokeOnCompletion {
+                pendingGroupComposers.remove(chatId)
+                if (!handedOff) onComposerResult?.invoke(false)
             }
             return true
         }
@@ -771,16 +863,21 @@ class MessageCoordinationDelegate(
 
         // 获取当前附件列表
         val currentAttachments =
-            attachmentsOverride ?: if (shouldReadComposerState) attachmentDelegate.attachments.value else emptyList()
-        val pendingText = effectiveMessageTextOverride ?: messageProcessingDelegate.userMessage.value.text
-        val pendingReply = replyToMessageOverride
-            ?: if (shouldReadComposerState && turnOptions.useComposerReply) uiBridge.getReplyToMessage(chatId) else null
+            composer?.attachments ?: attachmentsOverride ?: if (shouldReadComposerState) attachmentDelegate.attachmentsFor(chatId) else emptyList()
+        val pendingText = composer?.text ?: effectiveMessageTextOverride ?: messageProcessingDelegate.userMessage.value.text
+        val pendingReply = when {
+            composer != null -> composer.reply
+            replyToMessageOverride != null -> replyToMessageOverride
+            shouldReadComposerState && turnOptions.useComposerReply -> uiBridge.getReplyToMessage(chatId)
+            else -> null
+        }
         val pendingWindowSize = tokenStatsDelegate.currentWindowSizeFlow.value
         val orbitPreferences = com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(context)
         val ownerSnapshot = orbitPreferences.loadedSnapshot()
         // Cold preferences and Orbit routes may wait on DataStore or Room. Reserve this chat while
         // preparing, so a later click cannot overtake this send or consume a newer composer draft.
-        val prepareAsynchronously = ownerSnapshot == null || ownerSnapshot.ownerForChat(chatId) != null
+        val edit = turnOptions.replacedUserMessage
+        val prepareAsynchronously = edit != null || ownerSnapshot == null || ownerSnapshot.ownerForChat(chatId) != null
         var preparationError: String? = null
         suspend fun prepareAndSend(): Boolean {
             // Subagent owns an independent AgentProfile and must never inherit the active role card.
@@ -898,10 +995,11 @@ class MessageCoordinationDelegate(
                 prebuiltFor: MessageProcessingDelegate.UserTurnContent? = null,
             ): Boolean {
                 // 调用messageProcessingDelegate发送消息，并传递附件信息和工作区路径
+                if (admission?.admit() == false) return false
                 val accepted = messageProcessingDelegate.sendUserMessage(
                     attachments = currentAttachments,
                     chatId = chatId,
-                    messageTextOverride = if (afterSummary || prepareAsynchronously) pendingText else effectiveMessageTextOverride,
+                    messageTextOverride = if (composer != null || afterSummary || prepareAsynchronously) pendingText else effectiveMessageTextOverride,
                     prebuiltUserMessage = prebuiltOverride ?: prebuiltUserMessage,
                     proxySenderNameOverride = proxySenderName,
                     workspacePath = workspacePath,
@@ -928,6 +1026,10 @@ class MessageCoordinationDelegate(
 
                 // The input box was already emptied when the summary began; what is in it now is new.
                 if (composerTaken) return accepted
+                if (composer != null) {
+                    if (accepted && edit == null) takeSubmittedComposer(chatId, composer)
+                    return accepted
+                }
                 if (accepted && prepareAsynchronously && shouldReadComposerState && effectiveMessageTextOverride == null) {
                     messageProcessingDelegate.clearSubmittedDraft(chatId, pendingText)
                 }
@@ -939,18 +1041,13 @@ class MessageCoordinationDelegate(
                     uiBridge.clearReplyToMessage(chatId)
                 }
                 // 只有在非续写（即用户主动发送）时才清空附件和UI状态
-                if (accepted && !isBackgroundSend && chatHistoryDelegate.currentChatId.value == chatId &&
-                    !isContinuation && !turnOptions.deliveredByTool) {
-                    if (attachmentsOverride == null &&
-                        ((!afterSummary && !prepareAsynchronously) || attachmentDelegate.attachments.value == currentAttachments)) {
-                        if (currentAttachments.isNotEmpty()) {
-                            attachmentDelegate.clearAttachments()
-                        }
-                        uiBridge.resetAttachmentPanelState()
+                if (accepted && shouldReadComposerState && !isContinuation) {
+                    if (attachmentsOverride == null) {
+                        attachmentDelegate.removeSubmittedAttachments(chatId, currentAttachments)
+                        if (chatHistoryDelegate.currentChatId.value == chatId) uiBridge.resetAttachmentPanelState()
                     }
-                    if (afterSummary && !prepareAsynchronously && effectiveMessageTextOverride == null &&
-                        messageProcessingDelegate.userMessage.value.text == pendingText) {
-                        messageProcessingDelegate.updateUserMessage("")
+                    if (afterSummary && !prepareAsynchronously && effectiveMessageTextOverride == null) {
+                        messageProcessingDelegate.clearSubmittedDraft(chatId, pendingText)
                     }
                 }
                 return accepted
@@ -960,7 +1057,7 @@ class MessageCoordinationDelegate(
             if (pendingText.isBlank() && currentAttachments.isEmpty() && !isAutoContinuation && !isGroupOrchestrationTurn) return false
 
             // 如果不是续写，检查是否需要总结
-            if (!turnOptions.isCollaborationAgent && !summaryDisabled && turnOptions.persistTurn && !isBackgroundSend &&
+            if (edit == null && !turnOptions.isCollaborationAgent && !summaryDisabled && turnOptions.persistTurn && !isBackgroundSend &&
                 chatHistoryDelegate.currentChatId.value == chatId && !isContinuation && !skipSummaryCheck &&
                 !otherChatSendSummarizing) {
                 // The conversation's text is read only when it is needed: to count messages for the
@@ -1027,16 +1124,19 @@ class MessageCoordinationDelegate(
                     val heldAttachments = currentAttachments.takeIf { restoresToComposer }.orEmpty()
                     // Saved before the input box is emptied, so closing the app mid-summary cannot lose it.
                     val heldKey = java.util.UUID.randomUUID().toString().takeIf { restoresToComposer }
+                    if (admission?.admit() == false) return false
                     if (heldKey != null) {
                         HeldSendStore.save(context, heldKey,
                             HeldSendStore.Saved(chatId, pendingText, heldAttachments, heldReply))
                     }
-                    if (takesComposer) {
+                    if (takesComposer && composer != null) {
+                        takeSubmittedComposer(chatId, composer)
+                    } else if (takesComposer) {
                         messageProcessingDelegate.clearSubmittedDraft(chatId, pendingText)
                         if (attachmentsOverride == null) {
                             // One by one: an attachment still being imported must stay in the box.
-                            heldAttachments.forEach { attachmentDelegate.removeAttachment(it.filePath) }
-                            uiBridge.resetAttachmentPanelState()
+                            attachmentDelegate.removeSubmittedAttachments(chatId, heldAttachments)
+                            if (chatHistoryDelegate.currentChatId.value == chatId) uiBridge.resetAttachmentPanelState()
                         }
                         if (heldReply != null && turnOptions.useComposerReply && uiBridge.getReplyToMessage(chatId) === heldReply) {
                             uiBridge.clearReplyToMessage(chatId)
@@ -1144,7 +1244,12 @@ class MessageCoordinationDelegate(
                 }
             }
 
-            return sendPreparedMessage()
+            val accepted = sendPreparedMessage()
+            if (!accepted || edit == null) return accepted
+            // The processing slot was reserved. Only consume this draft once its replacement is durable.
+            val saved = withContext(kotlinx.coroutines.NonCancellable) { edit.stored.await() }
+            if (saved && composer != null) takeSubmittedComposer(chatId, composer)
+            return saved
         }
 
         // Keep the established synchronous admission path for main-app chats.
@@ -1153,9 +1258,11 @@ class MessageCoordinationDelegate(
                 runBlocking { prepareAndSend() }
             } catch (e: Throwable) {
                 logUnsent(e, "发送入口准备出错")
+                if (onComposerResult != null || composer != null) return false
                 throw e
             }
             if (!accepted) logUnsent(null, "发送入口没受理")
+            if (accepted) onComposerResult?.invoke(true)
             return accepted
         }
         if (messageProcessingDelegate.isChatLoading(chatId) ||
@@ -1198,12 +1305,13 @@ class MessageCoordinationDelegate(
             if (cause is CancellationException && !handedOff) {
                 messageProcessingDelegate.finishUnstartedTurn(chatId, turnOptions, cancelled = true)
             }
+            onComposerResult?.invoke(handedOff)
         }
         preparation.start()
         return true
     }
 
-    private fun shouldRunGroupOrchestration(
+    private fun groupForOrchestration(
         chatId: String,
         promptFunctionType: PromptFunctionType,
         isContinuation: Boolean,
@@ -1213,29 +1321,30 @@ class MessageCoordinationDelegate(
         proxySenderNameOverride: String?,
         messageTextOverride: String?,
         chatIdOverride: String?
-    ): Boolean {
-        if (promptFunctionType != PromptFunctionType.CHAT) return false
-        if (isContinuation || isAutoContinuation || skipSummaryCheck) return false
-        if (!roleCardIdOverride.isNullOrBlank()) return false
-        if (!proxySenderNameOverride.isNullOrBlank()) return false
-        if (!messageTextOverride.isNullOrBlank()) return false
-        if (!chatIdOverride.isNullOrBlank()) return false
+    ): String? {
+        if (promptFunctionType != PromptFunctionType.CHAT) return null
+        if (isContinuation || isAutoContinuation || skipSummaryCheck) return null
+        if (!roleCardIdOverride.isNullOrBlank() || !proxySenderNameOverride.isNullOrBlank()) return null
+        if (!messageTextOverride.isNullOrBlank() || !chatIdOverride.isNullOrBlank()) return null
         // An Orbit chat always speaks as its Orbit and compacts before every request, whatever
         // character group the rest of the app has selected.
         if (com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(context)
                 .loadedSettingsBlocking().ownerForChat(chatId) != null
-        ) return false
+        ) return null
         val activePrompt = runBlocking { activePromptManager.getActivePrompt() }
-        if (activePrompt !is ActivePrompt.CharacterGroup) return false
-        return true
+        return (activePrompt as? ActivePrompt.CharacterGroup)?.id?.takeIf { it.isNotBlank() }
     }
 
     private suspend fun orchestrateGroupConversation(
         chatId: String,
+        groupId: String,
         promptFunctionType: PromptFunctionType,
-        turnOptions: ChatTurnOptions
+        turnOptions: ChatTurnOptions,
+        submitted: ComposerSubmission,
+        admission: ComposerAdmission?,
+        onUserMessageSaved: () -> Unit,
     ): Boolean {
-        val group = resolveTargetGroupForChat(chatId) ?: return false
+        val group = characterGroupCardManager.getCharacterGroupCard(groupId) ?: return false
 
         val orderedMembers = group.members
             .sortedBy { it.orderIndex }
@@ -1248,15 +1357,9 @@ class MessageCoordinationDelegate(
             return false
         }
 
-        val existingBinding = chatHistoryDelegate.chatHistories.value
-            .firstOrNull { it.id == chatId }
-            ?.characterGroupId
-        if (existingBinding != group.id) {
-            chatHistoryDelegate.updateChatCharacterBinding(chatId, null, group.id)
-        }
-
-        val originalUserText = messageProcessingDelegate.userMessage.value.text.trim()
-        val hasAttachments = attachmentDelegate.attachments.value.isNotEmpty()
+        val originalUserText = submitted.text.trim()
+        val attachments = submitted.attachments
+        val hasAttachments = attachments.isNotEmpty()
         AppLogger.d(
             TAG,
             "群组编排输入: chatId=$chatId, userTextLength=${originalUserText.length}, hasAttachments=$hasAttachments"
@@ -1265,20 +1368,10 @@ class MessageCoordinationDelegate(
             AppLogger.d(TAG, "群组编排终止: 输入为空且无附件")
             return false
         }
-        if (originalUserText.isNotBlank()) {
-            messageProcessingDelegate.updateUserMessage("")
-        }
-
-        messageProcessingDelegate.setInputProcessingStateForChat(
-            chatId,
-            InputProcessingState.Processing(context.getString(R.string.role_response_planner_planning))
-        )
-
         val currentChat = chatHistoryDelegate.chatHistories.value.firstOrNull { it.id == chatId }
         val workspacePath = currentChat?.workspace
         val workspaceEnv = currentChat?.workspaceEnv
-        val attachments = attachmentDelegate.attachments.value
-        val replyToMessage = uiBridge.getReplyToMessage(chatId)
+        val replyToMessage = submitted.reply
         val memberCardsById = orderedMembers
             .associate { member ->
                 member.characterCardId to
@@ -1297,11 +1390,9 @@ class MessageCoordinationDelegate(
                 }.getOrNull()
             } ?: resolveGroupMultimodalCapabilities(memberCardsById.values)
 
-        val isFirstMessage = !chatHistoryDelegate.hasUserMessage(chatId)
+        val isFirstMessage = !chatHistoryDelegate.hasUserMessage(chatId, turnOptions.replacedUserMessage?.timestamp)
         val titleFallback = if (isFirstMessage) {
-            fallbackConversationTitle(originalUserText, attachments).also { fallbackTitle ->
-                chatHistoryDelegate.updateChatTitle(chatId, fallbackTitle)
-            }
+            fallbackConversationTitle(originalUserText, attachments)
         } else {
             null
         }
@@ -1322,11 +1413,21 @@ class MessageCoordinationDelegate(
             roleName = context.getString(R.string.message_role_user),
             displayMode = turnOptions.userTurnDisplayMode(hidden = turnOptions.hideUserMessage)
         )
-        chatHistoryDelegate.addMessageToChat(userMessage, chatId)
-        // The quote is in the user's row now: it leaves the input box here, so a message queued
-        // while the members answer does not carry it again. One picked since stays.
-        if (replyToMessage != null && uiBridge.getReplyToMessage(chatId) === replyToMessage) uiBridge.clearReplyToMessage(chatId)
+        val edit = turnOptions.replacedUserMessage
+        val stored = if (edit == null) chatHistoryDelegate.addMessageIfAllowed(userMessage, chatId, admission = admission)
+            else chatHistoryDelegate.replaceEditedUserMessage(chatId, edit, userMessage, admission)
+        if (!stored) return edit != null // A rejected edit must not retry against a different history row.
+        takeSubmittedComposer(chatId, submitted)
+        onUserMessageSaved()
+        if (currentChat?.characterGroupId != group.id) {
+            chatHistoryDelegate.updateChatCharacterBinding(chatId, null, group.id)
+        }
+        messageProcessingDelegate.setInputProcessingStateForChat(
+            chatId,
+            InputProcessingState.Processing(context.getString(R.string.role_response_planner_planning))
+        )
         titleFallback?.let { fallbackTitle ->
+            chatHistoryDelegate.updateChatTitle(chatId, fallbackTitle)
             launchConversationTitleGeneration(
                 chatId = chatId,
                 userText = originalUserText,
@@ -1353,15 +1454,11 @@ class MessageCoordinationDelegate(
                 chatId,
                 InputProcessingState.Error(message)
             )
-            attachmentDelegate.clearAttachments(chatId)
-            uiBridge.resetAttachmentPanelState()
             return true
         }
 
         if (plannedRounds.rounds.isEmpty() || plannedRounds.rounds.all { round -> round.all { !it.speak } }) {
             AppLogger.d(TAG, "回答规划本轮全部跳过发言")
-            attachmentDelegate.clearAttachments(chatId)
-            uiBridge.resetAttachmentPanelState()
             messageProcessingDelegate.setInputProcessingStateForChat(
                 chatId,
                 InputProcessingState.Completed
@@ -1417,6 +1514,7 @@ class MessageCoordinationDelegate(
                     roleCardIdOverride = member.characterCardId,
                     chatIdOverride = chatId,
                     messageTextOverride = memberMessage,
+                    attachmentsOverride = if (isFirstMemberOfFirstRound) attachments else emptyList(),
                     prebuiltUserMessage = if (isFirstMemberOfFirstRound) userMessage else null,
                     proxySenderNameOverride = null,
                     chatModelConfigIdOverride = null,
@@ -1427,7 +1525,7 @@ class MessageCoordinationDelegate(
                     isGroupOrchestrationTurn = true,
                     groupParticipantNamesText = groupParticipantNamesText,
                     // The quote is already in the user's row; a member must not take one picked since.
-                    turnOptions = turnOptions.copy(useComposerReply = false)
+                    turnOptions = turnOptions.copy(useComposerReply = false, replacedUserMessage = null)
                 )
                 userMessageInsertedForCurrentUserTurn = true
 
@@ -1445,8 +1543,6 @@ class MessageCoordinationDelegate(
 
         AppLogger.d(TAG, "群组编排结束: chatId=$chatId")
         maybeSummarizeAfterGroupRound(chatId, promptFunctionType)
-        attachmentDelegate.clearAttachments(chatId)
-        uiBridge.resetAttachmentPanelState()
         return true
     }
 
@@ -1637,28 +1733,6 @@ class MessageCoordinationDelegate(
             members = group.members,
             memberCardsById = memberCardsById
         )
-    }
-
-    private suspend fun resolveTargetGroupForChat(chatId: String): com.ai.assistance.operit.data.model.CharacterGroupCard? {
-        val activePrompt = activePromptManager.getActivePrompt()
-        val activeGroupId = (activePrompt as? ActivePrompt.CharacterGroup)
-            ?.id
-            ?.takeIf { it.isNotBlank() }
-        if (!activeGroupId.isNullOrBlank()) {
-            return characterGroupCardManager.getCharacterGroupCard(activeGroupId)
-        }
-
-        val boundGroupId = chatHistoryDelegate.chatHistories.value
-            .firstOrNull { it.id == chatId }
-            ?.characterGroupId
-            ?.takeIf { it.isNotBlank() }
-        if (!boundGroupId.isNullOrBlank()) {
-            AppLogger.d(
-                TAG,
-                "发送判定按当前选择执行，忽略会话绑定群组: chatId=$chatId, boundGroupId=$boundGroupId"
-            )
-        }
-        return null
     }
 
     private suspend fun awaitTurnComplete(

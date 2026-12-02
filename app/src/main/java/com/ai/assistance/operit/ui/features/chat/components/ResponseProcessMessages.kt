@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.ChatMessageDisplayMode
 import com.ai.assistance.operit.data.model.ChatMessageProcessMetadata
+import com.ai.assistance.operit.services.core.TranscriptStructure
 import com.ai.assistance.operit.data.preferences.DisplayPreferencesManager
 import com.ai.assistance.operit.services.core.isContinuedAcrossSummaries
 import com.ai.assistance.operit.ui.common.markdown.LocalResponseProcessExpanded
@@ -129,6 +130,8 @@ internal class ResponseProcessState(
     val loadMore: suspend (Long) -> Unit = {},
     val showSummary: Boolean = true,
     val ready: Boolean = true,
+    val hasEarlier: (Long) -> Boolean = { false },
+    val loadEarlier: suspend (Long) -> Unit = {},
 )
 
 /** Map complete transcript structure to a bounded body window, including card-only pages. */
@@ -144,16 +147,21 @@ internal fun windowResponseProcessGroups(
     }
     val structure = com.ai.assistance.operit.services.core.TranscriptStructure(
         structuralMessages.values.sortedBy { it.timestamp })
+    return windowResponseProcessGroups(messages, structure)
+}
+
+private fun windowResponseProcessGroups(messages: List<ChatMessage>, structure: TranscriptStructure): Map<Int, ResponseProcessGroup> {
     val groupsByTimestamp = structure.turnByTimestamp
     val windowMembers = messages.indices.filter { messages[it].timestamp in groupsByTimestamp }
-        .groupBy { groupsByTimestamp.getValue(messages[it].timestamp) }
+        .groupBy { groupsByTimestamp.getValue(messages[it].timestamp).finalTimestamp }
     return buildMap {
-        windowMembers.forEach { (group, members) ->
+        windowMembers.forEach { (timestamp, members) ->
+            val group = groupsByTimestamp.getValue(timestamp)
             val visible = ResponseProcessGroup(
                 key = group.key,
                 durationMs = group.durationMs,
                 firstIndex = members.first(),
-                finalIndex = messages.indexOfFirst { it.timestamp == group.finalTimestamp },
+                finalIndex = members.last().takeIf { messages[it].timestamp == timestamp } ?: -1,
                 headerIndex = members.firstOrNull { messages[it].sender == "ai" } ?: -1,
             )
             members.forEach { put(it, visible) }
@@ -174,7 +182,7 @@ internal fun rememberResponseProcessState(
     chatId: String?,
     enabled: Boolean = true,
     metadata: List<ChatMessageProcessMetadata> = emptyList(),
-    loadProcess: (suspend (Long) -> Unit)? = null,
+    loadProcess: (suspend (Long, Boolean) -> Unit)? = null,
 ): ResponseProcessState {
     val context = LocalContext.current
     val preferences = remember(context) { DisplayPreferencesManager.getInstance(context) }
@@ -189,15 +197,33 @@ internal fun rememberResponseProcessState(
     // A few fields per loaded row, made on each pass; the rows may be a list changed in place, so
     // its identity cannot tell whether they changed.
     val shape = snapshot.map { it.processShape() }
-    val allGroups = remember(shape, metadata) {
-        windowResponseProcessGroups(snapshot, metadata)
+    val byTimestamp = remember(metadata) { metadata.associateBy { it.timestamp } }
+    val differences = shape.filter { byTimestamp[it.timestamp] != it }
+    val structure = remember(metadata, differences) {
+        if (metadata.isEmpty()) null else TranscriptStructure(
+            if (differences.isEmpty()) metadata else
+                (byTimestamp + differences.associateBy { it.timestamp }).values.sortedBy { it.timestamp }
+        )
+    }
+    val allGroups = remember(shape, structure) {
+        if (structure == null) responseProcessGroups(snapshot) else windowResponseProcessGroups(snapshot, structure)
     }
     val groups = allGroups
-    val missingKeys = remember(metadata, shape) {
-        val present = snapshot.mapTo(hashSetOf()) { it.timestamp }
-        com.ai.assistance.operit.services.core.TranscriptStructure(metadata).turns
-            .filter { turn -> turn.memberTimestamps.any { it !in present } }
-            .mapTo(hashSetOf()) { it.key }
+    val (missingEarlier, missingLater) = remember(structure, shape) {
+        val earlier = hashSetOf<Long>()
+        val later = hashSetOf<Long>()
+        if (structure != null) {
+            val present = snapshot.map { it.timestamp }.groupBy { structure.turnByTimestamp[it]?.finalTimestamp }
+            for ((final, loaded) in present) {
+                val turn = final?.let { structure.turnByTimestamp[it] } ?: continue
+                if (final !in loaded) continue
+                val first = loaded.firstOrNull { it != final }
+                val missingBefore = first?.let { turn.steps.binarySearch(it) } ?: 0
+                if (missingBefore > 0) earlier += turn.key
+                if (turn.steps.size - missingBefore > loaded.size - 1) later += turn.key
+            }
+        }
+        earlier to later
     }
     val scope = rememberCoroutineScope()
     val currentLoad by rememberUpdatedState(loadProcess)
@@ -209,11 +235,11 @@ internal fun rememberResponseProcessState(
             allGroups.entries.none { (index, group) ->
                 group.key == key && index != group.finalIndex
             }
-        }.forEach { currentLoad?.invoke(it) }
+        }.forEach { currentLoad?.invoke(it, false) }
     }
     val expand: (Long) -> Unit = { key ->
         TranscriptExpansionState.expand(chatId, processSectionId(key))
-        scope.launch { currentLoad?.invoke(key) }
+        scope.launch { currentLoad?.invoke(key, false) }
     }
     return ResponseProcessState(
         groups,
@@ -222,8 +248,10 @@ internal fun rememberResponseProcessState(
         isExpanded = { key -> !collapse || !enabled || TranscriptExpansionState.isExpanded(chatId, processSectionId(key)) },
         toggle = { key -> TranscriptExpansionState.toggle(chatId, processSectionId(key)) },
         expand = expand,
-        hasMore = { key -> key in missingKeys },
-        loadMore = { key -> currentLoad?.invoke(key) },
+        hasMore = { key -> key in missingLater },
+        loadMore = { key -> currentLoad?.invoke(key, false) },
+        hasEarlier = { key -> key in missingEarlier },
+        loadEarlier = { key -> currentLoad?.invoke(key, true) },
         showSummary = collapse && enabled,
         ready = collapsePreference != null,
     )
@@ -262,6 +290,9 @@ internal fun ResponseProcessMessage(
             )
         }
         if (expanded || index == group.finalIndex) {
+            if (expanded && index == group.firstIndex && state.hasEarlier(group.key)) {
+                LaunchedEffect(group.key, index) { state.loadEarlier(group.key) }
+            }
             if (expanded && index == group.finalIndex && state.hasMore(group.key)) {
                 LaunchedEffect(group.key, index) { state.loadMore(group.key) }
             }

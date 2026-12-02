@@ -3256,6 +3256,8 @@
     <string name="chat_regenerating_single">正在重新生成该条回答...</string>
     <string name="chat_regenerate_single_failed">单条重新生成失败: %1$s</string>
     <string name="chat_regenerate_busy">当前已有消息在处理中，请稍后再试</string>
+    <string name="chat_send_rejected_draft_kept">消息未发送。草稿和附件已保留。</string>
+    <string name="chat_waifu_send_rejected_kept">消息未发送。原消息已保留在聊天记录中。</string>
     <string name="chat_delete_single_variant">删除单次消息</string>
     <string name="chat_delete_single_variant_unavailable">当前消息没有可删除的单次候选</string>
     <string name="chat_delete_single_variant_failed">删除单次消息失败: %1$s</string>
@@ -8869,6 +8871,7 @@
     <string name="floating_compact">切换为小窗</string>
     <string name="floating_voice_mode">语音对话</string>
     <string name="floating_empty_title">随时聊一聊</string>
+    <string name="chat_history_load_failed">聊天记录加载失败</string>
     <string name="floating_empty_body">输入问题，或添加屏幕、文件等内容。</string>
     <string name="floating_resize_hint">拖动调整窗口大小</string>
     <string name="floating_return_to_text">返回文字对话</string>

@@ -371,7 +371,7 @@ object OrbitPackages {
         val holder = ChatRuntimeHolder.getInstance(context.applicationContext)
         return kotlinx.coroutines.flow.combine(
             holder.getCore(ChatRuntimeSlot.MAIN).activeStreamingChatIds,
-            holder.getCore(ChatRuntimeSlot.FLOATING).activeStreamingChatIds,
+            holder.observeFloating(emptySet()) { it.activeStreamingChatIds },
         ) { main, floating -> orbit.talkChatIds.any { it in main || it in floating } }
     }
 

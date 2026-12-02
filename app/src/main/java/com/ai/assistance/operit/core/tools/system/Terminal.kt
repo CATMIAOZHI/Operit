@@ -5,6 +5,7 @@ import android.os.Build
 import com.ai.assistance.operit.util.AppLogger
 import androidx.annotation.RequiresApi
 import com.ai.assistance.operit.terminal.CommandExecutionEvent
+import com.ai.assistance.operit.terminal.BoundedTerminalOutput
 import com.ai.assistance.operit.terminal.SessionDirectoryEvent
 import com.ai.assistance.operit.terminal.TerminalManager
 import com.ai.assistance.operit.terminal.TerminalSessionCloseOutcome
@@ -12,14 +13,11 @@ import com.ai.assistance.operit.terminal.data.TerminalState
 import com.ai.assistance.operit.terminal.provider.type.HiddenExecResult
 import com.ai.assistance.operit.terminal.provider.type.TerminalType
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.transformWhile
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.channelFlow
@@ -51,8 +49,6 @@ class Terminal internal constructor(private val terminalManager: TerminalManager
 
         private const val TAG = "Terminal"
     }
-
-    private val scope = CoroutineScope(Dispatchers.Main)
 
     // 从 TerminalManager 暴露状态和事件流
     val commandEvents: SharedFlow<CommandExecutionEvent> = terminalManager.commandExecutionEvents
@@ -143,43 +139,12 @@ class Terminal internal constructor(private val terminalManager: TerminalManager
      * 执行命令并等待其完成（不切换当前会话）
      */
     suspend fun executeCommand(sessionId: String, command: String): String? {
-        val deferred = CompletableDeferred<String>()
-        val output = StringBuilder()
-        var completionOutput: String? = null
-        
-        // 生成命令ID
-        val commandId = java.util.UUID.randomUUID().toString()
-        
-        val collectorReady = CompletableDeferred<Unit>()
-        
-        // 先开始订阅事件流，然后再发送命令
-        val job = scope.launch {
-            commandEvents
-                .filter { it.sessionId == sessionId && it.commandId == commandId }
-                .onStart { collectorReady.complete(Unit) } // 发出信号，表示已准备好收集
-                .collect { event ->
-                    if (event.isCompleted) {
-                        completionOutput = event.outputChunk
-                    } else {
-                        output.append(event.outputChunk)
-                    }
-                    if (event.isCompleted) {
-                        deferred.complete(completionOutput?.takeIf { it.isNotEmpty() } ?: output.toString())
-                    }
-                }
+        // The flow owns its subscriber and cancels it (and this command) if the caller leaves.
+        val tail = BoundedTerminalOutput()
+        executeCommandFlow(sessionId, command).collect { event ->
+            tail.append(event)
         }
-
-        // 等待收集器准备就绪
-        collectorReady.await()
-        
-        // 直接向指定会话发送命令，不切换当前会话
-        terminalManager.sendCommandToSession(sessionId, command, commandId)
-
-        val result = deferred.await()
-        
-        job.cancel()
-        
-        return result
+        return tail.preview()
     }
 
     suspend fun executeHiddenCommand(

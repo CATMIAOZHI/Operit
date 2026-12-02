@@ -24,7 +24,7 @@ class CommandSessionCloseTest {
                 )
                 val session = TerminalSessionData(title = "test")
                 val running = CommandHistoryItem("a", "$ ", "less file", "", true)
-                running.outputPages.add("first page")
+                running.appendOutputPage("first page")
                 session.currentExecutingCommand = running
                 session.currentCommandOutput.append("last page")
                 session.rawBuffer.append(" tail without newline")
@@ -41,6 +41,8 @@ class CommandSessionCloseTest {
                 assertTrue(events.all { it.isCompleted && it.terminationReason == "session_closed" })
                 assertTrue(events.first().outputChunk.contains("first page\nlast page"))
                 assertTrue(events.first().outputChunk.contains("last page tail without newline\nclosed"))
+                assertEquals(events.first().outputChunk, running.output)
+                assertEquals(0, running.completedOutput.length)
                 assertFalse(running.isExecuting)
                 assertNull(session.currentExecutingCommand)
                 assertTrue(session.commandQueue.isEmpty())

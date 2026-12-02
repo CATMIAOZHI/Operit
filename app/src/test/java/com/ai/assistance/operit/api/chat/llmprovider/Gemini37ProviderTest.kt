@@ -45,6 +45,24 @@ import org.junit.Test
 import org.mockito.Mockito
 
 class Gemini37ProviderTest {
+    @Test fun replaySnapshotsDoNotSplitOrMutateAContinuingTextPart() {
+        val accumulator = GeminiReplayContentAccumulator()
+        fun add(parts: String) = accumulator.appendContent(JSONObject("""{"parts":[$parts]}"""))
+        add("""{"thought":true,"text":"a"},{"thought":true,"text":"b"},{"text":"signed","thoughtSignature":"s"}""")
+        add("""{"text":"c"},{"text":"d"}""")
+        val first = requireNotNull(accumulator.buildInterruptedContentOrNull()).getJSONArray("parts")
+        add("""{"text":"e"},{"functionCall":{"name":"tool","args":{}}},{"text":"f"},{"text":"g"}""")
+        val full = requireNotNull(accumulator.buildContentOrNull()).getJSONArray("parts")
+        assertEquals(3, first.length())
+        assertEquals("ab", first.getJSONObject(0).getString("text"))
+        assertEquals("s", first.getJSONObject(1).getString("thoughtSignature"))
+        assertEquals("cd", first.getJSONObject(2).getString("text"))
+        assertEquals(5, full.length())
+        assertEquals("cde", full.getJSONObject(2).getString("text"))
+        assertTrue(full.getJSONObject(3).has("functionCall"))
+        assertEquals("fg", full.getJSONObject(4).getString("text"))
+    }
+
     @Test fun interruptedReplayKeepsSignatureButExcludesUnexecutedTool() {
         val accumulator = GeminiReplayContentAccumulator()
         accumulator.appendContent(JSONObject("""{"role":"model","parts":[

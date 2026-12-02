@@ -13,52 +13,70 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 class ChatRuntimeHolder private constructor(context: Context) {
     private val appContext = context.applicationContext
     private val runtimeScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val cores = ConcurrentHashMap<ChatRuntimeSlot, ChatServiceCore>()
+    private val mainCore = ChatServiceCore(appContext, runtimeScope, selectionMode = ChatSelectionMode.FOLLOW_GLOBAL)
+    private val _floatingCore = MutableStateFlow<ChatServiceCore?>(null)
+    val floatingCore = _floatingCore.asStateFlow()
+    private val pendingSync = ConcurrentHashMap<ChatRuntimeSlot, PendingSync>()
     private val _activeConversationCount = MutableStateFlow(0)
     val activeConversationCount: StateFlow<Int> = _activeConversationCount.asStateFlow()
     private val _currentSessionToolCount = MutableStateFlow(0)
     val currentSessionToolCount: StateFlow<Int> = _currentSessionToolCount.asStateFlow()
 
     init {
-        ChatRuntimeSlot.values().forEach { slot ->
-            getCore(slot)
-        }
-        setupCrossSessionSync()
         observeStats()
-        observeRuntimeHooks()
+        observeRuntimeHooks(ChatRuntimeSlot.MAIN, mainCore)
     }
 
+    @Synchronized
     fun getCore(slot: ChatRuntimeSlot): ChatServiceCore {
-        return cores.getOrPut(slot) {
-            ChatServiceCore(
-                context = appContext,
-                coroutineScope = runtimeScope,
-                selectionMode = when (slot) {
-                    ChatRuntimeSlot.MAIN -> ChatSelectionMode.FOLLOW_GLOBAL
-                    ChatRuntimeSlot.FLOATING -> ChatSelectionMode.LOCAL_ONLY
-                }
-            )
+        getExistingCore(slot)?.let { return it }
+        val core = ChatServiceCore(appContext, runtimeScope, selectionMode = ChatSelectionMode.LOCAL_ONLY)
+        _floatingCore.value = core
+        setupCrossSessionSync()
+        observeRuntimeHooks(slot, core)
+        return core
+    }
+
+    fun getExistingCore(slot: ChatRuntimeSlot): ChatServiceCore? =
+        if (slot == ChatRuntimeSlot.MAIN) mainCore else floatingCore.value
+
+    fun streamingChatIdsNow(): Set<String> =
+        mainCore.activeStreamingChatIds.value + floatingCore.value?.activeStreamingChatIds?.value.orEmpty()
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun <T> observeFloating(empty: T, select: (ChatServiceCore) -> Flow<T>): Flow<T> =
+        floatingCore.flatMapLatest { core -> core?.let(select) ?: flowOf(empty) }
+
+    fun isQuiet(chatId: String): Boolean {
+        fun quiet(core: ChatServiceCore) = chatId !in core.activeStreamingChatIds.value && !core.isSummarizingChat(chatId)
+        return quiet(mainCore) && floatingCore.value?.let(::quiet) != false
+    }
+
+    fun quietFlow(chatId: String): Flow<Boolean> {
+        fun quiet(core: ChatServiceCore) = combine(core.activeStreamingChatIds, core.summarizingChatFlow(chatId)) {
+            active, summarizing -> chatId !in active && !summarizing
         }
+        return combine(quiet(mainCore), observeFloating(true, ::quiet)) { main, floating -> main && floating }
     }
 
     private fun observeStats() {
-        val mainCore = getCore(ChatRuntimeSlot.MAIN)
-        val floatingCore = getCore(ChatRuntimeSlot.FLOATING)
-
         runtimeScope.launch {
             combine(
                 mainCore.activeStreamingChatIds,
-                floatingCore.activeStreamingChatIds
+                observeFloating(emptySet()) { it.activeStreamingChatIds }
             ) { mainActiveChatIds, floatingActiveChatIds ->
                 (mainActiveChatIds + floatingActiveChatIds).size
             }.collect { count ->
@@ -70,8 +88,8 @@ class ChatRuntimeHolder private constructor(context: Context) {
             combine(
                 mainCore.activeStreamingChatIds,
                 mainCore.currentTurnToolInvocationCountByChatId,
-                floatingCore.activeStreamingChatIds,
-                floatingCore.currentTurnToolInvocationCountByChatId
+                observeFloating(emptySet()) { it.activeStreamingChatIds },
+                observeFloating(emptyMap()) { it.currentTurnToolInvocationCountByChatId }
             ) { mainActiveChatIds, mainCounts, floatingActiveChatIds, floatingCounts ->
                 countCurrentTurnToolsForActiveChats(mainActiveChatIds, mainCounts) +
                     countCurrentTurnToolsForActiveChats(floatingActiveChatIds, floatingCounts)
@@ -87,56 +105,31 @@ class ChatRuntimeHolder private constructor(context: Context) {
         val toolInvocationCountByChatId: Map<String, Int>
     )
 
-    private fun observeRuntimeHooks() {
-        ChatRuntimeSlot.values().forEach { slot ->
-            val core = getCore(slot)
-            val previousStates = mutableMapOf<String, InputProcessingState>()
-            runtimeScope.launch {
-                combine(
-                    core.inputProcessingStateByChatId,
-                    core.activeStreamingChatIds,
-                    core.currentTurnToolInvocationCountByChatId
-                ) { stateByChatId, activeChatIds, toolInvocationCountByChatId ->
-                    RuntimeHookObservation(
-                        stateByChatId = stateByChatId,
-                        activeChatIds = activeChatIds,
-                        toolInvocationCountByChatId = toolInvocationCountByChatId
-                    )
-                }.collect { observation ->
-                    observation.stateByChatId.forEach { (chatId, state) ->
-                        if (chatId == DEFAULT_CHAT_KEY) {
-                            return@forEach
-                        }
-                        if (previousStates[chatId] == state) {
-                            return@forEach
-                        }
-                        previousStates[chatId] = state
-                        ChatRuntimeHookRegistry.dispatchAsync(
-                            event = ChatRuntimeHookEvent.STATE_CHANGED,
-                            context =
-                                ChatRuntimeHookContext(
-                                    context = appContext,
-                                    chatId = chatId,
-                                    slot = slot,
-                                    state = state,
-                                    activeChatIds = observation.activeChatIds,
-                                    currentTurnToolInvocationCount =
-                                        observation.toolInvocationCountByChatId[chatId] ?: 0,
-                                    activeConversationCount = activeConversationCount.value,
-                                    currentSessionToolCount = currentSessionToolCount.value
-                                )
+    private fun observeRuntimeHooks(slot: ChatRuntimeSlot, core: ChatServiceCore) {
+        val previousStates = mutableMapOf<String, InputProcessingState>()
+        runtimeScope.launch {
+            combine(
+                core.inputProcessingStateByChatId,
+                core.activeStreamingChatIds,
+                core.currentTurnToolInvocationCountByChatId
+            ) { states, active, counts -> RuntimeHookObservation(states, active, counts) }.collect { observation ->
+                observation.stateByChatId.forEach { (chatId, state) ->
+                    if (chatId == DEFAULT_CHAT_KEY || previousStates.put(chatId, state) == state) return@forEach
+                    ChatRuntimeHookRegistry.dispatchAsync(
+                        event = ChatRuntimeHookEvent.STATE_CHANGED,
+                        context = ChatRuntimeHookContext(
+                            context = appContext,
+                            chatId = chatId,
+                            slot = slot,
+                            state = state,
+                            activeChatIds = observation.activeChatIds,
+                            currentTurnToolInvocationCount = observation.toolInvocationCountByChatId[chatId] ?: 0,
+                            activeConversationCount = activeConversationCount.value,
+                            currentSessionToolCount = currentSessionToolCount.value
                         )
-                    }
-
-                    val activeStateChatIds = observation.stateByChatId.keys.toSet()
-                    val iterator = previousStates.keys.iterator()
-                    while (iterator.hasNext()) {
-                        val chatId = iterator.next()
-                        if (chatId !in activeStateChatIds) {
-                            iterator.remove()
-                        }
-                    }
+                    )
                 }
+                previousStates.keys.retainAll(observation.stateByChatId.keys)
             }
         }
     }
@@ -214,13 +207,12 @@ class ChatRuntimeHolder private constructor(context: Context) {
         val sourceCore = getCore(sourceSlot)
 
         runtimeScope.launch {
-            sourceCore.currentChatId
-                .collect { chatId ->
-                    if (chatId.isNullOrBlank()) {
-                        return@collect
-                    }
-                    syncChatSelection(sourceSlot, targetSlot, chatId)
-                }
+            combine(sourceCore.currentChatId, sourceCore.getChatHistoryDelegate().initialSelectionResolved) { id, resolved ->
+                id to resolved
+            }.collect { (chatId, resolved) ->
+                if (!chatId.isNullOrBlank()) syncChatSelection(sourceSlot, targetSlot, chatId)
+                else if (resolved) getExistingCore(targetSlot)?.getChatHistoryDelegate()?.confirmInitialSelection()
+            }
         }
     }
 
@@ -231,14 +223,13 @@ class ChatRuntimeHolder private constructor(context: Context) {
      * It is forgotten as soon as the target moves, or after a while if the switch never lands.
      */
     private class PendingSync(val chatId: String, val shown: String?)
-    private val pendingSync = ConcurrentHashMap<ChatRuntimeSlot, PendingSync>()
 
     private fun syncChatSelection(
         sourceSlot: ChatRuntimeSlot,
         targetSlot: ChatRuntimeSlot,
         chatId: String
     ) {
-        val targetCore = getCore(targetSlot)
+        val targetCore = getExistingCore(targetSlot) ?: return
         val shown = targetCore.currentChatId.value
         if (shown == chatId) {
             return

@@ -12,7 +12,6 @@ import com.ai.assistance.operit.data.model.Memory_
 import com.ai.assistance.operit.data.model.DocumentChunk
 import com.ai.assistance.operit.data.model.Embedding
 import com.ai.assistance.operit.data.model.CloudEmbeddingConfig
-import com.ai.assistance.operit.data.model.DimensionCount
 import com.ai.assistance.operit.data.model.EmbeddingDimensionUsage
 import com.ai.assistance.operit.data.model.EmbeddingRebuildProgress
 import com.ai.assistance.operit.data.preferences.MemorySearchSettingsPreferences
@@ -168,10 +167,23 @@ class MemoryRepository(private val context: Context, profileId: String) {
         return expanded.filterTo(linkedSetOf()) { shouldKeepRawLexicalToken(it) }
     }
 
+    private data class SearchMemory(
+        val id: Long,
+        val title: String,
+        val importance: Float,
+        val updatedAt: Long
+    )
+
     private data class TitleMatchCandidate(
-        val memory: Memory,
+        val memory: SearchMemory,
         val matchedTokenCount: Int
     )
+
+    private val lexicalOrder = compareByDescending<TitleMatchCandidate> { it.matchedTokenCount }
+        .thenByDescending { it.memory.importance }
+        .thenByDescending { it.memory.updatedAt }
+
+    private data class SemanticMatch(val id: Long, val importance: Float, val similarity: Float)
 
     private data class SearchScoreParts(
         var matchedKeywordTokenCount: Int = 0,
@@ -180,11 +192,6 @@ class MemoryRepository(private val context: Context, profileId: String) {
         var reverseContainmentScore: Double = 0.0,
         var semanticScore: Double = 0.0,
         var edgeScore: Double = 0.0
-    )
-
-    private data class SearchComputationResult(
-        val memories: List<Memory>,
-        val debug: MemorySearchDebugInfo
     )
 
     private data class ResolvedSearchWeights(
@@ -220,7 +227,7 @@ class MemoryRepository(private val context: Context, profileId: String) {
 
     private fun isFolderPlaceholderMemory(memory: Memory): Boolean {
         val title = memory.title.trim()
-        return title == ".folder_placeholder" ||
+        return title == FOLDER_PLACEHOLDER ||
             title == context.getString(R.string.memory_repository_folder_description_title)
     }
 
@@ -436,30 +443,28 @@ class MemoryRepository(private val context: Context, profileId: String) {
     }
 
     private fun rebuildAllMemoryVectorIndices(onItemIndexed: (() -> Unit)? = null): Int {
-        val memoriesByDimension = memoryBox.all
-            .mapNotNull { memory ->
-                val item = createMemoryIndexItem(memory) ?: return@mapNotNull null
-                val dimension = memory.embedding?.vector?.size ?: return@mapNotNull null
-                dimension to item
-            }
-            .groupBy(
-                keySelector = { it.first },
-                valueTransform = { it.second }
-            )
+        val idsByDimension = mutableMapOf<Int, MutableList<Long>>()
+        memoryBox.forEachMemoryPageItem { memory ->
+            val dimension = memory.embedding?.vector?.size ?: 0
+            if (dimension > 0) idsByDimension.getOrPut(dimension) { mutableListOf() }.add(memory.id)
+        }
 
         currentProfileMemoryIndexFiles().forEach { deleteIndexFileIfExists(it) }
         var indexedCount = 0
 
-        memoriesByDimension.forEach { (dimension, items) ->
+        idsByDimension.forEach { (dimension, ids) ->
             val manager = VectorIndexManager<IndexItem<Long, Long>, Long>(
                 dimensions = dimension,
-                maxElements = items.size.coerceAtLeast(1),
+                maxElements = ids.size,
                 indexFile = memoryIndexFileForDimension(dimension)
             )
-            items.forEach { item ->
-                manager.addItem(item)
-                indexedCount += 1
-                onItemIndexed?.invoke()
+            ids.asSequence().chunked(MEMORY_PAGE_SIZE).forEach { page ->
+                for (memory in memoryBox.get(page)) {
+                    val item = createMemoryIndexItem(memory) ?: continue
+                    manager.addItem(item)
+                    indexedCount += 1
+                    onItemIndexed?.invoke()
+                }
             }
             manager.save()
             manager.close()
@@ -579,28 +584,29 @@ class MemoryRepository(private val context: Context, profileId: String) {
         )
     }
 
-    private fun getSemanticMemoryCandidatesFromIndex(queryEmbedding: Embedding): List<Pair<Memory, Float>> {
+    private fun getSemanticMemoryCandidatesFromIndex(
+        queryEmbedding: Embedding,
+        scopedMemoryIds: Set<Long>
+    ): List<SemanticMatch> {
         val manager = ensureMemoryVectorIndex(queryEmbedding.vector.size) ?: return emptyList()
-        val availableCount = manager.size()
-        if (availableCount <= 0) {
+        val ids = try {
+            val count = manager.size()
+            if (count == 0) return emptyList()
+            manager.findNearest(queryEmbedding.vector, count).asSequence()
+                .map { it.value }.filter { it in scopedMemoryIds }.distinct().toList()
+        } finally {
             manager.close()
-            return emptyList()
         }
-        val nearest = manager.findNearest(
-            queryEmbedding.vector,
-            availableCount
-        )
-        manager.close()
-        if (nearest.isEmpty()) return emptyList()
-
-        val ids = nearest.map { it.value }.distinct()
-        val memoryById = memoryBox.get(ids).filterNotNull().associateBy { it.id }
-        return ids.mapNotNull { memoryId ->
-            val memory = memoryById[memoryId] ?: return@mapNotNull null
-            val memoryEmbedding = memory.embedding ?: return@mapNotNull null
-            if (memoryEmbedding.vector.size != queryEmbedding.vector.size) return@mapNotNull null
-            memory to cosineSimilarity(queryEmbedding, memoryEmbedding)
+        val matches = mutableListOf<SemanticMatch>()
+        ids.asSequence().chunked(MEMORY_PAGE_SIZE).forEach { page ->
+            for (memory in memoryBox.get(page)) {
+                val embedding = memory.embedding ?: continue
+                if (embedding.vector.size == queryEmbedding.vector.size) {
+                    matches.add(SemanticMatch(memory.id, memory.importance, cosineSimilarity(queryEmbedding, embedding)))
+                }
+            }
         }
+        return matches.sortedByDescending { it.similarity }
     }
 
     private fun getSemanticChunkCandidatesFromIndex(
@@ -684,77 +690,30 @@ class MemoryRepository(private val context: Context, profileId: String) {
 
     private fun queryTitleCandidatesByFragments(
         fragments: List<String>,
-        scopedMemories: List<Memory>
+        scopedMemories: Map<Long, SearchMemory>
     ): List<TitleMatchCandidate> {
-        if (fragments.isEmpty() || scopedMemories.isEmpty()) return emptyList()
-
-        val scopedMemoryIds = scopedMemories.map { it.id }.toHashSet()
-        val scopedMemoriesById = scopedMemories.associateBy { it.id }
-
-        val memoryById = mutableMapOf<Long, Memory>()
-        val hitTokensByMemoryId = mutableMapOf<Long, MutableSet<String>>()
-
+        // In a full tie, the first matching fragment and its DB order determine the RRF rank.
+        val hitCounts = mutableMapOf<Long, Int>()
         fragments.forEach { fragment ->
-            val matches = if (fragment.contains('*') && fragment != "*") {
-                scopedMemories.filter { memory ->
-                    textMatchesLexicalToken(memory.title, fragment)
+            if (isWildcardLexicalToken(fragment)) {
+                val regex = buildWildcardRegex(fragment)
+                for (memory in scopedMemories.values) {
+                    if (regex?.containsMatchIn(memory.title) ?: memory.title.contains(fragment, ignoreCase = true)) {
+                        hitCounts[memory.id] = (hitCounts[memory.id] ?: 0) + 1
+                    }
                 }
             } else {
                 memoryBox.query()
                     .contains(Memory_.title, fragment, QueryBuilder.StringOrder.CASE_INSENSITIVE)
-                    .build()
-                    .find()
-            }
-
-            matches.forEach { memory ->
-                if (!scopedMemoryIds.contains(memory.id)) return@forEach
-                val scopedMemory = scopedMemoriesById[memory.id] ?: memory
-                memoryById.putIfAbsent(memory.id, scopedMemory)
-                hitTokensByMemoryId.getOrPut(memory.id) { linkedSetOf() }.add(fragment)
+                    .build().use { query ->
+                        for (id in query.findIds()) {
+                            if (id in scopedMemories) hitCounts[id] = (hitCounts[id] ?: 0) + 1
+                        }
+                    }
             }
         }
-
-        return memoryById.values
-            .map { memory ->
-                TitleMatchCandidate(
-                    memory = memory,
-                    matchedTokenCount = hitTokensByMemoryId[memory.id]?.size ?: 0
-                )
-            }
-            .sortedWith(
-                compareByDescending<TitleMatchCandidate> { it.matchedTokenCount }
-                    .thenByDescending { it.memory.importance }
-                    .thenByDescending { it.memory.updatedAt.time }
-            )
-    }
-
-    private fun queryTagCandidatesByFragments(
-        fragments: List<String>,
-        scopedMemories: List<Memory>
-    ): List<TitleMatchCandidate> {
-        if (fragments.isEmpty() || scopedMemories.isEmpty()) return emptyList()
-
-        return scopedMemories
-            .mapNotNull { memory ->
-                memory.tags.reset()
-                val tagNames = memory.tags.map { it.name }
-                if (tagNames.isEmpty()) return@mapNotNull null
-
-                val matchedTokenCount = fragments.count { fragment ->
-                    tagNames.any { tagName -> textMatchesLexicalToken(tagName, fragment) }
-                }
-                if (matchedTokenCount <= 0) return@mapNotNull null
-
-                TitleMatchCandidate(
-                    memory = memory,
-                    matchedTokenCount = matchedTokenCount
-                )
-            }
-            .sortedWith(
-                compareByDescending<TitleMatchCandidate> { it.matchedTokenCount }
-                    .thenByDescending { it.memory.importance }
-                    .thenByDescending { it.memory.updatedAt.time }
-            )
+        return hitCounts.map { (id, count) -> TitleMatchCandidate(scopedMemories.getValue(id), count) }
+            .sortedWith(lexicalOrder)
     }
     
     /**
@@ -1138,8 +1097,29 @@ class MemoryRepository(private val context: Context, profileId: String) {
         edgeWeight: Float = 0.4f,
         relevanceThreshold: Double = SEARCH_RELEVANCE_THRESHOLD,
         createdAtStartMs: Long? = null,
-        createdAtEndMs: Long? = null
-    ): List<Memory> {
+        createdAtEndMs: Long? = null,
+        limit: Int? = null
+    ): List<Memory> = withContext(Dispatchers.IO) {
+        val ids = searchMemoryIds(query, folderPath, scoreMode, keywordWeight, tagWeight, semanticWeight,
+            edgeWeight, relevanceThreshold, createdAtStartMs, createdAtEndMs, limit)
+        loadMemoriesByIds(ids)
+    }
+
+    internal fun loadMemoriesByIds(ids: List<Long>): List<Memory> = memoryBox.get(ids)
+
+    internal suspend fun searchMemoryIds(
+        query: String,
+        folderPath: String? = null,
+        scoreMode: MemoryScoreMode = MemoryScoreMode.BALANCED,
+        keywordWeight: Float = 10.0f,
+        tagWeight: Float = 0.0f,
+        semanticWeight: Float = 0.5f,
+        edgeWeight: Float = 0.4f,
+        relevanceThreshold: Double = SEARCH_RELEVANCE_THRESHOLD,
+        createdAtStartMs: Long? = null,
+        createdAtEndMs: Long? = null,
+        limit: Int? = null
+    ): List<Long> {
         return runSearchMemoriesWithDebug(
             query = query,
             folderPath = folderPath,
@@ -1150,8 +1130,9 @@ class MemoryRepository(private val context: Context, profileId: String) {
             edgeWeight = edgeWeight,
             relevanceThreshold = relevanceThreshold,
             createdAtStartMs = createdAtStartMs,
-            createdAtEndMs = createdAtEndMs
-        ).memories
+            createdAtEndMs = createdAtEndMs,
+            limit = limit
+        ).finalResultIds
     }
 
     suspend fun searchMemoriesDebug(
@@ -1176,8 +1157,9 @@ class MemoryRepository(private val context: Context, profileId: String) {
             edgeWeight = edgeWeight,
             relevanceThreshold = relevanceThreshold,
             createdAtStartMs = createdAtStartMs,
-            createdAtEndMs = createdAtEndMs
-        ).debug
+            createdAtEndMs = createdAtEndMs,
+            includeDebugCandidates = true
+        )
     }
 
     private suspend fun runSearchMemoriesWithDebug(
@@ -1190,31 +1172,14 @@ class MemoryRepository(private val context: Context, profileId: String) {
         edgeWeight: Float = 0.4f,
         relevanceThreshold: Double = SEARCH_RELEVANCE_THRESHOLD,
         createdAtStartMs: Long? = null,
-        createdAtEndMs: Long? = null
-    ): SearchComputationResult = withContext(Dispatchers.IO) {
+        createdAtEndMs: Long? = null,
+        limit: Int? = null,
+        includeDebugCandidates: Boolean = false
+    ): MemorySearchDebugInfo = withContext(Dispatchers.IO) {
         val normalizedFolderPath = normalizeFolderPath(folderPath)
-
-        val memoriesInScope = if (normalizedFolderPath == null) {
-            if (folderPath == context.getString(R.string.memory_uncategorized)) {
-                memoryBox.all.filter { normalizeFolderPath(it.folderPath) == null }
-            } else {
-                memoryBox.all
-            }
-        } else {
-            getMemoriesByFolderPath(normalizedFolderPath)
-        }
-
-        val searchableMemoriesInScope = memoriesInScope.filterNot(::isFolderPlaceholderMemory)
-
-        val timeFilteredMemoriesInScope = if (createdAtStartMs == null && createdAtEndMs == null) {
-            searchableMemoriesInScope
-        } else {
-            searchableMemoriesInScope.filter { memory ->
-                val createdAtMs = memory.createdAt.time
-                (createdAtStartMs == null || createdAtMs >= createdAtStartMs) &&
-                    (createdAtEndMs == null || createdAtMs <= createdAtEndMs)
-            }
-        }
+        val uncategorized = (normalizedFolderPath ?: folderPath) == context.getString(R.string.memory_uncategorized)
+        val listAll = query.isBlank() || query.trim() == "*"
+        var scopeCount = 0
 
         val keywords = splitSearchKeywords(query)
         val resolvedWeights = resolveSearchWeights(
@@ -1257,7 +1222,7 @@ class MemoryRepository(private val context: Context, profileId: String) {
                 effectiveSemanticWeight = effectiveSemanticWeight,
                 semanticKeywordNormFactor = debugSemanticKeywordNormFactor,
                 effectiveEdgeWeight = effectiveEdgeWeight,
-                memoriesInScopeCount = timeFilteredMemoriesInScope.size,
+                memoriesInScopeCount = scopeCount,
                 keywordMatchesCount = keywordMatchesCount,
                 tagMatchesCount = tagMatchesCount,
                 reverseContainmentMatchesCount = reverseContainmentMatchesCount,
@@ -1270,34 +1235,39 @@ class MemoryRepository(private val context: Context, profileId: String) {
             )
         }
 
-        // 支持通配符搜索：如果查询是 "*"，返回所有记忆（在文件夹过滤后）
-        if (query.trim() == "*") {
-            return@withContext SearchComputationResult(
-                memories = timeFilteredMemoriesInScope,
-                debug = buildDebug(finalResultIds = timeFilteredMemoriesInScope.map { it.id })
+        if (listAll) {
+            val ids = memoryBox.findListedMemoryIds(
+                normalizedFolderPath, uncategorized, context.getString(R.string.memory_repository_folder_description_title),
+                createdAtStartMs, createdAtEndMs
             )
+            scopeCount = ids.size
+            return@withContext buildDebug(finalResultIds = if (limit == null) ids else ids.take(limit.coerceAtLeast(0)))
         }
-
-        if (query.isBlank()) {
-            return@withContext SearchComputationResult(
-                memories = timeFilteredMemoriesInScope,
-                debug = buildDebug(finalResultIds = timeFilteredMemoriesInScope.map { it.id })
-            )
+        val keywordTokensForLexicalMatch = if (keywords.isEmpty()) emptyList() else buildLexicalQueryTokens(query, keywords)
+        val memoriesToSearch = mutableMapOf<Long, SearchMemory>()
+        val tagResults = mutableListOf<TitleMatchCandidate>()
+        memoryBox.forEachMemoryPageItem { memory ->
+            if (!matchesSearchFolder(memory.folderPath, normalizedFolderPath, uncategorized)) return@forEachMemoryPageItem
+            val created = memory.createdAt.time
+            if ((createdAtStartMs != null && created < createdAtStartMs) ||
+                (createdAtEndMs != null && created > createdAtEndMs) || isFolderPlaceholderMemory(memory)) return@forEachMemoryPageItem
+            scopeCount++
+            if (keywords.isNotEmpty()) {
+                val row = SearchMemory(memory.id, memory.title, memory.importance, memory.updatedAt.time)
+                memoriesToSearch[memory.id] = row
+                if (keywordTokensForLexicalMatch.isNotEmpty() && (effectiveTagWeight > 0 || includeDebugCandidates)) {
+                    val names = memory.tags.map { it.name }
+                    val hits = keywordTokensForLexicalMatch.count { token -> names.any { textMatchesLexicalToken(it, token) } }
+                    if (hits > 0) tagResults.add(TitleMatchCandidate(row, hits))
+                }
+            }
         }
-
-        if (keywords.isEmpty()) {
-            return@withContext SearchComputationResult(
-                memories = emptyList(),
-                debug = buildDebug(debugKeywords = emptyList())
-            )
-        }
-        val keywordTokensForLexicalMatch = buildLexicalQueryTokens(query, keywords)
+        if (keywords.isEmpty()) return@withContext buildDebug()
 
         val scores = mutableMapOf<Long, Double>()
         val scorePartsByMemoryId = mutableMapOf<Long, SearchScoreParts>()
-        fun getScoreParts(memoryId: Long): SearchScoreParts {
-            return scorePartsByMemoryId.getOrPut(memoryId) { SearchScoreParts() }
-        }
+        fun getScoreParts(memoryId: Long): SearchScoreParts? =
+            if (includeDebugCandidates) scorePartsByMemoryId.getOrPut(memoryId) { SearchScoreParts() } else null
         com.ai.assistance.operit.util.AppLogger.d(
             "MemoryRepo",
             "search settings => mode=${resolvedWeights.scoreMode}, keyword=${String.format("%.2f", effectiveKeywordWeight)}, " +
@@ -1318,20 +1288,12 @@ class MemoryRepository(private val context: Context, profileId: String) {
             )
         }
 
-        // --- PRE-FILTERING BY FOLDER ---
-        // If a folder path is provided, all subsequent searches will be performed on this subset.
-        // Otherwise, search all memories.
-        val memoriesToSearch = timeFilteredMemoriesInScope
-
         if (memoriesToSearch.isEmpty()) {
             com.ai.assistance.operit.util.AppLogger.d("MemoryRepo", "No memories found in folder '$folderPath' to search.")
-            return@withContext SearchComputationResult(
-                memories = emptyList(),
-                debug = buildDebug(
+            return@withContext buildDebug(
                     debugKeywords = keywords,
                     lexicalTokens = keywordTokensForLexicalMatch,
                     debugSemanticKeywordNormFactor = semanticKeywordNormFactor
-                )
             )
         }
 
@@ -1359,16 +1321,14 @@ class MemoryRepository(private val context: Context, profileId: String) {
                 )
                 val weightedScore = baseScore * memory.importance * effectiveKeywordWeight * coverageMultiplier
                 scores[memory.id] = scores.getOrDefault(memory.id, 0.0) + weightedScore
-                val parts = getScoreParts(memory.id)
-                parts.keywordScore += weightedScore
-                parts.matchedKeywordTokenCount = maxOf(parts.matchedKeywordTokenCount, candidate.matchedTokenCount)
+                getScoreParts(memory.id)?.apply {
+                    keywordScore += weightedScore
+                    matchedKeywordTokenCount = maxOf(matchedKeywordTokenCount, candidate.matchedTokenCount)
+                }
             }
         }
 
-        val tagResults = queryTagCandidatesByFragments(
-            fragments = keywordTokensForLexicalMatch,
-            scopedMemories = memoriesToSearch
-        )
+        tagResults.sortWith(lexicalOrder)
 
         if (tagResults.isNotEmpty()) {
             com.ai.assistance.operit.util.AppLogger.d(
@@ -1387,16 +1347,17 @@ class MemoryRepository(private val context: Context, profileId: String) {
                 )
                 val weightedScore = baseScore * memory.importance * effectiveTagWeight * coverageMultiplier
                 scores[memory.id] = scores.getOrDefault(memory.id, 0.0) + weightedScore
-                val parts = getScoreParts(memory.id)
-                parts.tagScore += weightedScore
-                parts.matchedKeywordTokenCount = maxOf(parts.matchedKeywordTokenCount, candidate.matchedTokenCount)
+                getScoreParts(memory.id)?.apply {
+                    tagScore += weightedScore
+                    matchedKeywordTokenCount = maxOf(matchedKeywordTokenCount, candidate.matchedTokenCount)
+                }
             }
         }
 
         // 2. Reverse Containment Search (Query contains Memory Title)
         // This is crucial for finding "长安大学" within the query "长安大学在西安".
         val reverseContainmentResults =
-                memoriesToSearch.filter { memory -> textMatchesLexicalToken(query, memory.title) }
+                memoriesToSearch.values.filter { memory -> textMatchesLexicalToken(query, memory.title) }
         
         if (reverseContainmentResults.isNotEmpty()) {
             com.ai.assistance.operit.util.AppLogger.d("MemoryRepo", "Reverse containment: ${reverseContainmentResults.size} matches")
@@ -1408,15 +1369,13 @@ class MemoryRepository(private val context: Context, profileId: String) {
                 val baseScore = computeRrfBaseScore(rank)
                 val weightedScore = baseScore * memory.importance * effectiveKeywordWeight
                 scores[memory.id] = scores.getOrDefault(memory.id, 0.0) + weightedScore
-                getScoreParts(memory.id).reverseContainmentScore += weightedScore
+                getScoreParts(memory.id)?.apply { reverseContainmentScore += weightedScore }
             }
         }
 
         // 3. Semantic search (for conceptual matches)
-        val allMemoriesWithEmbedding = memoriesToSearch.filter { it.embedding != null }
         val cloudConfig = searchSettingsPreferences.loadCloudEmbedding()
         val semanticMatchedIds = mutableSetOf<Long>()
-        val scopedMemoryIds = allMemoriesWithEmbedding.map { it.id }.toHashSet()
 
         if (effectiveSemanticWeight > 0.0f && cloudConfig.isReady()) {
             com.ai.assistance.operit.util.AppLogger.d("MemoryRepo", "--- Starting Semantic Search for ${keywords.size} keywords ---")
@@ -1427,11 +1386,7 @@ class MemoryRepository(private val context: Context, profileId: String) {
                     return@forEach
                 }
 
-                val semanticResultsWithScores = getSemanticMemoryCandidatesFromIndex(queryEmbedding)
-                    .asSequence()
-                    .filter { (memory, _) -> scopedMemoryIds.contains(memory.id) }
-                    .sortedByDescending { it.second }
-                    .toList()
+                val semanticResultsWithScores = getSemanticMemoryCandidatesFromIndex(queryEmbedding, memoriesToSearch.keys)
 
                 if (semanticResultsWithScores.isEmpty()) {
                     com.ai.assistance.operit.util.AppLogger.d(
@@ -1441,21 +1396,21 @@ class MemoryRepository(private val context: Context, profileId: String) {
                 } else {
                     com.ai.assistance.operit.util.AppLogger.d(
                         "MemoryRepo",
-                        "Keyword '$keyword': ${semanticResultsWithScores.size} indexed matches (top: ${String.format("%.2f", semanticResultsWithScores.first().second)})"
+                        "Keyword '$keyword': ${semanticResultsWithScores.size} indexed matches (top: ${String.format("%.2f", semanticResultsWithScores.first().similarity)})"
                     )
                 }
 
-                semanticResultsWithScores.forEachIndexed { index, (memory, similarity) ->
+                semanticResultsWithScores.forEachIndexed { index, (id, importance, similarity) ->
                     val rank = index + 1
                     val weightedScore = computeSemanticWeightedScore(
                         rank = rank,
-                        baseImportance = memory.importance,
+                        baseImportance = importance,
                         similarity = similarity,
                         resolvedWeights = resolvedWeights
                     )
-                    scores[memory.id] = scores.getOrDefault(memory.id, 0.0) + weightedScore
-                    getScoreParts(memory.id).semanticScore += weightedScore
-                    semanticMatchedIds.add(memory.id)
+                    scores[id] = scores.getOrDefault(id, 0.0) + weightedScore
+                    getScoreParts(id)?.apply { semanticScore += weightedScore }
+                    if (includeDebugCandidates) semanticMatchedIds.add(id)
                 }
             }
             com.ai.assistance.operit.util.AppLogger.d("MemoryRepo", "--- Semantic Search Completed ---")
@@ -1464,7 +1419,7 @@ class MemoryRepository(private val context: Context, profileId: String) {
         // 4. Graph-based expansion: Boost scores of connected memories based on edge weights
         // Take top-scoring memories as "seed nodes" and propagate scores through edges
         val topMemoriesForExpansion = if (effectiveEdgeWeight > 0.0) {
-            scores.entries.sortedByDescending { it.value }.take(10)
+            rankedMemoryIds(scores, limit = 10)
         } else {
             emptyList()
         }
@@ -1473,8 +1428,8 @@ class MemoryRepository(private val context: Context, profileId: String) {
         val graphPropagationWeight = effectiveEdgeWeight
         val basePropagationScore = 0.03 * effectiveEdgeWeight // Give a minimum score boost for any connection
 
-        topMemoriesForExpansion.forEach { (sourceId, _) ->
-            val sourceMemory = memoriesToSearch.find { it.id == sourceId } ?: return@forEach
+        topMemoriesForExpansion.forEach { sourceId ->
+            val sourceMemory = memoryBox.get(sourceId) ?: return@forEach
             val sourceScore = scores[sourceId] ?: 0.0
             
             // 重置关系缓存以获取最新连接
@@ -1483,24 +1438,24 @@ class MemoryRepository(private val context: Context, profileId: String) {
             
             // Propagate score through outgoing links
             sourceMemory.links.forEach { link ->
-                val targetMemory = link.target.target
-                if (targetMemory != null) {
+                val targetId = link.target.targetId
+                if (targetId != 0L && memoryBox.contains(targetId)) {
                     // 边权重越高，传播的分数越多
                     val propagatedScore = (sourceScore * link.weight * graphPropagationWeight) + basePropagationScore
-                    scores[targetMemory.id] = scores.getOrDefault(targetMemory.id, 0.0) + propagatedScore
-                    getScoreParts(targetMemory.id).edgeScore += propagatedScore
+                    scores[targetId] = scores.getOrDefault(targetId, 0.0) + propagatedScore
+                    getScoreParts(targetId)?.apply { edgeScore += propagatedScore }
                     edgesTraversed++
                 }
             }
             
             // Propagate score through incoming links (backlinks)
             sourceMemory.backlinks.forEach { link ->
-                val targetMemory = link.source.target
-                if (targetMemory != null) {
+                val targetId = link.source.targetId
+                if (targetId != 0L && memoryBox.contains(targetId)) {
                     // 边权重越高，传播的分数越多
                     val propagatedScore = (sourceScore * link.weight * graphPropagationWeight) + basePropagationScore
-                    scores[targetMemory.id] = scores.getOrDefault(targetMemory.id, 0.0) + propagatedScore
-                    getScoreParts(targetMemory.id).edgeScore += propagatedScore
+                    scores[targetId] = scores.getOrDefault(targetId, 0.0) + propagatedScore
+                    getScoreParts(targetId)?.apply { edgeScore += propagatedScore }
                     edgesTraversed++
                 }
             }
@@ -1509,57 +1464,37 @@ class MemoryRepository(private val context: Context, profileId: String) {
             com.ai.assistance.operit.util.AppLogger.d("MemoryRepo", "Graph expansion: ${edgesTraversed} edges traversed")
         }
 
-        // 5. Fuse results using RRF and return sorted list
-        if (scores.isEmpty()) {
-            return@withContext SearchComputationResult(
-                memories = emptyList(),
-                debug = buildDebug(
-                    debugKeywords = keywords,
-                    lexicalTokens = keywordTokensForLexicalMatch,
-                    debugSemanticKeywordNormFactor = semanticKeywordNormFactor,
-                    keywordMatchesCount = keywordResults.size,
-                    tagMatchesCount = tagResults.size,
-                    reverseContainmentMatchesCount = reverseContainmentResults.size,
-                    semanticMatchesCount = semanticMatchedIds.size,
-                    graphEdgesTraversed = edgesTraversed
-                )
-            )
+        val allRanked = if (includeDebugCandidates) rankedMemoryIds(scores) else emptyList()
+        val resultIds = if (includeDebugCandidates) {
+            allRanked.filter { scores.getValue(it) >= effectiveRelevanceThreshold }
+        } else {
+            rankedMemoryIds(scores, limit, effectiveRelevanceThreshold)
         }
-
-        // 添加相关性阈值过滤，避免返回不相关的记忆
-        val filteredScores = scores.entries.filter { it.value >= effectiveRelevanceThreshold }
-
-        com.ai.assistance.operit.util.AppLogger.d("MemoryRepo", "Final results: ${filteredScores.size}/${scores.size} above threshold")
-
-        // 只显示前3个结果的分数
-        val sortedScoresForLogging = scores.entries.sortedByDescending { it.value }
-        val scoredMemoryMap = memoryBox.get(scores.keys.toList()).filterNotNull().associateBy { it.id }
-        sortedScoresForLogging.take(3).forEach { (id, score) ->
-            val memory = scoredMemoryMap[id] ?: memoriesToSearch.find { it.id == id }
-            if (memory != null) {
-                com.ai.assistance.operit.util.AppLogger.d("MemoryRepo", "  Top: [${memory.title}] = ${String.format("%.4f", score)}")
+        val passedCount = if (limit == null) resultIds.size else scores.values.count { it >= effectiveRelevanceThreshold }
+        com.ai.assistance.operit.util.AppLogger.d("MemoryRepo", "Final results: $passedCount/${scores.size} above threshold")
+        val candidateRows = mutableListOf<MemorySearchDebugCandidate>()
+        allRanked.asSequence().chunked(MEMORY_PAGE_SIZE).forEach { page ->
+            val rows = memoryBox.get(page).associateBy { it.id }
+            for (id in page) {
+                val memory = rows[id]
+                val parts = scorePartsByMemoryId.getValue(id)
+                val score = scores.getValue(id)
+                candidateRows.add(MemorySearchDebugCandidate(
+                    memoryId = id,
+                    title = memory?.title ?: "#$id",
+                    folderPath = memory?.folderPath,
+                    matchedKeywordTokenCount = parts.matchedKeywordTokenCount,
+                    keywordScore = parts.keywordScore,
+                    tagScore = parts.tagScore,
+                    reverseContainmentScore = parts.reverseContainmentScore,
+                    semanticScore = parts.semanticScore,
+                    edgeScore = parts.edgeScore,
+                    totalScore = score,
+                    passedThreshold = score >= effectiveRelevanceThreshold
+                ))
             }
         }
-
-        val candidateRows = sortedScoresForLogging.map { (memoryId, totalScore) ->
-            val memory = scoredMemoryMap[memoryId]
-            val parts = scorePartsByMemoryId[memoryId] ?: SearchScoreParts()
-            MemorySearchDebugCandidate(
-                memoryId = memoryId,
-                title = memory?.title ?: "#$memoryId",
-                folderPath = memory?.folderPath,
-                matchedKeywordTokenCount = parts.matchedKeywordTokenCount,
-                keywordScore = parts.keywordScore,
-                tagScore = parts.tagScore,
-                reverseContainmentScore = parts.reverseContainmentScore,
-                semanticScore = parts.semanticScore,
-                edgeScore = parts.edgeScore,
-                totalScore = totalScore,
-                passedThreshold = totalScore >= effectiveRelevanceThreshold
-            )
-        }
-
-        val debugInfo = buildDebug(
+        buildDebug(
             debugKeywords = keywords,
             lexicalTokens = keywordTokensForLexicalMatch,
             debugSemanticKeywordNormFactor = semanticKeywordNormFactor,
@@ -1569,29 +1504,9 @@ class MemoryRepository(private val context: Context, profileId: String) {
             semanticMatchesCount = semanticMatchedIds.size,
             graphEdgesTraversed = edgesTraversed,
             scoredCount = scores.size,
-            passedThresholdCount = filteredScores.size,
+            passedThresholdCount = passedCount,
             candidates = candidateRows,
-            finalResultIds = filteredScores.sortedByDescending { it.value }.map { it.key }
-        )
-
-        if (filteredScores.isEmpty()) {
-            com.ai.assistance.operit.util.AppLogger.d("MemoryRepo", "No memories above relevance threshold")
-            return@withContext SearchComputationResult(
-                memories = emptyList(),
-                debug = debugInfo
-            )
-        }
-
-        val sortedMemoryIds = filteredScores.sortedByDescending { it.value }.map { it.key }
-
-        // Fetch the sorted entities from the database
-        val sortedMemories = memoryBox.get(sortedMemoryIds).filterNotNull()
-
-        // 7. Semantic Deduplication
-        // deduplicateBySemantics(sortedMemories)
-        SearchComputationResult(
-            memories = sortedMemories,
-            debug = debugInfo
+            finalResultIds = resultIds
         )
     }
 
@@ -1827,33 +1742,7 @@ class MemoryRepository(private val context: Context, profileId: String) {
     }
 
     suspend fun getEmbeddingDimensionUsage(): EmbeddingDimensionUsage = withContext(Dispatchers.IO) {
-        val memories = memoryBox.all
-        val chunks = chunkBox.all
-
-        val memoryDimensions = memories
-            .mapNotNull { it.embedding?.vector?.size?.takeIf { dimension -> dimension > 0 } }
-            .groupingBy { it }
-            .eachCount()
-            .entries
-            .sortedByDescending { it.value }
-            .map { DimensionCount(dimension = it.key, count = it.value) }
-
-        val chunkDimensions = chunks
-            .mapNotNull { it.embedding?.vector?.size?.takeIf { dimension -> dimension > 0 } }
-            .groupingBy { it }
-            .eachCount()
-            .entries
-            .sortedByDescending { it.value }
-            .map { DimensionCount(dimension = it.key, count = it.value) }
-
-        EmbeddingDimensionUsage(
-            memoryTotal = memories.size,
-            memoryMissing = memories.count { it.embedding == null || it.embedding!!.vector.isEmpty() },
-            memoryDimensions = memoryDimensions,
-            chunkTotal = chunks.size,
-            chunkMissing = chunks.count { it.embedding == null || it.embedding!!.vector.isEmpty() },
-            chunkDimensions = chunkDimensions
-        )
+        countEmbeddingDimensions(memoryBox, chunkBox)
     }
 
     suspend fun rebuildVectorIndices(onProgress: (EmbeddingRebuildProgress) -> Unit): EmbeddingRebuildProgress = withContext(Dispatchers.IO) {
@@ -1897,12 +1786,16 @@ class MemoryRepository(private val context: Context, profileId: String) {
      * @return 所有唯一的文件夹路径列表。
      */
     suspend fun getAllFolderPaths(): List<String> = withContext(Dispatchers.IO) {
-        val allMemories = memoryBox.all
-        com.ai.assistance.operit.util.AppLogger.d("MemoryRepository", "getAllFolderPaths: Total memories: ${allMemories.size}")
-        val folderPaths = allMemories
-            .map { normalizeFolderPath(it.folderPath) ?: context.getString(R.string.memory_uncategorized) }
-            .distinct()
-            .sorted()
+        val uncategorized = context.getString(R.string.memory_uncategorized)
+        val folderPaths = memoryBox.query().build().use { query ->
+            query.property(Memory_.folderPath)
+                .nullValue("")
+                .distinct(QueryBuilder.StringOrder.CASE_SENSITIVE)
+                .findStrings()
+                .map { normalizeFolderPath(it) ?: uncategorized }
+                .distinct()
+                .sorted()
+        }
         com.ai.assistance.operit.util.AppLogger.d("MemoryRepository", "getAllFolderPaths: Unique folders: $folderPaths")
         folderPaths
     }

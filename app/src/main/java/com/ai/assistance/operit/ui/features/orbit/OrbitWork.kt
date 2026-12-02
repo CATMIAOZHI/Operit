@@ -168,10 +168,7 @@ internal object OrbitWork {
 
     /** Chats in which a reply is being written right now. */
     fun streamingChats(context: Context): Set<String> =
-        com.ai.assistance.operit.api.chat.ChatRuntimeHolder.getInstance(context).let { holder ->
-            com.ai.assistance.operit.api.chat.ChatRuntimeSlot.values()
-                .flatMapTo(hashSetOf()) { holder.getCore(it).activeStreamingChatIds.value }
-        }
+        com.ai.assistance.operit.api.chat.ChatRuntimeHolder.getInstance(context).streamingChatIdsNow()
 
     /**
      * What Orbit is answering right now in [chatIds], one entry per chat with a reply being

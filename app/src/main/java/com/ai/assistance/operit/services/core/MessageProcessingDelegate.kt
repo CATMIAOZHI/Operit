@@ -103,8 +103,9 @@ class MessageProcessingDelegate(
         private val getRuntimeChatHistory: suspend (chatId: String, afterTimestampExclusive: Long?) -> List<ChatMessage>,
         /** The chat's newest user message sent at this time, read alone. */
         private val findLatestUserMessageSentAt: suspend (chatId: String, sentAt: Long) -> ChatMessage?,
-        private val hasUserMessage: suspend (String) -> Boolean,
+        private val hasUserMessage: suspend (String, Long?) -> Boolean,
         private val addMessageToChat: suspend (String, ChatMessage) -> Unit,
+        private val replaceEditedUserMessage: suspend (String, com.ai.assistance.operit.data.model.EditedUserMessage, ChatMessage) -> Boolean,
         /** Drops the old copy of a message sent again, without stopping the turn that sends it. */
         private val removeResentOriginal: suspend (String, Long) -> Unit,
         private val saveCurrentChat: suspend () -> Unit,
@@ -186,7 +187,7 @@ class MessageProcessingDelegate(
     val userMessage: StateFlow<TextFieldValue> = _userMessage.asStateFlow()
     var draftRevision: Long = 0
         private set
-    private val userMessageDraftsByChatId = ConcurrentHashMap<String, TextFieldValue>()
+    private val composerDrafts = ChatComposerDrafts()
     @Volatile
     private var activeDraftChatId: String? = null
 
@@ -849,37 +850,16 @@ class MessageProcessingDelegate(
         AppLogger.d(TAG, "MessageProcessingDelegate初始化: 创建滚动事件流")
     }
 
-    fun setActiveDraftChat(chatId: String?) {
+    fun setActiveDraftChat(chatId: String?, adoptEmpty: Boolean = false) {
         val previousChatId = activeDraftChatId
         if (previousChatId == chatId) {
             return
         }
         draftRevision++
 
-        val currentValue = _userMessage.value
-        if (previousChatId != null) {
-            saveUserMessageDraft(previousChatId, currentValue)
-        }
-
+        val selectedDraft = composerDrafts.switch(previousChatId, chatId, _userMessage.value, adoptEmpty)
         activeDraftChatId = chatId
-        if (chatId == null) {
-            _userMessage.value = TextFieldValue("")
-            return
-        }
-
-        val savedDraft = userMessageDraftsByChatId[chatId]
-        if (savedDraft != null) {
-            _userMessage.value = savedDraft
-            return
-        }
-
-        if (previousChatId == null && currentValue.text.isNotEmpty()) {
-            saveUserMessageDraft(chatId, currentValue)
-            _userMessage.value = currentValue
-            return
-        }
-
-        _userMessage.value = TextFieldValue("")
+        _userMessage.value = selectedDraft
     }
 
     fun updateUserMessage(message: String) {
@@ -895,37 +875,33 @@ class MessageProcessingDelegate(
      * shown yet, it waits as that chat's draft and appears when the chat opens.
      */
     fun setDraftForChat(chatId: String, value: TextFieldValue) {
-        saveUserMessageDraft(chatId, value)
+        composerDrafts.save(chatId, value)
         if (activeDraftChatId == chatId) setUserMessageDraft(value)
     }
 
     fun draftForChat(chatId: String): String =
-        if (activeDraftChatId == chatId) _userMessage.value.text else userMessageDraftsByChatId[chatId]?.text.orEmpty()
+        if (activeDraftChatId == chatId) _userMessage.value.text else composerDrafts.get(chatId)?.text.orEmpty()
 
     fun clearSubmittedDraft(chatId: String, submittedText: String) {
         if (draftForChat(chatId) == submittedText) clearUserMessageDraft(chatId)
     }
 
+    internal fun restoreFirstChatDraft(chatId: String, submittedText: String) {
+        val selected = activeDraftChatId
+        composerDrafts.restoreFirstChatDraft(chatId, submittedText)
+        if (selected == null || selected == chatId) {
+            setUserMessageDraft(composerDrafts.get(selected) ?: TextFieldValue(""))
+        }
+    }
+
     private fun setUserMessageDraft(value: TextFieldValue) {
         if (_userMessage.value != value) draftRevision++
         _userMessage.value = value
-        val chatId = activeDraftChatId
-        if (chatId != null) {
-            saveUserMessageDraft(chatId, value)
-        }
-    }
-
-    private fun saveUserMessageDraft(chatId: String, value: TextFieldValue) {
-        if (value.text.isEmpty()) {
-            userMessageDraftsByChatId.remove(chatId)
-            return
-        }
-
-        userMessageDraftsByChatId[chatId] = value
+        composerDrafts.save(activeDraftChatId, value)
     }
 
     private fun clearUserMessageDraft(chatId: String) {
-        userMessageDraftsByChatId.remove(chatId)
+        composerDrafts.save(chatId, TextFieldValue(""))
         if (activeDraftChatId == chatId) {
             draftRevision++
             _userMessage.value = TextFieldValue("")
@@ -1157,7 +1133,10 @@ class MessageProcessingDelegate(
                     if (e is kotlinx.coroutines.CancellationException) throw e
                 }
             }
-        sendJob.invokeOnCompletion { perfStart.reportIfUnused(it) }
+        sendJob.invokeOnCompletion {
+            turnOptions.replacedUserMessage?.stored?.complete(false)
+            perfStart.reportIfUnused(it)
+        }
         synchronized(chatRuntime) {
             chatRuntime.sendJob = sendJob
             if (chatRuntime.startingJob === starting) chatRuntime.startingJob = null
@@ -1270,7 +1249,8 @@ class MessageProcessingDelegate(
     private suspend fun SendTurn.prepareSend() {
         sendUserMessageStartTime = messageTimingNow()
         // 检查这是否是聊天中的第一条用户消息（忽略AI的开场白）
-        val isFirstMessage = !hasUserMessage(chatId)
+        // An edit replaces its own row and everything after it, so only older user messages count.
+        val isFirstMessage = !hasUserMessage(chatId, turnOptions.replacedUserMessage?.timestamp)
         val titleFallback =
             if (
                 effectivePersistTurn &&
@@ -1279,7 +1259,8 @@ class MessageProcessingDelegate(
                     !turnOptions.isSubTask
             ) {
             fallbackConversationTitle(originalMessageText, attachments).also { fallbackTitle ->
-                updateChatTitle(chatId, fallbackTitle)
+                // An edit may still be refused when it is stored; its chat keeps its title until then.
+                if (turnOptions.replacedUserMessage == null) updateChatTitle(chatId, fallbackTitle)
             }
         } else {
             null
@@ -1361,7 +1342,9 @@ class MessageProcessingDelegate(
         if (shouldAddUserMessageToChat && chatId != null) {
             // 等待消息添加到聊天历史完成，确保getChatHistory()包含新消息
             val addUserMessageStartTime = messageTimingNow()
-            addMessageToChat(chatId, userMessage)
+            val edit = turnOptions.replacedUserMessage
+            if (edit == null) addMessageToChat(chatId, userMessage)
+            else check(replaceEditedUserMessage(chatId, edit, userMessage)) { "The edited message has changed" }
             userMessageAdded = true
             // A message sent again is saved under its own time: it is on its way now.
             com.ai.assistance.operit.core.chat.ChatSendFailures.clear(context, chatId, userMessage.timestamp)
@@ -1376,6 +1359,7 @@ class MessageProcessingDelegate(
                 details = "chatId=$chatId, contentLength=${userMessage.content.length}"
             )
             titleFallback?.let { fallbackTitle ->
+                if (edit != null) updateChatTitle(chatId, fallbackTitle)
                 launchConversationTitleGeneration(
                     chatId = chatId,
                     userText = originalMessageText,
@@ -1492,7 +1476,7 @@ class MessageProcessingDelegate(
                     chatHistory = getRuntimeChatHistory(
                         activeChatId,
                         com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator
-                            .getInstance(context).contextSnapshot(activeChatId)?.historyCutoff,
+                            .getInstance(context).agentIndex(activeChatId)?.historyCutoff,
                     ),
                     workspacePath = workspacePath,
                     workspaceEnv = workspaceEnv,

@@ -56,12 +56,12 @@ internal fun orbitActivityFlow(
 ): kotlinx.coroutines.flow.Flow<OrbitLiveActivity> {
         val holder = ChatRuntimeHolder.getInstance(context)
         val main = holder.getCore(ChatRuntimeSlot.MAIN)
-        val floating = holder.getCore(ChatRuntimeSlot.FLOATING)
         // Taken on the flow's own thread below: the first use reads the subagent store from disk.
         val coordinator by lazy { CollaborationCoordinator.getInstance(context) }
         return combine(
             main.activeStreamingChatIds, main.inputProcessingStateByChatId,
-            floating.activeStreamingChatIds, floating.inputProcessingStateByChatId,
+            holder.observeFloating(emptySet()) { it.activeStreamingChatIds },
+            holder.observeFloating(emptyMap()) { it.inputProcessingStateByChatId },
             OrbitTaskRunner.runningChats,
         ) { mainStreaming, mainStates, floatingStreaming, floatingStates, taskChats ->
             val tasks = taskChats.filterValues { it == orbitId }.keys

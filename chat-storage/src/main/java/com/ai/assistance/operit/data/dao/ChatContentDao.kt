@@ -6,7 +6,6 @@ import androidx.room.Query
 import androidx.room.Transaction
 import com.ai.assistance.operit.data.model.MessageEntity
 import com.ai.assistance.operit.data.model.MessageVariantEntity
-import java.io.ByteArrayOutputStream
 
 // Read UTF-8 as BLOB chunks: SQLite text LENGTH/SUBSTR stop at embedded U+0000, while byte chunks
 // preserve the complete value and still keep every returned row well below CursorWindow size.
@@ -97,6 +96,8 @@ data class ChatRecallPart(val messageId: Long, val chatId: String, val sender: S
 /** Who wrote a reply, without its text. */
 data class ReplyModelRow(val provider: String, val modelName: String)
 
+data class OrbitCardSourceRow(val timestamp: Long, val variantIndex: Int?)
+
 /** How many saved variants a message has besides its original text. */
 data class MessageVariantCountRow(val messageTimestamp: Long, val variantCount: Int)
 
@@ -181,6 +182,31 @@ abstract class ChatContentDao {
     /** When the next row after [timestamp] in [chatId] was written, or null when it is the last. */
     @Query("SELECT MIN(timestamp) FROM messages WHERE chatId=:chatId AND timestamp>:timestamp")
     abstract suspend fun nextMessageAt(chatId: String, timestamp: Long): Long?
+
+    /** The reply that receives tool cards from [source], before the next user row. */
+    @Query("""
+        SELECT MAX(timestamp) FROM messages WHERE chatId=:chatId AND sender='ai'
+        AND displayMode NOT IN ('HIDDEN_PLACEHOLDER','COLLABORATION_EVENT','COLLABORATION_TASK')
+        AND timestamp>=:source AND timestamp<=COALESCE(
+            (SELECT MIN(timestamp) FROM messages WHERE chatId=:chatId AND sender='user' AND timestamp>:source),
+            9223372036854775807)
+    """)
+    abstract suspend fun orbitCardHost(chatId: String, source: Long): Long?
+
+    /** Only possible card sources within the given part of the user turn containing [through]. */
+    @Query("""
+        SELECT m.timestamp, v.variantIndex AS variantIndex FROM messages m
+        LEFT JOIN message_variants v ON v.chatId=m.chatId AND v.messageTimestamp=m.timestamp
+            AND v.variantIndex=m.selectedVariantIndex AND m.selectedVariantIndex!=0
+        WHERE m.chatId=:chatId AND m.sender='ai'
+        AND m.displayMode NOT IN ('HIDDEN_PLACEHOLDER','COLLABORATION_EVENT','COLLABORATION_TASK')
+        AND m.timestamp BETWEEN MAX(:from,COALESCE(
+            (SELECT MAX(timestamp) FROM messages WHERE chatId=:chatId AND sender='user' AND timestamp<=:through),
+            -9223372036854775808)) AND :through
+        AND INSTR(CASE WHEN m.selectedVariantIndex=0 THEN m.content ELSE v.content END,'orbit_card')>0
+        ORDER BY m.timestamp
+    """)
+    abstract suspend fun orbitCardSources(chatId: String, from: Long, through: Long): List<OrbitCardSourceRow>
 
     @Query("""
         SELECT SUBSTR(CAST(COALESCE(v.content,m.content) AS BLOB),:byteOffset+1,32768)
@@ -444,7 +470,7 @@ abstract class ChatContentDao {
     @Query(
         MESSAGE_CONTENT_ROW_QUERY +
             " WHERE chatId = :chatId" +
-            " AND timestamp >= :afterTimestamp" +
+            " AND timestamp BETWEEN :afterTimestamp AND :cutoff" +
             " AND (timestamp > :afterTimestamp OR (timestamp = :afterTimestamp AND messageId > :afterMessageId))" +
             " ORDER BY timestamp ASC, messageId ASC LIMIT :limit"
     )
@@ -453,6 +479,7 @@ abstract class ChatContentDao {
         afterTimestamp: Long,
         afterMessageId: Long,
         limit: Int,
+        cutoff: Long,
     ): List<MessageContentRow>
 
     /**
@@ -465,8 +492,9 @@ abstract class ChatContentDao {
         afterTimestamp: Long,
         afterMessageId: Long,
         limit: Int,
+        cutoff: Long = Long.MAX_VALUE,
     ): List<MessageEntity> =
-        materializeMessages(queryMessagesForChatPageAsc(chatId, afterTimestamp, afterMessageId, limit))
+        materializeMessages(queryMessagesForChatPageAsc(chatId, afterTimestamp, afterMessageId, limit, cutoff))
 
     @Query(
         "SELECT m.messageId, m.timestamp, m.sender, m.roleName, m.displayMode, m.selectedVariantIndex," +
@@ -509,6 +537,15 @@ abstract class ChatContentDao {
             " WHERE chatId = :chatId ORDER BY messageTimestamp ASC, variantIndex ASC"
     )
     protected abstract suspend fun queryVariantsForChat(chatId: String): List<MessageVariantContentRow>
+
+    @Query(
+        MESSAGE_VARIANT_CONTENT_ROW_QUERY +
+            " WHERE chatId = :chatId AND messageTimestamp BETWEEN :afterTimestamp AND :cutoff" +
+            " AND (messageTimestamp > :afterTimestamp OR variantIndex > :afterIndex)" +
+            " ORDER BY messageTimestamp, variantIndex LIMIT :limit"
+    )
+    protected abstract suspend fun queryVariantPage(chatId: String, afterTimestamp: Long,
+        afterIndex: Int, cutoff: Long, limit: Int): List<MessageVariantContentRow>
 
     @Query(
         MESSAGE_VARIANT_CONTENT_ROW_QUERY +
@@ -682,6 +719,50 @@ abstract class ChatContentDao {
     open suspend fun getMessageByTimestamp(chatId: String, timestamp: Long): MessageEntity? =
         queryMessageByTimestamp(chatId, timestamp)?.let { materializeMessage(it) }
 
+    @Transaction
+    open suspend fun replaceUserMessageIfCurrent(
+        chatId: String,
+        timestamp: Long,
+        originalContent: String,
+        expectedTail: TailMark?,
+        admit: () -> Boolean,
+        replaceTail: suspend () -> Unit,
+    ): Boolean {
+        val source = queryMessageByTimestamp(chatId, timestamp) ?: return false
+        if (source.message.sender != "user" || materializeMessage(source).content != originalContent) return false
+        // A message written after the user confirmed the edit must not be deleted with the old tail.
+        if (expectedTail != null && getTailMark(chatId, timestamp) != expectedTail) return false
+        // Last, after every read: a stop that came while they ran still keeps the old history.
+        if (!admit()) return false
+        replaceTail()
+        return true
+    }
+
+    /**
+     * How many rows start at [timestamp], the newest one, how many other versions they have and
+     * which ones are selected: enough to notice a later message, version or version switch.
+     * The selection is a weighted sum, so moving a selection between two rows also changes it.
+     * It starts from the versions table, so only rows that have versions are looked up for it.
+     */
+    data class TailMark(
+        val rowCount: Int,
+        val lastTimestamp: Long?,
+        val variantCount: Int = 0,
+        val selectionSum: Long = 0,
+    )
+
+    @Query(
+        "SELECT COUNT(*) AS rowCount, MAX(timestamp) AS lastTimestamp, " +
+            "(SELECT COUNT(*) FROM message_variants v WHERE v.chatId = :chatId AND v.messageTimestamp >= :timestamp) " +
+            "AS variantCount, " +
+            "COALESCE((SELECT SUM(m.selectedVariantIndex * ((m.timestamp % 1000003) + 1)) FROM " +
+            "(SELECT DISTINCT messageTimestamp AS ts FROM message_variants " +
+            "WHERE chatId = :chatId AND messageTimestamp >= :timestamp) v " +
+            "CROSS JOIN messages m WHERE m.chatId = :chatId AND m.timestamp = v.ts), 0) AS selectionSum " +
+            "FROM messages WHERE chatId = :chatId AND timestamp >= :timestamp"
+    )
+    abstract suspend fun getTailMark(chatId: String, timestamp: Long): TailMark
+
     /** Where a stored message sits, without its text: what saving a newer copy of it needs. */
     data class MessageSlot(val messageId: Long, val orderIndex: Int, val contentEmpty: Boolean)
 
@@ -694,6 +775,11 @@ abstract class ChatContentDao {
     @Transaction
     open suspend fun getVariantsForChat(chatId: String): List<MessageVariantEntity> =
         materializeVariants(queryVariantsForChat(chatId))
+
+    @Transaction
+    open suspend fun getVariantPage(chatId: String, afterTimestamp: Long,
+        afterIndex: Int, cutoff: Long, limit: Int): List<MessageVariantEntity> =
+        materializeVariants(queryVariantPage(chatId, afterTimestamp, afterIndex, cutoff, limit))
 
     @Transaction
     open suspend fun getVariantsForMessages(
@@ -768,16 +854,16 @@ abstract class ChatContentDao {
             return initialChunk.toString(Charsets.UTF_8)
         }
 
-        val content = ByteArrayOutputStream(initialChunk.size * 2)
-        content.write(initialChunk)
-        var startByte = initialChunk.size.toLong() + 1L
-        while (startByte <= contentByteCount) {
-            val chunk = checkNotNull(readChunk(startByte)) { missingMessage }
-            check(chunk.isNotEmpty()) { truncatedMessage }
-            content.write(chunk)
-            startByte += chunk.size
+        check(contentByteCount <= Int.MAX_VALUE) { truncatedMessage }
+        val content = ByteArray(contentByteCount.toInt())
+        initialChunk.copyInto(content)
+        var position = initialChunk.size
+        while (position < content.size) {
+            val chunk = checkNotNull(readChunk(position.toLong() + 1)) { missingMessage }
+            check(chunk.isNotEmpty() && chunk.size <= content.size - position) { truncatedMessage }
+            chunk.copyInto(content, position)
+            position += chunk.size
         }
-        check(content.size().toLong() == contentByteCount) { truncatedMessage }
-        return content.toByteArray().toString(Charsets.UTF_8)
+        return content.toString(Charsets.UTF_8)
     }
 }

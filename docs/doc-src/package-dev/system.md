@@ -292,8 +292,8 @@ const progress = await Tools.System.terminal.poll({ runId: task.runId, yieldMs: 
 `sessionExitCode` 单独表示会话进程的退出码，不等于命令码，未执行的排队命令不会继承它。
 `cancelling` 表示正在收尾。`screen` 是当前终端画面快照，供查看进度条和全屏程序；
 它可能包含先前命令的显示内容，与 `output` 日志分开，每次替换，不追加。
-查询返回最近 12000 字符的尾部快照（`outputMode=tail_snapshot`），不是增量，
-不要将多次查询结果直接拼接。需要完整大日志时，在命令中重定向到文件。
+查询返回 `outputMode=head_tail_snapshot`。快照最多保留 12000 个输出字符，超出后保留开头与结尾，并标明省略的字符数。
+每次查询用新快照替换旧快照。需要完整大日志时，在命令中重定向到文件。
 
 自动化命令经原 Bash 的 `builtin eval` 执行，不创建子 Shell，也不覆盖 `PROMPT_COMMAND`、
 `EXIT` 或 `DEBUG` trap；目录、变量和函数保持持久。`DEBUG`/`ERR` trap 能观察到协议增加的

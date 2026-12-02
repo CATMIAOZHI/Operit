@@ -151,13 +151,18 @@ object MediaPoolManager {
         }
     }
 
-    private val mediaPool = object : LinkedHashMap<String, MediaData>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, MediaData>?): Boolean {
-            val shouldRemove = size > maxPoolSize
-            if (shouldRemove && eldest != null) {
-                AppLogger.d(TAG, "释放媒体内存，保留聊天附件: ${eldest.key}")
-            }
-            return shouldRemove
+    private val mediaPool = LinkedHashMap<String, MediaData>(16, 0.75f, true)
+    private const val MAX_POOL_CHARS = 16 * 1024 * 1024
+
+    /** Called under the pool lock. Larger clips remain readable from their payload file. */
+    private fun cacheMedia(id: String, data: MediaData) {
+        if (data.base64.length > MAX_POOL_CHARS) return
+        mediaPool[id] = data
+        var chars = mediaPool.values.sumOf { it.base64.length.toLong() }
+        val oldest = mediaPool.entries.iterator()
+        while ((chars > MAX_POOL_CHARS || mediaPool.size > maxPoolSize) && oldest.hasNext()) {
+            chars -= oldest.next().value.base64.length
+            oldest.remove()
         }
     }
 
@@ -302,7 +307,7 @@ object MediaPoolManager {
         val loaded = loadOneFromDisk(dir, id) ?: return null
         synchronized(this) {
             if (cacheDir != dir) return null
-            if (indexVersion == version) mediaPool[id] = loaded
+            if (indexVersion == version) cacheMedia(id, loaded)
             return loaded
         }
     }
@@ -352,29 +357,28 @@ object MediaPoolManager {
     }
 
     private fun registerMedia(dir: File?, data: MediaData): String {
+        if (dir == null) return "error"
         val id = UUID.randomUUID().toString()
-        if (dir != null) {
-            // Each registration owns its UUID. Preload discovers an entry by its .meta file,
-            // so publish that marker only after its complete base64 payload is on disk.
-            val marker = File(dir, "$id.meta.tmp")
-            try {
-                File(dir, "$id.b64").bufferedWriter(Charsets.US_ASCII).use { it.write(data.base64) }
-                marker.writeText(data.mimeType)
-                check(marker.renameTo(File(dir, "$id.meta"))) { "Could not publish media $id" }
-            } catch (e: Exception) {
-                marker.delete()
-                deleteFromDisk(dir, id)
-                AppLogger.e(TAG, "保存媒体到磁盘失败: $id", e)
-            }
+        // A successful registration must survive cache eviction. Publish the .meta marker last.
+        val marker = File(dir, "$id.meta.tmp")
+        try {
+            File(dir, "$id.b64").bufferedWriter(Charsets.US_ASCII).use { it.write(data.base64) }
+            marker.writeText(data.mimeType)
+            check(marker.renameTo(File(dir, "$id.meta"))) { "Could not publish media $id" }
+        } catch (e: Exception) {
+            marker.delete()
+            deleteFromDisk(dir, id)
+            AppLogger.e(TAG, "保存媒体到磁盘失败: $id", e)
+            return "error"
         }
         synchronized(this) {
             if (dir == cacheDir) {
-                mediaPool[id] = data
+                cacheMedia(id, data)
                 return id
             }
         }
         // This registration belongs to the old directory.
-        if (dir != null) deleteFromDisk(dir, id)
+        deleteFromDisk(dir, id)
         return "error"
     }
 

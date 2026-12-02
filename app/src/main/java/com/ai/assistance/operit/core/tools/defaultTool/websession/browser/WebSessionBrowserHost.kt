@@ -1056,6 +1056,7 @@ internal class WebSessionBrowserHost(
         val overlayFull = isExpanded && activity == null && overlayFallback && !asideForSystemScreen
         val shown = activity != null || overlayFull
         compose.alpha = if (shown || leaving != null) 1f else 0.01f
+        (webViewHost.currentPage() as? EngineBrowserPage)?.refreshFrameVisibility()
         applyBrowserFocusability()
         if (overlayFull) {
             root.setMinimizedMeasure(false)

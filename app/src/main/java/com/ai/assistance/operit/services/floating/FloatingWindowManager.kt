@@ -85,6 +85,8 @@ import com.ai.assistance.operit.data.model.PromptFunctionType
 import com.ai.assistance.operit.services.FloatingChatService
 import com.ai.assistance.operit.ui.common.displays.RainbowBorderOverlay
 import com.ai.assistance.operit.ui.floating.FloatingChatWindow
+import com.ai.assistance.operit.ui.floating.FloatingComposerTarget
+import com.ai.assistance.operit.ui.floating.FloatingSendResult
 import com.ai.assistance.operit.ui.floating.FloatingMode
 import com.ai.assistance.operit.ui.floating.FloatingWindowTheme
 
@@ -95,10 +97,11 @@ enum class StatusIndicatorStyle {
 
 interface FloatingWindowCallback {
     fun onClose()
-    fun onSendMessage(message: String, promptType: PromptFunctionType = PromptFunctionType.CHAT)
+    fun onSendMessage(target: FloatingComposerTarget, message: String, promptType: PromptFunctionType,
+                      onResult: FloatingSendResult): Boolean
     fun onCancelMessage()
-    fun onAttachmentRequest(request: String)
-    fun onRemoveAttachment(filePath: String)
+    fun onAttachmentRequest(target: FloatingComposerTarget, request: String)
+    fun onRemoveAttachment(target: FloatingComposerTarget, filePath: String)
     fun getMessages(): List<ChatMessage>
     fun getAttachments(): List<AttachmentInfo>
     fun saveState()
@@ -330,14 +333,12 @@ class FloatingWindowManager(
                 onModeChange = { newMode -> switchMode(newMode) },
                 onMove = { dx, dy, scale -> onMove(dx, dy, scale) },
                 saveWindowState = { finishWindowResize(); callback.saveState() },
-                onSendMessage = { message, promptType ->
-                    callback.onSendMessage(message, promptType)
-                },
+                onSendMessage = callback::onSendMessage,
                 onCancelMessage = { callback.onCancelMessage() },
                 onInputFocusRequest = { setFocusable(it) },
                 attachments = callback.getAttachments(),
-                onAttachmentRequest = { callback.onAttachmentRequest(it) },
-                onRemoveAttachment = { callback.onRemoveAttachment(it) },
+                onAttachmentRequest = callback::onAttachmentRequest,
+                onRemoveAttachment = callback::onRemoveAttachment,
                 chatService = context as? FloatingChatService,
                 windowState = state,
                 inputProcessingState = callback.getInputProcessingState()
@@ -883,7 +884,7 @@ class FloatingWindowManager(
         val petTransition = FloatingPetEntry.mode.value == FloatingPetEntryMode.PET ||
             (newMode == FloatingMode.BALL && petPreferences.usePetEntry.value && petPreferences.settings.value.isReady)
         state.petModeTransition.value = petTransition
-        state.currentMode.value = newMode
+        state.setMode(newMode)
         if (newMode == FloatingMode.BALL && petTransition) refreshWindowAndIndicatorVisibility()
         if (newMode != FloatingMode.WINDOW) {
             pendingImeFocusRunnable?.let { mainHandler.removeCallbacks(it) }
