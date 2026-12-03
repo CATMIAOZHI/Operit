@@ -7,7 +7,7 @@
 ## 管理目标
 
 `orbit_goal` 的动作是：
-`create`、`list`、`detail`、`step`、`update`、`pause`、`resume`、`cancel`。
+`create`、`list`、`detail`、`step`、`update`、`pause`、`resume`、`cancel`、`delegate`、`revoke`。
 
 创建时写清目标、计划步骤、预期成果和完成标准。
 用 `orbit_task` 的 `goal_id` 将执行步骤关联到目标。
@@ -19,7 +19,12 @@
 
 修改计划时，先读现有内容，再保存完整的新计划，保留没有被用户改变的部分。
 目标变动要以工具成功后的结果为准。
-后台工作只能读取目标；创建与修改目标要在用户的聊天中进行。
+
+### 委托后台修改目标
+
+用户在聊天中委托某项工作时，用 orbit_goal action=delegate，指定 goal_id、后台 task_id、delegated_action 和 condition；一个动作一条规则，revoke 撤回。
+
+仅汇报进展时用 orbit_goal_note log。用户聊天可从 detail 查看 background_rules。后台根任务先读 detail 的 my_delegation，原样传回该动作的 condition，并在 reason 中写核实的事实。调整计划用 update；暂停还须填 resume_when，单步等待不暂停整个目标。目标暂停后，关联步骤也会停。若要自动恢复，应将 resume 单独委托给仍能运行的独立监控任务。恢复目标后检查各步骤的状态。cancel 需要用户明确要求取消或预先给出可核实的取消条件，沉默或失败不能代替授权。detail 的 background_history 保留最近 20 次后台修改。
 
 ## 状态与暂停
 

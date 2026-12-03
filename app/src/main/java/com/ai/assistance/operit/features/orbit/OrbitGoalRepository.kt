@@ -5,6 +5,8 @@ import com.ai.assistance.operit.data.db.AppDatabase
 import com.ai.assistance.operit.data.model.OrbitGoalEntity
 import com.ai.assistance.operit.data.preferences.OrbitPreferences
 import java.util.UUID
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 internal class OrbitGoalRepository(private val context: Context) {
     val dao = AppDatabase.getDatabase(context).orbitTaskDao()
@@ -24,19 +26,46 @@ internal class OrbitGoalRepository(private val context: Context) {
             ?.let { OrbitRoutines.ensureGoalBriefing(context, it) }
         return checkNotNull(dao.goal(id))
     }
-    suspend fun update(goal: OrbitGoalEntity, title: String, plan: String, state: String) {
+    suspend fun delegate(goal: OrbitGoalEntity, taskId: String, action: String, condition: String?) {
+        OrbitExecutionGate.serialized {
+            if (condition != null) {
+                check(goal.state != "CANCELLED") { "Goal is cancelled" }
+                check(dao.task(taskId)?.orbitId == goal.orbitId) { "Choose a task from this Orbit" }
+            }
+            val rules = OrbitGoalDelegation.rulesAfter(goal, taskId, action, condition)
+            check(dao.saveGoal(goal.copy(backgroundRules = rules, updatedAt = System.currentTimeMillis()), goal.version)) {
+                "The goal changed meanwhile; read it again and retry"
+            }
+        }
+    }
+
+    data class BackgroundChange(val chatId: String, val action: String, val condition: String, val reason: String, val resumeWhen: String)
+
+    suspend fun update(goal: OrbitGoalEntity, title: String, plan: String, state: String, background: BackgroundChange? = null) {
         checkGoalText(title, plan)
         require(state in setOf("ACTIVE", "PAUSED", "CANCELLED")) { "state must be ACTIVE, PAUSED or CANCELLED" }
         check(goal.state != "CANCELLED" || state == "CANCELLED") { "A cancelled goal cannot be changed; create a new goal instead" }
         OrbitExecutionGate.serialized {
-            check(dao.saveGoal(goal.copy(title = title.trim(), plan = plan.trim(), state = state,
+            val history = if (background == null) goal.backgroundHistory else {
+                val scope = checkNotNull(OrbitTaskExecution.resolve(context, background.chatId)) { "This change requires a running task" }
+                check(scope.binding.rootChatId == background.chatId && scope.task.orbitId == goal.orbitId) { "Only the delegated task root can change this goal" }
+                check(goal.state != "CANCELLED") { "Goal is cancelled" }
+                val record = OrbitGoalDelegation.recordedChange(goal, scope.task.id, background.action, background.condition, background.reason, background.resumeWhen)
+                if (title.trim() == goal.title && plan.trim() == goal.plan && state == goal.state) goal.backgroundHistory else record
+            }
+            check(dao.saveGoal(goal.copy(backgroundHistory = history, title = title.trim(), plan = plan.trim(), state = state,
                 updatedAt = System.currentTimeMillis()), goal.version)) { "The goal changed meanwhile; read it again and retry" }
+            if (state != goal.state && state != "ACTIVE") {
+                // The delegated task may be one of the jobs stopped by its own goal change.
+                withContext(NonCancellable) {
+                    dao.tasks(goal.orbitId).filter { it.goalId == goal.id }.forEach {
+                        OrbitTaskRunner.cancelTask(it.id)
+                        OrbitBrowserControl.release(it.id)
+                    }
+                }
+            }
         }
-        if (state != "ACTIVE") dao.tasks(goal.orbitId).filter { it.goalId == goal.id }.forEach {
-            OrbitTaskRunner.cancelTask(it.id)
-            OrbitBrowserControl.release(it.id)
-        }
-        OrbitTaskScheduler.reschedule(context)
+        withContext(NonCancellable) { OrbitTaskScheduler.reschedule(context) }
     }
 
     private fun checkGoalText(title: String, plan: String) {

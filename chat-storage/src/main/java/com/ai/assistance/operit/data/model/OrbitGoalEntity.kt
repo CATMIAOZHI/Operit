@@ -1,5 +1,6 @@
 package com.ai.assistance.operit.data.model
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -14,6 +15,9 @@ data class OrbitGoalEntity(
     val version: Long,
     val createdAt: Long,
     val updatedAt: Long,
+    /** Chat-issued rules keyed by task id and action. */
+    @ColumnInfo(defaultValue = "'{}'") val backgroundRules: String = "{}",
+    @ColumnInfo(defaultValue = "'[]'") val backgroundHistory: String = "[]",
 )
 
 @Entity(tableName = "orbit_artifact_versions", indices = [Index("orbitId"), Index("artifactId"), Index(value = ["actionId"], unique = true),
