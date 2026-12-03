@@ -53,7 +53,12 @@ val LocalOrbitOptionSend = compositionLocalOf<((String, String, () -> Boolean, (
  */
 @Composable
 internal fun OrbitOptionsCard(id: String) {
-    androidx.compose.runtime.key(id) {
+    // Keyed by the set, so a card reused for another set starts from that set's own state.
+    androidx.compose.runtime.key(id) { OrbitOptionsCardContent(id) }
+}
+
+@Composable
+private fun OrbitOptionsCardContent(id: String) {
     val context = LocalContext.current
     // A shared picture waits for the saved options, so it shows them and which one was sent.
     var loaded by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -67,7 +72,7 @@ internal fun OrbitOptionsCard(id: String) {
     }
     com.ai.assistance.operit.ui.common.markdown.MarkdownSnapshotWork(!loaded)
     val chatId = com.ai.assistance.operit.ui.common.dynamicui.LocalDynamicUiOwner.current?.chatId
-    val set = optionSet?.takeIf { chatId == null || it.chatId == chatId } ?: return@key
+    val set = optionSet?.takeIf { chatId == null || it.chatId == chatId } ?: return
     val send = LocalOrbitOptionSend.current
     val colors = MaterialTheme.colorScheme
     val used = set.chosen >= 0
@@ -139,6 +144,5 @@ internal fun OrbitOptionsCard(id: String) {
                 }
             }
         }
-    }
     }
 }
