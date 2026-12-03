@@ -346,8 +346,11 @@ class OrbitPreferences private constructor(context: Context) {
         var added = false
         dataStore.edit { preferences ->
             val owners = JSONObject(preferences[CHAT_OWNERS] ?: "{}")
-            check(!owners.has(chatId) || owners.getString(chatId) == orbitId)
-            added = !owners.has(chatId)
+            if (owners.has(chatId)) {
+                check(owners.getString(chatId) == orbitId)
+                return@edit
+            }
+            added = true
             owners.put(chatId, orbitId)
             preferences[CHAT_OWNERS] = owners.toString()
         }
@@ -443,14 +446,17 @@ class OrbitPreferences private constructor(context: Context) {
     }
 
     suspend fun inheritChat(parentChatId: String, childChatId: String) {
+        var changed = false
         updateOrbits { orbits ->
             val owner = orbits.firstOrNull { it.chatId == parentChatId || parentChatId in it.ownedChatIds }
                 ?: return@updateOrbits orbits
             check(orbits.none { it.id != owner.id && (it.chatId == childChatId || childChatId in it.ownedChatIds) })
+            if (childChatId == owner.chatId || childChatId in owner.ownedChatIds) return@updateOrbits orbits
+            changed = true
             orbits.map { if (it.id == owner.id) it.copy(ownedChatIds = it.ownedChatIds + childChatId) else it }
         }
         // Code that cannot suspend reads the snapshot; make the inherited owner visible to it right away.
-        current()
+        if (changed) current()
     }
 
     suspend fun addSideChat(orbitId: String, chatId: String, title: String, forkOrigin: OrbitChatOrigin? = null) {
@@ -618,14 +624,19 @@ class OrbitPreferences private constructor(context: Context) {
             val previous = decodeOrbits(preferences[ORBITS])
             val updated = transform(previous)
             val owners = JSONObject(preferences[CHAT_OWNERS] ?: "{}")
+            var ownersChanged = false
             (previous + updated).forEach { orbit ->
                 (orbit.ownedChatIds + orbit.chatId).forEach { chatId ->
-                    check(!owners.has(chatId) || owners.getString(chatId) == orbit.id)
-                    owners.put(chatId, orbit.id)
+                    if (owners.has(chatId)) {
+                        check(owners.getString(chatId) == orbit.id)
+                    } else {
+                        owners.put(chatId, orbit.id)
+                        ownersChanged = true
+                    }
                 }
             }
-            preferences[CHAT_OWNERS] = owners.toString()
-            preferences[ORBITS] = encodeOrbits(updated)
+            if (ownersChanged) preferences[CHAT_OWNERS] = owners.toString()
+            if (updated != previous) preferences[ORBITS] = encodeOrbits(updated)
         }
     }
 

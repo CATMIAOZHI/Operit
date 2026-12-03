@@ -995,8 +995,8 @@ class ConversationService(
             // In an Orbit's chats, its subagents' included, {{char}} is the Orbit's own name, never
             // a main-app role card's.
             val orbitName = if (orbitSpace != null || orbitParts != null) {
-                runCatching { com.ai.assistance.operit.features.orbit.OrbitMemoryScope.owner(context, chatId) }
-                    .getOrNull()?.let { owner -> owner.name.trim().ifEmpty { "Orbit" } }
+                (role.orbit ?: runCatching { com.ai.assistance.operit.features.orbit.OrbitMemoryScope.owner(context, chatId) }
+                    .getOrNull())?.let { owner -> owner.name.trim().ifEmpty { "Orbit" } }
             } else null
             val aiName = orbitName ?: activeCard?.name ?: context.getString(R.string.app_name)
             // The inherited part was filled in by the parent already and stays as it sent it.

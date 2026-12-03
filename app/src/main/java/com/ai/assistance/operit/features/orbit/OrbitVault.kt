@@ -122,9 +122,15 @@ internal object OrbitVault {
     val version: StateFlow<Int> = changes
     private val locks = ConcurrentHashMap<String, Mutex>()
     private val refreshLocks = ConcurrentHashMap<String, Mutex>()
+    private class EntriesCache(val digest: ByteArray, val entries: List<Entry>)
+    private val entriesCache = ConcurrentHashMap<String, EntriesCache>()
+    private fun sha256(bytes: ByteArray): ByteArray = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
 
     private fun store(context: Context, orbitId: String) = OrbitSecretFile.forOrbit(context, orbitId, "vault")
     private fun lock(orbitId: String) = locks.computeIfAbsent(orbitId) { Mutex() }
+    private suspend fun requireActiveOrbit(context: Context, orbitId: String) {
+        com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(context).requireModelOwner(orbitId)
+    }
 
     /** https only; the host decides which pages and requests a value may reach. */
     fun httpsHost(url: String): String? = runCatching { Uri.parse(url.trim()) }.getOrNull()
@@ -152,9 +158,19 @@ internal object OrbitVault {
     }
 
     private fun read(context: Context, orbitId: String): List<Entry> {
-        val text = store(context, orbitId).read() ?: return emptyList()
-        val array = JSONObject(text).optJSONArray("entries") ?: return emptyList()
-        return (0 until array.length()).map { i ->
+        val secretFile = store(context, orbitId)
+        val rawBytes = secretFile.readRawBytes() ?: run {
+            entriesCache.remove(orbitId)
+            return emptyList()
+        }
+        val digest = sha256(rawBytes)
+        entriesCache[orbitId]?.takeIf { java.security.MessageDigest.isEqual(it.digest, digest) }?.let { return it.entries }
+        val text = secretFile.decryptBytes(rawBytes)
+        val array = JSONObject(text).optJSONArray("entries") ?: run {
+            entriesCache[orbitId] = EntriesCache(digest, emptyList())
+            return emptyList()
+        }
+        val parsed = (0 until array.length()).map { i ->
             val o = array.getJSONObject(i)
             Entry(o.getString("id"), o.getString("kind"), o.getString("site"), o.optString("username"),
                 o.getString("secret"),
@@ -165,10 +181,16 @@ internal object OrbitVault {
                         auth.optString("refreshToken"), auth.optLong("expiresAt"), auth.optString("authorizationUrl"))
                 }, o.optString("packageName"), o.optBoolean("hookAlways"))
         }
+        entriesCache[orbitId] = EntriesCache(digest, parsed)
+        return parsed
     }
 
     private fun write(context: Context, orbitId: String, entries: List<Entry>) {
-        store(context, orbitId).write(JSONObject().put("entries", JSONArray().apply {
+        entriesCache.remove(orbitId)
+        envCache.remove(orbitId)
+        packageEnvCache.remove(orbitId)
+        val secretFile = store(context, orbitId)
+        secretFile.write(JSONObject().put("entries", JSONArray().apply {
             entries.forEach {
                 put(JSONObject().put("id", it.id).put("kind", it.kind).put("site", it.site).put("username", it.username)
                     .put("secret", it.secret).put("apiHosts", JSONArray(it.apiHosts)).put("placement", it.placement)
@@ -196,6 +218,7 @@ internal object OrbitVault {
             // A package key is masked wherever it could turn up, which a very short one cannot be.
             require(request.packageName.isEmpty() || secret.length >= MIN_ENV_SECRET) { "Too short for a package key" }
             lock(orbitId).withLock {
+                requireActiveOrbit(context, orbitId)
                 val current = read(context, orbitId)
                 val name = username.trim().take(200)
                 val same = if (request.newPassword) null else current.firstOrNull {
@@ -237,6 +260,7 @@ internal object OrbitVault {
         require(secret == null || secret.isNotEmpty() && secret.length <= 4000) { "Empty value" }
         require(envName.isEmpty() || envName.matches(ENV_NAME)) { "Bad variable name" }
         lock(orbitId).withLock {
+            requireActiveOrbit(context, orbitId)
             val current = read(context, orbitId)
             val old = current.firstOrNull { it.id == id } ?: return@withLock null
             require(old.kind == LOGIN || old.kind == API_KEY) { "Only logins and API keys can be updated" }
@@ -277,6 +301,7 @@ internal object OrbitVault {
             require(request.kind == OAUTH)
             OrbitOAuthProtocol.validate(request)
             lock(request.orbitId).withLock {
+                requireActiveOrbit(context, request.orbitId)
                 val current = read(context, request.orbitId)
                 val same = current.firstOrNull {
                     it.kind == OAUTH && it.site == request.site && it.oauth?.clientId == request.clientId
@@ -311,6 +336,7 @@ internal object OrbitVault {
             // The provider may have rotated its refresh token already; finish saving even if the API task was cancelled.
             withContext(kotlinx.coroutines.NonCancellable) {
                 lock(orbitId).withLock update@ {
+                    requireActiveOrbit(context, orbitId)
                     val current = read(context, orbitId)
                     val latest = current.firstOrNull { it.id == id } ?: error("Credential was deleted; use list")
                     // Deletion or a new user authorization wins over an older refresh response.
@@ -368,6 +394,7 @@ internal object OrbitVault {
     suspend fun setHookAlways(context: Context, orbitId: String, id: String, on: Boolean): Boolean =
         withContext(Dispatchers.IO) {
             lock(orbitId).withLock {
+                requireActiveOrbit(context, orbitId)
                 val current = read(context, orbitId)
                 if (current.none { it.id == id }) return@withLock false
                 write(context, orbitId, current.map { if (it.id == id) it.copy(hookAlways = on) else it })
@@ -379,11 +406,15 @@ internal object OrbitVault {
     private class PackageEnvCache(val version: Int, val byPackage: Map<String, List<Entry>>)
     private val packageEnvCache = ConcurrentHashMap<String, PackageEnvCache>()
 
-    /** Drops what is held in memory for [orbitId], once its vault file is gone with the Orbit. */
-    fun forgetCached(orbitId: String) {
-        envCache.remove(orbitId)
-        packageEnvCache.remove(orbitId)
-        changes.value++
+    /** Deletes the vault file and clears all in-memory caches under the same lock so no concurrent read repopulates them. */
+    suspend fun deleteForOrbit(context: Context, orbitId: String) = withContext(Dispatchers.IO) {
+        lock(orbitId).withLock {
+            store(context, orbitId).delete()
+            entriesCache.remove(orbitId)
+            envCache.remove(orbitId)
+            packageEnvCache.remove(orbitId)
+            changes.value++
+        }
     }
 
     /**
@@ -393,14 +424,21 @@ internal object OrbitVault {
     suspend fun packageEnv(context: Context, orbitId: String, packageName: String, use: Boolean = false): Map<String, String> {
         val now = changes.value
         val all = packageEnvCache[orbitId]?.takeIf { it.version == now }?.byPackage
-            ?: entries(context, orbitId).filter { it.kind == API_KEY && it.packageName.isNotEmpty() && it.slot.isNotEmpty() }
-                .groupBy { it.packageName }
-                .mapValues { (_, list) -> list.sortedBy { it.savedAt } }
-                .also {
-                    // Values from before a change are never read again; do not keep them around.
-                    packageEnvCache.entries.removeIf { e -> e.value.version != now }
-                    packageEnvCache[orbitId] = PackageEnvCache(now, it)
+            ?: withContext(Dispatchers.IO) {
+                lock(orbitId).withLock {
+                    val lockedVersion = changes.value
+                    packageEnvCache[orbitId]?.takeIf { it.version == lockedVersion }?.byPackage
+                        ?: read(context, orbitId)
+                            .filter { it.kind == API_KEY && it.packageName.isNotEmpty() && it.slot.isNotEmpty() }
+                            .groupBy { it.packageName }
+                            .mapValues { (_, list) -> list.sortedBy { it.savedAt } }
+                            .also {
+                                // Values from before a change are never read again; do not keep them around.
+                                packageEnvCache.entries.removeIf { e -> e.value.version != lockedVersion }
+                                packageEnvCache[orbitId] = PackageEnvCache(lockedVersion, it)
+                            }
                 }
+            }
         val keys = all[packageName].orEmpty()
         // [use]: the package is being run with these keys, as opposed to checking which it has.
         if (use) keys.forEach { OrbitVaultUsage.record(context, orbitId, it, OrbitVaultUsage.pack(packageName)) }
@@ -414,12 +452,22 @@ internal object OrbitVault {
     suspend fun envKeys(context: Context, orbitId: String): List<String> {
         val now = changes.value
         return envCache[orbitId]?.takeIf { it.version == now }?.secrets
-            // A package's key can show up in that package's output too.
-            ?: entries(context, orbitId).filter { it.envName.isNotEmpty() || it.packageName.isNotEmpty() }
-                // A login's user name goes into the terminal with it; it is masked too when long enough.
-                .flatMap { listOf(it.secret) + if (it.kind == LOGIN) listOf(it.username) else emptyList() }
-                .filter { it.length >= MIN_ENV_SECRET }.distinct()
-                .also { envCache[orbitId] = EnvCache(now, it) }
+            ?: withContext(Dispatchers.IO) {
+                lock(orbitId).withLock {
+                    val lockedVersion = changes.value
+                    envCache[orbitId]?.takeIf { it.version == lockedVersion }?.secrets
+                        // A package's key can show up in that package's output too.
+                        ?: read(context, orbitId)
+                            .filter { it.envName.isNotEmpty() || it.packageName.isNotEmpty() }
+                            // A login's user name goes into the terminal with it; it is masked too when long enough.
+                            .flatMap { listOf(it.secret) + if (it.kind == LOGIN) listOf(it.username) else emptyList() }
+                            .filter { it.length >= MIN_ENV_SECRET }.distinct()
+                            .also {
+                                envCache.entries.removeIf { e -> e.value.version != lockedVersion }
+                                envCache[orbitId] = EnvCache(lockedVersion, it)
+                            }
+                }
+            }
     }
 
     /** Masks each value and the escaped forms a page or snapshot may show it in. */

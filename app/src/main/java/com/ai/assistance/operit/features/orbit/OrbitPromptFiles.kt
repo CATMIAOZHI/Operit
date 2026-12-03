@@ -29,6 +29,7 @@ object OrbitPromptFiles {
     const val MAX_CHARS = 24_000
 
     private val locks = ConcurrentHashMap<String, Mutex>()
+    private val nameLinePattern = Regex("""(?m)^(\h*+[-*]\h*+(?:\*\*)?(?:名字|Name)(?:\*\*)?\h*+[:：]\h*+).*$""")
 
     private fun dir(context: Context, orbitId: String): File =
         OrbitPreferences.getInstance(context).orbitDir(orbitId)
@@ -93,12 +94,11 @@ object OrbitPromptFiles {
     suspend fun syncIdentityName(context: Context, orbitId: String, name: String) {
         identity(context, orbitId) // Makes the file from the template if it is missing.
         val file = File(dir(context, orbitId), IDENTITY_FILE)
-        val pattern = Regex("""(?m)^(\h*+[-*]\h*+(?:\*\*)?(?:名字|Name)(?:\*\*)?\h*+[:：]\h*+).*$""")
         // Read and write under one lock so a save from the editor is not lost.
         withContext(Dispatchers.IO) {
             lock(file).withLock {
                 val current = file.takeIf { it.isFile }?.readText() ?: return@withLock
-                val match = pattern.find(current) ?: return@withLock
+                val match = nameLinePattern.find(current) ?: return@withLock
                 val updated = current.replaceRange(match.range, match.groupValues[1] + name)
                 if (updated != current) atomic(file, updated)
             }
