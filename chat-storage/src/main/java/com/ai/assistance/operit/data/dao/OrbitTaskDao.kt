@@ -169,7 +169,7 @@ interface OrbitTaskDao {
         val current = goal(updated.id) ?: return false
         if (current.version != expectedVersion || current.orbitId != updated.orbitId) return false
         updateGoal(updated.copy(version = expectedVersion + 1))
-        if (updated.state != "ACTIVE") tasks(updated.orbitId).filter {
+        if (updated.state != current.state && updated.state != "ACTIVE") tasks(updated.orbitId).filter {
             it.goalId == updated.id && it.state !in setOf("CANCELLED", "DONE")
         }.forEach {
             val state = if (updated.state == "CANCELLED") "CANCELLED" else "PAUSED"
