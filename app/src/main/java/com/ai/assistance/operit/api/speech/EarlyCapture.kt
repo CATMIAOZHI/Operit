@@ -43,11 +43,14 @@ internal object EarlyCapture {
      * Starts keeping the microphone. Returns a token for [stop], or 0 when the microphone could not
      * be opened (for example while another capture holds it on older Android); recognition then
      * starts as before.
+     *
+     * Uses the recognition source, the same one recognizers open by default, so the hand-off matches.
+     * Whether a capture gets real audio while the user is on a call is up to Android's capture policy.
      */
     @SuppressLint("MissingPermission")
     fun start(
         context: Context,
-        audioSource: Int = MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+        audioSource: Int = MediaRecorder.AudioSource.VOICE_RECOGNITION,
     ): Long {
         stop()
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
