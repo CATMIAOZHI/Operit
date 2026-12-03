@@ -885,9 +885,13 @@ object OrbitSpeech {
         RegexOption.IGNORE_CASE,
     )
 
-    /** [splitSteps] off: words after a tool step join the words before, as a channel sends them. */
-    fun of(content: String, splitSteps: Boolean = true): String {
+    /**
+     * [splitSteps] off: words after a tool step join the words before, as a channel sends them.
+     * [remember] off: the result is not kept for the next call (a background pass over many messages).
+     */
+    fun of(content: String, splitSteps: Boolean = true, remember: Boolean = true): String {
         if (!splitSteps) return clean(content, splitSteps = false)
+        if (!remember) return clean(content)
         cleaned[content]?.let { return if (it === unchanged) content else it }
         val result = clean(content)
         cleaned[content] = if (result === content) unchanged else result
@@ -899,8 +903,8 @@ object OrbitSpeech {
      * that is only a card gives [cardOnly]; a reply with nothing to say, or only a card that could
      * not be shown, gives an empty string.
      */
-    fun words(content: String, cardOnly: String): String {
-        val said = of(content)
+    fun words(content: String, cardOnly: String, remember: Boolean = true): String {
+        val said = of(content, remember = remember)
         if (said.isEmpty()) return ""
         var result = said
         val hasFence = result.contains("```")

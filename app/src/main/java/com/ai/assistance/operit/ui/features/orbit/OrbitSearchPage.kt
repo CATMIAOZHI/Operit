@@ -99,16 +99,19 @@ internal object OrbitTalkSearch {
     /**
      * The messages, newest first, whose stored text holds [query] once Markdown marks and spaces
      * are left out: a wide first pass, so nothing a person sees is missed. They are read as pages
-     * need them; typing on or leaving the page stops the reading inside SQLite.
+     * need them; typing on or leaving the page stops the reading inside SQLite. The search index
+     * ([OrbitSearchIndex]) leaves out, without reading them, messages that cannot hold it.
      */
-    fun matches(context: Context, chatIds: List<String>, query: String): OrbitMatchStream {
+    suspend fun matches(context: Context, chatIds: List<String>, query: String): OrbitMatchStream {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return OrbitMatchStream(context, emptyList(), "0")
         val (condition, patterns) = buildSqlCondition(trimmed)
         val test = "sender IN ('user','ai')" +
             " AND displayMode NOT IN ('HIDDEN_PLACEHOLDER','COLLABORATION_EVENT','COLLABORATION_TASK')" +
             " AND $condition"
-        return OrbitMatchStream(context, chatIds, test, patterns)
+        OrbitSearchIndex.warm(context)
+        val index = OrbitSearchIndex.filter(context, trimmed.replace(spaces, " "))
+        return OrbitMatchStream(context, chatIds, test, patterns, index?.first, index?.second.orEmpty())
     }
 
     /**
@@ -241,6 +244,8 @@ internal fun OrbitSearchPage(
 ) {
     val context = LocalContext.current
     val chatIds = orbit.talkChatIds
+    // New messages are indexed while the user starts typing.
+    LaunchedEffect(active) { if (active) OrbitSearchIndex.warm(context) }
     val mainTitle = stringResource(R.string.orbit_chats_main)
     val titles = remember(orbit.chatId, orbit.sideChats, mainTitle) {
         mapOf(orbit.chatId to mainTitle) + orbit.sideChats.associate { it.chatId to it.title }
