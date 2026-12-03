@@ -491,11 +491,12 @@ internal object OrbitVaultTools {
                 code >= 500 -> "The service had an error; try again later."
                 else -> "The service rejected the request; read body for the reason."
             }
+            val redactor = OrbitVault.redactor(secrets)
             return JSONObject().put("status", code).put("http_ok", code in 200..299)
                 .put("placement", e.placement).put("host", parsed.host).put("next_step", next)
-                .put("content_type", OrbitVault.redact(response.header("Content-Type").orEmpty(), secrets))
-                .apply { response.header("Location")?.let { put("redirect", OrbitVault.redact(it, secrets)) } }
-                .put("body", OrbitVault.redact(text, secrets, MAX_RESPONSE))
+                .put("content_type", redactor.redact(response.header("Content-Type").orEmpty()))
+                .apply { response.header("Location")?.let { put("redirect", redactor.redact(it)) } }
+                .put("body", redactor.redact(text, MAX_RESPONSE))
                 .put("truncated", cut || text.length > MAX_RESPONSE)
                 .apply { if (cut) put("body_chars", "more than ${text.length}") else if (text.length > MAX_RESPONSE) put("body_chars", text.length) }
         }

@@ -104,26 +104,80 @@ internal object OrbitTalkSearch {
     fun matches(context: Context, chatIds: List<String>, query: String): OrbitMatchStream {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return OrbitMatchStream(context, emptyList(), "0")
-        val bare = trimmed.filterNot { it in marks || it.isWhitespace() }
-        // A search made only of such marks (say "#") is looked for as typed.
-        fun escape(s: String) = s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        val patterns: List<String>
-        val condition: String
-        if (bare.isNotEmpty()) {
-            val text = ignoredInSql.fold("content") { sql, ch -> "REPLACE($sql,$ch,'')" }
-            // A link's address sits between words a person reads as one ("看[文档](…)说明"), so a
-            // message with a link may also hold the words in order with anything between them.
-            val inOrder = bare.codePoints().toArray().joinToString("%", "%", "%") { escape(String(Character.toChars(it))) }
-            patterns = listOf("%" + escape(bare) + "%", inOrder)
-            condition = "($text LIKE ? ESCAPE '\\' OR (INSTR(content,'](')>0 AND $text LIKE ? ESCAPE '\\'))"
-        } else {
-            patterns = listOf("%" + escape(trimmed) + "%")
-            condition = "content LIKE ? ESCAPE '\\'"
-        }
+        val (condition, patterns) = buildSqlCondition(trimmed)
         val test = "sender IN ('user','ai')" +
             " AND displayMode NOT IN ('HIDDEN_PLACEHOLDER','COLLABORATION_EVENT','COLLABORATION_TASK')" +
             " AND $condition"
         return OrbitMatchStream(context, chatIds, test, patterns)
+    }
+
+    /**
+     * Builds an equivalent SQLite predicate for [trimmed] with cheap pre-filtering:
+     * 1. Up to 3 case-safe anchor character `INSTR` checks short-circuit non-matching rows before
+     *    any `LIKE` or nested `REPLACE` runs.
+     * 2. A direct `content LIKE ?` short-circuits ordinary matches with zero `REPLACE` copies.
+     * 3. Only rows that contain all anchor characters but are interrupted by Markdown marks or
+     *    whitespace fall through to the 12x `REPLACE` checks.
+     */
+    internal fun buildSqlCondition(trimmed: String): Pair<String, List<String>> {
+        val bare = trimmed.filterNot { it in marks || it.isWhitespace() }
+        // A search made only of such marks (say "#") is looked for as typed.
+        fun escape(s: String) = s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        if (bare.isEmpty()) {
+            return "content LIKE ? ESCAPE '\\'" to listOf("%" + escape(trimmed) + "%")
+        }
+        val codePoints = bare.codePoints().toArray()
+        val text = ignoredInSql.fold("content") { sql, ch -> "REPLACE($sql,$ch,'')" }
+        val barePattern = "%" + escape(bare) + "%"
+        // A link's address sits between words a person reads as one ("看[文档](…)说明"), so a
+        // message with a link may also hold the words in order with anything between them.
+        val inOrder = codePoints.joinToString("%", "%", "%") { escape(String(Character.toChars(it))) }
+        // SQLite LIKE truncates patterns at NUL while INSTR is length-aware; keep the original
+        // predicate verbatim when a query contains NUL.
+        if (bare.indexOf('\u0000') >= 0) {
+            return "($text LIKE ? ESCAPE '\\' OR (INSTR(content,'](')>0 AND $text LIKE ? ESCAPE '\\'))" to
+                listOf(barePattern, inOrder)
+        }
+        val anchorClauses = ArrayList<String>(3)
+        val anchorArgs = ArrayList<String>(6)
+        selectAnchors(codePoints).forEach { cp ->
+            if (cp < 128 && (cp in 'A'.code..'Z'.code || cp in 'a'.code..'z'.code)) {
+                val lower = Character.toLowerCase(cp).toChar().toString()
+                val upper = Character.toUpperCase(cp).toChar().toString()
+                anchorClauses += "(INSTR(content,?)>0 OR INSTR(content,?)>0)"
+                anchorArgs += lower
+                anchorArgs += upper
+            } else {
+                anchorClauses += "INSTR(content,?)>0"
+                anchorArgs += String(Character.toChars(cp))
+            }
+        }
+        val matchClause = "(content LIKE ? ESCAPE '\\' OR $text LIKE ? ESCAPE '\\' OR (INSTR(content,'](')>0 AND $text LIKE ? ESCAPE '\\'))"
+        val condition = if (anchorClauses.isEmpty()) matchClause else "(${anchorClauses.joinToString(" AND ")} AND $matchClause)"
+        return condition to (anchorArgs + listOf(barePattern, barePattern, inOrder))
+    }
+
+    /** Picks up to 3 distinct code points safe for exact or ASCII-folded `INSTR` pre-filtering. */
+    private fun selectAnchors(codePoints: IntArray): List<Int> {
+        val caselessNonAscii = LinkedHashSet<Int>()
+        val ascii = LinkedHashSet<Int>()
+        for (cp in codePoints) {
+            if (cp < 128) {
+                ascii.add(if (cp in 'A'.code..'Z'.code) cp + 32 else cp)
+            } else if (Character.toLowerCase(cp) == cp && Character.toUpperCase(cp) == cp && Character.toTitleCase(cp) == cp) {
+                caselessNonAscii.add(cp)
+            }
+        }
+        fun spread(pool: List<Int>, limit: Int): List<Int> = when {
+            pool.size <= limit -> pool
+            limit == 1 -> listOf(pool.first())
+            limit == 2 -> listOf(pool.first(), pool.last())
+            else -> listOf(pool.first(), pool[pool.size / 2], pool.last())
+        }
+        val chosen = ArrayList<Int>(3)
+        chosen.addAll(spread(caselessNonAscii.toList(), 3))
+        if (chosen.size < 3) chosen.addAll(spread(ascii.toList(), 3 - chosen.size))
+        return chosen
     }
 
     /**

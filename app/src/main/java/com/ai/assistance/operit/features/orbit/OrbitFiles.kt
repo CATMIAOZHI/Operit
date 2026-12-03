@@ -135,47 +135,108 @@ class OrbitFiles(private val root: File, englishProvider: () -> Boolean = { fals
         Unit
     }
 
+    /** Resolves an existing [root] once without creating it (read-only listings never recreate a deleted Orbit). */
+    private fun resolveExistingBase(): Pair<java.nio.file.Path, java.nio.file.Path>? {
+        val base = runCatching { root.toPath().toRealPath() }.getOrNull() ?: return null
+        return base to base.resolve(SENT)
+    }
+
+    private fun isPathInside(f: File, base: java.nio.file.Path, sentBase: java.nio.file.Path): Boolean {
+        val real = runCatching { f.toPath().toRealPath() }.getOrNull() ?: return false
+        return real.startsWith(base) && !real.startsWith(sentBase)
+    }
+
+    /**
+     * Verifies [f]'s resolved target stays inside [base] (and outside [sentBase]), then reads
+     * metadata and optional title directly from that resolved path in one stat pass.
+     */
+    private fun entryIfInside(
+        p: String,
+        f: File,
+        base: java.nio.file.Path,
+        sentBase: java.nio.file.Path,
+        titles: Boolean,
+    ): Entry? {
+        val real = runCatching { f.toPath().toRealPath() }.getOrNull() ?: return null
+        if (!real.startsWith(base) || real.startsWith(sentBase)) return null
+        val attrs = runCatching {
+            Files.readAttributes(real, java.nio.file.attribute.BasicFileAttributes::class.java)
+        }.getOrNull() ?: return null
+        if (!attrs.isRegularFile) return null
+        val size = attrs.size()
+        val modifiedAt = attrs.lastModifiedTime().toMillis()
+        val title = if (titles && isText(p) && size < 64_000) {
+            runCatching { real.toFile().useLines { titleOf(it, f.nameWithoutExtension) } }.getOrDefault(f.name)
+        } else f.name
+        return Entry(p, size, modifiedAt, title)
+    }
+
     /**
      * Every file, including the fixed files that are still empty templates (size -1). With
      * [includeReview], also the nightly reviews (dreams/) and the alignment state the review keeps.
      * Without [titles], each title is just the file name, so no file is opened (a list of names only).
      */
     suspend fun list(includeReview: Boolean = false, titles: Boolean = true): List<Entry> = io {
-        // Shadows the member below for this listing only; the member reads the title.
-        fun entry(p: String, f: File) = if (titles) this@OrbitFiles.entry(p, f) else Entry(p, f.length(), f.lastModified(), f.name)
+        val resolved = resolveExistingBase()
         val found = mutableListOf<Entry>()
-        SINGLE.forEach { p ->
+        if (resolved == null) {
+            SINGLE.forEach { p -> found += Entry(p, -1, 0, p) }
+            if (includeReview) ALIGNMENT_DATA.forEach { p -> found += Entry(p, -1, 0, p) }
+            return@io found
+        }
+        val (base, sentBase) = resolved
+        fun addSingle(p: String) {
             val f = File(root, p)
-            found += if (f.isFile) entry(p, f) else Entry(p, -1, 0, p)
-        }
-        if (includeReview) {
-            ALIGNMENT_DATA.forEach { p ->
-                val f = File(root, p)
-                found += if (f.isFile) entry(p, f) else Entry(p, -1, 0, p)
+            if (!f.isFile) {
+                found += Entry(p, -1, 0, p)
+                return
             }
-            File(root, "dreams").listFiles()?.filter { it.isFile && DREAM.matches("dreams/${it.name}") }
-                ?.forEach { found += entry("dreams/${it.name}", it) }
+            entryIfInside(p, f, base, sentBase, titles)?.let { found += it }
         }
-        found += peopleLocked(titles)
-        File(root, "memory").listFiles()?.filter { it.isFile && DAILY.matches("memory/${it.name}") }
-            ?.forEach { found += entry("memory/${it.name}", it) }
+        SINGLE.forEach(::addSingle)
+        if (includeReview) {
+            ALIGNMENT_DATA.forEach(::addSingle)
+            File(root, "dreams").listFiles()?.forEach { f ->
+                val p = "dreams/${f.name}"
+                if (DREAM.matches(p)) entryIfInside(p, f, base, sentBase, titles)?.let { found += it }
+            }
+        }
+        found += peopleLocked(base, sentBase, titles)
+        File(root, "memory").listFiles()?.forEach { f ->
+            val p = "memory/${f.name}"
+            if (DAILY.matches(p)) entryIfInside(p, f, base, sentBase, titles)?.let { found += it }
+        }
         val filesRoot = File(root, "files")
-        if (filesRoot.isDirectory) filesRoot.walkTopDown().maxDepth(4).filter { it.isFile }.forEach { f ->
-            val p = "files/" + f.relativeTo(filesRoot).invariantSeparatorsPath
-            if (FILES.matches(p) && p.split('/').none { it.startsWith(".") }) found += entry(p, f)
+        if (filesRoot.isDirectory) {
+            filesRoot.walkTopDown().maxDepth(4)
+                .onEnter { dir -> dir == filesRoot || !dir.name.startsWith(".") }
+                .forEach { f ->
+                    if (f == filesRoot || f.name.startsWith(".")) return@forEach
+                    val p = "files/" + f.relativeTo(filesRoot).invariantSeparatorsPath
+                    if (FILES.matches(p) && p.split('/').none { it.startsWith(".") }) {
+                        entryIfInside(p, f, base, sentBase, titles)?.let { found += it }
+                    }
+                }
         }
-        // Leave out anything a link takes outside Orbit's folder; it could not be opened anyway.
-        found.filter { it.size < 0 || runCatching { inside(File(root, it.path)) }.isSuccess }
+        // Re-check resolved paths before returning so a directory replaced during the scan cannot leak entries.
+        found.filter { it.size < 0 || isPathInside(File(root, it.path), base, sentBase) }
     }
 
     /** Only the person and circle notes (and their indexes), without walking the rest of the folder. */
     suspend fun listPeople(): List<Entry> = io {
-        peopleLocked().filter { runCatching { inside(File(root, it.path)) }.isSuccess }
+        val (base, sentBase) = resolveExistingBase() ?: return@io emptyList()
+        peopleLocked(base, sentBase, titles = true).filter { isPathInside(File(root, it.path), base, sentBase) }
     }
 
-    private fun peopleLocked(titles: Boolean = true): List<Entry> = listOf("memory/people", "memory/groups").flatMap { dir ->
-        File(root, dir).listFiles()?.filter { it.isFile && it.name.endsWith(".md") }
-            ?.map { if (titles) entry("$dir/${it.name}", it) else Entry("$dir/${it.name}", it.length(), it.lastModified(), it.name) }.orEmpty()
+    private fun peopleLocked(
+        base: java.nio.file.Path,
+        sentBase: java.nio.file.Path,
+        titles: Boolean = true,
+    ): List<Entry> = listOf("memory/people", "memory/groups").flatMap { dir ->
+        File(root, dir).listFiles()?.mapNotNull { f ->
+            if (!f.name.endsWith(".md")) return@mapNotNull null
+            entryIfInside("$dir/${f.name}", f, base, sentBase, titles)
+        }.orEmpty()
     }
 
     suspend fun read(path: String): String = io {
