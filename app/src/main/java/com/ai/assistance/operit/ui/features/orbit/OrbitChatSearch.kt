@@ -47,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -944,7 +945,10 @@ private fun FoundRow(
 private fun FavoriteList(orbit: OrbitProfile, onOpen: (String, Long, String?) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val version by OrbitFavorites.version.collectAsState()
+    val version by key(orbit.id) {
+        remember(orbit.id) { OrbitFavorites.versionFor(orbit.id) }
+            .collectAsState(initial = OrbitFavorites.currentVersion(orbit.id))
+    }
     val kept by produceState<List<OrbitFavorites.Favorite>?>(null, orbit.id, version) {
         value = runCatching { OrbitFavorites.list(context, orbit.id) }.getOrDefault(emptyList())
     }

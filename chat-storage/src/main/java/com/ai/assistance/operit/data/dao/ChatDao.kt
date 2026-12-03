@@ -10,6 +10,15 @@ import com.ai.assistance.operit.data.model.CharacterCardChatStats
 import com.ai.assistance.operit.data.model.CharacterGroupChatStats
 import kotlinx.coroutines.flow.Flow
 
+/** 聊天层级轻量投影：避免回忆范围与删除联查拉取整张 chats 表的全部列与排序。 */
+data class ChatHierarchyRow(
+    val id: String,
+    val parentChatId: String?,
+    val isHidden: Boolean,
+    val chatKind: String,
+    val hiddenReason: String?,
+)
+
 /** 聊天DAO接口，定义对聊天表的数据访问方法 */
 @Dao
 interface ChatDao {
@@ -33,6 +42,10 @@ interface ChatDao {
     /** 获取所有聊天（挂起函数版本） */
     @Query("SELECT * FROM chats ORDER BY pinned DESC, displayOrder ASC")
     suspend fun getAllChatsDirectly(): List<ChatEntity>
+
+    /** 仅查询层级关系与可见性相关字段，用于 Orbit 范围计算与删除联动。 */
+    @Query("SELECT id, parentChatId, isHidden, chatKind, hiddenReason FROM chats")
+    suspend fun getChatHierarchyRowsDirectly(): List<ChatHierarchyRow>
 
     /** 获取所有聊天，按真实最后消息时间排列；空聊天回退到创建时间。 */
     @Query(

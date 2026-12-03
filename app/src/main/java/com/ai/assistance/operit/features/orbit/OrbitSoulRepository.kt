@@ -40,8 +40,15 @@ internal class OrbitSoulRepository(private val directory: File, private val avai
         suspend fun removeDirectory(directory: File) = withContext(Dispatchers.IO) {
             // Under the folder's file lock too, so no late write (a task copy) makes it again.
             locks.computeIfAbsent(directory.absolutePath) { Mutex() }.withLock {
-                snapshots.remove(directory.absolutePath)
-                OrbitFiles.withFolderLock(directory) { OrbitFiles.deleteFolderWithoutLinks(directory) }
+                OrbitBoardRepository.withDirectoryDeletion(directory) {
+                    OrbitFavorites.withDirectoryDeletion(directory) {
+                        val deleted = OrbitFiles.withFolderLock(directory) {
+                            OrbitFiles.deleteFolderWithoutLinks(directory)
+                        }
+                        if (deleted) snapshots.remove(directory.absolutePath)
+                        deleted
+                    }
+                }
             }
         }
     }

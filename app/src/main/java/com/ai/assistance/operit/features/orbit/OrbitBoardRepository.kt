@@ -5,6 +5,7 @@ import com.ai.assistance.operit.data.preferences.OrbitPreferences
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
@@ -199,7 +200,79 @@ internal class OrbitBoardRepository(private val directory: File, private val boa
         }
 
         private val locks = ConcurrentHashMap<String, Mutex>()
-        private val flows = ConcurrentHashMap<String, MutableStateFlow<List<Item>?>>()
+        /**
+         * One live list per board file, shared by every repository made for it. Held weakly: the
+         * repositories (and through them the screens watching) keep it alive, and once none is
+         * left the list it holds can be collected; the next one reads the file again.
+         */
+        private val flows = ConcurrentHashMap<String, java.lang.ref.WeakReference<MutableStateFlow<List<Item>?>>>()
+
+        private fun sharedFlow(key: String): MutableStateFlow<List<Item>?> {
+            var shared: MutableStateFlow<List<Item>?>? = null
+            flows.compute(key) { _, ref ->
+                val live = ref?.get()
+                if (live != null) { shared = live; ref }
+                else MutableStateFlow<List<Item>?>(null).let { shared = it; java.lang.ref.WeakReference(it) }
+            }
+            return shared!!
+        }
+        private val WHITESPACE = Regex("\\s+")
+        private const val MAX_CACHE_ENTRY_BYTES = 1024 * 1024
+        private const val MAX_CACHE_TOTAL_BYTES = 4 * 1024 * 1024
+
+        private class BoardCache(val digest: ByteArray, val sizeBytes: Int, val items: List<Item>)
+        private val cacheLock = Any()
+        private val boardCache = LinkedHashMap<String, BoardCache>(16, 0.75f, true)
+        private var cachedBytes = 0L
+
+        private fun sha256(bytes: ByteArray): ByteArray =
+            MessageDigest.getInstance("SHA-256").digest(bytes)
+
+        private fun getCached(key: String): BoardCache? = synchronized(cacheLock) { boardCache[key] }
+
+        private fun removeCached(key: String) = synchronized(cacheLock) {
+            boardCache.remove(key)?.let { cachedBytes -= it.sizeBytes }
+        }
+
+        private fun putCached(key: String, entry: BoardCache) = synchronized(cacheLock) {
+            boardCache.remove(key)?.let { cachedBytes -= it.sizeBytes }
+            if (entry.sizeBytes > MAX_CACHE_ENTRY_BYTES) return@synchronized
+            boardCache[key] = entry
+            cachedBytes += entry.sizeBytes
+            val it = boardCache.entries.iterator()
+            while (cachedBytes > MAX_CACHE_TOTAL_BYTES && boardCache.size > 1 && it.hasNext()) {
+                val eldest = it.next()
+                cachedBytes -= eldest.value.sizeBytes
+                it.remove()
+            }
+        }
+
+        /**
+         * Runs [block] while holding every board lock of [directory] in fixed order, so no concurrent
+         * board read or write can slip between deleting the folder and clearing caches/flows.
+         * Caches and flows are cleared only when [block] succeeds (returns true). The locks stay, so
+         * a repository made before and one made after always share the same lock for a file.
+         */
+        suspend fun withDirectoryDeletion(directory: File, block: suspend () -> Boolean): Boolean {
+            val entries = Board.entries.map { board ->
+                val key = File(directory, board.fileName).absolutePath
+                key to locks.computeIfAbsent(key) { Mutex() }
+            }
+            suspend fun acquire(index: Int): Boolean {
+                if (index == entries.size) {
+                    val deleted = block()
+                    if (deleted) {
+                        entries.forEach { (key, _) ->
+                            removeCached(key)
+                            flows.remove(key)?.get()?.value = emptyList()
+                        }
+                    }
+                    return deleted
+                }
+                return entries[index].second.withLock { acquire(index + 1) }
+            }
+            return acquire(0)
+        }
 
         fun briefFile(directory: File) = File(directory, "FEED_BRIEF.md")
 
@@ -243,8 +316,9 @@ internal class OrbitBoardRepository(private val directory: File, private val boa
     }
 
     private val file = File(directory, board.fileName)
-    private val mutex = locks.computeIfAbsent(file.absolutePath) { Mutex() }
-    private val flow = flows.computeIfAbsent(file.absolutePath) { MutableStateFlow(null) }
+    private val cacheKey = file.absolutePath
+    private val mutex = locks.computeIfAbsent(cacheKey) { Mutex() }
+    private val flow = sharedFlow(cacheKey)
 
     /** The board in its saved order (newest first unless the user moved one). Expired ideas are left out. */
     fun observe(): Flow<List<Item>?> = flow.asStateFlow().onStart { if (flow.value == null) list() }
@@ -253,6 +327,16 @@ internal class OrbitBoardRepository(private val directory: File, private val boa
 
     /** Everything saved, expired ideas included: the user's old answers still teach Orbit their taste. */
     suspend fun listAll(): List<Item> = withContext(Dispatchers.IO) { mutex.withLock { readAll() } }
+
+    /** Reads once under the board lock and returns both the full list and the currently visible items. */
+    suspend fun listAllAndVisible(): Pair<List<Item>, List<Item>> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val all = readAll()
+            val showing = visible(all)
+            publish(showing)
+            all to showing
+        }
+    }
 
     suspend fun get(id: String): Item? = list().firstOrNull { it.id == id }
 
@@ -428,7 +512,7 @@ internal class OrbitBoardRepository(private val directory: File, private val boa
         Board.GOAL_NOTES -> setOf("LOG", "BRIEF")
     }
 
-    private fun checkTitle(value: String) = value.replace(Regex("\\s+"), " ").trim().also {
+    private fun checkTitle(value: String) = value.replace(WHITESPACE, " ").trim().also {
         require(it.isNotEmpty() && it.length <= MAX_TITLE) { "The title must be 1 to $MAX_TITLE characters" }
     }
 
@@ -450,7 +534,7 @@ internal class OrbitBoardRepository(private val directory: File, private val boa
     private fun checkParts(value: List<Part>): List<Part> {
         require(value.size <= MAX_PARTS) { "At most $MAX_PARTS included items" }
         return value.map { part ->
-            val title = part.title.replace(Regex("\\s+"), " ").trim()
+            val title = part.title.replace(WHITESPACE, " ").trim()
             val detail = part.detail.trim()
             require(title.isNotEmpty() && title.length <= MAX_PART_TITLE) { "An included item's title is 1 to $MAX_PART_TITLE characters" }
             require(detail.length <= MAX_PART_DETAIL) { "An included item's detail is at most $MAX_PART_DETAIL characters" }
@@ -462,7 +546,9 @@ internal class OrbitBoardRepository(private val directory: File, private val boa
         mutex.withLock {
             val before = readAll()
             val (items, result) = block(before)
-            atomic(directory, file, JSONArray(items.map(::json)).toString())
+            val bytes = JSONArray(items.map(::json)).toString().toByteArray(Charsets.UTF_8)
+            removeCached(cacheKey)
+            atomicBytes(directory, file, bytes)
             // A post that left the feed (deleted or past the limit) takes its card with it.
             if (board == Board.FEED) {
                 val left = items.mapTo(HashSet()) { it.id }
@@ -489,9 +575,23 @@ internal class OrbitBoardRepository(private val directory: File, private val boa
     }
 
     private fun readAll(): List<Item> {
-        if (!file.isFile) return emptyList()
-        val array = JSONArray(file.readText())
-        return (0 until array.length()).map { item(array.getJSONObject(it)) }
+        if (!file.isFile) {
+            removeCached(cacheKey)
+            return emptyList()
+        }
+        val bytes = Files.readAllBytes(file.toPath())
+        if (bytes.size > MAX_CACHE_ENTRY_BYTES) {
+            removeCached(cacheKey)
+            val array = JSONArray(String(bytes, Charsets.UTF_8))
+            return (0 until array.length()).map { item(array.getJSONObject(it)) }
+        }
+        val digest = sha256(bytes)
+        val cached = getCached(cacheKey)
+        if (cached != null && cached.digest.contentEquals(digest)) return cached.items
+        val array = JSONArray(String(bytes, Charsets.UTF_8))
+        val parsed = (0 until array.length()).map { item(array.getJSONObject(it)) }
+        if (file.isFile) putCached(cacheKey, BoardCache(digest, bytes.size, parsed))
+        return parsed
     }
 
     private fun json(item: Item) = JSONObject().put("id", item.id).put("title", item.title).put("body", item.body)
