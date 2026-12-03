@@ -1288,6 +1288,9 @@ abstract class AppDatabase : RoomDatabase() {
                                     // Never keeps the app from opening its chats; tried again next time.
                                     runCatching { MessageTimeRepair.repair(db) }
                                         .onFailure { android.util.Log.e("AppDatabase", "Message time repair failed", it) }
+                                    // Without it the chat search reads every message the slow way.
+                                    runCatching { ChatSearchIndexTables.ensure(db) }
+                                        .onFailure { android.util.Log.e("AppDatabase", "Chat search index setup failed", it) }
                                 }
                             })
                             .build()
