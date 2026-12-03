@@ -144,8 +144,10 @@ object OrbitCompanion {
         OrbitWeixin.forget(appContext, orbitId)
         // Its vault and forget plan are encrypted outside the Orbit's folder.
         OrbitServiceAccounts.deleteForOrbit(appContext, orbitId)
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { OrbitSecretFile.deleteAllForOrbit(appContext, orbitId) }
-        OrbitVault.forgetCached(orbitId)
+        OrbitVault.deleteForOrbit(appContext, orbitId)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            OrbitSecretFile.deleteAllForOrbit(appContext, orbitId, excludeKinds = setOf("vault"))
+        }
         OrbitMailAccounts.forgetCached(orbitId)
         // Model-only task chats are independent NORMAL nodes, not children in the archive graph.
         val history = com.ai.assistance.operit.data.repository.ChatHistoryManager.getInstance(appContext)

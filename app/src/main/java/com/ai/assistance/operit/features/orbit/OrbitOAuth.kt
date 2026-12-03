@@ -106,7 +106,7 @@ internal object OrbitOAuth {
             .add("grant_type", "authorization_code").add("client_id", request.clientId)
             .add("code", code).add("redirect_uri", redirectUri(context)).add("code_verifier", verifier).build())
         val orbit = OrbitPreferences.getInstance(context).current().orbitForChat(request.chatId)
-        check(orbit?.id == request.orbitId) { "Orbit no longer exists" }
+        check(orbit != null && orbit.id == request.orbitId && !orbit.deleting) { "Orbit no longer exists" }
         val id = OrbitVault.saveOAuth(context, request, tokens)
         OrbitVaultNotice.send(context, checkNotNull(orbit), request, id)
         finishedState.value = state

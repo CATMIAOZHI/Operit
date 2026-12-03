@@ -1272,6 +1272,8 @@ private fun OrbitChatPage(
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 // A subagent's chat is switched to like a side chat, so back leaves the developer
                 // view the same way the top-left button does, with the same slide.
+                val chatCardsIndex = if (devView) null else rememberOrbitChatCardsIndex(currentChatId)
+                val cardVisibleState = rememberUpdatedState(chatOnScreen && stack.isEmpty() && editingFile == null)
                 CompositionLocalProvider(
                     LocalOrbitChatLook provides !devView,
                     com.ai.assistance.operit.ui.features.chat.screens.LocalComposerRouteVisible provides { expected ->
@@ -1320,16 +1322,9 @@ private fun OrbitChatPage(
                     com.ai.assistance.operit.ui.features.chat.components.LocalOrbitUserReactions provides userReactions,
                     // Orbit's browser cards, each where it first showed in the chat.
                     com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatFooter provides
-                        if (devView) null else {
-                            // Covered chats stop redrawing the page picture.
-                            val cardVisible = chatOnScreen && stack.isEmpty() && editingFile == null
-                            remember(currentChatId, cardVisible) {
-                                { color: androidx.compose.ui.graphics.Color, slot: com.ai.assistance.operit.ui.features.chat.components.OrbitCardSlot ->
-                                    androidx.compose.foundation.layout.Column {
-                                        OrbitBrowserCard(currentChatId, color, cardVisible, slot)
-                                        OrbitPhoneCard(currentChatId, color, cardVisible, slot)
-                                    }
-                                }
+                        if (chatCardsIndex == null) null else remember(chatCardsIndex) {
+                            { color: androidx.compose.ui.graphics.Color, slot: com.ai.assistance.operit.ui.features.chat.components.OrbitCardSlot ->
+                                OrbitChatCardsSlot(chatCardsIndex, color, cardVisibleState, slot)
                             }
                         },
                     // In the developer view a subagent row opens that subagent's chat right here.

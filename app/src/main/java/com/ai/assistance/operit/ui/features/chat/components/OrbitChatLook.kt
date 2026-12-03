@@ -116,6 +116,7 @@ val LocalShowHiddenChatRows = compositionLocalOf { false }
  * input and nothing in it sends. [ready] is false while the link is still being read and a side
  * chat might be the channel; it then shows neither the input box nor the WeChat footer.
  */
+@androidx.compose.runtime.Immutable
 class OrbitReadOnlyChannel(val ready: Boolean, val loginExpired: Boolean, val onReconnect: () -> Unit)
 
 val LocalOrbitReadOnlyChannel = compositionLocalOf<OrbitReadOnlyChannel?> { null }
@@ -190,24 +191,88 @@ fun orbitChatTimeRows(rowMessages: List<Pair<String, Long?>>): Map<String, Long>
 /** A message time the way a messenger writes it: "21:03", "昨天 21:03", "星期三 21:03", "10月20日 21:03". */
 fun orbitChatTimeText(context: android.content.Context, time: Long, now: Long = System.currentTimeMillis()): String {
     val locale = java.util.Locale.getDefault()
-    val clock = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(time))
-    fun day(at: Long) = java.util.Calendar.getInstance().apply {
-        timeInMillis = at
-        set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
-        set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+    val tz = java.util.TimeZone.getDefault()
+    val is24Hour = android.text.format.DateFormat.is24HourFormat(context)
+    val date = java.util.Date(time)
+    val clock = OrbitChatTimeFormats.formatTime(context, locale, tz, is24Hour, date)
+    val window = OrbitChatDay.windowFor(now, tz.id)
+    if (window != null) {
+        return when {
+            time >= window.todayStart -> clock
+            time >= window.yesterdayStart -> context.getString(R.string.orbit_chat_time_yesterday, clock)
+            time >= window.sixDaysAgoStart -> "${OrbitChatTimeFormats.formatPattern(locale, tz, is24Hour, "EEEE", date)} $clock"
+            time >= window.yearStart -> "${OrbitChatTimeFormats.formatPattern(locale, tz, is24Hour, "MMMd", date)} $clock"
+            else -> "${OrbitChatTimeFormats.formatPattern(locale, tz, is24Hour, "yMMMd", date)} $clock"
+        }
     }
-    val then = day(time)
-    val today = day(now)
-    val days = Math.round((today.timeInMillis - then.timeInMillis) / 86_400_000.0)
-    fun pattern(skeleton: String) = java.text.SimpleDateFormat(
-        android.text.format.DateFormat.getBestDateTimePattern(locale, skeleton), locale,
-    ).format(java.util.Date(time))
+    val zone = tz.toZoneId()
+    val thenDate = java.time.Instant.ofEpochMilli(time).atZone(zone).toLocalDate()
+    val todayDate = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val days = java.time.temporal.ChronoUnit.DAYS.between(thenDate, todayDate)
     return when {
         days <= 0L -> clock
         days == 1L -> context.getString(R.string.orbit_chat_time_yesterday, clock)
-        days < 7L -> "${pattern("EEEE")} $clock"
-        then.get(java.util.Calendar.YEAR) == today.get(java.util.Calendar.YEAR) -> "${pattern("MMMd")} $clock"
-        else -> "${pattern("yMMMd")} $clock"
+        days < 7L -> "${OrbitChatTimeFormats.formatPattern(locale, tz, is24Hour, "EEEE", date)} $clock"
+        thenDate.year == todayDate.year -> "${OrbitChatTimeFormats.formatPattern(locale, tz, is24Hour, "MMMd", date)} $clock"
+        else -> "${OrbitChatTimeFormats.formatPattern(locale, tz, is24Hour, "yMMMd", date)} $clock"
+    }
+}
+
+/** Per-thread DateFormat cache so scrolling through chat time dividers avoids repeated format/pattern allocations. */
+private object OrbitChatTimeFormats {
+    private class Bucket(
+        var localeTag: String = "",
+        var timeZoneId: String = "",
+        var is24Hour: Boolean = false,
+        var timeFormat: java.text.DateFormat? = null,
+        val patterns: HashMap<String, java.text.SimpleDateFormat> = HashMap(4),
+    )
+
+    private val local = ThreadLocal.withInitial { Bucket() }
+
+    private fun bucket(locale: java.util.Locale, tz: java.util.TimeZone, is24Hour: Boolean): Bucket {
+        val b = local.get()!!
+        val tag = locale.toLanguageTag()
+        if (b.localeTag != tag || b.timeZoneId != tz.id || b.is24Hour != is24Hour) {
+            b.localeTag = tag
+            b.timeZoneId = tz.id
+            b.is24Hour = is24Hour
+            b.timeFormat = null
+            b.patterns.clear()
+        }
+        return b
+    }
+
+    fun formatTime(
+        context: android.content.Context,
+        locale: java.util.Locale,
+        tz: java.util.TimeZone,
+        is24Hour: Boolean,
+        date: java.util.Date,
+    ): String {
+        val b = bucket(locale, tz, is24Hour)
+        val fmt = b.timeFormat ?: android.text.format.DateFormat.getTimeFormat(context).also {
+            it.timeZone = tz
+            b.timeFormat = it
+        }
+        return fmt.format(date)
+    }
+
+    fun formatPattern(
+        locale: java.util.Locale,
+        tz: java.util.TimeZone,
+        is24Hour: Boolean,
+        skeleton: String,
+        date: java.util.Date,
+    ): String {
+        val b = bucket(locale, tz, is24Hour)
+        val fmt = b.patterns.getOrPut(skeleton) {
+            java.text.SimpleDateFormat(
+                android.text.format.DateFormat.getBestDateTimePattern(locale, skeleton),
+                locale,
+            ).apply { timeZone = tz }
+        }
+        return fmt.format(date)
     }
 }
 
@@ -216,12 +281,15 @@ fun orbitChatTimeText(context: android.content.Context, time: Long, now: Long = 
 fun OrbitChatTimeLine(time: Long) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val today = rememberOrbitChatToday(context)
+    val formatEpoch = OrbitChatDay.formatEpoch
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val label = remember(time, today, formatEpoch, locale) { orbitChatTimeText(context, time, now = today) }
     androidx.compose.foundation.layout.Box(
         Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         androidx.compose.material3.Text(
-            text = orbitChatTimeText(context, time, now = today),
+            text = label,
             style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
             color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -235,52 +303,114 @@ fun OrbitChatTimeLine(time: Long) {
  * midnight) and is checked again whenever a screen showing the lines starts.
  */
 internal object OrbitChatDay {
-    private val today = androidx.compose.runtime.mutableLongStateOf(startOfDay(System.currentTimeMillis()))
+    internal data class DayWindow(
+        val todayStart: Long,
+        val yesterdayStart: Long,
+        val sixDaysAgoStart: Long,
+        val yearStart: Long,
+        val timeZoneId: String,
+    )
+
+    @Volatile private var window: DayWindow = computeWindow(System.currentTimeMillis())
+    private val today = androidx.compose.runtime.mutableLongStateOf(window.todayStart)
+    private val epoch = androidx.compose.runtime.mutableIntStateOf(0)
+    private var last24Hour: Boolean? = null
     private var listening = false
+    private class LifecycleEntry(var count: Int, val observer: androidx.lifecycle.LifecycleEventObserver)
+    private val lifecycles = java.util.IdentityHashMap<androidx.lifecycle.Lifecycle, LifecycleEntry>()
 
     val value: Long get() = today.longValue
+    val formatEpoch: Int get() = epoch.intValue
+
+    fun windowFor(now: Long, timeZoneId: String): DayWindow? =
+        window.takeIf { it.todayStart == now && it.timeZoneId == timeZoneId }
 
     /** Main thread only. */
-    fun refresh() {
-        val start = startOfDay(System.currentTimeMillis())
-        if (today.longValue != start) today.longValue = start
+    fun refresh(context: android.content.Context? = null) {
+        val next = computeWindow(System.currentTimeMillis())
+        val zoneChanged = window.timeZoneId != next.timeZoneId
+        val dayChanged = window.todayStart != next.todayStart
+        val is24 = context?.let { android.text.format.DateFormat.is24HourFormat(it) }
+        val clockChanged = is24 != null && last24Hour != null && last24Hour != is24
+        if (is24 != null) last24Hour = is24
+        if (dayChanged || zoneChanged) {
+            window = next
+            today.longValue = next.todayStart
+        }
+        if (zoneChanged || clockChanged) epoch.intValue++
+    }
+
+    /** Main thread only; keeps one LifecycleEventObserver per Lifecycle regardless of visible time lines. */
+    fun attach(lifecycle: androidx.lifecycle.Lifecycle, context: android.content.Context) {
+        listen(context)
+        val existing = lifecycles[lifecycle]
+        if (existing != null) {
+            existing.count++
+            return
+        }
+        val app = context.applicationContext
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_START) refresh(app)
+        }
+        lifecycles[lifecycle] = LifecycleEntry(1, observer)
+        lifecycle.addObserver(observer)
+    }
+
+    /** Main thread only. */
+    fun detach(lifecycle: androidx.lifecycle.Lifecycle) {
+        val existing = lifecycles[lifecycle] ?: return
+        if (--existing.count <= 0) {
+            lifecycles.remove(lifecycle)
+            lifecycle.removeObserver(existing.observer)
+        }
     }
 
     /** Main thread only; listens once for the app's whole life. */
     fun listen(context: android.content.Context) {
         if (listening) return
         listening = true
+        val app = context.applicationContext
         val filter = android.content.IntentFilter().apply {
             addAction(android.content.Intent.ACTION_DATE_CHANGED)
             addAction(android.content.Intent.ACTION_TIME_CHANGED)
             addAction(android.content.Intent.ACTION_TIMEZONE_CHANGED)
         }
         val receiver = object : android.content.BroadcastReceiver() {
-            override fun onReceive(context: android.content.Context, intent: android.content.Intent) = refresh()
+            override fun onReceive(context: android.content.Context, intent: android.content.Intent) = refresh(app)
         }
         androidx.core.content.ContextCompat.registerReceiver(
-            context.applicationContext, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+            app, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
         )
-        refresh()
+        runCatching {
+            val uri = android.provider.Settings.System.getUriFor(android.provider.Settings.System.TIME_12_24)
+            val observer = object : android.database.ContentObserver(
+                android.os.Handler(android.os.Looper.getMainLooper())
+            ) {
+                override fun onChange(selfChange: Boolean) = refresh(app)
+            }
+            app.contentResolver.registerContentObserver(uri, false, observer)
+        }
+        refresh(app)
     }
 
-    private fun startOfDay(at: Long): Long = java.util.Calendar.getInstance().apply {
-        timeInMillis = at
-        set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
-        set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
-    }.timeInMillis
+    internal fun computeWindow(at: Long): DayWindow {
+        val tz = java.util.TimeZone.getDefault()
+        val zone = tz.toZoneId()
+        val today = java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+        val todayStart = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        val yesterdayStart = today.minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val sixDaysAgoStart = today.minusDays(6).atStartOfDay(zone).toInstant().toEpochMilli()
+        val yearStart = today.withDayOfYear(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        return DayWindow(todayStart, yesterdayStart, sixDaysAgoStart, yearStart, tz.id)
+    }
 }
 
 @Composable
 private fun rememberOrbitChatToday(context: android.content.Context): Long {
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(owner) {
-        OrbitChatDay.listen(context)
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_START) OrbitChatDay.refresh()
-        }
-        owner.lifecycle.addObserver(observer)
-        onDispose { owner.lifecycle.removeObserver(observer) }
+        OrbitChatDay.attach(owner.lifecycle, context)
+        onDispose { OrbitChatDay.detach(owner.lifecycle) }
     }
     return OrbitChatDay.value
 }
@@ -354,6 +484,7 @@ fun OrbitHiddenUserRow(content: String) {
  * is a message time for its words, or a card's [OrbitPiece.key]; [toggle] gets the card's
  * [OrbitPiece.summary] as what Orbit hears, or null to read the message's words.
  */
+@androidx.compose.runtime.Immutable
 class OrbitUserReactions(val byMessage: Map<String, String>, val toggle: (key: String, emoji: String, said: String?) -> Unit)
 
 val LocalOrbitUserReactions = compositionLocalOf<OrbitUserReactions?> { null }
@@ -362,6 +493,7 @@ val LocalOrbitUserReactions = compositionLocalOf<OrbitUserReactions?> { null }
  * One bubble of an Orbit reply. Its words share the message's key ([key] is its time); each card
  * and Dynamic UI card is a bubble of its own that can be liked, reacted to and replied to alone.
  */
+@androidx.compose.runtime.Immutable
 data class OrbitPiece(
     val content: String,
     val key: String,
@@ -388,6 +520,7 @@ data class OrbitPiece(
  * What the long-press, double tap and swipe on one bubble do; given by the message row, so each
  * bubble of a reply acts on itself. Null outside Orbit or while selecting messages.
  */
+@androidx.compose.runtime.Immutable
 class OrbitPieceActions(
     val like: ((OrbitPiece) -> Unit)?,
     val menu: ((OrbitPiece) -> Unit)?,
@@ -607,9 +740,19 @@ private fun OrbitPieceGestures(piece: OrbitPiece, content: @Composable () -> Uni
     val reaction = if (piece.showsBadge || piece.fallbackBadgeKey != null) byMessage?.get(piece.reactionKey(byMessage)) else null
     // One fixed layout whether or not gestures are on (multi-select, still being written): only the
     // handlers change, so a card inside is never rebuilt and a tapback never blinks off.
-    val like = actions?.like?.let { { it(piece) } }
-    val menu = actions?.menu?.takeIf { piece.summary == null || actions.cardHasMenu }?.let { { it(piece) } }
-    val gestures = if (actions != null) OrbitMessageGestures(like, menu) else LocalOrbitMessageGestures.current
+    val latestActions = androidx.compose.runtime.rememberUpdatedState(actions)
+    val hasActions = actions != null
+    val hasLike = actions?.like != null
+    val hasMenu = actions?.menu != null && (piece.summary == null || actions.cardHasMenu)
+    val like: (() -> Unit)? = androidx.compose.runtime.remember(piece, hasLike) {
+        if (hasLike) { { latestActions.value?.like?.invoke(piece); Unit } } else null
+    }
+    val menu: (() -> Unit)? = androidx.compose.runtime.remember(piece, hasMenu) {
+        if (hasMenu) { { latestActions.value?.menu?.invoke(piece); Unit } } else null
+    }
+    val gestures = if (hasActions) {
+        androidx.compose.runtime.remember(like, menu) { OrbitMessageGestures(like, menu) }
+    } else LocalOrbitMessageGestures.current
     // A voice bar here opens the menu for this very bubble, so "reply" quotes it.
     val voiceHost = com.ai.assistance.operit.ui.common.markdown.LocalVoiceMenu.current
     // The actions are new on every redraw of the row: the host stays the same, so the bars keep theirs.
@@ -696,6 +839,7 @@ fun orbitInCurrentTurn(message: ChatMessage?, floor: Long?): Boolean =
  * The message's own double-tap (like) and long-press (menu), for a card inside it that takes
  * taps itself: without them, a tap on the card never reaches the message around it.
  */
+@androidx.compose.runtime.Immutable
 class OrbitMessageGestures(val onDoubleTap: (() -> Unit)?, val onLongPress: (() -> Unit)?)
 
 val LocalOrbitMessageGestures = compositionLocalOf<OrbitMessageGestures?> { null }

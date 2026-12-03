@@ -26,14 +26,27 @@ internal class OrbitSoulRepository(private val directory: File, private val avai
     companion object {
         const val MAX_CHARS = 24_000
         private val locks = ConcurrentHashMap<String, Mutex>()
+        private class CachedSnapshot(val journalDigest: ByteArray, val docDigest: ByteArray, val snapshot: Snapshot)
+        private val snapshots = ConcurrentHashMap<String, CachedSnapshot>()
+
+        private fun readBytesOrNull(file: File): ByteArray? = try {
+            Files.readAllBytes(file.toPath())
+        } catch (_: java.nio.file.NoSuchFileException) {
+            null
+        }
+
+        private fun sha256(bytes: ByteArray): ByteArray = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+
         suspend fun removeDirectory(directory: File) = withContext(Dispatchers.IO) {
             // Under the folder's file lock too, so no late write (a task copy) makes it again.
             locks.computeIfAbsent(directory.absolutePath) { Mutex() }.withLock {
+                snapshots.remove(directory.absolutePath)
                 OrbitFiles.withFolderLock(directory) { OrbitFiles.deleteFolderWithoutLinks(directory) }
             }
         }
     }
-    private val mutex = locks.computeIfAbsent(directory.absolutePath) { Mutex() }
+    private val cacheKey = directory.absolutePath
+    private val mutex = locks.computeIfAbsent(cacheKey) { Mutex() }
     private val journal = File(directory, "soul-versions.json")
     private val document = File(directory, "Soul.md")
 
@@ -54,6 +67,7 @@ internal class OrbitSoulRepository(private val directory: File, private val avai
     private fun store(selected: Version): Snapshot {
         // Keep the existing format so older installations retain the exact current version and
         // interrupted mirror writes remain recoverable, but never carry forward previous bodies.
+        snapshots.remove(cacheKey)
         atomic(journal, JSONObject().put("current", selected.id)
             .put("versions", JSONArray(listOf(json(selected)))).toString())
         atomic(document, selected.body)
@@ -61,23 +75,39 @@ internal class OrbitSoulRepository(private val directory: File, private val avai
     }
     private suspend fun read(): Snapshot {
         check(available()) { "This Orbit is being removed or no longer exists" }
-        if (!journal.exists()) {
-            check(document.isFile) { "Soul.md is missing; restore it before continuing this Orbit." }
-            val initial = Version(UUID.randomUUID().toString(), document.readText().ifBlank {
+        val journalBytes = readBytesOrNull(journal)
+        val docBytes = readBytesOrNull(document)
+        val jDigest = journalBytes?.let(::sha256)
+        val dDigest = docBytes?.let(::sha256)
+        if (jDigest != null && dDigest != null) {
+            snapshots[cacheKey]?.takeIf {
+                java.security.MessageDigest.isEqual(it.journalDigest, jDigest) &&
+                    java.security.MessageDigest.isEqual(it.docDigest, dDigest)
+            }?.let { return it.snapshot }
+        }
+        if (journalBytes == null) {
+            check(docBytes != null) { "Soul.md is missing; restore it before continuing this Orbit." }
+            val initial = Version(UUID.randomUUID().toString(), docBytes.toString(Charsets.UTF_8).ifBlank {
                 "You are the user's long-term personal companion."
             }, "", "",
                 "approved", System.currentTimeMillis(), source = "import")
             return store(initial)
         }
-        val data = JSONObject(journal.readText())
+        val data = JSONObject(journalBytes.toString(Charsets.UTF_8))
         val array = data.getJSONArray("versions")
         val versions = (0 until array.length()).map { version(array.getJSONObject(it)) }
         val selected = versions.single { it.id == data.getString("current") }
         // Drop the retired history (including old pending proposals), preserving current identity.
         if (versions.size > 1) return store(selected)
         // Repair an interrupted mirror write. Only the atomic journal decides which version applies.
-        if (!document.isFile || document.readText() != selected.body) atomic(document, selected.body)
-        return Snapshot(selected)
+        val expectedDocBytes = selected.body.toByteArray(Charsets.UTF_8)
+        val effectiveDocDigest = if (docBytes == null || !docBytes.contentEquals(expectedDocBytes)) {
+            atomic(document, selected.body)
+            sha256(expectedDocBytes)
+        } else dDigest!!
+        val snapshot = Snapshot(selected)
+        snapshots[cacheKey] = CachedSnapshot(jDigest!!, effectiveDocDigest, snapshot)
+        return snapshot
     }
     suspend fun seed(body: String) = withContext(Dispatchers.IO) { mutex.withLock {
         check(!journal.exists() && !document.exists()) { "An existing Orbit persona cannot be reseeded" }

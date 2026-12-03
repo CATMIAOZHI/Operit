@@ -67,41 +67,52 @@ import com.ai.assistance.showerclient.ui.ShowerSurfaceView
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 
 private const val PHONE_PREVIEW_MS = 2_000L
+private val sanitizePhoneLabel = Regex("[\\r\\n\\[\\]<>]")
 
 /**
  * Orbit's background screens in its chat: a live picture of the screen while it is open, and
  * "closed" after. Each card stays after the message it first showed after, like browser cards.
  */
 @Composable
-internal fun OrbitPhoneCard(chatId: String, bubbleColor: Color, visible: Boolean, slot: OrbitCardSlot) {
-    LaunchedEffect(Unit) { PhoneBackgroundControl.loadCards() }
-    val cards by PhoneBackgroundControl.cards.collectAsState()
-    val mine = remember(cards, chatId, slot) {
-        cards.filter { card ->
-            if (card.talkChatId != chatId) return@filter false
-            val placed = card.anchorAt
-            if (placed != null && (placed == Long.MIN_VALUE || placed in slot.shown)) placed == slot.anchor
-            else if (placed != null && (placed < slot.loadedFrom || placed > slot.loadedUntil)) false
-            else card.createdAt >= slot.from && (slot.until == null || card.createdAt < slot.until)
-        }
-    }
-    if (mine.isEmpty()) return
+internal fun OrbitPhoneCardItems(
+    mine: List<PhoneBackgroundControl.Card>,
+    bubbleColor: Color,
+    visible: Boolean,
+    slot: OrbitCardSlot,
+) {
     LaunchedEffect(mine, slot.anchor) {
         mine.filter { it.anchorAt == null }.forEach { PhoneBackgroundControl.place(it, slot.anchor) }
     }
-    val screens by PhoneBackgroundControl.screens.collectAsState()
     Column(if (slot.anchor == Long.MIN_VALUE && slot.until != null) Modifier.padding(bottom = 8.dp) else Modifier) {
         mine.forEach { card ->
             androidx.compose.runtime.key(card.screenId) {
-                PhoneScreenCard(card, screens[card.screenId]?.takeIf { !it.stopping }, bubbleColor, visible)
+                PhoneScreenCardSlot(card, bubbleColor, visible)
             }
         }
     }
+}
+
+@Composable
+private fun PhoneScreenCardSlot(
+    card: PhoneBackgroundControl.Card,
+    bubbleColor: Color,
+    visible: Boolean,
+) {
+    val screenFlow = remember(card.screenId) {
+        PhoneBackgroundControl.screens.map { it[card.screenId]?.takeIf { s -> !s.stopping } }.distinctUntilChanged()
+    }
+    val initialScreen = remember(card.screenId) {
+        PhoneBackgroundControl.screens.value[card.screenId]?.takeIf { !it.stopping }
+    }
+    val screen by screenFlow.collectAsState(initial = initialScreen)
+    PhoneScreenCard(card, screen, bubbleColor, visible)
 }
 
 @Composable
@@ -127,7 +138,7 @@ private fun PhoneScreenCard(
             }
         }
     }
-    val label = (screen?.appLabel ?: card.appLabel).replace(Regex("[\\r\\n\\[\\]<>]"), " ").trim()
+    val label = (screen?.appLabel ?: card.appLabel).replace(sanitizePhoneLabel, " ").trim()
     val title = label.ifBlank { stringResource(R.string.orbit_phone_card_title) }
     val status = when {
         screen == null -> stringResource(R.string.orbit_phone_card_closed)

@@ -23,16 +23,25 @@ internal class OrbitSecretFile(
     fun exists(): Boolean = file.exists()
     /** Changes when the stored file does (time and size), read without decrypting it; 0 when there is none. */
     fun stamp(): Long = if (file.exists()) file.lastModified() * 31 + file.length() else 0L
-    fun read(): String? {
-        if (!file.exists()) return null
-        require(file.length() in 30L..(maxPlainBytes.toLong() + 29)) { "Invalid protected store" }
-        val bytes = file.readBytes()
+    internal fun readRawBytes(): ByteArray? {
+        val size = file.length()
+        if (size == 0L && !file.exists()) return null
+        require(size in 30L..(maxPlainBytes.toLong() + 29)) { "Invalid protected store" }
+        return try {
+            Files.readAllBytes(file.toPath())
+        } catch (_: java.nio.file.NoSuchFileException) {
+            null
+        }
+    }
+    internal fun decryptBytes(bytes: ByteArray): String {
+        require(bytes.size.toLong() in 30L..(maxPlainBytes.toLong() + 29)) { "Invalid protected store" }
         require(bytes[0] == 1.toByte()) { "Invalid protected store" }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(1, 13)))
         cipher.updateAAD(file.name.toByteArray())
         return cipher.doFinal(bytes.copyOfRange(13, bytes.size)).toString(Charsets.UTF_8)
     }
+    fun read(): String? = readRawBytes()?.let(::decryptBytes)
 
     fun write(text: String) {
         require(text.toByteArray().size <= maxPlainBytes)
@@ -52,14 +61,21 @@ internal class OrbitSecretFile(
         private const val ALIAS = "operit.orbit.host.secrets.v1"
         /** Keystore marks of sends already started, one per approval ([OrbitApprovals]). */
         const val SENT_PREFIX = "operit.orbit.sent."
-        @Synchronized private fun androidKey(): SecretKey {
-            val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-            (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
-            return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
-                init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
-            }.generateKey()
+        @Volatile private var cachedAndroidKey: SecretKey? = null
+        private fun androidKey(): SecretKey {
+            cachedAndroidKey?.let { return it }
+            return synchronized(this) {
+                cachedAndroidKey?.let { return it }
+                val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+                val resolved = (store.getKey(ALIAS, null) as? SecretKey)
+                    ?: KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+                        init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+                    }.generateKey()
+                cachedAndroidKey = resolved
+                resolved
+            }
         }
         fun forBrowserDownloads(context: Context): OrbitSecretFile =
             // Existing download journals had no connector-sized limit; preserve their capacity.
@@ -76,9 +92,10 @@ internal class OrbitSecretFile(
         }
 
         /** Every private store of one Orbit, for when the Orbit is deleted. */
-        fun deleteAllForOrbit(context: Context, orbitId: String) {
+        fun deleteAllForOrbit(context: Context, orbitId: String, excludeKinds: Set<String> = emptySet()) {
+            val excluded = excludeKinds.mapTo(HashSet()) { "orbit-$it-$orbitId.bin" }
             context.noBackupFilesDir.listFiles()
-                ?.filter { it.isFile && it.name.startsWith("orbit-") && it.name.endsWith("-$orbitId.bin") }
+                ?.filter { it.isFile && it.name.startsWith("orbit-") && it.name.endsWith("-$orbitId.bin") && it.name !in excluded }
                 ?.forEach { Files.deleteIfExists(it.toPath()) }
             runCatching {
                 val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

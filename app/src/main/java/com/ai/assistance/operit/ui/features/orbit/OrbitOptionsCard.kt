@@ -25,7 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -38,6 +38,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 /** Sends a reply option as the user's next message in an Orbit chat: (chat id, text) -> sent. Null when the chat cannot take one. */
@@ -51,16 +53,21 @@ val LocalOrbitOptionSend = compositionLocalOf<((String, String, () -> Boolean, (
  */
 @Composable
 internal fun OrbitOptionsCard(id: String) {
+    androidx.compose.runtime.key(id) {
     val context = LocalContext.current
     // A shared picture waits for the saved options, so it shows them and which one was sent.
     var loaded by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    val sets by OrbitOptions.sets.collectAsState()
-    LaunchedEffect(id, sets[id] == null) {
+    val optionFlow = androidx.compose.runtime.remember {
+        OrbitOptions.sets.map { it[id] }.distinctUntilChanged()
+    }
+    val initialSet = androidx.compose.runtime.remember { OrbitOptions.sets.value[id] }
+    val optionSet by optionFlow.collectAsState(initial = initialSet)
+    LaunchedEffect(id, optionSet == null) {
         try { withContext(Dispatchers.IO) { OrbitOptions.find(context, id) } } finally { loaded = true }
     }
     com.ai.assistance.operit.ui.common.markdown.MarkdownSnapshotWork(!loaded)
     val chatId = com.ai.assistance.operit.ui.common.dynamicui.LocalDynamicUiOwner.current?.chatId
-    val set = sets[id]?.takeIf { chatId == null || it.chatId == chatId } ?: return
+    val set = optionSet?.takeIf { chatId == null || it.chatId == chatId } ?: return@key
     val send = LocalOrbitOptionSend.current
     val colors = MaterialTheme.colorScheme
     val used = set.chosen >= 0
@@ -72,26 +79,30 @@ internal fun OrbitOptionsCard(id: String) {
         set.options.forEachIndexed { index, option ->
             val chosen = set.chosen == index
             val outline = if (chosen) colors.primary else colors.outline.copy(alpha = if (used) 0.35f else 0.7f)
+            val fillColor = colors.surface.copy(alpha = if (used && !chosen) 0.4f else 0.9f)
             Row(
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .drawBehind {
-                        val stroke = 1.dp.toPx()
-                        drawRoundRect(
-                            color = colors.surface.copy(alpha = if (used && !chosen) 0.4f else 0.9f),
-                            cornerRadius = CornerRadius(12.dp.toPx()),
+                    .drawWithCache {
+                        val strokeWidth = 1.dp.toPx()
+                        val radius = CornerRadius(12.dp.toPx())
+                        val strokeTopLeft = androidx.compose.ui.geometry.Offset(strokeWidth / 2, strokeWidth / 2)
+                        val strokeSize = androidx.compose.ui.geometry.Size(size.width - strokeWidth, size.height - strokeWidth)
+                        val strokeStyle = Stroke(
+                            width = strokeWidth,
+                            pathEffect = if (chosen) null else PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())),
                         )
-                        drawRoundRect(
-                            color = outline,
-                            topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2),
-                            size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
-                            cornerRadius = CornerRadius(12.dp.toPx()),
-                            style = Stroke(
-                                width = stroke,
-                                pathEffect = if (chosen) null else PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())),
-                            ),
-                        )
+                        onDrawBehind {
+                            drawRoundRect(color = fillColor, cornerRadius = radius)
+                            drawRoundRect(
+                                color = outline,
+                                topLeft = strokeTopLeft,
+                                size = strokeSize,
+                                cornerRadius = radius,
+                                style = strokeStyle,
+                            )
+                        }
                     }
                     .clickable(enabled = !used && send != null, role = Role.Button) {
                         if (!OrbitOptions.choose(context, set.id, index)) return@clickable
@@ -128,5 +139,6 @@ internal fun OrbitOptionsCard(id: String) {
                 }
             }
         }
+    }
     }
 }

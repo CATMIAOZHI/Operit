@@ -35,8 +35,15 @@ object OrbitMemoryScope {
             settings.ownerForChat(cursor)?.let { orbit ->
                 check(!orbit.deleting) { "Orbit is being deleted" }
                 // Persist inherited ownership so later parent removal cannot expose this chat.
-                if (cursor != chatId && chatId != null) store.inheritChat(cursor, chatId)
-                if (chatId != null) store.rememberChatOwner(chatId, orbit.id)
+                val inherited = if (cursor != chatId && chatId != null && chatId != orbit.chatId && chatId !in orbit.ownedChatIds) {
+                    store.inheritChat(cursor, chatId)
+                    true
+                } else false
+                if (chatId != null && !inherited && settings.chatOwners[chatId] != orbit.id) {
+                    store.rememberChatOwner(chatId, orbit.id)
+                } else if (chatId != null && inherited && store.snapshot.chatOwners[chatId] != orbit.id) {
+                    store.rememberChatOwner(chatId, orbit.id)
+                }
                 return orbit
             }
             check(cursor !in settings.chatOwners) { "This Orbit has been removed" }
