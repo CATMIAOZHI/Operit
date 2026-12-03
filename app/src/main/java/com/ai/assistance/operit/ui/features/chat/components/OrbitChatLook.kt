@@ -902,8 +902,13 @@ object OrbitSpeech {
     fun words(content: String, cardOnly: String): String {
         val said = of(content)
         if (said.isEmpty()) return ""
-        return said.replace(cardFence, "").replace(messageBreak, "\n").replace(blank, "\n\n").trim()
-            .ifEmpty { if (shownCard.containsMatchIn(said)) cardOnly else "" }
+        var result = said
+        val hasFence = result.contains("```")
+        if (hasFence) result = result.replace(cardFence, "")
+        if (result.indexOf('<') >= 0) result = result.replace(messageBreak, "\n")
+        if (result.contains("\n\n\n")) result = result.replace(blank, "\n\n")
+        return result.trim()
+            .ifEmpty { if (hasFence && shownCard.containsMatchIn(said)) cardOnly else "" }
     }
 
     /** Orbit puts this between messages it sends one after another (Muse's "separate bubbles"). */
@@ -1107,17 +1112,19 @@ object OrbitSpeech {
         // where the tool ran; every other step and result goes.
         val cards = mutableListOf<String>()
         var text = withoutThinkingOrSteps(content, cards, splitSteps)
-        text = ChatMarkupRegex.removeGeminiThoughtSignatureMeta(text)
-        text = ChatMarkupRegex.removeOpenAiResponsesReasoningMeta(text)
-        // "Viewed N images": the pictures Orbit looked at while working, which the user never sees.
-        text = com.ai.assistance.operit.api.chat.llmprovider.MediaLinkParser.removeImageLinks(text)
-        // The shared patterns read on from each opening to the end of the text when it never ends,
-        // so a long run of them would cost a pass each; these remove the same tags in one pass.
-        text = withoutSelfClosing(text, stepOpening)
-        text = withoutSelfClosing(text, resultOpening)
-        text = withoutBlocks(text, "status")
-        text = withoutSelfClosing(text, statusOpening)
-        text = withoutBlocks(text, "emotion")
+        if (text.indexOf('<') >= 0) {
+            text = ChatMarkupRegex.removeGeminiThoughtSignatureMeta(text)
+            text = ChatMarkupRegex.removeOpenAiResponsesReasoningMeta(text)
+            // "Viewed N images": the pictures Orbit looked at while working, which the user never sees.
+            text = com.ai.assistance.operit.api.chat.llmprovider.MediaLinkParser.removeImageLinks(text)
+            // The shared patterns read on from each opening to the end of the text when it never ends,
+            // so a long run of them would cost a pass each; these remove the same tags in one pass.
+            text = withoutSelfClosing(text, stepOpening)
+            text = withoutSelfClosing(text, resultOpening)
+            text = withoutBlocks(text, "status")
+            text = withoutSelfClosing(text, statusOpening)
+            text = withoutBlocks(text, "emotion")
+        }
         // A card Orbit wrote itself never shows; checked last, so removing a tag cannot put one together.
         if (text.contains(ORBIT_CARD_FENCE)) text = text.replace(writtenOrbitCard, "")
         // Reply options: the token Orbit wrote becomes buttons (see OrbitOptions); a fence it typed
@@ -1135,9 +1142,10 @@ object OrbitSpeech {
             }
         }
         // A reply cut off mid-step (cancelled, interrupted) can end in a step that never closed.
-        text = text.replace(unclosedStepAtEnd, "")
+        if (text.indexOf('<') >= 0) text = text.replace(unclosedStepAtEnd, "")
         if (text.indexOf(STEP_MARK) >= 0) text = withStepBreaks(text)
-        return tidyBreaks(text.replace(blank, "\n\n").trim())
+        if (text.contains("\n\n\n")) text = text.replace(blank, "\n\n")
+        return tidyBreaks(text.trim())
     }
 
     // Where words follow a tool step, until [clean] turns it into a break. The card mark's opening
@@ -1317,7 +1325,9 @@ object OrbitSpeech {
      * leaves a mark for it in [cards]; the marks' own characters in the text itself are dropped.
      */
     private fun withoutThinkingOrSteps(content: String, cards: MutableList<String>, splitSteps: Boolean): String {
+        val hasAngle = content.indexOf('<') >= 0
         val marks = content.indexOf('\uE000') >= 0 || content.indexOf('\uE001') >= 0
+        if (!hasAngle && !marks) return content.trim()
         val out = StringBuilder()
         var whole = false
         // Where the card key comes next; a step without it holds no card and is not copied.
@@ -1955,7 +1965,9 @@ fun OrbitSwipeToReply(
             }
         }),
     ) {
-        val showIcon = offset.floatValue > 0f
+        val showIcon by androidx.compose.runtime.remember {
+            androidx.compose.runtime.derivedStateOf { offset.floatValue > 0f }
+        }
         if (showIcon) {
             androidx.compose.material3.Icon(
                 imageVector = Icons.AutoMirrored.Filled.Reply,

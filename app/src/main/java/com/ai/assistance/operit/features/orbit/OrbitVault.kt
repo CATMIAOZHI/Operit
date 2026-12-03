@@ -388,7 +388,15 @@ internal object OrbitVault {
             listOf(e.secret, e.oauth?.refreshToken.orEmpty()).any { it.length >= 4 && text.contains(it) }
         }
 
-    private class EnvCache(val version: Int, val secrets: List<String>)
+    private class EnvCache(
+        val version: Int,
+        val secrets: List<String>,
+    ) {
+        // Compiled lazily outside the vault lock so large secret sets never block vault reads/writes/deletes.
+        val redactor: OrbitVaultRedactor by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            OrbitVaultRedactor.compile(secrets)
+        }
+    }
     private val envCache = ConcurrentHashMap<String, EnvCache>()
     /** Turns "always allow for hooks" on or off for one entry; false when it is gone. */
     suspend fun setHookAlways(context: Context, orbitId: String, id: String, on: Boolean): Boolean =
@@ -449,80 +457,53 @@ internal object OrbitVault {
      * The keys the user let into the terminal, which can turn up in a command's output; a tool's
      * output is masked with [redact] before Orbit reads it. A soft guard against seeing one by accident.
      */
-    suspend fun envKeys(context: Context, orbitId: String): List<String> {
+    private suspend fun envCacheEntry(context: Context, orbitId: String): EnvCache {
         val now = changes.value
-        return envCache[orbitId]?.takeIf { it.version == now }?.secrets
+        return envCache[orbitId]?.takeIf { it.version == now }
             ?: withContext(Dispatchers.IO) {
                 lock(orbitId).withLock {
                     val lockedVersion = changes.value
-                    envCache[orbitId]?.takeIf { it.version == lockedVersion }?.secrets
+                    envCache[orbitId]?.takeIf { it.version == lockedVersion }
                         // A package's key can show up in that package's output too.
-                        ?: read(context, orbitId)
+                        ?: run {
+                            val secrets = read(context, orbitId)
                             .filter { it.envName.isNotEmpty() || it.packageName.isNotEmpty() }
                             // A login's user name goes into the terminal with it; it is masked too when long enough.
                             .flatMap { listOf(it.secret) + if (it.kind == LOGIN) listOf(it.username) else emptyList() }
                             .filter { it.length >= MIN_ENV_SECRET }.distinct()
-                            .also {
-                                envCache.entries.removeIf { e -> e.value.version != lockedVersion }
-                                envCache[orbitId] = EnvCache(lockedVersion, it)
-                            }
+                            val entry = EnvCache(lockedVersion, secrets)
+                            envCache.entries.removeIf { e -> e.value.version != lockedVersion }
+                            envCache[orbitId] = entry
+                            entry
+                        }
                 }
             }
     }
 
-    /** Masks each value and the escaped forms a page or snapshot may show it in. */
-    fun redact(text: String, secrets: Collection<String>, maxChars: Int = Int.MAX_VALUE): String {
-        val forms = secrets.filter { it.isNotEmpty() }.flatMap(::variants).distinct().sortedByDescending { it.length }
-        // Keep enough lookahead to mask a value crossing the display boundary, without scanning a whole large API response.
-        val input = text.take(minOf(text.length.toLong(), maxChars.toLong() + (forms.firstOrNull()?.length ?: 0)).toInt())
-        return forms.fold(input) { acc, s -> acc.replace(s, "••••") }.take(maxChars)
+    suspend fun envKeys(context: Context, orbitId: String): List<String> =
+        envCacheEntry(context, orbitId).secrets
+
+    /** Compiled redactor for [envKeys], cached under the same vault lock and cleared on write/delete. */
+    internal suspend fun envRedactor(context: Context, orbitId: String): OrbitVaultRedactor? {
+        val entry = envCacheEntry(context, orbitId)
+        if (entry.secrets.isEmpty()) return null
+        return withContext(Dispatchers.IO) { entry.redactor }.takeUnless { it.isEmpty }
     }
+
+    /** Request-scoped compiled redactor (never stored globally) for reusing across body and headers. */
+    internal fun redactor(secrets: Collection<String>): OrbitVaultRedactor =
+        OrbitVaultRedactor.compile(secrets)
+
+    /** Masks each value and the escaped forms a page or snapshot may show it in. */
+    fun redact(text: String, secrets: Collection<String>, maxChars: Int = Int.MAX_VALUE): String =
+        OrbitVaultRedactor.redact(text, secrets, maxChars)
 
     /**
      * [redact] for raw bytes (a response of any type): each form of a value is masked where it appears.
      * Masking a very short value can make the bytes grow; past [maxSize] it stops with [TooLarge].
      */
-    fun redact(bytes: ByteArray, secrets: Collection<String>, maxSize: Int = Int.MAX_VALUE): ByteArray {
-        val mask = "••••".toByteArray(Charsets.UTF_8)
-        return secrets.filter { it.isNotEmpty() }.flatMap(::variants).distinct().sortedByDescending { it.length }
-            .map { it.toByteArray(Charsets.UTF_8) }.fold(bytes) { acc, needle -> replaceBytes(acc, needle, mask, maxSize) }
-    }
+    fun redact(bytes: ByteArray, secrets: Collection<String>, maxSize: Int = Int.MAX_VALUE): ByteArray =
+        OrbitVaultRedactor.redact(bytes, secrets, maxSize)
 
     class TooLarge : IllegalStateException("Too large after masking")
-
-    private fun replaceBytes(source: ByteArray, needle: ByteArray, replacement: ByteArray, maxSize: Int): ByteArray {
-        if (needle.isEmpty() || source.size < needle.size) return source
-        var out: java.io.ByteArrayOutputStream? = null
-        var copied = 0
-        var i = 0
-        val last = source.size - needle.size
-        while (i <= last) {
-            var match = source[i] == needle[0]
-            var j = 1
-            while (match && j < needle.size) { match = source[i + j] == needle[j]; j++ }
-            if (match) {
-                val o = out ?: java.io.ByteArrayOutputStream(source.size).also { out = it }
-                o.write(source, copied, i - copied)
-                o.write(replacement)
-                if (o.size() > maxSize) throw TooLarge()
-                i += needle.size
-                copied = i
-            } else i++
-        }
-        val o = out ?: return source
-        o.write(source, copied, source.size - copied)
-        if (o.size() > maxSize) throw TooLarge()
-        return o.toByteArray()
-    }
-
-    private fun variants(secret: String): List<String> = listOfNotNull(
-        secret,
-        runCatching { java.net.URLEncoder.encode(secret, "UTF-8") }.getOrNull(),
-        runCatching { java.net.URLEncoder.encode(secret, "UTF-8").replace("+", "%20") }.getOrNull(),
-        // How the terminal proxy writes a key into a URL path.
-        OrbitVaultBroker.encodePathSegment(secret),
-        secret.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;"),
-        JSONObject.quote(secret).let { it.substring(1, it.length - 1) },
-        secret.trim().replace(Regex("\\s+"), " "),
-    ).filter { it.length >= minOf(4, secret.length) && it.isNotEmpty() }
 }

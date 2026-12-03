@@ -185,6 +185,7 @@ class OrbitPreferences private constructor(context: Context) {
      */
     @Volatile private var decodedOrbits: Pair<String?, List<OrbitProfile>>? = null
     @Volatile private var decodedOwners: Pair<String?, Map<String, String>>? = null
+    @Volatile private var decodedSettings: Pair<Preferences, OrbitSettings>? = null
 
     private fun orbitsOf(raw: String?): List<OrbitProfile> =
         decodedOrbits?.takeIf { it.first == raw }?.second ?: decodeOrbits(raw).also { decodedOrbits = raw to it }
@@ -196,9 +197,10 @@ class OrbitPreferences private constructor(context: Context) {
         }.orEmpty().also { decodedOwners = raw to it }
 
     val settingsFlow: Flow<OrbitSettings> = dataStore.data.map { preferences ->
+        decodedSettings?.takeIf { it.first === preferences }?.second?.let { return@map it }
         val activeId = preferences[ACTIVE_ORBIT_ID]
         val daily = activeId?.let { dailySettings(preferences, it) } ?: JSONObject()
-        OrbitSettings(
+        val built = OrbitSettings(
             orbits = orbitsOf(preferences[ORBITS]),
             activeOrbitId = preferences[ACTIVE_ORBIT_ID]?.takeIf { it.isNotBlank() },
             proactiveEnabled = daily.optBoolean("enabled", false),
@@ -224,6 +226,8 @@ class OrbitPreferences private constructor(context: Context) {
             favoriteSettings = preferences[FAVORITE_SETTINGS]
                 ?.split(',')?.filter { it.isNotBlank() } ?: OrbitSettings.DEFAULT_FAVORITE_SETTINGS,
         )
+        decodedSettings = preferences to built
+        built
     }
 
     /**

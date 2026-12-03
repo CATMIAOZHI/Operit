@@ -1889,10 +1889,10 @@ object ToolExecutionManager {
             var diagnosticError: String? = null
             // Keys the user let into an Orbit's terminal are masked wherever a command's output goes:
             // the result Orbit reads, a cancelled run's partial output, and the error log.
-            var envKeys: List<String> = emptyList()
+            var envRedactor: com.ai.assistance.operit.features.orbit.OrbitVaultRedactor? = null
             fun masked(text: String?): String? =
-                if (text == null || envKeys.isEmpty()) text
-                else com.ai.assistance.operit.features.orbit.OrbitVault.redact(text, envKeys)
+                if (text == null) null
+                else envRedactor?.redact(text) ?: text
             // Parallel group members run with a deferred result sink and publish later from the
             // single driver coroutine so the shared collector, round manager and hook
             // notifications stay strictly ordered. The sink also captures cancellation/failure
@@ -1908,10 +1908,10 @@ object ToolExecutionManager {
             try {
                 com.ai.assistance.operit.features.orbit.OrbitTaskExecution.checkBeforeTool(
                     context, runtimeContext.callerChatId)
-                envKeys = try {
+                envRedactor = try {
                     com.ai.assistance.operit.features.orbit.OrbitMemoryScope.owner(context, runtimeContext.callerChatId)
-                        ?.let { com.ai.assistance.operit.features.orbit.OrbitVault.envKeys(context, it.id) }.orEmpty()
-                } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
+                        ?.let { com.ai.assistance.operit.features.orbit.OrbitVault.envRedactor(context, it.id) }
+                } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
                 val executor = toolHandler.getToolExecutorOrActivate(toolName)
                 // A call let through unreviewed as the app's own package tool is checked on the executor
                 // that runs it. A proxy picks its target's executor itself and checks it there.
