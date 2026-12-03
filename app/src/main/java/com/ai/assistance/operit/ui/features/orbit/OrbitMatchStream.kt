@@ -23,12 +23,18 @@ import kotlinx.coroutines.withContext
  * Each chat is read a window of rows at a time, newest first, so the first matches are known
  * without going through a whole long chat: one big query would count every row before handing
  * back the first. Pages read [ids] in order and call [fill] when they need more.
+ *
+ * [filter], when given, is a condition every match meets that the database checks without reading
+ * a message's text (the search index). It is checked before [test], so a row failing it is passed
+ * over unread; windows still count every row, so the first matches show as soon as before.
  */
 internal class OrbitMatchStream(
     private val context: Context,
     chatIds: List<String>,
     private val test: String,
     private val testArgs: List<Any?> = emptyList(),
+    private val filter: String? = null,
+    private val filterArgs: List<Any?> = emptyList(),
 ) {
     private class Source(val chatId: String) {
         /** Matches already read and not yet handed out, newest first, as (timestamp, id). */
@@ -101,10 +107,13 @@ internal class OrbitMatchStream(
 
     /** Reads the next [WINDOW] rows of [source]; its state changes only once they are all in. */
     private suspend fun read(source: Source) {
-        val sql = "SELECT messageId, timestamp, CASE WHEN $test THEN 1 ELSE 0 END FROM messages" +
+        // SQLite stops at the first false part of an AND, so the text is read only past the filter.
+        val check = if (filter != null) "($filter) AND ($test)" else test
+        val sql = "SELECT messageId, timestamp, CASE WHEN $check THEN 1 ELSE 0 END FROM messages" +
             " WHERE chatId = ? AND timestamp <= ? AND NOT (timestamp = ? AND messageId >= ?)" +
             " ORDER BY timestamp DESC, messageId DESC LIMIT $WINDOW"
-        val args = (testArgs + listOf(source.chatId, source.time, source.time, source.id)).toTypedArray()
+        val args = ((if (filter != null) filterArgs else emptyList()) + testArgs +
+            listOf(source.chatId, source.time, source.time, source.id)).toTypedArray()
         val db = AppDatabase.getDatabase(context).openHelper.readableDatabase
         val signal = CancellationSignal()
         // Only the matches and the last row read are kept.

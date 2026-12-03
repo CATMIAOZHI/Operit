@@ -222,8 +222,8 @@ internal object OrbitBoardTools {
                                 rationale = arg("rationale"), sources = sources), Board.IDEAS, brief = true)
                         }
                         "list" -> {
-                            val all = ideas.listAll()
-                            val showing = ideas.list().filter { it.state == "OPEN" }
+                            val (all, visible) = ideas.listAllAndVisible()
+                            val showing = visible.filter { it.state == "OPEN" }
                             val ids = showing.map { it.id }.toSet()
                             // Every card that left the tab, and why, still teaches the user's taste.
                             val gone = all.filter { it.id !in ids }

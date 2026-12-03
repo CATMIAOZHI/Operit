@@ -221,8 +221,7 @@ internal object OrbitTools {
             .getOrNull()?.let { alignmentFile.lessonsForPrompt(it, useEnglish) }
             ?.let { "<orbit_lessons source=\"LESSONS.md\">\n${escape(it)}\n</orbit_lessons>" }.orEmpty()
         // A side chat is its own thread; work started here reports back here.
-        val side = OrbitPreferences.getInstance(context).current().orbits.firstOrNull { it.id == orbit.id }
-            ?.sideChats?.firstOrNull { it.chatId == chatId }
+        val side = orbit.sideChats.firstOrNull { it.chatId == chatId }
         val sideNote = side?.let {
             val title = escape(it.title)
             if (useEnglish) "\nThis is a side chat titled \"$title\", separate from the main chat. It keeps its own history; " +

@@ -24,11 +24,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,36 +48,126 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.ai.assistance.operit.R
+import com.ai.assistance.operit.core.tools.phone.PhoneBackgroundControl
 import com.ai.assistance.operit.features.orbit.OrbitBrowserWatch
 import com.ai.assistance.operit.ui.features.chat.components.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** How often the card's picture of the page is redrawn while it is on screen. */
 private const val PREVIEW_MS = 2_000L
+private val sanitizeCardText = Regex("[\\r\\n\\[\\]<>]")
+
+@androidx.compose.runtime.Immutable
+internal data class OrbitSlotCards(
+    val browser: List<OrbitBrowserWatch.Card>,
+    val phone: List<PhoneBackgroundControl.Card>,
+) {
+    val isEmpty: Boolean get() = browser.isEmpty() && phone.isEmpty()
+
+    companion object {
+        val EMPTY = OrbitSlotCards(emptyList(), emptyList())
+    }
+}
+
+@androidx.compose.runtime.Immutable
+internal class OrbitChatCardsIndex(
+    val browser: List<OrbitBrowserWatch.Card>,
+    val phone: List<PhoneBackgroundControl.Card>,
+) {
+    fun forSlot(slot: OrbitCardSlot): OrbitSlotCards {
+        if (browser.isEmpty() && phone.isEmpty()) return OrbitSlotCards.EMPTY
+        val matchedBrowser = matchCards(browser, slot, { it.anchorAt }, { it.createdAt })
+        val matchedPhone = matchCards(phone, slot, { it.anchorAt }, { it.createdAt })
+        return if (matchedBrowser.isEmpty() && matchedPhone.isEmpty()) OrbitSlotCards.EMPTY
+        else OrbitSlotCards(matchedBrowser, matchedPhone)
+    }
+
+    private inline fun <T> matchCards(
+        cards: List<T>,
+        slot: OrbitCardSlot,
+        anchorOf: (T) -> Long?,
+        createdAtOf: (T) -> Long,
+    ): List<T> {
+        if (cards.isEmpty()) return emptyList()
+        var out: MutableList<T>? = null
+        for (card in cards) {
+            val placed = anchorOf(card)
+            val matches = if (placed != null && (placed == Long.MIN_VALUE || placed in slot.shown)) {
+                placed == slot.anchor
+            } else if (placed != null && (placed < slot.loadedFrom || placed > slot.loadedUntil)) {
+                false
+            } else {
+                val created = createdAtOf(card)
+                created >= slot.from && (slot.until == null || created < slot.until)
+            }
+            if (matches) {
+                if (out == null) out = ArrayList(2)
+                out.add(card)
+            }
+        }
+        return out ?: emptyList()
+    }
+}
 
 /**
- * "Browser · working" in an Orbit chat while Orbit, or a subagent it sent, uses the browser. It
- * shows a small live picture of the page; the button opens the browser to watch it. Each card stays
- * after the message it first showed after; once its page is gone, or the same task shows a newer
- * card, it stays there marked as expired.
+ * Loads and pre-filters browser and background-phone cards once for [chatId], so ordinary message
+ * rows with no cards render nothing and updates only recompose the one matching slot.
  */
 @Composable
-internal fun OrbitBrowserCard(chatId: String, bubbleColor: Color, visible: Boolean, slot: OrbitCardSlot) {
-    LaunchedEffect(Unit) { OrbitBrowserWatch.loadCards() }
-    val cards by OrbitBrowserWatch.cards.collectAsState()
-    val mine = remember(cards, chatId, slot) {
-        cards.filter { card ->
-            if (card.talkChatId != chatId) return@filter false
-            val placed = card.anchorAt
-            // A card stays after the message it first showed after, while that message is shown.
-            if (placed != null && (placed == Long.MIN_VALUE || placed in slot.shown)) placed == slot.anchor
-            // That message is on a page not loaded now: the card shows with it there.
-            else if (placed != null && (placed < slot.loadedFrom || placed > slot.loadedUntil)) false
-            else card.createdAt >= slot.from && (slot.until == null || card.createdAt < slot.until)
+internal fun rememberOrbitChatCardsIndex(chatId: String): State<OrbitChatCardsIndex> {
+    LaunchedEffect(Unit) {
+        OrbitBrowserWatch.loadCards()
+        PhoneBackgroundControl.loadCards()
+    }
+    return androidx.compose.runtime.key(chatId) {
+        val flow = remember(chatId) {
+            combine(
+                OrbitBrowserWatch.cards.map { list -> list.filter { it.talkChatId == chatId } }.distinctUntilChanged(),
+                PhoneBackgroundControl.cards.map { list -> list.filter { it.talkChatId == chatId } }.distinctUntilChanged(),
+            ) { b, p -> OrbitChatCardsIndex(b, p) }
+        }
+        val initial = remember(chatId) {
+            OrbitChatCardsIndex(
+                OrbitBrowserWatch.cards.value.filter { it.talkChatId == chatId },
+                PhoneBackgroundControl.cards.value.filter { it.talkChatId == chatId },
+            )
+        }
+        flow.collectAsState(initial = initial)
+    }
+}
+
+@Composable
+internal fun OrbitChatCardsSlot(
+    indexState: State<OrbitChatCardsIndex>,
+    bubbleColor: Color,
+    visibleState: State<Boolean>,
+    slot: OrbitCardSlot,
+) {
+    val slotCards by remember(indexState, slot) {
+        derivedStateOf { indexState.value.forSlot(slot) }
+    }
+    if (slotCards.isEmpty) return
+    Column {
+        if (slotCards.browser.isNotEmpty()) {
+            OrbitBrowserCardItems(slotCards.browser, bubbleColor, visibleState.value, slot)
+        }
+        if (slotCards.phone.isNotEmpty()) {
+            OrbitPhoneCardItems(slotCards.phone, bubbleColor, visibleState.value, slot)
         }
     }
-    if (mine.isEmpty()) return
+}
+
+@Composable
+internal fun OrbitBrowserCardItems(
+    mine: List<OrbitBrowserWatch.Card>,
+    bubbleColor: Color,
+    visible: Boolean,
+    slot: OrbitCardSlot,
+) {
     // The first place a card shows in becomes its place, so a reply that shows up later around it
     // (written after Orbit opened the browser) does not move it.
     LaunchedEffect(mine, slot.anchor) {
@@ -92,14 +185,29 @@ internal fun OrbitBrowserCard(chatId: String, bubbleColor: Color, visible: Boole
 
 @Composable
 private fun BrowserCardSlot(card: OrbitBrowserWatch.Card, bubbleColor: Color, visible: Boolean) {
-    val works by OrbitBrowserWatch.works.collectAsState()
-    if (card.kind == OrbitBrowserWatch.HANDOFF) {
-        val work = works[card.executorChatId]?.takeIf { it.askAt == card.createdAt && it.talkChatId == card.talkChatId }
+    val isHandoff = card.kind == OrbitBrowserWatch.HANDOFF
+    val workFlow = remember(card.executorChatId, card.createdAt, card.talkChatId, isHandoff) {
+        OrbitBrowserWatch.works
+            .map { works ->
+                works[card.executorChatId]?.takeIf {
+                    it.talkChatId == card.talkChatId &&
+                        if (isHandoff) it.askAt == card.createdAt else it.createdAt == card.createdAt
+                }
+            }
+            .distinctUntilChanged()
+    }
+    val initialWork = remember(card.executorChatId, card.createdAt, card.talkChatId, isHandoff) {
+        OrbitBrowserWatch.works.value[card.executorChatId]?.takeIf {
+            it.talkChatId == card.talkChatId &&
+                if (isHandoff) it.askAt == card.createdAt else it.createdAt == card.createdAt
+        }
+    }
+    val work by workFlow.collectAsState(initial = initialWork)
+    if (isHandoff) {
         HandoffCard(card, work, bubbleColor)
         return
     }
-    val work = works[card.executorChatId]?.takeIf { it.createdAt == card.createdAt && it.talkChatId == card.talkChatId }
-    if (work != null) BrowserTaskCard(work, bubbleColor, visible) else ExpiredBrowserCard(card, bubbleColor)
+    BrowserTaskOrExpiredCard(card, work, bubbleColor, visible)
 }
 
 /**
@@ -113,7 +221,7 @@ private fun HandoffCard(card: OrbitBrowserWatch.Card, work: OrbitBrowserWatch.Wo
     val colors = MaterialTheme.colorScheme
     val name = LocalOrbitName.current.ifBlank { card.orbitName }.ifBlank { orbitNameFallback() }
     val host = runCatching { android.net.Uri.parse(work?.url ?: card.url).host }.getOrNull()?.removePrefix("www.").orEmpty()
-    val reason = card.reason.replace(Regex("[\\r\\n\\[\\]<>]"), " ").trim()
+    val reason = card.reason.replace(sanitizeCardText, " ").trim()
     val summary = stringResource(R.string.orbit_browser_handoff_summary, reason)
     val status = when {
         card.handled -> stringResource(R.string.orbit_browser_handoff_done, name)
@@ -189,7 +297,7 @@ private fun HandoffCard(card: OrbitBrowserWatch.Card, work: OrbitBrowserWatch.Wo
 @Composable
 internal fun OrbitCardPiece(summary: String, key: String, time: Long, content: @Composable () -> Unit) {
     val context = LocalContext.current
-    val piece = OrbitPiece(summary, key, summary, true)
+    val piece = remember(summary, key) { OrbitPiece(summary, key, summary, true) }
     val reactions = LocalOrbitUserReactions.current
     val reply = LocalOrbitLiveCardReply.current
     val canReact = reactions != null
@@ -206,12 +314,27 @@ internal fun OrbitCardPiece(summary: String, key: String, time: Long, content: @
         r.toggle(piece.key, emoji, summary)
         menu = false
     }
-    androidx.compose.runtime.CompositionLocalProvider(LocalOrbitPieceActions provides OrbitPieceActions(
-        like = if (canReact) { { if (reactions.byMessage[piece.key] != OrbitQuickLike) react(OrbitQuickLike) } } else null,
-        menu = if (hasMenu) { { menu = true } } else null,
-        reply = reply?.let { action -> { action(summary, time) } },
-        cardHasMenu = hasMenu,
-    )) {
+    val latestReactions by rememberUpdatedState(reactions)
+    val latestReply by rememberUpdatedState(reply)
+    val latestContext by rememberUpdatedState(context)
+    val pieceActions = remember(canReact, hasMenu, reply != null, piece, summary, time) {
+        OrbitPieceActions(
+            like = if (canReact) {
+                {
+                    val r = latestReactions
+                    if (r != null && r.byMessage[piece.key] != OrbitQuickLike) {
+                        OrbitEmojiUsage.record(latestContext, OrbitQuickLike)
+                        r.toggle(piece.key, OrbitQuickLike, summary)
+                        menu = false
+                    }
+                }
+            } else null,
+            menu = if (hasMenu) { { menu = true } } else null,
+            reply = if (reply != null) { { latestReply?.invoke(summary, time) } } else null,
+            cardHasMenu = hasMenu,
+        )
+    }
+    androidx.compose.runtime.CompositionLocalProvider(LocalOrbitPieceActions provides pieceActions) {
         OrbitPieceFrame(piece) {
             Box {
                 content()
@@ -232,41 +355,35 @@ internal fun OrbitCardPiece(summary: String, key: String, time: Long, content: @
     )
 }
 
+/**
+ * Keeps [OrbitCardPiece] outside the active/expired split so an open menu or emoji picker stays
+ * mounted when a browser task finishes or expires.
+ */
+@Composable
+private fun BrowserTaskOrExpiredCard(
+    card: OrbitBrowserWatch.Card,
+    work: OrbitBrowserWatch.Work?,
+    bubbleColor: Color,
+    visible: Boolean,
+) {
+    val url = work?.url ?: card.url
+    val rawTitle = work?.title ?: card.title
+    val orbitName = work?.orbitName ?: card.orbitName
+    val host = runCatching { android.net.Uri.parse(url).host }.getOrNull()?.removePrefix("www.").orEmpty()
+    val title = rawTitle.ifBlank { host }.ifBlank { orbitName }.take(160)
+        .replace(sanitizeCardText, " ").trim()
+    val summary = stringResource(R.string.orbit_browser_task_card_summary, title)
+    OrbitCardPiece(summary, "browser:${card.createdAt}:${card.executorChatId}", card.createdAt) {
+        if (work != null) BrowserTaskCardBody(work, host, title, bubbleColor, visible)
+        else ExpiredBrowserCardBody(host, title, bubbleColor)
+    }
+}
+
 /** A card whose page is gone or replaced by a newer card: what it showed, no picture, no button. */
 @Composable
-private fun ExpiredBrowserCard(card: OrbitBrowserWatch.Card, bubbleColor: Color) {
-    val context = LocalContext.current
+private fun ExpiredBrowserCardBody(host: String, title: String, bubbleColor: Color) {
     val colors = MaterialTheme.colorScheme
-    val host = runCatching { android.net.Uri.parse(card.url).host }.getOrNull()?.removePrefix("www.").orEmpty()
-    val title = card.title.ifBlank { host }.ifBlank { card.orbitName }.take(160)
-        .replace(Regex("[\\r\\n\\[\\]<>]"), " ").trim()
-    val summary = stringResource(R.string.orbit_browser_task_card_summary, title)
-    val piece = OrbitPiece(summary, "browser:${card.createdAt}:${card.executorChatId}", summary, true)
-    val reactions = LocalOrbitUserReactions.current
-    val reply = LocalOrbitLiveCardReply.current
-    val canReact = reactions != null
-    val hasMenu = canReact || reply != null
-    var menu by remember { mutableStateOf(false) }
-    var picker by remember { mutableStateOf(false) }
-    LaunchedEffect(hasMenu, canReact) {
-        if (!hasMenu) menu = false
-        if (!canReact) picker = false
-    }
-    fun react(emoji: String) {
-        val r = reactions ?: return
-        if (r.byMessage[piece.key] != emoji) OrbitEmojiUsage.record(context, emoji)
-        r.toggle(piece.key, emoji, summary)
-        menu = false
-    }
     val status = stringResource(R.string.orbit_browser_card_expired)
-    androidx.compose.runtime.CompositionLocalProvider(LocalOrbitPieceActions provides OrbitPieceActions(
-        like = if (canReact) { { if (reactions.byMessage[piece.key] != OrbitQuickLike) react(OrbitQuickLike) } } else null,
-        menu = if (hasMenu) { { menu = true } } else null,
-        reply = reply?.let { action -> { action(summary, card.createdAt) } },
-        cardHasMenu = hasMenu,
-    )) {
-    OrbitPieceFrame(piece) {
-    Box {
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = bubbleColor,
@@ -293,25 +410,16 @@ private fun ExpiredBrowserCard(card: OrbitBrowserWatch.Card, bubbleColor: Color)
             }
         }
     }
-    if (hasMenu) com.ai.assistance.operit.ui.features.chat.components.OrbitPieceMenu(
-        expanded = menu, onDismiss = { menu = false },
-        selected = reactions?.byMessage?.get(piece.key),
-        onPick = if (canReact) ::react else null,
-        onMore = if (canReact) { { menu = false; picker = true } } else null,
-        onReply = reply?.let { r -> { menu = false; r(summary, card.createdAt) } },
-    )
-    }
-    }
-    }
-    if (picker && canReact) OrbitEmojiPickerSheet(
-        selected = reactions.byMessage[piece.key],
-        onPick = { react(it); picker = false },
-        onDismiss = { picker = false },
-    )
 }
 
 @Composable
-private fun BrowserTaskCard(work: OrbitBrowserWatch.Work, bubbleColor: Color, visible: Boolean) {
+private fun BrowserTaskCardBody(
+    work: OrbitBrowserWatch.Work,
+    host: String,
+    title: String,
+    bubbleColor: Color,
+    visible: Boolean,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
@@ -339,35 +447,6 @@ private fun BrowserTaskCard(work: OrbitBrowserWatch.Work, bubbleColor: Color, vi
         OrbitBrowserWatch.Control.NONE -> stringResource(
             if (work.finished) R.string.orbit_browser_watch_finished else R.string.orbit_browser_watch_working)
     }
-    val host = runCatching { android.net.Uri.parse(work.url).host }.getOrNull()?.removePrefix("www.").orEmpty()
-    val title = work.title.ifBlank { host }.ifBlank { work.orbitName }.take(160)
-        .replace(Regex("[\\r\\n\\[\\]<>]"), " ").trim()
-    val summary = stringResource(R.string.orbit_browser_task_card_summary, title)
-    val piece = OrbitPiece(summary, "browser:${work.createdAt}:${work.executorChatId}", summary, true)
-    val reactions = LocalOrbitUserReactions.current
-    val reply = LocalOrbitLiveCardReply.current
-    val canReact = reactions != null
-    val hasMenu = canReact || reply != null
-    var menu by remember { mutableStateOf(false) }
-    var picker by remember { mutableStateOf(false) }
-    LaunchedEffect(hasMenu, canReact) {
-        if (!hasMenu) menu = false
-        if (!canReact) picker = false
-    }
-    fun react(emoji: String) {
-        val r = reactions ?: return
-        if (r.byMessage[piece.key] != emoji) OrbitEmojiUsage.record(context, emoji)
-        r.toggle(piece.key, emoji, summary)
-        menu = false
-    }
-    androidx.compose.runtime.CompositionLocalProvider(LocalOrbitPieceActions provides OrbitPieceActions(
-        like = if (canReact) { { if (reactions.byMessage[piece.key] != OrbitQuickLike) react(OrbitQuickLike) } } else null,
-        menu = if (hasMenu) { { menu = true } } else null,
-        reply = reply?.let { action -> { action(summary, work.createdAt) } },
-        cardHasMenu = hasMenu,
-    )) {
-    OrbitPieceFrame(piece) {
-    Box {
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = bubbleColor,
@@ -418,21 +497,6 @@ private fun BrowserTaskCard(work: OrbitBrowserWatch.Work, bubbleColor: Color, vi
             }
         }
     }
-    if (hasMenu) com.ai.assistance.operit.ui.features.chat.components.OrbitPieceMenu(
-        expanded = menu, onDismiss = { menu = false },
-        selected = reactions?.byMessage?.get(piece.key),
-        onPick = if (canReact) ::react else null,
-        onMore = if (canReact) { { menu = false; picker = true } } else null,
-        onReply = reply?.let { r -> { menu = false; r(summary, work.createdAt) } },
-    )
-    }
-    }
-    }
-    if (picker && canReact) OrbitEmojiPickerSheet(
-        selected = reactions.byMessage[piece.key],
-        onPick = { react(it); picker = false },
-        onDismiss = { picker = false },
-    )
 }
 
 @Composable

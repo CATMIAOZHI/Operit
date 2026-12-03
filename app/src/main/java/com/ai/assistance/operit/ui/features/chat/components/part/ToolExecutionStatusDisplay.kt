@@ -153,6 +153,9 @@ internal fun rememberPersistedToolExecutions(
     com.ai.assistance.operit.ui.common.markdown.LocalTranscriptMarkdownSlice.current?.let {
         return it.document.toolExecutions
     }
+    if (content.isBlank() || !content.contains("<tool_result", ignoreCase = true)) {
+        return emptyMap()
+    }
     val state = remember(messageKey) {
         androidx.compose.runtime.mutableStateOf<Map<Int, PersistedToolExecution>>(emptyMap())
     }

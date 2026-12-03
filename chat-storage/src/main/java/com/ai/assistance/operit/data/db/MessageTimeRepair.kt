@@ -39,15 +39,26 @@ object MessageTimeRepair {
     private val decisionAt = Regex("""("at"\s*:\s*)([0-9]{16,19})(?![0-9])""")
     private val decisionChat = Regex(""""chat"\s*:\s*"((?:[^"\\]|\\.)*)"""")
 
-    private class Repairs(val byChat: Map<String, Map<Long, Long>>) {
+    /** Immutable view of the repair table paired with its monotonic version for cache validation. */
+    class Snapshot internal constructor(val version: Long, private val any: Map<Long, Long>) {
+        /** [text] with every repaired message time in this snapshot written as the time now. */
+        fun fix(text: String): String {
+            if (any.isEmpty() || !bigNumber.containsMatchIn(text)) return text
+            return bigNumber.replace(text) { match -> match.value.toLongOrNull()?.let(any::get)?.toString() ?: match.value }
+        }
+    }
+
+    private class Repairs(val version: Long, val byChat: Map<String, Map<Long, Long>>) {
         /** Old -> new over all chats; a time copied into two chats almost always moved the same way. */
         val any: Map<Long, Long> = HashMap<Long, Long>().also { all ->
             byChat.values.forEach { chat -> chat.forEach { (old, new) -> all.putIfAbsent(old, new) } }
         }
     }
 
+    private val emptyRepairs = Repairs(0L, emptyMap())
     @Volatile private var mapFile: File? = null
     @Volatile private var loaded: Repairs? = null
+    private var nextVersion: Long = 1L
     @Volatile private var opened = false
 
     fun limit(now: Long = System.currentTimeMillis()): Long = now + MAX_AHEAD_MS
@@ -75,10 +86,17 @@ object MessageTimeRepair {
         return fix(text)
     }
 
+    /** Atomically captures the current repair table and its version after ensuring the database has opened. */
+    fun snapshot(context: Context): Snapshot {
+        ensure(context)
+        val current = repairs()
+        return Snapshot(current.version, current.any)
+    }
+
     private fun repairs(): Repairs = loaded ?: synchronized(this) {
         // Before the database is first opened the file is not known yet; read it then.
-        val known = mapFile ?: return@synchronized Repairs(emptyMap())
-        loaded ?: Repairs(known.takeIf { it.isFile }?.let { file ->
+        val known = mapFile ?: return@synchronized emptyRepairs
+        loaded ?: Repairs(nextVersion++, known.takeIf { it.isFile }?.let { file ->
             runCatching {
                 val chats = HashMap<String, HashMap<Long, Long>>()
                 file.readLines().forEach { line ->
@@ -247,7 +265,11 @@ object MessageTimeRepair {
         if (lines.isEmpty()) return
         val text = lines.joinToString("\n", postfix = "\n")
         if (file.isFile && runCatching { file.readText() }.getOrNull() == text) {
-            synchronized(this) { if (loaded == null) loaded = Repairs(chats) }
+            synchronized(this) {
+                if (loaded == null || loaded!!.byChat != chats) {
+                    loaded = Repairs(nextVersion++, chats)
+                }
+            }
             return
         }
         runCatching {
@@ -258,6 +280,8 @@ object MessageTimeRepair {
             }
             if (!temp.renameTo(file)) error("Unable to replace ${file.name}")
         }.onFailure { Log.w(TAG, "Unable to save the repair map", it) }
-        synchronized(this) { loaded = Repairs(chats) }
+        synchronized(this) {
+            loaded = Repairs(nextVersion++, chats)
+        }
     }
 }

@@ -117,7 +117,7 @@ object OrbitCompanion {
         val chatIds = mutableSetOf(orbit.chatId).apply { addAll(orbit.ownedChatIds) }
         chatIds.addAll(preferences.current().chatOwners.filterValues { it == orbitId }.keys)
         val chats = com.ai.assistance.operit.data.db.AppDatabase.getDatabase(appContext)
-            .chatDao().getAllChatsDirectly()
+            .chatDao().getChatHierarchyRowsDirectly()
         chatIds.addAll(orbitDescendants(chatIds, chats.map { it.id to it.parentChatId }))
         chatIds.forEach { preferences.rememberChatOwner(it, orbitId) }
         // No late write of key use may make its folder again.
@@ -144,8 +144,10 @@ object OrbitCompanion {
         OrbitWeixin.forget(appContext, orbitId)
         // Its vault and forget plan are encrypted outside the Orbit's folder.
         OrbitServiceAccounts.deleteForOrbit(appContext, orbitId)
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { OrbitSecretFile.deleteAllForOrbit(appContext, orbitId) }
-        OrbitVault.forgetCached(orbitId)
+        OrbitVault.deleteForOrbit(appContext, orbitId)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            OrbitSecretFile.deleteAllForOrbit(appContext, orbitId, excludeKinds = setOf("vault"))
+        }
         OrbitMailAccounts.forgetCached(orbitId)
         // Model-only task chats are independent NORMAL nodes, not children in the archive graph.
         val history = com.ai.assistance.operit.data.repository.ChatHistoryManager.getInstance(appContext)

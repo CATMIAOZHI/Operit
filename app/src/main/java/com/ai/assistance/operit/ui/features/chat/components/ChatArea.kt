@@ -926,29 +926,18 @@ private fun MessageItem(
         !isMultiSelectMode && !isWriting && message.contentStream == null
     val canReactToOrbit = canInteractOrbitReply && orbitUserReactions != null
     // Double-tapping one of Orbit's bubbles likes it, like a quick tapback.
-    fun like(key: String, said: String?) {
-        val reactions = orbitUserReactions ?: return
-        if (reactions.byMessage[key] != OrbitQuickLike) {
-            OrbitEmojiUsage.record(context, OrbitQuickLike)
-            reactions.toggle(key, OrbitQuickLike, said)
-        }
-    }
+    fun like(key: String, said: String?) = quickLikeOrbit(context, orbitUserReactions, key, said)
     val quickLike: (() -> Unit)? = if (canReactToOrbit) { { like(message.timestamp.toString(), null) } } else null
     /**
      * What a reply to [piece] quotes: a card's summary, a voice message as "[Voice] caption", one
      * bubble's words; with no bubble, the message's words without its cards.
      */
-    fun replyTarget(piece: OrbitPiece?): ChatMessage = when {
-        piece?.summary != null -> message.copy(content = piece.summary, contentStream = null)
-        piece != null && message.sender == "ai" && orbitLook -> {
-            val caption = OrbitSpeech.voiceCaption(piece)
-            val quote = if (caption == null) piece.content
-                else "[" + context.getString(R.string.ai_message_quoted_voice) + "]" + (if (caption.isEmpty()) "" else " $caption")
-            message.copy(content = quote, contentStream = null)
-        }
-        message.sender == "ai" && orbitLook -> message.copy(content = OrbitSpeech.splitCards(message.content).first, contentStream = null)
-        else -> message
-    }
+    fun replyTarget(piece: OrbitPiece?): ChatMessage = buildOrbitReplyTarget(
+        context = context,
+        message = message,
+        orbitLook = orbitLook,
+        piece = piece,
+    )
     var pluginMenuItems by remember(currentChatId, message.timestamp) {
         mutableStateOf<List<ChatMessageMenuItemDefinition>>(emptyList())
     }
@@ -1110,33 +1099,87 @@ private fun MessageItem(
     }
     // In an Orbit reply each bubble (words, a card, a Dynamic UI card) takes its own gestures.
     val cardHasMenu = canReactToOrbit || allowTranscriptMutation || showHiddenRows
+    val hasPieceActions = canInteractOrbitReply && !message.displayMode.isCollaborationEvent
+    val hasPieceReply = allowTranscriptMutation && onReplyToMessage != null
     val pieceActions: OrbitPieceActions? =
-        if (canInteractOrbitReply && !message.displayMode.isCollaborationEvent) {
-            OrbitPieceActions(
-                like = if (canReactToOrbit) {
-                    { piece -> like(piece.reactionKey(orbitUserReactions?.byMessage), piece.summary) }
-                } else null,
-                menu = { piece ->
-                    if (piece.summary != null && !cardHasMenu) return@OrbitPieceActions
-                    // This bubble's own voice, if it shows one (a card shows none).
-                    openMenuFor {
-                        if (piece.summary != null) null
-                        else com.ai.assistance.operit.ui.common.markdown.VoiceTranscripts.onlyVoiceIn(piece.content)
-                    }
-                    menuPiece = piece.takeIf { it.summary != null }
-                    menuWords = piece.takeIf { it.summary == null }
-                },
-                reply = if (allowTranscriptMutation && onReplyToMessage != null) {
-                    { piece -> onReplyToMessage.invoke(replyTarget(piece)) }
-                } else null,
-                // The voice bar pressed, in its own bubble: "to text" for it, "reply" quoting the bubble.
-                voiceMenu = { piece, url ->
-                    openMenuFor { url }
-                    menuWords = piece.takeIf { it.summary == null }
-                },
-                cardHasMenu = cardHasMenu,
-            )
+        if (hasPieceActions) {
+            val latestUserReactions = androidx.compose.runtime.rememberUpdatedState(orbitUserReactions)
+            val latestMessage = androidx.compose.runtime.rememberUpdatedState(message)
+            val latestContext = androidx.compose.runtime.rememberUpdatedState(context)
+            val latestOnReply = androidx.compose.runtime.rememberUpdatedState(onReplyToMessage)
+            remember(canReactToOrbit, cardHasMenu, hasPieceReply) {
+                OrbitPieceActions(
+                    like = if (canReactToOrbit) {
+                        { piece ->
+                            val reactions = latestUserReactions.value
+                            quickLikeOrbit(
+                                context = latestContext.value,
+                                reactions = reactions,
+                                key = piece.reactionKey(reactions?.byMessage),
+                                said = piece.summary,
+                            )
+                        }
+                    } else null,
+                    menu = { piece ->
+                        if (piece.summary != null && !cardHasMenu) return@OrbitPieceActions
+                        // This bubble's own voice, if it shows one (a card shows none).
+                        latestOpenMenuFor.value {
+                            if (piece.summary != null) null
+                            else com.ai.assistance.operit.ui.common.markdown.VoiceTranscripts.onlyVoiceIn(piece.content)
+                        }
+                        menuPiece = piece.takeIf { it.summary != null }
+                        menuWords = piece.takeIf { it.summary == null }
+                    },
+                    reply = if (hasPieceReply) {
+                        { piece ->
+                            latestOnReply.value?.invoke(
+                                buildOrbitReplyTarget(
+                                    context = latestContext.value,
+                                    message = latestMessage.value,
+                                    orbitLook = true,
+                                    piece = piece,
+                                )
+                            )
+                        }
+                    } else null,
+                    // The voice bar pressed, in its own bubble: "to text" for it, "reply" quoting the bubble.
+                    voiceMenu = { piece, url ->
+                        latestOpenMenuFor.value { url }
+                        menuWords = piece.takeIf { it.summary == null }
+                    },
+                    cardHasMenu = cardHasMenu,
+                )
+            }
         } else null
+    val messageGestures: OrbitMessageGestures? =
+        if (!orbitLook) {
+            null
+        } else if (message.sender == "ai" && !cardHasMenu) {
+            remember { OrbitMessageGestures(null, null) }
+        } else {
+            val latestUserReactions = androidx.compose.runtime.rememberUpdatedState(orbitUserReactions)
+            val latestMessage = androidx.compose.runtime.rememberUpdatedState(message)
+            val latestContext = androidx.compose.runtime.rememberUpdatedState(context)
+            remember(canReactToOrbit) {
+                OrbitMessageGestures(
+                    onDoubleTap = if (canReactToOrbit) {
+                        {
+                            quickLikeOrbit(
+                                context = latestContext.value,
+                                reactions = latestUserReactions.value,
+                                key = latestMessage.value.timestamp.toString(),
+                                said = null,
+                            )
+                        }
+                    } else null,
+                    onLongPress = {
+                        latestOpenMenuFor.value {
+                            com.ai.assistance.operit.ui.common.markdown.VoiceTranscripts.onlyVoiceIn(latestMessage.value.content)
+                        }
+                    },
+                )
+            }
+        }
     // The statistics are drawn outside the card, and only by the row that closes it: drawn inside,
     // they landed on the reply's own background whenever the row shared its turn's card, and a reply
     // written as several messages (waifu mode) carries the same totals on every one of them. The
@@ -1203,12 +1246,7 @@ private fun MessageItem(
         // then): the pick mark has that empty side to itself. The bubble keeps its place on the right.
         val unsentMessages = LocalOrbitUnsentMessages.current
         androidx.compose.runtime.CompositionLocalProvider(
-            LocalOrbitMessageGestures provides
-                when {
-                    !orbitLook -> null
-                    message.sender == "ai" && !cardHasMenu -> OrbitMessageGestures(null, null)
-                    else -> OrbitMessageGestures(quickLike, openMessageMenu)
-                },
+            LocalOrbitMessageGestures provides messageGestures,
             LocalOrbitPieceActions provides pieceActions,
             LocalOrbitPiecePick provides piecePick,
             com.ai.assistance.operit.ui.common.markdown.LocalVoiceMenu provides voiceHost,
@@ -2391,4 +2429,35 @@ private fun LoadingDotsIndicator(textColor: Color) {
             )
         }
     }
+}
+
+private fun quickLikeOrbit(
+    context: Context,
+    reactions: OrbitUserReactions?,
+    key: String,
+    said: String?,
+) {
+    val active = reactions ?: return
+    if (active.byMessage[key] != OrbitQuickLike) {
+        OrbitEmojiUsage.record(context, OrbitQuickLike)
+        active.toggle(key, OrbitQuickLike, said)
+    }
+}
+
+private fun buildOrbitReplyTarget(
+    context: Context,
+    message: ChatMessage,
+    orbitLook: Boolean,
+    piece: OrbitPiece?,
+): ChatMessage = when {
+    piece?.summary != null -> message.copy(content = piece.summary, contentStream = null)
+    piece != null && message.sender == "ai" && orbitLook -> {
+        val caption = OrbitSpeech.voiceCaption(piece)
+        val quote = if (caption == null) piece.content
+            else "[" + context.getString(R.string.ai_message_quoted_voice) + "]" + (if (caption.isEmpty()) "" else " $caption")
+        message.copy(content = quote, contentStream = null)
+    }
+    message.sender == "ai" && orbitLook ->
+        message.copy(content = OrbitSpeech.splitCards(message.content).first, contentStream = null)
+    else -> message
 }

@@ -357,10 +357,11 @@ internal object OrbitVaultBroker {
 
         // A service that echoes the request back must not show the Basic pair either.
         val secrets = swaps.values.map { it.secret } + listOfNotNull(basicSent?.removePrefix("Basic "))
+        val redactor = OrbitVault.redactor(secrets)
         // A failure message can quote what the service sent back; it is masked like the response.
         val call = try { client.newCall(builder.build()).execute() } catch (e: IOException) {
             throw Refused(502, "The request to the service failed: " +
-                OrbitVault.redact(e.message ?: e.javaClass.simpleName, secrets))
+                redactor.redact(e.message ?: e.javaClass.simpleName))
         }
         call.use { response ->
             val bytes = response.body?.byteStream()?.use { input ->
@@ -374,11 +375,11 @@ internal object OrbitVaultBroker {
                 }
                 out.toByteArray()
             } ?: ByteArray(0)
-            val masked = OrbitVault.redact(bytes, secrets, MAX_RESPONSE)
+            val masked = redactor.redact(bytes, MAX_RESPONSE)
             // HEAD keeps the service's length; other replies get the length of what is sent.
             val headersOut = response.headers.names()
                 .filter { it.lowercase() !in DROPPED_RESPONSE || (method == "HEAD" && it.equals("content-length", true)) }
-                .map { name -> name to OrbitVault.redact(response.headers(name).joinToString(", "), secrets) } +
+                .map { name -> name to redactor.redact(response.headers(name).joinToString(", ")) } +
                 ("X-Orbit-Vault" to "proxied")
             return Outgoing(response.code, headersOut, masked)
         }

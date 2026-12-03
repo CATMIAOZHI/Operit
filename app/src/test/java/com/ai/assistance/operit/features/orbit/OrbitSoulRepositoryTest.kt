@@ -96,4 +96,32 @@ class OrbitSoulRepositoryTest {
         assertTrue(runCatching { repo.snapshot() }.isFailure)
         assertFalse(directory.exists())
     }
+
+    @Test fun `cached snapshot detects same-size same-mtime in-place edits and clears on removeDirectory`() = runBlocking {
+        val directory = folder.newFolder("inplace")
+        val repo = OrbitSoulRepository(directory)
+        repo.seed("AAAA")
+        assertEquals("AAAA", repo.snapshot().current.body)
+
+        val doc = File(directory, "Soul.md")
+        val mtime = doc.lastModified()
+        doc.writeText("BBBB")
+        doc.setLastModified(mtime)
+        // Digest-based cache must detect the same-size, same-mtime edit and repair Soul.md from the journal.
+        assertEquals("AAAA", repo.snapshot().current.body)
+        assertEquals("AAAA", doc.readText())
+
+        val journal = File(directory, "soul-versions.json")
+        val jMtime = journal.lastModified()
+        journal.writeText(journal.readText().replace("\"AAAA\"", "\"CCCC\""))
+        journal.setLastModified(jMtime)
+        assertEquals("CCCC", repo.snapshot().current.body)
+        assertEquals("CCCC", doc.readText())
+
+        OrbitSoulRepository.removeDirectory(directory)
+        assertFalse(directory.exists())
+        assertTrue(directory.mkdirs())
+        OrbitSoulRepository(directory).seed("DDDD")
+        assertEquals("DDDD", OrbitSoulRepository(directory).snapshot().current.body)
+    }
 }

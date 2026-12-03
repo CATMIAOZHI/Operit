@@ -1498,7 +1498,29 @@ private fun OrbitIdeasPage(
     val quoteSender = stringResource(R.string.orbit_idea_quote_sender)
     val action = rememberAction()
     val repository = data.ideasRepository
-    val ideas by data.ideas.collectAsState()
+    val loadedIdeas by data.ideas.collectAsState()
+    // The kept list may be older than an idea's end (the tab came back quickly, or the page stayed
+    // open): filtered by the time now, and again when the next shown idea runs out.
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    // Coming back to the app (after sleep or a clock change) reads the time and plans again.
+    var resumes by remember { mutableStateOf(0) }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        // The time first, so the first frame back already leaves out ideas that ran out meanwhile.
+        now = System.currentTimeMillis()
+        resumes++
+    }
+    LaunchedEffect(loadedIdeas, resumes) {
+        while (true) {
+            now = System.currentTimeMillis()
+            val next = loadedIdeas.orEmpty()
+                .filter { it.state == "OPEN" && !it.liked && it.expiresAt > now }
+                .minOfOrNull { it.expiresAt } ?: break
+            kotlinx.coroutines.delay((next - now).coerceAtLeast(1L))
+        }
+    }
+    val ideas = remember(loadedIdeas, now) {
+        loadedIdeas?.filter { it.state != "OPEN" || it.liked || it.expiresAt == 0L || it.expiresAt > now }
+    }
     var dismissing by remember { mutableStateOf<OrbitBoardRepository.Item?>(null) }
     var openedId by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
     // Asks Orbit in the main chat; the request waits in the input box for the user to send.

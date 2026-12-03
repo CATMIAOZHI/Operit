@@ -150,27 +150,31 @@ internal fun VirtualTranscript(
     // rows instead of preparing them again from nothing. A grouping not in use keeps only the
     // replies that were around the screen when it was left.
     val documentsByGrouping = remember(chatId) {
-        HashMap<Pair<ToolCollapseMode, Boolean>, androidx.compose.runtime.snapshots.SnapshotStateMap<Long, TranscriptDocumentEntry>>()
+        HashMap<Pair<ToolCollapseMode, Boolean>, HashMap<Long, TranscriptDocumentEntry>>()
     }
     val nearbyByGrouping = remember(chatId) { HashMap<Pair<ToolCollapseMode, Boolean>, Set<Long>>() }
+    var documentsVersion by remember(chatId) { mutableIntStateOf(0) }
     val grouping = toolMode to showThinking
     val documents = remember(grouping, documentsByGrouping) {
-        documentsByGrouping.getOrPut(grouping) { mutableStateMapOf() }
+        documentsByGrouping.getOrPut(grouping) { HashMap() }
     }
     LaunchedEffect(chatId, grouping) {
         documentsByGrouping.forEach { (other, cached) ->
             if (other == grouping) return@forEach
             val nearby = nearbyByGrouping[other].orEmpty()
-            cached.keys.toList().filterNot { it in nearby }.forEach { cached.remove(it) }
+            val it = cached.keys.iterator()
+            while (it.hasNext()) {
+                if (it.next() !in nearby) it.remove()
+            }
         }
     }
     // Skipped rows are dropped before cards are formed, and each remaining row is a card of its own,
     // so a hidden step never squares off or merges the bubbles around it.
     val expandedIds = TranscriptExpansionState.expandedIds(chatId)
     val groupKeys = remember(process.groups) { process.groups.values.mapTo(hashSetOf()) { it.key } }
-    val expandedProcesses = groupKeys.filterTo(hashSetOf(), process.isExpanded)
-    val incomplete = groupKeys.filterTo(hashSetOf(), process.hasMore)
-    val earlierProcesses = groupKeys.filterTo(hashSetOf(), process.hasEarlier)
+    val expandedProcesses = if (groupKeys.isEmpty()) emptySet() else groupKeys.filterTo(hashSetOf(), process.isExpanded)
+    val incomplete = if (groupKeys.isEmpty()) emptySet() else groupKeys.filterTo(hashSetOf(), process.hasMore)
+    val earlierProcesses = if (groupKeys.isEmpty()) emptySet() else groupKeys.filterTo(hashSetOf(), process.hasEarlier)
     val baseRows = remember(messages, process.groups, process.showSummary, expandedProcesses, incomplete, earlierProcesses, skipMessage) {
         val all = transcriptRows(messages, process)
         if (skipMessage == null) all
@@ -185,7 +189,7 @@ internal fun VirtualTranscript(
             TranscriptExpansionState.toggle(chatId, id)
         }
     }
-    val rows = remember(baseRows, messages, documents.toMap(), splitMarkdown, collapse, expandedIds, expandedProcesses) {
+    val rows = remember(baseRows, messages, grouping, documentsVersion, splitMarkdown, collapse, expandedIds, expandedProcesses) {
         transcriptMarkdownRows(baseRows, messages, documents, splitMarkdown, collapse,
             { it in expandedIds },
             toggleExpansion,
@@ -202,6 +206,13 @@ internal fun VirtualTranscript(
     // for the switch lines, under a cover lifted once the place is set (or after a short time);
     // a place on another page returns as it always did. Fixed when the chat opens.
     val restoreOnPage = remember(chatId) { bookmark != null && rows.any { it.key == bookmark.key } }
+    // A saved row hidden in this look (shown only in the developer view) opens on the nearest shown row.
+    val openingIndex = remember(chatId) {
+        val exact = rows.indexOfFirst { it.key == bookmark?.key }
+        if (exact >= 0 || bookmark == null) exact
+        else messages.indexOfFirst { it.timestamp == bookmark.timestamp }.takeIf { it >= 0 }
+            ?.let { nearestShownRow(rows, it) } ?: -1
+    }
     var restoreCoverExpired by remember(chatId) { mutableStateOf(false) }
     LaunchedEffect(chatId) {
         if (restoreOnPage) {
@@ -212,7 +223,7 @@ internal fun VirtualTranscript(
     val listState = remember(chatId) {
         LazyListState(
             cacheWindow = LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 1f),
-            firstVisibleItemIndex = rows.indexOfFirst { it.key == bookmark?.key }.coerceAtLeast(0),
+            firstVisibleItemIndex = openingIndex.coerceAtLeast(0),
             // The saved markdown slice may not exist until preparation finishes; when its row is
             // already here, start at the saved offset so the first frame is the saved place.
             firstVisibleItemScrollOffset = if (rows.any { it.key == bookmark?.key }) bookmark?.offset ?: 0 else 0,
@@ -290,12 +301,22 @@ internal fun VirtualTranscript(
     val currentMessages by key(chatId) { rememberUpdatedState(messages) }
     val currentReveal by rememberUpdatedState(reveal)
     val prepareCandidates by remember(listState) { derivedStateOf {
-        val indices = listState.layoutInfo.visibleItemsInfo.mapNotNull {
-            currentRows.getOrNull(it.index)?.messageIndex?.takeIf { index -> index >= 0 }
+        val visibleItems = listState.layoutInfo.visibleItemsInfo
+        val indices = HashSet<Int>(visibleItems.size * 2)
+        for (item in visibleItems) {
+            val msgIdx = currentRows.getOrNull(item.index)?.messageIndex ?: -1
+            if (msgIdx >= 0) indices.add(msgIdx)
         }
-        val positions = currentBaseRows.indices.filter { currentBaseRows[it].messageIndex in indices }
-        val first = (positions.minOrNull() ?: 0).minus(3).coerceAtLeast(0)
-        val last = (positions.maxOrNull() ?: 0).plus(3).coerceAtMost(currentBaseRows.lastIndex)
+        var minPos = Int.MAX_VALUE
+        var maxPos = -1
+        for (pos in currentBaseRows.indices) {
+            if (currentBaseRows[pos].messageIndex in indices) {
+                if (pos < minPos) minPos = pos
+                if (pos > maxPos) maxPos = pos
+            }
+        }
+        val first = (if (minPos == Int.MAX_VALUE) 0 else minPos).minus(3).coerceAtLeast(0)
+        val last = (if (maxPos < 0) 0 else maxPos).plus(3).coerceAtMost(currentBaseRows.lastIndex)
         val nearby = if (last < first) emptyList() else currentBaseRows.subList(first, last + 1)
             .filter { it.section != ResponseMessageSection.HEADER }
             .mapNotNull { currentMessages.getOrNull(it.messageIndex) }
@@ -309,13 +330,17 @@ internal fun VirtualTranscript(
         // Keep block identities for the loaded window. Evicting a document solely because
         // it left the screen would turn its rows back into one placeholder during a fling.
         val keep = currentMessages.mapTo(hashSetOf()) { it.timestamp }
-        documents.keys.toList().filterNot { it in keep }.forEach { documents.remove(it) }
+        val it = documents.keys.iterator()
+        while (it.hasNext()) {
+            if (it.next() !in keep) it.remove()
+        }
         // Noted before preparing: leaving the grouping halfway through still keeps these.
         nearbyByGrouping[grouping] = prepareCandidates.mapTo(hashSetOf()) { it.first }
         prepareCandidates.forEach { (timestamp, content) ->
             if (documents[timestamp]?.content != content) {
                 val document = prepareTranscriptMarkdown(content, grouper)
                 documents[timestamp] = TranscriptDocumentEntry(content, document)
+                documentsVersion++
             }
         }
     }
@@ -330,7 +355,7 @@ internal fun VirtualTranscript(
     LocalTranscriptPreparing.current?.let { sink ->
         // Only rows that are actually being prepared (on screen, nearby or the restore target).
         // Long messages far off screen stay as placeholders and never finish preparing.
-        val pending = prepareCandidates.mapTo(hashSetOf()) { it.first }
+        val pending = remember(prepareCandidates) { prepareCandidates.mapTo(hashSetOf()) { it.first } }
         // Before the list's first layout nothing counts as nearby yet, so nothing would look pending.
         val laidOut by remember(listState) { derivedStateOf { listState.layoutInfo.visibleItemsInfo.isNotEmpty() } }
         val preparing = restoring || (rows.isNotEmpty() && !laidOut) || rows.any {
@@ -342,7 +367,9 @@ internal fun VirtualTranscript(
     val restoreWaits = holdRestore && restoreOnPage && !restoreCoverExpired
     val restoreKeys = remember(rows) { rows.map { it.key to it.preparingMarkdown } }
     val rowKeys = remember(rows) { rows.map { it.key } }
-    LaunchedEffect(chatId, restoreKeys, restoring, restoreUnavailable, restoreWaits) {
+    // Whether the saved message is loaded: a page loaded for it may show no rows at all.
+    val restoreMessageIndex = if (restoring) messages.indexOfFirst { it.timestamp == restoreTimestamp } else -1
+    LaunchedEffect(chatId, restoreKeys, restoring, restoreUnavailable, restoreWaits, restoreMessageIndex) {
         if (!restoring || bookmark == null || restoreWaits) return@LaunchedEffect
         onFollowingChange?.invoke(false)
         val index = rows.indexOfFirst { it.key == bookmark.key }
@@ -357,6 +384,13 @@ internal fun VirtualTranscript(
             val fallback = rows.indexOfFirst { it.messageIndex == messageIndex }
             if (fallback >= 0) {
                 listState.scrollToItem(fallback)
+                restoring = false
+            } else {
+                // The saved row is hidden in this look (a summary or a subagent card shown only in
+                // the developer view): go to the nearest row that is shown, or stop restoring when
+                // the page shows none, so paging and following are not held back.
+                val nearest = nearestShownRow(rows, messageIndex)
+                if (nearest >= 0) listState.scrollToItem(nearest)
                 restoring = false
             }
         } else if (restoreTimestamp == null || restoreUnavailable) {
@@ -965,4 +999,20 @@ private object TranscriptDisplayCache {
     @Volatile var toolMode: ToolCollapseMode? = null
     @Volatile var showThinking: Boolean? = null
     @Volatile var collapse: Boolean? = null
+}
+
+/** The shown row whose message is closest to [messageIndex], or -1 when no row has a message. */
+private fun nearestShownRow(rows: List<TranscriptRow>, messageIndex: Int): Int {
+    var best = -1
+    var bestDistance = Int.MAX_VALUE
+    for (i in rows.indices) {
+        val index = rows[i].messageIndex
+        if (index < 0) continue
+        val distance = kotlin.math.abs(index - messageIndex)
+        if (distance < bestDistance) {
+            best = i
+            bestDistance = distance
+        }
+    }
+    return best
 }

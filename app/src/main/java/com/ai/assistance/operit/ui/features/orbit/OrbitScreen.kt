@@ -84,6 +84,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -103,6 +104,8 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.draw
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -571,8 +574,13 @@ private fun OrbitChatPage(
     // The side chat WeChat writes to is a channel: read here, answered in WeChat, so nothing in it
     // sends. Until the link is read, an open side chat might be it and waits the same way.
     LaunchedEffect(orbit.id) { com.ai.assistance.operit.features.orbit.OrbitWeixin.refreshStatus(context, orbit.id) }
-    val weixinLinks by com.ai.assistance.operit.features.orbit.OrbitWeixin.channels.collectAsState()
-    val weixinLink = weixinLinks[orbit.id]
+    val weixinLink by key(orbit.id) {
+        remember(orbit.id) {
+            com.ai.assistance.operit.features.orbit.OrbitWeixin.channels
+                .map { it[orbit.id] }
+                .distinctUntilChanged()
+        }.collectAsState(initial = com.ai.assistance.operit.features.orbit.OrbitWeixin.channels.value[orbit.id])
+    }
     val weixinRead = weixinLink != null
     val channelChatId = orbitChannelChatId(orbit, weixinLink)
     val inChannel = currentChatId == channelChatId || (!weixinRead && currentSide != null)
@@ -1272,6 +1280,8 @@ private fun OrbitChatPage(
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 // A subagent's chat is switched to like a side chat, so back leaves the developer
                 // view the same way the top-left button does, with the same slide.
+                val chatCardsIndex = if (devView) null else rememberOrbitChatCardsIndex(currentChatId)
+                val cardVisibleState = rememberUpdatedState(chatOnScreen && stack.isEmpty() && editingFile == null)
                 CompositionLocalProvider(
                     LocalOrbitChatLook provides !devView,
                     com.ai.assistance.operit.ui.features.chat.screens.LocalComposerRouteVisible provides { expected ->
@@ -1320,16 +1330,9 @@ private fun OrbitChatPage(
                     com.ai.assistance.operit.ui.features.chat.components.LocalOrbitUserReactions provides userReactions,
                     // Orbit's browser cards, each where it first showed in the chat.
                     com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatFooter provides
-                        if (devView) null else {
-                            // Covered chats stop redrawing the page picture.
-                            val cardVisible = chatOnScreen && stack.isEmpty() && editingFile == null
-                            remember(currentChatId, cardVisible) {
-                                { color: androidx.compose.ui.graphics.Color, slot: com.ai.assistance.operit.ui.features.chat.components.OrbitCardSlot ->
-                                    androidx.compose.foundation.layout.Column {
-                                        OrbitBrowserCard(currentChatId, color, cardVisible, slot)
-                                        OrbitPhoneCard(currentChatId, color, cardVisible, slot)
-                                    }
-                                }
+                        if (chatCardsIndex == null) null else remember(chatCardsIndex) {
+                            { color: androidx.compose.ui.graphics.Color, slot: com.ai.assistance.operit.ui.features.chat.components.OrbitCardSlot ->
+                                OrbitChatCardsSlot(chatCardsIndex, color, cardVisibleState, slot)
                             }
                         },
                     // In the developer view a subagent row opens that subagent's chat right here.
@@ -1747,8 +1750,17 @@ private fun OrbitChatPage(
         )
     }
     // Orbit asked for a login or a key: the secure entry card, over every page of this Orbit.
-    val vaultRequest by com.ai.assistance.operit.features.orbit.OrbitVault.request.collectAsState()
-    vaultRequest?.takeIf { it.orbitId == orbit.id }?.let { OrbitVaultEntrySheet(orbit = orbit, request = it) }
+    val vaultRequest by key(orbit.id) {
+        remember(orbit.id) {
+            com.ai.assistance.operit.features.orbit.OrbitVault.request
+                .map { it?.takeIf { req -> req.orbitId == orbit.id } }
+                .distinctUntilChanged()
+        }.collectAsState(
+            initial = com.ai.assistance.operit.features.orbit.OrbitVault.request.value
+                ?.takeIf { it.orbitId == orbit.id }
+        )
+    }
+    vaultRequest?.let { OrbitVaultEntrySheet(orbit = orbit, request = it) }
     }
 }
 
