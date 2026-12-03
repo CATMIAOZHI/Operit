@@ -117,7 +117,7 @@ object OrbitCompanion {
         val chatIds = mutableSetOf(orbit.chatId).apply { addAll(orbit.ownedChatIds) }
         chatIds.addAll(preferences.current().chatOwners.filterValues { it == orbitId }.keys)
         val chats = com.ai.assistance.operit.data.db.AppDatabase.getDatabase(appContext)
-            .chatDao().getAllChatsDirectly()
+            .chatDao().getChatHierarchyRowsDirectly()
         chatIds.addAll(orbitDescendants(chatIds, chats.map { it.id to it.parentChatId }))
         chatIds.forEach { preferences.rememberChatOwner(it, orbitId) }
         // No late write of key use may make its folder again.

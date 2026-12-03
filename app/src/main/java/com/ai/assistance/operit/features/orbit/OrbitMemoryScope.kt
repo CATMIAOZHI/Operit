@@ -144,7 +144,7 @@ object OrbitMemoryScope {
         // Older branches may not have a saved ownership entry yet. Expand their ancestry before
         // SQL pagination; never classify an unvisited branch as global merely because it is new.
         val chats = com.ai.assistance.operit.data.db.AppDatabase.getDatabase(context)
-            .chatDao().getAllChatsDirectly()
+            .chatDao().getChatHierarchyRowsDirectly()
         val descendants = orbitDescendants(ids, chats.map { it.id to it.parentChatId })
         // Only SQL recall excludes these rows. Other callers still need all descendants to
         // keep visible Orbit branches out of the main app's chat listings.

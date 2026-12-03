@@ -84,6 +84,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -103,6 +104,8 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.draw
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -571,8 +574,13 @@ private fun OrbitChatPage(
     // The side chat WeChat writes to is a channel: read here, answered in WeChat, so nothing in it
     // sends. Until the link is read, an open side chat might be it and waits the same way.
     LaunchedEffect(orbit.id) { com.ai.assistance.operit.features.orbit.OrbitWeixin.refreshStatus(context, orbit.id) }
-    val weixinLinks by com.ai.assistance.operit.features.orbit.OrbitWeixin.channels.collectAsState()
-    val weixinLink = weixinLinks[orbit.id]
+    val weixinLink by key(orbit.id) {
+        remember(orbit.id) {
+            com.ai.assistance.operit.features.orbit.OrbitWeixin.channels
+                .map { it[orbit.id] }
+                .distinctUntilChanged()
+        }.collectAsState(initial = com.ai.assistance.operit.features.orbit.OrbitWeixin.channels.value[orbit.id])
+    }
     val weixinRead = weixinLink != null
     val channelChatId = orbitChannelChatId(orbit, weixinLink)
     val inChannel = currentChatId == channelChatId || (!weixinRead && currentSide != null)
@@ -1742,8 +1750,17 @@ private fun OrbitChatPage(
         )
     }
     // Orbit asked for a login or a key: the secure entry card, over every page of this Orbit.
-    val vaultRequest by com.ai.assistance.operit.features.orbit.OrbitVault.request.collectAsState()
-    vaultRequest?.takeIf { it.orbitId == orbit.id }?.let { OrbitVaultEntrySheet(orbit = orbit, request = it) }
+    val vaultRequest by key(orbit.id) {
+        remember(orbit.id) {
+            com.ai.assistance.operit.features.orbit.OrbitVault.request
+                .map { it?.takeIf { req -> req.orbitId == orbit.id } }
+                .distinctUntilChanged()
+        }.collectAsState(
+            initial = com.ai.assistance.operit.features.orbit.OrbitVault.request.value
+                ?.takeIf { it.orbitId == orbit.id }
+        )
+    }
+    vaultRequest?.let { OrbitVaultEntrySheet(orbit = orbit, request = it) }
     }
 }
 
