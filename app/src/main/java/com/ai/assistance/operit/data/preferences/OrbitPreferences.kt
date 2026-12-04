@@ -580,7 +580,7 @@ class OrbitPreferences private constructor(context: Context) {
                 dao.replaceDefinition(task.copy(
                     nextRunAt = com.ai.assistance.operit.features.orbit.OrbitTaskRepository.nextAt(task, now),
                     updatedAt = now,
-                ), task.version)
+                ), task.version, "ACTIVE")
             }
         }
         dataStore.edit { preferences ->

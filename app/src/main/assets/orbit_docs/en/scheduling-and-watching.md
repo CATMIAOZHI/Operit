@@ -35,6 +35,7 @@ Do not interrupt important running work merely to change an unrelated title.
 
 `run` requests execution; it does not mean the work is finished.
 A paused task can resume; identify the intended task before cancelling.
+Each Orbit can have at most 100 tasks under way at once (running, waiting for the user's answer, or waiting to be verified); paused tasks do not count, and `running` in `list` is the current number. When it is full, an ordinary create or resume that would add one is refused; a script task created paused and built-in tasks such as Feed and Ideas are not affected. When refused, ask the user which to pause or cancel, get below 100, then try again.
 Protected built-in tasks such as Feed and Ideas can have their timing or model adjusted, be paused or resumed, or be run on demand; do not cancel or repurpose them.
 
 ## Scheduling

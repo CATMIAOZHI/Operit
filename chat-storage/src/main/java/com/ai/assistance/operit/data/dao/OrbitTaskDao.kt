@@ -400,6 +400,21 @@ interface OrbitTaskDao {
     @Query("SELECT * FROM orbit_tasks WHERE orbitId = :orbitId AND state = 'ACTIVE' ORDER BY createdAt DESC")
     suspend fun activeTasks(orbitId: String): List<OrbitTaskEntity>
 
+    /** Tasks still under way: running, waiting for the user's answer or for an operation to be verified. Paused ones are left out. */
+    @Query("SELECT COUNT(*) FROM orbit_tasks WHERE orbitId = :orbitId AND state IN ('ACTIVE','WAITING_USER','VERIFY')")
+    suspend fun runningTaskCount(orbitId: String): Int
+
+    @Query("SELECT COUNT(*) FROM orbit_tasks WHERE orbitId = :orbitId")
+    suspend fun taskCount(orbitId: String): Int
+
+    /**
+     * The keys of the tasks after (createdAt, id) = ([before], [beforeId]), newest first: one light read
+     * per page of a list, whose tasks are then loaded one by one only as far as the page goes.
+     */
+    @Query("SELECT id, createdAt FROM orbit_tasks WHERE orbitId = :orbitId AND (createdAt < :before OR " +
+        "(createdAt = :before AND id < :beforeId)) ORDER BY createdAt DESC, id DESC")
+    suspend fun taskKeysAfter(orbitId: String, before: Long, beforeId: String): List<com.ai.assistance.operit.data.model.OrbitTaskKey>
+
     /** Every Orbit's unfinished tasks, followed as they change: the source of the tasks/ copies. */
     @Query("SELECT * FROM orbit_tasks WHERE state NOT IN ('CANCELLED', 'DONE') ORDER BY createdAt")
     fun observeOpenTasks(): Flow<List<OrbitTaskEntity>>
@@ -930,9 +945,9 @@ interface OrbitTaskDao {
 
     /** [replaceDefinition], but only while no run of the task is in progress. */
     @Transaction
-    suspend fun replaceDefinitionIfIdle(updated: OrbitTaskEntity, expectedVersion: Long): Boolean {
+    suspend fun replaceDefinitionIfIdle(updated: OrbitTaskEntity, expectedVersion: Long, expectedState: String? = null): Boolean {
         if (runningCount(updated.id) > 0) return false
-        return replaceDefinition(updated, expectedVersion)
+        return replaceDefinition(updated, expectedVersion, expectedState)
     }
 
     /** A WorkManager wake-up is only a hint. The durable task/event decides whether work is due. */

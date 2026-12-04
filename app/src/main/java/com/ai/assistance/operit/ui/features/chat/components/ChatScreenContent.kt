@@ -418,6 +418,44 @@ fun ChatScreenContent(
     val transcriptReady = displayedChatId == currentChatId && (openingChatId == null || openingChatId == currentChatId) &&
         (expectedChatId == null || currentChatId == expectedChatId)
     val developerView = lockTranscript && LocalShowHiddenChatRows.current && transcriptReady
+    // Orbit's own look leaves the rows it does not draw (a task's hidden wake-up message, a quiet
+    // reply) out of the shared window as it pages past them; the developer view loads them back.
+    // Its opening slide waits for that first fill, so the slide shows them too.
+    val devFilling = remember(currentChatId, developerView) { mutableStateOf(developerView) }
+    val devWindowShape = if (developerView) {
+        Triple(chatHistory.firstOrNull()?.timestamp, chatHistory.lastOrNull()?.timestamp, chatHistory.size)
+    } else null
+    LaunchedEffect(developerView, currentChatId, devWindowShape) {
+        if (!developerView) return@LaunchedEffect
+        // Waits out a page being read or a change made meanwhile; after a few tries the window's next
+        // change tries again, and the opening slide stops waiting.
+        repeat(20) {
+            val done = try {
+                actualViewModel.fillDeveloperWindow(currentChatId) !=
+                    com.ai.assistance.operit.services.core.ChatHistoryDelegate.DeveloperFill.RETRY
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Tried again like a busy window, so one failed read does not leave the holes.
+                com.ai.assistance.operit.util.AppLogger.e("ChatScreenContent", "Developer view could not fill the window", e)
+                false
+            }
+            if (done) {
+                devFilling.value = false
+                return@LaunchedEffect
+            }
+            kotlinx.coroutines.delay(150)
+        }
+        devFilling.value = false
+    }
+    val outerPreparing = LocalTranscriptPreparing.current
+    val transcriptPreparing = if (developerView && outerPreparing != null) {
+        val inner = remember(outerPreparing) { mutableStateOf(true) }
+        LaunchedEffect(outerPreparing, inner, devFilling) {
+            snapshotFlow { inner.value || devFilling.value }.collect { outerPreparing.value = it }
+        }
+        inner
+    } else outerPreparing
     // The floating window may be showing the same core. Its physical page stays intact while the
     // read-only developer view also shows the final answer of a process cut by that page.
     val displayedRows = if (developerView) key(currentChatId) {
@@ -539,6 +577,7 @@ fun ChatScreenContent(
                 actualViewModel.sendOrbitOption(id, text, waiting, onLost, admissionAllowed)
             },
         LocalOrbitUnsentMessages provides unsentInChat,
+        LocalTranscriptPreparing provides transcriptPreparing,
     ) {
     Box(modifier = modifier.fillMaxSize().padding(paddingValues)) {
         // A page's own header (Orbit's) always floats over the chat: messages slide softly under

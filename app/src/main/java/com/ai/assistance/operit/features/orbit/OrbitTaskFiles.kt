@@ -28,12 +28,15 @@ object OrbitTaskFiles {
 
     private val changes = MutableStateFlow<Map<String, Int>>(emptyMap())
 
+    /** Per Orbit id, the copies the last sync left in place (digests, not texts), so unchanged ones are not read again. */
+    private val settledCopies = java.util.concurrent.ConcurrentHashMap<String, Map<String, TaskCopyStamp>>()
+
     /** Per Orbit id, a number that goes up each time its tasks/ changed, so an open file list reloads. */
     val versions: StateFlow<Map<String, Int>> = changes
 
     /**
      * Keeps every Orbit's tasks/ in step with its tasks while the app runs; never returns. Only a change
-     * to what the copies show starts a sync, which still checks every copy on disk.
+     * to what the copies show starts a sync; a copy unchanged since the last one is only checked by its size.
      */
     suspend fun follow(context: Context) {
         val app = context.applicationContext
@@ -59,22 +62,28 @@ object OrbitTaskFiles {
         val english = LocaleUtils.usesEnglishPrompt(context)
         val byOrbit = tasks.groupBy { it.orbitId }
         // Only live Orbits; one deleted meanwhile is skipped, since its gone folder is not made again.
-        OrbitPreferences.getInstance(context).current().orbits.filter { !it.deleting }.forEach { orbit ->
+        val live = OrbitPreferences.getInstance(context).current().orbits.filter { !it.deleting }
+        settledCopies.keys.retainAll(live.mapTo(HashSet()) { it.id })
+        live.forEach { orbit ->
             try {
                 val own = byOrbit[orbit.id].orEmpty()
                 val names = fileNames(own)
                 val copies = own.associate { task ->
                     names.getValue(task.id) to render(task, OrbitRoutines.runningInstruction(context, task), english)
                 }
-                val changed = OrbitFiles.of(context, orbit.id).syncTaskCopies(copies) { name, e ->
+                val settled = HashMap<String, TaskCopyStamp>()
+                val changed = OrbitFiles.of(context, orbit.id).syncTaskCopies(copies,
+                    settledCopies[orbit.id].orEmpty(), settled) { name, e ->
                     AppLogger.e(TAG, "Could not update the task copy $name of Orbit ${orbit.id}", e)
                 }
+                settledCopies[orbit.id] = settled
                 if (changed) {
                     changes.update { it + (orbit.id to (it[orbit.id] ?: 0) + 1) }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                settledCopies.remove(orbit.id)
                 // One Orbit's trouble does not hold up the others.
                 AppLogger.e(TAG, "Could not update the task copies of Orbit ${orbit.id}", e)
             }

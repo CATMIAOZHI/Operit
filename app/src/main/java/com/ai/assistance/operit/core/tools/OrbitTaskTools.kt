@@ -33,6 +33,7 @@ internal object OrbitTaskTools {
             ToolParameterSchema("trigger_task_id", description = "EVENT 必填：成功后触发本任务的同 Orbit 任务编号", required = false),
             ToolParameterSchema("source_artifact_version_id", description = "可选，继续修改的成果版本编号，由 orbit_artifact 获取", required = false),
             ToolParameterSchema("task_id", description = "list 返回的 task_id；detail/update/pause/resume/cancel/run/dry_run 必填", required = false),
+            ToolParameterSchema("cursor", description = "list/pending 翻页：上次返回的 next_cursor；不填从头看", required = false),
             ToolParameterSchema("user_note", description = "resume：用户对待办问题的答复，最多4000字符；仅转达实际答复，不代替用户授权", required = false),
             ToolParameterSchema("request_id", description = "resume 等用户回复的任务时必填：pending 给的 request_id；任务已经不在等这个问题就不会动它", required = false),
             ToolParameterSchema("title", description = "create 必填、update 可改：任务名称，最多80字符", required = false),
@@ -55,6 +56,9 @@ internal object OrbitTaskTools {
             "model 只给后台任务（use_subagent=true）指定主模型或辅助模型，不填写内部配置编号；返回 model 是保存的选择（在聊天里执行的任务是 chat，表示用那个聊天当前的模型），effective_model 是实际角色、配置名和模型名，model_error 表示需用户到设置→模型重新选择。" +
             "改了时间（schedule_mode、run_at、daily_time、repeat_on、interval_minutes）或网页会重算下次运行，只改 title、notify_policy 等不动下次时间；改了说明、网页/脚本/地点、时间或执行方式会停掉正在进行的这次运行（没做完的结果作废）；只改 title、notify_policy、model、timeout_minutes 不会停掉。" +
             "改动类操作会返回任务现在的样子、changed（有没有变）和 changed_fields（变了哪些），next_run 是下次执行的本地时间（timezone 是时区，停了的任务为 null）。run 只是排队，结果做完才回来。" +
+            "list 和 pending 按创建时间从新到旧分页（list 每页最多 $LIST_PAGE 项，pending 最多 $PENDING_PAGE 项，太长时更少）；next_cursor 不为空就用 cursor 接着看，要处理全部任务时先看完所有页。" +
+            "每个 Orbit 最多同时 ${OrbitTaskRepository.MAX_RUNNING_TASKS} 个进行中的任务（运行中、等用户答复、等核实），暂停的不算；list 的 running 是现在的数量。" +
+            "满了时，会让进行中变多的普通新建或恢复会被拒绝（新建暂停的脚本任务、你自己的内置任务不受影响），要先暂停或取消，降到 ${OrbitTaskRepository.MAX_RUNNING_TASKS} 以下。" +
             "list 里的 instruction、last_observation 只给前200字，要全文用 detail。" +
             "“每天几点”用 DAILY+daily_time；“每周几几点”用 WEEKLY+repeat_on+daily_time；“每月几号”用 MONTHLY+repeat_on+daily_time；" +
             "“每年几月几号”（生日、纪念日、续费）用 YEARLY+repeat_on+daily_time；周期提醒同样配 notify_policy=ALWAYS；" +
@@ -143,10 +147,22 @@ internal object OrbitTaskTools {
                     }
                 }
             }
-            // A list is for finding a task; detail reads one in full.
-            "list" -> JSONObject().put("timezone", zone()).put("tasks", JSONArray(repository.dao.tasks(orbit.id).map { summary(it, context) }))
-                .put("note", "instruction and last_observation are cut to $EXCERPT characters here; detail gives them in full")
-            "pending" -> JSONArray(repository.dao.tasks(orbit.id).mapNotNull { task ->
+            // A list is for finding a task; detail reads one in full. Pages follow the creation order, newest
+            // first, which a change of state never moves, so following next_cursor neither skips nor repeats.
+            "list" -> {
+                val page = JSONArray()
+                val next = fillPage(repository.dao, orbit.id, arguments["cursor"], LIST_PAGE, page) { summary(it, context) }
+                // The cursor comes before the tasks, so it survives even if the end is ever cut.
+                JSONObject().put("timezone", zone()).put("total", repository.dao.taskCount(orbit.id))
+                    .put("running", repository.dao.runningTaskCount(orbit.id))
+                    .put("running_limit", OrbitTaskRepository.MAX_RUNNING_TASKS)
+                    .put("next_cursor", next ?: JSONObject.NULL).put("tasks", page)
+                    .put("note", "instruction and last_observation are cut to $EXCERPT characters here; detail gives them in full")
+            }
+            "pending" -> {
+                val page = JSONArray()
+                val next = fillPage(repository.dao, orbit.id, arguments["cursor"], PENDING_PAGE, page) { task ->
+                if (task.state == "CANCELLED") return@fillPage null
                 val last = repository.dao.latestRun(task.id)
                 val locationProblem = if (task.kind == OrbitGeofence.KIND) OrbitGeofence.status(context, task) else null
                 // Waiting for the user, waiting to be checked, or failing (stopped, skipped this time, still retrying,
@@ -171,7 +187,9 @@ internal object OrbitTaskTools {
                             !repository.dao.input(task.id)?.requestedUrl.isNullOrBlank() -> put("check_first", "open_page")
                         }
                     }
-            })
+                }
+                JSONObject().put("next_cursor", next ?: JSONObject.NULL).put("tasks", page)
+            }
             else -> {
                 val id = arguments["task_id"]?.trim()?.takeIf { it.isNotEmpty() } ?: error("$action needs task_id; get it from list")
                 val task = repository.dao.task(id)?.takeIf { it.orbitId == orbit.id }
@@ -366,6 +384,53 @@ internal object OrbitTaskTools {
     /** The pieces' old text, which may be only spaces or line breaks. */
     private val PIECE_OLD = setOf("instruction_old", "script_old")
     private const val EXCERPT = 200
+    private const val LIST_PAGE = 40
+    private const val PENDING_PAGE = 20
+    /** A page's items together stay well under the tool result limit; one long task still fits alone. */
+    private const val PAGE_CHARS = 40_000
+    /** What an item too long for a page keeps: enough to find the task and answer it. */
+    private val SHORT_FIELDS = listOf("task_id", "title", "state", "next_run", "waiting_for", "request_id",
+        "asked_in_chat", "asked_message_timestamp", "check_first")
+
+    /** An item that alone would not fit a page, cut to [SHORT_FIELDS]; detail still gives it whole. */
+    private fun bounded(item: JSONObject): JSONObject {
+        if (item.toString().length <= PAGE_CHARS) return item
+        val short = JSONObject()
+        SHORT_FIELDS.forEach { key ->
+            item.opt(key)?.let { short.put(key, if (it is String) it.take(EXCERPT) else it) }
+        }
+        return short.put("cut", true).put("note", "Too long to list; call detail with task_id")
+    }
+
+    /**
+     * Puts the items of this Orbit's tasks after [raw] (a next_cursor; newest first, ties by id, an order
+     * no change of state moves) into [page], null skipping a task, until [max] items or [PAGE_CHARS].
+     * Returns the cursor to go on from, or null when every task was seen.
+     */
+    private suspend fun fillPage(dao: com.ai.assistance.operit.data.dao.OrbitTaskDao, orbitId: String, raw: String?,
+                                 max: Int, page: JSONArray, item: suspend (OrbitTaskEntity) -> JSONObject?): String? {
+        val cursor = raw?.trim()?.takeIf { it.isNotEmpty() }
+        val at = cursor?.substringBefore(':')?.toLongOrNull() ?: Long.MAX_VALUE
+        val after = cursor?.substringAfter(':', "").orEmpty()
+        require(cursor == null || (cursor.substringBefore(':').toLongOrNull() != null && after.isNotEmpty())) {
+            "cursor must be a next_cursor returned by list or pending"
+        }
+        var used = 0
+        var seen: String? = null
+        for (key in dao.taskKeysAfter(orbitId, at, after)) {
+            if (page.length() >= max) return seen
+            // Gone meanwhile: nothing to show, and the cursor simply moves past it.
+            val json = dao.task(key.id)?.let { item(it) }?.let(::bounded)
+            if (json != null) {
+                val size = json.toString().length
+                if (page.length() > 0 && used + size > PAGE_CHARS) return seen
+                page.put(json)
+                used += size
+            }
+            seen = "${key.createdAt}:${key.id}"
+        }
+        return null
+    }
 
     private fun zone(): String = java.util.TimeZone.getDefault().id
 
@@ -624,8 +689,9 @@ internal object OrbitTaskTools {
             try {
                 val mapping = OrbitModels.mappingForOrbit(context, task.orbitId, FunctionType.CHAT, role)
                 val config = com.ai.assistance.operit.data.preferences.ModelConfigManager(context).getModelConfig(mapping.configId)
-                effective.put("configuration", config?.name).put("model",
-                    mapping.modelName ?: context.getString(com.ai.assistance.operit.R.string.orbit_model_plugin_default))
+                // Names the user typed can be any length; cut so they never crowd out the rest of a task.
+                effective.put("configuration", config?.name?.take(EXCERPT)).put("model",
+                    (mapping.modelName ?: context.getString(com.ai.assistance.operit.R.string.orbit_model_plugin_default)).take(EXCERPT))
                     .put("plugin_default", mapping.modelName == null)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { put("model_error", e.message) }

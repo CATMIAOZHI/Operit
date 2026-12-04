@@ -176,3 +176,47 @@ internal fun retainedTranscriptReloadTimestamps(
     return structure.rows.filter { it.timestamp in loadedSet || it.timestamp in topLevel || it.timestamp in appended }
         .map { it.timestamp }
 }
+
+/**
+ * The developer view of an Orbit chat shares Orbit's window, which drops the rows Orbit does not
+ * draw (a task's hidden wake-up message, a quiet reply) once it pages past them, though its first
+ * and last rows still reach across them. This is that window made whole again: its rows plus every
+ * missing standalone row between them (steps inside a reply load with their process), cut to
+ * [TRANSCRIPT_WINDOW_ROWS] around [viewport] (the newest without one), so paging carries on from its
+ * edges. What is on screen is never cut, up to [DEVELOPER_SCREEN_ROWS]: rows Orbit draws next to each
+ * other may have many hidden ones between them. Null when nothing is missing.
+ */
+internal fun developerWindowTimestamps(structure: TranscriptStructure, loaded: List<Long>, viewport: LongRange?): List<Long>? {
+    if (loaded.isEmpty()) return null
+    val loadedSet = loaded.toHashSet()
+    val low = loaded.min()
+    val high = loaded.max()
+    val top = structure.topLevelRows
+    var i = top.binarySearchBy(low) { it.timestamp }.let { if (it < 0) -it - 1 else it }
+    val all = ArrayList<Long>(loadedSet)
+    var missing = false
+    while (i < top.size && top[i].timestamp <= high) {
+        val at = top[i].timestamp
+        if (at !in loadedSet) { all += at; missing = true }
+        i++
+    }
+    if (!missing) return null
+    all.sort()
+    if (all.size <= TRANSCRIPT_WINDOW_ROWS) return all
+    val visible = viewport?.takeUnless { it.isEmpty() }
+    val firstVisible = visible?.let { range -> all.indexOfFirst { it in range } } ?: -1
+    val start = if (firstVisible < 0) all.size - TRANSCRIPT_WINDOW_ROWS else {
+        val lastVisible = all.indexOfLast { it in visible!! }
+        val shown = lastVisible - firstVisible + 1
+        if (shown > TRANSCRIPT_WINDOW_ROWS) {
+            return ArrayList(all.subList(firstVisible, firstVisible + minOf(shown, DEVELOPER_SCREEN_ROWS)))
+        }
+        val spare = TRANSCRIPT_WINDOW_ROWS - shown
+        (firstVisible - spare / 2).coerceIn(0, all.size - TRANSCRIPT_WINDOW_ROWS)
+    }
+    // A copy, so the whole list does not stay alive with it.
+    return ArrayList(all.subList(start, start + TRANSCRIPT_WINDOW_ROWS))
+}
+
+/** At most this many rows are kept for what is on screen in [developerWindowTimestamps]. */
+internal const val DEVELOPER_SCREEN_ROWS = TRANSCRIPT_WINDOW_ROWS * 4
