@@ -67,9 +67,14 @@ internal class CurrentChatWindowController {
         _isLoadingDisplayWindow.value = false
     }
 
+    /**
+     * Shows [result]. [endsLoad] is false for a commit that never took the page gate (a reply's
+     * steps, the developer view's fill): it must not end a page load still being read.
+     */
     fun applyLoadResult(
         result: CurrentChatWindowLoadResult,
         chatHistoryFlow: MutableStateFlow<List<ChatMessage>>,
+        endsLoad: Boolean = true,
     ) {
         _initialLoadFailure.value = null
         applyMessages(
@@ -78,7 +83,7 @@ internal class CurrentChatWindowController {
             hasOlderPersistedHistory = result.hasOlderPersistedHistory,
             hasNewerPersistedHistory = result.hasNewerPersistedHistory,
         )
-        _isLoadingDisplayWindow.value = false
+        if (endsLoad) _isLoadingDisplayWindow.value = false
     }
 
     fun tryApplyLoadResult(
@@ -86,10 +91,11 @@ internal class CurrentChatWindowController {
         chatHistoryFlow: MutableStateFlow<List<ChatMessage>>,
         token: Long,
         expectedMessages: List<ChatMessage>? = null,
+        endsLoad: Boolean = true,
     ): Boolean {
         if (!isCurrent(token) ||
             (expectedMessages != null && chatHistoryFlow.value !== expectedMessages)) return false
-        applyLoadResult(result, chatHistoryFlow)
+        applyLoadResult(result, chatHistoryFlow, endsLoad)
         return true
     }
 
