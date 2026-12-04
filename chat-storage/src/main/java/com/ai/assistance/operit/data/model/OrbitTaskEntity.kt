@@ -52,6 +52,12 @@ data class OrbitTaskModelFields(
     val modelRole: String,
 )
 
+/** Where a task stands in a list: newest first, ties by id. */
+data class OrbitTaskKey(
+    val id: String,
+    val createdAt: Long,
+)
+
 @Entity(tableName = "orbit_events", indices = [Index("taskId"), Index("sourceRunId")])
 data class OrbitEventEntity(
     /** Stable key: task + definition version + scheduled time, or explicit request id. */

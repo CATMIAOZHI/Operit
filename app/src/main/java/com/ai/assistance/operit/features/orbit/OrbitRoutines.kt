@@ -280,7 +280,8 @@ internal object OrbitRoutines {
             // waits for the run to end, checked in the same transaction as the switch.
             if (old.useSubagent != background && old.state != "CANCELLED") OrbitExecutionGate.serialized {
                 val upgraded = upgrade(context, old).let { if (current != null) it.copy(instruction = current) else it }
-                repository.dao.replaceDefinitionIfIdle(upgraded.copy(useSubagent = background), old.version)
+                // Read before the gate: a run that ended meanwhile may have paused it without a new version.
+                repository.dao.replaceDefinitionIfIdle(upgraded.copy(useSubagent = background), old.version, old.state)
             } else if (current != null) repository.dao.refreshInstruction(old.id, old.instruction, current)
             // Past runs started from the old steps; their records drop the retired wording too.
             // The pass scans long chat text, so it is remembered once it has finished; an
@@ -306,7 +307,7 @@ internal object OrbitRoutines {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // A full task list (20 unfinished tasks) only means the routine waits for a free slot.
+            // Routines are not held back by the running-task limit; anything else only waits for the next visit.
             AppLogger.w("OrbitRoutines", "Routine $request not created: ${e.message}")
         }
     }
