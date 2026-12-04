@@ -283,6 +283,10 @@ class ChatHistoryDelegate(
         // The metadata the pages were picked from, when they were just read: it is not read a
         // second time for the same load.
         known: KnownMetadata? = null,
+        // False when this commit did not take the page gate, so it leaves a page load running.
+        endsLoad: Boolean = true,
+        // Asked last, with nothing waited on between it and the commit: false drops the commit.
+        canCommit: () -> Boolean = { true },
     ): List<ChatMessage>? {
         val shown = if (mergePage) messages + _chatHistory.value else messages
         val current = known?.takeIf { it.covers(shown) && stillCurrent(chatId, it) }
@@ -323,8 +327,8 @@ class ChatHistoryDelegate(
         } else built
         val restored = if (liveStreams.isEmpty()) committed else committed.copy(
             messages = committed.messages.map { row -> liveStreams.restore(chatId, row) })
-        if (!currentChatWindow.tryApplyLoadResult(
-                restored, _chatHistory, generation, expectedMessages)) return null
+        if (!canCommit() || !currentChatWindow.tryApplyLoadResult(
+                restored, _chatHistory, generation, expectedMessages, endsLoad)) return null
         committedMetadata = chatId to current
         _processMetadata.value = metadata
         // Only when this very list was kept: an equal list leaves the older one (and its own
@@ -448,6 +452,68 @@ class ChatHistoryDelegate(
             missingProcessFinals(currentStructure(), timestamps)
         else emptyList()
 
+    /** What [fillDeveloperWindow] found: the window was whole, it was filled, or it should be tried again. */
+    enum class DeveloperFill { WHOLE, FILLED, RETRY }
+
+    /**
+     * For the developer view of the Orbit chat [chatId]: loads the rows Orbit's own look left out
+     * of the window (see [developerWindowTimestamps]), so the window has no holes. It takes turns
+     * with a reply's steps loading (the same lock) and stays out of a page load: while a page is
+     * being read it waits ([DeveloperFill.RETRY]) without taking the page gate, and its commit
+     * leaves the gate alone. A page read meanwhile, rows added or removed meanwhile, or the screen
+     * moving out of the rows it picked make it try again; a row only rewritten in place (a reply
+     * finishing) is taken as it is now.
+     */
+    suspend fun fillDeveloperWindow(chatId: String): DeveloperFill {
+        if (orbitPagingChatId != chatId) return DeveloperFill.WHOLE
+        val generation = currentChatWindow.generation()
+        transcriptProcessMutex.withLock {
+            if (_currentChatId.value != chatId || _displayedChatId.value != chatId ||
+                !currentChatWindow.isCurrent(generation) || TranscriptViewport.selecting(chatId) ||
+                currentChatWindow.isLoadingDisplayWindow.value) return DeveloperFill.RETRY
+            val current = _chatHistory.value
+            if (current.isEmpty()) return DeveloperFill.WHOLE
+            val known = committedMetadata?.takeIf { it.first == chatId }?.second
+                ?.takeIf { it.covers(current) && stillCurrent(chatId, it) }
+                ?: readMetadataCovering(chatId, current)
+            val shape = current.map { it.timestamp }
+            val screen = TranscriptViewport.get(chatId)
+            val wanted = withContext(Dispatchers.Default) {
+                developerWindowTimestamps(known.structure, shape, screen)
+            } ?: return DeveloperFill.WHOLE
+            val present = current.mapTo(hashSetOf()) { it.timestamp }
+            val loaded = chatHistoryManager.loadChatMessagesByTimestamps(chatId, wanted.filter { it !in present })
+            if (_currentChatId.value != chatId || !currentChatWindow.isCurrent(generation) ||
+                currentChatWindow.isLoadingDisplayWindow.value || TranscriptViewport.selecting(chatId)) {
+                return DeveloperFill.RETRY
+            }
+            val now = _chatHistory.value
+            if (now.size != shape.size || now.indices.any { now[it].timestamp != shape[it] }) return DeveloperFill.RETRY
+            // When the rows were cut around the screen and the screen moved while they were read,
+            // the same cut is made for where it is now: a different cut is tried again.
+            val cut = wanted.first() > shape.first() || wanted.last() < shape.last()
+            val screenNow = TranscriptViewport.get(chatId)
+            if (cut && screenNow != screen) {
+                val recut = withContext(Dispatchers.Default) {
+                    developerWindowTimestamps(known.structure, shape, screenNow)
+                }
+                if (recut != wanted) return DeveloperFill.RETRY
+            }
+            val keep = wanted.toHashSet()
+            // Only the picked rows: one kept from outside them would stretch the window across the
+            // hole again. A reply being written that is left out comes back with its page.
+            val window = mergeLoadedTranscriptMessages(now.filter { it.timestamp in keep }, loaded)
+            // Checked again at the commit itself: a page load begun, a selection started or the
+            // screen moved to where this cut was not checked, during the last reads, try again.
+            val committed = applyCurrentChatDisplayWindow(chatId, window, expectedMessages = now,
+                generation = generation, known = known, endsLoad = false,
+                canCommit = {
+                    !currentChatWindow.isLoadingDisplayWindow.value && !TranscriptViewport.selecting(chatId) &&
+                        (!cut || TranscriptViewport.get(chatId).let { it == screen || it == screenNow })
+                }) != null
+            return if (committed) DeveloperFill.FILLED else DeveloperFill.RETRY
+        }
+    }
     suspend fun loadTranscriptProcess(
         key: Long, earlier: Boolean = false, developerChatId: String? = null,
         viewport: (String) -> LongRange? = TranscriptViewport::get,
@@ -499,7 +565,9 @@ class ChatHistoryDelegate(
             val window = if (TranscriptViewport.selecting(chatId)) merged
                 else if (physical) boundedTranscriptRows(merged, known.structure, true, earlier, viewport(chatId))
                 else boundProcessBodies(merged, turn, earlier, viewport(chatId))
-            applyCurrentChatDisplayWindow(chatId, window, expectedMessages = current, generation = generation, known = known)
+            // This load never took the page gate: its commit must not end a page load.
+            applyCurrentChatDisplayWindow(chatId, window, expectedMessages = current, generation = generation,
+                known = known, endsLoad = false)
         }
     }
 

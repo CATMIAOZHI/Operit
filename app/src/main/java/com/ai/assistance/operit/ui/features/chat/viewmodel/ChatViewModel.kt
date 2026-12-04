@@ -481,6 +481,8 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     suspend fun loadTranscriptProcess(key: Long, earlier: Boolean = false) = chatHistoryDelegate.loadTranscriptProcess(key, earlier)
     internal fun missingOrbitProcessFinals(chatId: String, timestamps: Set<Long>) =
         chatHistoryDelegate.missingOrbitProcessFinals(chatId, timestamps)
+    internal suspend fun fillDeveloperWindow(chatId: String): com.ai.assistance.operit.services.core.ChatHistoryDelegate.DeveloperFill =
+        chatHistoryDelegate.fillDeveloperWindow(chatId)
     internal suspend fun loadDeveloperTranscriptProcess(chatId: String, key: Long, earlier: Boolean) =
         chatHistoryDelegate.loadTranscriptProcess(key, earlier, developerChatId = chatId)
     val showChatHistorySelector: StateFlow<Boolean> by lazy {

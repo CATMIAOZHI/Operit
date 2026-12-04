@@ -259,6 +259,18 @@ class TranscriptWindowPolicyTest {
         assertFalse(controller.isCurrent(old))
     }
 
+    @Test fun commitOutsideThePageGateLeavesAPageLoadRunning() {
+        val controller = CurrentChatWindowController()
+        val flow = MutableStateFlow(listOf(message(10)))
+        assertTrue(controller.beginLoadingDisplayWindow())
+        assertTrue(controller.tryApplyLoadResult(CurrentChatWindowLoadResult(listOf(message(5), message(10)), false, false),
+            flow, controller.generation(), flow.value, endsLoad = false))
+        assertTrue(controller.isLoadingDisplayWindow.value)
+        assertFalse(controller.beginLoadingDisplayWindow())
+        controller.applyLoadResult(CurrentChatWindowLoadResult(flow.value, false, false), flow)
+        assertFalse(controller.isLoadingDisplayWindow.value)
+    }
+
     @Test fun initialFailureRetriesOnlyItsOwnSelectionAndOnlyOnce() {
         val window = CurrentChatWindowController()
         val attempt = window.beginInitialLoad()
@@ -315,5 +327,35 @@ class TranscriptWindowPolicyTest {
         controller.reset()
         assertFalse(controller.tryApplyLoadResult(
             CurrentChatWindowLoadResult(expected, false, false), flow, generation))
+    }
+
+    @Test
+    fun developerWindowRefillsStandaloneRowsOrbitDropped() {
+        fun row(t: Long, sender: String, mode: String = "NORMAL", sentAt: Long = 0, completed: Long = 0) =
+            ChatMessageProcessMetadata(t, sender, mode, sentAt, completed, 0, 0)
+        // 1 user, 2 hidden wake-up, 3 step + 4 final of one reply, 5 hidden wake-up, 6 user.
+        val structure = TranscriptStructure(listOf(
+            row(1, "user"), row(2, "user", "HIDDEN_PLACEHOLDER"),
+            row(3, "ai", "ASSISTANT_INTERMEDIATE", sentAt = 3), row(4, "ai", sentAt = 3, completed = 4),
+            row(5, "user", "HIDDEN_PLACEHOLDER"), row(6, "user"),
+        ))
+        // The step inside the reply loads with its process; only standalone rows come back.
+        assertEquals(listOf(1L, 2L, 4L, 5L, 6L), developerWindowTimestamps(structure, listOf(1L, 4L, 6L), null))
+        assertNull(developerWindowTimestamps(structure, listOf(1L, 2L, 4L, 5L, 6L), null))
+        assertNull(developerWindowTimestamps(structure, emptyList(), null))
+
+        // A long hole is cut to one window around what is on screen.
+        val many = TranscriptStructure((1L..400L).map { row(it, "user", if (it % 2 == 0L) "HIDDEN_PLACEHOLDER" else "NORMAL") })
+        val loaded = (1L..400L).filter { it % 2 == 1L }
+        val around = developerWindowTimestamps(many, loaded, 200L..203L)!!
+        assertEquals(TRANSCRIPT_WINDOW_ROWS, around.size)
+        assertTrue(200L in around && 203L in around)
+        assertEquals(around.sorted(), around)
+        // Without a place on screen: the newest of the window (it ends at its last loaded row).
+        assertEquals(399L, developerWindowTimestamps(many, loaded, null)!!.last())
+        // Two rows Orbit showed together keep everything between them, however many hidden rows that is.
+        val both = developerWindowTimestamps(many, loaded, 101L..399L)!!
+        assertEquals(101L, both.first())
+        assertEquals(399L, both.last())
     }
 }
