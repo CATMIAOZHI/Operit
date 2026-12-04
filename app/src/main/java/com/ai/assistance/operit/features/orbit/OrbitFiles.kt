@@ -659,8 +659,18 @@ class OrbitFiles(private val root: File, englishProvider: () -> Boolean = { fals
      * and on). A copy is known by [TASK_COPY_MARK] in a data block at its top. A linked tasks/
      * is left alone, and an Orbit folder that is gone (deleted meanwhile) is not made again. A file that
      * cannot be handled goes to [failed] and does not stop the others. True when a file was written or removed.
+     *
+     * [known] is what the last call left in place under each name (see [settled]): a copy whose text is
+     * the same and whose file is still that same file, untouched since (same identity, time and size),
+     * is not read again, so many unchanged copies cost little; any other is checked in full as usual.
+     * [settled] collects, by name, the copies in place under their own name after this call.
      */
-    suspend fun syncTaskCopies(copies: Map<String, String>, failed: (String, Exception) -> Unit = { _, _ -> }): Boolean = io {
+    suspend fun syncTaskCopies(
+        copies: Map<String, String>,
+        known: Map<String, TaskCopyStamp> = emptyMap(),
+        settled: MutableMap<String, TaskCopyStamp>? = null,
+        failed: (String, Exception) -> Unit = { _, _ -> },
+    ): Boolean = io {
         val noLinks = java.nio.file.LinkOption.NOFOLLOW_LINKS
         // A linked Orbit folder (or folder of all Orbits) could lead anywhere; nothing is written through it.
         if (!Files.isDirectory(root.toPath(), noLinks) ||
@@ -670,6 +680,21 @@ class OrbitFiles(private val root: File, englishProvider: () -> Boolean = { fals
         if (!there && copies.isEmpty()) return@io false
         if (there && !Files.isDirectory(dir.toPath(), noLinks)) return@io false
         inside(dir)
+        // The stamp of the plain file now at [name], or null when there is none.
+        fun stampOf(name: String, digest: String): TaskCopyStamp? {
+            val attrs = runCatching {
+                Files.readAttributes(File(dir, name).toPath(), java.nio.file.attribute.BasicFileAttributes::class.java, noLinks)
+            }.getOrNull() ?: return null
+            if (!attrs.isRegularFile) return null
+            return TaskCopyStamp(digest, attrs.size(), attrs.lastModifiedTime().to(java.util.concurrent.TimeUnit.NANOSECONDS),
+                attrs.fileKey()?.toString())
+        }
+        val digests = copies.mapValues { (_, text) -> taskCopyDigest(text) }
+        // A copy left as it was last time, in the same untouched file, is not read again.
+        fun unchanged(name: String): Boolean {
+            val stamp = known[name]?.takeIf { there && it.digest == digests[name] && it.key != null } ?: return false
+            return stampOf(name, stamp.digest) == stamp
+        }
         var changed = false
         // Read only as far as the copy's data block and heading.
         fun isCopy(f: File) = Files.isRegularFile(f.toPath(), noLinks) && isTaskCopy(readHead(f, TASK_COPY_HEAD))
@@ -677,7 +702,14 @@ class OrbitFiles(private val root: File, englishProvider: () -> Boolean = { fals
         fun taken(f: File) = Files.exists(f.toPath(), noLinks) && !Files.isSymbolicLink(f.toPath()) &&
             !runCatching { isCopy(f) }.getOrDefault(false)
         val placed = LinkedHashMap<String, String>()
+        val kept = HashMap<String, TaskCopyStamp>()
         copies.forEach { (name, text) ->
+            // Another copy never takes a name in [copies], so this one's own name is still free for it.
+            if (runCatching { unchanged(name) }.getOrDefault(false)) {
+                placed[name] = text
+                kept[name] = known.getValue(name)
+                return@forEach
+            }
             val stem = name.removeSuffix(".md")
             val names = sequenceOf(name, "$stem-task.md") + (2..20).asSequence().map { "$stem-task-$it.md" }
             // The first name free for a copy; when none is, the first, which then reports why.
@@ -692,18 +724,31 @@ class OrbitFiles(private val root: File, englishProvider: () -> Boolean = { fals
             }
         }
         placed.forEach { (name, text) ->
+            kept[name]?.let {
+                settled?.put(name, it)
+                return@forEach
+            }
             val f = File(dir, name)
             try {
                 // A link in its place is replaced, never written through.
                 if (Files.isSymbolicLink(f.toPath())) { Files.delete(f.toPath()); changed = true }
                 check(!taken(f)) { "$TASKS/$name is not a task copy; left as it is" }
                 val bytes = text.toByteArray()
-                val same = Files.isRegularFile(f.toPath(), noLinks) && Files.size(f.toPath()) == bytes.size.toLong() &&
-                    Files.readAllBytes(f.toPath()).contentEquals(bytes)
-                if (!same) {
+                val digest = digests[name]
+                // Stamped before and after the file is read, so a file swapped meanwhile is never remembered.
+                fun holds(): TaskCopyStamp? {
+                    val before = digest?.let { stampOf(name, it) }
+                    val ok = Files.isRegularFile(f.toPath(), noLinks) && Files.size(f.toPath()) == bytes.size.toLong() &&
+                        Files.readAllBytes(f.toPath()).contentEquals(bytes)
+                    return if (ok) before?.takeIf { it == stampOf(name, it.digest) } ?: NOT_STAMPED else null
+                }
+                var stamp = holds()
+                if (stamp == null) {
                     atomic(f, text)
                     changed = true
+                    stamp = holds()
                 }
+                if (copies[name] == text && stamp != null && stamp !== NOT_STAMPED) settled?.put(name, stamp)
             } catch (e: Exception) {
                 failed(name, e)
             }
@@ -1124,3 +1169,13 @@ class OrbitFiles(private val root: File, englishProvider: () -> Boolean = { fals
                 ?.trimStart('#')?.trim()?.takeIf { it.isNotEmpty() }?.take(80) ?: fallback
     }
 }
+
+
+/** What [OrbitFiles.syncTaskCopies] left at one task copy: its text's digest and the file as it was then. */
+data class TaskCopyStamp(val digest: String, val size: Long, val modifiedNanos: Long, val key: String?)
+
+/** The text is in place, but the file could not be pinned down, so it is checked in full next time. */
+private val NOT_STAMPED = TaskCopyStamp("", -1, -1, null)
+
+internal fun taskCopyDigest(text: String): String = java.util.Base64.getEncoder().encodeToString(
+    java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray()))

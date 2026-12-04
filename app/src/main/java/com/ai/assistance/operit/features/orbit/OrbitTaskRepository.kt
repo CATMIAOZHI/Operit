@@ -184,7 +184,7 @@ class OrbitTaskRepository(private val context: Context) {
             // The WeChat channel is only for talking in WeChat; a task is never sent there on purpose.
             if (chosenChat) check(reportChatId !in OrbitWeixin.channelChats(context, orbit.id)) { WEIXIN_TARGET }
             if (dao.task(id) != null) return@serialized
-            check(dao.tasks(orbit.id).count { it.state !in setOf("CANCELLED", "DONE") } < 20) { "At most 20 unfinished tasks" }
+            if (task.state == "ACTIVE" && !OrbitRoutines.isRoutine(task)) checkRunningRoom(orbit.id)
             if (goalId.isNotBlank()) check(dao.goal(goalId)?.let { it.orbitId == orbit.id && it.state == "ACTIVE" } == true) {
                 "goal_id $goalId is not an active goal of this Orbit; check orbit_goal list"
             }
@@ -225,6 +225,10 @@ class OrbitTaskRepository(private val context: Context) {
                 OrbitWatchSources.hook(task.source)?.path?.substringAfterLast('/').orEmpty())
         }
         val changed = OrbitExecutionGate.serialized {
+            // Another change got there first (two resumes at once, or a run that just ended): report it as
+            // not applied, so the caller reads the task again instead of seeing a stale reason.
+            val latest = dao.task(taskId)
+            if (latest == null || latest.version != task.version || latest.state != task.state) return@serialized false
             if (state == "ACTIVE") check(OrbitHookChecks.passed(context, task)) {
                 context.getString(com.ai.assistance.operit.R.string.orbit_hook_needs_dry_run)
             }
@@ -234,10 +238,15 @@ class OrbitTaskRepository(private val context: Context) {
             if (state == "ACTIVE") check(dao.unresolvedActions(taskId).isEmpty()) {
                 "Verify the unfinished operation in task details before resuming"
             }
+            // Only a paused or finished task adds to the running ones; the others already count.
+            // Orbit's own routines (Feed, Ideas, reviews) are never held back by the limit.
+            if (state == "ACTIVE" && task.state in setOf("PAUSED", "DONE") && !OrbitRoutines.isRoutine(task)) {
+                checkRunningRoom(orbitId)
+            }
             val resumeAt = if (task.kind == OrbitGeofence.KIND ||
                 (task.scheduleMode in timedModes && task.kind != "DAILY")) nextAt(task, now) else now
             dao.replaceDefinition(task.copy(state = targetState, nextRunAt = if (state == "ACTIVE") resumeAt else nextAt(task, now),
-                updatedAt = now), task.version)
+                updatedAt = now), task.version, task.state)
         }
         if (changed) {
             OrbitBrowserControl.release(task.id)
@@ -246,6 +255,16 @@ class OrbitTaskRepository(private val context: Context) {
             OrbitTaskScheduler.reschedule(context)
         }
         return changed
+    }
+
+    /** Call inside [OrbitExecutionGate.serialized], so two tasks cannot both take the last slot. */
+    private suspend fun checkRunningRoom(orbitId: String) {
+        val running = dao.runningTaskCount(orbitId)
+        check(running < MAX_RUNNING_TASKS) {
+            "$running tasks are under way (running, waiting for the user or to be verified) and at most " +
+                "$MAX_RUNNING_TASKS may be; paused ones do not count. Pause or cancel ${running - MAX_RUNNING_TASKS + 1} " +
+                "first (ask the user which), then try again"
+        }
     }
 
     /**
@@ -419,6 +438,11 @@ class OrbitTaskRepository(private val context: Context) {
     }
 
     companion object {
+        /**
+         * Tasks under way at once per Orbit: running, waiting for the user or for a check. Paused ones
+         * are free, and Orbit's own routines count but are never refused.
+         */
+        const val MAX_RUNNING_TASKS = 100
         private val calendarZoneLock = Mutex()
         private const val WEIXIN_TARGET =
             "That chat is the WeChat channel; a task cannot report there. Pick the main chat or another side chat from orbit_chat list"

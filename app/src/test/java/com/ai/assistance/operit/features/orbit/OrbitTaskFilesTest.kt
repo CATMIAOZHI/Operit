@@ -108,6 +108,24 @@ class OrbitTaskFilesTest {
         assertEquals(emptyList<String>(), failures)
         assertEquals(copy("e"), File(tasks, "e-task-2.md").readText())
         assertEquals(copy("c2"), File(tasks, "c.md").readText())
+
+        // A copy left untouched since last time is not read again; one changed or deleted meanwhile is checked again.
+        val settled = HashMap<String, TaskCopyStamp>()
+        val all = mapOf("mine.md" to copy("m"), "c.md" to copy("c2"), "e.md" to copy("e"))
+        assertFalse(files.syncTaskCopies(all, settled = settled))
+        assertEquals(setOf("c.md"), settled.keys)
+        // Same size, other text, same file: the copy is put right again.
+        File(tasks, "c.md").writeText(copy("c3"))
+        File(tasks, "c.md").setLastModified(123_000)
+        val fixed = HashMap<String, TaskCopyStamp>()
+        assertTrue(files.syncTaskCopies(all, settled, fixed))
+        assertEquals(copy("c2"), File(tasks, "c.md").readText())
+        File(tasks, "c.md").delete()
+        val again = HashMap<String, TaskCopyStamp>()
+        assertTrue(files.syncTaskCopies(all, fixed, again))
+        assertEquals(copy("c2"), File(tasks, "c.md").readText())
+        assertEquals(setOf("c.md"), again.keys)
+        assertFalse(files.syncTaskCopies(all, again, HashMap()))
         File(tasks, "e.md").delete()
         File(tasks, "e-task.md").delete()
 
