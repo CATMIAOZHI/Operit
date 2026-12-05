@@ -31,6 +31,8 @@ object AppLogger {
     // Log file configuration
     private const val LOG_DIR_NAME = "logs"
     private const val LOG_FILE_NAME = "operit.log"
+    /** The log of the run before, kept by a start's reset until it is known whether that run ended in an ANR. */
+    private const val PREVIOUS_RUN_LOG_FILE_NAME = "operit.previous.log"
     private const val PACKAGE_LOG_DIR_NAME = "packageLogs"
     private const val TOOLPKG_LOG_TAG = "ToolPkg"
     private const val MAX_LOG_MESSAGE_CHARS = 12_000
@@ -89,7 +91,7 @@ object AppLogger {
     private data class Record(
         val priority: Int = INFO, val tag: String = "", val message: String = "",
         val throwable: String? = null, val timestamp: Long = System.currentTimeMillis(),
-        val reset: Boolean = false,
+        val reset: Boolean = false, val keepPrevious: Boolean = false,
     )
     private val fileQueue = BatchLogQueue<Record>(sink = ::writeBatch)
     private var batchLogWriter: java.io.BufferedWriter? = null
@@ -259,20 +261,42 @@ object AppLogger {
     @JvmStatic
     fun getLogFile(): File? = resolveLogFile()
 
+    /**
+     * Starts a new log. With [keepAsPreviousRun] the old one is moved to [previousRunLogFile] (in
+     * place of the one kept there before) instead of deleted; on the writer's thread either way.
+     */
     @JvmStatic
-    fun resetLogFile() {
-        fileQueue.reset(Record(reset = true))
+    fun resetLogFile(keepAsPreviousRun: Boolean = false) {
+        fileQueue.reset(Record(reset = true, keepPrevious = keepAsPreviousRun))
     }
+
+    /** Where [resetLogFile] keeps the log of the run before; read only after [flushFileLogs]. */
+    fun previousRunLogFile(): File? = resolveLogFile()?.let { File(it.parentFile, PREVIOUS_RUN_LOG_FILE_NAME) }
+
+    /**
+     * Whether the last reset that kept the run before's log left [previousRunLogFile] holding only
+     * that log (or nothing): false when an older one there could not be cleared first.
+     */
+    @Volatile
+    var previousRunLogHandedOver: Boolean = false
+        private set
 
     /** Call from a background export path, never block the UI waiting for storage. */
     fun flushFileLogs(timeoutMs: Long = 5000): Boolean = fileQueue.flush(timeoutMs)
 
     fun flushFileLogsWithResult(timeoutMs: Long = 5000): LogFlushResult = fileQueue.flushResult(timeoutMs)
 
-    private fun resetLogFileSync(): Boolean {
+    private fun resetLogFileSync(keepPrevious: Boolean): Boolean {
         return try {
             val file = resolveLogFile() ?: return false
-            if (file.exists() && !file.delete()) return false
+            if (keepPrevious) {
+                // Never one from an older run left in its place.
+                val previous = File(file.parentFile, PREVIOUS_RUN_LOG_FILE_NAME)
+                val cleared = !previous.exists() || previous.delete()
+                previousRunLogHandedOver = cleared
+                // Not moved over an older one: the run's log is then only cleared, as without keeping.
+                if (file.exists() && !(cleared && file.renameTo(previous)) && !file.delete()) return false
+            } else if (file.exists() && !file.delete()) return false
             logFile = null
             packageLogFile = null
             true
@@ -306,7 +330,7 @@ object AppLogger {
             records.forEach { record ->
                 if (record.reset) {
                     closeWriters()
-                    if (!resetLogFileSync()) batchFailed = true
+                    if (!resetLogFileSync(record.keepPrevious)) batchFailed = true
                 } else writeToFileSync(record)
             }
             if (dropped > 0) writeToFileSync(Record(WARN, "OperitAppLogger",

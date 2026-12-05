@@ -1244,6 +1244,33 @@ class MessageCoordinationDelegate(
                 }
             }
 
+            // A turn Orbit is sent by the app (a wake-up, a background task, a tapback notice) does
+            // not run the summary above; it compacts inside its turn. At the line it starts from the
+            // summary already written ahead instead, as a send by the user does, so it does not stop
+            // to write one. Only a ready one is used: nothing here waits. A send by the user is never
+            // one of these (it is not delivered by a tool), also when the screen changed chat meanwhile.
+            if ((isOrbitChat || com.ai.assistance.operit.api.chat.enhance.InPlaceCompaction.contains(chatId)) &&
+                turnOptions.deliveredByTool && (summaryDisabled || isBackgroundSend) &&
+                edit == null && !isContinuation && !isAutoContinuation && !skipSummaryCheck && turnOptions.persistTurn &&
+                !turnOptions.isCollaborationAgent && !turnOptions.isSubTask && !isGroupOrchestrationTurn &&
+                chatContextSettings.enableSummary && !isGroupChatSession(chatId)
+            ) {
+                try {
+                    swapInReadySummaryBeforeTurn(
+                        chatId,
+                        compactionCeiling(chatContextSettings.effectiveContextLength, tokenUsageThresholdForSend),
+                        ContextCompaction.estimateTokens(pendingText),
+                        stillSending = {
+                            admission?.canPrepare() != false && !messageProcessingDelegate.isChatLoading(chatId)
+                        },
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // The turn still compacts inside itself when it has to.
+                    AppLogger.w(TAG, "Summary written ahead not swapped in before the turn: ${e.message}")
+                }
+            }
             val accepted = sendPreparedMessage()
             if (!accepted || edit == null) return accepted
             // The processing slot was reserved. Only consume this draft once its replacement is durable.
@@ -2354,6 +2381,59 @@ class MessageCoordinationDelegate(
             job.start()
         }
         AppLogger.d(TAG, "Background summary started: chatId=$chatId, window=$windowSize, ceiling=$ceiling")
+    }
+
+    /**
+     * For a turn that compacts inside itself (an Orbit wake-up or background task): at the
+     * compaction line, the summary written ahead in the background, when it is ready and still
+     * fits, is saved before the turn the way a send by the user swaps it in, keeping the newest
+     * conversation word for word. Below the line, with no ready summary, or with the conversation
+     * moved on from it, nothing changes (the held summary stays held) and the turn compacts inside
+     * itself as before. [stillSending] is asked right before anything is changed. The turn measures
+     * its window itself when it is sent. Returns whether a summary was saved.
+     */
+    private suspend fun swapInReadySummaryBeforeTurn(
+        chatId: String,
+        ceiling: Int,
+        pendingTokens: Int,
+        stillSending: () -> Boolean,
+    ): Boolean {
+        if (ceiling <= 0 || isSummarizingChat(chatId)) return false
+        // Only when the window the chat's last turn measured (unknown, 0, after a restart) is over the
+        // line already: this turn's request holds all of it and more, so it would compact inside
+        // itself anyway. This turn's own text is not added in: a rough count of it can be over what
+        // the turn measures, and a summary saved then would come before it is due. A turn that only
+        // its own text takes over the line compacts inside itself, as before.
+        if (tokenStatsDelegate.getLastCurrentWindowSize(chatId) < ceiling) return false
+        // Only one already written: waiting for one is what this saves the turn from.
+        val held = heldSummaries[chatId] ?: return false
+        if (!held.job.isCompleted || held.failed) return false
+        // Reading the chat and checking it still fits is the costly part: off the main thread.
+        val (messages, fits) = withContext(Dispatchers.Default) {
+            val messages = chatHistoryDelegate.getRuntimeChatHistory(chatId)
+            messages to heldStillFits(held, messages, readSummaryConfig(chatId), ceiling, pendingTokens)
+        }
+        if (!fits || !stillSending()) return false
+        // Taken only if it is still the very summary checked: one started meanwhile is not finished.
+        // Off the main thread: a background summary of another chat holds this lock while it reads.
+        val taken = withContext(Dispatchers.Default) {
+            synchronized(summaryHandoffLock) {
+                heldSummaries.remove(chatId, held).also { if (it) bumpSummaryGeneration(chatId) }
+            }
+        }
+        if (!taken) return false
+        turnSummaries.remove(chatId)?.cancel()
+        val summary = runCatching {
+            @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class) held.job.getCompleted()
+        }.getOrNull() ?: return false
+        val saved = chatHistoryDelegate.addSummaryMessage(
+            summaryMessage = summary,
+            beforeTimestamp = messages.getOrNull(held.insertAt - 1)?.timestamp,
+            afterTimestamp = messages.getOrNull(held.insertAt)?.timestamp,
+            chatIdOverride = chatId,
+        )
+        if (saved) AppLogger.d(TAG, "Swapped in the summary written in the background before the turn: chatId=$chatId")
+        return saved
     }
 
     /** A summary that holds up sends is being written for [chatId]. */

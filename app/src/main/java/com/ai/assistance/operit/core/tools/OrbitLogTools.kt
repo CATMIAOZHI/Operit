@@ -41,7 +41,7 @@ internal object OrbitLogTools {
   - 用户说某个功能出错、卡住、没反应，或者你自己的工具反复失败、想查原因时用。
   - kind=app：应用的运行记录，包括各模块的报错和异常，以及每次 AI 请求的耗时（搜 LlmPerf）。kind=tool_errors：工具调用出问题的记录，每条一行 JSON，写着工具名、参数和错误信息；executionFailed=true 是调用失败，undeclaredParameters 不为空是传了工具没有的参数（这种调用可能仍然成功）。
   - format=text：用 read_file_part 读（environment=android，path 填结果里的 absolute_path）。文件最多大约 60 万字节，超出时只保留最新的记录（最新的在最后），单条特别长的记录会截断。想看得更准，就用 hours 缩小时间范围，或者用 keyword 只留相关记录，然后再导出一次。
-  - format=zip：完整、不截断、体积小，自己读不了。要交给用户时，用 orbit_file send 发到聊天里，用户可以转给开发者，或者附到 GitHub issue。
+  - format=zip：完整、不截断、体积小，自己读不了。kind=app 且不加 hours、keyword 时，还会带上最近 7 天存在手机里的闪退和无响应（ANR）记录（在 crash-logs/ 里；带上后超过 50MB 就不带，结果里会说明）。要交给用户时，用 orbit_file send 发到聊天里，用户可以转给开发者，或者附到 GitHub issue。
   - 日志里可能有聊天内容和请求内容。发到 GitHub 这类公开的地方之前，先提醒用户检查一下。
   - 文件存在 files/logs/，用户在构建页的文件里也能看到。用完可以用 delete_file 删掉（path 填 absolute_path）。
 """,
@@ -80,11 +80,11 @@ internal object OrbitLogTools {
             val baseName = if (kind == "app") "operit_log_$stamp" else "operit_tool_errors_$stamp"
             val temporary = File.createTempFile("orbit-log-", ".tmp", context.cacheDir)
             try {
-                val written: Written = temporary.outputStream().buffered().use { out ->
+                suspend fun write(withSavedCrashes: Boolean): Written = temporary.outputStream().buffered().use { out ->
                     when {
                         format == "text" -> writeText(context, kind, filter, toolName, missing, out)
                         kind == "app" && !filter.active -> Written(
-                            matched = if (LogcatExportHelper.writeZipTo(context, out, "$baseName.txt")) -1 else 0,
+                            matched = if (LogcatExportHelper.writeZipTo(context, out, "$baseName.txt", withSavedCrashes)) -1 else 0,
                         )
                         kind == "tool_errors" && filter.keyword == null -> {
                             val repository = ToolErrorRepository.getInstance(context)
@@ -95,10 +95,17 @@ internal object OrbitLogTools {
                         else -> writeZip(context, kind, filter, toolName, baseName, out)
                     }
                 }
+                var written = write(withSavedCrashes = true)
+                // The kept crashes can take it over what a file in the Orbit folder may be: then without them.
+                val crashesLeftOut = format == "zip" && kind == "app" && !filter.active &&
+                    temporary.length() > OrbitFiles.MAX_FILE_BYTES
+                if (crashesLeftOut) written = write(withSavedCrashes = false)
                 if (written.matched == 0) {
                     return@runBlockingIoPreservingToolRuntimeContext ToolResult(tool.name, true, StringResultData(
                         JSONObject().put("saved", false)
-                            .put("reason", "No records matched" + filter.describe(toolName) + ". Nothing was saved; try a longer hours or another keyword.")
+                            .put("reason", if (crashesLeftOut) "The app log is empty, and with the saved crash and ANR records the zip was over 50 MB. " +
+                                "Nothing was saved; the app's own log export (in the log settings) carries them." else
+                                "No records matched" + filter.describe(toolName) + ". Nothing was saved; try a longer hours or another keyword.")
                             .apply { missing?.let { put("incomplete", it) } }
                             .toString()))
                 }
@@ -110,6 +117,8 @@ internal object OrbitLogTools {
                     .put("absolute_path", absolute.absolutePath).put("kind", kind).put("format", format)
                     .put("size_bytes", size)
                 missing?.let { result.put("incomplete", it) }
+                if (crashesLeftOut) result.put("crash_logs", "Left out: with the saved crash and ANR records the zip was over 50 MB. " +
+                    "The app's own log export (in the log settings) still carries them.")
                 if (written.matched > 0) result.put("matched_records", written.matched)
                 if (format == "text") {
                     result.put("kept_records", written.kept).put("lines", written.lines)

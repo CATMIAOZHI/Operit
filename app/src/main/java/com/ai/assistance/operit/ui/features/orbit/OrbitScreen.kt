@@ -575,11 +575,13 @@ private fun OrbitChatPage(
     // sends. Until the link is read, an open side chat might be it and waits the same way.
     LaunchedEffect(orbit.id) { com.ai.assistance.operit.features.orbit.OrbitWeixin.refreshStatus(context, orbit.id) }
     val weixinLink by key(orbit.id) {
+        // The link as it is now is taken once, when the Orbit is shown, not read again at each drawing.
+        val initialLink = remember(orbit.id) { com.ai.assistance.operit.features.orbit.OrbitWeixin.channels.value[orbit.id] }
         remember(orbit.id) {
             com.ai.assistance.operit.features.orbit.OrbitWeixin.channels
                 .map { it[orbit.id] }
                 .distinctUntilChanged()
-        }.collectAsState(initial = com.ai.assistance.operit.features.orbit.OrbitWeixin.channels.value[orbit.id])
+        }.collectAsState(initial = initialLink)
     }
     val weixinRead = weixinLink != null
     val channelChatId = orbitChannelChatId(orbit, weixinLink)
