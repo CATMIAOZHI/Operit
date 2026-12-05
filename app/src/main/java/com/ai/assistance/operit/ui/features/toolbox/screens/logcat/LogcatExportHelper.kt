@@ -89,6 +89,70 @@ object LogcatExportHelper {
     }
 
     fun crashedLog(dir: File, id: String) = File(dir, "$CRASHED_LOG_PREFIX$id.log")
+
+    /**
+     * Keeps [log], the log of a run that ended in an ANR, as crash [id]'s log: moved (a rename) when
+     * it is no longer than an export carries, else only its last [CRASH_LOG_TAIL_BYTES] are copied and
+     * the rest is dropped (kept whole when the copy cannot be written). False when nothing could be kept.
+     */
+    fun keepLogForReport(context: Context, id: String, log: File): Boolean {
+        val dir = crashLogDir(context).apply { mkdirs() }
+        val aside = crashedLog(dir, id)
+        val kept = if (log.length() <= CRASH_LOG_TAIL_BYTES) {
+            log.renameTo(aside)
+        } else runCatching {
+            val part = File(dir, "$CRASHED_LOG_PREFIX$id.log.part")
+            try {
+                java.io.RandomAccessFile(log, "r").use { input ->
+                    FileOutputStream(part).use { output ->
+                        val source = input.channel
+                        val end = source.size()
+                        var position = (end - CRASH_LOG_TAIL_BYTES).coerceAtLeast(0L)
+                        while (position < end) {
+                            val moved = source.transferTo(position, end - position, output.channel)
+                            if (moved <= 0) break
+                            position += moved
+                        }
+                        // Cut short: not taken for the log's end; the whole log is kept instead.
+                        check(position == end)
+                    }
+                }
+                check(part.renameTo(aside))
+            } finally {
+                part.delete()
+            }
+            log.delete()
+        }.isSuccess ||
+            // No room for the copy: kept whole rather than lost, the one case a kept crash can be
+            // over the limits (the newest crash stays even alone over the total, see pruneCrashLogs).
+            log.renameTo(aside)
+        if (kept) runCatching { pruneCrashLogs(dir, keep = setOf(aside)) }
+        return kept
+    }
+
+    /** Whether crash [id]'s report is saved. */
+    fun hasReport(context: Context, id: String) = crashedReport(crashLogDir(context), id).isFile
+
+    /**
+     * Saves crash [id]'s report, as [write] writes it, beside its log if one is kept; carried by
+     * later exports for 7 days. Written whole first, then put in place: a report cut off halfway is
+     * never taken for one. Throws when it could not be saved.
+     */
+    fun saveReport(context: Context, id: String, write: (Writer) -> Unit) {
+        val dir = crashLogDir(context).apply { mkdirs() }
+        val part = File(dir, "$CRASHED_LOG_PREFIX$id.report.part")
+        try {
+            part.bufferedWriter().use { out ->
+                // The first line is a crash report's: whether the log was written whole, not known here.
+                out.write("flushed=false\n")
+                write(out)
+            }
+            check(part.renameTo(crashedReport(dir, id)))
+        } finally {
+            part.delete()
+        }
+        runCatching { pruneCrashLogs(dir, keep = setOfNotNull(crashedReport(dir, id), crashedLog(dir, id).takeIf { it.isFile })) }
+    }
     private fun crashedReport(dir: File, id: String) = File(dir, "$CRASHED_LOG_PREFIX$id.report")
     fun crashedLog(context: Context, id: String) = crashedLog(crashLogDir(context), id)
 
@@ -459,14 +523,18 @@ object LogcatExportHelper {
      * 高度重复的 JSON 文本压缩比约 3:1（实测 27 MB 的日志压到约 8 MB，约三成），解压后按原样
      * 阅读和检索。
      */
-    /** The whole app log as the zip the export saves, written to [outputStream] (without saved crash logs). */
-    fun writeZipTo(context: Context, outputStream: OutputStream, entryName: String): Boolean {
+    /**
+     * The whole app log as the zip the export saves, written to [outputStream]; with [withSavedCrashes],
+     * also the crashes and ANRs of the last 7 days kept on the phone, under crash-logs/.
+     */
+    fun writeZipTo(context: Context, outputStream: OutputStream, entryName: String, withSavedCrashes: Boolean = false): Boolean {
         val flush = AppLogger.flushFileLogsWithResult()
         val snapshot = AppLogger.getLogFile()?.takeIf { it.isFile && it.length() > 0 }?.let { LogSnapshot.open(it) }
         snapshot.use {
             val logLineCount = snapshot?.countLines() ?: 0L
-            if (logLineCount == 0L && !MemoryDiagnostics.hasRecords(context)) return false
-            writeZipLog(context, outputStream, entryName, snapshot, logLineCount, flush)
+            val crashLogs = if (withSavedCrashes) savedCrashLogs(context) else emptyList()
+            if (logLineCount == 0L && crashLogs.isEmpty() && !MemoryDiagnostics.hasRecords(context)) return false
+            writeZipLog(context, outputStream, entryName, snapshot, logLineCount, flush, crashLogs = crashLogs)
             return true
         }
     }

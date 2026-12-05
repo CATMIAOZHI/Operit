@@ -118,6 +118,8 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var memoryAutoSaveScheduler: MemoryAutoSaveScheduler? = null
     private val mainInitializationLock = Any()
+    /** The start's log reset and ANR check were done (see initializeMainApplicationLocked). */
+    private val logHandedOver = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile
     private var mainApplicationInitialized = false
 
@@ -285,8 +287,20 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
         val isCrashReportRecoveryStartup = CrashRecoveryState.consumePendingCrashReportLaunch(this)
         val keepCrashLog = isCrashReportRecoveryStartup &&
             (AppLogger.getLogFile()?.length() ?: 0L) <= MAX_KEPT_CRASH_LOG_BYTES
-        if (!keepCrashLog) {
-            AppLogger.resetLogFile()
+        // A run the system ended as not responding (ANR) leaves no crash mark: the reset moves its
+        // log aside instead of deleting it, and in the background the system's records say whether
+        // it is kept (with the record and the stacks) or deleted. Nothing here waits on either.
+        // Once per process: an initialization tried again (after a failed step below) must not reset
+        // again and take this run's own log for the run before's.
+        if (logHandedOver.compareAndSet(false, true)) {
+            val recordAnrs = isMainAppProcess() && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R
+            if (!keepCrashLog) {
+                AppLogger.resetLogFile(keepAsPreviousRun = recordAnrs)
+            }
+            if (recordAnrs) {
+                val logOfRunBefore = !keepCrashLog
+                applicationScope.launch { AnrExitRecorder.record(applicationContext, logOfRunBefore) }
+            }
         }
 
         // Legacy compatibility flags must be seeded before WorkManager, plugin hooks, services,
