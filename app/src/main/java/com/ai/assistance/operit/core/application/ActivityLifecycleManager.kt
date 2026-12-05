@@ -28,6 +28,8 @@ import java.lang.ref.WeakReference
 object ActivityLifecycleManager : Application.ActivityLifecycleCallbacks {
 
     private const val TAG = "ActivityLifecycleManager"
+    // Read off the main thread too (whether the app is still on screen before a service start).
+    @Volatile
     private var currentActivity: WeakReference<Activity>? = null
     private lateinit var apiPreferences: ApiPreferences
     private lateinit var appContext: android.content.Context
@@ -170,7 +172,18 @@ object ActivityLifecycleManager : Application.ActivityLifecycleCallbacks {
             val now = System.currentTimeMillis()
             if (now - lastMicEnsureAtMs >= 2500L) {
                 lastMicEnsureAtMs = now
-                AIForegroundService.ensureMicrophoneForeground(activity.applicationContext)
+                val context = activity.applicationContext
+                // It reads saved settings first, which can wait on storage when the phone is short of
+                // memory; off the main thread a slow read cannot hold the screen coming back (an ANR).
+                scope.launch(Dispatchers.IO) {
+                    try {
+                        AIForegroundService.ensureMicrophoneForeground(context, stillWanted = {
+                            // Caught between two screens: not done, so the next screen's resume may try again.
+                            (getCurrentActivity() != null).also { if (!it) lastMicEnsureAtMs = 0L }
+                        })
+                    } catch (_: Exception) {
+                    }
+                }
             }
         } catch (_: Exception) {
         }

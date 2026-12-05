@@ -37,7 +37,7 @@ internal object OrbitBoardTools {
                 ToolParameterSchema("body", description = "post：正文，默认一两段、约150字以内（用户要长文时可更长，最多6000字符）；链接写成 [文字](网址)，只引用你真的打开过的", required = false),
                 ToolParameterSchema("why_for_you", description = "post：一句话说明为什么给这位用户看，必填", required = false),
                 ToolParameterSchema("card", description = "post 可选：先用 dynamic_ui 做好的卡片引用名（如 card-1），显示在正文下面", required = false),
-                ToolParameterSchema("images", description = "post 可选：配图，最多9张，每行一个。可以是 files/ 下的图片、App 自己目录或 Download/Operit 里的图片路径，或图片网址 https://…", required = false),
+                ToolParameterSchema("images", description = "post 可选：配图，最多9张，每行一个。可以是 files/ 下的图片、App 能读到的图片路径（如相册、Download），或图片网址 https://…", required = false),
                 ToolParameterSchema("brief", description = "brief_update：新的简介全文，最多2000字符；空字符串表示恢复默认简介", required = false),
                 ToolParameterSchema("direction", description = "move：up 或 down", required = false),
             ),
@@ -365,8 +365,8 @@ internal object OrbitBoardTools {
     private const val MAX_IMAGE_DOWNLOAD_MS = 60_000L
 
     /**
-     * A post's pictures, one per line: a files/ path, a path inside the app's own folders or
-     * Download/Operit, or an https image link. Each is shrunk the way pictures for the model are
+     * A post's pictures, one per line: a files/ path, a picture the app can read (its own folders,
+     * the gallery, Download...), or an https image link. Each is shrunk the way pictures for the model are
      * (long edge 2048, at most 4 MB) and handed over as bytes, so the post keeps its own copy.
      */
     private suspend fun feedImages(context: Context, orbitId: String, value: String?): List<Pair<ByteArray, String>> {

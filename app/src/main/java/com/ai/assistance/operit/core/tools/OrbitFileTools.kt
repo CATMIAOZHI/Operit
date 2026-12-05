@@ -23,7 +23,7 @@ internal object OrbitFileTools {
 
     val prompt = ToolPrompt(
         name = NAME,
-        description = "你文件夹里的 Orbit 专属操作：列出笔记和文件、写每日流水、把文件发进聊天、把应用别处的文件收进 files/、" +
+        description = "你文件夹里的 Orbit 专属操作：列出笔记和文件、写每日流水、把文件发进聊天、把应用能读到的文件（终端生成的、手机存储里的）收进 files/、" +
             "把 Markdown 导出成网页、Word 或 PDF、保存 Orbit 部分的系统提示词。读、改、新建、删除文件用应用的文件工具。",
         parametersStructured = listOf(
             ToolParameterSchema("action", description = "list/daily/send/import/export/prompt_copy", required = true),
@@ -31,7 +31,7 @@ internal object OrbitFileTools {
             ToolParameterSchema("text", description = "daily：要追加的一行", required = false),
             ToolParameterSchema("folder", description = "list 可选：只看这个文件夹下的，如 memory/people、files、files/reading/三体/text", required = false),
             ToolParameterSchema("offset", "integer", "list 可选：从第几个开始列（从 0 开始），用上次返回的 next_offset 继续", false),
-            ToolParameterSchema("source", description = "import：应用里已有文件的绝对路径，比如终端或其他工具生成的文件", required = false),
+            ToolParameterSchema("source", description = "import：要导入的文件的绝对路径，可以是终端或其他工具生成的文件，也可以是手机存储里的文件（如 Download、相册）", required = false),
             ToolParameterSchema("format", description = "export：html、docx 或 pdf", required = false),
         ),
         details = """
@@ -48,7 +48,7 @@ internal object OrbitFileTools {
   - list 一次最多 200 个，有 next_offset 时用 offset 接着列。path、folder 也接受你文件夹里的完整路径，会自动换成短路径；文件夹外的完整路径不行。
   - prompt_copy：用户要你的系统提示词时用，把 Orbit 部分（Orbit 段落和 SOUL.md，不含应用通用规则）存成 files/ 里的一份文件，告诉用户这是 Orbit 部分，在构建页的文件里找。
   - send：把 files/ 里的一个文件直接发到聊天里，像真人发消息一样。图片显示成图片，用户点开全屏看，底部有「保存」按钮；文本文件（txt、md、json、csv 等）点开在应用里直接显示；其他文件显示成附件卡，用户点一下用别的应用打开。只能在和用户的聊天里用。发完不要再贴路径。
-  - import：把应用里别处的文件收进 files/（比如终端或其他工具生成的文件），用户就能在构建页的文件里看到。要给用户看，接着用 send 发到聊天里；音频会返回 markdown，可以放进回复里播放。
+  - import：把应用能读到的文件收进 files/（终端或其他工具生成的文件，或手机存储里的文件，如 Download、相册），用户就能在构建页的文件里看到。应用自己的私有数据（数据库、设置）和系统文件不能导入。要给用户看，接着用 send 发到聊天里；音频会返回 markdown，可以放进回复里播放。
   - export：把 files/ 里的 Markdown 文件导出成 html（网页）、docx（Word）或 pdf，存在同一个文件夹，返回新文件路径（同名文件已存在时会自动改名）。要交给用户一份正式文档时先写 Markdown 再导出。支持标题、段落、列表、引用、代码、分割线和粗体斜体；表格会变成对齐的等宽文字，图片只留下名字。
 """,
     )
@@ -201,18 +201,57 @@ internal object OrbitFileTools {
         return raw.trimStart('/')
     }
 
-    /** Only files inside the app's own folders and its Download/Operit folder can be taken in. */
+    /**
+     * A file the app can read in its own files and cache folders (the terminal's files too) or on
+     * the phone's storage (Download, pictures, a memory card) can be taken in. The app's private
+     * data (the chats' database, settings, saved logins) and system files cannot.
+     */
     internal fun importable(context: Context, path: String): java.io.File {
-        val file = java.io.File(path.removePrefix("file://"))
-        require(file.isFile) { "No such file: $path" }
-        val real = file.toPath().toRealPath()
-        val roots = listOfNotNull(context.filesDir, context.cacheDir, context.getExternalFilesDir(null),
-            runCatching { com.ai.assistance.operit.util.OperitPaths.operitRootDir() }.getOrNull())
-        require(roots.any { root -> runCatching { real.startsWith(root.toPath().toRealPath()) }.getOrDefault(false) }) {
-            "Only files the app made (its own folders or Download/Operit) can be imported"
+        val raw = path.trim()
+        require(!raw.startsWith("content://")) {
+            "$path is a content:// address, not a file path. Save it as a file first (for example in Download), then import that file's full path"
         }
-        require(file.length() <= OrbitFiles.MAX_FILE_BYTES) { "File is larger than 50 MB" }
-        return file
+        val file = java.io.File(raw.removePrefix("file://"))
+        require(file.isAbsolute) { "Give the file's full path, starting with / (for example /storage/emulated/0/Download/a.pdf); got $path" }
+        require(file.exists()) {
+            "No such file: $path. Check the full path; a file on the phone's storage is only seen with the storage permission"
+        }
+        val real = file.toPath().toRealPath()
+        require(java.nio.file.Files.isRegularFile(real)) { "$path is not a file" }
+        fun java.io.File.realOrNull() = runCatching { toPath().toRealPath() }.getOrNull()
+        fun under(base: java.nio.file.Path?) = base != null && real.startsWith(base)
+        // The app's own data folders: only its files and cache folders are open, the rest holds the
+        // chats' database, settings and saved logins.
+        val shared = listOf(context.filesDir, context.cacheDir).map { it.realOrNull() }
+        val private = listOfNotNull(context.dataDir, context.createDeviceProtectedStorageContext().dataDir)
+            .map { it.realOrNull() }
+        require(shared.any(::under) || private.none(::under)) {
+            "$path is in the app's private data (its database, settings or saved logins) and cannot be imported"
+        }
+        // Outside those, only the phone's storage: system files (/system, /proc...) are not taken in.
+        val storage = buildList {
+            add(android.os.Environment.getExternalStorageDirectory())
+            add(java.io.File("/storage"))
+            add(java.io.File("/mnt/media_rw"))
+            // A memory card or USB drive the app's own folder is on, by its storage's root.
+            context.getExternalFilesDirs(null).filterNotNull().forEach { own ->
+                generateSequence(own) { it.parentFile }.firstOrNull { it.name == "Android" }?.parentFile?.let(::add)
+            }
+        }.map { it.realOrNull() }
+        require(shared.any(::under) || storage.any(::under)) {
+            "$path is a system file or outside the phone's storage; only files in the app's folders or on the phone's storage can be imported"
+        }
+        // Inside the files folder too: the saved settings (with keys and tokens) and signing keys.
+        val secrets = listOf("datastore", "pkcs12.keystore", "jks.jks").map { java.io.File(context.filesDir, it).realOrNull() }
+        require(secrets.none(::under)) {
+            "$path is in the app's private data (its database, settings or saved logins) and cannot be imported"
+        }
+        val readable = real.toFile()
+        require(readable.canRead()) {
+            "The app cannot read $path; for a file on the phone's storage, the app needs the storage permission"
+        }
+        require(readable.length() <= OrbitFiles.MAX_FILE_BYTES) { "File is larger than 50 MB" }
+        return readable
     }
 
     private fun lineCount(text: String): Int {

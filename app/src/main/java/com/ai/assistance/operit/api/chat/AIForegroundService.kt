@@ -108,6 +108,19 @@ class AIForegroundService : Service() {
 
     companion object {
         private const val TAG = "AIForegroundService"
+        /**
+         * The external HTTP server is started and stopped here only, one step at a time: reading its
+         * settings and opening or closing its socket can wait, never on the main thread.
+         */
+        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+        private val httpLifecycle = Dispatchers.IO.limitedParallelism(1)
+        private val httpScope = CoroutineScope(SupervisorJob() + httpLifecycle)
+        /**
+         * Saved always-listening and external HTTP (on, with a valid port) settings as last read in
+         * this process, null until read once; the service's watchers keep them current while it runs.
+         */
+        @Volatile private var alwaysListeningSaved: Boolean? = null
+        @Volatile private var externalHttpSaved: Boolean? = null
         /** Stands for an Orbit reply that is only a card or buttons, with no words. */
         private const val CARD_ONLY = "\u0001"
         private const val NOTIFICATION_ID = 1
@@ -496,11 +509,16 @@ class AIForegroundService : Service() {
             }
         }
 
-        fun ensureMicrophoneForeground(context: Context, forceStart: Boolean = false) {
+        /**
+         * [stillWanted] is asked just before the service is started: a call made off the main thread
+         * may finish reading settings after the app has left the screen, when it must not start.
+         */
+        fun ensureMicrophoneForeground(context: Context, forceStart: Boolean = false, stillWanted: () -> Boolean = { true }) {
             val appContext = context.applicationContext
             if (!forceStart && !isRunning.get() && !hasPersistentForegroundResponsibilityConfigured(appContext)) {
                 return
             }
+            if (!stillWanted()) return
 
             val intent = Intent(appContext, AIForegroundService::class.java).apply {
                 action = ACTION_ENSURE_MICROPHONE_FOREGROUND
@@ -892,6 +910,13 @@ class AIForegroundService : Service() {
     @Volatile
     private var backgroundKeepAliveEnabled: Boolean = false
     @Volatile private var backgroundKeepAliveLoaded: Boolean = false
+    /** The id of the last start this service was handed; a stop decided earlier must not undo a newer start. */
+    @Volatile private var latestStartId = 0
+    /** Set first thing in [onDestroy]: a server start still queued then does not open a socket. */
+    @Volatile private var destroyed = false
+    /** The foreground types this service holds now beyond data sync (Android 14 and up tells them apart). */
+    @Volatile private var foregroundSpecialUse = false
+    @Volatile private var foregroundMicrophone = false
     @Volatile
     private var lastAppliedRuntimeTaskViewHidden: Boolean? = null
 
@@ -983,11 +1008,17 @@ class AIForegroundService : Service() {
         }
     }
 
-    private fun startOrRefreshExternalHttpServer(config: ExternalHttpApiConfig = externalHttpPreferences.getConfigSync()) {
+    /** On [httpLifecycle] only. */
+    private fun startOrRefreshExternalHttpServer(
+        config: ExternalHttpApiConfig = externalHttpPreferences.getConfigSync(),
+        /** The start this answers, for the stop when the API is off or cannot start. */
+        startId: Int = latestStartId,
+    ) {
+        if (destroyed) return
         if (!config.enabled) {
             AppLogger.i(TAG, "External HTTP API disabled, stopping runtime")
             stopExternalHttpServer(portOverride = config.port, lastError = null)
-            stopSelfIfIdle(ignoreAppForeground = true)
+            stopSelfIfIdle(ignoreAppForeground = true, startId = startId)
             return
         }
 
@@ -995,9 +1026,11 @@ class AIForegroundService : Service() {
             val message = "Invalid port: ${config.port}"
             AppLogger.w(TAG, message)
             stopExternalHttpServer(portOverride = config.port, lastError = message)
-            stopSelfIfIdle(ignoreAppForeground = true)
+            stopSelfIfIdle(ignoreAppForeground = true, startId = startId)
             return
         }
+        // The API keeps the service: its foreground type first (Android 14 and up; done once).
+        holdSpecialUseForExternalHttp()
 
         if (externalHttpServer != null && externalHttpCurrentPort == config.port) {
             updateExternalHttpState(
@@ -1030,10 +1063,11 @@ class AIForegroundService : Service() {
                 portOverride = config.port,
                 lastError = e.message ?: "Failed to start server"
             )
-            stopSelfIfIdle(ignoreAppForeground = true)
+            stopSelfIfIdle(ignoreAppForeground = true, startId = startId)
         }
     }
 
+    /** On [httpLifecycle] only (and at the app's exit, when the process ends right after). */
     private fun stopExternalHttpServer(portOverride: Int? = null, lastError: String? = null) {
         runCatching {
             externalHttpServer?.stopServer()
@@ -1083,29 +1117,60 @@ class AIForegroundService : Service() {
     }
 
     private fun isExternalHttpEnabledNow(): Boolean {
+        externalHttpSaved?.let { return it }
         return runCatching {
             externalHttpPreferences.getConfigSync().let { config ->
                 config.enabled && ExternalHttpApiPreferences.isValidPort(config.port)
             }
-        }.getOrDefault(false)
+        }.getOrDefault(false).also { externalHttpSaved = it }
     }
 
-    private fun stopSelfIfIdle(ignoreAppForeground: Boolean = false) {
-        // The persisted setting may differ from the field's bootstrap value.
-        if (!backgroundKeepAliveLoaded) return
-        val alwaysListeningEnabled = wakeListeningEnabled || isAlwaysListeningEnabledNow()
-        val externalHttpEnabled = externalHttpStateFlow.value.isRunning || isExternalHttpEnabledNow()
-        if (isAiBusy || orbitTasksBusy.get() || orbitChannelsBusy.get() || alwaysListeningEnabled ||
-            backgroundKeepAliveEnabled || externalHttpEnabled) {
-            return
+    /** Something known in memory keeps the service (work running, a setting already read as on). */
+    private fun keptInMemory(ignoreAppForeground: Boolean): Boolean {
+        // The persisted keep-alive setting may differ from the field's bootstrap value.
+        if (!backgroundKeepAliveLoaded) return true
+        if (isAiBusy || orbitTasksBusy.get() || orbitChannelsBusy.get() || wakeListeningEnabled ||
+            backgroundKeepAliveEnabled || externalHttpStateFlow.value.isRunning ||
+            alwaysListeningSaved == true || externalHttpSaved == true) {
+            return true
         }
-        if (!ignoreAppForeground && ActivityLifecycleManager.getCurrentActivity() != null) {
-            return
-        }
+        return !ignoreAppForeground && ActivityLifecycleManager.getCurrentActivity() != null
+    }
 
+    /**
+     * Stops the service when nothing needs it. Never waits on saved settings: when one is not read
+     * yet it is read in the background and the check is made again then. True only when it stopped
+     * the service here and now. [startId] is the start this check answers: the stop is refused once
+     * a newer start reached the service, which then decides for itself.
+     */
+    private fun stopSelfIfIdle(ignoreAppForeground: Boolean = false, startId: Int = latestStartId): Boolean {
+        if (keptInMemory(ignoreAppForeground)) return false
+        if (alwaysListeningSaved == null || externalHttpSaved == null) {
+            serviceScope.launch {
+                if (alwaysListeningSaved == null) {
+                    alwaysListeningSaved = runCatching { wakePrefs.alwaysListeningEnabledFlow.first() }.getOrNull()
+                }
+                if (externalHttpSaved == null) {
+                    externalHttpSaved = runCatching {
+                        val config = externalHttpPreferences.getConfig()
+                        config.enabled && ExternalHttpApiPreferences.isValidPort(config.port)
+                    }.getOrNull()
+                }
+                // An unreadable setting keeps the service, as one read as on would.
+                if (alwaysListeningSaved == null || externalHttpSaved == null) return@launch
+                withContext(Dispatchers.Main) { stopNowIfStillIdle(ignoreAppForeground, startId) }
+            }
+            return false
+        }
+        return stopNowIfStillIdle(ignoreAppForeground, startId)
+    }
+
+    private fun stopNowIfStillIdle(ignoreAppForeground: Boolean, startId: Int): Boolean {
+        if (keptInMemory(ignoreAppForeground)) return false
+        if (!stopSelfResult(startId)) return false
         AppLogger.d(TAG, "No active foreground responsibilities, stopping AIForegroundService")
         com.ai.assistance.operit.core.application.CompanionNotification.release(this)
-        stopSelf()
+        return true
     }
 
     override fun onCreate() {
@@ -1150,7 +1215,10 @@ class AIForegroundService : Service() {
             notification = notification,
             types = ForegroundServiceCompat.buildTypes(
                 dataSync = true,
-                specialUse = runCatching { externalHttpPreferences.getEnabled() }.getOrDefault(false)
+                // As known in memory, never waited on: the external HTTP watcher adds the type once it
+                // reads the setting on (see [holdSpecialUseForExternalHttp]).
+                specialUse = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                    externalHttpSaved == true).also { foregroundSpecialUse = it }
             )
         )
         observeRuntimeTaskViewPreference()
@@ -1328,8 +1396,9 @@ class AIForegroundService : Service() {
     }
 
     private fun isAlwaysListeningEnabledNow(): Boolean {
+        alwaysListeningSaved?.let { return it }
         return try {
-            runBlocking { wakePrefs.alwaysListeningEnabledFlow.first() }
+            runBlocking { wakePrefs.alwaysListeningEnabledFlow.first() }.also { alwaysListeningSaved = it }
         } catch (_: Exception) {
             false
         }
@@ -1351,16 +1420,8 @@ class AIForegroundService : Service() {
             return false
         }
 
-        val types = ForegroundServiceCompat.buildTypes(dataSync = true, microphone = true)
         return try {
-            synchronized(notificationLock) {
-                com.ai.assistance.operit.core.application.CompanionNotification.startForeground(
-                    service = this,
-                    notificationId = NOTIFICATION_ID,
-                    notification = createNotification(),
-                    types = types
-                )
-            }
+            setForegroundTypes(microphone = true)
             true
         } catch (e: SecurityException) {
             AppLogger.e(TAG, "promote microphone foreground failed: ${e.message}", e)
@@ -1368,6 +1429,44 @@ class AIForegroundService : Service() {
         }
     }
 
+    /**
+     * Gives the service the foreground types asked for, keeping the others it holds (types given
+     * to startForeground replace the ones before). Read, given and recorded in one step, so a
+     * microphone promotion and the external HTTP type never undo each other. Throws when refused;
+     * the types held then stay as they were.
+     */
+    private fun setForegroundTypes(microphone: Boolean? = null, specialUse: Boolean? = null) {
+        synchronized(notificationLock) {
+            // Destroyed meanwhile: its notification is released, and must not be taken up again.
+            if (destroyed) return
+            val withMicrophone = microphone ?: foregroundMicrophone
+            val withSpecialUse = specialUse ?: foregroundSpecialUse
+            com.ai.assistance.operit.core.application.CompanionNotification.startForeground(
+                service = this,
+                notificationId = NOTIFICATION_ID,
+                notification = createNotification(),
+                types = ForegroundServiceCompat.buildTypes(dataSync = true, microphone = withMicrophone, specialUse = withSpecialUse),
+            )
+            foregroundMicrophone = withMicrophone
+            foregroundSpecialUse = withSpecialUse
+        }
+    }
+
+    /**
+     * Android 14 and up: the external HTTP API keeps the service as a special-use foreground
+     * service. The service may have started before its setting was read; the type is added then,
+     * off the main thread, keeping the ones it holds.
+     */
+    private fun holdSpecialUseForExternalHttp() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || foregroundSpecialUse || destroyed) return
+        try {
+            setForegroundTypes(specialUse = true)
+        } catch (e: Exception) {
+            // Refused (the microphone type it keeps may need the app on screen): the service runs on
+            // with the types it has, and the next start of the API tries again.
+            AppLogger.w(TAG, "Could not add the external HTTP foreground type", e)
+        }
+    }
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         // "Follow the system" keeps the same saved setting while the phone's language changes.
@@ -1379,6 +1478,7 @@ class AIForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        latestStartId = startId
         if (intent?.action == ACTION_TOGGLE_PET) {
             val preferences = com.ai.assistance.operit.pet.PetPreferences.get(this)
             val enabled = !preferences.enabled.value
@@ -1474,31 +1574,36 @@ class AIForegroundService : Service() {
                 } catch (e: Exception) {
                     AppLogger.w(TAG, "ensure microphone foreground failed", e)
                 }
+                // Sent each time the app comes back to the screen; the idle check never waits on storage.
+                withContext(Dispatchers.Main) { stopSelfIfIdle(ignoreAppForeground = true, startId = startId) }
             }
-            stopSelfIfIdle(ignoreAppForeground = true)
             return START_NOT_STICKY
         }
 
         if (intent?.action == ACTION_ORBIT_TASKS) {
             if (!orbitTasksBusy.get()) stopSelfIfIdle(ignoreAppForeground = true)
-            return if (isExternalHttpEnabledNow()) START_STICKY else START_NOT_STICKY
+            return if (externalHttpWantedQuick()) START_STICKY else START_NOT_STICKY
         }
 
         if (intent?.action == ACTION_ORBIT_CHANNELS) {
             if (!orbitChannelsBusy.get()) stopSelfIfIdle(ignoreAppForeground = true)
             // A linked channel wants the service back if the system stops it; the app reconnects on start.
-            return if (orbitChannelsBusy.get() || isExternalHttpEnabledNow()) START_STICKY else START_NOT_STICKY
+            return if (orbitChannelsBusy.get() || externalHttpWantedQuick()) START_STICKY else START_NOT_STICKY
         }
 
         if (intent?.action == ACTION_START_OR_REFRESH_EXTERNAL_HTTP || intent == null) {
-            startOrRefreshExternalHttpServer()
-            return if (externalHttpStateFlow.value.isRunning) START_STICKY else START_NOT_STICKY
+            httpScope.launch { startOrRefreshExternalHttpServer(startId = startId) }
+            // Asked to run the API (or brought back by the system): kept sticky; when it turns out off,
+            // the service stops itself once nothing else needs it.
+            return START_STICKY
         }
 
         if (intent?.action == ACTION_STOP_EXTERNAL_HTTP) {
-            val configuredPort = runCatching { externalHttpPreferences.getPort() }.getOrNull()
-            stopExternalHttpServer(portOverride = configuredPort, lastError = null)
-            stopSelfIfIdle(ignoreAppForeground = true)
+            httpScope.launch {
+                val configuredPort = runCatching { externalHttpPreferences.getPort() }.getOrNull()
+                stopExternalHttpServer(portOverride = configuredPort, lastError = null)
+                stopSelfIfIdle(ignoreAppForeground = true, startId = startId)
+            }
             return START_NOT_STICKY
         }
 
@@ -1586,46 +1691,46 @@ class AIForegroundService : Service() {
             val state = it.getStringExtra(EXTRA_STATE)
             if (state != null) {
                 updateAiBusyState(state == STATE_RUNNING)
-                val alwaysListeningEnabled = isAlwaysListeningEnabledNow()
-                val externalHttpEnabled =
-                    externalHttpStateFlow.value.isRunning || isExternalHttpEnabledNow()
-                if (!isAiBusy &&
-                    !alwaysListeningEnabled &&
-                    !backgroundKeepAliveEnabled &&
-                    !externalHttpEnabled
-                ) {
+                if (!isAiBusy && stopSelfIfIdle(ignoreAppForeground = true)) {
                     AppLogger.d(TAG, "服务进入空闲且无持久后台职责，停止前台服务并移除通知")
-                    stopSelfIfIdle(ignoreAppForeground = true)
                     return START_NOT_STICKY
                 }
-                val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 publishNotification()
             }
         }
         
         // 当 External HTTP 处于启用状态时，使用 START_STICKY 提高后台保活强度；
         // 其他场景仍由 EnhancedAIService 与前台交互精确控制生命周期。
-        return if (isExternalHttpEnabledNow()) START_STICKY else START_NOT_STICKY
+        return if (externalHttpWantedQuick()) START_STICKY else START_NOT_STICKY
     }
 
+    /**
+     * Whether the external HTTP API is wanted, from memory only (no wait on storage on the main
+     * thread). Not read yet: yes, so a killed service comes back; one that is not needed then stops.
+     */
+    private fun externalHttpWantedQuick(): Boolean = externalHttpSaved ?: true
+
     override fun onDestroy() {
-        com.ai.assistance.operit.core.application.CompanionNotification.release(this)
-        val stoppedPort = externalHttpCurrentPort ?: externalHttpStateFlow.value.port
-        runCatching {
-            externalHttpServer?.stopServer()
-        }.onFailure { error ->
-            AppLogger.e(TAG, "Failed to stop external HTTP server", error)
+        destroyed = true
+        // Settings can change while no service runs to watch them: the next one reads them again.
+        alwaysListeningSaved = null
+        externalHttpSaved = null
+        // Under the lock a type update holds: one waiting on it then sees the service destroyed.
+        synchronized(notificationLock) {
+            com.ai.assistance.operit.core.application.CompanionNotification.release(this)
         }
-        externalHttpServer = null
-        externalHttpCurrentPort = null
-        updateExternalHttpState(
-            ExternalChatHttpState(
-                isRunning = false,
-                port = stoppedPort,
-                lastError = null
-            ),
-            refreshNotification = false
-        )
+        // After any start or stop still queued; closing the socket can wait, not on the main thread.
+        httpScope.launch {
+            val stoppedPort = externalHttpCurrentPort ?: externalHttpStateFlow.value.port
+            runCatching { externalHttpServer?.stopServer() }
+                .onFailure { error -> AppLogger.e(TAG, "Failed to stop external HTTP server", error) }
+            externalHttpServer = null
+            externalHttpCurrentPort = null
+            updateExternalHttpState(
+                ExternalChatHttpState(isRunning = false, port = stoppedPort, lastError = null),
+                refreshNotification = false
+            )
+        }
         super.onDestroy()
         isRunning.set(false)
         updateAiBusyState(false)
@@ -1659,18 +1764,8 @@ class AIForegroundService : Service() {
     private fun startExternalHttpMonitoring() {
         if (externalHttpMonitorJob?.isActive == true) return
 
-        if (isExternalHttpEnabledNow()) {
-            startOrRefreshExternalHttpServer()
-        } else {
-            updateExternalHttpState(
-                externalHttpStateFlow.value.copy(
-                    isRunning = false,
-                    port = runCatching { externalHttpPreferences.getPort() }.getOrNull(),
-                    lastError = null
-                )
-            )
-        }
-
+        // The first values come at once through the collector below, off the main thread: the
+        // server starts, or its state is set to stopped, there.
         externalHttpMonitorJob =
             serviceScope.launch {
                 combine(
@@ -1680,13 +1775,16 @@ class AIForegroundService : Service() {
                     enabled to port
                 }.collectLatest { (enabled, port) ->
                     AppLogger.d(TAG, "External HTTP config updated: enabled=$enabled, port=$port")
-                    if (enabled) {
-                        startOrRefreshExternalHttpServer(
-                            config = externalHttpPreferences.getConfigSync()
-                        )
-                    } else {
-                        stopExternalHttpServer(portOverride = port, lastError = null)
-                        stopSelfIfIdle(ignoreAppForeground = true)
+                    externalHttpSaved = enabled && ExternalHttpApiPreferences.isValidPort(port)
+                    withContext(httpLifecycle) {
+                        if (enabled) {
+                            startOrRefreshExternalHttpServer(
+                                config = externalHttpPreferences.getConfig()
+                            )
+                        } else {
+                            stopExternalHttpServer(portOverride = port, lastError = null)
+                            stopSelfIfIdle(ignoreAppForeground = true)
+                        }
                     }
                 }
             }
@@ -1732,6 +1830,7 @@ class AIForegroundService : Service() {
 
                 wakePrefs.alwaysListeningEnabledFlow.collectLatest { enabled ->
                     wakeListeningEnabled = enabled
+                    alwaysListeningSaved = enabled
                     AppLogger.d(TAG, "唤醒监听开关更新: enabled=$enabled")
 
                     updateKeepAliveOverlayVisibility()
@@ -1908,6 +2007,7 @@ class AIForegroundService : Service() {
         if (!micGranted) {
             AppLogger.e(TAG, "启动唤醒监听失败: 未授予 RECORD_AUDIO（请在系统设置中允许麦克风权限）")
             wakeListeningEnabled = false
+            alwaysListeningSaved = false
             try {
                 wakePrefs.saveAlwaysListeningEnabled(false)
             } catch (_: Exception) {
