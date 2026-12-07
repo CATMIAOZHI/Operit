@@ -92,7 +92,27 @@ class MessageCoordinationDelegate(
         private val summaryHandoffLock = Any()
         /** Per chat: rises whenever its background summaries are taken or dropped, so stale ones are not used. */
         private val summaryGenerations = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicLong>()
+        /**
+         * Saving a summary and a whole-chat compaction reading the chat take a chat's lock, shared by
+         * both cores: one saved first is in what the compaction reads, one saved after it is turned
+         * away by the generation it moved on. Striped, so chats that come and go leave nothing behind.
+         */
+        private val summarySaveLocks = Array(32) { kotlinx.coroutines.sync.Mutex() }
+        private fun summarySaveLock(chatId: String) = summarySaveLocks[Math.floorMod(chatId.hashCode(), summarySaveLocks.size)]
+        /**
+         * Chats a whole-chat summary (a manual or over-the-limit one, or one before a send) is being
+         * written for, in either core: one at a time per chat, and a turn saves none of its own meanwhile.
+         */
+        private val wholeSummariesRunning = ConcurrentHashMap<String, WholeSummaryRun>()
+        // Under the lock a turn claims its own summary with, so the two are ordered.
+        private fun beginWholeSummary(chatId: String): WholeSummaryRun? = synchronized(summaryHandoffLock) {
+            WholeSummaryRun().takeIf { wholeSummariesRunning.putIfAbsent(chatId, it) == null }
+        }
+        private fun endWholeSummary(chatId: String, run: WholeSummaryRun) { wholeSummariesRunning.remove(chatId, run) }
     }
+
+    /** One whole-chat summary being written: only the one that began it ends it. */
+    private class WholeSummaryRun
 
     // 总结状态（使用 summarizeHistory 时）
     private val _isSummarizing = MutableStateFlow(false)
@@ -222,6 +242,8 @@ class MessageCoordinationDelegate(
     }
     /** Summaries a running turn writes of the chat before it (see [turnCompactor]); held until the line or the turn's end. */
     private val turnSummaries = ConcurrentHashMap<String, kotlinx.coroutines.Deferred<ChatMessage?>>()
+    /** Stands for "no held summary" where one is remembered by identity. */
+    private val NONE_HELD = Any()
     /** Per chat: checking for a turn's summary and starting one happen as one step across turns. */
     private val turnSummaryLocks = ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
     /** Per chat: a summary a stopped turn waits to run while another chat is summarized. */
@@ -811,7 +833,8 @@ class MessageCoordinationDelegate(
             return false
         }
         // Only the chat being summarized waits; other chats (an Orbit task, a reply from WeChat) go on.
-        if (isSummarizingChat(chatId)) return false
+        // Also while the other window summarizes it.
+        if (wholeSummaryRunning(chatId)) return false
         // A new message in a chat whose stopped turn still waits to be summarized replaces that turn:
         // the waiting summary ends first, and this turn compacts by itself.
         if (!isAutoContinuation) {
@@ -1137,7 +1160,7 @@ class MessageCoordinationDelegate(
                 // The one summary-before-send slot is taken here in one step: another chat may have
                 // taken it while this send was being prepared.
                 val sendSlotOwner = Any()
-                val ownsSendSummary = wantsSendSummary &&
+                val ownsSlot = wantsSendSummary &&
                     synchronized(sendSummarySlotLock) {
                         _isSendTriggeredSummarizing.compareAndSet(false, true).also { taken ->
                             if (taken) {
@@ -1146,15 +1169,28 @@ class MessageCoordinationDelegate(
                             }
                         }
                     }
+                // One whole-chat summary of a chat at a time, also across cores: the other window
+                // began one just now, so this send waits as it would above.
+                val wholeRun = if (ownsSlot) {
+                    beginWholeSummary(chatId) ?: run {
+                        releaseSendSummarySlot(sendSlotOwner)
+                        return false
+                    }
+                } else null
+                val ownsSendSummary = wholeRun != null
                 if (wantsSendSummary && !ownsSendSummary) {
                     // This chat's turn compacts by itself; a group chat cannot and waits.
                     if (isGroupOrchestrationTurn || isGroupChatSession(chatId)) return false
                 }
-                if (ownsSendSummary) {
+                if (wholeRun != null) {
                     // Until the summary job takes the slot over, leaving this block gives it back.
                     var slotHandedOver = false
                     try {
-                    val snapshotMessages = currentMessages().toList()
+                    // Read again where no summary is being saved, not the count check's earlier read:
+                    // one saved before is in it.
+                    val snapshotMessages = summarySaveLock(chatId).withLock {
+                        chatHistoryDelegate.getRuntimeChatHistory(chatId)
+                    }
                     // A summary already written in the background is swapped in when it still fits.
                     val heldSummary = if (isGroupOrchestrationTurn || isGroupChatSession(chatId)) {
                         discardHeldSummary(chatId)
@@ -1247,6 +1283,7 @@ class MessageCoordinationDelegate(
                         afterTimestamp = afterTimestamp,
                         originalChatId = chatId,
                         slotOwner = sendSlotOwner,
+                        wholeRun = wholeRun,
                         heldSummary = heldSummary?.job,
                         // Already written: saving it takes a moment, nothing to show as compressing.
                         quiet = heldSummary != null && heldSummary.job.isCompleted && !heldSummary.failed,
@@ -1294,7 +1331,10 @@ class MessageCoordinationDelegate(
 
                     return true
                     } finally {
-                        if (!slotHandedOver) releaseSendSummarySlot(sendSlotOwner)
+                        if (!slotHandedOver) {
+                            releaseSendSummarySlot(sendSlotOwner)
+                            endWholeSummary(chatId, wholeRun)
+                        }
                     }
                 }
             }
@@ -2106,9 +2146,15 @@ class MessageCoordinationDelegate(
     /**
      * 手动触发对话总结
      */
-    fun manuallySummarizeConversation(chatId: String? = chatHistoryDelegate.currentChatId.value, onSuccess: () -> Unit = {}) {
-        if (_isSummarizing.value) {
+    /** [onBusy]: nothing was started, as a summary is being written here or, of this chat, in the other window. */
+    fun manuallySummarizeConversation(
+        chatId: String? = chatHistoryDelegate.currentChatId.value,
+        onBusy: () -> Unit = {},
+        onSuccess: () -> Unit = {},
+    ) {
+        if (_isSummarizing.value || chatId != null && wholeSummaryRunning(chatId)) {
             uiStateDelegate.showToast(context.getString(R.string.chat_summarizing_please_wait))
+            onBusy()
             return
         }
         coroutineScope.launch {
@@ -2122,6 +2168,10 @@ class MessageCoordinationDelegate(
             if (success) {
                 onSuccess()
                 uiStateDelegate.showToast(context.getString(R.string.chat_conversation_summary_generated))
+            } else if (wholeSummaryRunning(currentChatId)) {
+                // The other window began one first.
+                uiStateDelegate.showToast(context.getString(R.string.chat_summarizing_please_wait))
+                onBusy()
             }
         }
     }
@@ -2426,7 +2476,7 @@ class MessageCoordinationDelegate(
         // Any chat may get one ahead of time, also one not on screen (an Orbit wake-up, a WeChat reply).
         // Not a task run's own chat: it sends one turn and its held summary is dropped when the run ends.
         if (chatId.startsWith("orbit-task-")) return
-        if (isSummarizingChat(chatId)) return
+        if (wholeSummaryRunning(chatId)) return
         if (isGroupChatSession(chatId)) return
         // A summary the last turn started is still being written; it saves itself when done.
         if (turnSummaries[chatId]?.isActive == true) return
@@ -2436,29 +2486,52 @@ class MessageCoordinationDelegate(
         if (!settings.enableSummary) return
         val ceiling = compactionCeiling(settings.effectiveContextLength, settings.summaryTokenThreshold.toDouble())
         if (ceiling <= 0) return
-        if (windowSize < ceiling * ContextCompaction.PRECOMPUTE_RATIO) return
+        if (windowSize < ContextCompaction.precomputeFrom(ceiling)) return
 
         val messages = chatHistoryDelegate.getRuntimeChatHistory(chatId)
         if (messages.lastOrNull()?.sender != "ai") return
+        writeAhead(chatId, messages, ceiling, generation)
+    }
+
+    /**
+     * Writes the chat's summary of [messages] ahead of time and holds it (OpenCode's background
+     * compaction), unless the one held is being written, still fits, or failed too often. It covers
+     * them all and goes in where the newest part of them stays word for word. Under
+     * [precomputeMutex]; [generation] is the chat's when [messages] were read, and [wanted] is asked
+     * again right before one is started.
+     */
+    private suspend fun writeAhead(
+        chatId: String,
+        messages: List<ChatMessage>,
+        ceiling: Int,
+        generation: Long,
+        wanted: () -> Boolean = { true },
+        /** [messages] may be an older read: a held one covering more of the chat is newer and stays. */
+        olderRead: Boolean = false,
+    ) {
         val summaryConfig = readSummaryConfig(chatId)
         val service = getEnhancedAiService() ?: return
-        val insertAt = ContextCompaction.summaryPosition(messages, ContextCompaction.keepTokens(ceiling))
-        val fingerprint = ContextCompaction.fingerprint(messages)
         // Checking the one held now against the whole history is costly: done outside the lock the
         // other core's sends and edits take, which then only makes sure it is still that one.
         val peeked = heldSummaries[chatId]
         val peekedFits = peeked != null && !peeked.failed && heldStillFits(peeked, messages, summaryConfig, ceiling, 0)
+        if (peekedFits) return
+        val insertAt = ContextCompaction.summaryPosition(messages, ContextCompaction.keepTokens(ceiling))
+        val fingerprint = ContextCompaction.fingerprint(messages)
         // A send or edit can invalidate this preparation while the history/config loads.
         // Register and start only while taking/discarding a held summary cannot interleave.
         val replaced = synchronized(summaryHandoffLock) {
-            if (summaryGenerationOf(chatId) != generation || isSummarizingChat(chatId)) return
+            if (summaryGenerationOf(chatId) != generation || wholeSummaryRunning(chatId)) return
+            if (!wanted()) return
             val existing = heldSummaries[chatId]
             // Changed meanwhile: the next finished turn looks again.
             if (existing !== peeked) return
+            if (olderRead && existing != null && existing.coveredCount > messages.size) return
             val failures = existing?.failuresSoFar ?: 0
             if (existing != null) {
-                if (peekedFits && !existing.failed) return
                 if (failures >= ContextCompaction.PRECOMPUTE_MAX_FAILURES) return
+                // Summarizing the same conversation again would repeat the same request.
+                if (existing.coveredCount == messages.size && existing.coveredFingerprint == fingerprint) return
             }
             val job = coroutineScope.async(
                 Dispatchers.Default + com.ai.assistance.operit.api.chat.compaction.QuietSummary(),
@@ -2487,7 +2560,7 @@ class MessageCoordinationDelegate(
             existing
         }
         replaced?.job?.cancel()
-        AppLogger.d(TAG, "Background summary started: chatId=$chatId, window=$windowSize, ceiling=$ceiling")
+        AppLogger.d(TAG, "Background summary started: chatId=$chatId, messages=${messages.size}, ceiling=$ceiling")
     }
 
     /**
@@ -2505,7 +2578,7 @@ class MessageCoordinationDelegate(
         pendingTokens: Int,
         stillSending: () -> Boolean,
     ): Boolean {
-        if (ceiling <= 0 || isSummarizingChat(chatId)) return false
+        if (ceiling <= 0 || wholeSummaryRunning(chatId)) return false
         // Only when the window the chat's last turn measured (unknown, 0, after a restart) is over the
         // line already: this turn's request holds all of it and more, so it would compact inside
         // itself anyway. This turn's own text is not added in: a rough count of it can be over what
@@ -2523,9 +2596,10 @@ class MessageCoordinationDelegate(
         if (!fits || !stillSending()) return false
         // Taken only if it is still the very summary checked: one started meanwhile is not finished.
         // Off the main thread: a background summary of another chat holds this lock while it reads.
+        var takenGeneration = 0L
         val taken = withContext(Dispatchers.Default) {
             synchronized(summaryHandoffLock) {
-                heldSummaries.remove(chatId, held).also { if (it) bumpSummaryGeneration(chatId) }
+                heldSummaries.remove(chatId, held).also { if (it) takenGeneration = bumpSummaryGeneration(chatId) }
             }
         }
         if (!taken) return false
@@ -2533,12 +2607,14 @@ class MessageCoordinationDelegate(
         val summary = runCatching {
             @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class) held.job.getCompleted()
         }.getOrNull() ?: return false
-        val saved = chatHistoryDelegate.addSummaryMessage(
-            summaryMessage = summary,
-            beforeTimestamp = messages.getOrNull(held.insertAt - 1)?.timestamp,
-            afterTimestamp = messages.getOrNull(held.insertAt)?.timestamp,
-            chatIdOverride = chatId,
-        )
+        val saved = summarySaveLock(chatId).withLock {
+            chatHistoryDelegate.addSummaryMessage(
+                summaryMessage = summary,
+                beforeTimestamp = messages.getOrNull(held.insertAt - 1)?.timestamp,
+                afterTimestamp = messages.getOrNull(held.insertAt)?.timestamp,
+                chatIdOverride = chatId,
+            ) { summaryGenerationOf(chatId) == takenGeneration && !wholeSummaryRunning(chatId) }
+        }
         if (saved) AppLogger.d(TAG, "Swapped in the summary written in the background before the turn: chatId=$chatId")
         return saved
     }
@@ -2547,6 +2623,10 @@ class MessageCoordinationDelegate(
     private fun isSummarizingChat(chatId: String): Boolean =
         (_isSendTriggeredSummarizing.value && _sendTriggeredSummarizingChatId.value == chatId) ||
             (_isSummarizing.value && _summarizingChatId.value == chatId)
+
+    /** [isSummarizingChat], or a whole-chat compaction of it running in the other core. */
+    private fun wholeSummaryRunning(chatId: String): Boolean =
+        isSummarizingChat(chatId) || wholeSummariesRunning.containsKey(chatId)
 
     /** The held summary still describes [messages], and what follows it fits beside it. */
     private fun heldStillFits(
@@ -2622,26 +2702,121 @@ class MessageCoordinationDelegate(
         @Volatile private var coveredFingerprint = 0L
         @Volatile private var coveredGeneration = 0L
         @Volatile private var coveredConfig: ConversationSummaryConfig? = null
-        /** [job] was started at the line (no second try), not in the background. */
+        /** [job] was started at the line (no second try). */
         @Volatile private var jobAtLine = false
-        /** Background summaries of the chat that failed in a row before [job], carried to the one kept at the turn's end. */
-        @Volatile private var carriedFailures = 0
         /** One summary of the chat before the turn: once it is handed out, failed or not needed, later ones cover the turn's steps. */
         @Volatile private var settled = false
+        /**
+         * The chat's held summary [prepare] last looked at, or [NONE_HELD] when there was none to write;
+         * the chat before the turn does not change during it, so it is not read again for the same one.
+         */
+        @Volatile private var checkedHeld: Any? = null
+        private val preparing = java.util.concurrent.atomic.AtomicBoolean(false)
 
         override val beforeTurnPending: Boolean
             get() = !settled
 
-        override fun prepare() {
-            if (settled || job != null) return
+        override fun prepare(ceiling: Int) {
+            if (settled || job != null || ceiling <= 0) return
+            if ((heldSummaries[chatId] ?: NONE_HELD) === checkedHeld) return
+            if (!preparing.compareAndSet(false, true)) return
+            // Taken now: a summary the turn starts at the line before this runs moves the chat on,
+            // and this one then starts nothing.
+            val generation = summaryGenerationOf(chatId)
             coroutineScope.launch(Dispatchers.Default) {
                 try {
-                    mutex.withLock { start(atLine = false) }
+                    if (settled || job != null || ended) return@launch
+                    if (isGroupChatSession(chatId) || wholeSummaryRunning(chatId)) return@launch
+                    if (turnSummaries[chatId]?.isActive == true) return@launch
+                    val messages = chatHistoryDelegate.getRuntimeChatHistoryUpTo(chatId, turnStart - 1)
+                    if (messages.none { it.sender == "user" || it.sender == "ai" } || messages.last().sender == "summary") {
+                        checkedHeld = NONE_HELD
+                        return@launch
+                    }
+                    // The same summary a send between turns writes and swaps in: it outlives the turn.
+                    precomputeMutex.withLock {
+                        // One written of a later conversation (a turn that ended meanwhile, here or in
+                        // another core) is not replaced by this older read.
+                        writeAhead(chatId, messages, ceiling, generation, wanted = { !settled && job == null && !ended }, olderRead = true)
+                    }
+                    checkedHeld = heldSummaries[chatId] ?: NONE_HELD
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     AppLogger.w(TAG, "Summary inside the turn not started: ${e.message}")
+                } finally {
+                    preparing.set(false)
                 }
+            }
+        }
+
+        override suspend fun planHeld(
+            ceiling: Int,
+            cut: (dropped: Set<Long>, kept: Set<Long>) -> Int?,
+        ): com.ai.assistance.operit.api.chat.compaction.TurnCompactor.HeldCut? {
+            if (settled || ceiling <= 0) return null
+            val held = heldSummaries[chatId] ?: return null
+            if (held.failed) return null
+            return withContext(Dispatchers.Default) {
+                val messages = chatHistoryDelegate.getRuntimeChatHistoryUpTo(chatId, turnStart - 1)
+                if (!heldStillFits(held, messages, readSummaryConfig(chatId), ceiling, 0)) return@withContext null
+                val dropped = HashSet<Long>(held.insertAt * 2)
+                for (index in 0 until held.insertAt) dropped.add(messages[index].timestamp)
+                val kept = HashSet<Long>((messages.size - held.insertAt) * 2)
+                for (index in held.insertAt until messages.size) kept.add(messages[index].timestamp)
+                val index = cut(dropped, kept) ?: return@withContext null
+                com.ai.assistance.operit.api.chat.compaction.TurnCompactor.HeldCut(
+                    index, pending = !held.job.isCompleted, held = held, fingerprint = ContextCompaction.fingerprint(messages),
+                )
+            }
+        }
+
+        override suspend fun takeHeld(
+            plan: com.ai.assistance.operit.api.chat.compaction.TurnCompactor.HeldCut,
+            fits: suspend (String) -> Boolean,
+        ): String? {
+            val held = plan.held as? HeldSummary ?: return null
+            if (settled) return null
+            // Stopping the turn while it waits leaves the summary held for the next send.
+            held.job.join()
+            if (settled || held.failed) return null
+            val summary = runCatching {
+                @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class) held.job.getCompleted()
+            }.getOrNull() ?: return null
+            // The request it makes still has to come under the line; otherwise it stays held and the
+            // whole chat before the turn is summarized instead.
+            if (!fits(summary.content)) return null
+            return withContext(Dispatchers.Default + kotlinx.coroutines.NonCancellable) {
+                val messages = chatHistoryDelegate.getRuntimeChatHistoryUpTo(chatId, turnStart - 1)
+                // The rows the request was cut at are still the chat before the turn.
+                if (ContextCompaction.fingerprint(messages) != plan.fingerprint) return@withContext null
+                // Taken only if it is still that summary, and only once: the turn's end or another send may take it.
+                var takenGeneration = 0L
+                val taken = synchronized(this@InTurnCompactor) {
+                    !settled && synchronized(summaryHandoffLock) {
+                        heldSummaries.remove(chatId, held).also { if (it) takenGeneration = bumpSummaryGeneration(chatId) }
+                    }.also { if (it) settled = true }
+                }
+                if (!taken) return@withContext null
+                val saved = summarySaveLock(chatId).withLock {
+                    chatHistoryDelegate.addSummaryMessage(
+                        summaryMessage = summary,
+                        beforeTimestamp = messages.getOrNull(held.insertAt - 1)?.timestamp,
+                        afterTimestamp = messages.getOrNull(held.insertAt)?.timestamp,
+                        chatIdOverride = chatId,
+                    ) {
+                        // A compaction that began after it was taken (a manual one, in either core)
+                        // reads the chat without it and goes in instead.
+                        summaryGenerationOf(chatId) == takenGeneration && !wholeSummaryRunning(chatId)
+                    }
+                }
+                if (!saved) {
+                    // Not saved: the turn writes one of the whole chat before it instead.
+                    synchronized(this@InTurnCompactor) { settled = false }
+                    return@withContext null
+                }
+                AppLogger.d(TAG, "Swapped in the summary written in the background inside the turn: chatId=$chatId")
+                summary.content
             }
         }
 
@@ -2772,9 +2947,7 @@ class MessageCoordinationDelegate(
                         insertAt = coveredCount,
                         config = config,
                         job = unused,
-                        // A run of failed background summaries goes on counting across turns, so a chat
-                        // that wakes up often stops retrying once it reaches the limit.
-                        failures = if (jobAtLine) 0 else carriedFailures,
+                        failures = 0,
                     )
                     heldSummaries[chatId] = held
                     held.keepOnlyResultWhenDone()
@@ -2847,13 +3020,15 @@ class MessageCoordinationDelegate(
             }.getOrNull() == null)
 
         /**
-         * Starts this turn's summary of the chat before it; it is held until handed out. One an
-         * earlier turn started that is still being written is left to finish; only a turn at the
-         * line waits for it. A background one that failed is written once more at the line; after
-         * [ContextCompaction.PRECOMPUTE_MAX_FAILURES] failures in a row, only there.
+         * Starts this turn's summary of the whole chat before it, at the line, when the chat's held
+         * summary could not go in with the rows after it kept; it is held until handed out. One an
+         * earlier turn started that is still being written is waited for. The held summary, when it
+         * still covers the start of the chat, is carried on: only what came after it is added.
          */
         private suspend fun start(atLine: Boolean) {
             if (settled) return
+            // A compaction of the whole chat is running (a manual one): it goes in instead.
+            if (wholeSummaryRunning(chatId)) return
             job?.let { current ->
                 if (!atLine || !failed(current)) return
                 job = null
@@ -2861,15 +3036,6 @@ class MessageCoordinationDelegate(
             turnSummaries[chatId]?.takeIf { it.isActive }?.let { earlier ->
                 if (!atLine) return
                 earlier.join()
-            }
-            if (!atLine) {
-                heldSummaries[chatId]?.let { held ->
-                    // Still being written (by the last turn, or after it): not chained onto here; the
-                    // turn's next request looks again once it is done.
-                    if (!held.job.isCompleted) return
-                    // Failed too often in the background: written only at the line now.
-                    if (held.failed && held.failuresSoFar >= ContextCompaction.PRECOMPUTE_MAX_FAILURES) return
-                }
             }
             val messages = chatHistoryDelegate.getRuntimeChatHistoryUpTo(chatId, turnStart - 1)
             if (messages.none { it.sender == "user" || it.sender == "ai" } || messages.last().sender == "summary") {
@@ -2890,17 +3056,12 @@ class MessageCoordinationDelegate(
             val reusedHeld = synchronized(this) {
                 if (settled) return
                 val (generation, held) = synchronized(summaryHandoffLock) {
-                    // Checked again on the very entry taken: one may have been started or replaced
-                    // while the chat was read. In the background, a changed one is left for the next request.
-                    val current = heldSummaries[chatId]
-                    if (!atLine && (current !== peeked || current != null && (!current.job.isCompleted ||
-                            current.failed && current.failuresSoFar >= ContextCompaction.PRECOMPUTE_MAX_FAILURES))
-                    ) return
+                    // A whole-chat summary began meanwhile (in either window): it goes in instead.
+                    if (wholeSummaryRunning(chatId)) return
                     bumpSummaryGeneration(chatId) to heldSummaries.remove(chatId)
                 }
                 val reused = held?.takeIf { it === peeked && peekedFits }
                 if (held != null && reused == null) held.job.cancel()
-                carriedFailures = held?.failuresSoFar ?: 0
                 val written = coroutineScope.async(
                     Dispatchers.Default + summaryContext(background = !atLine),
                     start = CoroutineStart.LAZY,
@@ -2966,12 +3127,14 @@ class MessageCoordinationDelegate(
                 AppLogger.d(TAG, "Summary inside the turn dropped: the conversation before it changed, chatId=$chatId")
                 return@withContext null
             }
-            val saved = chatHistoryDelegate.addSummaryMessage(
-                summaryMessage = summary,
-                beforeTimestamp = coveredLastTimestamp,
-                afterTimestamp = null,
-                chatIdOverride = chatId,
-            )
+            val saved = summarySaveLock(chatId).withLock {
+                chatHistoryDelegate.addSummaryMessage(
+                    summaryMessage = summary,
+                    beforeTimestamp = coveredLastTimestamp,
+                    afterTimestamp = null,
+                    chatIdOverride = chatId,
+                ) { summaryGenerationOf(chatId) == generation && !wholeSummaryRunning(chatId) }
+            }
             if (!saved) return@withContext null
             AppLogger.d(TAG, "Summary inside the turn saved: chatId=$chatId")
             summary.content
@@ -3044,6 +3207,8 @@ class MessageCoordinationDelegate(
         originalChatId: String?,
         /** Holds the summary-before-send slot for this summary; given back when it ends. */
         slotOwner: Any,
+        /** This chat's one whole summary, taken for it; given back when it ends. */
+        wholeRun: WholeSummaryRun,
         /** A summary written ahead in the background for exactly these messages, awaited instead of a new one. */
         heldSummary: kotlinx.coroutines.Deferred<ChatMessage?>? = null,
         /** Shows no compressing state: the summary is already written. */
@@ -3060,6 +3225,7 @@ class MessageCoordinationDelegate(
     ) {
         if (snapshotMessages.isEmpty() || originalChatId == null) {
             heldSummary?.cancel()
+            originalChatId?.let { endWholeSummary(it, wholeRun) }
             // A send that took the slot for this summary gives it back.
             releaseSendSummarySlot(slotOwner)
             onSettled(null)
@@ -3098,12 +3264,14 @@ class MessageCoordinationDelegate(
 
                 // Saved and sent in its own chat also when the screen moved to another one: the
                 // message was already taken as sent.
-                val saved = chatHistoryDelegate.addSummaryMessage(
-                    summaryMessage = summaryMessage,
-                    beforeTimestamp = beforeTimestamp,
-                    afterTimestamp = afterTimestamp,
-                    chatIdOverride = originalChatId,
-                )
+                val saved = summarySaveLock(originalChatId).withLock {
+                    chatHistoryDelegate.addSummaryMessage(
+                        summaryMessage = summaryMessage,
+                        beforeTimestamp = beforeTimestamp,
+                        afterTimestamp = afterTimestamp,
+                        chatIdOverride = originalChatId,
+                    )
+                }
 
                 check(saved) { context.getString(R.string.chat_summarize_failed_no_valid_summary) }
                 refreshStableContextWindow(
@@ -3154,6 +3322,8 @@ class MessageCoordinationDelegate(
             synchronized(sendSummarySlotLock) {
                 if (sendTriggeredSummaryJob === asyncSummaryJob) sendTriggeredSummaryJob = null
             }
+            // Also when it never started: the send took the chat's one whole summary for it.
+            endWholeSummary(originalChatId, wholeRun)
             if (cause != null) heldSummary?.cancel()
             onSettled(cause)
         }
@@ -3210,12 +3380,9 @@ class MessageCoordinationDelegate(
     ): Boolean {
         val currentChatId = chatIdOverride ?: chatHistoryDelegate.currentChatId.value
         var waited = false
+        var ownRun: WholeSummaryRun? = null
         try {
-            while (!_isSummarizing.compareAndSet(false, true)) {
-                if (!queueBehindOtherChat || _summarizingChatId.value == currentChatId) {
-                    AppLogger.d(TAG, "已在总结中，忽略本次请求")
-                    return false
-                }
+            fun showWaiting() {
                 if (!waited && currentChatId != null) {
                     // Shown as compressing while it waits, so the chat does not look finished.
                     messageProcessingDelegate.setSuppressIdleCompletedStateForChat(currentChatId, true)
@@ -3225,7 +3392,36 @@ class MessageCoordinationDelegate(
                     )
                 }
                 waited = true
-                _isSummarizing.first { !it }
+            }
+            while (true) {
+                // The other window summarizing this chat: a turn stopped for its summary waits for it
+                // and then goes on; anything else is turned away.
+                if (currentChatId != null && wholeSummariesRunning.containsKey(currentChatId)) {
+                    if (!queueBehindOtherChat) {
+                        AppLogger.d(TAG, "这个聊天已在另一处总结，忽略本次请求")
+                        return false
+                    }
+                    showWaiting()
+                    // Then it writes its own, which tells the turn to go on (the other window's does not).
+                    while (wholeSummariesRunning.containsKey(currentChatId)) delay(300)
+                }
+                while (!_isSummarizing.compareAndSet(false, true)) {
+                    if (!queueBehindOtherChat || _summarizingChatId.value == currentChatId) {
+                        AppLogger.d(TAG, "已在总结中，忽略本次请求")
+                        return false
+                    }
+                    showWaiting()
+                    _isSummarizing.first { !it }
+                }
+                // One whole summary of a chat at a time, also across windows; taken before any state shows it.
+                if (currentChatId == null) break
+                ownRun = beginWholeSummary(currentChatId)
+                if (ownRun != null) break
+                _isSummarizing.value = false
+                if (!queueBehindOtherChat) {
+                    AppLogger.d(TAG, "这个聊天已在另一处总结，忽略本次请求")
+                    return false
+                }
             }
         } catch (e: CancellationException) {
             if (waited && currentChatId != null) {
@@ -3262,7 +3458,8 @@ class MessageCoordinationDelegate(
         val effectiveMemorySpaceIdOverride =
             memorySpaceIdOverride
                 ?: lastRoute?.memorySpaceId
-                ?: roleCardIdOverride?.let { resolveRoleCardMemoryProfileOverride(it) }
+                // A role card that cannot be read now leaves the memory as it is; the summary goes on.
+                ?: roleCardIdOverride?.let { runCatching { resolveRoleCardMemoryProfileOverride(it) }.getOrNull() }
         val effectiveIsGroupChat = isGroupChat || isGroupChatSession(currentChatId)
 
         var summarySuccess = false
@@ -3281,12 +3478,19 @@ class MessageCoordinationDelegate(
             discardHeldSummary(currentChatId)
 
             val currentMessages =
-                currentChatId?.let { chatHistoryDelegate.getRuntimeChatHistory(it) }.orEmpty()
+                currentChatId?.let { id ->
+                    // Read where no other summary is being saved (in either core), and after it moves
+                    // the chat on: one saved before is in what this one summarizes, and one not saved
+                    // yet no longer is.
+                    summarySaveLock(id).withLock {
+                        synchronized(summaryHandoffLock) { bumpSummaryGeneration(id) }
+                        chatHistoryDelegate.getRuntimeChatHistory(id)
+                    }
+                }.orEmpty()
             if (currentMessages.isEmpty()) {
                 AppLogger.d(TAG, "历史记录为空，无需总结")
                 return false
             }
-
             // A reply rejected as too long before it wrote anything is deleted when its turn ends,
             // so it can be no anchor for the summary.
             val summaryInsertReferenceMessages = currentMessages.filterNot {
@@ -3351,6 +3555,7 @@ class MessageCoordinationDelegate(
                 )
             )
         } finally {
+            ownRun?.let { run -> currentChatId?.let { endWholeSummary(it, run) } }
             _isSummarizing.value = false
             if (_summarizingChatId.value == currentChatId) {
                 _summarizingChatId.value = null

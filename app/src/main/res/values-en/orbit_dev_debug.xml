@@ -27,7 +27,7 @@
     <string name="orbit_dev_event_usage_option_retry">The provider refused stream_options (%1$d); sending once more without it</string>
     <string name="orbit_dev_event_truncated_tool">Tool call cut off: %1$s did not run; the app closed it with %2$s</string>
     <string name="orbit_dev_event_repair">Tool call fixed locally: the model wrote %1$s (parameters: %2$s); ran %3$s (parameters: %4$s). Rules: %5$s</string>
-    <string name="orbit_dev_event_compact_before_turn">Compacted in the turn: %1$d rows before this turn became a summary (%2$d characters)</string>
+    <string name="orbit_dev_event_compact_before_turn">Compacted in the turn: %1$d request entries before this turn became a summary (%2$d characters)</string>
     <string name="orbit_dev_event_compact_steps">Compacted in the turn: %1$d finished rows of this turn became a summary (%2$d characters)</string>
     <string name="orbit_dev_event_compact_whole">Compacted the context: %1$d rows became %2$d (summary of %3$d characters)</string>
 

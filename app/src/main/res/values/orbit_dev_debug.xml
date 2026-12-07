@@ -27,7 +27,7 @@
     <string name="orbit_dev_event_usage_option_retry">服务商不接受 stream_options（%1$d），去掉它重发一次</string>
     <string name="orbit_dev_event_truncated_tool">工具调用被截断：%1$s 没有执行，本地在结尾补上了 %2$s</string>
     <string name="orbit_dev_event_repair">工具调用被本地修正：模型写的是 %1$s（参数：%2$s），实际执行 %3$s（参数：%4$s）。规则：%5$s</string>
-    <string name="orbit_dev_event_compact_before_turn">轮内压缩：这一轮之前的 %1$d 条换成了摘要（%2$d 字）</string>
+    <string name="orbit_dev_event_compact_before_turn">轮内压缩：请求里这一轮之前的 %1$d 个条目换成了摘要（%2$d 字）</string>
     <string name="orbit_dev_event_compact_steps">轮内压缩：这一轮已完成的 %1$d 条换成了摘要（%2$d 字）</string>
     <string name="orbit_dev_event_compact_whole">压缩上下文：%1$d 条换成了 %2$d 条（摘要 %3$d 字）</string>
 

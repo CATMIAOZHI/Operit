@@ -95,4 +95,57 @@ class ContextCompactionTest {
         // No reply yet.
         assertEquals(null, ContextCompaction.stepAnchor(listOf(turn(PromptTurnKind.SYSTEM), turn(PromptTurnKind.USER))))
     }
+
+    private fun from(kind: PromptTurnKind, vararg rows: Long) = PromptTurn(
+        kind, "x", metadata = mapOf(com.ai.assistance.operit.core.chat.hooks.PROMPT_SOURCE_ROWS to rows.joinToString(",")),
+    )
+
+    @Test
+    fun cutsTheRequestWhereTheKeptRowsStart() {
+        // System prompt, rows 1–2 summarized (row 2 split into a tool call and its result), rows 3–4 kept, then the turn.
+        val history = listOf(
+            PromptTurn(PromptTurnKind.SYSTEM, "s"),
+            from(PromptTurnKind.USER, 1), from(PromptTurnKind.TOOL_CALL, 2), from(PromptTurnKind.TOOL_RESULT, 2),
+            from(PromptTurnKind.USER, 3), from(PromptTurnKind.ASSISTANT, 4),
+            from(PromptTurnKind.USER, 9),
+        )
+        assertEquals(4, ContextCompaction.heldCut(history, leading = 1, start = 6, dropped = setOf(1L, 2L), kept = setOf(3L, 4L)))
+        // Nothing kept: the whole chat before the turn goes into the summary.
+        assertEquals(6, ContextCompaction.heldCut(history, 1, 6, dropped = setOf(1L, 2L, 3L, 4L), kept = emptySet()))
+    }
+
+    @Test
+    fun noCutWhereItCannotBeTold() {
+        val merged = listOf(
+            PromptTurn(PromptTurnKind.SYSTEM, "s"),
+            from(PromptTurnKind.USER, 1), from(PromptTurnKind.USER, 2, 3), from(PromptTurnKind.ASSISTANT, 4),
+            from(PromptTurnKind.USER, 9),
+        )
+        // Rows 2 and 3 were merged into one turn across the cut.
+        assertEquals(null, ContextCompaction.heldCut(merged, 1, 4, dropped = setOf(1L, 2L), kept = setOf(3L, 4L)))
+        val unknown = listOf(
+            PromptTurn(PromptTurnKind.SYSTEM, "s"),
+            from(PromptTurnKind.USER, 1), PromptTurn(PromptTurnKind.USER, "added by a hook"), from(PromptTurnKind.ASSISTANT, 4),
+            from(PromptTurnKind.USER, 9),
+        )
+        assertEquals(null, ContextCompaction.heldCut(unknown, 1, 4, dropped = setOf(1L), kept = setOf(4L)))
+        // A kept row before a summarized one: the order does not match the summary.
+        val outOfOrder = listOf(
+            PromptTurn(PromptTurnKind.SYSTEM, "s"),
+            from(PromptTurnKind.USER, 3), from(PromptTurnKind.ASSISTANT, 1),
+            from(PromptTurnKind.USER, 9),
+        )
+        assertEquals(null, ContextCompaction.heldCut(outOfOrder, 1, 3, dropped = setOf(1L), kept = setOf(3L)))
+        // Nothing before the cut: the summary would leave nothing out.
+        val allKept = listOf(PromptTurn(PromptTurnKind.SYSTEM, "s"), from(PromptTurnKind.USER, 3), from(PromptTurnKind.USER, 9))
+        assertEquals(null, ContextCompaction.heldCut(allKept, 1, 2, dropped = setOf(1L), kept = setOf(3L)))
+    }
+
+    @Test
+    fun startsWritingAFixedLeadBeforeTheLine() {
+        // A large window: 60k tokens before the line.
+        assertEquals(800_000 - 60_000, ContextCompaction.precomputeFrom(800_000))
+        // A small one: no further than the summary still goes in at the line, with the part kept beside it.
+        assertEquals(50_000 - (25_000 - 10_000), ContextCompaction.precomputeFrom(50_000))
+    }
 }
