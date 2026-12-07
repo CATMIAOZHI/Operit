@@ -121,20 +121,22 @@ internal object OrbitProductTools {
                             val stepOffset = offset(args["offset"])
                             val detail = json(goal, dao.tasks(orbit.id), full = true, dao, stepOffset = stepOffset)
                             if (stepOffset != 0) detail else {
-                                // First and capped by their written size, so a long plan or step list can never
-                                // push them out of a cut result, nor they push out the steps.
+                                // First and capped by their written size, within what the page leaves of the result
+                                // limit, so they never push the steps out of a cut result nor get cut themselves.
+                                var left = RESULT_BUDGET - detail.toString().length
                                 val rules = JSONObject(goal.backgroundRules)
                                 val overview = JSONObject()
                                 var used = 2
                                 for (id in rules.keys().asSequence().take(RULES_SHOWN)) {
                                     val entry = cut(rules.getJSONObject(id))
                                     val size = JSONObject.quote(id).length + entry.toString().length + 2
-                                    if (used + size > RULES_BUDGET) break
+                                    if (used + size > minOf(RULES_BUDGET, left)) break
                                     overview.put(id, entry)
                                     used += size
                                 }
+                                left -= used
                                 val history = recentHistory(goal.backgroundHistory)
-                                while (history.length() > 0 && history.toString().length > HISTORY_BUDGET) history.remove(0)
+                                while (history.length() > 0 && history.toString().length > minOf(HISTORY_BUDGET, left)) history.remove(0)
                                 val shortened = overview.toString() != JSONObject().apply { overview.keys().forEach { put(it, rules.get(it)) } }.toString()
                                 JSONObject().put("background_rules", overview).put("background_rules_tasks", rules.length())
                                     .apply {
@@ -196,6 +198,8 @@ internal object OrbitProductTools {
     private const val RULES_SHOWN = 10
     private const val RULES_BUDGET = 8_000
     private const val HISTORY_BUDGET = 6_000
+    /** Room for the whole detail result, kept under the 64,000-character tool result limit with space for its keys. */
+    private const val RESULT_BUDGET = 62_000
     private const val PLAN_EXCERPT = 300
     private const val MAX_ARTIFACTS = 100
     private const val STEP_PAGE = 30
