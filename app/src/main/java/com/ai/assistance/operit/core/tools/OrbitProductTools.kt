@@ -112,26 +112,41 @@ internal object OrbitProductTools {
                             .put("task_delegation", JSONObject(result.taskRules))
                             .apply { if (!result.changed && action == "revoke") put("note", "This task had no such delegation; nothing was revoked") }
                     } else if (action == "detail") {
-                        val tasks = dao.tasks(orbit.id)
-                        val stepOffset = offset(args["offset"])
-                        val detail = json(goal, tasks, full = true, dao, stepOffset = stepOffset)
                         val ruleTask = args["task_id"]?.trim()?.takeIf { it.isNotEmpty() }
-                        if (talk) {
-                            val rules = JSONObject(goal.backgroundRules)
-                            // One task's rules in full when asked; otherwise a short overview on the first page only,
-                            // so many long rules can never push the steps or paging out of a cut result.
-                            if (ruleTask != null) detail.put("background_rules", JSONObject().put(ruleTask, rules.optJSONObject(ruleTask) ?: JSONObject()))
-                            else if (stepOffset == 0) {
-                                val shown = rules.keys().asSequence().take(RULES_SHOWN).toList()
-                                detail.put("background_rules", JSONObject().apply { shown.forEach { put(it, cut(rules.getJSONObject(it))) } })
-                                    .put("background_rules_tasks", rules.length())
-                                if (rules.length() > shown.size || shown.any { id -> rules.getJSONObject(id).let { r -> r.keys().asSequence().any { r.optString(it).length > HISTORY_FIELD } } })
-                                    detail.put("background_rules_note", "Shortened overview; detail with task_id gives one task's rules in full")
-                                detail.put("background_history", recentHistory(goal.backgroundHistory))
+                        if (talk && ruleTask != null) {
+                            // Just that task's rules: no plan or steps to read or return.
+                            JSONObject().put("goal_id", goal.id).put("task_id", ruleTask)
+                                .put("task_delegation", JSONObject(goal.backgroundRules).optJSONObject(ruleTask) ?: JSONObject())
+                        } else if (talk) {
+                            val stepOffset = offset(args["offset"])
+                            val detail = json(goal, dao.tasks(orbit.id), full = true, dao, stepOffset = stepOffset)
+                            if (stepOffset != 0) detail else {
+                                // First and capped by their written size, so a long plan or step list can never
+                                // push them out of a cut result, nor they push out the steps.
+                                val rules = JSONObject(goal.backgroundRules)
+                                val overview = JSONObject()
+                                var used = 2
+                                for (id in rules.keys().asSequence().take(RULES_SHOWN)) {
+                                    val entry = cut(rules.getJSONObject(id))
+                                    val size = JSONObject.quote(id).length + entry.toString().length + 2
+                                    if (used + size > RULES_BUDGET) break
+                                    overview.put(id, entry)
+                                    used += size
+                                }
+                                val history = recentHistory(goal.backgroundHistory)
+                                while (history.length() > 0 && history.toString().length > HISTORY_BUDGET) history.remove(0)
+                                val shortened = overview.toString() != JSONObject().apply { overview.keys().forEach { put(it, rules.get(it)) } }.toString()
+                                JSONObject().put("background_rules", overview).put("background_rules_tasks", rules.length())
+                                    .apply {
+                                        if (shortened || overview.length() < rules.length())
+                                            put("background_rules_note", "Shortened overview; detail with task_id gives one task's rules in full")
+                                    }
+                                    .put("background_history", history)
                                     .put("background_history_total", JSONArray(goal.backgroundHistory).length())
+                                    .also { first -> detail.keys().forEach { first.put(it, detail.get(it)) } }
                             }
-                            detail
                         } else {
+                            val detail = json(goal, dao.tasks(orbit.id), full = true, dao, stepOffset = offset(args["offset"]))
                             // First, so a long plan or step list can never push it out of a cut result.
                             val task = OrbitTaskExecution.resolve(context, runtime?.callerChatId)?.task
                             val mine = task?.let { JSONObject(goal.backgroundRules).optJSONObject(it.id) } ?: JSONObject()
@@ -179,6 +194,8 @@ internal object OrbitProductTools {
     private const val HISTORY_SHOWN = 5
     private const val HISTORY_FIELD = 300
     private const val RULES_SHOWN = 10
+    private const val RULES_BUDGET = 8_000
+    private const val HISTORY_BUDGET = 6_000
     private const val PLAN_EXCERPT = 300
     private const val MAX_ARTIFACTS = 100
     private const val STEP_PAGE = 30
