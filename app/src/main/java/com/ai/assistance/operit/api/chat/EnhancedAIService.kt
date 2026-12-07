@@ -1253,9 +1253,8 @@ class EnhancedAIService private constructor(
         )
         val beforeTurn = compactor.beforeTurnPending && beforeTurnCompactable(execution, history)
         if (ratio < threshold) {
-            // An Orbit chat compacting in the background wakes up often; writing ahead on each wake
-            // would cost a summary every time, so it writes one only at the line.
-            if (com.ai.assistance.operit.api.chat.enhance.InPlaceCompaction.contains(chatId)) return null
+            // Also in a turn Orbit runs in the background: a summary written ahead of the chat before
+            // it is kept for the next turn when this one ends below the line, so it is not lost.
             if (beforeTurn) {
                 compactor.prepare()
             } else {
