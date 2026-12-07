@@ -194,10 +194,8 @@ test -f app/src/debug/res/drawable/ic_launcher_dev_badge.xml \
 # 注意：clone 配置（applicationIdSuffix = ".clone"、Operit Ry Clone、Orbit Clone）可以在
 # 稳定分支中保留；上述检查只针对 dev 专用身份。
 
-# 编译检查
+# 编译检查与晋升前的全量单元测试（Windows 换成 .\tools\gradle.ps1 -TimeoutMinutes 40 <同样的任务>）
 ./gradlew :app:compileDebugKotlin
-
-# 单元测试
 ./gradlew :app:testDebugUnitTest
 
 # 仅在用户明确要求时执行本地 Lint；日常晋升不主动运行。
@@ -499,6 +497,7 @@ test "$(git branch --show-current)" = "dev" &&
   echo "dev does not contain the fetched main tip" >&2
   exit 1
 }
+# Windows 换成 .\tools\gradle.ps1 -TimeoutMinutes 40 <同样的任务>
 ./gradlew :app:compileDebugKotlin
 ./gradlew :app:testDebugUnitTest
 ```

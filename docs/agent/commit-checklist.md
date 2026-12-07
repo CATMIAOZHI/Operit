@@ -11,59 +11,33 @@ git status
 git diff --cached --stat
 ```
 
-确认暂存的文件全部属于本次任务。常见不该提交的文件：
+确认暂存的文件全部属于本次任务（构建可能碰到 ObjectBox 模型和 `.keep` 占位文件，没有实际修改就不要带上；`examples/github.js` 只在有意运行 `npm run build:examples:github` 时提交）。
 
-- `local.properties`
-- `models.zip`、`subpack.zip`、`jniLibs.zip`、`libs.zip`
-- `.cxx/`、`build/`、`.gradle/` 构建产物
-- `app/src/main/jniLibs/` 下通过脚本生成的 `.so`
-- `examples/github.js`（除非是 `npm run build:examples:github` 的有意输出）
+### 2. 本地跑一次仓库卫生检查
 
-### 2. 排除凭据和隐私
-
-确认暂存内容不包含：
-
-- API Key、Token、Cookie
-- 签名材料（keystore、密码）
-- 个人路径（如 `C:\Users\...`）
-- `local.properties` 中的 `GITHUB_CLIENT_ID` / `GITHUB_OAUTH_BROKER_BASE_URL` 真实值
-- broker 服务端的 `GITHUB_CLIENT_SECRET` 或其他部署 secret
-
-### 3. 检查行尾
+提交后在干净工作区运行（`<base>` 为目标分支的 merge-base）：
 
 ```bash
-git diff --cached --check
+python -B ci/script/check_repo_hygiene.py --base <base> --candidate HEAD
 ```
 
-不要提交无内容的行尾变化（CRLF → LF 或反之）。如果文件被 git 自动转换了行尾但内容未变：
+它和 PR 检查同一套规则，会拦下：空白错误和冲突标记、坏 JSON/XML、新增的 `local.properties`、下载依赖（`app/libs`、`jniLibs`、`assets/models`）、签名文件和 Python 字节码、新增行里的本机用户路径、只改了行尾的文件、没有英文翻译的新文案；改了其他语言的资源目录会给警告。被拦时修好再提交。行尾被拦的文件按定义没有实际内容变化，用 `git restore --source=<base> --staged --worktree -- <file>` 恢复成基线版本，再 `git commit --amend`；同一文件还有你没提交的改动时，先把它们另存（例如 `git stash`），不要用 `git checkout --`。
 
-1. 先确认是否只有行尾变化、无其他未暂存修改：
-   ```bash
-   git diff -- <file>
-   ```
-2. 若确认只有行尾变化，用 `git restore` 恢复工作区：
-   ```bash
-   git restore -- <file>
-   ```
-3. 若文件有未暂存的实际修改：先 `git stash` 暂存实际改动，单独处理行尾变化后再恢复。
-4. **不要**用 `git checkout -- <file>` 等无条件恢复命令处理工作区——这会丢弃全部未提交改动，与仓库规则冲突。
+### 3. 机器查不出的凭据
 
-### 4. 检查 ObjectBox 和生成物
-
-构建可能触碰 ObjectBox 模型文件或占位文件（如 `.keep`）。确认这些没有被无意义修改。
-
+确认暂存内容不包含 API Key、Token、Cookie、签名密码，以及 `local.properties` 里 `GITHUB_CLIENT_ID` / `GITHUB_OAUTH_BROKER_BASE_URL` 的真实值和 broker 的 `GITHUB_CLIENT_SECRET`。
 ## 按改动类型的额外检查
 
 ### Kotlin / Java 改动
 
-- 运行 `./gradlew :app:compileDebugKotlin`
-- 相关模块运行 `./gradlew :app:testDebugUnitTest`
+- 运行 `.\tools\gradle.ps1 :app:compileDebugKotlin`
+- 只跑相关测试：`.\tools\gradle.ps1 :app:testDebugUnitTest --tests "<相关类>"`
 - 新增用户可见文字时：使用资源字符串（`values/` 简体中文 + `values-en/` 英语），不硬编码
 - 改动持久化数据格式时：评估迁移和兼容性
 
 ### 资源 / 构建输入改动
 
-- 本地提交和推送都不强制运行完整 Lint；只在用户要求、重大重构或排查静态检查问题时运行 `./gradlew :app:lintDebug`。
+- 本地提交和推送都不强制运行完整 Lint；只在用户要求、重大重构或排查静态检查问题时运行 `.\tools\gradle.ps1 -TimeoutMinutes 40 :app:lintDebug`；不要为新增错误更新 baseline 或关闭检查。
 - 改动图标或应用身份时：同步检查 `app/src/debug/res/` 下的 DEV 资源
 - 改动 `app/build.gradle.kts` 时：确认 `PERSONAL_DEV_UPDATE_CHANNEL` 在 `debug` 为 `true`、在 `release` 为 `false`
 
@@ -71,7 +45,6 @@ git diff --cached --check
 
 - 改动 `cmake/operit_git_source.cmake` 时：注意对 ccache 命中率的影响
 - 升级原生依赖 SHA 时：更新 `cmake/NATIVE_DEPENDENCY_LOCK.md`，一次只升一个依赖
-- 不要通过 `OPERIT_*_GIT_REF` 命令行参数覆盖（已不再生效）
 - Windows 从仓库原始长路径验证原生构建时：确认 `LongPathsEnabled=1`、CMake 为 3.31.6、Ninja 为 1.12.1，并从 AGP 生成的 `build_command_*.bat` 或 `CMakeCache.txt` 核对实际工具路径；不满足时按构建手册使用 `subst` 回退
 
 ### Web Chat / ToolPkg 改动
