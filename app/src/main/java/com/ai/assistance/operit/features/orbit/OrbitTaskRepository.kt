@@ -232,7 +232,7 @@ class OrbitTaskRepository(private val context: Context) {
             if (state == "ACTIVE") check(OrbitHookChecks.passed(context, task)) {
                 context.getString(com.ai.assistance.operit.R.string.orbit_hook_needs_dry_run)
             }
-            if (state == "ACTIVE" && task.goalId.isNotEmpty()) check(dao.goal(task.goalId)?.state == "ACTIVE") {
+            if (state == "ACTIVE" && task.goalId.isNotEmpty()) check(dao.goalState(task.goalId) == "ACTIVE") {
                 "Resume the goal before continuing this task"
             }
             if (state == "ACTIVE") check(dao.unresolvedActions(taskId).isEmpty()) {

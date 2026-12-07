@@ -163,8 +163,13 @@ interface OrbitTaskDao {
     /** Just the state: leases and the scheduler check it often and need none of the goal's long text. */
     @Query("SELECT state FROM orbit_goals WHERE id=:id")
     suspend fun goalState(id: String): String?
-    @Query("SELECT * FROM orbit_tasks WHERE goalId=:goalId")
-    suspend fun goalTasks(goalId: String): List<OrbitTaskEntity>
+    @Query("SELECT * FROM orbit_tasks WHERE orbitId=:orbitId AND goalId=:goalId")
+    suspend fun goalTasks(orbitId: String, goalId: String): List<OrbitTaskEntity>
+    @Query("SELECT id FROM orbit_tasks WHERE orbitId=:orbitId AND goalId=:goalId")
+    suspend fun goalTaskIds(orbitId: String, goalId: String): List<String>
+    /** Tasks that can still run some day; delegation rules of every other task are dead. */
+    @Query("SELECT id FROM orbit_tasks WHERE orbitId=:orbitId AND state != 'CANCELLED'")
+    suspend fun liveTaskIds(orbitId: String): List<String>
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertGoal(goal: OrbitGoalEntity)
     @Update
@@ -174,8 +179,8 @@ interface OrbitTaskDao {
         val current = goal(updated.id) ?: return false
         if (current.version != expectedVersion || current.orbitId != updated.orbitId) return false
         updateGoal(updated.copy(version = expectedVersion + 1))
-        if (updated.state != current.state && updated.state != "ACTIVE") goalTasks(updated.id).filter {
-            it.orbitId == updated.orbitId && it.state !in setOf("CANCELLED", "DONE")
+        if (updated.state != current.state && updated.state != "ACTIVE") goalTasks(updated.orbitId, updated.id).filter {
+            it.state !in setOf("CANCELLED", "DONE")
         }.forEach {
             val state = if (updated.state == "CANCELLED") "CANCELLED" else "PAUSED"
             if (it.state != "WAITING_USER" || state == "CANCELLED")

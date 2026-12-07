@@ -18,7 +18,8 @@ internal object OrbitProductTools {
             parametersStructured = listOf(
                 ToolParameterSchema("action", description = "create/list/detail/step/update/pause/resume/cancel/delegate/revoke", required = true),
                 ToolParameterSchema("goal_id", description = "list 返回的 goal_id；detail/step/update/pause/resume/cancel/delegate/revoke 必填", required = false),
-                ToolParameterSchema("task_id", description = "step 的步骤编号；delegate/revoke 为获授权的后台任务编号", required = false),
+                ToolParameterSchema("task_id", description = "step 的步骤编号；delegate/revoke 为获授权的后台任务编号（独立任务从 orbit_task list 找）；" +
+                    "detail 填它时只看这个任务的完整授权", required = false),
                 ToolParameterSchema("delegated_action", description = "delegate/revoke 必填，update/pause/resume/cancel 之一", required = false),
                 ToolParameterSchema("condition", description = "delegate 填用户授权范围或条件；后台修改时原样传入 detail 给出的该动作条件", required = false),
                 ToolParameterSchema("reason", description = "后台修改必填：核实了哪些事实、为什么符合已授权条件，无证据不要执行", required = false),
@@ -39,8 +40,14 @@ internal object OrbitProductTools {
                 "用户的授权优先于你自己的判断：条件成立就照做，有顾虑写进 reason 或用 orbit_goal_note 提醒用户，不要擅自不做。" +
                 "只汇报进展用 orbit_goal_note log；单步等待不要暂停整个目标。取消必须满足单独的取消授权。",
             parametersStructured = prompt.parametersStructured.orEmpty()
-                .filterNot { it.name == "delegated_action" }
-                .map { if (it.name == "action") it.copy(description = "list/detail/step；获对应授权后可 update/pause/resume/cancel") else it },
+                .filterNot { it.name == "delegated_action" || it.name == "title" }
+                .map {
+                    when (it.name) {
+                        "action" -> it.copy(description = "list/detail/step；获对应授权后可 update（只改计划）/pause/resume/cancel")
+                        "task_id" -> it.copy(description = "step 的步骤编号")
+                        else -> it
+                    }
+                },
         )
     }
 
@@ -98,20 +105,33 @@ internal object OrbitProductTools {
                         ?: error("No goal with goal_id \"$goalId\"; call orbit_goal with action=list to find it")
                     if (action == "delegate" || action == "revoke") {
                         val taskId = args["task_id"]?.trim()?.takeIf { it.isNotEmpty() } ?: error("$action needs task_id")
-                        val changed = repository.delegate(goal, taskId, args["delegated_action"].orEmpty().trim(),
+                        val result = repository.delegate(goal.id, taskId, args["delegated_action"].orEmpty().trim(),
                             if (action == "delegate") args["condition"].orEmpty().trim() else null)
-                        val now = checkNotNull(dao.goal(goal.id))
                         JSONObject().put("goal_id", goal.id).put("task_id", taskId).put("action", action)
-                            .put("delegated_action", args["delegated_action"]).put("changed", changed)
-                            .put("task_delegation", JSONObject(now.backgroundRules).optJSONObject(taskId) ?: JSONObject())
-                            .apply { if (!changed && action == "revoke") put("note", "This task had no such delegation; nothing was revoked") }
+                            .put("delegated_action", args["delegated_action"]).put("changed", result.changed)
+                            .put("task_delegation", JSONObject(result.taskRules))
+                            .apply { if (!result.changed && action == "revoke") put("note", "This task had no such delegation; nothing was revoked") }
                     } else if (action == "detail") {
                         val tasks = dao.tasks(orbit.id)
-                        val detail = json(goal, tasks, full = true, dao, stepOffset = offset(args["offset"]))
-                        if (talk) detail.put("background_rules", JSONObject(goal.backgroundRules))
-                            .put("background_history", recentHistory(goal.backgroundHistory))
-                            .put("background_history_total", JSONArray(goal.backgroundHistory).length())
-                        else {
+                        val stepOffset = offset(args["offset"])
+                        val detail = json(goal, tasks, full = true, dao, stepOffset = stepOffset)
+                        val ruleTask = args["task_id"]?.trim()?.takeIf { it.isNotEmpty() }
+                        if (talk) {
+                            val rules = JSONObject(goal.backgroundRules)
+                            // One task's rules in full when asked; otherwise a short overview on the first page only,
+                            // so many long rules can never push the steps or paging out of a cut result.
+                            if (ruleTask != null) detail.put("background_rules", JSONObject().put(ruleTask, rules.optJSONObject(ruleTask) ?: JSONObject()))
+                            else if (stepOffset == 0) {
+                                val shown = rules.keys().asSequence().take(RULES_SHOWN).toList()
+                                detail.put("background_rules", JSONObject().apply { shown.forEach { put(it, cut(rules.getJSONObject(it))) } })
+                                    .put("background_rules_tasks", rules.length())
+                                if (rules.length() > shown.size || shown.any { id -> rules.getJSONObject(id).let { r -> r.keys().asSequence().any { r.optString(it).length > HISTORY_FIELD } } })
+                                    detail.put("background_rules_note", "Shortened overview; detail with task_id gives one task's rules in full")
+                                detail.put("background_history", recentHistory(goal.backgroundHistory))
+                                    .put("background_history_total", JSONArray(goal.backgroundHistory).length())
+                            }
+                            detail
+                        } else {
                             // First, so a long plan or step list can never push it out of a cut result.
                             val task = OrbitTaskExecution.resolve(context, runtime?.callerChatId)?.task
                             val mine = task?.let { JSONObject(goal.backgroundRules).optJSONObject(it.id) } ?: JSONObject()
@@ -133,7 +153,8 @@ internal object OrbitProductTools {
                     } else {
                         val state = when (action) { "pause" -> "PAUSED"; "resume" -> "ACTIVE"; "cancel" -> "CANCELLED"; else -> goal.state }
                         val background = if (talk) null else {
-                            require(action == "update" || ("title" !in args && "plan" !in args)) { "Only update may change title or plan in a background run" }
+                            require("title" !in args) { "A background run cannot rename a goal; update changes only the plan" }
+                            require(action == "update" || "plan" !in args) { "Only update may change the plan in a background run" }
                             OrbitGoalRepository.BackgroundChange(checkNotNull(runtime?.callerChatId), action, args["condition"].orEmpty().trim(),
                                 args["reason"].orEmpty().trim(), args["resume_when"].orEmpty().trim())
                         }
@@ -157,6 +178,7 @@ internal object OrbitProductTools {
     private val CHANGES = setOf("update", "pause", "resume", "cancel")
     private const val HISTORY_SHOWN = 5
     private const val HISTORY_FIELD = 300
+    private const val RULES_SHOWN = 10
     private const val PLAN_EXCERPT = 300
     private const val MAX_ARTIFACTS = 100
     private const val STEP_PAGE = 30
@@ -169,15 +191,15 @@ internal object OrbitProductTools {
     /** The latest background changes, short enough to keep detail small; the goal page shows all of them. */
     private fun recentHistory(raw: String): JSONArray {
         val all = JSONArray(raw)
-        return JSONArray((maxOf(0, all.length() - HISTORY_SHOWN) until all.length()).map { i ->
-            val entry = all.getJSONObject(i)
-            JSONObject().apply {
-                entry.keys().forEach { key ->
-                    val value = entry.get(key)
-                    put(key, if (value is String && value.length > HISTORY_FIELD) value.take(HISTORY_FIELD) + "…" else value)
-                }
-            }
-        })
+        return JSONArray((maxOf(0, all.length() - HISTORY_SHOWN) until all.length()).map { cut(all.getJSONObject(it)) })
+    }
+
+    /** A copy whose long text fields are shortened to [HISTORY_FIELD] characters. */
+    private fun cut(entry: JSONObject) = JSONObject().apply {
+        entry.keys().forEach { key ->
+            val value = entry.get(key)
+            put(key, if (value is String && value.length > HISTORY_FIELD) value.take(HISTORY_FIELD) + "…" else value)
+        }
     }
 
     private fun time(at: Long) = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.ROOT).format(java.util.Date(at))

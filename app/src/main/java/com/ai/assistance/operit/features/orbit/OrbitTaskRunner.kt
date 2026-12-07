@@ -179,7 +179,7 @@ object OrbitTaskRunner {
                     }.filter {
                         // As the claim and the scheduler: not while its last result waits, nor under a stopped goal.
                         !(OrbitTaskRepository.prechecked(it) && dao.hasPendingResult(it.id)) &&
-                            (it.goalId.isEmpty() || dao.goal(it.goalId)?.state == "ACTIVE")
+                            (it.goalId.isEmpty() || dao.goalState(it.goalId) == "ACTIVE")
                     }
                 } catch (e: CancellationException) {
                     throw e
