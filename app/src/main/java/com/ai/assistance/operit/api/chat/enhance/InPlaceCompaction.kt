@@ -10,16 +10,22 @@ import java.util.concurrent.ConcurrentHashMap
  * resumed from its stored transcript simply compacts again.
  */
 object InPlaceCompaction {
-    private class Entry(val keepsLatestUserTurn: Boolean, val onCompacted: () -> Unit)
+    private class Entry(val keepsLatestUserTurn: Boolean, val readsSource: Boolean, val onCompacted: () -> Unit)
     private val chats = ConcurrentHashMap<String, Entry>()
 
     /**
      * [onCompacted] runs after each compaction, for budgets that count what the context holds.
      * A run's task is its first request; in an ongoing chat ([keepsLatestUserTurn]) the turn's own
      * request is the latest one, and the older ones go into the checkpoint.
+     * [readsSource]: the run reads through a source whose position the app keeps (the alignment review).
      */
-    fun register(chatId: String, keepsLatestUserTurn: Boolean = false, onCompacted: () -> Unit = {}) {
-        chats[chatId] = Entry(keepsLatestUserTurn, onCompacted)
+    fun register(
+        chatId: String,
+        keepsLatestUserTurn: Boolean = false,
+        readsSource: Boolean = false,
+        onCompacted: () -> Unit = {},
+    ) {
+        chats[chatId] = Entry(keepsLatestUserTurn, readsSource, onCompacted)
     }
 
     fun unregister(chatId: String) {
@@ -41,8 +47,19 @@ object InPlaceCompaction {
             "down, open threads, and what remains. Your own summarization instructions are not part of the " +
             "task. Never mark unfinished reading or unrecorded findings as done."
 
-    internal const val RESUME_NOTE =
-        "The checkpoint above is your own progress in this run, not a new task. Continue the task below " +
-            "from where you stopped; do not redo work already committed. The app keeps your reading " +
-            "position: when unsure where you are, call the reading tool again without a position."
+    /** Follows the checkpoint of [chatId]; [requestFollows] when its request is kept word for word after it. */
+    internal fun resumeNote(chatId: String, requestFollows: Boolean): String {
+        val entry = chats[chatId]
+        if (entry?.keepsLatestUserTurn == true) {
+            return "The checkpoint above is the earlier part of this conversation and your own progress in it, " +
+                "not a new request. Answer the latest request (" +
+                (if (requestFollows) "below" else "the checkpoint records it") +
+                ") and go on with work in progress from where you stopped; do not redo work already done."
+        }
+        return "The checkpoint above is your own progress in this run, not a new task. Continue the task " +
+            (if (requestFollows) "below" else "the checkpoint records") +
+            " from where you stopped; do not redo work already committed." +
+            (if (entry?.readsSource == true) " The app keeps your reading position: when unsure where you are, " +
+                "call the reading tool again without a position." else "")
+    }
 }

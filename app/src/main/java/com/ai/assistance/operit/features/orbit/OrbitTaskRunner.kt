@@ -814,7 +814,7 @@ object OrbitTaskRunner {
         val review = task.source == OrbitRoutines.ALIGNMENT_SOURCE
         // A background run that fills its context compacts it and goes on in the same turn. The
         // review is then given the pages it had read but not written down once more.
-        com.ai.assistance.operit.api.chat.enhance.InPlaceCompaction.register(chatId) {
+        com.ai.assistance.operit.api.chat.enhance.InPlaceCompaction.register(chatId, readsSource = review) {
             if (review) OrbitReviewReader.of(context, task.orbitId).rewind()
         }
         var session: ChatTurnSession? = null

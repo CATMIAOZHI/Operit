@@ -843,7 +843,7 @@ object MemoryLearningCoordinator {
                         sessions[run.childChatId]=session
                         AgentRunObservers.register(run.childChatId,session)
                         // A full context is compacted and the review goes on in the same turn.
-                        com.ai.assistance.operit.api.chat.enhance.InPlaceCompaction.register(run.childChatId)
+                        com.ai.assistance.operit.api.chat.enhance.InPlaceCompaction.register(run.childChatId, readsSource = true)
                     }
                 )
                 runLearningWithFinishRecovery(isFinished = { session.finished }) { recovery ->
