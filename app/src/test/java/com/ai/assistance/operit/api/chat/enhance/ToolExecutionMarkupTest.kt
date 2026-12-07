@@ -23,6 +23,7 @@ class ToolExecutionMarkupTest {
         val markup = ConversationMarkupManager.formatToolResultForMessage(
             original.copy(result = StringResultData(accumulator.combinedResultText())))
         assertTrue(markup.contains("completed_actions=2"))
+        assertEquals(markup.indexOf("completed_actions=2"), markup.lastIndexOf("completed_actions=2"))
         assertTrue(markup.contains("observation_id=fresh"))
         assertTrue(markup.indexOf("""<link type="image" id="batch-image">""") > markup.indexOf("</tool_result"))
     }

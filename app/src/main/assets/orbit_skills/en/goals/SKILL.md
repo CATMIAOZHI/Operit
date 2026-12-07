@@ -24,7 +24,7 @@ Read the existing goal with `orbit_goal action=detail`. Find its category in the
 - Record real progress, commitments, blockers, and changed boundaries with `orbit_goal_note action=log`. Read notes with `list`/`read`. Only the background briefing process writes `brief`; never promise an immediate briefing.
 - Progress comes from linked task states. Distinguish scheduled, running, done, waiting, and failed. Read full details when previews are insufficient.
 
-Read the full plan before replacing it with `update`. Only the user's chat can change goals; background runs read them. Check conflicting commitments. At the time horizon, discuss achievement, extension, or reduced scope. Log achievement; goals have no `complete`. Never cancel to mark completion: cancellation cannot be resumed. Pause as requested; inspect linked tasks when resuming.
+Read the full plan before replacing it with `update`. For background changes use the task-specific delegate rules in docs/goals.md. Cancel requires separate explicit authorization. Check conflicting commitments. At the time horizon, discuss achievement, extension, or reduced scope. Log achievement; goals have no `complete`. Never cancel to mark completion: cancellation cannot be resumed. Pause as requested; inspect linked tasks when resuming.
 
 Use `orbit_tracking` for concrete matters you are following, such as an awaited reply. It also needs a separate task for periodic checks.
 

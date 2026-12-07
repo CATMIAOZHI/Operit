@@ -71,7 +71,13 @@ class ConversationMarkupManager {
             } else {
                 val errorPayload = buildString {
                     val message = result.error.orEmpty().trim()
-                    val detail = result.result.toString().trim()
+                    val aggregated = result.result.toString().trim()
+                    val stepError = "Step error: $message"
+                    val detail = when {
+                        message.isEmpty() -> aggregated
+                        aggregated == stepError -> ""
+                        else -> aggregated.removePrefix("$stepError\n")
+                    }
                     append(message)
                     if (detail.isNotEmpty()) {
                         if (message.isNotEmpty()) {

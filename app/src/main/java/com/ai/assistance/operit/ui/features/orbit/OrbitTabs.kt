@@ -1974,6 +1974,22 @@ private fun OrbitGoalsPage(orbit: OrbitProfile, data: OrbitTabData, onOpenTask: 
                         }
                     }) { Text(stringResource(if (goal.state == "ACTIVE") R.string.pause else R.string.orbit_resume)) }
                 }
+                val history = remember(goal.backgroundHistory) { org.json.JSONArray(goal.backgroundHistory) }
+                if (history.length() > 0) {
+                    Text(stringResource(R.string.orbit_goal_background_history), style = MaterialTheme.typography.titleMedium)
+                    for (i in history.length() - 1 downTo 0) {
+                        val entry = history.getJSONObject(i)
+                        val date = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(entry.getLong("at")))
+                        val label = when (entry.getString("action")) {
+                            "update" -> R.string.orbit_goal_edit
+                            "pause" -> R.string.pause
+                            "resume" -> R.string.orbit_resume
+                            else -> R.string.cancel
+                        }
+                        Text("$date · ${stringResource(label)} · ${entry.getString("reason")}")
+                        if (entry.has("resume_when")) Text(stringResource(R.string.orbit_goal_resume_when, entry.getString("resume_when")))
+                    }
+                }
                 val steps = stepsByGoal[goal.id].orEmpty()
                 Text(stringResource(R.string.orbit_goal_steps), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 if (steps.isEmpty()) {

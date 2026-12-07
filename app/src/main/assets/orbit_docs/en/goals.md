@@ -7,7 +7,7 @@ Both can appear on the Goals page, but use different tools and states.
 ## Managing goals
 
 `orbit_goal` provides these actions:
-`create`, `list`, `detail`, `step`, `update`, `pause`, `resume`, and `cancel`.
+`create`, `list`, `detail`, `step`, `update`, `pause`, `resume`, `cancel`, `delegate`, and `revoke`.
 
 When creating a goal, describe the outcome, plan, expected deliverables, and success criteria.
 Link execution steps with `orbit_task` using `goal_id`.
@@ -19,7 +19,12 @@ Use `step` to read a truncated observation in full rather than filling in detail
 
 Before changing a plan, read it and save the complete revised plan, preserving what the user has not changed.
 Treat a goal change as successful only after the tool confirms it.
-Background work can only read goals; create or change them in the user's chat.
+
+### Delegating background changes
+
+When the user delegates work, use orbit_goal action=delegate in their chat with goal_id, the background task_id, delegated_action and condition. Set each action separately and use revoke to withdraw it.
+
+Use orbit_goal_note log for progress. The chat can inspect background_rules via detail. The task root reads my_delegation via detail, echoes the exact current condition and supplies the observed facts in reason. Use update for plan changes. A pause also needs resume_when; a single blocked step should wait individually. Pausing the goal also stops linked steps. For automatic resumption, delegate resume separately to an independent monitor that can still run. Inspect linked steps after resuming. Cancel requires an explicit cancellation instruction or a verifiable cancellation condition from the user. Silence and failures do not authorize cancellation. Detail includes the last 20 changes in background_history.
 
 ## States and pausing
 
