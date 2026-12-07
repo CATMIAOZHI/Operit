@@ -31,6 +31,7 @@ Model revision and license details are in [voice-modernization.md](../docs/agent
 
 1. Resolve the new SHA with `git ls-remote <repo> refs/heads/<branch>` or `refs/tags/<tag>`.
 2. Update the SHA in the corresponding `CMakeLists.txt` / `*.cmake` file.
-3. Update this manifest.
-4. Run a full build and verify the affected module still compiles and passes device smoke tests.
+3. Update this manifest (`ci/test/test_native_dependency_lock.py` fails when the two disagree).
+4. Push to `dev` and let the Nightly build verify the module and its ccache hit rate before the
+   change goes to `main`; do not run a full release build locally.
 5. Upgrade dependencies individually, not in bulk, so failures are attributable.
