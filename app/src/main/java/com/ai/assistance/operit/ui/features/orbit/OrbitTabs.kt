@@ -1907,8 +1907,15 @@ private fun OrbitGoalsPage(orbit: OrbitProfile, data: OrbitTabData, onOpenTask: 
     var editor by remember { mutableStateOf<OrbitGoalEntity?>(null) }
     // A new goal starts as a message the user finishes in the chat; Orbit then sets it up.
     val newGoal = { onDraft(resources.getString(R.string.orbit_goal_new_message)) }
-    // A goal a background task cancelled stays listed, so the user can still read why.
-    val goalList = remember(goals) { goals?.filter { it.state != "CANCELLED" || cancelledInBackground(it) } }
+    // A goal a background task cancelled stays listed, so the user can still read why. Reading the
+    // histories of many cancelled goals is kept off the main thread; the last list shows meanwhile.
+    val goalList = androidx.compose.runtime.produceState<List<OrbitGoalEntity>?>(null, goals) {
+        value = goals?.let { all ->
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                all.filter { it.state != "CANCELLED" || cancelledInBackground(it) }
+            }
+        }
+    }.value
 
     TabList(
         title = stringResource(R.string.orbit_tab_goals),

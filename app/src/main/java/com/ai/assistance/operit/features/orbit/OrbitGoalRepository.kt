@@ -28,13 +28,18 @@ internal class OrbitGoalRepository(private val context: Context) {
             ?.let { OrbitRoutines.ensureGoalBriefing(context, it) }
         return checkNotNull(dao.goal(id))
     }
-    /** Grants ([condition] set) or revokes one action for one task; returns whether the rules changed. */
-    suspend fun delegate(goal: OrbitGoalEntity, taskId: String, action: String, condition: String?): Boolean =
+    /** [changed]: whether this call changed the rule; [taskRules]: that task's rules right after it, as JSON. */
+    data class Delegation(val changed: Boolean, val taskRules: String)
+
+    /** Grants ([condition] set) or revokes one action for one task. */
+    suspend fun delegate(goalId: String, taskId: String, action: String, condition: String?): Delegation =
         OrbitExecutionGate.serialized {
+            // Read inside the gate: a grant from another chat may have landed since the caller looked.
+            val goal = checkNotNull(dao.goal(goalId)) { "Goal $goalId no longer exists" }
             if (condition != null) {
                 check(goal.state != "CANCELLED") { "Goal is cancelled" }
                 val task = dao.task(taskId)?.takeIf { it.orbitId == goal.orbitId }
-                    ?: error("Choose a task from this Orbit; orbit_goal detail lists the goal's steps with their task_id")
+                    ?: error("Choose a task from this Orbit: orbit_task action=list shows every task, orbit_goal detail shows the goal's steps")
                 check(task.state != "CANCELLED") { "Task $taskId is cancelled" }
                 // A task without its own background run wakes Orbit in the chat, where only the user's own
                 // messages may change goals, so a rule for it could never be used.
@@ -44,13 +49,13 @@ internal class OrbitGoalRepository(private val context: Context) {
                 }
             }
             // Rules of tasks that are gone or cancelled for good can never be used again.
-            val live = dao.tasks(goal.orbitId).filter { it.state != "CANCELLED" }.mapTo(HashSet()) { it.id }
+            val live = dao.liveTaskIds(goal.orbitId).toHashSet()
             val rules = OrbitGoalDelegation.rulesAfter(goal, taskId, action, condition, live)
-            fun rule(raw: String) = org.json.JSONObject(raw).optJSONObject(taskId)?.optString(action).orEmpty()
+            fun taskRules(raw: String) = org.json.JSONObject(raw).optJSONObject(taskId) ?: org.json.JSONObject()
             if (rules != goal.backgroundRules) check(dao.saveGoal(goal.copy(backgroundRules = rules, updatedAt = System.currentTimeMillis()), goal.version)) {
                 "The goal changed meanwhile; read it again and retry"
             }
-            rule(rules) != rule(goal.backgroundRules)
+            Delegation(taskRules(rules).optString(action) != taskRules(goal.backgroundRules).optString(action), taskRules(rules).toString())
         }
 
     data class BackgroundChange(val chatId: String, val action: String, val condition: String, val reason: String, val resumeWhen: String)
@@ -76,9 +81,9 @@ internal class OrbitGoalRepository(private val context: Context) {
             if (state != goal.state && state != "ACTIVE") {
                 // The delegated task may be one of the jobs stopped by its own goal change.
                 withContext(NonCancellable) {
-                    dao.goalTasks(goal.id).forEach {
-                        OrbitTaskRunner.cancelTask(it.id)
-                        OrbitBrowserControl.release(it.id)
+                    dao.goalTaskIds(goal.orbitId, goal.id).forEach {
+                        OrbitTaskRunner.cancelTask(it)
+                        OrbitBrowserControl.release(it)
                     }
                 }
             }

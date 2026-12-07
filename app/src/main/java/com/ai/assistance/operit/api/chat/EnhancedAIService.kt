@@ -539,7 +539,8 @@ class EnhancedAIService private constructor(
         val eventChannel: MutableSharedStream<TextStreamEvent>,
         val onToolExecutionBoundary: (suspend (ToolExecutionBoundarySnapshot) -> Unit)? = null,
         val turnInputInbox: TurnInputInbox? = null,
-        val userTurn: Boolean = false,
+        /** Becomes true when the user types into an automatic turn; later tool calls speak for the user. */
+        @Volatile var userTurn: Boolean = false,
         val onTurnInput: (suspend (List<TurnInputInbox.Input>, ToolExecutionBoundarySnapshot) -> String)? = null,
         val toolTimingScopeId: String? = null,
         val workspacePath: String? = null,
@@ -3336,6 +3337,9 @@ class EnhancedAIService private constructor(
 
             val turnInputs = context.turnInputInbox?.drain().orEmpty()
             if (turnInputs.isNotEmpty()) {
+                // A message the user typed into this turn (agent events carry agentPath) makes the
+                // rest of the turn the user's own, even if an automatic wake started it.
+                if (turnInputs.any { it.agentPath == null }) context.userTurn = true
                 // Once durable user rows are written, cancellation must not return those same
                 // messages to the queue. Complete the history handoff and acknowledgement together.
                 withContext(NonCancellable) {
