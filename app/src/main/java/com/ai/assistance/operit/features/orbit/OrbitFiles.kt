@@ -801,8 +801,8 @@ class OrbitFiles(private val root: File, englishProvider: () -> Boolean = { fals
                     !holdsNoLessons(readHead(f, LESSONS_HEAD_CHARS))) return@withLock refused(
                     "$p already holds lessons, so write_file does not replace it whole. Nothing was written: change, " +
                         "merge or remove entries with edit_file (one connected stretch of text per call, one call per " +
-                        "place), or add a lesson at the end with write_file append=true and content \"\\n- <lesson>\" " +
-                        "(starting with a line break, so it does not join the last line).")
+                        "place), or add a lesson at the end with edit_file: old is the last line or two as written, new is " +
+                        "the same lines, a line break and \"- <lesson>\".")
                 // Characters counted as they are read, so a big book is never held in memory whole.
                 val before = if (f.isFile) f.reader(Charsets.UTF_8).use { reader ->
                     val buffer = CharArray(8192)

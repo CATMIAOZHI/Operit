@@ -301,11 +301,10 @@ object SystemToolPrompts {
             ),
             ToolPrompt(
                 name = "write_file",
-                description = "Write a new (or empty) file. A file that already has text is not replaced: change it with edit_file, or to write it all anew, delete it with delete_file first (not in an attached repository, environment repo:...: there only edit_file). append=true adds at the end of an existing file.",
+                description = "Write a new (or empty) file. A file that already has text is not replaced: change it with edit_file, or to write it all anew, delete it with delete_file first (not in an attached repository, environment repo:...: there only edit_file). To add at the end of a file, read it and use edit_file.",
                 parametersStructured = listOf(
                     ToolParameterSchema(name = "path", type = "string", description = "file path", required = true),
                     ToolParameterSchema(name = "content", type = "string", description = "the whole new text of the file", required = true),
-                    ToolParameterSchema(name = "append", type = "boolean", description = "optional, true adds content at the end of the file", required = false),
                     ToolParameterSchema(name = "environment", type = "string", description = "optional, same as read_file environment", required = false)
                 )
             ),
@@ -441,11 +440,10 @@ object SystemToolPrompts {
             ),
             ToolPrompt(
                 name = "write_file",
-                description = "新建（或写入空）文件的全文。已有内容的文件不会被整篇替换：改用 edit_file，要整篇重写先用 delete_file 删掉再写（附加仓库 environment 为 repo:... 时只用 edit_file）。append=true 在已有文件末尾追加。",
+                description = "新建（或写入空）文件的全文。已有内容的文件不会被整篇替换：改用 edit_file，要整篇重写先用 delete_file 删掉再写（附加仓库 environment 为 repo:... 时只用 edit_file）。要在文件末尾加内容，先读文件，再用 edit_file。",
                 parametersStructured = listOf(
                     ToolParameterSchema(name = "path", type = "string", description = "文件路径", required = true),
                     ToolParameterSchema(name = "content", type = "string", description = "文件的完整新内容", required = true),
-                    ToolParameterSchema(name = "append", type = "boolean", description = "可选，true 表示追加到文件末尾", required = false),
                     ToolParameterSchema(name = "environment", type = "string", description = "可选，同 read_file 的 environment", required = false)
                 )
             ),
