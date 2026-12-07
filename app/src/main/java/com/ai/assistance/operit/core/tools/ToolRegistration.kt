@@ -1803,18 +1803,27 @@ fun registerAllTools(handler: AIToolHandler, context: Context) {
         ToolExecutionManager.currentToolRuntimeContext()?.permissionCheckedToolName == tool.name &&
             !tool.parameters.find { it.name == "path" }?.value.isNullOrBlank()
 
-    /** A model write_file that would replace a file (not one adding at the end). */
-    fun isModelOverwrite(tool: AITool): Boolean =
-        isModelWrite(tool) && tool.parameters.find { it.name == "append" }?.value?.toBoolean() != true
+    /**
+     * The model's own write_file never appends: adding at the end without reading the file let it pile
+     * up repeats and contradictions. Refused outright rather than written without append, which could
+     * replace a file whose existence could not be checked. A package's script and the app's own writes
+     * may still append.
+     */
+    fun refuseModelAppend(tool: AITool): ToolResult? =
+        if (isModelWrite(tool) && tool.parameters.find { it.name == "append" }?.value?.toBoolean() == true)
+            buildToolErrorResult(tool, "write_file does not append. Nothing was written: read the end of the file " +
+                "and add after its last lines with edit_file (old: those lines as written; new: them plus the new " +
+                "text). For a new or empty file, call write_file without append.")
+        else null
 
     /**
      * The model's own write_file replaces no file that has text: it changes one with edit_file, or
      * deletes it first to write it anew, so a write never wipes out a file it did not mean to.
-     * Appending, an empty file (a new file the workspace made), and a package script's or the app's
-     * own writes go on as before. Null lets the write go on.
+     * An empty file (a new file the workspace made), and a package script's or the app's own writes
+     * go on as before. Null lets the write go on.
      */
     suspend fun refuseModelOverwrite(tool: AITool): ToolResult? {
-        if (!isModelOverwrite(tool)) return null
+        if (!isModelWrite(tool)) return null
         val path = tool.parameters.find { it.name == "path" }?.value.orEmpty()
         val environment = tool.parameters.find { it.name == "environment" }?.value
         val probe = AITool(
@@ -1835,12 +1844,14 @@ fun registerAllTools(handler: AIToolHandler, context: Context) {
             onPhone && com.ai.assistance.operit.features.orbit.OrbitFolderGuard.promptFileAt(context, path)?.second ==
                 com.ai.assistance.operit.features.orbit.OrbitFiles.LESSONS ->
                 head + "change, merge or remove lessons with edit_file (one connected stretch per call), or add one " +
-                    "with write_file append=true and content \"\\n- <lesson>\". Do not delete it to rewrite it."
+                    "with edit_file: old is the last line or two as written (the lessons heading while there are none), new is " + "the same lines, a line break and \"- <lesson>\". " +
+                    "If a similar lesson exists, change that one instead. Do not delete it to rewrite it."
             // A file in an attached repository: once deleted, a file of some types cannot be made again there.
             environment?.startsWith("repo:", ignoreCase = true) == true ->
                 head + "change it with edit_file (read it first; several calls for several places)."
             else -> head + "change it with edit_file (read it first). If most of it changes, delete it with " +
-                "delete_file and then write_file the new text. To add at the end, use write_file with append=true."
+                "delete_file and then write_file the new text. To add at the end, read the end and use edit_file " +
+                "with its last lines as old and those lines plus the new text as new."
         }
         return buildToolErrorResult(tool, message)
     }
@@ -1944,7 +1955,7 @@ fun registerAllTools(handler: AIToolHandler, context: Context) {
                 // Every file system (standard, debugger, root) reads a missing content as "", which
                 // would empty the file, as when a model passes create_file's `new` instead. An
                 // explicit empty content still clears it.
-                if (tool.parameters.none { it.name == "content" }) {
+                refuseModelAppend(tool) ?: if (tool.parameters.none { it.name == "content" }) {
                     buildToolErrorResult(tool, "content is required: the whole new text of the file. Nothing was written.")
                 } else kotlinx.coroutines.withContext(Dispatchers.IO) {
                     com.ai.assistance.operit.features.orbit.OrbitFolderGuard.refuseWrite(context, tool) ?: run {
@@ -2294,7 +2305,7 @@ fun registerAllTools(handler: AIToolHandler, context: Context) {
             }
     )
 
-    handler.registerTool(
+    handler.registerSuspendTool(
             name = "edit_file",
             descriptionGenerator = { tool ->
                 val path = tool.parameters.find { it.name == "path" }?.value ?: ""
@@ -2303,9 +2314,22 @@ fun registerAllTools(handler: AIToolHandler, context: Context) {
                 "Edit file $path$envInfo"
             },
             executor = { tool ->
-                runBlockingIoPreservingToolRuntimeContext {
-                    com.ai.assistance.operit.features.orbit.OrbitFolderGuard.refuseWrite(context, tool)
-                        ?: fileSystemTools.editFile(tool).also { com.ai.assistance.operit.features.orbit.OrbitFolderGuard.afterWrite(context, tool) }
+                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    com.ai.assistance.operit.features.orbit.OrbitFolderGuard.refuseWrite(context, tool) ?: run {
+                        // The model's edits share write_file's per-file lock: each reads, changes and writes the
+                        // file in one go, so one chat's edit never rewrites the file over another's.
+                        var tried = false
+                        try {
+                            if (isModelWrite(tool)) modelWriteLock(tool).withLock { tried = true; fileSystemTools.editFile(tool) }
+                            else { tried = true; fileSystemTools.editFile(tool) }
+                        } finally {
+                            // Once an edit was tried the file may have changed, so its indexes are refreshed even
+                            // when the turn is stopped meanwhile; stopped while waiting, nothing changed.
+                            if (tried) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                                com.ai.assistance.operit.features.orbit.OrbitFolderGuard.afterWrite(context, tool)
+                            }
+                        }
+                    }
                 }
             }
     )
