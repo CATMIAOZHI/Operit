@@ -160,6 +160,16 @@ interface OrbitTaskDao {
     suspend fun goals(orbitId: String): List<OrbitGoalEntity>
     @Query("SELECT * FROM orbit_goals WHERE id=:id")
     suspend fun goal(id: String): OrbitGoalEntity?
+    /** Just the state: leases and the scheduler check it often and need none of the goal's long text. */
+    @Query("SELECT state FROM orbit_goals WHERE id=:id")
+    suspend fun goalState(id: String): String?
+    @Query("SELECT * FROM orbit_tasks WHERE orbitId=:orbitId AND goalId=:goalId")
+    suspend fun goalTasks(orbitId: String, goalId: String): List<OrbitTaskEntity>
+    @Query("SELECT id FROM orbit_tasks WHERE orbitId=:orbitId AND goalId=:goalId")
+    suspend fun goalTaskIds(orbitId: String, goalId: String): List<String>
+    /** Tasks that can still run some day; delegation rules of every other task are dead. */
+    @Query("SELECT id FROM orbit_tasks WHERE orbitId=:orbitId AND state != 'CANCELLED'")
+    suspend fun liveTaskIds(orbitId: String): List<String>
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertGoal(goal: OrbitGoalEntity)
     @Update
@@ -169,8 +179,8 @@ interface OrbitTaskDao {
         val current = goal(updated.id) ?: return false
         if (current.version != expectedVersion || current.orbitId != updated.orbitId) return false
         updateGoal(updated.copy(version = expectedVersion + 1))
-        if (updated.state != "ACTIVE") tasks(updated.orbitId).filter {
-            it.goalId == updated.id && it.state !in setOf("CANCELLED", "DONE")
+        if (updated.state != current.state && updated.state != "ACTIVE") goalTasks(updated.orbitId, updated.id).filter {
+            it.state !in setOf("CANCELLED", "DONE")
         }.forEach {
             val state = if (updated.state == "CANCELLED") "CANCELLED" else "PAUSED"
             if (it.state != "WAITING_USER" || state == "CANCELLED")
@@ -238,7 +248,7 @@ interface OrbitTaskDao {
     @Transaction
     suspend fun resumeWithInput(taskId: String, version: Long, note: String, observation: String, now: Long): Boolean {
         val task = task(taskId)?.takeIf { it.state == "WAITING_USER" && it.version == version } ?: return false
-        if (task.goalId.isNotEmpty() && goal(task.goalId)?.state != "ACTIVE") return false
+        if (task.goalId.isNotEmpty() && goalState(task.goalId) != "ACTIVE") return false
         if (unresolvedActions(taskId).isNotEmpty()) return false
         val sourceRunId = latestRun(taskId)?.let { event(it.eventId)?.sourceRunId }.orEmpty()
         updateTask(task.copy(state = "ACTIVE", nextRunAt = now, updatedAt = now, version = version + 1))
@@ -979,7 +989,7 @@ interface OrbitTaskDao {
     suspend fun enqueueGeofence(taskId: String, version: Long, requestId: String, now: Long): Boolean {
         val current = task(taskId) ?: return false
         if (current.kind != "GEOFENCE" || current.version != version || current.state != "ACTIVE") return false
-        if (current.goalId.isNotEmpty() && goal(current.goalId)?.state != "ACTIVE") return false
+        if (current.goalId.isNotEmpty() && goalState(current.goalId) != "ACTIVE") return false
         if (current.scheduleMode == "ONCE" && pendingEvent(taskId, version) != null) return false
         // These are automatic events, so they obey quiet hours like time-based reminders.
         // The manual prefix would bypass that policy.
@@ -1016,7 +1026,7 @@ interface OrbitTaskDao {
         val head = pendingEvent(task.id, task.version)
         if (head?.id != event.id || head.dueAt > now) return null
         if (requireNoPendingResult && hasPendingResult(task.id)) return null
-        if (task.goalId.isNotEmpty() && goal(task.goalId)?.state != "ACTIVE") return null
+        if (task.goalId.isNotEmpty() && goalState(task.goalId) != "ACTIVE") return null
         // Short and long tasks run in separate lanes; after an edit moves a task across the
         // boundary, its new version must wait until the old run still holding a live lease ends.
         if (otherRunningRuns(task.id, event.id).any {
@@ -1133,7 +1143,7 @@ interface OrbitTaskDao {
     suspend fun currentLease(token: OrbitRunEntity, bootId: String, now: Long, elapsed: Long): OrbitRunEntity? {
         val current = run(token.id) ?: return null
         val task = task(current.taskId) ?: return null
-        if (task.goalId.isNotEmpty() && goal(task.goalId)?.state != "ACTIVE") return null
+        if (task.goalId.isNotEmpty() && goalState(task.goalId) != "ACTIVE") return null
         return current.takeIf {
             task.state == "ACTIVE" && task.version == token.taskVersion && it.state == "RUNNING" &&
                 it.owner == token.owner && it.generation == token.generation && it.bootId == bootId &&

@@ -52,7 +52,7 @@ When the user wants comments waiting wherever they read, make a reading watch (r
 
 ## A summary for every chapter
 
-When you finish a chapter (after writing its comments), write a short summary of it and append it to the summary file under the `reading_folder` returned by `copy`; do not guess the directory from the book's title. Use one file per 100 chapters: chapters 1-100 go in `summaries-0001-0100.md`, chapters 101-200 in `summaries-0101-0200.md`, and so on; a file that holds only 100 chapters never fills up.
+When you finish a chapter (after writing its comments), write a short summary of it and add it at the end of the summary file under the `reading_folder` returned by `copy` (if the file is missing or empty, write it with `write_file`; otherwise read its last lines with `read_file_part` (if you do not know how many lines it has, read line 1 first and use the total it reports) and add after them with `edit_file`); do not guess the directory from the book's title. Use one file per 100 chapters: chapters 1-100 go in `summaries-0001-0100.md`, chapters 101-200 in `summaries-0101-0200.md`, and so on; a file that holds only 100 chapters never fills up.
 
 - Start with `## Chapter N  Title`, then a paragraph or two.
 - Cover what happened, who appeared and how their relations changed, the clues and foreshadowing laid, and what the user said about the chapter.

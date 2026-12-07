@@ -318,7 +318,8 @@ internal object OrbitTaskTools {
                             .put("error", com.ai.assistance.operit.features.orbit.OrbitWatchLegacyErrors.shown(context, it.error))
                             .put("finished_at", if (it.finishedAt > 0) java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.ROOT)
                                 .format(java.util.Date(it.finishedAt)) else JSONObject.NULL)
-                            .put("decision", if (OrbitChatDecision.isChat(it.decision)) OrbitChatDecision.describe(context, it.decision, orbit.name)
+                            .put("decision", if (OrbitChatDecision.isChat(it.decision))
+                                OrbitChatDecision.describe(context, it.decision, orbit.name, maxReason = LAST_RUN_REASON)
                             else when (it.decision) {
                                 OrbitRunEntity.UNCHANGED -> context.getString(com.ai.assistance.operit.R.string.orbit_decision_unchanged)
                                 OrbitRunEntity.IN_CHAT -> context.getString(com.ai.assistance.operit.R.string.orbit_decision_in_chat, orbit.name.ifBlank { context.getString(com.ai.assistance.operit.R.string.nav_orbit) })
@@ -384,6 +385,8 @@ internal object OrbitTaskTools {
     /** The pieces' old text, which may be only spaces or line breaks. */
     private val PIECE_OLD = setOf("instruction_old", "script_old")
     private const val EXCERPT = 200
+    /** Orbit's reason for the last run, as detail returns it; the run keeps it whole. */
+    private const val LAST_RUN_REASON = 1000
     private const val LIST_PAGE = 40
     private const val PENDING_PAGE = 20
     /** A page's items together stay well under the tool result limit; one long task still fits alone. */

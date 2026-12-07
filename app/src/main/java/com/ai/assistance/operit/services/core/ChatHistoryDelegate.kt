@@ -585,7 +585,8 @@ class ChatHistoryDelegate(
         )
     }
 
-    private suspend fun reloadCurrentChatDisplayHistory(chatId: String): List<ChatMessage> {
+    /** [include]: a row just saved inside the window, loaded with it even where the window is kept row by row. */
+    private suspend fun reloadCurrentChatDisplayHistory(chatId: String, include: Long? = null): List<ChatMessage> {
         if (_currentChatId.value == chatId) _historyReload.update { it + 1 }
         val generation = currentChatWindow.generation()
         while (_currentChatId.value == chatId && currentChatWindow.isCurrent(generation)) {
@@ -598,7 +599,9 @@ class ChatHistoryDelegate(
             val structure = withContext(Dispatchers.Default) { known?.structure ?: TranscriptStructure(emptyList()) }
             val timestamps = retainedTranscriptReloadTimestamps(
                 structure, currentMessages.map { it.timestamp }, hasNewer, physical = orbitPagingChatId == chatId,
-            )
+            ).let { kept ->
+                if (include == null || include in kept) kept else (kept + include).sorted()
+            }
             // Storage stays authoritative for edits/deletions. A concurrent page/process
             // load invalidates this snapshot; retry rather than discard newly opened rows.
             val reloaded = chatHistoryManager.loadChatMessagesByTimestamps(chatId, timestamps).let { rows ->
@@ -2359,8 +2362,14 @@ class ChatHistoryDelegate(
         beforeTimestamp: Long?,
         afterTimestamp: Long?,
         chatIdOverride: String? = null,
+        /** Asked under the history lock right before it is saved; false skips saving it. */
+        stillWanted: (() -> Boolean)? = null,
     ): Boolean = historyUpdateMutex.withLock {
         val chatId = chatIdOverride ?: _currentChatId.value ?: return@withLock false
+        if (stillWanted != null && !stillWanted()) {
+            AppLogger.d(TAG, "总结消息不再需要，跳过插入: chatId=$chatId")
+            return@withLock false
+        }
         val isCurrentChat = chatId == _currentChatId.value
         val currentDisplayStartTimestamp = currentChatWindow.currentDisplayStartTimestamp()
         val currentDisplayEndTimestamp = currentChatWindow.currentDisplayEndTimestamp()
@@ -2405,7 +2414,8 @@ class ChatHistoryDelegate(
                 // A summary placed before the loaded messages (the newest part stays beside it) is
                 // found by scrolling up; jumping to it would pull the latest messages off screen.
             } else {
-                reloadCurrentChatDisplayHistory(chatId)
+                // Inside the loaded window: a window kept row by row takes the new one in too.
+                reloadCurrentChatDisplayHistory(chatId, include = persistedSummaryMessage.timestamp)
             }
         }
         true

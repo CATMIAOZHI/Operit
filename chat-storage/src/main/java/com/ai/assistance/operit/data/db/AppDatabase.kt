@@ -66,7 +66,7 @@ import com.ai.assistance.operit.util.ChatMarkupRegex
         com.ai.assistance.operit.data.model.OrbitArtifactVersionEntity::class,
         com.ai.assistance.operit.data.model.OrbitNotificationEntity::class,
     ],
-    version = 48,
+    version = 49,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -92,6 +92,15 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun tokenStatsDao(): TokenStatsDao
 
     companion object {
+        val MIGRATION_48_49 = object : Migration(48, 49) {
+            private val statements = listOf(
+                "ALTER TABLE orbit_goals ADD COLUMN backgroundRules TEXT NOT NULL DEFAULT '{}'",
+                "ALTER TABLE orbit_goals ADD COLUMN backgroundHistory TEXT NOT NULL DEFAULT '[]'",
+            )
+            override fun migrate(db: SupportSQLiteDatabase) = statements.forEach { db.execSQL(it) }
+            override fun migrate(connection: SQLiteConnection) = statements.forEach { connection.execSQL(it) }
+        }
+
         /** Next message number and ordered reads stop scanning the whole chat; adds no data. */
         val MIGRATION_47_48 = object : Migration(47, 48) {
             private val sql =
@@ -1279,6 +1288,7 @@ abstract class AppDatabase : RoomDatabase() {
                                 MIGRATION_45_46,
                                 MIGRATION_46_47,
                                 MIGRATION_47_48,
+                                MIGRATION_48_49,
                             ) // 添加新的迁移
                             // personal/dev briefly shipped experimental schemas 21-23. Only those
                             // development inputs are intentionally rebuilt; stable v20 is migrated.

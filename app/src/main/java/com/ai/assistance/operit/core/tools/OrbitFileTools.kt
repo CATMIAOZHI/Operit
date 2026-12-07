@@ -35,11 +35,11 @@ internal object OrbitFileTools {
             ToolParameterSchema("format", description = "export：html、docx 或 pdf", required = false),
         ),
         details = """
-  - 读、改、新建、删除文件用应用的文件工具（environment=android），path 填完整路径：你的 Orbit 文件夹路径 + 短路径（文件夹路径写在运行信息里）。读用 read_file，按行读用 read_file_part；改一处用 edit_file（old 必须和文件原文一字不差，对不上就不会改，先读再改）；新建用 write_file，它不会整篇覆盖已有内容的文件：要整篇重写先用 delete_file 删掉再马上写回（这样删你正在改的文件不用另外确认；已有经验的 LESSONS.md 只改条目或追加，不能删）；删除用 delete_file。其他删除是永久删除，没有回收站，除非用户明确要删，先确认。搜文字用 grep_code。
+  - 读、改、新建、删除文件用应用的文件工具（environment=android），path 填完整路径：你的 Orbit 文件夹路径 + 短路径（文件夹路径写在运行信息里）。读用 read_file，按行读用 read_file_part；改一处用 edit_file（old 必须和文件原文一字不差，对不上就不会改，先读再改）；新建用 write_file，它不会整篇覆盖已有内容的文件：要整篇重写先用 delete_file 删掉再马上写回（这样删你正在改的文件不用另外确认；已有经验的 LESSONS.md 只用 edit_file 改，不能删）；删除用 delete_file。其他删除是永久删除，没有回收站，除非用户明确要删，先确认。搜文字用 grep_code。
   - 人物：memory/people/<名字>.md，一人一份；圈子与关系：memory/groups/<圈子名>.md，一圈一份，记录家人、同事、朋友等圈子的成员、彼此关系、用户在其中的角色及共同经历，不是创建聊天群。只为用户明确提到的人和圈子建档，不靠推断新建；只记录已知事实，不猜测关系。第一行写「# 名字」，下面写关系、近况、要记住的事。INDEX.md 由应用自动维护，不用写。
   - 每日流水：daily 往今天的 memory/YYYY-MM-DD.md 追加一行观察，最多 600 字，换行会变成空格。后台任务的运行结果会自动记进去。流水不是长期记忆，长期要记的事用记忆工具写进 memory.md。
   - user.md 和 memory/memory.md 本来就全文在你的上下文里，要改用 memory_review。SOUL.md、IDENTITY.md 用 orbit_soul。
-  - LESSONS.md：做事的约定和教训。踩过坑、用户纠正过做法时，记一条以后照做的规则，不写消息编号和经过。每次聊天最多带上它的前 8000 字，快满时先合并、删掉过时的。已有经验时不能用 write_file 整篇重写：改、合并、删条目用 edit_file（每次改一段连续原文，多处就分几次）；加一条用 write_file 的 append=true，content 写成 "\n- 新经验"（换行开头，免得粘到上一条）。
+  - LESSONS.md：做事的约定和教训。踩过坑、用户纠正过做法时，记一条以后照做的规则，不写消息编号和经过。每次聊天最多带上它的前 8000 字，快满时先合并、删掉过时的。已有经验时不能用 write_file 整篇重写：改、合并、删条目用 edit_file（每次改一段连续原文，多处就分几次）；加一条时，有相近的就改那一条；没有就用 edit_file 加在末尾：old 填文件最后一两行原文（先读文件；还没有经验时就是文件里实际的标题行，如「## 教训」或「## Lessons」；这几行不止一处就多带几行），new 填同样这几行、换行和 "- 新经验"。
   - PROACTIVE_PREFERENCES.md：用户对主动消息的偏好，四节：想听的、别跟我说、什么时候、怎么说。只改相关的那一节；一次拒绝不写成长期禁令。
   - timezones.yaml：用户的长期时区（home）和常联系的人的时区（others）。
   - ALIGNMENT_SYNTHESIS.md：对齐总结（和用户怎么相处），每晚对齐复盘重写。dreams/YYYY-MM-DD.md 是每晚复盘记录，alignment/ 下的 ALIGNMENT_STATE.yaml、PROGRESSION_HISTORY.yaml、REPAIR_THREADS.yaml 是复盘状态，只由复盘维护。
@@ -162,7 +162,7 @@ internal object OrbitFileTools {
                     "read", "write", "append", "delete" -> "orbit_file no longer reads or changes files. Use the app's file tools " +
                         "(environment=android) with the full path ${root.absolutePath}/<short path>: read_file or read_file_part to read, " +
                         "edit_file to change part of a file, write_file to create one (to rewrite an existing file, " +
-                        "delete_file it first; LESSONS.md holding lessons only takes edits and append=true), delete_file to delete."
+                        "delete_file it first; LESSONS.md holding lessons only takes edits), delete_file to delete."
                     else -> "Unknown action \"${args["action"].orEmpty()}\"; use list, daily, send, import, export or prompt_copy"
                 })
             }

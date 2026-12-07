@@ -135,7 +135,7 @@ object OrbitGeofence {
             .current().active?.takeUnless { it.deleting } ?: return emptyList()
         val dao = OrbitTaskRepository(context).dao
         return dao.activeTasks(active.id).filter { it.kind == KIND &&
-            (it.goalId.isEmpty() || dao.goal(it.goalId)?.state == "ACTIVE") }
+            (it.goalId.isEmpty() || dao.goalState(it.goalId) == "ACTIVE") }
     }
 
     @SuppressLint("MissingPermission")
@@ -367,7 +367,7 @@ object OrbitGeofence {
                 return@withLock true
             val settings = com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(context).current()
             if (settings.activeOrbitId != task.orbitId || settings.active?.deleting != false) return@withLock true
-            if (task.goalId.isNotEmpty() && repository.dao.goal(task.goalId)?.state != "ACTIVE") return@withLock true
+            if (task.goalId.isNotEmpty() && repository.dao.goalState(task.goalId) != "ACTIVE") return@withLock true
             val state = readState(context, id) ?: return@withLock true
             if (state.optString("source") != task.source || state.optLong("at") != stamp || !state.has("candidate") ||
                 state.optLong("candidateVersion") != version)

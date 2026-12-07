@@ -35,7 +35,7 @@ class OrbitTaskDaoTest {
         return Room.databaseBuilder(context, AppDatabase::class.java, "orbit-test")
             .setDriver(JdbcSQLiteDriver()).addMigrations(AppDatabase.MIGRATION_35_36, AppDatabase.MIGRATION_36_37,
                 AppDatabase.MIGRATION_37_38, AppDatabase.MIGRATION_38_39, AppDatabase.MIGRATION_39_40, AppDatabase.MIGRATION_40_41, AppDatabase.MIGRATION_41_42, AppDatabase.MIGRATION_42_43, AppDatabase.MIGRATION_43_44, AppDatabase.MIGRATION_44_45,
-                AppDatabase.MIGRATION_45_46, AppDatabase.MIGRATION_46_47, AppDatabase.MIGRATION_47_48)
+                AppDatabase.MIGRATION_45_46, AppDatabase.MIGRATION_46_47, AppDatabase.MIGRATION_47_48, AppDatabase.MIGRATION_48_49)
             .allowMainThreadQueries().build()
     }
     @Before fun setUp() {
@@ -507,6 +507,21 @@ class OrbitTaskDaoTest {
         assertEquals(source.id, dao.enqueueDue("follower", 1004)?.sourceRunId)
     }
 
+    @Test fun `revocation prevents a stale delegated edit and survives reopening`() = runBlocking {
+        val granted = OrbitGoalEntity("goal", "orbit", "Plan", "Steps", "ACTIVE", 1, 1, 1,
+            backgroundRules = """{"monitor":{"cancel":"Employer withdrew the job"}}""")
+        dao.insertGoal(granted)
+        dao.insertTask(definition().copy(goalId = granted.id))
+        assertTrue(dao.saveGoal(granted.copy(backgroundRules = "{}"), granted.version))
+        assertFalse(dao.saveGoal(granted.copy(state = "CANCELLED"), granted.version))
+        database.close()
+        database = open()
+        val saved = checkNotNull(dao.goal(granted.id))
+        assertEquals("{}", saved.backgroundRules)
+        assertEquals("ACTIVE", saved.state)
+        assertEquals("ACTIVE", dao.task("task")?.state)
+    }
+
     @Test fun `goal pause fences execution and waiting input until goal resumes`() = runBlocking {
         val goal = OrbitGoalEntity("goal", "orbit", "Plan", "Steps", "ACTIVE", 1, 1, 1)
         dao.insertGoal(goal)
@@ -581,6 +596,7 @@ class OrbitTaskDaoTest {
 
     @Test fun `version 44 migration preserves tasks and defaults their model role`() = runBlocking {
         dao.insertTask(definition().copy(useSubagent = true))
+        dao.insertGoal(OrbitGoalEntity("old", "orbit", "Plan", "Keep this plan", "ACTIVE", 1, 1, 1))
         database.close()
         DriverManager.getConnection("jdbc:sqlite:${File(dir, "orbit-test").absolutePath}").use { connection ->
             connection.createStatement().use { statement ->
@@ -592,10 +608,16 @@ class OrbitTaskDaoTest {
                 statement.execute("DROP INDEX index_orbit_runs_taskId_startedAt")
                 statement.execute("DROP INDEX index_orbit_events_sourceRunId")
                 statement.execute("DROP INDEX index_orbit_artifact_versions_runId")
+                statement.execute("ALTER TABLE orbit_goals DROP COLUMN backgroundRules")
+                statement.execute("ALTER TABLE orbit_goals DROP COLUMN backgroundHistory")
                 statement.execute("PRAGMA user_version=44")
             }
         }
         database = open()
+        val oldGoal = checkNotNull(dao.goal("old"))
+        assertEquals("Keep this plan", oldGoal.plan)
+        assertEquals("{}", oldGoal.backgroundRules)
+        assertEquals("[]", oldGoal.backgroundHistory)
         assertEquals("DEFAULT", dao.task("task")?.modelRole)
         assertEquals(true, dao.task("task")?.useSubagent)
         val task = checkNotNull(dao.task("task"))

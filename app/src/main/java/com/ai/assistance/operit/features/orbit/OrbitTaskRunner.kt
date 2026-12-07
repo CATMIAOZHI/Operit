@@ -179,7 +179,7 @@ object OrbitTaskRunner {
                     }.filter {
                         // As the claim and the scheduler: not while its last result waits, nor under a stopped goal.
                         !(OrbitTaskRepository.prechecked(it) && dao.hasPendingResult(it.id)) &&
-                            (it.goalId.isEmpty() || dao.goal(it.goalId)?.state == "ACTIVE")
+                            (it.goalId.isEmpty() || dao.goalState(it.goalId) == "ACTIVE")
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -814,7 +814,7 @@ object OrbitTaskRunner {
         val review = task.source == OrbitRoutines.ALIGNMENT_SOURCE
         // A background run that fills its context compacts it and goes on in the same turn. The
         // review is then given the pages it had read but not written down once more.
-        com.ai.assistance.operit.api.chat.enhance.InPlaceCompaction.register(chatId) {
+        com.ai.assistance.operit.api.chat.enhance.InPlaceCompaction.register(chatId, readsSource = review) {
             if (review) OrbitReviewReader.of(context, task.orbitId).rewind()
         }
         var session: ChatTurnSession? = null

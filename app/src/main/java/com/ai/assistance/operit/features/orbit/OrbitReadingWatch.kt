@@ -125,7 +125,7 @@ internal object OrbitReadingWatch {
         val now = System.currentTimeMillis()
         val tasks = repo.dao.tasks(orbit.id).filter {
             it.kind == OrbitWatchSources.KIND && it.state == "ACTIVE" && isReading(it.source) && it.nextRunAt > now &&
-                (it.goalId.isEmpty() || repo.dao.goal(it.goalId)?.state == "ACTIVE") &&
+                (it.goalId.isEmpty() || repo.dao.goalState(it.goalId) == "ACTIVE") &&
                 repo.dao.pendingEvent(it.id, it.version) == null
         }
         // Legado is asked only when some watch could actually be brought forward.

@@ -867,8 +867,17 @@ fun NodeDialog(
                 })
                     .flatMap { it.tools }
                     .find { it.name == toolName }
-            description = internalTool?.description
-            schemas = internalTool?.parametersStructured ?: emptyList()
+            // A workflow writes as the app does: it replaces the file unless append is on.
+            description = if (toolName == "write_file") {
+                if (isChinese) "写入文件。默认用新内容整篇覆盖原文件；append=true 时追加到文件末尾。"
+                else "Write a file. By default the new content replaces the whole file; with append=true it is added at the end."
+            } else internalTool?.description
+            schemas = internalTool?.parametersStructured.orEmpty() +
+                // The model no longer appends with write_file; a workflow still may.
+                if (toolName == "write_file") listOf(ToolParameterSchema(
+                    name = "append", type = "boolean", required = false,
+                    description = if (isChinese) "可选，true 表示追加到文件末尾" else "optional, true adds content at the end of the file",
+                )) else emptyList()
         }
 
         toolDescription = description

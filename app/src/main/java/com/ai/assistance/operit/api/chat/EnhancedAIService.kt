@@ -130,10 +130,20 @@ class EnhancedAIService private constructor(
         private const val TAG = "EnhancedAIService"
         /** How long a stop waits for the providers' streams to end before the chat moves on to a new service. */
         private const val STREAM_STOP_WAIT_MS = 10_000L
+        /** A turn waiting this long for a summary shows it is compacting; a shorter wait shows nothing. */
+        private const val SUMMARIZING_SHOWN_AFTER_MS = 300L
         /** A compacted background reading run keeps this share of its trigger free for the next pages. */
         private const val IN_PLACE_ROOM = 0.7
         /** Share of the compaction line the summary request of an in-place compaction may take. */
         private const val SUMMARY_INPUT_SHARE = 0.8
+        /** Tokens the "characters omitted" mark of a clipped turn takes. */
+        private const val CLIP_MARK_TOKENS = 20L
+        /** Less room than this for a clipped turn leaves it out: so short a part says nothing useful. */
+        private const val MIN_CLIP_TOKENS = 200L
+        /** The newest clipped turn always gets at least 1/this of a summary request's budget. */
+        private const val CLIP_MIN_SHARE_DIVISOR = 5L
+        /** The last, smallest summary request of an in-place compaction, in tokens: fits a small summary model. */
+        private const val SMALL_SUMMARY_MODEL_BUDGET = 5_000
 
         @Volatile private var INSTANCE: EnhancedAIService? = null
 
@@ -426,6 +436,7 @@ class EnhancedAIService private constructor(
         var onToolInvocation: (suspend (String) -> Unit)? = null,
         var onToolExecutionBoundary: (suspend (ToolExecutionBoundarySnapshot) -> Unit)? = null,
         var turnInputInbox: TurnInputInbox? = null,
+        var userTurn: Boolean = false,
         var onTurnInput: (suspend (List<TurnInputInbox.Input>, ToolExecutionBoundarySnapshot) -> String)? = null,
         var notifyReplyOverride: Boolean? = null,
         var chatModelConfigIdOverride: String? = null,
@@ -528,6 +539,8 @@ class EnhancedAIService private constructor(
         val eventChannel: MutableSharedStream<TextStreamEvent>,
         val onToolExecutionBoundary: (suspend (ToolExecutionBoundarySnapshot) -> Unit)? = null,
         val turnInputInbox: TurnInputInbox? = null,
+        /** Becomes true when the user types into an automatic turn; later tool calls speak for the user. */
+        @Volatile var userTurn: Boolean = false,
         val onTurnInput: (suspend (List<TurnInputInbox.Input>, ToolExecutionBoundarySnapshot) -> String)? = null,
         val toolTimingScopeId: String? = null,
         val workspacePath: String? = null,
@@ -563,6 +576,11 @@ class EnhancedAIService private constructor(
         var turnMergedEarlier: Boolean = false,
         /** The turn's own message before that merge; the summary covers the rest of it. */
         var turnOwnMessage: PromptTurn? = null,
+        /**
+         * The latest request a summary of the turn's steps took in. A background turn compacted
+         * whole after that keeps it word for word, as it keeps a request still in the history.
+         */
+        var compactedRequest: PromptTurn? = null,
         var composerPredictionAllowed: Boolean = true,
         var samplingInterrupted: Boolean = false,
         var samplingSavepoint: String = "",
@@ -1071,26 +1089,40 @@ class EnhancedAIService private constructor(
         tools: List<ToolPrompt>?,
         maxTokens: Int,
         threshold: Double,
+        /** The request a step summary of this turn took in (see MessageExecutionContext.compactedRequest). */
+        compactedRequest: PromptTurn? = null,
     ): List<PromptTurn> {
         val latest = com.ai.assistance.operit.api.chat.enhance.InPlaceCompaction.keepsLatestUserTurn(chatId)
-        val task = requireNotNull(
-            if (latest) history.lastOrNull { it.kind == PromptTurnKind.USER }
+        // A step summary earlier in this turn may have taken the request in: it is kept as it was.
+        // Without either, the checkpoint carries it.
+        val inHistory = if (latest) history.lastOrNull { it.kind == PromptTurnKind.USER }
             else history.firstOrNull { it.kind == PromptTurnKind.USER }
-        ) {
-            "Background run has no task to keep"
-        }
+        val task = inHistory ?: compactedRequest
         // The summary model may read less than this one: a request it rejects as too long is sent
         // again shorter, the way the chat's own summary is.
         val budget = (maxTokens * threshold * SUMMARY_INPUT_SHARE).toInt()
         val compaction = com.ai.assistance.operit.api.chat.compaction.ContextCompaction
+        // Each "too long" rejection tries a smaller share; the last try is small enough for a summary
+        // model with a far smaller window than this chat's, still with an excerpt of the latest progress.
+        val budgets = listOf(budget) + compaction.SHRINK_STEPS.map { (budget * it).toInt() } +
+            minOf((budget * compaction.SHRINK_STEPS.last()).toInt(), SMALL_SUMMARY_MODEL_BUDGET)
         var step = 0
         var summary: String? = null
+        var lastSent: List<PromptTurn>? = null
+        var lastOverflow: Exception? = null
         while (summary == null) {
-            val share = if (step == 0) 1.0 else compaction.SHRINK_STEPS[step - 1]
+            val input = fitForSummary(history, budgets[step], afterOverflow = step > 0)
+            if (input == lastSent) {
+                // Cut no shorter at this step (earlier checkpoints alone fill it): sending it again would
+                // only be rejected again.
+                if (step >= budgets.lastIndex) throw checkNotNull(lastOverflow)
+                step++
+                continue
+            }
+            lastSent = input
             try {
                 summary = generateSummaryFromPromptTurns(
-                    com.ai.assistance.operit.core.agent.collaboration.CollaborationCheckpoint.summaryInput(
-                        fitForSummary(history, (budget * share).toInt())),
+                    com.ai.assistance.operit.core.agent.collaboration.CollaborationCheckpoint.summaryInput(input),
                     previousSummary = null,
                     summaryConfig = ConversationSummaryConfig(
                         globalRules = com.ai.assistance.operit.api.chat.enhance.InPlaceCompaction.SUMMARY_RULES),
@@ -1098,19 +1130,33 @@ class EnhancedAIService private constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (!compaction.isContextOverflow(e) || step >= compaction.SHRINK_STEPS.size) throw e
+                if (!compaction.isContextOverflow(e) || step >= budgets.lastIndex) throw e
+                lastOverflow = e
                 step++
             }
         }
         val checkpoint = checkNotNull(summary)
         check(checkpoint.isNotBlank()) { "Context compaction returned an empty checkpoint" }
-        val compacted = history.filter { it.kind == PromptTurnKind.SYSTEM } +
-            PromptTurn(PromptTurnKind.SUMMARY, checkpoint) +
-            PromptTurn(PromptTurnKind.SUMMARY, com.ai.assistance.operit.api.chat.enhance.InPlaceCompaction.RESUME_NOTE) +
-            task
+        // One summary turn: a later step summary reads only the newest one, and must find the checkpoint in it.
+        fun withRequest(request: PromptTurn?) = history.filter { it.kind == PromptTurnKind.SYSTEM } +
+            PromptTurn(
+                PromptTurnKind.SUMMARY,
+                checkpoint + "\n\n" +
+                    com.ai.assistance.operit.api.chat.enhance.InPlaceCompaction.resumeNote(chatId, request != null),
+            ) +
+            listOfNotNull(request)
+        val room = maxTokens * threshold * IN_PLACE_ROOM
+        var compacted = withRequest(task)
+        var window = estimatePreparedRequestWindow(service, compacted, tools, false)
+        if (window >= room && inHistory == null && task != null) {
+            // The request a step summary took in does not fit word for word: the checkpoint carries it.
+            compacted = withRequest(null)
+            window = estimatePreparedRequestWindow(service, compacted, tools, false)
+        }
+        publishRequestWindowEstimate(window)
         // The checkpoint must leave room for the next pages; one that does not would be compacted again
         // after every tool call, so the run stops here instead and goes on in a later run.
-        check(estimatePreparedRequestWindow(service, compacted, tools, true) < maxTokens * threshold * IN_PLACE_ROOM) {
+        check(window < room) {
             "Context is still too full after compaction to keep reading"
         }
         com.ai.assistance.operit.core.chat.OrbitDevRecorder.event(
@@ -1125,19 +1171,63 @@ class EnhancedAIService private constructor(
      * [history] cut to about [budget] tokens for the summary request, so the request that compacts
      * an overfull context is not itself too long: earlier checkpoints stay, then the newest turns.
      */
-    private fun fitForSummary(history: List<PromptTurn>, budget: Int): List<PromptTurn> {
+    private fun fitForSummary(history: List<PromptTurn>, budget: Int, afterOverflow: Boolean = false): List<PromptTurn> {
         fun size(turn: PromptTurn) = com.ai.assistance.operit.api.chat.compaction.ContextCompaction.estimateTokens(turn.content)
         val talk = history.filter { it.kind != PromptTurnKind.SYSTEM }
         if (budget <= 0 || talk.sumOf { size(it).toLong() } <= budget) return history
-        var left = budget.toLong() - talk.filter { it.kind == PromptTurnKind.SUMMARY }.sumOf { size(it).toLong() }
+        val summaryTokens = talk.filter { it.kind == PromptTurnKind.SUMMARY }.sumOf { size(it).toLong() }
+        var left = budget.toLong() - summaryTokens
         val kept = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<PromptTurn, Boolean>())
+        var clipped: Pair<PromptTurn, PromptTurn>? = null
+        // Room the newest turn takes from the checkpoints when they leave it too little.
+        var reserved = 0L
         for (turn in talk.asReversed()) {
             if (turn.kind == PromptTurnKind.SUMMARY) continue
-            left -= size(turn)
-            if (left < 0) break
+            val cost = size(turn)
+            if (cost > left) {
+                // The newest turn alone is over the budget (one huge tool result): its start and end
+                // go in, so the summary does not miss the latest progress. When the checkpoints leave
+                // it less than a small share of the budget, it takes that share from them: all of it
+                // stays within the budget, which shrinks on each retry.
+                if (kept.isEmpty()) {
+                    val share = budget / CLIP_MIN_SHARE_DIVISOR
+                    if (left < share) reserved = share
+                    val room = maxOf(left, share) - CLIP_MARK_TOKENS
+                    if (room >= MIN_CLIP_TOKENS) clipped = turn to clipForSummary(turn, room) else reserved = 0L
+                }
+                break
+            }
+            left -= cost
             kept += turn
         }
-        return history.filter { it.kind == PromptTurnKind.SYSTEM || it.kind == PromptTurnKind.SUMMARY || it in kept }
+        val cut = clipped
+        // Checkpoints over what the budget leaves them are cut down alike, each keeping its start and end.
+        val summaryRoom = budget.toLong() - reserved
+        // Only once a request was rejected as too long: the budget is this app's own until then.
+        val shrinkSummaries = afterOverflow && summaryTokens > summaryRoom && summaryTokens > 0
+        return history.mapNotNull { turn ->
+            when {
+                turn.kind == PromptTurnKind.SUMMARY && shrinkSummaries ->
+                    clipForSummary(turn, size(turn) * summaryRoom.coerceAtLeast(0L) / summaryTokens - CLIP_MARK_TOKENS)
+                turn.kind == PromptTurnKind.SYSTEM || turn.kind == PromptTurnKind.SUMMARY || turn in kept -> turn
+                cut != null && cut.first === turn -> cut.second
+                else -> null
+            }
+        }
+    }
+
+    /** [turn] cut to about [tokens], keeping its start and its end. */
+    private fun clipForSummary(turn: PromptTurn, tokens: Long): PromptTurn {
+        // Wide characters count 0.6 tokens each, so this many characters stay within [tokens].
+        val chars = (tokens * 5 / 3).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+        val text = turn.content
+        if (text.length <= chars) return turn
+        val head = chars * 2 / 3
+        val tail = chars - head
+        val omitted = text.length - head - tail
+        return turn.copy(
+            content = text.take(head) + "\n[... " + omitted + " characters omitted ...]\n" + text.takeLast(tail),
+        )
     }
 
     private fun bypassPromptHooks(context: PromptHookContext): PromptHookContext = context
@@ -1146,10 +1236,11 @@ class EnhancedAIService private constructor(
     private class TurnOverCompactionLine : Exception("The request is over the compaction line")
 
     /**
-     * Compaction inside a main chat's turn, after OpenCode: from the precompute share of the line a
-     * summary is written in the background and held; only a request at the line swaps one in,
-     * waiting for it when it is not written yet. The first covers the chat before the turn; later
-     * ones also cover the turn's finished steps, so a long turn compacts as often as it needs.
+     * Compaction inside a main chat's turn, after OpenCode: from [ContextCompaction.precomputeFrom]
+     * on, the chat's summary is written in the background and held, the same one a send between
+     * turns uses; only a request at the line swaps one in, waiting for it when it is not written
+     * yet. The first covers the chat before the turn; later ones also cover the turn's finished
+     * steps, so a long turn compacts as often as it needs.
      * Returns the new history, or null when nothing was swapped in.
      */
     private suspend fun compactTurn(
@@ -1162,18 +1253,16 @@ class EnhancedAIService private constructor(
         maxTokens: Int,
         measure: suspend (List<PromptTurn>) -> Double,
     ): List<PromptTurn>? {
-        if (ratio < threshold * com.ai.assistance.operit.api.chat.compaction.ContextCompaction.PRECOMPUTE_RATIO) return null
-        val tailLimit = com.ai.assistance.operit.api.chat.compaction.ContextCompaction.heldTailLimit(
-            (maxTokens.toDouble() * threshold).coerceIn(0.0, Int.MAX_VALUE.toDouble()).toInt(),
-        )
+        if (ratio < com.ai.assistance.operit.api.chat.compaction.ContextCompaction.precomputeShare(maxTokens, threshold)) return null
+        val ceiling = (maxTokens.toDouble() * threshold).coerceIn(0.0, Int.MAX_VALUE.toDouble()).toInt()
+        val tailLimit = com.ai.assistance.operit.api.chat.compaction.ContextCompaction.heldTailLimit(ceiling)
         val beforeTurn = compactor.beforeTurnPending && beforeTurnCompactable(execution, history)
         if (ratio < threshold) {
-            // An Orbit chat compacting in the background wakes up often; writing ahead on each wake
-            // would cost a summary every time, so it writes one only at the line.
-            if (com.ai.assistance.operit.api.chat.enhance.InPlaceCompaction.contains(chatId)) return null
             if (beforeTurn) {
-                compactor.prepare()
+                // The chat's own summary, kept when the turn ends below the line: none is wasted.
+                compactor.prepare(ceiling)
             } else {
+                // Only once the chat before the turn is summarized: the turn's own steps outgrow it.
                 com.ai.assistance.operit.api.chat.compaction.ContextCompaction.stepAnchor(history)
                     ?.let { compactor.prepareSteps(history, it, tailLimit) }
             }
@@ -1181,9 +1270,13 @@ class EnhancedAIService private constructor(
         }
         var current = history
         if (beforeTurn) {
-            compactWithinTurn(execution, chatId, compactor, history)?.let { compacted ->
+            // The request the held summary was checked with is not measured again.
+            var measuredUnder: List<PromptTurn>? = null
+            compactWithinTurn(execution, chatId, compactor, history, ceiling) { request ->
+                (measure(request) < threshold).also { if (it) measuredUnder = request }
+            }?.let { compacted ->
                 current = compacted
-                if (measure(compacted) < threshold) return compacted
+                if (compacted === measuredUnder || measure(compacted) < threshold) return compacted
             }
         }
         return compactSteps(execution, chatId, compactor, current, tailLimit) ?: current.takeIf { it !== history }
@@ -1200,15 +1293,23 @@ class EnhancedAIService private constructor(
 
     /** Shows that the turn waits for a summary while [block] runs. */
     private suspend fun <T> whileSummarizing(block: suspend () -> T): T {
-        withContext(Dispatchers.Main) {
-            _inputProcessingState.value = InputProcessingState.Summarizing(context.getString(R.string.chat_compressing_history))
-        }
-        try {
-            return block()
-        } finally {
-            withContext(Dispatchers.Main + NonCancellable) {
-                if (_inputProcessingState.value is InputProcessingState.Summarizing) {
-                    _inputProcessingState.value = InputProcessingState.Processing(context.getString(R.string.enhanced_processing_message))
+        // Shown only once it really waits: a summary that is already written goes in without a flash.
+        val shown = java.util.concurrent.atomic.AtomicBoolean(false)
+        return kotlinx.coroutines.coroutineScope {
+            val show = launch(Dispatchers.Main) {
+                kotlinx.coroutines.delay(SUMMARIZING_SHOWN_AFTER_MS)
+                _inputProcessingState.value = InputProcessingState.Summarizing(context.getString(R.string.chat_compressing_history))
+                shown.set(true)
+            }
+            try {
+                block()
+            } finally {
+                withContext(Dispatchers.Main + NonCancellable) {
+                    show.cancel()
+                    show.join()
+                    if (shown.get() && _inputProcessingState.value is InputProcessingState.Summarizing) {
+                        _inputProcessingState.value = InputProcessingState.Processing(context.getString(R.string.enhanced_processing_message))
+                    }
                 }
             }
         }
@@ -1230,6 +1331,8 @@ class EnhancedAIService private constructor(
             ?: whileSummarizing { compactor.awaitSteps(history, anchor, tailLimit) }
             ?: return null
         if (summary.covered <= 0 || summary.covered > history.size || summary.text.isBlank()) return null
+        history.subList(0, summary.covered).lastOrNull { it.kind == PromptTurnKind.USER }
+            ?.let { execution.compactedRequest = it }
         val compacted = history.subList(0, summary.covered).filter { it.kind == PromptTurnKind.SYSTEM } +
             PromptTurn(PromptTurnKind.SUMMARY, summary.text) +
             history.subList(summary.covered, history.size)
@@ -1249,28 +1352,68 @@ class EnhancedAIService private constructor(
 
     /**
      * Swaps the conversation before this turn for its summary, keeping the system prompt and the
-     * turn's own part word for word; waits for the summary when it is not written yet. Null when
-     * there is none (or it failed), leaving the history as it was.
+     * turn's own part word for word; waits for the summary when it is not written yet. The chat's
+     * held summary goes in where it was written for, with the rows after it kept as they were sent
+     * (OpenCode); without one that fits, or where the request cannot be cut at those rows, the whole
+     * chat before the turn is summarized. The held one goes in only when the request made with it
+     * comes [underLine]. Null when there is none (or it failed), leaving the history as it was.
      */
     private suspend fun compactWithinTurn(
         execution: MessageExecutionContext,
         chatId: String?,
         compactor: com.ai.assistance.operit.api.chat.compaction.TurnCompactor,
         history: List<PromptTurn>,
+        ceiling: Int,
+        underLine: suspend (List<PromptTurn>) -> Boolean,
     ): List<PromptTurn>? {
         val start = execution.turnStart
         if (start < 0 || start > history.size) return null
         val leading = history.subList(0, start).takeWhile { it.kind == PromptTurnKind.SYSTEM }
         if (leading.size >= start && !execution.turnMergedEarlier) return null
-        val summary = compactor.takeReady() ?: whileSummarizing { compactor.await() }
-        if (summary.isNullOrBlank()) return null
+        // Earlier messages merged into the turn's own leave no clean place to cut.
+        val plan = if (execution.turnMergedEarlier) null else {
+            compactor.planHeld(ceiling) { dropped, kept ->
+                com.ai.assistance.operit.api.chat.compaction.ContextCompaction.heldCut(history, leading.size, start, dropped, kept)
+            }
+        }
+        var heldRequest: List<PromptTurn>? = null
+        val takeHeld: suspend (com.ai.assistance.operit.api.chat.compaction.TurnCompactor.HeldCut) -> String? = { cut ->
+            compactor.takeHeld(cut) { text ->
+                val request = leading + PromptTurn(PromptTurnKind.SUMMARY, text) + history.subList(cut.index, history.size)
+                underLine(request).also { if (it) heldRequest = request }
+            }
+        }
+        var held = plan?.takeIf { !it.pending }?.let { takeHeld(it) }
+        var summary: String? = null
+        if (held.isNullOrBlank()) {
+            summary = compactor.takeReady()
+            // Waiting for the held one and, when it cannot go in, for the whole chat's: one wait shown.
+            if (summary == null) whileSummarizing {
+                if (plan?.pending == true) held = takeHeld(plan)
+                if (held.isNullOrBlank()) summary = compactor.takeReady() ?: compactor.await()
+            }
+        }
+        val heldText = held
+        if (plan != null && !heldText.isNullOrBlank()) {
+            val compacted = heldRequest ?: (leading + PromptTurn(PromptTurnKind.SUMMARY, heldText) + history.subList(plan.index, history.size))
+            com.ai.assistance.operit.core.chat.OrbitDevRecorder.event(
+                chatId, com.ai.assistance.operit.core.chat.OrbitDevRecorder.EVENT_COMPACT,
+                context.getString(R.string.orbit_dev_event_compact_before_turn, plan.index - leading.size, heldText.length),
+            )
+            execution.turnStart = leading.size + 1 + (start - plan.index)
+            execution.conversationHistory.clear()
+            execution.conversationHistory.addAll(compacted)
+            return compacted
+        }
+        val summaryText = summary
+        if (summaryText.isNullOrBlank()) return null
         // The unanswered messages merged into the turn's own are in the summary now: only its own stays.
         val own = execution.turnOwnMessage?.takeIf { execution.turnMergedEarlier && history.getOrNull(start)?.kind == PromptTurnKind.USER }
         val turn = history.subList(start, history.size).let { if (own != null) listOf(own) + it.drop(1) else it }
-        val compacted = leading + PromptTurn(PromptTurnKind.SUMMARY, summary) + turn
+        val compacted = leading + PromptTurn(PromptTurnKind.SUMMARY, summaryText) + turn
         com.ai.assistance.operit.core.chat.OrbitDevRecorder.event(
             chatId, com.ai.assistance.operit.core.chat.OrbitDevRecorder.EVENT_COMPACT,
-            context.getString(R.string.orbit_dev_event_compact_before_turn, start - leading.size, summary.length),
+            context.getString(R.string.orbit_dev_event_compact_before_turn, start - leading.size, summaryText.length),
         )
         execution.turnStart = leading.size + 1
         execution.turnMergedEarlier = false
@@ -1607,6 +1750,7 @@ class EnhancedAIService private constructor(
                     eventChannel = eventChannel,
                     onToolExecutionBoundary = options.onToolExecutionBoundary,
                     turnInputInbox = options.turnInputInbox,
+                    userTurn = options.userTurn,
                     onTurnInput = options.onTurnInput,
                     toolTimingScopeId = toolTimingScopeId,
                     workspacePath = workspacePath,
@@ -1881,7 +2025,7 @@ class EnhancedAIService private constructor(
                     }
                     val initialRatio = if (maxTokens > 0) initialWindow.toDouble() / maxTokens else 0.0
                     if (initialCompactor != null &&
-                        initialRatio >= tokenUsageThreshold * com.ai.assistance.operit.api.chat.compaction.ContextCompaction.PRECOMPUTE_RATIO
+                        initialRatio >= com.ai.assistance.operit.api.chat.compaction.ContextCompaction.precomputeShare(maxTokens, tokenUsageThreshold)
                     ) {
                         // Same as between tool calls: held from the precompute share on, swapped in at the line.
                         val measureRequest: suspend (List<PromptTurn>) -> Double = { prepared ->
@@ -1914,6 +2058,7 @@ class EnhancedAIService private constructor(
                             requestHistory = compactInPlace(
                                 requireNotNull(chatId), requestHistory, serviceForFunction, availableTools, maxTokens,
                                 tokenUsageThreshold,
+                                compactedRequest = execContext.compactedRequest,
                             )
                             execContext.conversationHistory.clear()
                             execContext.conversationHistory.addAll(requestHistory)
@@ -2999,6 +3144,7 @@ class EnhancedAIService private constructor(
                 workspacePath = context.workspacePath,
                 workspaceEnv = context.workspaceEnv,
                 turnInputInbox = context.turnInputInbox,
+                userTurn = context.userTurn,
                 isSubagent = isSubTask,
                 subagentToolLoopGuard =
                     context.subagentToolLoopGuard.takeIf {
@@ -3191,6 +3337,9 @@ class EnhancedAIService private constructor(
 
             val turnInputs = context.turnInputInbox?.drain().orEmpty()
             if (turnInputs.isNotEmpty()) {
+                // A message the user typed into this turn (agent events carry agentPath) makes the
+                // rest of the turn the user's own, even if an automatic wake started it.
+                if (turnInputs.any { it.agentPath == null }) context.userTurn = true
                 // Once durable user rows are written, cancellation must not return those same
                 // messages to the queue. Complete the history handoff and acknowledgement together.
                 withContext(NonCancellable) {
@@ -3329,7 +3478,7 @@ class EnhancedAIService private constructor(
                         !com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator.getInstance(this@EnhancedAIService.context).isAgent(chatId)
                 }
                 if (turnCompactor != null &&
-                    usageRatio >= tokenUsageThreshold * com.ai.assistance.operit.api.chat.compaction.ContextCompaction.PRECOMPUTE_RATIO
+                    usageRatio >= com.ai.assistance.operit.api.chat.compaction.ContextCompaction.precomputeShare(maxTokens, tokenUsageThreshold)
                 ) {
                     val compacted = compactTurn(
                         context, chatId, turnCompactor, currentChatHistory, usageRatio, tokenUsageThreshold, maxTokens,
@@ -3365,6 +3514,7 @@ class EnhancedAIService private constructor(
                         currentChatHistory = compactInPlace(
                             requireNotNull(chatId), currentChatHistory, serviceForFunction, availableTools, maxTokens,
                             tokenUsageThreshold,
+                            compactedRequest = context.compactedRequest,
                         )
                         context.conversationHistory.clear()
                         context.conversationHistory.addAll(currentChatHistory)

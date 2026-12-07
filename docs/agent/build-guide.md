@@ -36,9 +36,14 @@ Android 10（`minSdk 29`），APK 约大 100 MB，`BuildConfig.BROWSER_ENGINE_BU
 Cefrium 要求 Gradle 运行在 JDK 25 或更高版本上，低于 25 会直接报错提示。只发这一种 APK。
 
 ```powershell
-$env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-25.0.5.10002-hotspot"
-.\gradlew.bat :app:assembleDebug --console=plain
+.\tools\gradle.ps1 -TimeoutMinutes 40 :app:assembleDebug
 ```
+
+`tools/gradle.ps1` 自动选用 JDK 25，把完整输出写进 `build/gradle-logs/`（stderr 在同名 `.err`），
+结束后只打印末尾；超过 `-TimeoutMinutes`（默认 10）时结束本次 Gradle 客户端并返回 124，守护进程随之取消构建。
+`-IdleMinutes` 默认关闭；设了以后，日志不增长且本机 Java/原生编译工具都没占 CPU 达到该分钟数也会结束
+（本机其他构建也算活动，只当辅助）。
+Gradle 守护进程在两次运行之间保持热缓存，一轮工作做完、确认没有别的构建在跑后运行 `.\tools\gradle.ps1 -Stop`（同版本 Gradle 的守护进程是各个 checkout 共用的）。
 
 本地只想快速验证与浏览器无关的改动时，可加 `-PoperitBrowser=false` 打出系统 WebView
 版（最低 Android 8，JDK 21 也能编）；这种包不发布。开关只认命令行的 `-P`，写进
@@ -52,7 +57,7 @@ App 关掉了它冷启动时预读内核库（约 145 MB），第一次打开网
 终端子模块不认这个开关，这种包里终端用不了。
 
 ```powershell
-.\gradlew.bat :app:assembleDebug -PoperitAbi=x86_64 --console=plain
+.\tools\gradle.ps1 -TimeoutMinutes 40 :app:assembleDebug -PoperitAbi=x86_64
 ```
 
 两种包都输出到同一个 `app/build/outputs/apk/debug/app-debug.apk`，后打的会覆盖先打的；
@@ -150,8 +155,7 @@ rg -n 'CMAKE_MAKE_PROGRAM|cmake[\\/]3\.31\.6' `
 从仓库原始长路径执行以下验证：
 
 ```powershell
-.\gradlew.bat :app:assembleDebug
-.\gradlew.bat :app:lintDebug
+.\tools\gradle.ps1 -TimeoutMinutes 60 :app:assembleDebug
 ```
 
 CMake 3.31 可能针对锁定第三方依赖中的旧 `cmake_minimum_required()` 输出兼容性弃用提示，也可能输出 `CMAKE_OBJECT_PATH_MAX` 警告；只要配置和编译成功，这些警告不应被单独报告为失败。不要为了消除警告批量修改第三方依赖。
@@ -161,7 +165,7 @@ CMake 3.31 可能针对锁定第三方依赖中的旧 `cmake_minimum_required()`
 ```powershell
 subst R: '<Operit 仓库绝对路径>'
 Set-Location R:\
-.\gradlew.bat :app:lintDebug
+.\tools\gradle.ps1 -TimeoutMinutes 60 :app:assembleDebug
 Set-Location '<原工作目录>'
 subst R: /d
 ```
@@ -181,6 +185,8 @@ python3 ./tools/example_packages/sync_example_packages.py --no-hot-reload
 修改 `web-chat/src` 或 `examples/` 下的脚本包后，需要重新执行对应步骤再构建 APK。
 
 ## 构建命令
+
+下面的 `./gradlew` 示例按 Linux/macOS 写；Windows 上换成 `.\tools\gradle.ps1 -TimeoutMinutes 60 <同样的任务>`。
 
 ### 开发版（dev）
 
@@ -223,15 +229,15 @@ python3 ./tools/example_packages/sync_example_packages.py --no-hot-reload
 
 根据改动范围选择，不要求每次都跑完整构建：
 
-```bash
-# Kotlin 编译
-./gradlew :app:compileDebugKotlin
+```powershell
+# Kotlin 编译（Linux/macOS 用 ./gradlew，并自行加超时）
+.\tools\gradle.ps1 :app:compileDebugKotlin
 
-# 单元测试
-./gradlew :app:testDebugUnitTest
+# 只跑与改动相关的单元测试；全量测试交给 CI
+.\tools\gradle.ps1 :app:testDebugUnitTest --tests "<相关类>"
 
-# 本地 Lint 仅在用户明确要求时执行。
-# ./gradlew :app:lintDebug
+# 完整 Lint 只在用户明确要求、重大重构或排查静态检查问题时运行
+# .\tools\gradle.ps1 -TimeoutMinutes 40 :app:lintDebug
 
 # WebChat 类型检查
 npm --prefix web-chat run typecheck

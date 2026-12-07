@@ -2,6 +2,7 @@ package com.ai.assistance.operit.features.orbit
 
 import android.content.Context
 import android.os.SystemClock
+import com.ai.assistance.operit.core.tools.OrbitProductTools
 import com.ai.assistance.operit.data.db.AppDatabase
 import com.ai.assistance.operit.data.model.OrbitRunEntity
 import com.ai.assistance.operit.data.model.OrbitTaskChatEntity
@@ -27,10 +28,8 @@ internal object OrbitTaskExecution {
 
     internal fun promptsForBinding(root: Boolean) =
         OrbitTaskActionTools.prompts.filter { it.name != OrbitTaskActionTools.WAIT || root } +
-            com.ai.assistance.operit.core.tools.OrbitProductTools.prompts.filter {
-                it.name == com.ai.assistance.operit.core.tools.OrbitProductTools.ARTIFACT ||
-                    root && it.name == com.ai.assistance.operit.core.tools.OrbitProductTools.GOAL
-            } + if (root) com.ai.assistance.operit.core.tools.OrbitBoardTools.prompts +
+            OrbitProductTools.prompts.filter { it.name == OrbitProductTools.ARTIFACT } +
+            if (root) listOf(OrbitProductTools.backgroundGoalPrompt) + com.ai.assistance.operit.core.tools.OrbitBoardTools.prompts +
                 com.ai.assistance.operit.core.tools.OrbitExtraTools.taskPrompts + OrbitTaskRunner.finishPrompt
             else emptyList()
 

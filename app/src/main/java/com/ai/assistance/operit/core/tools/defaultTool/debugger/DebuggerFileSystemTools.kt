@@ -1329,12 +1329,23 @@ open class DebuggerFileSystemTools(context: Context) : AccessibilityFileSystemTo
         }
 
         return try {
-            // Check if the path exists
+            // Check if the path exists. Missing only when ls says so: "test -e" is false for a path it
+            // cannot look at too, and a failed shell or an unexpected answer is unknown, not "missing".
             val existsResult =
                     AndroidShellExecutor.executeShellCommand(
-                            "test -e '$path' && echo 'exists' || echo 'not exists'"
+                            "if [ -e '$path' ] || [ -L '$path' ]; then echo exists; " +
+                                // Only ls's own error line, in English, ending in the "no such file" reason.
+                                "elif LC_ALL=C ls -d -- '$path' 2>&1 >/dev/null | grep -q ': No such file or directory\$'; " +
+                                "then echo missing; else echo unknown; fi"
                     )
-            val exists = existsResult.success && existsResult.stdout.trim() == "exists"
+            val answer = existsResult.stdout.trim().lines().lastOrNull()?.trim()
+            if (!existsResult.success || (answer != "exists" && answer != "missing")) return ToolResult(
+                    toolName = tool.name,
+                    success = false,
+                    result = StringResultData(""),
+                    error = "Could not check $path: ${existsResult.stderr.ifBlank { "the shell could not tell whether it exists" }}"
+            )
+            val exists = answer == "exists"
 
             if (!exists) {
                 // If it doesn't exist, return a simple FileExistsData with
@@ -1379,13 +1390,8 @@ open class DebuggerFileSystemTools(context: Context) : AccessibilityFileSystemTo
             return ToolResult(
                     toolName = tool.name,
                     success = false,
-                    result =
-                            FileExistsData(
-                                    path = path,
-                                    exists = false,
-                                    isDirectory = false,
-                                    size = 0
-                            ),
+                    // Not "missing": only the error is known.
+                    result = StringResultData(""),
                     error = "Error checking file existence: ${e.message}"
             )
         }

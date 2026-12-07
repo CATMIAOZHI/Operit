@@ -2,6 +2,7 @@ package com.ai.assistance.operit.api.chat.llmprovider
 
 import android.content.Context
 import com.ai.assistance.operit.core.chat.hooks.PromptTurn
+import com.ai.assistance.operit.core.chat.hooks.withoutPromptSource
 import com.ai.assistance.operit.core.tools.packTool.TOOLPKG_EVENT_AI_PROVIDER_CALCULATE_INPUT_TOKENS
 import com.ai.assistance.operit.core.tools.packTool.TOOLPKG_EVENT_AI_PROVIDER_LIST_MODELS
 import com.ai.assistance.operit.core.tools.packTool.TOOLPKG_EVENT_AI_PROVIDER_SEND_MESSAGE
@@ -356,7 +357,7 @@ internal class ToolPkgJsAiProviderService(
             "kind" to turn.kind.name,
             "content" to turn.content,
             "toolName" to turn.toolName,
-            "metadata" to turn.metadata
+            "metadata" to turn.metadata.withoutPromptSource()
         )
     }
 

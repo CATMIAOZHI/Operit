@@ -2155,7 +2155,10 @@ private enum class OrbitDevSheet { REQUESTS, SEARCH, EVENTS }
 /** How many background task runs the developer view lists. */
 private const val DEV_TASK_RUNS = 30
 
-/** One line on what a task run did: its state, why it was skipped or handed on, and its error. */
+/**
+ * What a task run did: its state, why it was skipped or handed on, and its error. Orbit's reason
+ * keeps its line breaks for the opened details; the list shows it on one line.
+ */
 private fun devRunDetail(
     context: android.content.Context,
     name: String,
@@ -2169,7 +2172,7 @@ private fun devRunDetail(
         decision == com.ai.assistance.operit.data.model.OrbitRunEntity.IN_CHAT -> resources.getString(R.string.orbit_dev_task_in_chat)
         // Handed to the chat: what Orbit then did there (spoke, stayed quiet, failed) and why.
         com.ai.assistance.operit.features.orbit.OrbitChatDecision.isChat(decision) ->
-            com.ai.assistance.operit.features.orbit.OrbitChatDecision.describe(context, decision, name).replace('\n', ' ')
+            com.ai.assistance.operit.features.orbit.OrbitChatDecision.describe(context, decision, name)
         // Any other reason the runner wrote (a watch script that chose not to wake Orbit, say).
         else -> decision.trim().takeIf { it.isNotEmpty() }?.replace('\n', ' ')
     }

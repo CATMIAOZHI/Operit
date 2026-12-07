@@ -50,4 +50,8 @@
     <string name="skill_import_hint_zip">选择一个技能压缩包（.zip）。</string>
     <string name="skill_import_pick_zip">选择压缩包</string>
     <string name="skill_import_change_zip">换一个</string>
+    <string name="orbit_goal_background_history">后台变更记录（%1$d）</string>
+    <string name="orbit_goal_resume_when">恢复条件：%1$s</string>
+    <string name="orbit_goal_change_condition">授权条件：%1$s</string>
+    <string name="orbit_goal_change_task_gone">已删除的任务</string>
 </resources>

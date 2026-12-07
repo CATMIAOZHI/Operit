@@ -51,4 +51,8 @@
     <string name="skill_import_hint_zip">Choose a skill package (.zip).</string>
     <string name="skill_import_pick_zip">Choose package</string>
     <string name="skill_import_change_zip">Change</string>
+    <string name="orbit_goal_background_history">Background changes (%1$d)</string>
+    <string name="orbit_goal_resume_when">Resume when: %1$s</string>
+    <string name="orbit_goal_change_condition">Delegated condition: %1$s</string>
+    <string name="orbit_goal_change_task_gone">Deleted task</string>
 </resources>

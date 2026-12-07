@@ -17,11 +17,11 @@ workspace = candidate
 
 ## Local checks
 
-本地检查需要显式指定比较边界。在干净的功能分支上运行：
+本地检查需要显式指定比较边界。在干净的功能分支上运行（`<target>` 是 PR 的目标分支，通常是 `dev`；向官方仓库贡献时，前两行改成 `git fetch upstream dev` 和 `BASE_SHA="$(git merge-base upstream/dev HEAD)"`）：
 
 ```bash
-git fetch upstream main
-BASE_SHA="$(git merge-base upstream/main HEAD)"
+git fetch origin <target>
+BASE_SHA="$(git merge-base origin/<target> HEAD)"
 CANDIDATE_SHA="HEAD"
 
 python3 -B -m unittest discover -s ci/test -p 'test_*.py'
@@ -37,9 +37,9 @@ python3 -B ci/script/normalize_lint_baseline.py --check
 
 每个 PR 只产生一个 `Candidate checks` 技术状态。`plan` 分类改动后，`fast-checks`、`web` 和 `toolpkg` 并行启动；`android-jvm` 和 `android-full` 依赖 `fast-checks` 成功后才运行，避免耗时构建在快速检查失败时白白消耗资源。
 
-- 所有改动：空白、冲突标记、JSON/XML 语法和门禁单元测试；变更 YAML 时使用 Psych AST 与 actionlint 1.7.12 检查
+- 所有改动：空白、冲突标记、JSON/XML 语法和门禁单元测试；新增文件不能是 `local.properties`、下载依赖（`libs.zip`、`models.zip`、`jniLibs.zip`、`subpack.zip`、`app/libs`、`jniLibs`、`assets/models`）、签名文件或 Python 字节码；新增行不能含本机用户路径（测试目录除外）；不能有只改了行尾的文件；`values/` 新增的文案必须在 `values-en/` 同名文件里有非空英文（以上由 `check_repo_hygiene.py` 阻断）；改了 `values/`、`values-en/` 以外语言的资源目录时给警告，不阻断（同步上游翻译是例外，需在 PR 说明标注上游 PR）；变更 YAML 时使用 Psych AST 与 actionlint 1.7.12 检查
 - 所有改动：比较 base/candidate 两棵 Git tree，只阻断 candidate 新增的本地断链；删除被文档引用的非 Markdown 文件也会检查
-- 本地化：按 locale、资源类型和 key 比较 candidate 引入或实际触碰的错误；个人发行版中此检查为信息性，不阻断合并
+- 本地化：`check_localizations.py` 按 locale、资源类型和 key 比较 candidate 引入或实际触碰的错误；个人发行版中此检查为信息性，不阻断合并（缺英文由上面的卫生检查阻断）
 - 翻译资源：运行 AAPT2 resource compile 检查资源语法，不执行 resource link 或完整 Android 构建
 - Kotlin/Java 和普通 Android 资源：运行 JVM unit tests（Android lint 不默认运行）
 - Native、Gradle 和构建输入：运行 assemble、JVM unit tests 与 Android lint

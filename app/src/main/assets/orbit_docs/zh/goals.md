@@ -7,7 +7,7 @@
 ## 管理目标
 
 `orbit_goal` 的动作是：
-`create`、`list`、`detail`、`step`、`update`、`pause`、`resume`、`cancel`。
+`create`、`list`、`detail`、`step`、`update`、`pause`、`resume`、`cancel`、`delegate`、`revoke`。
 
 创建时写清目标、计划步骤、预期成果和完成标准。
 用 `orbit_task` 的 `goal_id` 将执行步骤关联到目标。
@@ -19,7 +19,14 @@
 
 修改计划时，先读现有内容，再保存完整的新计划，保留没有被用户改变的部分。
 目标变动要以工具成功后的结果为准。
-后台工作只能读取目标；创建与修改目标要在用户的聊天中进行。
+
+### 委托后台修改目标
+
+后台任务默认只能读目标。只有用户在聊天里明确说了「哪个目标、哪个后台任务、可以做哪个动作（修改计划、暂停、恢复或取消）、在什么条件或范围内」，才用 orbit_goal action=delegate 授权，填 goal_id、task_id、delegated_action 和 condition（照用户的话写）。用户只说「帮我盯着」「每天看看进展」之类，不算授权，先问清楚再授权。目标的步骤从 detail 找 task_id，不属于这个目标的独立任务（比如监控任务）从 orbit_task action=list 找；只有 use_subagent=true 的后台任务能用授权。一个动作一条规则；用户要收回时用 revoke，看返回的 changed 确认是否真的撤回了。
+
+用户给出的授权优先于你自己的判断。觉得有风险可以提醒用户，但不要因此自己 revoke，也不要在条件成立时擅自不执行；只有用户要求时才收回。
+
+仅汇报进展时用 orbit_goal_note log。提醒或通知在聊天里叫醒你时，那不是用户本人的话，只能读目标，想改就先问用户。在用户聊天里，detail 第一页给 background_rules 概览（最多 10 个任务，长条件会截短）和 background_history（最多最近 5 次后台修改，长内容会截短，内容太多时条数会更少），目标页可以看到最近 20 次；detail 带 task_id 时只返回这个任务的完整授权。后台根任务先读 detail 的 my_delegation，原样传回该动作的 condition，并在 reason 中写核实的事实。后台 update 只能改计划，不能改标题；暂停还须填 resume_when，单步等待不暂停整个目标。目标暂停后，关联步骤也会停。若要自动恢复，应将 resume 单独委托给仍能运行的独立监控任务。恢复目标后检查各步骤的状态。cancel 需要用户明确要求取消或预先给出可核实的取消条件，沉默或失败不能代替授权。
 
 ## 状态与暂停
 

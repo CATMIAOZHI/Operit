@@ -54,7 +54,7 @@ class MemoryLearningActions(
         check(notesEnabled) { "Note extraction is not scheduled for this run. Do not retry memory operations; continue skill work or finish." }
         check(background && notesFormat != null) {
             "People, circles and lessons are maintained by the Orbit's memory review; in a chat change a note with " +
-                "edit_file, make a new one with write_file, and add a lesson with write_file append=true"
+                "edit_file, make a new one with write_file, and add a lesson at the end of LESSONS.md with edit_file"
         }
         val owner = com.ai.assistance.operit.features.orbit.OrbitMemoryScope.privateOwner(context, profileId)
             ?: error("This memory space has no Orbit files")
