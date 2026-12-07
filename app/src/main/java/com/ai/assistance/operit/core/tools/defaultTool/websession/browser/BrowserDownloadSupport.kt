@@ -31,6 +31,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -40,6 +42,8 @@ private const val DOWNLOAD_SUPPORT_TAG = "BrowserDownloadSupport"
 private const val BROWSER_DOWNLOAD_STATE_FILE = "browser_download_tasks.json"
 private const val DEFAULT_BROWSER_DOWNLOAD_THREADS = 4
 private const val DOWNLOAD_TYPE_HTTP = "http"
+/** Carried out by the browser engine itself ([EngineDownload]): only the page can produce the file. */
+private const val DOWNLOAD_TYPE_BROWSER = "browser"
 private const val MAX_RENDERED_DOWNLOADS = 10
 private const val MAX_REMEMBERED_DOWNLOAD_EVENTS = 64
 
@@ -231,6 +235,9 @@ internal fun recordedSourceUrl(url: String): String? =
         else -> url
     }
 
+/** Carried out by the engine for the page ([EngineDownload]): it cannot be fetched again. */
+internal fun BrowserDownloadTaskRecord.isEngineDownload(): Boolean = type == DOWNLOAD_TYPE_BROWSER
+
 /** A MIME type a page handed over, cut to the type itself: never part of a data: link's payload. */
 internal fun cleanMimeType(raw: String?): String? =
     raw?.substringBefore(',')?.substringBefore(';')?.trim()?.take(100)?.ifBlank { null }
@@ -294,6 +301,14 @@ internal class BrowserDownloadManager private constructor(
     private val tasks = LinkedHashMap<String, BrowserDownloadTaskRecord>()
     private val activeControls = ConcurrentHashMap<String, BrowserDownloadActiveControl>()
     private val inlinePayloads = ConcurrentHashMap<String, BrowserDownloadInlinePayload>()
+    /** The engine's downloads still under way or paused, by task; gone once it ended or the app closed. */
+    private val engineDownloads = ConcurrentHashMap<String, EngineDownload>()
+    /** The part file each of [engineDownloads] is written to. */
+    private val engineParts = ConcurrentHashMap<String, File>()
+    /** Engine downloads given up before they ended: their watcher deletes a file they finish anyway. */
+    private val discardedEngines: MutableSet<EngineDownload> = ConcurrentHashMap.newKeySet()
+    /** Told the name an engine download is saved under, once its worker settled it; called once. */
+    private val engineNamed = ConcurrentHashMap<String, (String) -> Unit>()
     private val stateStore = BrowserDownloadStore(
         OrbitSecretFile.forBrowserDownloads(appContext),
         File(appContext.filesDir, BROWSER_DOWNLOAD_STATE_FILE)
@@ -444,6 +459,133 @@ internal class BrowserDownloadManager private constructor(
     }
 
     /**
+     * Records a download the engine carries out and follows it ([runEngineTask]); the path the
+     * engine is to write the file to and the download's id, or null when it was stopped before it
+     * could start (the list says so).
+     */
+    fun startEngineDownload(
+        sessionId: String?,
+        profileName: String,
+        browserTaskId: String?,
+        download: EngineDownload,
+        suggestedFileName: String,
+        onNamed: (String) -> Unit,
+    ): String? {
+        val prepared = prepare(
+            sessionId, profileName, browserTaskId, DOWNLOAD_TYPE_BROWSER, download.url, suggestedFileName,
+            cleanMimeType(download.mimeType), download.progress.value.totalBytes,
+        )
+        // Named after the planned file, and kept so when that name moves ([settleDestination]): the
+        // engine goes on writing here.
+        val part = buildSinglePartPath(File(prepared.destinationPath), prepared.id)
+        synchronized(tasks) {
+            val task = tasks[prepared.id] ?: return@synchronized
+            task.segments.clear()
+            task.segments += BrowserDownloadSegmentRecord(0, 0L, -1L, part.absolutePath)
+            // Paused, it stays with the engine to go on from where it was.
+            task.supportsResume = true
+            task.threadCount = 1
+            task.preparing = false
+        }
+        // All three at once, under the lock actions take: one never sees the handle without the rest.
+        synchronized(persistenceLock) {
+            engineParts[prepared.id] = part
+            engineNamed[prepared.id] = onNamed
+            engineDownloads[prepared.id] = download
+        }
+        watchEngineDownload(prepared.id, download, part)
+        if (startPrepared(prepared.id)) return part.absolutePath
+        synchronized(persistenceLock) {
+            // An action may have let go of the handle already; the rest goes either way.
+            engineDownloads.remove(prepared.id, download)
+            engineParts.remove(prepared.id)
+            engineNamed.remove(prepared.id)
+        }
+        failPrepared(prepared.id, "The page's download could not start.")
+        return null
+    }
+
+    /** Forgets the engine's download [taskId] if it is still [download]: handle, part path, pending toast. True when it was. */
+    private fun dropEngine(taskId: String, download: EngineDownload): Boolean {
+        if (!engineDownloads.remove(taskId, download)) return false
+        engineParts.remove(taskId)
+        engineNamed.remove(taskId)
+        return true
+    }
+
+    /**
+     * Gives up the engine's download [taskId] for good (canceled, deleted, storage gone): the engine
+     * stops, and whatever it wrote to its part file is deleted, now or when it ends (the part is its
+     * own and never resumed). Under [persistenceLock], like the watcher that sees it end.
+     */
+    private fun releaseEngine(taskId: String) {
+        engineNamed.remove(taskId)
+        val download = engineDownloads.remove(taskId) ?: return
+        val part = engineParts.remove(taskId)
+        download.cancel()
+        if (!download.progress.value.ended) {
+            discardedEngines += download
+        } else if (part != null) {
+            scope.launch { runCatching { part.delete() } }
+        }
+    }
+
+    /**
+     * Watches for the engine's download ending however it ends, also while no worker follows it
+     * (paused): a paused one that ended goes back to a worker to be saved or failed; one whose
+     * record was deleted meanwhile leaves no file behind.
+     */
+    private fun watchEngineDownload(taskId: String, download: EngineDownload, part: File) {
+        scope.launch {
+            download.progress.first { it.ended }
+            // Decided under the lock, the file deleted after it: actions wait on this lock, often from the main thread.
+            val discard = synchronized(persistenceLock) {
+                if (discardedEngines.remove(download)) {
+                    // Given up before it ended: nothing saves what it wrote.
+                    return@synchronized true
+                }
+                val status = synchronized(tasks) { tasks[taskId]?.status }
+                if (status == null) {
+                    dropEngine(taskId, download)
+                    true
+                } else if (status == BrowserDownloadStatus.CANCELED) {
+                    // Ended just as it was canceled: what it wrote is no longer wanted.
+                    dropEngine(taskId, download)
+                    true
+                } else {
+                    settleEndedEngineDownload(taskId)
+                    false
+                }
+            }
+            if (discard) runCatching { part.delete() }
+        }
+    }
+
+    /**
+     * An engine download that ended while paused, with no worker to see it, is queued for one: the
+     * worker saves the file or records why it failed. Under [persistenceLock].
+     */
+    private fun settleEndedEngineDownload(taskId: String) {
+        val download = engineDownloads[taskId] ?: return
+        if (!download.progress.value.ended || activeControls.containsKey(taskId) || taskId in pendingDeletes) return
+        if (synchronized(tasks) { tasks[taskId]?.status } != BrowserDownloadStatus.PAUSED) return
+        if (storageUnavailable) {
+            // No worker can save it now: let go of the engine's download and say why it stopped.
+            releaseEngine(taskId)
+            mutateTask(taskId, eventStatus = "failed") { task ->
+                task.status = BrowserDownloadStatus.FAILED
+                task.errorMessage = download.progress.value.error ?: "Download storage unavailable"
+                task.speedBytesPerSecond = 0L
+            }
+            return
+        }
+        // It already ended: a "download started" toast would come too late.
+        engineNamed.remove(taskId)
+        mutateTask(taskId, eventStatus = "queued") { task -> task.status = BrowserDownloadStatus.QUEUED }
+        startWorker(taskId)
+    }
+
+    /**
      * Starts a prepared download unless it was paused, canceled or deleted while it was being
      * prepared: decided under the same lock as those actions, on its state at that moment. True
      * when it started.
@@ -541,9 +683,10 @@ internal class BrowserDownloadManager private constructor(
     }
 
     fun performAction(taskId: String, action: BrowserDownloadAction) {
-        checkStorage()
         // Same lock as starting a worker: an action and a download being started never interleave.
         synchronized(persistenceLock) {
+            // Checked under the lock: a storage failure recorded meanwhile stops every action.
+            checkStorage()
             when (action) {
                 BrowserDownloadAction.PAUSE -> pauseTask(taskId)
                 BrowserDownloadAction.RESUME -> resumeTask(taskId)
@@ -588,7 +731,9 @@ internal class BrowserDownloadManager private constructor(
                 appendLine("- Speed: ${formatBytes(task.speedBytesPerSecond)}/s")
             }
             if (task.status == BrowserDownloadStatus.COMPLETED) appendLine("- Saved path: ${task.destinationPath}")
-            appendLine("- Resume supported: ${if (task.supportsResume) "yes" else "no"}")
+            // The engine's own download goes on only while the engine still holds it.
+            val resumable = if (task.type == DOWNLOAD_TYPE_BROWSER) hasSource(task) else task.supportsResume
+            appendLine("- Resume supported: ${if (resumable) "yes" else "no"}")
             if (!task.errorMessage.isNullOrBlank()) {
                 append("- Error: ${task.errorMessage}")
             }
@@ -609,6 +754,13 @@ internal class BrowserDownloadManager private constructor(
 
     private fun pauseTask(taskId: String) {
         val control = activeControls[taskId]
+        // A page's download whose worker already took it as ended (its handle gone) is being saved or
+        // failed: pausing would hide how it ended, and there is nothing left to resume.
+        if (control != null && !engineDownloads.containsKey(taskId) &&
+            synchronized(tasks) { tasks[taskId]?.type } == DOWNLOAD_TYPE_BROWSER
+        ) return
+        // The engine is told at once, whatever its worker is doing; going on resumes it.
+        engineDownloads[taskId]?.pause()
         if (control != null) {
             control.stopAction = BrowserDownloadAction.PAUSE
             control.job.cancel(CancellationException("pause requested"))
@@ -625,8 +777,11 @@ internal class BrowserDownloadManager private constructor(
 
     private fun cancelTask(taskId: String) {
         val control = activeControls[taskId]
+        // Marked before the engine's handle goes, so its worker never takes the missing handle for a failure.
+        control?.stopAction = BrowserDownloadAction.CANCEL
+        // Ends with the engine before the list changes, so the list never offers to resume it.
+        releaseEngine(taskId)
         if (control != null) {
-            control.stopAction = BrowserDownloadAction.CANCEL
             control.job.cancel(CancellationException("cancel requested"))
             return
         }
@@ -657,6 +812,8 @@ internal class BrowserDownloadManager private constructor(
         }
         // An old worker still finishing starts this one when it is gone, unless a later action says otherwise.
         activeControls[taskId]?.stopAction = BrowserDownloadAction.RESUME
+        // Told here, in order with pausing (both under this lock): a worker never resumes it by itself.
+        engineDownloads[taskId]?.resume()
         startWorker(taskId)
     }
 
@@ -677,6 +834,7 @@ internal class BrowserDownloadManager private constructor(
             resetSegmentsForRestart(current)
         }
         activeControls[taskId]?.stopAction = BrowserDownloadAction.RETRY
+        engineDownloads[taskId]?.resume()
         startWorker(taskId)
     }
 
@@ -685,12 +843,14 @@ internal class BrowserDownloadManager private constructor(
         pendingDeletes += taskId
         val control = activeControls[taskId]
         if (control != null) {
+            // Marked before the engine's handle goes, as for canceling.
             control.stopAction =
                 if (deleteFile) {
                     BrowserDownloadAction.DELETE_WITH_FILE
                 } else {
                     BrowserDownloadAction.DELETE_RECORD
                 }
+            releaseEngine(taskId)
             scope.launch {
                 runCatching {
                     control.job.cancel(CancellationException("delete requested"))
@@ -700,6 +860,7 @@ internal class BrowserDownloadManager private constructor(
             }
             return
         }
+        releaseEngine(taskId)
         deleteTaskArtifacts(taskId, deleteFile)
     }
 
@@ -715,7 +876,12 @@ internal class BrowserDownloadManager private constructor(
     fun canRetry(task: BrowserDownloadTaskRecord): Boolean = task.supportsRetry() && hasSource(task)
 
     private fun hasSource(task: BrowserDownloadTaskRecord): Boolean =
-        task.type == DOWNLOAD_TYPE_HTTP || inlinePayloads.containsKey(task.id) || task.id in awaitingStart
+        if (task.type == DOWNLOAD_TYPE_BROWSER) {
+            // Only while the engine still holds it, not yet ended.
+            engineDownloads[task.id]?.progress?.value?.ended == false
+        } else {
+            task.type == DOWNLOAD_TYPE_HTTP || inlinePayloads.containsKey(task.id) || task.id in awaitingStart
+        }
 
     private fun startWorker(taskId: String): Unit = synchronized(persistenceLock) {
         checkStorage()
@@ -734,6 +900,7 @@ internal class BrowserDownloadManager private constructor(
                 try {
                     when (task.type) {
                         DOWNLOAD_TYPE_HTTP -> runHttpTask(taskId)
+                        DOWNLOAD_TYPE_BROWSER -> runEngineTask(taskId)
                         else -> runInlineTask(taskId)
                     }
                 } finally {
@@ -757,53 +924,65 @@ internal class BrowserDownloadManager private constructor(
      */
     private fun workerEnded(taskId: String, control: BrowserDownloadActiveControl) {
         synchronized(persistenceLock) {
-            activeControls.remove(taskId, control)
-            val status = synchronized(tasks) { tasks[taskId]?.status } ?: return
-            if (!control.settled) {
-                if (status == BrowserDownloadStatus.QUEUED ||
-                    status == BrowserDownloadStatus.CONNECTING ||
-                    status == BrowserDownloadStatus.DOWNLOADING
-                ) {
-                    when (control.stopAction) {
-                        BrowserDownloadAction.CANCEL ->
-                            mutateTask(taskId, eventStatus = "canceled") { task ->
-                                task.status = BrowserDownloadStatus.CANCELED
-                                task.speedBytesPerSecond = 0L
-                                task.errorMessage = null
-                            }
-                        BrowserDownloadAction.DELETE_RECORD, BrowserDownloadAction.DELETE_WITH_FILE -> Unit
-                        else ->
-                            mutateTask(taskId, eventStatus = "paused") { task ->
-                                task.status = BrowserDownloadStatus.PAUSED
-                                task.speedBytesPerSecond = 0L
-                                task.errorMessage = null
-                            }
-                    }
-                }
-                return
+            try {
+                applyWorkerEnd(taskId, control)
+            } finally {
+                // An engine download that ended while this worker stopped has no one else to see it.
+                settleEndedEngineDownload(taskId)
             }
-            // An action that came while it finished (after it recorded how it ended) is applied now.
-            if (taskId in pendingDeletes) return
-            when (control.stopAction) {
-                null, BrowserDownloadAction.RESUME, BrowserDownloadAction.RETRY ->
-                    if (status == BrowserDownloadStatus.QUEUED && !storageUnavailable) startWorker(taskId)
-                BrowserDownloadAction.PAUSE ->
-                    if (status == BrowserDownloadStatus.QUEUED) {
-                        mutateTask(taskId, eventStatus = "paused") { task ->
-                            task.status = BrowserDownloadStatus.PAUSED
-                            task.speedBytesPerSecond = 0L
-                        }
-                    }
-                BrowserDownloadAction.CANCEL ->
-                    if (status != BrowserDownloadStatus.COMPLETED && status != BrowserDownloadStatus.CANCELED) {
+        }
+    }
+
+    /** [workerEnded]'s state changes. Under [persistenceLock]. */
+    private fun applyWorkerEnd(taskId: String, control: BrowserDownloadActiveControl) {
+        activeControls.remove(taskId, control)
+        val status = synchronized(tasks) { tasks[taskId]?.status } ?: return
+        if (!control.settled) {
+            // Stopped before it ran, with no action that told the engine: the engine waits paused.
+            if (control.stopAction == null) engineDownloads[taskId]?.pause()
+            if (status == BrowserDownloadStatus.QUEUED ||
+                status == BrowserDownloadStatus.CONNECTING ||
+                status == BrowserDownloadStatus.DOWNLOADING
+            ) {
+                when (control.stopAction) {
+                    BrowserDownloadAction.CANCEL ->
                         mutateTask(taskId, eventStatus = "canceled") { task ->
                             task.status = BrowserDownloadStatus.CANCELED
                             task.speedBytesPerSecond = 0L
                             task.errorMessage = null
                         }
-                    }
-                BrowserDownloadAction.DELETE_RECORD, BrowserDownloadAction.DELETE_WITH_FILE -> Unit
+                    BrowserDownloadAction.DELETE_RECORD, BrowserDownloadAction.DELETE_WITH_FILE -> Unit
+                    else ->
+                        mutateTask(taskId, eventStatus = "paused") { task ->
+                            task.status = BrowserDownloadStatus.PAUSED
+                            task.speedBytesPerSecond = 0L
+                            task.errorMessage = null
+                        }
+                }
             }
+            return
+        }
+        // An action that came while it finished (after it recorded how it ended) is applied now.
+        if (taskId in pendingDeletes) return
+        when (control.stopAction) {
+            null, BrowserDownloadAction.RESUME, BrowserDownloadAction.RETRY ->
+                if (status == BrowserDownloadStatus.QUEUED && !storageUnavailable) startWorker(taskId)
+            BrowserDownloadAction.PAUSE ->
+                if (status == BrowserDownloadStatus.QUEUED) {
+                    mutateTask(taskId, eventStatus = "paused") { task ->
+                        task.status = BrowserDownloadStatus.PAUSED
+                        task.speedBytesPerSecond = 0L
+                    }
+                }
+            BrowserDownloadAction.CANCEL ->
+                if (status != BrowserDownloadStatus.COMPLETED && status != BrowserDownloadStatus.CANCELED) {
+                    mutateTask(taskId, eventStatus = "canceled") { task ->
+                        task.status = BrowserDownloadStatus.CANCELED
+                        task.speedBytesPerSecond = 0L
+                        task.errorMessage = null
+                    }
+                }
+            BrowserDownloadAction.DELETE_RECORD, BrowserDownloadAction.DELETE_WITH_FILE -> Unit
         }
     }
 
@@ -842,6 +1021,95 @@ internal class BrowserDownloadManager private constructor(
         } catch (error: Throwable) {
             handleTaskError(taskId, error)
         }
+    }
+
+    /**
+     * Follows a download the engine writes itself to the task's part file, then saves it as the
+     * others. Pausing, resuming, canceling and deleting tell the engine themselves; a worker
+     * stopped for any other reason pauses it.
+     */
+    private suspend fun runEngineTask(taskId: String) {
+        val download = engineDownloads[taskId]
+        if (download == null) {
+            engineNamed.remove(taskId)
+            // Canceled or deleted meanwhile: that action records how it ended.
+            if (activeControls[taskId]?.stopAction != null) return
+            // Failed when the storage went, with that reason: kept.
+            if (storageUnavailable || synchronized(tasks) { tasks[taskId]?.status } == BrowserDownloadStatus.FAILED) return
+            mutateTask(taskId, eventStatus = "failed") { task ->
+                task.status = BrowserDownloadStatus.FAILED
+                task.errorMessage = "The page's download is no longer available; download it from the page again."
+                task.speedBytesPerSecond = 0L
+            }
+            return
+        }
+        // Stopped before it started: the stop says how it ended.
+        currentCoroutineContext().ensureActive()
+        settleDestination(taskId)
+        engineNamed.remove(taskId)?.let { named -> synchronized(tasks) { tasks[taskId]?.fileName }?.let(named) }
+        // With the check, under the lock a storage failure takes: it never shows downloading after it failed.
+        val workerContext = currentCoroutineContext()
+        synchronized(persistenceLock) {
+            workerContext.ensureActive()
+            updateTaskStatus(taskId, BrowserDownloadStatus.DOWNLOADING)
+        }
+        try {
+            val last = download.progress
+                .onEach { progress ->
+                    mutateTask(taskId, forcePersist = false, forceUi = false) { task ->
+                        if (progress.totalBytes > 0L) task.totalBytes = progress.totalBytes
+                        task.downloadedBytes = progress.receivedBytes
+                        task.speedBytesPerSecond = progress.bytesPerSecond
+                    }
+                }
+                .first { it.ended }
+            // Who ends it is decided under the actions' lock: an action already under way (stopped,
+            // or its handle taken) decides; otherwise this worker takes the handle and no action
+            // reaches the engine's download again.
+            val context = currentCoroutineContext()
+            synchronized(persistenceLock) {
+                context.ensureActive()
+                if (activeControls[taskId]?.stopAction != null || !dropEngine(taskId, download)) {
+                    throw CancellationException("stopped as it ended")
+                }
+            }
+            last.error?.let { error ->
+                // It cannot go on (an ended download is not resumed): what the engine wrote is no use.
+                discardEnginePart(taskId)
+                throw IllegalStateException(error)
+            }
+            updateTaskSpeed(taskId, 0L)
+            mergeCompletedTask(taskId)
+        } catch (cancelled: CancellationException) {
+            val stop = activeControls[taskId]?.stopAction
+            when {
+                // Nothing can record or save it now: it ends here, with what the engine wrote.
+                storageUnavailable -> {
+                    synchronized(persistenceLock) { releaseEngine(taskId) }
+                    discardEnginePart(taskId)
+                    // Already failed when the storage went (see [writeState]).
+                    if (synchronized(tasks) { tasks[taskId]?.status } != BrowserDownloadStatus.FAILED) failTask(taskId, cancelled)
+                }
+                stop == null -> {
+                    download.pause()
+                    handleTaskCancellation(taskId, cancelled)
+                }
+                else -> {
+                    handleTaskCancellation(taskId, cancelled)
+                    // Canceled: whatever the engine wrote is not wanted, finished or not (the engine
+                    // may finish the file after the page closed without saying so).
+                    if (stop == BrowserDownloadAction.CANCEL) discardEnginePart(taskId)
+                }
+            }
+        } catch (error: Throwable) {
+            handleTaskError(taskId, error)
+        }
+    }
+
+    /** The part file of an engine download that will not be saved. */
+    private fun discardEnginePart(taskId: String) {
+        val task = synchronized(tasks) { tasks[taskId]?.snapshot() } ?: return
+        if (task.status != BrowserDownloadStatus.COMPLETED) clearTemporaryArtifacts(task)
     }
 
     private suspend fun runHttpTask(taskId: String) {
@@ -1160,6 +1428,11 @@ internal class BrowserDownloadManager private constructor(
             }
             if (deleteFile) {
                 clearTaskFiles(task, includeDestinationFile = true)
+            } else if (task.type == DOWNLOAD_TYPE_BROWSER && task.status != BrowserDownloadStatus.COMPLETED) {
+                // The engine's unfinished file belongs to no one once its record goes. Deleted off the
+                // caller's thread (often the main one): nothing else uses it now.
+                val parts = task.segments.map { it.tempPath }
+                scope.launch { parts.forEach { runCatching { File(it).delete() } } }
             }
             synchronized(tasks) {
                 tasks.remove(taskId)
@@ -1168,6 +1441,7 @@ internal class BrowserDownloadManager private constructor(
             pendingDeletes.remove(taskId)
         }
         inlinePayloads.remove(taskId)
+        synchronized(persistenceLock) { releaseEngine(taskId) }
         persistState(force = true)
         dispatchUiRefresh(force = true)
     }
@@ -1205,6 +1479,8 @@ internal class BrowserDownloadManager private constructor(
         }
 
     private fun resetSegmentsForRestart(task: BrowserDownloadTaskRecord) {
+        // The engine goes on writing the file it was given.
+        if (task.type == DOWNLOAD_TYPE_BROWSER) return
         val destination = File(task.destinationPath)
         if (task.type != DOWNLOAD_TYPE_HTTP) {
             task.segments.clear()
@@ -1421,9 +1697,22 @@ internal class BrowserDownloadManager private constructor(
             // Same lock as starting a worker: one started right now is either stopped here or refused.
             synchronized(persistenceLock) {
                 storageUnavailable = true
-                activeControls.values.forEach { control ->
-                    control.stopAction = BrowserDownloadAction.PAUSE
+                activeControls.forEach { (id, control) ->
+                    // An engine download's worker ends it as failed (its catch sees the storage gone).
+                    if (!engineDownloads.containsKey(id)) control.stopAction = BrowserDownloadAction.PAUSE
                     control.job.cancel(CancellationException("Download storage unavailable"))
+                }
+                // The engine's downloads end too: nothing could record or save them, and no action reaches
+                // them now. All are failed here, also ones whose worker has not run yet (it would say paused).
+                engineDownloads.keys.toList().forEach { id ->
+                    releaseEngine(id)
+                    mutateTask(id, eventStatus = "failed") { task ->
+                        if (task.status != BrowserDownloadStatus.COMPLETED) {
+                            task.status = BrowserDownloadStatus.FAILED
+                            task.errorMessage = "Download storage unavailable"
+                            task.speedBytesPerSecond = 0L
+                        }
+                    }
                 }
             }
             AppLogger.w(DOWNLOAD_SUPPORT_TAG, "Protected browser download storage unavailable")
@@ -1469,7 +1758,9 @@ internal class BrowserDownloadManager private constructor(
                     (task.activeOrPending() || task.status == BrowserDownloadStatus.PAUSED)
                 ) {
                     task.status = BrowserDownloadStatus.FAILED
-                    task.errorMessage = "Inline download could not be resumed after app restart."
+                    task.errorMessage =
+                        if (task.type == DOWNLOAD_TYPE_BROWSER) "The page's download stopped when the app closed; download it from the page again."
+                        else "Inline download could not be resumed after app restart."
                     task.updatedAt = now
                     task.speedBytesPerSecond = 0L
                     changed = true
@@ -1584,6 +1875,35 @@ internal fun StandardBrowserSessionTools.startBrowserManagedDownload(
         // Paused, canceled or deleted while its cookies were read: the list already says so.
         if (started) showToast(context.getString(com.ai.assistance.operit.R.string.download_started, manager.task(prepared.id)?.fileName ?: prepared.fileName))
     }
+}
+
+/**
+ * A download only the engine can fetch ([EngineDownload]), listed with the others; the path the
+ * engine is to write it to, or null when it could not be recorded.
+ */
+internal fun StandardBrowserSessionTools.startEngineManagedDownload(
+    session: StandardBrowserSessionTools.WebSession,
+    download: EngineDownload,
+): String? {
+    val fileName = download.suggestedName?.trim()?.takeIf { it.isNotEmpty() }?.let(::sanitizeFileName)
+        ?: sanitizeFileName(android.webkit.URLUtil.guessFileName(download.url, null, download.mimeType))
+    val manager = browserDownloadManager()
+    val path = runCatching {
+        manager.startEngineDownload(session.id, session.profileName, session.browserTaskId, download, fileName) { named ->
+            showToast(context.getString(R.string.download_started, named))
+        }
+    }.getOrElse { error ->
+        recordDownloadEvent(
+            session,
+            WebDownloadEvent(
+                status = "failed", type = DOWNLOAD_TYPE_BROWSER, fileName = fileName, url = download.url,
+                mimeType = download.mimeType, error = error.message ?: "download_failed"
+            )
+        )
+        showToast(context.getString(R.string.web_session_download_storage_unavailable))
+        return null
+    } ?: return null
+    return path
 }
 
 /**

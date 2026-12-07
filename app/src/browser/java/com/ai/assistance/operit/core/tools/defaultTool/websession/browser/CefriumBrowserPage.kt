@@ -40,6 +40,19 @@ import org.json.JSONObject
 private const val PAGE_TAG = "CefriumBrowserPage"
 
 /**
+ * Called with a download's address: true when a service worker of the page's site may answer it
+ * (one controls the page, or an active one's scope covers the address for any frame), false when
+ * none does or the address is on another site, null when the page could not tell.
+ */
+private const val SERVICE_WORKER_SCOPE_SCRIPT =
+    "async function(u){try{if(new URL(u).origin!==location.origin||!navigator.serviceWorker)return false;" +
+        "if(navigator.serviceWorker.controller)return true;" +
+        "var r=await navigator.serviceWorker.getRegistration(u);return !!(r&&r.active)}catch(e){return null}}"
+
+/** How long a download waits for the page to answer [SERVICE_WORKER_SCOPE_SCRIPT]. */
+private const val SERVICE_WORKER_CHECK_MS = 3_000L
+
+/**
  * A tab on Cefrium, off screen: the engine runs the page without a window and hands its frames
  * to [view], which shows them and passes touches, keys and the keyboard's text back. So a tab
  * keeps running in the background like any page, and the user can still take it over.
@@ -264,6 +277,13 @@ internal class CefriumBrowserPage private constructor(
         /** Reads the page's calls off the main thread: a download hands over the whole file as base64. */
         private val queryReader = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "operit-engine-query").apply { isDaemon = true }
+        }
+
+        /** Deletes files the engine finished after the app gave them up: storage can be slow, never on the main thread. */
+        private val fileRemover by lazy {
+            Executors.newSingleThreadExecutor { runnable ->
+                Thread(runnable, "operit-engine-files").apply { isDaemon = true }
+            }
         }
 
         private const val MAX_FRAME_INBOXES = 64
@@ -652,6 +672,13 @@ internal class CefriumBrowserPage private constructor(
         held.forEach { it.callback?.onDevToolsResult(false, CLOSED_JSON) }
         frameInboxes.values.forEach { inbox -> inbox.waiting?.failure(-1, "the tab is closed") }
         frameInboxes.clear()
+        // The page feeds what its downloads write, so they end with it.
+        val downloads = engineDownloads.toList()
+        engineDownloads.clear()
+        downloads.forEach { (id, download) ->
+            runCatching { browser.cancelDownload(id) }
+            download.end("The tab closed before the page's download finished.")
+        }
         view.release()
         runCatching { browser.close() }.onFailure { AppLogger.w(PAGE_TAG, "Closing the tab failed: ${it.message}") }
     }
@@ -1011,7 +1038,60 @@ internal class CefriumBrowserPage private constructor(
         return true
     }
 
-    /** The app's download list fetches files itself, with the tab's cookies. */
+    /**
+     * Downloads the engine carries out for this tab ([EngineDownload]), by the engine's id. Main
+     * thread.
+     */
+    private val engineDownloads = HashMap<Int, CefriumEngineDownload>()
+
+    /** Downloads the app canceled; a file the engine still finished for one is deleted. Main thread. */
+    private val canceledEngineDownloads = HashSet<Int>()
+
+    /** A service worker check still out ([SERVICE_WORKER_SCOPE_SCRIPT]): one at a time. Main thread. */
+    private var serviceWorkerCheckOut = false
+
+    private inner class CefriumEngineDownload(
+        val id: Int,
+        override val url: String,
+        override val mimeType: String?,
+        override val suggestedName: String?,
+        totalBytes: Long,
+    ) : EngineDownload {
+        val state = kotlinx.coroutines.flow.MutableStateFlow(EngineDownloadProgress(0L, totalBytes.takeIf { it > 0L } ?: -1L))
+        override val progress: kotlinx.coroutines.flow.StateFlow<EngineDownloadProgress> get() = state
+
+        // Always queued, never run in place: the engine gets pause, resume and cancel in the order
+        // they were asked for, from whichever thread.
+        override fun pause() { main.post { if (!closed && engineDownloads[id] === this) browser.pauseDownload(id) } }
+        override fun resume() { main.post { if (!closed && engineDownloads[id] === this) browser.resumeDownload(id) } }
+        override fun cancel() {
+            main.post {
+                if (engineDownloads.remove(id) === this && !closed) {
+                    canceledEngineDownloads += id
+                    browser.cancelDownload(id)
+                }
+                end("The download was canceled.")
+            }
+        }
+
+        /** Ends it for whoever follows it, unless it already ended. Main thread. */
+        fun end(error: String) {
+            if (!state.value.ended) state.value = state.value.copy(bytesPerSecond = 0L, error = error)
+        }
+    }
+
+    private fun onMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block)
+    }
+
+    /**
+     * The app's download list fetches most files itself, with the tab's cookies. A file only this
+     * page can produce goes to the engine instead: one sent for a form (not a GET), or one at an
+     * address an active service worker of the page's site covers, which may make the file on the
+     * spot (Telegram Web does) or add what the request needs: fetched again from the network, that
+     * address may give something else. Such a download then ends with the tab. When the page cannot
+     * say in time, the engine takes it: it can fetch anything the page could.
+     */
     private fun downloadClient() =
         object : CefriumDownloadClient {
             override fun onBeforeDownload(
@@ -1019,8 +1099,87 @@ internal class CefriumBrowserPage private constructor(
                 item: CefriumBrowser.DownloadItem,
                 callback: CefriumBrowser.BeforeDownloadCallback,
             ) {
-                callback.cancel()
-                events?.onDownload(item.url.orEmpty(), item.mimeType, item.suggestedName, item.totalBytes)
+                val url = item.url.orEmpty()
+                // Answered once: a late page answer after the time limit is dropped.
+                val decided = java.util.concurrent.atomic.AtomicBoolean(false)
+                val viaApp = {
+                    if (decided.compareAndSet(false, true)) {
+                        callback.cancel()
+                        events?.onDownload(url, item.mimeType, item.suggestedName, item.totalBytes)
+                    }
+                }
+                val viaEngine = {
+                    if (decided.compareAndSet(false, true)) {
+                        val handler = events
+                        val download = CefriumEngineDownload(item.id, url, item.mimeType, item.suggestedName, item.totalBytes)
+                        // Registered first: the engine's first update may come as soon as it is allowed.
+                        engineDownloads[item.id] = download
+                        val path = if (closed || handler == null) null else runCatching { handler.onEngineDownload(download) }
+                            .onFailure { AppLogger.w(PAGE_TAG, "Could not take the page's download: ${it.message}") }
+                            .getOrNull()
+                        // Not recorded (the list says why) or stopped meanwhile: dropped, never fetched again by GET.
+                        if (path == null || engineDownloads[item.id] !== download) {
+                            engineDownloads.remove(item.id, download)
+                            callback.cancel()
+                            download.end("The download did not start.")
+                        } else {
+                            callback.allow(path)
+                        }
+                    }
+                }
+                onMain {
+                    val method = item.method
+                    val web = url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
+                    when {
+                        closed || !web || events?.takesEngineDownloads != true -> viaApp()
+                        method != null && !method.equals("GET", ignoreCase = true) -> viaEngine()
+                        // One check at a time: while one goes unanswered, the engine takes the rest.
+                        serviceWorkerCheckOut -> viaEngine()
+                        else -> {
+                            serviceWorkerCheckOut = true
+                            main.postDelayed({ if (!decided.get()) viaEngine() }, SERVICE_WORKER_CHECK_MS)
+                            val expression = "($SERVICE_WORKER_SCOPE_SCRIPT)(${JSONObject.quote(url)})"
+                            val params = JSONObject().put("expression", expression).put("awaitPromise", true)
+                                .put("returnByValue", true).toString()
+                            callDevTools("Runtime.evaluate", params) { ok, json ->
+                                serviceWorkerCheckOut = false
+                                val (value, notRun) = if (ok) evaluateResultValue(json) else (null to true)
+                                val answer = if (notRun) null else runCatching {
+                                    org.json.JSONTokener(value.orEmpty()).nextValue() as? Boolean
+                                }.getOrNull()
+                                // No answer (busy, or the page moving on): the engine fetches it as the page would.
+                                if (answer == false) viaApp() else viaEngine()
+                            }
+                        }
+                    }
+                }
+            }
+
+            override fun onDownloadUpdated(browser: CefriumBrowser, item: CefriumBrowser.DownloadItem) {
+                onMain {
+                    if (item.id in canceledEngineDownloads) {
+                        // Finished before the cancel reached the engine: the app no longer wants the file.
+                        val finished = item.fullPath?.takeIf { item.isComplete && it.isNotBlank() }
+                        if (finished != null) fileRemover.execute { runCatching { java.io.File(finished).delete() } }
+                        if (item.isComplete || item.isCanceled || item.isInterrupted) canceledEngineDownloads.remove(item.id)
+                        return@onMain
+                    }
+                    val download = engineDownloads[item.id] ?: return@onMain
+                    val total = item.totalBytes.takeIf { it > 0L } ?: -1L
+                    val progress = when {
+                        item.isComplete -> EngineDownloadProgress(item.receivedBytes, total, complete = true)
+                        item.isCanceled -> EngineDownloadProgress(item.receivedBytes, total, error = "The page's download was canceled.")
+                        item.isInterrupted -> EngineDownloadProgress(item.receivedBytes, total,
+                            error = "The page's download stopped (${item.interruption?.name?.lowercase() ?: "interrupted"}).")
+                        else -> EngineDownloadProgress(item.receivedBytes, total, item.currentSpeed.coerceAtLeast(0L), item.isPaused)
+                    }
+                    if (progress.ended) {
+                        engineDownloads.remove(item.id)
+                        // Its part file goes with it: the app does not resume it.
+                        if (item.isInterrupted && !item.isCanceled) runCatching { browser.cancelDownload(item.id) }
+                    }
+                    download.state.value = progress
+                }
             }
         }
 

@@ -159,6 +159,13 @@ internal interface BrowserPageEvents {
     /** A window from [onCreateWindow] closed itself. */
     fun onCloseWindow(popup: EngineBrowserPage)
     fun onDownload(url: String, mimeType: String?, suggestedName: String?, contentLength: Long)
+    /** Whether [onEngineDownload] takes downloads; if not, every download goes to [onDownload] at once. */
+    val takesEngineDownloads: Boolean get() = false
+    /**
+     * A download only the engine can fetch ([EngineDownload]); the path it is to write the file
+     * to, or null when it could not be recorded (the reason is already recorded): it is then dropped.
+     */
+    fun onEngineDownload(download: EngineDownload): String? = null
     /** A call to one of the app's script objects (download, async result, text selection). Any thread. */
     fun onScriptBridge(bridge: String, method: String, args: JSONArray)
     /**
@@ -166,4 +173,35 @@ internal interface BrowserPageEvents {
      * webRequest rules), as WebView's shouldInterceptRequest. Background thread, may block.
      */
     fun interceptRequest(request: WebResourceRequest): WebResourceResponse?
+}
+
+/** How far a download the engine carries out ([EngineDownload]) has come. */
+internal data class EngineDownloadProgress(
+    val receivedBytes: Long,
+    /** -1 while unknown. */
+    val totalBytes: Long,
+    val bytesPerSecond: Long = 0L,
+    val paused: Boolean = false,
+    /** The file is written in full at the path the app gave. */
+    val complete: Boolean = false,
+    /** Why it stopped short; null while it goes on or once it is complete. */
+    val error: String? = null,
+) {
+    val ended: Boolean get() = complete || error != null
+}
+
+/**
+ * A download only the engine can fetch, so the app's own downloader cannot fetch it again: a file the
+ * page's service worker makes on the spot (Telegram Web's), or one a form posts for. The engine
+ * writes it to the path [BrowserPageEvents.onEngineDownload] gives; [progress] follows it there.
+ * It ends with the tab that started it.
+ */
+internal interface EngineDownload {
+    val url: String
+    val mimeType: String?
+    val suggestedName: String?
+    val progress: kotlinx.coroutines.flow.StateFlow<EngineDownloadProgress>
+    fun pause()
+    fun resume()
+    fun cancel()
 }
