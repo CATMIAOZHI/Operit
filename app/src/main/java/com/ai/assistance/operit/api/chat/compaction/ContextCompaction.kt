@@ -4,6 +4,7 @@ import com.ai.assistance.operit.api.chat.llmprovider.HttpStatusCodeException
 import com.ai.assistance.operit.api.chat.prediction.ComposerPredictionSnapshot
 import com.ai.assistance.operit.core.chat.hooks.PromptTurn
 import com.ai.assistance.operit.core.chat.hooks.PromptTurnKind
+import com.ai.assistance.operit.core.chat.hooks.sourceRows
 import com.ai.assistance.operit.data.model.ChatMessage
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.AbstractCoroutineContextElement
@@ -24,12 +25,13 @@ object ContextCompaction {
     /** The kept part never takes more than this share of the compaction line. */
     private const val KEEP_SHARE = 0.2
     /**
-     * Share of the compaction line at which a summary starts in the background. The rest of the
-     * way to the line is the room the chat keeps going in while it is written; it is held and
-     * swapped in at the line (earlier would throw away the prompt cache), and only a chat that
-     * reaches the line before it is written waits for it.
+     * Tokens before the compaction line at which a summary starts in the background (OpenCode's
+     * lead). Writing one takes 30–60 s, and how far the chat grows in that time depends on its
+     * steps, not on the window, so the lead is fixed. The summary is held and swapped in at the
+     * line (earlier would throw away the prompt cache); only a chat that reaches the line before
+     * it is written waits for it.
      */
-    const val PRECOMPUTE_RATIO = 0.85
+    private const val PRECOMPUTE_LEAD = 60_000
     /** Background summaries that may fail before none starts again until the next compaction. */
     const val PRECOMPUTE_MAX_FAILURES = 2
     /**
@@ -46,7 +48,49 @@ object ContextCompaction {
 
     fun keepTokens(ceiling: Int): Int = minOf(KEEP_TOKENS, (ceiling * KEEP_SHARE).toInt()).coerceAtLeast(0)
 
+    /**
+     * Where a background summary starts, in tokens, for a compaction line at [ceiling]: [PRECOMPUTE_LEAD]
+     * before it, and on a small window no further than a summary can still go in at the line. It
+     * leaves [keepTokens] word for word after it and the chat grows by the lead until the line, so the
+     * lead is at most [heldTailLimit] less that.
+     */
+    fun precomputeFrom(ceiling: Int): Int {
+        if (ceiling <= 0) return 0
+        val room = (heldTailLimit(ceiling) - keepTokens(ceiling)).coerceAtLeast(0)
+        return ceiling - minOf(PRECOMPUTE_LEAD, room)
+    }
+
+    /** [precomputeFrom] as a share of [maxTokens], for a line at [threshold] of it. */
+    fun precomputeShare(maxTokens: Int, threshold: Double): Double {
+        if (maxTokens <= 0) return threshold
+        val ceiling = (maxTokens.toDouble() * threshold).coerceIn(0.0, Int.MAX_VALUE.toDouble()).toInt()
+        return precomputeFrom(ceiling).toDouble() / maxTokens
+    }
+
     fun heldTailLimit(ceiling: Int): Int = (ceiling * HELD_TAIL_SHARE).toInt().coerceAtLeast(0)
+
+    /**
+     * Where the saved rows a held summary leaves word for word ([kept]) start in a request
+     * [history]: between the system turns at its start ([leading]) and the turn's own part
+     * ([start]), every turn before that index came only from rows the summary covers ([dropped]),
+     * and every turn from it on only from kept rows. Null when a turn there was not made from saved
+     * rows, came from both sides (a merge across the cut), or when nothing would be left out.
+     */
+    fun heldCut(history: List<PromptTurn>, leading: Int, start: Int, dropped: Set<Long>, kept: Set<Long>): Int? {
+        if (leading < 0 || start > history.size || leading >= start) return null
+        var cut = -1
+        for (index in leading until start) {
+            val rows = history[index].sourceRows() ?: return null
+            if (cut < 0) {
+                if (rows.all { it in dropped }) continue
+                if (rows.all { it in kept }) cut = index else return null
+            } else if (!rows.all { it in kept }) {
+                return null
+            }
+        }
+        if (cut < 0) cut = start
+        return cut.takeIf { it > leading }
+    }
 
     /**
      * Where the latest reply of a request starts: inside a turn, a summary covers everything before

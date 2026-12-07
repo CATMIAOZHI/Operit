@@ -1,6 +1,8 @@
 package com.ai.assistance.operit.api.chat
 
 import com.ai.assistance.operit.core.chat.hooks.PromptTurn
+import com.ai.assistance.operit.core.chat.hooks.sameWithoutPromptSource
+import com.ai.assistance.operit.core.chat.hooks.withoutPromptSource
 import com.ai.assistance.operit.data.model.ToolPrompt
 import com.ai.assistance.operit.data.stats.ProviderUsageSnapshot
 import com.ai.assistance.operit.util.ContentFingerprint
@@ -44,10 +46,12 @@ internal class RequestInputUsage(
             val kept = history[index]
             val next = nextHistory[index]
             if (next.kind != kept.kind || next.toolName != kept.toolName || next.content.length != kept.content.length ||
-                next.metadata != kept.metadata || ContentFingerprint.of(next.content) != kept.content) return null
+                !next.metadata.sameWithoutPromptSource(kept.metadata) || ContentFingerprint.of(next.content) != kept.content) return null
         }
         return actual to history.size
     }
 
-    private fun keyOf(turn: PromptTurn) = TurnKey(turn.kind, turn.toolName, turn.metadata, ContentFingerprint.of(turn.content))
+    // Where a turn came from is not part of what the server counted.
+    private fun keyOf(turn: PromptTurn) =
+        TurnKey(turn.kind, turn.toolName, turn.metadata.withoutPromptSource(), ContentFingerprint.of(turn.content))
 }

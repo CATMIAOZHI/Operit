@@ -1500,6 +1500,10 @@ object AIMessageManager {
                             content = message.content
                         )
                     else -> null
+                }?.let {
+                    // Which saved row it came from, so a turn compacting midway can keep the rows after
+                    // a summary word for word (see EnhancedAIService.compactWithinTurn).
+                    it.copy(metadata = it.metadata + (com.ai.assistance.operit.core.chat.hooks.PROMPT_SOURCE_ROWS to message.timestamp.toString()))
                 }
                 if (message.displayMode == com.ai.assistance.operit.data.model.ChatMessageDisplayMode.ASSISTANT_INTERMEDIATE) {
                     turn?.copy(metadata = turn.metadata + mapOf(

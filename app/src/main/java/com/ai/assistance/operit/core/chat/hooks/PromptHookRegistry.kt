@@ -261,11 +261,13 @@ object PromptHookRegistry {
             } else {
                 current.metadata + mutation.metadata
             }
+        // A turn a hook rewrote is no longer just its saved rows, so it no longer names them.
+        val given by lazy(LazyThreadSafetyMode.NONE) { current.chatHistory + current.preparedHistory }
         return current.copy(
             rawInput = mutation.rawInput ?: current.rawInput,
             processedInput = mutation.processedInput ?: current.processedInput,
-            chatHistory = mutation.chatHistory ?: current.chatHistory,
-            preparedHistory = mutation.preparedHistory ?: current.preparedHistory,
+            chatHistory = mutation.chatHistory?.keepingSourcesOf(given) ?: current.chatHistory,
+            preparedHistory = mutation.preparedHistory?.keepingSourcesOf(given) ?: current.preparedHistory,
             systemPrompt = mutation.systemPrompt ?: current.systemPrompt,
             toolPrompt = mutation.toolPrompt ?: current.toolPrompt,
             availableTools = mutation.availableTools ?: current.availableTools,

@@ -130,6 +130,8 @@ class EnhancedAIService private constructor(
         private const val TAG = "EnhancedAIService"
         /** How long a stop waits for the providers' streams to end before the chat moves on to a new service. */
         private const val STREAM_STOP_WAIT_MS = 10_000L
+        /** A turn waiting this long for a summary shows it is compacting; a shorter wait shows nothing. */
+        private const val SUMMARIZING_SHOWN_AFTER_MS = 300L
         /** A compacted background reading run keeps this share of its trigger free for the next pages. */
         private const val IN_PLACE_ROOM = 0.7
         /** Share of the compaction line the summary request of an in-place compaction may take. */
@@ -1231,10 +1233,11 @@ class EnhancedAIService private constructor(
     private class TurnOverCompactionLine : Exception("The request is over the compaction line")
 
     /**
-     * Compaction inside a main chat's turn, after OpenCode: from the precompute share of the line a
-     * summary is written in the background and held; only a request at the line swaps one in,
-     * waiting for it when it is not written yet. The first covers the chat before the turn; later
-     * ones also cover the turn's finished steps, so a long turn compacts as often as it needs.
+     * Compaction inside a main chat's turn, after OpenCode: from [ContextCompaction.precomputeFrom]
+     * on, the chat's summary is written in the background and held, the same one a send between
+     * turns uses; only a request at the line swaps one in, waiting for it when it is not written
+     * yet. The first covers the chat before the turn; later ones also cover the turn's finished
+     * steps, so a long turn compacts as often as it needs.
      * Returns the new history, or null when nothing was swapped in.
      */
     private suspend fun compactTurn(
@@ -1247,17 +1250,16 @@ class EnhancedAIService private constructor(
         maxTokens: Int,
         measure: suspend (List<PromptTurn>) -> Double,
     ): List<PromptTurn>? {
-        if (ratio < threshold * com.ai.assistance.operit.api.chat.compaction.ContextCompaction.PRECOMPUTE_RATIO) return null
-        val tailLimit = com.ai.assistance.operit.api.chat.compaction.ContextCompaction.heldTailLimit(
-            (maxTokens.toDouble() * threshold).coerceIn(0.0, Int.MAX_VALUE.toDouble()).toInt(),
-        )
+        if (ratio < com.ai.assistance.operit.api.chat.compaction.ContextCompaction.precomputeShare(maxTokens, threshold)) return null
+        val ceiling = (maxTokens.toDouble() * threshold).coerceIn(0.0, Int.MAX_VALUE.toDouble()).toInt()
+        val tailLimit = com.ai.assistance.operit.api.chat.compaction.ContextCompaction.heldTailLimit(ceiling)
         val beforeTurn = compactor.beforeTurnPending && beforeTurnCompactable(execution, history)
         if (ratio < threshold) {
-            // Also in a turn Orbit runs in the background: a summary written ahead of the chat before
-            // it is kept for the next turn when this one ends below the line, so it is not lost.
             if (beforeTurn) {
-                compactor.prepare()
+                // The chat's own summary, kept when the turn ends below the line: none is wasted.
+                compactor.prepare(ceiling)
             } else {
+                // Only once the chat before the turn is summarized: the turn's own steps outgrow it.
                 com.ai.assistance.operit.api.chat.compaction.ContextCompaction.stepAnchor(history)
                     ?.let { compactor.prepareSteps(history, it, tailLimit) }
             }
@@ -1265,9 +1267,13 @@ class EnhancedAIService private constructor(
         }
         var current = history
         if (beforeTurn) {
-            compactWithinTurn(execution, chatId, compactor, history)?.let { compacted ->
+            // The request the held summary was checked with is not measured again.
+            var measuredUnder: List<PromptTurn>? = null
+            compactWithinTurn(execution, chatId, compactor, history, ceiling) { request ->
+                (measure(request) < threshold).also { if (it) measuredUnder = request }
+            }?.let { compacted ->
                 current = compacted
-                if (measure(compacted) < threshold) return compacted
+                if (compacted === measuredUnder || measure(compacted) < threshold) return compacted
             }
         }
         return compactSteps(execution, chatId, compactor, current, tailLimit) ?: current.takeIf { it !== history }
@@ -1284,15 +1290,23 @@ class EnhancedAIService private constructor(
 
     /** Shows that the turn waits for a summary while [block] runs. */
     private suspend fun <T> whileSummarizing(block: suspend () -> T): T {
-        withContext(Dispatchers.Main) {
-            _inputProcessingState.value = InputProcessingState.Summarizing(context.getString(R.string.chat_compressing_history))
-        }
-        try {
-            return block()
-        } finally {
-            withContext(Dispatchers.Main + NonCancellable) {
-                if (_inputProcessingState.value is InputProcessingState.Summarizing) {
-                    _inputProcessingState.value = InputProcessingState.Processing(context.getString(R.string.enhanced_processing_message))
+        // Shown only once it really waits: a summary that is already written goes in without a flash.
+        val shown = java.util.concurrent.atomic.AtomicBoolean(false)
+        return kotlinx.coroutines.coroutineScope {
+            val show = launch(Dispatchers.Main) {
+                kotlinx.coroutines.delay(SUMMARIZING_SHOWN_AFTER_MS)
+                _inputProcessingState.value = InputProcessingState.Summarizing(context.getString(R.string.chat_compressing_history))
+                shown.set(true)
+            }
+            try {
+                block()
+            } finally {
+                withContext(Dispatchers.Main + NonCancellable) {
+                    show.cancel()
+                    show.join()
+                    if (shown.get() && _inputProcessingState.value is InputProcessingState.Summarizing) {
+                        _inputProcessingState.value = InputProcessingState.Processing(context.getString(R.string.enhanced_processing_message))
+                    }
                 }
             }
         }
@@ -1335,28 +1349,68 @@ class EnhancedAIService private constructor(
 
     /**
      * Swaps the conversation before this turn for its summary, keeping the system prompt and the
-     * turn's own part word for word; waits for the summary when it is not written yet. Null when
-     * there is none (or it failed), leaving the history as it was.
+     * turn's own part word for word; waits for the summary when it is not written yet. The chat's
+     * held summary goes in where it was written for, with the rows after it kept as they were sent
+     * (OpenCode); without one that fits, or where the request cannot be cut at those rows, the whole
+     * chat before the turn is summarized. The held one goes in only when the request made with it
+     * comes [underLine]. Null when there is none (or it failed), leaving the history as it was.
      */
     private suspend fun compactWithinTurn(
         execution: MessageExecutionContext,
         chatId: String?,
         compactor: com.ai.assistance.operit.api.chat.compaction.TurnCompactor,
         history: List<PromptTurn>,
+        ceiling: Int,
+        underLine: suspend (List<PromptTurn>) -> Boolean,
     ): List<PromptTurn>? {
         val start = execution.turnStart
         if (start < 0 || start > history.size) return null
         val leading = history.subList(0, start).takeWhile { it.kind == PromptTurnKind.SYSTEM }
         if (leading.size >= start && !execution.turnMergedEarlier) return null
-        val summary = compactor.takeReady() ?: whileSummarizing { compactor.await() }
-        if (summary.isNullOrBlank()) return null
+        // Earlier messages merged into the turn's own leave no clean place to cut.
+        val plan = if (execution.turnMergedEarlier) null else {
+            compactor.planHeld(ceiling) { dropped, kept ->
+                com.ai.assistance.operit.api.chat.compaction.ContextCompaction.heldCut(history, leading.size, start, dropped, kept)
+            }
+        }
+        var heldRequest: List<PromptTurn>? = null
+        val takeHeld: suspend (com.ai.assistance.operit.api.chat.compaction.TurnCompactor.HeldCut) -> String? = { cut ->
+            compactor.takeHeld(cut) { text ->
+                val request = leading + PromptTurn(PromptTurnKind.SUMMARY, text) + history.subList(cut.index, history.size)
+                underLine(request).also { if (it) heldRequest = request }
+            }
+        }
+        var held = plan?.takeIf { !it.pending }?.let { takeHeld(it) }
+        var summary: String? = null
+        if (held.isNullOrBlank()) {
+            summary = compactor.takeReady()
+            // Waiting for the held one and, when it cannot go in, for the whole chat's: one wait shown.
+            if (summary == null) whileSummarizing {
+                if (plan?.pending == true) held = takeHeld(plan)
+                if (held.isNullOrBlank()) summary = compactor.takeReady() ?: compactor.await()
+            }
+        }
+        val heldText = held
+        if (plan != null && !heldText.isNullOrBlank()) {
+            val compacted = heldRequest ?: (leading + PromptTurn(PromptTurnKind.SUMMARY, heldText) + history.subList(plan.index, history.size))
+            com.ai.assistance.operit.core.chat.OrbitDevRecorder.event(
+                chatId, com.ai.assistance.operit.core.chat.OrbitDevRecorder.EVENT_COMPACT,
+                context.getString(R.string.orbit_dev_event_compact_before_turn, plan.index - leading.size, heldText.length),
+            )
+            execution.turnStart = leading.size + 1 + (start - plan.index)
+            execution.conversationHistory.clear()
+            execution.conversationHistory.addAll(compacted)
+            return compacted
+        }
+        val summaryText = summary
+        if (summaryText.isNullOrBlank()) return null
         // The unanswered messages merged into the turn's own are in the summary now: only its own stays.
         val own = execution.turnOwnMessage?.takeIf { execution.turnMergedEarlier && history.getOrNull(start)?.kind == PromptTurnKind.USER }
         val turn = history.subList(start, history.size).let { if (own != null) listOf(own) + it.drop(1) else it }
-        val compacted = leading + PromptTurn(PromptTurnKind.SUMMARY, summary) + turn
+        val compacted = leading + PromptTurn(PromptTurnKind.SUMMARY, summaryText) + turn
         com.ai.assistance.operit.core.chat.OrbitDevRecorder.event(
             chatId, com.ai.assistance.operit.core.chat.OrbitDevRecorder.EVENT_COMPACT,
-            context.getString(R.string.orbit_dev_event_compact_before_turn, start - leading.size, summary.length),
+            context.getString(R.string.orbit_dev_event_compact_before_turn, start - leading.size, summaryText.length),
         )
         execution.turnStart = leading.size + 1
         execution.turnMergedEarlier = false
@@ -1967,7 +2021,7 @@ class EnhancedAIService private constructor(
                     }
                     val initialRatio = if (maxTokens > 0) initialWindow.toDouble() / maxTokens else 0.0
                     if (initialCompactor != null &&
-                        initialRatio >= tokenUsageThreshold * com.ai.assistance.operit.api.chat.compaction.ContextCompaction.PRECOMPUTE_RATIO
+                        initialRatio >= com.ai.assistance.operit.api.chat.compaction.ContextCompaction.precomputeShare(maxTokens, tokenUsageThreshold)
                     ) {
                         // Same as between tool calls: held from the precompute share on, swapped in at the line.
                         val measureRequest: suspend (List<PromptTurn>) -> Double = { prepared ->
@@ -3416,7 +3470,7 @@ class EnhancedAIService private constructor(
                         !com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator.getInstance(this@EnhancedAIService.context).isAgent(chatId)
                 }
                 if (turnCompactor != null &&
-                    usageRatio >= tokenUsageThreshold * com.ai.assistance.operit.api.chat.compaction.ContextCompaction.PRECOMPUTE_RATIO
+                    usageRatio >= com.ai.assistance.operit.api.chat.compaction.ContextCompaction.precomputeShare(maxTokens, tokenUsageThreshold)
                 ) {
                     val compacted = compactTurn(
                         context, chatId, turnCompactor, currentChatHistory, usageRatio, tokenUsageThreshold, maxTokens,

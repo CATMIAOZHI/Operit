@@ -145,18 +145,28 @@ internal fun OrbitContextPage(orbit: OrbitProfile, onBack: () -> Unit) {
                     compactRunning = true
                     compactResult = null
                     val succeeded = kotlinx.coroutines.CompletableDeferred<Unit>()
-                    core.getMessageCoordinationDelegate().manuallySummarizeConversation(orbit.chatId) {
+                    // Already being compacted (also in the floating window): a note says so, nothing failed.
+                    val busy = kotlinx.coroutines.CompletableDeferred<Unit>()
+                    core.getMessageCoordinationDelegate().manuallySummarizeConversation(
+                        orbit.chatId, onBusy = { busy.complete(Unit) },
+                    ) {
                         succeeded.complete(Unit)
                     }
                     scope.launch {
                         try {
                             // Wait for the compaction to start, then for it to end. Success is
                             // reported just after the busy flag drops, so give it a moment.
-                            withTimeoutOrNull(5_000) { core.isSummarizing.first { it } }
+                            withTimeoutOrNull(5_000) {
+                                while (!busy.isCompleted && !core.isSummarizing.value) kotlinx.coroutines.delay(50)
+                            }
+                            if (busy.isCompleted) return@launch
                             core.isSummarizing.first { !it }
                             val done = withTimeoutOrNull(2_000) { succeeded.await() } != null
-                            compactResult = if (done) R.string.orbit_context_compact_done
-                                else R.string.orbit_context_compact_failed
+                            compactResult = when {
+                                done -> R.string.orbit_context_compact_done
+                                busy.isCompleted -> null
+                                else -> R.string.orbit_context_compact_failed
+                            }
                         } finally { compactRunning = false }
                     }
                 },
