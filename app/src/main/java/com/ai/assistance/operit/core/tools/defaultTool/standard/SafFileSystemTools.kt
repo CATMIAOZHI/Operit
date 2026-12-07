@@ -122,6 +122,93 @@ class SafFileSystemTools(
         return DocumentsContract.buildDocumentUriUsingTree(baseTreeUri, currentDocId)
     }
 
+    private sealed interface ChildLookup {
+        data class Found(val uri: Uri) : ChildLookup
+        data object Missing : ChildLookup
+    }
+
+    /** A provider still loading, or reporting an error, has not said what is there. */
+    private fun android.database.Cursor.unsettled(): Boolean {
+        val extras = extras ?: return false
+        return extras.getBoolean(DocumentsContract.EXTRA_LOADING, false) ||
+            extras.containsKey(DocumentsContract.EXTRA_ERROR)
+    }
+
+    /** [name] in [parentUri]'s listing; null when the listing could not be read. */
+    private fun findChild(parentUri: Uri, name: String): ChildLookup? = try {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(parentUri, DocumentsContract.getDocumentId(parentUri))
+        contentResolver.query(
+            childrenUri,
+            arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+            null, null, null,
+        )?.use { cursor ->
+            // A listing still loading (a cloud provider) or without the columns asked for cannot say what is missing.
+            if (cursor.unsettled()) return@use null
+            val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            if (idIdx < 0 || nameIdx < 0) return@use null
+            var found: ChildLookup = ChildLookup.Missing
+            while (cursor.moveToNext()) {
+                if (!cursor.isNull(nameIdx) && cursor.getString(nameIdx) == name) {
+                    val id = if (!cursor.isNull(idIdx)) cursor.getString(idIdx) else null
+                    found = id?.let { ChildLookup.Found(DocumentsContract.buildDocumentUriUsingTree(parentUri, it)) } ?: return@use null
+                    break
+                }
+            }
+            found
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * Whether the provider still has the document at [uri]: true when it answers a query for it, false
+     * when it says there is none ("not found"), null when it could not be asked or gave no answer.
+     */
+    private fun documentRow(uri: Uri): Boolean? = try {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            when {
+                it.unsettled() -> null
+                it.moveToFirst() -> true
+                // No row is not a "not found": some providers answer that way while unavailable.
+                else -> null
+            }
+        }
+    } catch (_: java.io.FileNotFoundException) {
+        false
+    } catch (_: Exception) {
+        null
+    }
+
+    private suspend fun locateDocument(path: String, environment: String?): ChildLookup? {
+        val treeUri = resolveTreeUriFromEnvironment(environment) ?: return null
+        val authority = treeUri.authority ?: return null
+        val treeId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return null
+        val baseTreeUri = DocumentsContract.buildTreeDocumentUri(authority, treeId)
+        var current = DocumentsContract.buildDocumentUriUsingTree(baseTreeUri, treeId)
+        for (segment in normalizeAbsolutePath(path).trim('/').split('/').filter { it.isNotEmpty() }) {
+            current = when (val child = findChild(current, segment)) {
+                is ChildLookup.Found -> child.uri
+                else -> return child
+            }
+        }
+        return ChildLookup.Found(current)
+    }
+
+    /**
+     * `content://<folder document uri>/<name>`, the form write_file creates [name] in, split into the
+     * folder's uri and the name; null for a document's own uri (its last part is not a name in a folder).
+     */
+    private fun syntheticChildOrNull(path: String): Pair<Uri, String>? {
+        val (parentStr, name) = splitSyntheticChildPath(path) ?: return null
+        val parentUri = runCatching { Uri.parse(parentStr) }.getOrNull() ?: return null
+        if (runCatching { DocumentsContract.getDocumentId(parentUri) }.isSuccess) return parentUri to name
+        // A bare tree uri (content://<authority>/tree/<id>), which write_file also creates in: its root folder.
+        val segments = parentUri.pathSegments
+        if (segments.size == 2 && segments[0] == "tree") return toTreeDocumentUri(parentUri)?.let { it to name }
+        return null
+    }
+
     private fun splitParentAndNameForAbsolutePath(path: String): Pair<String, String>? {
         val abs = normalizeAbsolutePath(path)
         if (abs == "/") return null
@@ -1244,8 +1331,23 @@ class SafFileSystemTools(
         val path = tool.parameters.find { it.name == "path" }?.value ?: ""
         val environment = tool.parameters.find { it.name == "environment" }?.value
         val envLabel = resolveEnvLabel(environment)
-        val uri = resolveSafPathToDocumentUriOrNull(path, environment)
-            ?: return ToolResult(toolName = tool.name, success = false, result = StringResultData(""), error = "Invalid repository path: $path")
+        val synthetic = if (isContentUri(path)) syntheticChildOrNull(path) else null
+        // Found by name in its folder's listing: the document was there a moment ago.
+        val listed = !isContentUri(path) || synthetic != null
+        // Looked up by name: missing when the folder lists no such name (write_file then makes it);
+        // unknown when a listing cannot be read.
+        val found = when {
+            !isContentUri(path) -> locateDocument(path, environment)
+            synthetic != null -> findChild(synthetic.first, synthetic.second)
+            else -> resolveSafPathToDocumentUriOrNull(path, environment)?.let { ChildLookup.Found(it) }
+        }
+        val uri = when (found) {
+            is ChildLookup.Found -> found.uri
+            ChildLookup.Missing -> return ToolResult(toolName = tool.name, success = true,
+                result = FileExistsData(path = path, exists = false, env = envLabel), error = "")
+            null -> return ToolResult(toolName = tool.name, success = false, result = StringResultData(""),
+                error = "Invalid repository path, or a folder on it could not be read: $path")
+        }
 
         return withContext(Dispatchers.IO) {
             try {
@@ -1277,7 +1379,12 @@ class SafFileSystemTools(
                     )
                 }
 
-                val pfd = contentResolver.openFileDescriptor(uri, "r")
+                // "Not found" on opening is answered below by whether the document is still there.
+                val pfd = try {
+                    contentResolver.openFileDescriptor(uri, "r")
+                } catch (_: java.io.FileNotFoundException) {
+                    null
+                }
                 if (pfd != null) {
                     val size = pfd.statSize
                     pfd.close()
@@ -1291,24 +1398,24 @@ class SafFileSystemTools(
                     )
                 }
 
-                val name = queryDisplayName(uri)
-                if (!name.isNullOrBlank()) {
-                    // -1: there, of unknown size.
-                    val size = querySize(uri) ?: -1L
-                    return@withContext ToolResult(
-                        toolName = tool.name,
-                        success = true,
-                        result = FileExistsData(path = path, exists = true, isDirectory = false, size = size, env = envLabel),
-                        error = ""
-                    )
-                }
-
-                ToolResult(toolName = tool.name, success = true, result = FileExistsData(path = path, exists = false, env = envLabel), error = "")
+                // Not opened: there (of unknown size, -1) if it was listed, described or still answers a
+                // query; missing only when the provider says it has no such document.
+                val row = if (listed || mime != null) true else documentRow(uri)
+                    ?: return@withContext ToolResult(toolName = tool.name, success = false, result = StringResultData(""),
+                        error = "Could not check $path: the repository did not answer")
+                ToolResult(
+                    toolName = tool.name,
+                    success = true,
+                    result = if (row) FileExistsData(path = path, exists = true, isDirectory = false,
+                        size = querySize(uri) ?: -1L, env = envLabel)
+                    else FileExistsData(path = path, exists = false, env = envLabel),
+                    error = ""
+                )
             } catch (e: Exception) {
                 ToolResult(
                     toolName = tool.name,
                     success = false,
-                    result = FileExistsData(path = path, exists = false, env = envLabel),
+                    result = StringResultData(""),
                     error = "Error checking file existence: ${e.message}"
                 )
             }

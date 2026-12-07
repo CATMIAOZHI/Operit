@@ -35,8 +35,10 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
         private const val TAG = "LinuxFileSystemTools"
     }
 
-    // 动态获取文件系统（支持SSH切换）
-    private val fs get() = getLinuxFileSystem()
+    // 动态获取文件系统（支持SSH切换）；a call pinned to one provider (see pinLinuxFileSystem) keeps it throughout.
+    private suspend fun fs(): com.ai.assistance.operit.terminal.provider.filesystem.FileSystemProvider =
+        kotlinx.coroutines.currentCoroutineContext()[PinnedLinuxFileSystem]?.provider { getLinuxFileSystem() }
+            ?: getLinuxFileSystem()
 
     /** 列出Linux目录中的文件 */
     override suspend fun listFiles(tool: AITool): ToolResult {
@@ -53,7 +55,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
         }
 
         return try {
-            if (!fs.exists(path)) {
+            if (!fs().exists(path)) {
                 return ToolResult(
                     toolName = tool.name,
                     success = false,
@@ -62,7 +64,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
                 )
             }
 
-            if (!fs.isDirectory(path)) {
+            if (!fs().isDirectory(path)) {
                 return ToolResult(
                     toolName = tool.name,
                     success = false,
@@ -71,7 +73,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
                 )
             }
 
-            val fileInfoList = fs.listDirectory(path)
+            val fileInfoList = fs().listDirectory(path)
             if (fileInfoList == null) {
                 return ToolResult(
                     toolName = tool.name,
@@ -126,7 +128,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
         }
 
         try {
-            if (!fs.exists(path)) {
+            if (!fs().exists(path)) {
                 return ToolResult(
                     toolName = tool.name,
                     success = false,
@@ -135,7 +137,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
                 )
             }
 
-            if (!fs.isFile(path)) {
+            if (!fs().isFile(path)) {
                 return ToolResult(
                     toolName = tool.name,
                     success = false,
@@ -159,7 +161,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
 
             // 检查文件是否是文本文件（如果启用了 text_only）
             if (textOnly) {
-                val sample = fs.readFileSample(path, 512)
+                val sample = fs().readFileSample(path, 512)
                 if (sample == null || !FileUtils.isTextLike(sample)) {
                     return ToolResult(
                         toolName = tool.name,
@@ -170,7 +172,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
                 }
             }
 
-            val content = fs.readFile(path)
+            val content = fs().readFile(path)
             if (content == null) {
                 return ToolResult(
                     toolName = tool.name,
@@ -180,7 +182,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
                 )
             }
 
-            val fileSize = fs.getFileSize(path)
+            val fileSize = fs().getFileSize(path)
             return ToolResult(
                 toolName = tool.name,
                 success = true,
@@ -218,7 +220,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
         }
 
         return try {
-            if (!fs.exists(path)) {
+            if (!fs().exists(path)) {
                 return ToolResult(
                     toolName = tool.name,
                     success = false,
@@ -227,7 +229,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
                 )
             }
 
-            if (!fs.isFile(path)) {
+            if (!fs().isFile(path)) {
                 return ToolResult(
                     toolName = tool.name,
                     success = false,
@@ -236,7 +238,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
                 )
             }
 
-            val bytes = fs.readFileBytes(path)
+            val bytes = fs().readFileBytes(path)
             if (bytes == null) {
                 return ToolResult(
                     toolName = tool.name,
@@ -247,7 +249,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
             }
 
             val base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-            val size = fs.getFileSize(path)
+            val size = fs().getFileSize(path)
 
             ToolResult(
                 toolName = tool.name,
@@ -286,28 +288,23 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
         }
 
         return try {
-            val exists = fs.exists(path)
-
-            if (!exists) {
-                return ToolResult(
+            // One look that tells "missing" from "could not tell" (exists() and getFileSize() say false
+            // and 0 for both); the same provider answers the whole check.
+            val stat = fs().statPath(path)
+                ?: return ToolResult(
                     toolName = tool.name,
-                    success = true,
-                    result = FileExistsData(path = path, exists = false, env = "linux"),
-                    error = ""
+                    success = false,
+                    result = StringResultData(""),
+                    error = "Could not check $path (the file system did not answer)"
                 )
-            }
-
-            val isDirectory = fs.isDirectory(path)
-            val size = fs.getFileSize(path)
-
             return ToolResult(
                 toolName = tool.name,
                 success = true,
                 result = FileExistsData(
                     path = path,
-                    exists = true,
-                    isDirectory = isDirectory,
-                    size = size,
+                    exists = stat.exists,
+                    isDirectory = stat.isDirectory,
+                    size = stat.size,
                     env = "linux"
                 ),
                 error = ""
@@ -317,13 +314,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
             return ToolResult(
                 toolName = tool.name,
                 success = false,
-                result = FileExistsData(
-                    path = path,
-                    exists = false,
-                    isDirectory = false,
-                    size = 0,
-                    env = "linux"
-                ),
+                result = StringResultData(""),
                 error = "Error checking file existence: ${e.message}"
             )
         }
@@ -344,7 +335,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
         }
 
         try {
-            if (!fs.exists(path)) {
+            if (!fs().exists(path)) {
                 return ToolResult(
                     toolName = tool.name,
                     success = false,
@@ -353,7 +344,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
                 )
             }
 
-            if (!fs.isFile(path)) {
+            if (!fs().isFile(path)) {
                 return ToolResult(
                     toolName = tool.name,
                     success = false,
@@ -371,12 +362,12 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
             }
 
             // 检查文件大小
-            val fileSize = fs.getFileSize(path)
+            val fileSize = fs().getFileSize(path)
             val maxFileSizeBytes = ToolExecutionLimits.MAX_FILE_READ_BYTES
 
             if (fileSize > maxFileSizeBytes) {
                 // 文件过大，读取限制大小
-                val content = fs.readFileWithLimit(path, maxFileSizeBytes.toInt())
+                val content = fs().readFileWithLimit(path, maxFileSizeBytes.toInt())
                 if (content == null) {
                     return ToolResult(
                         toolName = tool.name,
@@ -430,7 +421,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
         }
 
         return try {
-            if (!fs.exists(path)) {
+            if (!fs().exists(path)) {
                 return ToolResult(
                     toolName = tool.name,
                     success = false,
@@ -439,7 +430,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
                 )
             }
 
-            if (!fs.isFile(path)) {
+            if (!fs().isFile(path)) {
                 return ToolResult(
                     toolName = tool.name,
                     success = false,
@@ -449,7 +440,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
             }
 
             // 获取总行数
-            val totalLines = fs.getLineCount(path)
+            val totalLines = fs().getLineCount(path)
 
             // 计算实际的行号范围（行号从1开始）
             val startLine = maxOf(1, startLineParam).coerceIn(1, maxOf(1, totalLines))
@@ -459,7 +450,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
                     .coerceIn(startLine, maxOf(1, totalLines))
 
             val partContent = if (totalLines > 0) {
-                fs.readFileLines(path, startLine, endLine) ?: ""
+                fs().readFileLines(path, startLine, endLine) ?: ""
             } else {
                 ""
             }
@@ -525,7 +516,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
         }
 
         return try {
-            val result = fs.writeFile(path, content, append)
+            val result = fs().writeFile(path, content, append)
 
             if (!result.success) {
                 return ToolResult(
@@ -598,7 +589,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
         return try {
             // 解码base64内容
             val bytes = android.util.Base64.decode(base64Content, android.util.Base64.DEFAULT)
-            val result = fs.writeFileBytes(path, bytes)
+            val result = fs().writeFileBytes(path, bytes)
 
             if (!result.success) {
                 return ToolResult(
@@ -668,7 +659,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
         }
 
         return try {
-            if (!fs.exists(path)) {
+            if (!fs().exists(path)) {
                 return ToolResult(
                     toolName = tool.name,
                     success = false,
@@ -683,7 +674,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
                 )
             }
 
-            val result = fs.delete(path, recursive)
+            val result = fs().delete(path, recursive)
 
             if (!result.success) {
                 return ToolResult(
@@ -754,7 +745,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
         }
 
         return try {
-            if (!fs.exists(sourcePath)) {
+            if (!fs().exists(sourcePath)) {
                 return ToolResult(
                     toolName = tool.name,
                     success = false,
@@ -769,7 +760,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
                 )
             }
 
-            val result = fs.move(sourcePath, destPath)
+            val result = fs().move(sourcePath, destPath)
 
             if (!result.success) {
                 return ToolResult(
@@ -841,7 +832,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
         }
 
         return try {
-            val result = fs.copy(sourcePath, destPath, recursive)
+            val result = fs().copy(sourcePath, destPath, recursive)
 
             if (!result.success) {
                 return ToolResult(
@@ -911,7 +902,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
         }
 
         return try {
-            val result = fs.createDirectory(path, createParents)
+            val result = fs().createDirectory(path, createParents)
 
             if (!result.success) {
                 return ToolResult(
@@ -985,7 +976,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
 
         return try {
             ToolProgressBus.update(tool.name, -1f, "Searching...")
-            if (!fs.exists(basePath)) {
+            if (!fs().exists(basePath)) {
                 return ToolResult(
                     toolName = tool.name,
                     success = false,
@@ -994,7 +985,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
                 )
             }
 
-            if (!fs.isDirectory(basePath)) {
+            if (!fs().isDirectory(basePath)) {
                 val fileName = basePath.substringAfterLast('/')
                 val regex = globToRegex(pattern, caseInsensitive = false)
                 val files = if (regex.matches(fileName)) listOf(basePath) else emptyList()
@@ -1009,7 +1000,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
                 )
             }
 
-            val files = fs.findFiles(
+            val files = fs().findFiles(
                 basePath = basePath,
                 pattern = pattern,
                 maxDepth = -1,
@@ -1062,7 +1053,7 @@ class LinuxFileSystemTools(context: Context) : StandardFileSystemTools(context) 
         }
 
         return try {
-            val fileInfo = fs.getFileInfo(path)
+            val fileInfo = fs().getFileInfo(path)
             if (fileInfo == null) {
                 return ToolResult(
                     toolName = tool.name,

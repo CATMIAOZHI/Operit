@@ -1803,6 +1803,17 @@ fun registerAllTools(handler: AIToolHandler, context: Context) {
         ToolExecutionManager.currentToolRuntimeContext()?.permissionCheckedToolName == tool.name &&
             !tool.parameters.find { it.name == "path" }?.value.isNullOrBlank()
 
+    /** A model write in the terminal's Linux checks and writes on one file system, even if the session switches. */
+    suspend fun <T> onOneLinuxFileSystem(tool: AITool, block: suspend () -> T): T =
+        if (tool.parameters.find { it.name == "environment" }?.value.equals("linux", ignoreCase = true))
+            fileSystemTools.pinLinuxFileSystem(block)
+        else block()
+
+    fun <T> onOneLinuxFileSystem(tool: AITool, flow: kotlinx.coroutines.flow.Flow<T>): kotlinx.coroutines.flow.Flow<T> =
+        if (tool.parameters.find { it.name == "environment" }?.value.equals("linux", ignoreCase = true))
+            fileSystemTools.pinLinuxFileSystem(flow)
+        else flow
+
     /**
      * The model's own write_file never appends: adding at the end without reading the file let it pile
      * up repeats and contradictions. Refused outright rather than written without append, which could
@@ -1830,9 +1841,15 @@ fun registerAllTools(handler: AIToolHandler, context: Context) {
             "file_exists",
             listOfNotNull(ToolParameter("path", path), environment?.let { ToolParameter("environment", it) }),
         )
-        // Could not tell: the write itself reports what is wrong with the path.
-        val found = runCatching { fileSystemTools.fileExists(probe) }.getOrNull()
-            ?.takeIf { it.success }?.result as? FileExistsData ?: return null
+        // Could not tell whether it has text: nothing is written, so a check that failed never lets a
+        // file be replaced.
+        val checked = runCatching { fileSystemTools.fileExists(probe) }
+        (checked.exceptionOrNull() as? kotlinx.coroutines.CancellationException)?.let { throw it }
+        val found = checked.getOrNull()?.takeIf { it.success }?.result as? FileExistsData
+            ?: return buildToolErrorResult(tool, "Could not check whether $path already has text (" +
+                (checked.exceptionOrNull()?.message ?: checked.getOrNull()?.error?.takeIf { it.isNotBlank() } ?: "no answer") +
+                "), so nothing was written. Check the path and environment before trying again; if it keeps failing, " +
+                "tell the user.")
         if (!found.exists || (!found.isDirectory && found.size == 0L)) return null
         val head = "$path already exists, and write_file does not replace a file that has text. Nothing was written: "
         // As the file tools route it: anything but the terminal's Linux or an attached repository is the phone.
@@ -1965,9 +1982,11 @@ fun registerAllTools(handler: AIToolHandler, context: Context) {
                         var wrote = true
                         val result = if (!isModelWrite(tool)) fileSystemTools.writeFile(tool)
                         else modelWriteLock(tool).withLock {
-                            refuseModelOverwrite(tool)?.also { wrote = false } ?: run {
-                                kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                                fileSystemTools.writeFile(tool)
+                            onOneLinuxFileSystem(tool) {
+                                refuseModelOverwrite(tool)?.also { wrote = false } ?: run {
+                                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                                    fileSystemTools.writeFile(tool)
+                                }
                             }
                         }
                         // After any write tried, failed ones too (a file may be half written).
@@ -2269,7 +2288,7 @@ fun registerAllTools(handler: AIToolHandler, context: Context) {
                             return runBlocking {
                                 kotlinx.coroutines.withContext(Dispatchers.IO) {
                                     com.ai.assistance.operit.features.orbit.OrbitFolderGuard.refuseWrite(context, tool)
-                                } ?: fileSystemTools.applyFile(tool).last().also { com.ai.assistance.operit.features.orbit.OrbitFolderGuard.afterWrite(context, tool) }
+                                } ?: onOneLinuxFileSystem(tool, fileSystemTools.applyFile(tool)).last().also { com.ai.assistance.operit.features.orbit.OrbitFolderGuard.afterWrite(context, tool) }
                             }
                         }
 
@@ -2281,7 +2300,7 @@ fun registerAllTools(handler: AIToolHandler, context: Context) {
                                     com.ai.assistance.operit.features.orbit.OrbitFolderGuard.refuseWrite(context, tool)
                                 }
                                 if (refused != null) emit(refused)
-                                else emitAll(fileSystemTools.applyFile(tool).onCompletion { cause ->
+                                else emitAll(onOneLinuxFileSystem(tool, fileSystemTools.applyFile(tool)).onCompletion { cause ->
                                     if (cause == null) com.ai.assistance.operit.features.orbit.OrbitFolderGuard.afterWrite(context, tool)
                                 })
                             }
@@ -2300,7 +2319,8 @@ fun registerAllTools(handler: AIToolHandler, context: Context) {
             executor = { tool ->
                 runBlockingIoPreservingToolRuntimeContext {
                     com.ai.assistance.operit.features.orbit.OrbitFolderGuard.refuseWrite(context, tool)
-                        ?: fileSystemTools.createFile(tool).also { com.ai.assistance.operit.features.orbit.OrbitFolderGuard.afterWrite(context, tool) }
+                        ?: onOneLinuxFileSystem(tool) { fileSystemTools.createFile(tool) }
+                            .also { com.ai.assistance.operit.features.orbit.OrbitFolderGuard.afterWrite(context, tool) }
                 }
             }
     )
@@ -2320,7 +2340,10 @@ fun registerAllTools(handler: AIToolHandler, context: Context) {
                         // file in one go, so one chat's edit never rewrites the file over another's.
                         var tried = false
                         try {
-                            if (isModelWrite(tool)) modelWriteLock(tool).withLock { tried = true; fileSystemTools.editFile(tool) }
+                            if (isModelWrite(tool)) modelWriteLock(tool).withLock {
+                                tried = true
+                                onOneLinuxFileSystem(tool) { fileSystemTools.editFile(tool) }
+                            }
                             else { tried = true; fileSystemTools.editFile(tool) }
                         } finally {
                             // Once an edit was tried the file may have changed, so its indexes are refreshed even
