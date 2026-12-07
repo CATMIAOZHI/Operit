@@ -2277,6 +2277,8 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
                         tool.name,
                         if (before.preparing) {
                             "This download never started (its link could not be read in time). Open or click the link on the page again."
+                        } else if (before.status == BrowserDownloadStatus.FAILED && before.isEngineDownload()) {
+                            "The app cannot retry this browser download. See the download's error, then start the download again from the page."
                         } else if (before.status == BrowserDownloadStatus.FAILED) {
                             "This file came from the page itself and its data is gone (the app restarted). Download it from the page again."
                         } else {

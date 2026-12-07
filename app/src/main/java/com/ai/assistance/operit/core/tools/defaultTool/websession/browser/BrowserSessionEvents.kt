@@ -321,6 +321,10 @@ private fun StandardBrowserSessionTools.engineEvents(session: BrowserToolSession
             createDownloadListener(session).onDownloadStart(url, session.page.userAgent, disposition, mimeType, contentLength)
         }
 
+        override val takesEngineDownloads: Boolean get() = true
+
+        override fun onEngineDownload(download: EngineDownload): String? = startEngineManagedDownload(session, download)
+
         override fun onScriptBridge(bridge: String, method: String, args: JSONArray) {
             engineBridgeExecutor.execute {
                 runCatching {
