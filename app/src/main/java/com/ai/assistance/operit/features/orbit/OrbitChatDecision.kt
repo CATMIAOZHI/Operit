@@ -29,14 +29,13 @@ object OrbitChatDecision {
     fun record(chatId: String?, reason: String, silent: Boolean = false): Boolean {
         val turn = turns[chatId ?: return false] ?: return false
         if (!turn.accepting) return false
-        require(reason.length <= 300) { "reason must be at most 300 characters" }
         if (reason.isNotBlank()) turn.reason = reason.trim()
         if (silent) turn.silenceRequested = true
         return true
     }
 
     fun encode(outcome: String, reason: String, chatId: String = "", noticeAt: Long = 0L): String =
-        OrbitRunEntity.IN_CHAT + ":" + JSONObject().put("outcome", outcome).put("reason", reason.take(300)).apply {
+        OrbitRunEntity.IN_CHAT + ":" + JSONObject().put("outcome", outcome).put("reason", reason).apply {
             if (chatId.isNotBlank() && noticeAt > 0) put("chat", chatId).put("at", noticeAt)
         }
 
@@ -54,9 +53,17 @@ object OrbitChatDecision {
     fun failed(decision: String) = decision.startsWith(OrbitRunEntity.IN_CHAT + ":") &&
         runCatching { JSONObject(decision.substringAfter(':')).optString("outcome") == "failed" }.getOrDefault(false)
 
-    fun describe(context: Context, decision: String, name: String): String {
+    /**
+     * The outcome line and Orbit's reason. [maxReason] cuts a long reason (for a tool result, which
+     * has a size limit of its own); the run keeps it whole.
+     */
+    fun describe(context: Context, decision: String, name: String, maxReason: Int = Int.MAX_VALUE): String {
         val label = label(context, decision, name)
-        return reason(decision).takeIf { it.isNotBlank() }?.let { "$label\n$it" } ?: label
+        return reason(decision).takeIf { it.isNotBlank() }?.let { reason ->
+            val shown = if (reason.length <= maxReason) reason
+                else reason.take(maxReason) + "… (cut; ${reason.length} characters in all, whole in the task's run details)"
+            "$label\n$shown"
+        } ?: label
     }
 
     /** How the woken turn ended, in a line: spoke, stayed quiet, failed or not confirmed yet. */

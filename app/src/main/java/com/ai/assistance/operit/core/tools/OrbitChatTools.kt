@@ -73,7 +73,7 @@ internal object OrbitChatTools {
     val nothingToDoPrompt = ToolPrompt(
         name = NOTHING_TO_DO,
         description = "这一轮什么都不做、什么都不说，安静结束。用户只是点表情表示满意、喜欢，不需要你回应时调用。",
-        parametersStructured = listOf(ToolParameterSchema("reason", description = "可选：这次保持安静的理由，最多300字；到点任务会把它记在任务详情里", required = false)),
+        parametersStructured = listOf(ToolParameterSchema("reason", description = "可选：这次保持安静的理由；到点任务会把它记在任务详情里", required = false)),
         details = """
   - 调用后这一轮立刻结束，用户在聊天里看不到任何东西。
   - 不要先写一段话再调用它；要安静就只调用它。
@@ -84,8 +84,6 @@ internal object OrbitChatTools {
     /** Ends the turn without a word, so a pleased tapback gets no reply. */
     fun executeNothingToDo(context: Context, tool: AITool): ToolResult {
         val reason = tool.parameters.firstOrNull { it.name == "reason" }?.value.orEmpty().trim()
-        if (reason.length > 300) return ToolResult(NOTHING_TO_DO, false, StringResultData(""),
-            error = "reason must be at most 300 characters")
         com.ai.assistance.operit.features.orbit.OrbitChatDecision.record(
             ToolExecutionManager.currentToolRuntimeContext()?.callerChatId, reason, silent = true)
         return ToolResult(NOTHING_TO_DO, true, StringResultData("Staying quiet."), interruptTurn = true)

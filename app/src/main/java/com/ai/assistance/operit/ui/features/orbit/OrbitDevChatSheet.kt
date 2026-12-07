@@ -255,7 +255,8 @@ private fun DevChatRow(chat: DevChat, current: Boolean, onClick: () -> Unit) {
             Text(chat.title, style = MaterialTheme.typography.bodyLarge,
                 fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val line = listOfNotNull(date, chat.detail).joinToString(" · ")
+            // On one line here; the opened details keep the line breaks.
+            val line = listOfNotNull(date, chat.detail?.replace('\n', ' ')).joinToString(" · ")
             if (line.isNotEmpty()) {
                 Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
