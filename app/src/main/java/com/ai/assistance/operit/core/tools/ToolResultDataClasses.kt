@@ -526,7 +526,7 @@ data class FileExistsData(
     override fun toString(): String {
         val fileType = if (isDirectory) "Directory" else "File"
         return if (exists) {
-            "[$env] $fileType exists at path: $path (size: $size bytes)"
+            "[$env] $fileType exists at path: $path (size: ${if (size < 0) "unknown" else "$size bytes"})"
         } else {
             "[$env] No file or directory exists at path: $path"
         }

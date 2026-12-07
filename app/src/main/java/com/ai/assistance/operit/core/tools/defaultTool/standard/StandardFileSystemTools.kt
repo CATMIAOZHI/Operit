@@ -45,7 +45,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.withContext
 import android.content.ActivityNotFoundException
@@ -150,6 +152,36 @@ open class StandardFileSystemTools(protected val context: Context) {
     }
 
     private var lastLinuxFileSystemProviderLabel: String? = null
+
+    /**
+     * The Linux file system a call keeps, so its check and its write go to the same place. Taken when the
+     * call first uses one: a call refused for its arguments never connects, and a failure to connect is
+     * reported where the file is first looked at.
+     */
+    class PinnedLinuxFileSystem : kotlin.coroutines.AbstractCoroutineContextElement(PinnedLinuxFileSystem) {
+        private var provider: FileSystemProvider? = null
+
+        @Synchronized
+        fun provider(current: () -> FileSystemProvider): FileSystemProvider =
+            provider ?: current().also { provider = it }
+
+        companion object Key : kotlin.coroutines.CoroutineContext.Key<PinnedLinuxFileSystem>
+    }
+
+    /**
+     * Runs [block] on the Linux file system in use now: switching the terminal to another SSH session
+     * meanwhile cannot make a write land somewhere other than where it was checked.
+     */
+    suspend fun <T> pinLinuxFileSystem(block: suspend () -> T): T =
+        if (kotlinx.coroutines.currentCoroutineContext()[PinnedLinuxFileSystem] != null) block()
+        else kotlinx.coroutines.withContext(PinnedLinuxFileSystem()) { block() }
+
+    /** [source] on the Linux file system in use when it starts, as [pinLinuxFileSystem] does for one call. */
+    fun <T> pinLinuxFileSystem(source: Flow<T>): Flow<T> =
+        flow {
+            val pinned = kotlinx.coroutines.currentCoroutineContext()[PinnedLinuxFileSystem]
+            emitAll(if (pinned != null) source else source.flowOn(PinnedLinuxFileSystem()))
+        }
 
     // Linux文件系统提供者，优先使用SSH连接，否则从TerminalManager获取
     protected fun getLinuxFileSystem(): FileSystemProvider {
@@ -1897,10 +1929,15 @@ open class StandardFileSystemTools(protected val context: Context) {
         }
 
         return try {
-            val file = File(path)
-            val exists = file.exists()
+            // One read of the file's attributes: "no such file" is missing, any other error (no permission,
+            // I/O) is an unknown answer, not "missing" (File.exists would say false for both).
+            val attributes = try {
+                java.nio.file.Files.readAttributes(java.nio.file.Paths.get(path), java.nio.file.attribute.BasicFileAttributes::class.java)
+            } catch (_: java.nio.file.NoSuchFileException) {
+                null
+            }
 
-            if (!exists) {
+            if (attributes == null) {
                 return ToolResult(
                     toolName = tool.name,
                     success = true,
@@ -1909,8 +1946,8 @@ open class StandardFileSystemTools(protected val context: Context) {
                 )
             }
 
-            val isDirectory = file.isDirectory
-            val size = file.length()
+            val isDirectory = attributes.isDirectory
+            val size = if (attributes.isDirectory || attributes.isRegularFile) attributes.size() else -1L
 
             return ToolResult(
                 toolName = tool.name,
@@ -1929,13 +1966,8 @@ open class StandardFileSystemTools(protected val context: Context) {
             return ToolResult(
                 toolName = tool.name,
                 success = false,
-                result =
-                FileExistsData(
-                    path = path,
-                    exists = false,
-                    isDirectory = false,
-                    size = 0
-                ),
+                // Not "missing": only the error is known.
+                result = StringResultData(""),
                 error = "Error checking file existence: ${e.message}"
             )
         }
@@ -3643,9 +3675,15 @@ open class StandardFileSystemTools(protected val context: Context) {
                     )
                 )
 
-            if (!fileExistsResult.success ||
-                !(fileExistsResult.result as FileExistsData).exists
-            ) {
+            // A check that failed says nothing about the file: treated as missing, create would write over it.
+            if (!fileExistsResult.success) {
+                val reason = "Could not check whether $path exists (${fileExistsResult.error?.ifBlank { null } ?: "no answer"}). " +
+                    "Nothing was changed; check the path and environment."
+                emit(ToolResult(toolName = tool.name, success = false,
+                    result = StringResultData(""), error = reason))
+                return@flow
+            }
+            if (!(fileExistsResult.result as FileExistsData).exists) {
                 if (operationType != "create") {
                     emit(
                         ToolResult(
