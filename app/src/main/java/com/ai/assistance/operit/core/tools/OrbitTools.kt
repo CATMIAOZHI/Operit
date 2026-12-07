@@ -92,8 +92,9 @@ internal object OrbitTools {
     ): Map<String, Boolean> =
         mapOf(SET_NAME to isOrbitChat, OrbitSkillTools.NAME to hasOrbitSkills,
             OrbitTaskTools.NAME to (isOrbitChat || isTaskRoot), OrbitSoulTools.NAME to (isOrbitChat || isTaskRoot),
-            // The goal tool checks the running task and its delegated actions before a background write.
-            OrbitProductTools.GOAL to (isOrbitChat || isTaskRoot), OrbitProductTools.ARTIFACT to isOrbitChat,
+            // A task root gets the background version of the goal tool from its task prompts; it may still
+            // call the tool, it just must not also see the chat version.
+            OrbitProductTools.GOAL to isOrbitChat, OrbitProductTools.ARTIFACT to isOrbitChat,
             OrbitBoardTools.FEED to (isOrbitChat || isTaskRoot), OrbitBoardTools.IDEA to (isOrbitChat || isTaskRoot),
             OrbitBoardTools.TRACKING to (isOrbitChat || isTaskRoot),
             com.ai.assistance.operit.features.orbit.OrbitTaskRunner.FINISH to false) +

@@ -28,6 +28,17 @@ class ToolExecutionMarkupTest {
         assertTrue(markup.indexOf("""<link type="image" id="batch-image">""") > markup.indexOf("</tool_result"))
     }
 
+    @Test fun failureWithTheSameTextInResultAndErrorShowsItOnce() {
+        val original = ToolResult(toolName = "todowrite", success = false,
+            error = "todos must be a JSON array", result = StringResultData("todos must be a JSON array"))
+        val accumulator = ToolExecutionManager.BoundedToolResultAccumulator()
+        accumulator.add(original)
+        for (result in listOf(original, original.copy(result = StringResultData(accumulator.combinedResultText())))) {
+            val markup = ConversationMarkupManager.formatToolResultForMessage(result)
+            assertEquals(markup, markup.indexOf("todos must"), markup.lastIndexOf("todos must"))
+        }
+    }
+
     @Test
     fun finalResult_persistsInvocationIdentityAndDuration() {
         val result =

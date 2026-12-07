@@ -1643,6 +1643,8 @@ class MessageProcessingDelegate(
                 }
             },
             turnInputInbox = chatRuntime.inputInbox,
+            // Wake notices, reactions and other delivered turns are not the user speaking.
+            userTurn = !turnOptions.deliveredByTool && !turnOptions.isSubTask,
             onTurnInput = { texts, boundary ->
                 val snapshotMessage = requireNotNull(toolBoundaryMessageReady.await())
                 chatRuntime.transcriptMutex.withLock {

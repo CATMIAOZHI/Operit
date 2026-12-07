@@ -409,6 +409,7 @@ object AIMessageManager {
         onToolExecutionBoundary:
             (suspend (EnhancedAIService.ToolExecutionBoundarySnapshot) -> Unit)? = null,
         turnInputInbox: TurnInputInbox? = null,
+        userTurn: Boolean = false,
         onTurnInput:
             (suspend (List<TurnInputInbox.Input>, EnhancedAIService.ToolExecutionBoundarySnapshot) -> String)? = null,
         notifyReplyOverride: Boolean? = null,
@@ -545,6 +546,7 @@ object AIMessageManager {
                     onToolInvocation = onToolInvocation,
                     onToolExecutionBoundary = onToolExecutionBoundary,
                     turnInputInbox = turnInputInbox,
+                    userTurn = userTurn,
                     onTurnInput = onTurnInput,
                     notifyReplyOverride = notifyReplyOverride,
                     chatModelConfigIdOverride = chatModelConfigIdOverride,

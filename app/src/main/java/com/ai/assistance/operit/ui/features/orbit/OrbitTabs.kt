@@ -80,6 +80,7 @@ import com.ai.assistance.operit.api.chat.ChatRuntimeHolder
 import com.ai.assistance.operit.api.chat.ChatRuntimeSlot
 import com.ai.assistance.operit.data.model.OrbitArtifactVersionEntity
 import com.ai.assistance.operit.data.model.OrbitGoalEntity
+import com.ai.assistance.operit.data.model.OrbitTaskEntity
 import com.ai.assistance.operit.data.preferences.OrbitPreferences
 import com.ai.assistance.operit.data.preferences.OrbitProfile
 import com.ai.assistance.operit.features.orbit.OrbitArtifactRepository
@@ -1906,12 +1907,13 @@ private fun OrbitGoalsPage(orbit: OrbitProfile, data: OrbitTabData, onOpenTask: 
     var editor by remember { mutableStateOf<OrbitGoalEntity?>(null) }
     // A new goal starts as a message the user finishes in the chat; Orbit then sets it up.
     val newGoal = { onDraft(resources.getString(R.string.orbit_goal_new_message)) }
+    // A goal a background task cancelled stays listed, so the user can still read why.
+    val goalList = remember(goals) { goals?.filter { it.state != "CANCELLED" || cancelledInBackground(it) } }
 
     TabList(
         title = stringResource(R.string.orbit_tab_goals),
         action = { OrbitCircleButton(orbitIcon("plus"), stringResource(R.string.orbit_goal_create), newGoal) },
     ) {
-        val goalList = goals?.filter { it.state != "CANCELLED" }
         when {
             goalList == null -> item(key = "loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             goalList.isEmpty() -> item(key = "goalsEmpty") { Hint(stringResource(R.string.orbit_goals_empty)) }
@@ -1966,29 +1968,13 @@ private fun OrbitGoalsPage(orbit: OrbitProfile, data: OrbitTabData, onOpenTask: 
                 Text(goal.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                 Text(goalStateText(goal.state), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (goal.plan.isNotBlank()) OrbitMarkdownText(goal.plan, style = MaterialTheme.typography.bodyLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (goal.state != "CANCELLED") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(onClick = { goalSheet = null; editor = goal }) { Text(stringResource(R.string.orbit_goal_edit)) }
                     OutlinedButton(onClick = {
                         action {
                             OrbitGoalRepository(context).update(goal, goal.title, goal.plan, if (goal.state == "ACTIVE") "PAUSED" else "ACTIVE")
                         }
                     }) { Text(stringResource(if (goal.state == "ACTIVE") R.string.pause else R.string.orbit_resume)) }
-                }
-                val history = remember(goal.backgroundHistory) { org.json.JSONArray(goal.backgroundHistory) }
-                if (history.length() > 0) {
-                    Text(stringResource(R.string.orbit_goal_background_history), style = MaterialTheme.typography.titleMedium)
-                    for (i in history.length() - 1 downTo 0) {
-                        val entry = history.getJSONObject(i)
-                        val date = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(entry.getLong("at")))
-                        val label = when (entry.getString("action")) {
-                            "update" -> R.string.orbit_goal_edit
-                            "pause" -> R.string.pause
-                            "resume" -> R.string.orbit_resume
-                            else -> R.string.cancel
-                        }
-                        Text("$date · ${stringResource(label)} · ${entry.getString("reason")}")
-                        if (entry.has("resume_when")) Text(stringResource(R.string.orbit_goal_resume_when, entry.getString("resume_when")))
-                    }
                 }
                 val steps = stepsByGoal[goal.id].orEmpty()
                 Text(stringResource(R.string.orbit_goal_steps), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -2005,6 +1991,7 @@ private fun OrbitGoalsPage(orbit: OrbitProfile, data: OrbitTabData, onOpenTask: 
                         onClick = { goalSheet = null; onOpenTask(task.id) }, showChevron = true,
                     )
                 }
+                GoalBackgroundHistory(goal, tasks.orEmpty())
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         stringResource(R.string.orbit_goal_notes), style = MaterialTheme.typography.titleMedium,
@@ -2109,6 +2096,56 @@ private fun OrbitGoalsPage(orbit: OrbitProfile, data: OrbitTabData, onOpenTask: 
                 action { OrbitGoalRepository(context).update(goal, title, plan, goal.state) }
             },
         )
+    }
+}
+
+private fun cancelledInBackground(goal: OrbitGoalEntity): Boolean = runCatching {
+    org.json.JSONArray(goal.backgroundHistory).let { it.length() > 0 && it.getJSONObject(it.length() - 1).optString("action") == "cancel" }
+}.getOrDefault(false)
+
+/** Changes background tasks made under the user's delegation, newest first; folded to one line until opened. */
+@Composable
+private fun GoalBackgroundHistory(goal: OrbitGoalEntity, tasks: List<OrbitTaskEntity>) {
+    val history = remember(goal.backgroundHistory) {
+        runCatching { org.json.JSONArray(goal.backgroundHistory) }.getOrNull()?.let { all ->
+            (all.length() - 1 downTo 0).map { all.getJSONObject(it) }
+        }.orEmpty()
+    }
+    if (history.isEmpty()) return
+    var open by remember(goal.id) { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clickable { open = !open },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(R.string.orbit_goal_background_history, history.size), style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f),
+        )
+        Icon(orbitIcon(if (open) "chevron-up" else "chevron-down"), contentDescription = null)
+    }
+    if (!open) return
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    history.forEach { entry ->
+        val date = remember(entry) { java.text.DateFormat.getDateTimeInstance().format(java.util.Date(entry.optLong("at"))) }
+        val label = when (entry.optString("action")) {
+            "update" -> R.string.orbit_goal_edit
+            "pause" -> R.string.pause
+            "resume" -> R.string.orbit_resume
+            else -> R.string.cancel
+        }
+        val task = tasks.firstOrNull { it.id == entry.optString("task_id") }?.title
+            ?: stringResource(R.string.orbit_goal_change_task_gone)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("${stringResource(label)} · $task", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            Text(date, style = MaterialTheme.typography.bodySmall, color = muted)
+            Text(entry.optString("reason"), style = MaterialTheme.typography.bodyMedium)
+            entry.optString("condition").takeIf { it.isNotBlank() }?.let {
+                Text(stringResource(R.string.orbit_goal_change_condition, it), style = MaterialTheme.typography.bodySmall, color = muted)
+            }
+            entry.optString("resume_when").takeIf { it.isNotBlank() }?.let {
+                Text(stringResource(R.string.orbit_goal_resume_when, it), style = MaterialTheme.typography.bodySmall, color = muted)
+            }
+        }
     }
 }
 

@@ -11,7 +11,7 @@ internal object OrbitProductTools {
     const val GOAL = "orbit_goal"
     const val ARTIFACT = "orbit_artifact"
     val prompts = listOf(
-        ToolPrompt(name = GOAL, description = "管理当前 Orbit 的长期目标和计划。用户聊天中用 delegate/revoke 给指定任务授予或撤回单个动作；只按用户交代的范围授权，取消必须有明确指令或可核实的取消条件。后台先 detail 核对本任务的规则和事实，只有符合条件才执行；单步等待不要暂停整个目标。进度由关联任务的真实状态计算；创建后用 orbit_task.goal_id 关联执行步骤。" +
+        ToolPrompt(name = GOAL, description = "管理当前 Orbit 的长期目标和计划。只有用户在自己的消息里明确指定目标、后台任务（use_subagent=true）、动作和条件时，才用 delegate 授权；「帮我盯着」不算授权，先问清楚。revoke 撤回，看返回的 changed。取消必须有明确指令或可核实的取消条件。提醒或通知叫醒你的那一轮只能读目标。后台先 detail 核对本任务的规则和事实，只有符合条件才执行；单步等待不要暂停整个目标。进度由关联任务的真实状态计算；创建后用 orbit_task.goal_id 关联执行步骤。" +
             "list 给每个目标的计划前300字和进度（progress：steps_total 步骤总数、done 做完、running_now 正在运行、scheduled 已启用等下次运行、paused 暂停、waiting_user 等用户、needs_verification 等核实、failed 上次失败）；" +
             "detail 给完整计划和步骤，每页30步，每步的 last_observation 只给前600字（observation_cut=true 表示被截），next_offset 不为空时用 offset 看后面的步骤；" +
             "step 读一个步骤的完整 last_observation，每次最多20000字，next_offset 不为空时用 offset 接着读。汇报进度只按 progress 说，不要猜，scheduled 不等于正在做。",
@@ -36,6 +36,7 @@ internal object OrbitProductTools {
     val backgroundGoalPrompt = prompts.first { it.name == GOAL }.let { prompt ->
         prompt.copy(
             description = "读取目标和步骤。先用 detail 查本任务的 my_delegation。只在相应授权条件已核实时修改，reason 填观察到的事实。" +
+                "用户的授权优先于你自己的判断：条件成立就照做，有顾虑写进 reason 或用 orbit_goal_note 提醒用户，不要擅自不做。" +
                 "只汇报进展用 orbit_goal_note log；单步等待不要暂停整个目标。取消必须满足单独的取消授权。",
             parametersStructured = prompt.parametersStructured.orEmpty()
                 .filterNot { it.name == "delegated_action" }
@@ -77,10 +78,14 @@ internal object OrbitProductTools {
             check(tool.name == GOAL)
             val repository = OrbitGoalRepository(context)
             val action = args["action"].orEmpty().trim()
-            val talk = com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(context).current()
+            val userChat = com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(context).current()
                 .orbitForChat(runtime?.callerChatId) != null
-            require(talk || action !in setOf("create", "delegate", "revoke")) {
-                "$action requires the user’s Orbit chat"
+            // Only a message the user sent speaks for the user. A reminder or notice that wakes Orbit in
+            // the user's chat is automatic: it reads goals and changes nothing on the user's behalf.
+            val talk = userChat && runtime?.userTurn == true
+            require(talk || action !in setOf("create", "delegate", "revoke") && !(userChat && action in CHANGES)) {
+                if (userChat) "$action needs the user's own message; a reminder or notice that woke you here can only read goals. Tell the user what you would change."
+                else "$action needs the user's Orbit chat"
             }
             when (action) {
                 "create" -> json(repository.create(orbit.id, args["title"]?.takeIf { it.isNotBlank() } ?: error("create needs title"),
@@ -93,17 +98,24 @@ internal object OrbitProductTools {
                         ?: error("No goal with goal_id \"$goalId\"; call orbit_goal with action=list to find it")
                     if (action == "delegate" || action == "revoke") {
                         val taskId = args["task_id"]?.trim()?.takeIf { it.isNotEmpty() } ?: error("$action needs task_id")
-                        repository.delegate(goal, taskId, args["delegated_action"].orEmpty().trim(),
+                        val changed = repository.delegate(goal, taskId, args["delegated_action"].orEmpty().trim(),
                             if (action == "delegate") args["condition"].orEmpty().trim() else null)
+                        val now = checkNotNull(dao.goal(goal.id))
                         JSONObject().put("goal_id", goal.id).put("task_id", taskId).put("action", action)
-                            .put("delegated_action", args["delegated_action"])
+                            .put("delegated_action", args["delegated_action"]).put("changed", changed)
+                            .put("task_delegation", JSONObject(now.backgroundRules).optJSONObject(taskId) ?: JSONObject())
+                            .apply { if (!changed && action == "revoke") put("note", "This task had no such delegation; nothing was revoked") }
                     } else if (action == "detail") {
-                        json(goal, dao.tasks(orbit.id), full = true, dao, stepOffset = offset(args["offset"])).apply {
-                            if (!talk) {
-                                val task = OrbitTaskExecution.resolve(context, runtime?.callerChatId)?.task
-                                val rules = remove("background_rules") as JSONObject
-                                put("my_delegation", task?.let { rules.optJSONObject(it.id) } ?: JSONObject())
-                            }
+                        val tasks = dao.tasks(orbit.id)
+                        val detail = json(goal, tasks, full = true, dao, stepOffset = offset(args["offset"]))
+                        if (talk) detail.put("background_rules", JSONObject(goal.backgroundRules))
+                            .put("background_history", recentHistory(goal.backgroundHistory))
+                            .put("background_history_total", JSONArray(goal.backgroundHistory).length())
+                        else {
+                            // First, so a long plan or step list can never push it out of a cut result.
+                            val task = OrbitTaskExecution.resolve(context, runtime?.callerChatId)?.task
+                            val mine = task?.let { JSONObject(goal.backgroundRules).optJSONObject(it.id) } ?: JSONObject()
+                            JSONObject().put("my_delegation", mine).also { first -> detail.keys().forEach { first.put(it, detail.get(it)) } }
                         }
                     } else if (action == "step") {
                         val taskId = args["task_id"]?.trim()?.takeIf { it.isNotEmpty() } ?: error("step needs task_id; get it from detail")
@@ -142,6 +154,9 @@ internal object OrbitProductTools {
         ToolResult(tool.name, true, StringResultData(result.toString()))
     }
 
+    private val CHANGES = setOf("update", "pause", "resume", "cancel")
+    private const val HISTORY_SHOWN = 5
+    private const val HISTORY_FIELD = 300
     private const val PLAN_EXCERPT = 300
     private const val MAX_ARTIFACTS = 100
     private const val STEP_PAGE = 30
@@ -150,6 +165,20 @@ internal object OrbitProductTools {
     private fun offset(raw: String?): Int = raw?.trim()?.takeIf { it.isNotEmpty() }?.let {
         it.toIntOrNull()?.takeIf { n -> n >= 0 } ?: error("offset must be a whole number from 0; got \"$it\"")
     } ?: 0
+
+    /** The latest background changes, short enough to keep detail small; the goal page shows all of them. */
+    private fun recentHistory(raw: String): JSONArray {
+        val all = JSONArray(raw)
+        return JSONArray((maxOf(0, all.length() - HISTORY_SHOWN) until all.length()).map { i ->
+            val entry = all.getJSONObject(i)
+            JSONObject().apply {
+                entry.keys().forEach { key ->
+                    val value = entry.get(key)
+                    put(key, if (value is String && value.length > HISTORY_FIELD) value.take(HISTORY_FIELD) + "…" else value)
+                }
+            }
+        })
+    }
 
     private fun time(at: Long) = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.ROOT).format(java.util.Date(at))
 
@@ -177,8 +206,6 @@ internal object OrbitProductTools {
             .put("progress", progress)
             .apply {
                 if (full) {
-                    put("background_rules", JSONObject(goal.backgroundRules))
-                    put("background_history", JSONArray(goal.backgroundHistory))
                     require(stepOffset == 0 || stepOffset < steps.size) { "offset $stepOffset is past the end; this goal has ${steps.size} steps" }
                     val page = steps.drop(stepOffset).take(STEP_PAGE)
                     val next = (stepOffset + page.size).takeIf { it < steps.size }

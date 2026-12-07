@@ -8,9 +8,11 @@ import org.json.JSONObject
 internal object OrbitGoalDelegation {
     val actions = setOf("update", "pause", "resume", "cancel")
 
-    fun rulesAfter(goal: OrbitGoalEntity, taskId: String, action: String, condition: String?): String {
+    /** [liveTaskIds]: when given, rules of other tasks (deleted or cancelled for good) are dropped. */
+    fun rulesAfter(goal: OrbitGoalEntity, taskId: String, action: String, condition: String?, liveTaskIds: Set<String>? = null): String {
         require(action in actions) { "delegated_action must be update, pause, resume or cancel" }
         val rules = JSONObject(goal.backgroundRules)
+        if (liveTaskIds != null) rules.keys().asSequence().toList().filter { it !in liveTaskIds }.forEach { rules.remove(it) }
         val taskRules = rules.optJSONObject(taskId) ?: JSONObject()
         if (condition == null) taskRules.remove(action) else {
             require(condition.isNotBlank() && condition.length <= 1000) { "Provide the user's condition (1–1000 characters)" }
