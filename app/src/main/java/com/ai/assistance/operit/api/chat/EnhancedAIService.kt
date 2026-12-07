@@ -436,6 +436,7 @@ class EnhancedAIService private constructor(
         var onToolInvocation: (suspend (String) -> Unit)? = null,
         var onToolExecutionBoundary: (suspend (ToolExecutionBoundarySnapshot) -> Unit)? = null,
         var turnInputInbox: TurnInputInbox? = null,
+        var userTurn: Boolean = false,
         var onTurnInput: (suspend (List<TurnInputInbox.Input>, ToolExecutionBoundarySnapshot) -> String)? = null,
         var notifyReplyOverride: Boolean? = null,
         var chatModelConfigIdOverride: String? = null,
@@ -538,6 +539,7 @@ class EnhancedAIService private constructor(
         val eventChannel: MutableSharedStream<TextStreamEvent>,
         val onToolExecutionBoundary: (suspend (ToolExecutionBoundarySnapshot) -> Unit)? = null,
         val turnInputInbox: TurnInputInbox? = null,
+        val userTurn: Boolean = false,
         val onTurnInput: (suspend (List<TurnInputInbox.Input>, ToolExecutionBoundarySnapshot) -> String)? = null,
         val toolTimingScopeId: String? = null,
         val workspacePath: String? = null,
@@ -1747,6 +1749,7 @@ class EnhancedAIService private constructor(
                     eventChannel = eventChannel,
                     onToolExecutionBoundary = options.onToolExecutionBoundary,
                     turnInputInbox = options.turnInputInbox,
+                    userTurn = options.userTurn,
                     onTurnInput = options.onTurnInput,
                     toolTimingScopeId = toolTimingScopeId,
                     workspacePath = workspacePath,
@@ -3140,6 +3143,7 @@ class EnhancedAIService private constructor(
                 workspacePath = context.workspacePath,
                 workspaceEnv = context.workspaceEnv,
                 turnInputInbox = context.turnInputInbox,
+                userTurn = context.userTurn,
                 isSubagent = isSubTask,
                 subagentToolLoopGuard =
                     context.subagentToolLoopGuard.takeIf {

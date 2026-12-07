@@ -33,4 +33,11 @@ class OrbitGoalDelegationTest {
         assertEquals("Checked employer notice", note.getString("reason"))
         assertEquals("User confirms a new date", note.getString("resume_when"))
     }
+
+    @Test fun savingRulesDropsTasksThatCanNeverRunAgain() {
+        val two = goal.copy(backgroundRules = OrbitGoalDelegation.rulesAfter(grant("pause"), "gone", "pause", "Anything"))
+        val rules = org.json.JSONObject(OrbitGoalDelegation.rulesAfter(two, "monitor", "resume", "User is back", setOf("monitor")))
+        assertFalse(rules.has("gone"))
+        assertEquals(setOf("pause", "resume"), rules.getJSONObject("monitor").keys().asSequence().toSet())
+    }
 }

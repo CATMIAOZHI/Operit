@@ -57,7 +57,7 @@ object OrbitTaskScheduler {
         val now = System.currentTimeMillis()
         var due: Long? = null
         for (task in tasks) {
-            if (task.goalId.isNotEmpty() && repo.dao.goal(task.goalId)?.state != "ACTIVE") continue
+            if (task.goalId.isNotEmpty() && repo.dao.goalState(task.goalId) != "ACTIVE") continue
             if (OrbitTaskRepository.prechecked(task) && repo.dao.hasPendingResult(task.id)) continue
             val event = repo.dao.pendingEvent(task.id, task.version)
             if (event == null && (task.scheduleMode == "EVENT" || task.kind == OrbitGeofence.KIND)) continue

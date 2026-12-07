@@ -77,6 +77,9 @@ class ConversationMarkupManager {
                         message.isEmpty() -> aggregated
                         aggregated == stepError -> ""
                         else -> aggregated.removePrefix("$stepError\n")
+                    }.let {
+                        // Many tools put the same text in both result and error; show it once.
+                        if (it.trim() == message) "" else it
                     }
                     append(message)
                     if (detail.isNotEmpty()) {
