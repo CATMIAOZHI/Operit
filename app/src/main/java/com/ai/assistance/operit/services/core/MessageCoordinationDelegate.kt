@@ -211,6 +211,14 @@ class MessageCoordinationDelegate(
                     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class) current.getCompleted()
                 }.getOrNull() == null)
             }
+
+        /** Failed background summaries in a row: none once this one is written, one more when it failed. */
+        val failuresSoFar: Int
+            get() = when {
+                job.isCompleted && !failed -> 0
+                failedNotStopped -> failures + 1
+                else -> failures
+            }
     }
     /** Summaries a running turn writes of the chat before it (see [turnCompactor]); held until the line or the turn's end. */
     private val turnSummaries = ConcurrentHashMap<String, kotlinx.coroutines.Deferred<ChatMessage?>>()
@@ -2447,7 +2455,7 @@ class MessageCoordinationDelegate(
             val existing = heldSummaries[chatId]
             // Changed meanwhile: the next finished turn looks again.
             if (existing !== peeked) return
-            val failures = existing?.let { it.failures + if (it.failedNotStopped) 1 else 0 } ?: 0
+            val failures = existing?.failuresSoFar ?: 0
             if (existing != null) {
                 if (peekedFits && !existing.failed) return
                 if (failures >= ContextCompaction.PRECOMPUTE_MAX_FAILURES) return
@@ -2616,6 +2624,8 @@ class MessageCoordinationDelegate(
         @Volatile private var coveredConfig: ConversationSummaryConfig? = null
         /** [job] was started at the line (no second try), not in the background. */
         @Volatile private var jobAtLine = false
+        /** Background summaries of the chat that failed in a row before [job], carried to the one kept at the turn's end. */
+        @Volatile private var carriedFailures = 0
         /** One summary of the chat before the turn: once it is handed out, failed or not needed, later ones cover the turn's steps. */
         @Volatile private var settled = false
 
@@ -2762,7 +2772,9 @@ class MessageCoordinationDelegate(
                         insertAt = coveredCount,
                         config = config,
                         job = unused,
-                        failures = 0,
+                        // A run of failed background summaries goes on counting across turns, so a chat
+                        // that wakes up often stops retrying once it reaches the limit.
+                        failures = if (jobAtLine) 0 else carriedFailures,
                     )
                     heldSummaries[chatId] = held
                     held.keepOnlyResultWhenDone()
@@ -2837,7 +2849,8 @@ class MessageCoordinationDelegate(
         /**
          * Starts this turn's summary of the chat before it; it is held until handed out. One an
          * earlier turn started that is still being written is left to finish; only a turn at the
-         * line waits for it. A background one that failed is written once more at the line.
+         * line waits for it. A background one that failed is written once more at the line; after
+         * [ContextCompaction.PRECOMPUTE_MAX_FAILURES] failures in a row, only there.
          */
         private suspend fun start(atLine: Boolean) {
             if (settled) return
@@ -2848,6 +2861,15 @@ class MessageCoordinationDelegate(
             turnSummaries[chatId]?.takeIf { it.isActive }?.let { earlier ->
                 if (!atLine) return
                 earlier.join()
+            }
+            if (!atLine) {
+                heldSummaries[chatId]?.let { held ->
+                    // Still being written (by the last turn, or after it): not chained onto here; the
+                    // turn's next request looks again once it is done.
+                    if (!held.job.isCompleted) return
+                    // Failed too often in the background: written only at the line now.
+                    if (held.failed && held.failuresSoFar >= ContextCompaction.PRECOMPUTE_MAX_FAILURES) return
+                }
             }
             val messages = chatHistoryDelegate.getRuntimeChatHistoryUpTo(chatId, turnStart - 1)
             if (messages.none { it.sender == "user" || it.sender == "ai" } || messages.last().sender == "summary") {
@@ -2868,10 +2890,17 @@ class MessageCoordinationDelegate(
             val reusedHeld = synchronized(this) {
                 if (settled) return
                 val (generation, held) = synchronized(summaryHandoffLock) {
+                    // Checked again on the very entry taken: one may have been started or replaced
+                    // while the chat was read. In the background, a changed one is left for the next request.
+                    val current = heldSummaries[chatId]
+                    if (!atLine && (current !== peeked || current != null && (!current.job.isCompleted ||
+                            current.failed && current.failuresSoFar >= ContextCompaction.PRECOMPUTE_MAX_FAILURES))
+                    ) return
                     bumpSummaryGeneration(chatId) to heldSummaries.remove(chatId)
                 }
                 val reused = held?.takeIf { it === peeked && peekedFits }
                 if (held != null && reused == null) held.job.cancel()
+                carriedFailures = held?.failuresSoFar ?: 0
                 val written = coroutineScope.async(
                     Dispatchers.Default + summaryContext(background = !atLine),
                     start = CoroutineStart.LAZY,
