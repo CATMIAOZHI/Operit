@@ -978,9 +978,9 @@ class ChatHistoryDelegate(
                     // The public StateFlow starts with null even when DataStore holds a chat id.
                     chatHistoryManager.persistedCurrentChatId.collect { chatId ->
                         observedPersistedChatId = chatId
-                        // On start, a saved Orbit chat (left when the app closed on the Orbit page) is
-                        // swapped for the latest normal chat before it is ever shown. The Orbit page
-                        // opens its own chat itself.
+                        // On start, a saved chat of an Orbit that is not running is swapped for the
+                        // latest normal chat before it is ever shown. The running Orbit's chat stays:
+                        // the app opens on Orbit, which shows that chat.
                         // Only the very first value is the restored one; later values (even after a
                         // null start) are the user's own choice, such as opening the Orbit page.
                         val restoring = firstRestore
@@ -1034,11 +1034,15 @@ class ChatHistoryDelegate(
         }
     }
 
-    /** [chatId], or when it belongs to an Orbit, the most recently updated normal chat (null if none). */
+    /**
+     * [chatId], or when it belongs to an Orbit other than the running one's chats, the most
+     * recently updated normal chat (null if none).
+     */
     private suspend fun normalChatInsteadOfOrbit(chatId: String): String? {
         // A failure here only keeps the saved chat; it must never stop the chat-id collector.
         return try {
             val settings = com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(context).current()
+            if (settings.active?.takeUnless { it.deleting }?.let { chatId in it.talkChatIds } == true) return chatId
             val orbitChats = com.ai.assistance.operit.features.orbit.OrbitChatVisibility.orbitChatIds(settings)
             if (chatId !in orbitChats) return chatId
             chatHistoryManager.getVisibleChatHistoriesSnapshot()
@@ -1164,7 +1168,15 @@ class ChatHistoryDelegate(
         }
 
         historyUpdateMutex.withLock {
+            // Read from storage when the chat list has not come in yet (a cold start).
             val chatMeta = _chatHistories.value.firstOrNull { it.id == chatId }
+                ?: chatHistoryManager.getChatMetadata(chatId)
+            // A record (a hidden audit chat or a subagent's chat) stays exactly as it was written.
+            if (chatMeta?.isHidden == true ||
+                chatMeta?.chatKind == com.ai.assistance.operit.data.model.ChatKind.SUBAGENT.name
+            ) {
+                return@withLock
+            }
             if (!chatMeta?.characterGroupId.isNullOrBlank()) {
                 AppLogger.d(TAG, "聊天 $chatId 绑定群组角色卡，跳过开场白同步")
                 return@withLock
@@ -1573,6 +1585,40 @@ class ChatHistoryDelegate(
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Whether this runtime still holds one of [records]: it is opening one, or it is on one and
+     * opening nothing else (a chat another page is opening is that page's to keep).
+     */
+    internal fun holdsRecord(records: Set<String>): Boolean {
+        val opening = _openingChatId.value
+        return if (opening != null) opening in records else _currentChatId.value in records
+    }
+
+    /**
+     * A record page that showed [records] here without saving them is closing. When this runtime
+     * still holds one of them it goes to [backTo], which also stops an opening still on its way;
+     * when it is on [backTo] already, only that opening stops. With nothing to go back to it shows
+     * no chat rather than keep the record.
+     */
+    internal fun leaveRecords(records: Set<String>, backTo: String?) {
+        if (!holdsRecord(records)) return
+        val current = _currentChatId.value
+        if (backTo != null && backTo != current) {
+            switchChat(backTo, syncToGlobal = false, scrollToBottom = false)
+            return
+        }
+        // An opening on its way stops at its next check of the generation; it then leaves the
+        // message gate to whoever is current, so it is opened here.
+        selectionChanged()
+        openingGeneration = _selectionGeneration.value
+        _openingChatId.value = null
+        allowAddMessage.set(true)
+        if (backTo == null && current in records) {
+            selectChat(null)
+            clearCurrentChatHistoryInMemory()
         }
     }
 

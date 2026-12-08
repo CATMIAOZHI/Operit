@@ -40,13 +40,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.preferences.UserPreferencesManager
-import com.ai.assistance.operit.data.repository.ChatHistoryManager
 import com.ai.assistance.operit.ui.common.NavItem
 import com.ai.assistance.operit.ui.common.displays.FpsCounter
 import com.ai.assistance.operit.ui.main.NavigationTransitionSource
@@ -214,23 +212,6 @@ fun AppContent(
                             else MaterialTheme.colorScheme.rainyAppBarFill,
                 )
 
-    // 获取聊天历史管理器
-    val chatHistoryManager = ChatHistoryManager.getInstance(context)
-    val currentChatId by chatHistoryManager.currentChatIdFlow.collectAsState()
-    val currentChatTitle = currentChatId?.let { id ->
-        key(id) {
-            val initialTitle = remember(chatHistoryManager, id) {
-                chatHistoryManager.cachedVisibleChatTitle(id) ?: "…"
-            }
-            remember(chatHistoryManager, id) { chatHistoryManager.observeVisibleChatTitle(id) }
-                .collectAsState(initial = initialTitle).value.orEmpty()
-        }
-    }.orEmpty()
-
-    // Get custom chat title from preferences
-    val customChatTitle by preferencesManager.customChatTitle.collectAsState(initial = null)
-
-
     // 屏幕缓存 Map - 保存已访问过的屏幕，使其状态得以保留
     val screenCache = remember { mutableStateMapOf<String, @Composable () -> Unit>() }
     val screenKeepAliveCache = remember { mutableStateMapOf<String, Boolean>() }
@@ -301,9 +282,6 @@ fun AppContent(
                                 Text(
                                     text =
                                     when {
-                                        // 如果是AI对话界面且有自定义标题，则优先显示
-                                        currentScreen is Screen.AiChat && !customChatTitle.isNullOrEmpty() ->
-                                            customChatTitle!!
                                         // 优先使用Screen的标题
                                         currentScreen.getTitle().isNotBlank() ->
                                             currentScreen.getTitle()
@@ -318,17 +296,6 @@ fun AppContent(
                                     fontSize = 14.sp,
                                     color = appBarContentColor
                                 )
-
-                                // 显示当前聊天标题（仅在AI对话页面)
-                                if (currentScreen is Screen.AiChat && currentChatTitle.isNotBlank()) {
-                                    Text(
-                                        text = "- $currentChatTitle",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = appBarContentColor.copy(alpha = 0.8f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
                             }
                         }
                     },
@@ -470,7 +437,7 @@ fun AppContent(
                                                 onLoading = onLoading,
                                                 onError = onError,
                                                 onGestureConsumed =
-                                                    if (screenSnapshot is Screen.AiChat || screenSnapshot is Screen.Orbit) {
+                                                    if (screenSnapshot is Screen.Orbit || screenSnapshot is Screen.AuditChat) {
                                                         onGestureConsumed
                                                     } else {
                                                         { _ -> }

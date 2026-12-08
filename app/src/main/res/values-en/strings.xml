@@ -85,7 +85,6 @@
     <string name="model">Model</string>
     
     <!-- Navigation -->
-    <string name="nav_ai_chat">AI Chat</string>
     <string name="nav_adb_commands">Permissions</string>
     <string name="nav_settings">Settings</string>
     <string name="nav_tool_permissions">Tool Permissions</string>
@@ -929,8 +928,6 @@
     <string name="settings_reply_notification_desc">Send notification when AI completes a reply</string>
     <string name="notification_ai_reply_title">AI Assistant</string>
     <string name="notification_ai_reply_content">AI has completed the reply</string>
-    <string name="notification_permission_rationale">Notification permission is needed to notify you when AI completes a reply</string>
-    <string name="notification_permission_denied">Notification permission denied, you will not receive AI reply notifications</string>
     <string name="settings_auto_accessibility">Auto-grant Accessibility Permission</string>
     <string name="settings_auto_accessibility_desc">When disabled, manual authorization is required each time the app is opened</string>
     
@@ -5538,8 +5535,6 @@
     <string name="keep_screen_on_description">Keep screen awake to prevent auto-lock during conversations</string>
     <string name="enable_navigation_animation">New Navigation Animation</string>
     <string name="enable_navigation_animation_description">Turns on the enhanced animation set for both the phone sidebar and page transitions. Turn it off to use simpler navigation motion.</string>
-    <string name="start_with_new_chat">Start with New Blank Chat</string>
-    <string name="start_with_new_chat_description">When enabled, each app launch opens a new blank chat instead of reopening the previous conversation.</string>
     <string name="software_identity_option_operit">Operit Ry</string>
     <string name="reset_all_display_settings">Reset All Display Settings</string>
     <string name="reset_display_settings_confirm">The display and execution settings on this page go back to their defaults, including the global user name, avatar, root execution mode and custom su command.</string>
@@ -8830,6 +8825,7 @@
     <string name="hidden_chats_delete_confirm_message">Delete the hidden chat “%1$s” and all of its content? This cannot be undone.</string>
     <string name="open_audit_chat">Open subagent chat</string>
     <string name="open_audit_chat_failed">Could not open the audit chat: %1$s</string>
+    <string name="audit_chat_title">Audit record</string>
     <string name="reading_companion_loop_detected">The commentary subagent detected a repeated call loop; generation stopped.</string>
     <string name="reading_companion_no_progress">The commentary subagent made no effective progress; generation stopped.</string>
     <string name="chat_steer_turn">Steer turn</string>
@@ -9942,9 +9938,6 @@
     <string name="orbit_chats_long_press">Long press a side chat to rename, pin, archive or delete it</string>
     <string name="orbit_chats_unread">New messages</string>
     <string name="orbit_chats_title_unread">Chats — new messages</string>
-    <string name="orbit_menu_back_to_operit">Switch to classic chat</string>
-    <string name="orbit_menu_back_to_operit_confirm_title">Switch to classic chat?</string>
-    <string name="orbit_menu_back_to_operit_confirm_note">You can come back to Orbit from the classic chat menu.</string>
     <string name="orbit_chats_side_section">Side chats</string>
     <string name="orbit_sidebar_tabs">Tabs</string>
     <string name="orbit_chats_empty_title">Start a side chat</string>
@@ -10030,7 +10023,7 @@
     <string name="orbit_section_developer">Developer</string>
     <string name="orbit_section_help">Help and about</string>
     <string name="orbit_developer_switch">Developer mode</string>
-    <string name="orbit_developer_switch_desc">Shows \"Raw conversation\" at the top of the task list: Orbit\'s chat opened in the normal chat screen, with all thinking and tool calls, and messages hidden in the chat (such as tapback notices and quiet endings) labeled. Background task details also show their full instructions. When memory is nearly full, Orbit saves a memory snapshot on the phone to help trace crashes (the app pauses a few seconds while saving; the snapshot holds chats and keys, stays on this phone and is deleted once it is over 7 days old).</string>
+    <string name="orbit_developer_switch_desc">Shows \"Raw conversation\" at the top of the task list: Orbit\'s chat with all thinking and tool calls, and messages hidden in the chat (such as tapback notices and quiet endings) labeled. Background task details also show their full instructions. When memory is nearly full, Orbit saves a memory snapshot on the phone to help trace crashes (the app pauses a few seconds while saving; the snapshot holds chats and keys, stays on this phone and is deleted once it is over 7 days old).</string>
     <string name="orbit_tools_row">Per-tool permissions</string>
     <string name="orbit_tools_row_desc">Orbit\'s own list, separate from the main app</string>
     <string name="orbit_tools_title">Tool permissions</string>
@@ -10053,7 +10046,7 @@
     <string name="orbit_tools_sheet_default">Default: %1$s</string>
     <string name="orbit_tools_reset">Reset to default (%1$s)</string>
     <string name="orbit_dev_raw_row">Raw conversation</string>
-    <string name="orbit_dev_raw_row_desc">Developer: open it in the normal chat screen, with thinking, tools and hidden messages</string>
+    <string name="orbit_dev_raw_row_desc">Developer: see thinking, tool calls and hidden messages</string>
     <string name="orbit_dev_raw_user">User</string>
     <string name="orbit_dev_raw_ai">AI</string>
     <string name="orbit_dev_raw_hidden">Hidden in chat · %1$s</string>
@@ -10328,6 +10321,7 @@
     <string name="orbit_import_note">Only lasting things about you are saved. You will be asked first when something conflicts with what is already saved.</string>
     <string name="orbit_import_message">Here is a memory export from another AI assistant. Pick out the lasting facts and preferences about me, save them to your memory, and tell me what you saved. Ask me first when something conflicts with what you already know, and skip anything uncertain.\n\n---\n%1$s</string>
     <string name="orbit_share_target">Send to %1$s</string>
+    <string name="orbit_share_needs_orbit">No Orbit is running, so this share was not kept. Set up or resume Orbit, then share again.</string>
     <string name="orbit_share_target_desc">Let %1$s handle it</string>
     <string name="orbit_share_files_message">I shared %1$d file(s) with you. They are saved in your folder:\n%2$s</string>
     <string name="orbit_share_failed">Couldn\'t send to %1$s. Try again.</string>

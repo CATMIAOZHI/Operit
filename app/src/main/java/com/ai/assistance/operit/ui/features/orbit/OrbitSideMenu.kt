@@ -118,7 +118,6 @@ internal fun OrbitSideMenu(
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit,
     onOpenSettings: () -> Unit,
-    onLeaveOrbit: () -> Unit,
     docked: Boolean = false,
     selectedTab: OrbitTab? = null,
     onSelectTab: (OrbitTab) -> Unit = {},
@@ -285,10 +284,6 @@ internal fun OrbitSideMenu(
                 onOpenSettings = {
                     closeMenu()
                     onOpenSettings()
-                },
-                onLeaveOrbit = {
-                    closeMenu()
-                    onLeaveOrbit()
                 },
             )
         }
@@ -457,7 +452,6 @@ private fun MenuContent(
     onSearch: () -> Unit,
     onOpenArchive: () -> Unit,
     onOpenSettings: () -> Unit,
-    onLeaveOrbit: () -> Unit,
 ) {
     // Pinned side chats first, the newest pin on top; then the rest, newest first.
     val sides = remember(orbit.sideChats, channelChatId, channelRead) {
@@ -468,14 +462,16 @@ private fun MenuContent(
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp)) {
         // The tablet sidebar's rows are denser, like Muse's.
         val sidebar = selectedTab != null
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        // As tall as Muse's row with its round "Invite" button, so the list starts where it did.
+        Row(
+            Modifier.fillMaxWidth().padding(top = 12.dp, start = 4.dp).heightIn(min = 40.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 orbit.name.ifBlank { stringResource(R.string.nav_orbit) },
                 style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.width(8.dp))
-            OrbitBackToOperitButton(onLeaveOrbit)
         }
         Spacer(Modifier.height(if (sidebar) 16.dp else 20.dp))
         // A chat counts as shown only while the chat tab is.
@@ -752,42 +748,6 @@ private fun EmptySideChats(onNew: () -> Unit, enabled: Boolean) {
         Text(
             stringResource(R.string.orbit_chats_empty_hint), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
-        )
-    }
-}
-
-/**
- * "Back to Operit", where Muse has "Invite". A round button: the menu and the sidebar are narrow,
- * and a labelled pill left the Orbit's name only a few characters. It asks first: it sits next to
- * the name, where a stray tap is easy.
- */
-@Composable
-internal fun OrbitBackToOperitButton(onClick: () -> Unit) {
-    val label = stringResource(R.string.orbit_menu_back_to_operit)
-    var asking by remember { mutableStateOf(false) }
-    Surface(
-        onClick = { asking = true },
-        shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-        shadowElevation = 2.dp,
-        modifier = Modifier.size(40.dp).semantics { contentDescription = label },
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            // Leaving, not a back arrow that could read as closing the menu.
-            Icon(orbitIcon("log-out"), null, Modifier.size(18.dp))
-        }
-    }
-    if (asking) {
-        OrbitConfirmDialog(
-            title = stringResource(R.string.orbit_menu_back_to_operit_confirm_title),
-            message = stringResource(R.string.orbit_menu_back_to_operit_confirm_note),
-            confirmLabel = label,
-            onDismiss = { asking = false },
-            onConfirm = {
-                asking = false
-                onClick()
-            },
         )
     }
 }

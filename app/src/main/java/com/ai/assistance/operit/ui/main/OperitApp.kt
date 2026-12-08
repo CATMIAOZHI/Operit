@@ -74,9 +74,6 @@ val LocalTopBarActions = compositionLocalOf<(@Composable (RowScope.() -> Unit)) 
 /** Opens the side drawer (phone) or toggles the sidebar (tablet), for pages without a top bar. */
 val LocalOpenAppDrawer = compositionLocalOf<() -> Unit> { {} }
 
-/** Leaves the Orbit page for Operit's main chat, the same way picking it in the drawer does. */
-val LocalLeaveOrbit = compositionLocalOf<() -> Unit> { {} }
-
 /**
  * Told true when Orbit's list of Orbits (none running) comes on screen and false when it goes.
  * Inside Orbit it is the only page whose menu opens the app's sidebar on a tablet.
@@ -96,9 +93,12 @@ enum class NavigationTransitionSource {
 
 private const val TAG = "OperitApp"
 
-/** Orbit is a home of its own: back at its root leaves the app, never drops into the main chat. */
+/** The old normal chat page's route, still carried by widgets made before it was removed. */
+private const val LEGACY_CHAT_ROUTE_ID = "native.ai_chat"
+
+/** Orbit is the app's home: back at its root leaves the app; any other page goes back toward it. */
 internal fun shouldHandleSystemBack(canPop: Boolean, currentScreen: Screen): Boolean =
-    currentScreen !is Screen.Orbit && (canPop || currentScreen !is Screen.AiChat)
+    currentScreen !is Screen.Orbit
 
 private data class NetworkStateSnapshot(
     val isAvailable: Boolean,
@@ -135,7 +135,7 @@ private class AppContentInputs(
 
 @Composable
 fun OperitApp(
-    initialNavItem: NavItem = NavItem.AiChat,
+    initialNavItem: NavItem = NavItem.Orbit,
     toolHandler: AIToolHandler? = null,
     shortcutNavRequest: NavItem? = null,
     shortcutNavRequestId: Long = 0L,
@@ -180,7 +180,11 @@ fun OperitApp(
     }
     val routeBackGuardRegistry = remember { RouteBackGuardRegistry() }
     val currentRouteEntry = routerState.currentEntry
-    val currentScreen = AppRouteCatalog.resolveScreen(navigationModel, currentRouteEntry) ?: Screen.AiChat
+    val currentScreen = AppRouteCatalog.resolveScreen(navigationModel, currentRouteEntry) ?: Screen.Orbit
+    // Orbit says itself when its chat has drawn. Any other first page (a shortcut's, a widget's
+    // route) opens the launch mark once it has drawn.
+    val firstPageIsOrbit = remember { currentScreen is Screen.Orbit }
+    if (!firstPageIsOrbit) MarkLaunchReadyAfterFrame()
     val selectedItem = currentScreen.navItem
     // 当前导航栈中仍存活的路由 screenKey（路由级 ViewModelStore 清理依据：
     // AppContent 在转场完成时只保留这些键的 owner）
@@ -244,7 +248,18 @@ fun OperitApp(
             return@LaunchedEffect
         }
         if (navigationModel.routesById[requestRouteId] == null) {
-            AppLogger.w(TAG, "Ignored pending route navigation for unknown routeId=$requestRouteId")
+            if (requestRouteId == LEGACY_CHAT_ROUTE_ID) {
+                // A widget made for the old chat page opens Orbit, the app's home now. Already on
+                // Orbit's root, it stays as it is (a new entry would reload the page).
+                val orbitEntry = AppRouteCatalog.initialEntry(NavItem.Orbit)
+                isNavigatingBack = false
+                navigationTransitionSource = NavigationTransitionSource.DEFAULT
+                if (!(routerState.backStack.size == 1 && currentRouteEntry.routeId == orbitEntry.routeId)) {
+                    routerState.resetTo(orbitEntry)
+                }
+            } else {
+                AppLogger.w(TAG, "Ignored pending route navigation for unknown routeId=$requestRouteId")
+            }
             lastHandledRouteRequestId = routeNavRequestId
             onRouteNavHandled(routeNavRequestId)
             return@LaunchedEffect
@@ -267,8 +282,7 @@ fun OperitApp(
     LaunchedEffect(currentScreen) {
         // The Orbit page hosts the chat screen too, which sets its own actions.
         if (
-            currentScreen !is Screen.AiChat &&
-                currentScreen !is Screen.Orbit &&
+            currentScreen !is Screen.Orbit &&
                 currentScreen !is Screen.TokenConfig
         ) {
             topBarActions = {}
@@ -309,10 +323,10 @@ fun OperitApp(
             isNavigatingBack = true
             navigationTransitionSource = NavigationTransitionSource.DEFAULT
             routerState.pop()
-        } else if (currentScreen !is Screen.AiChat) {
+        } else if (currentScreen !is Screen.Orbit) {
             isNavigatingBack = true
             navigationTransitionSource = NavigationTransitionSource.DEFAULT
-            routerState.resetTo(AppRouteCatalog.toEntry(Screen.AiChat))
+            routerState.resetTo(AppRouteCatalog.toEntry(Screen.Orbit))
         }
     }
 
@@ -444,7 +458,6 @@ fun OperitApp(
     }
 
     val navItems = listOf(
-        NavItem.AiChat,
         NavItem.AssistantConfig,
         NavItem.Packages,
         NavItem.MemoryBase,
@@ -613,7 +626,6 @@ fun OperitApp(
             LocalTopBarTitleContent provides { titleContent ->
                 topBarTitleContent = titleContent
             },
-            LocalLeaveOrbit provides { navigateTo(Screen.AiChat, fromDrawer = true) },
             com.ai.assistance.operit.ui.permissions.LocalToolPermissionsEntry provides toolPermissionsEntry,
             LocalOrbitHomeShown provides reportOrbitHome,
         ) {

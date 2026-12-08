@@ -38,4 +38,33 @@ class MemoryExtractionAuditRepositoryTest {
         assertFalse(AuditChatNavigation.hasPendingReturnFor(null))
         assertNull(AuditChatNavigation.takeReturnChat("sibling"))
     }
+
+    @Test fun `the record page lets in only the opening made for it, once`() {
+        val routes = mutableListOf<Pair<String, Map<String, Any?>>>()
+        com.ai.assistance.operit.ui.main.navigation.AppRouterGateway.install(
+            handler = { id, args, _ -> routes += id to args },
+            reset = { _, _, _ -> },
+        )
+        try {
+            val source = com.ai.assistance.operit.ui.main.navigation.RouteEntrySource.SCRIPT
+            AuditChatNavigation.open("child", "visible", source)
+            val (route, args) = routes.single()
+            assertEquals(AuditChatNavigation.ROUTE_ID, route)
+            assertEquals("child", args["chatId"])
+            val token = args["opening"] as String
+            // A bare route (a script or a widget naming the page) has no token, or a wrong one.
+            assertNull(AuditChatNavigation.takeOpening("child", null))
+            assertNull(AuditChatNavigation.takeOpening("child", "guess"))
+            assertNull(AuditChatNavigation.takeOpening("other", token))
+            assertEquals(AuditChatNavigation.Opening("child", "visible", token), AuditChatNavigation.takeOpening("child", token))
+            assertNull(AuditChatNavigation.takeOpening("child", token))
+            // Opening the same record again makes a page of its own; the record is never its own way back.
+            AuditChatNavigation.open("child", "child", source)
+            val again = routes.last().second["opening"] as String
+            assertNotEquals(token, again)
+            assertEquals(AuditChatNavigation.Opening("child", null, again), AuditChatNavigation.takeOpening("child", again))
+        } finally {
+            com.ai.assistance.operit.ui.main.navigation.AppRouterGateway.clear()
+        }
+    }
 }

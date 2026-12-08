@@ -8,8 +8,6 @@ import com.ai.assistance.operit.core.chat.TurnInputInbox
 import com.ai.assistance.operit.data.model.AttachmentInfo
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.ChatTurnOptions
-import com.ai.assistance.operit.data.preferences.AppLaunchMode
-import com.ai.assistance.operit.data.preferences.LaunchModePreferences
 import com.ai.assistance.operit.data.preferences.OrbitPreferences
 import com.ai.assistance.operit.data.preferences.OrbitProfile
 import com.ai.assistance.operit.data.preferences.OrbitSettings
@@ -179,16 +177,14 @@ internal object FloatingOrbit {
 
     /**
      * Where a window opened without a chosen chat shows. Opened from the app, Orbit's chat on screen
-     * is shared live (MAIN) and a normal chat stays a normal window (null). Opened from outside in
-     * Orbit mode, the window goes to Orbit's main chat, sharing the app's runtime when that chat is
-     * the one open there.
+     * is shared live (MAIN) and a normal chat stays a normal window (null). Opened from outside, the
+     * window goes to Orbit's main chat, sharing the app's runtime when that chat is the one open there.
      */
     suspend fun target(context: Context, mainChatId: String?, openedFromApp: Boolean): Pair<ChatRuntimeSlot, String>? {
         val orbit = settings(context)?.active?.takeUnless { it.deleting } ?: return null
         if (openedFromApp) {
             return if (mainChatId != null && mainChatId in orbit.talkChatIds) ChatRuntimeSlot.MAIN to mainChatId else null
         }
-        if (LaunchModePreferences.getInstance(context).mode != AppLaunchMode.ORBIT) return null
         if (mainChatId == orbit.chatId) return ChatRuntimeSlot.MAIN to orbit.chatId
         return ChatRuntimeSlot.FLOATING to orbit.chatId
     }

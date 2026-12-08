@@ -7,22 +7,13 @@ import org.junit.Test
 
 class OperitAppBackNavigationTest {
     @Test
-    fun aiChatAtRootLeavesSystemBackToAndroid() {
-        assertFalse(shouldHandleSystemBack(canPop = false, currentScreen = Screen.AiChat))
-    }
-
-    @Test
-    fun aiChatPushedFromToolPkgUsesOperitBackStack() {
-        assertTrue(shouldHandleSystemBack(canPop = true, currentScreen = Screen.AiChat))
-    }
-
-    @Test
-    fun nonChatScreenAlwaysUsesOperitBackHandling() {
+    fun otherPagesGoBackTowardOrbit() {
+        assertTrue(shouldHandleSystemBack(canPop = true, currentScreen = Screen.Packages))
         assertTrue(shouldHandleSystemBack(canPop = false, currentScreen = Screen.Packages))
     }
 
     @Test
-    fun orbitNeverGoesBackToTheMainChat() {
+    fun orbitAtItsRootLeavesTheApp() {
         assertFalse(shouldHandleSystemBack(canPop = true, currentScreen = Screen.Orbit))
         assertFalse(shouldHandleSystemBack(canPop = false, currentScreen = Screen.Orbit))
     }

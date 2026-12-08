@@ -206,7 +206,6 @@
     <string name="model_selector_toggle">Tampilkan Pemilih Model</string>
     <string name="model_selector_toggle_desc">Tampilkan pemilih konfigurasi model di bagian atas antarmuka obrolan untuk memudahkan penggantian cepat antara konfigurasi model yang berbeda</string>
     <string name="model">Model</string>
-    <string name="nav_ai_chat">Obrolan AI</string>
     <string name="nav_adb_commands">Pemberian Izin</string>
     <string name="nav_settings">Pengaturan</string>
     <string name="nav_tool_permissions">Izin Alat</string>
@@ -751,8 +750,6 @@
     <string name="settings_reply_notification_desc">Kirim notifikasi pengingat setelah AI menyelesaikan balasan</string>
     <string name="notification_ai_reply_title">Asisten AI</string>
     <string name="notification_ai_reply_content">AI telah menyelesaikan balasan</string>
-    <string name="notification_permission_rationale">Untuk memberi tahu Anda tepat waktu setelah AI menyelesaikan balasan, izin notifikasi diperlukan</string>
-    <string name="notification_permission_denied">Izin notifikasi ditolak, Anda tidak akan menerima pengingat balasan AI</string>
     <string name="settings_auto_accessibility">Izin Aksesibilitas Otomatis</string>
     <string name="settings_auto_accessibility_desc">Setelah dimatikan, perlu otorisasi manual setiap kali membuka perangkat lunak</string>
     <string name="settings_section_permissions">Izin dan Keamanan</string>
@@ -7028,8 +7025,6 @@
     <string name="xml_tag_desc_font">Gaya teks</string>
     <string name="xml_tag_desc_details">Konten yang dapat dilipat</string>
     <string name="xml_tag_desc_meta">Metadata</string>
-    <string name="start_with_new_chat">Mulai dengan obrolan kosong baru</string>
-    <string name="start_with_new_chat_description">Jika diaktifkan, setiap kali aplikasi dibuka akan masuk ke obrolan kosong baru, tidak lagi membuka obrolan terakhir secara otomatis.</string>
     <string name="memory_embedding_cloud_endpoint_error_blank">Endpoint API vektor tidak boleh kosong</string>
     <string name="memory_embedding_cloud_endpoint_error_scheme">Endpoint API vektor harus diawali dengan http:// atau https://</string>
     <string name="memory_embedding_cloud_endpoint_error_multiple_urls">Endpoint API vektor hanya boleh berisi satu URL</string>

@@ -6,7 +6,6 @@
     <string name="model_selector_toggle">Tunjukkan Pemilih Model</string>
     <string name="model_selector_toggle_desc">Tunjukkan pemilih konfigurasi model di bahagian atas antara muka sembang, memudahkan pertukaran pantas antara konfigurasi model yang berbeza</string>
     <string name="model">Model</string>
-    <string name="nav_ai_chat">Sembang AI</string>
     <string name="nav_adb_commands">Pemberian Kebenaran</string>
     <string name="nav_settings">Tetapan</string>
     <string name="nav_tool_permissions">Kebenaran Alat</string>
@@ -636,8 +635,6 @@
     <string name="settings_reply_notification_desc">Hantar pemberitahuan apabila AI selesai membalas</string>
     <string name="notification_ai_reply_title">Pembantu AI</string>
     <string name="notification_ai_reply_content">AI telah selesai membalas</string>
-    <string name="notification_permission_rationale">Untuk memberitahu anda segera selepas AI selesai membalas, kebenaran pemberitahuan diperlukan</string>
-    <string name="notification_permission_denied">Kebenaran pemberitahuan ditolak, anda tidak akan menerima peringatan balasan AI</string>
     <string name="settings_auto_accessibility">Berikan kebenaran aksesibiliti secara automatik</string>
     <string name="settings_auto_accessibility_desc">Selepas ditutup, perlu diberi kuasa secara manual setiap kali perisian dibuka</string>
     <string name="settings_section_permissions">Kebenaran &amp; Keselamatan</string>
@@ -7025,8 +7022,6 @@
     <string name="xml_tag_desc_font">Gaya teks</string>
     <string name="xml_tag_desc_details">Kandungan boleh lipat</string>
     <string name="xml_tag_desc_meta">Metadata</string>
-    <string name="start_with_new_chat">Mulakan dengan sembang kosong baharu</string>
-    <string name="start_with_new_chat_description">Apabila diaktifkan, setiap kali aplikasi dimulakan, ia akan membuka antara muka sembang kosong baharu dan tidak lagi membuka sembang sebelumnya secara automatik.</string>
     <string name="memory_embedding_cloud_endpoint_error_blank">Titik akhir API vektor tidak boleh kosong</string>
     <string name="memory_embedding_cloud_endpoint_error_scheme">Titik akhir API vektor mesti bermula dengan http:// atau https://</string>
     <string name="memory_embedding_cloud_endpoint_error_multiple_urls">Titik akhir API vektor hanya boleh diisi dengan satu URL</string>

@@ -6,7 +6,6 @@
     <string name="model_selector_toggle">모델 선택기 표시</string>
     <string name="model_selector_toggle_desc">다양한 모델 구성 간을 쉽게 전환할 수 있도록 채팅 인터페이스 상단에 모델 구성 선택기를 표시합니다.</string>
     <string name="model">모델</string>
-    <string name="nav_ai_chat">AI 채팅</string>
     <string name="nav_adb_commands">권한</string>
     <string name="nav_settings">설정</string>
     <string name="nav_tool_permissions">도구 권한</string>
@@ -709,8 +708,6 @@
     <string name="settings_reply_notification_desc">AI가 답변을 완료하면 알림 보내기</string>
     <string name="notification_ai_reply_title">AI 도우미</string>
     <string name="notification_ai_reply_content">AI가 답변을 완료했습니다.</string>
-    <string name="notification_permission_rationale">AI가 답변을 완료했을 때 알려드리기 위해 알림 권한이 필요합니다.</string>
-    <string name="notification_permission_denied">알림 권한이 거부되어 AI 답변 알림을 받을 수 없습니다.</string>
     <string name="settings_auto_accessibility">접근성 권한 자동 부여</string>
     <string name="settings_auto_accessibility_desc">비활성화하면 앱을 열 때마다 수동 인증이 필요합니다.</string>
     <string name="settings_section_permissions">권한 및 보안</string>
@@ -6881,8 +6878,6 @@
     <string name="xml_tag_desc_font">글꼴 스타일</string>
     <string name="xml_tag_desc_details">접을 수 있는 내용</string>
     <string name="xml_tag_desc_meta">메타 정보</string>
-    <string name="start_with_new_chat">시작 시 새 빈 채팅 만들기</string>
-    <string name="start_with_new_chat_description">활성화하면 앱을 시작할 때마다 새 빈 채팅 화면이 열리며, 더 이상 이전 채팅이 자동으로 열리지 않습니다.</string>
     <string name="memory_embedding_cloud_endpoint_error_blank">벡터 API 엔드포인트는 비워둘 수 없습니다</string>
     <string name="memory_embedding_cloud_endpoint_error_scheme">벡터 API 엔드포인트는 http:// 또는 https://로 시작해야 합니다</string>
     <string name="memory_embedding_cloud_endpoint_error_multiple_urls">벡터 API 엔드포인트에는 하나의 URL만 입력할 수 있습니다</string>
