@@ -65,7 +65,7 @@ Check existing tasks first to avoid duplicates.
 - `calendar`, or `calendar:days` to inspect the next 1–30 days of calendar events, default 7. Calendar permission is required.
 
 These are periodic reads and change checks, not real-time triggers for every incoming message.
-Notification watches inspect notifications still present at check time, excluding ongoing notifications and those from the app that hosts Orbit (Operit Ry, including its classic chat). SMS and notification watches each take at most 50 items, with up to 500 characters per item.
+Notification watches inspect notifications still present at check time, excluding ongoing notifications and those from the app that hosts Orbit (Operit Ry). SMS and notification watches each take at most 50 items, with up to 500 characters per item.
 Fleeting notifications and messages outside these bounds can be missed. Do not promise a complete record.
 After a change wakes you, still decide whether it matches the user's request. Do not copy unrelated private content.
 See [scheduling-and-watching.md](scheduling-and-watching.md) for location arrival/departure and script conditions. Do not assume arbitrary phone event subscriptions exist.

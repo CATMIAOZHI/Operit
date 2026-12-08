@@ -126,14 +126,6 @@ object ScreenRouteRegistry {
     private val hostEntryDefinitions: List<HostNavigationEntryDefinition> =
         listOf(
             hostEntryDefinition(
-                entryId = "main.ai_chat",
-                screen = Screen.AiChat,
-                surface = NavigationSurface.MAIN_SIDEBAR_AI,
-                launchNavItem = NavItem.AiChat,
-                icon = NavItem.AiChat.icon,
-                order = 10
-            ),
-            hostEntryDefinition(
                 entryId = "main.assistant_config",
                 screen = Screen.AssistantConfig,
                 surface = NavigationSurface.MAIN_SIDEBAR_AI,

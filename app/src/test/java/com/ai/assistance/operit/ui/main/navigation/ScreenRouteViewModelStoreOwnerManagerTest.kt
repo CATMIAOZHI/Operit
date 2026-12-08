@@ -186,10 +186,10 @@ class ScreenRouteViewModelStoreOwnerManagerTest {
 
     private val resolveScreen: (RouteEntry) -> Screen? = { entry ->
         when (entry.routeId) {
-            "home" -> Screen.AiChat
-            "settings" -> Screen.AiChat
-            "stats" -> Screen.AiChat
-            "other" -> Screen.AiChat
+            "home" -> Screen.Orbit
+            "settings" -> Screen.Orbit
+            "stats" -> Screen.Orbit
+            "other" -> Screen.Orbit
             else -> null
         }
     }

@@ -1127,27 +1127,6 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         )
     }
 
-    fun createNewChatWithDraft(draft: String) {
-        invalidateCurrentComposerPrediction()
-        val trimmedDraft = draft.trim()
-        if (trimmedDraft.isBlank()) return
-
-        viewModelScope.launch {
-            showChatHistorySelector(false)
-            val previousChatId = chatHistoryDelegate.currentChatId.value
-            chatHistoryDelegate.createNewChat()
-            chatHistoryDelegate.currentChatId
-                .filter { chatId -> chatId != null && chatId != previousChatId }
-                .first()
-            messageProcessingDelegate.updateUserMessage(
-                TextFieldValue(
-                    text = trimmedDraft,
-                    selection = TextRange(trimmedDraft.length)
-                )
-            )
-        }
-    }
-
     /** [refreshWorkspace] is false for a chat shown inside Orbit, which never shows the chat page's workspace. */
     fun switchChat(chatId: String, scrollToBottom: Boolean = true, refreshWorkspace: Boolean = true) {
         invalidateCurrentComposerPrediction()

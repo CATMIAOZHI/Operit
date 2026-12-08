@@ -2167,8 +2167,9 @@ class JsEngine(private val context: Context) {
          * 受限宿主动作：按 reading run 打开其审计子代理对话（仅 Reading Companion ToolPkg
          * UI 可用）。链路：runId -> child_chat_id（Store）-> ChatDao 实体；通过后才允许
          * 打开——隐藏路径要求 hiddenReason 为 READING_COMPANION_AUDIT_ 前缀；对话内路径
-         * 要求 child 的 subagent run 与本 run 弱关联匹配。通过后主线程 switchChat(childId)
-         * + 路由 native.ai_chat。任何失败返回 JSON error 且不 switch；不信任 JS 传入 chatId。
+         * 要求 child 的 subagent run 与本 run 弱关联匹配。通过后主线程打开只读审计页
+         * （AuditChatNavigation.ROUTE_ID），由审计页自己切换并在离开时还原主聊天。任何失败返回 JSON error；
+         * 不信任 JS 传入 chatId。
          */
         @JavascriptInterface
         fun openReadingAuditChat(runIdJson: String): String {
@@ -2243,21 +2244,12 @@ class JsEngine(private val context: Context) {
                     }
                 Handler(Looper.getMainLooper()).post {
                     try {
-                        ReadingCompanionAudit.rememberReturnChat(
-                            auditChildChatId = resolvedChildChatId,
-                            returnChatId = safeReturnChatId,
-                        )
-                        // 审计对话只在当前主聊天页临时显示，不写入全局 currentChatId。
+                        // 审计对话只在审计页临时显示，不写入全局 currentChatId。
                         // 即使进程在审计页被杀，下次进入聊天也仍回到原来的可见会话。
-                        chatHistoryDelegate.switchChat(
+                        com.ai.assistance.operit.core.chat.AuditChatNavigation.open(
                             resolvedChildChatId,
-                            syncToGlobal = false,
-                            scrollToBottom = false,
-                        )
-                        AppRouterGateway.navigate(
-                            routeId = "native.ai_chat",
-                            args = emptyMap(),
-                            source = RouteEntrySource.SCRIPT,
+                            safeReturnChatId,
+                            RouteEntrySource.SCRIPT,
                         )
                     } catch (navError: Throwable) {
                         AppLogger.w(
@@ -2273,7 +2265,7 @@ class JsEngine(private val context: Context) {
                         "data",
                         JSONObject()
                             .put("chatId", resolvedChildChatId)
-                            .put("route", "native.ai_chat"),
+                            .put("route", com.ai.assistance.operit.core.chat.AuditChatNavigation.ROUTE_ID),
                     )
                     .toString()
             } catch (error: Throwable) {

@@ -31,6 +31,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -46,6 +49,8 @@ import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.preferences.OrbitProfile
 import com.ai.assistance.operit.features.orbit.OrbitAppLock
 import com.ai.assistance.operit.ui.common.dynamicui.CardIcons
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 private tailrec fun Context.lockActivity(): Activity? = when (this) {
     is Activity -> this
@@ -78,15 +83,90 @@ internal fun rememberOrbitDeviceCheck(onResult: (Boolean) -> Unit): (title: Stri
 }
 
 /**
+ * Whether the lock shows now, and whether the page is in front (the check shows by itself then).
+ */
+private data class OrbitLockState(val locked: Boolean, val resumed: Boolean)
+
+@Composable
+private fun rememberOrbitLock(enabled: Boolean): OrbitLockState {
+    val context = LocalContext.current
+    val unlocked by OrbitAppLock.unlocked.collectAsState()
+    val lifecycleState by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val resumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    // Read again on each return: a phone whose screen lock was removed has nothing left to check
+    // against, and the user must not be shut out of Orbit (and of the switch that turns this off).
+    val secure = remember(enabled, resumed) { !enabled || OrbitAppLock.deviceSecure(context) }
+    return OrbitLockState(enabled && !unlocked && secure, resumed)
+}
+
+/**
+ * A record of an Orbit (its memory learning, or a subagent it ran) opened outside Orbit stays
+ * behind Orbit's app lock. The record page keeps running under the lock, so going back still hands
+ * back the chat it borrowed. [content] tells which record it shows once checked, and gets the
+ * record the lock let through: only that one may be opened or shown. The Orbit is found through
+ * the record's parents too, since an older subagent's chat may not be listed under it (finding it
+ * also lists it there, for the floating window's own lock); until the settings are read and, with
+ * the lock on, the record's Orbit is found, nothing is let through. Back on the lock leaves the page.
+ */
+@Composable
+internal fun OrbitRecordLock(
+    onBack: () -> Unit,
+    content: @Composable (unlockedRecord: String?, onRecordShown: (String?) -> Unit) -> Unit,
+) {
+    val context = LocalContext.current
+    val preferences = remember(context) {
+        com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(context.applicationContext)
+    }
+    val appLock by remember(preferences) { preferences.settingsFlow.map { it.appLock }.distinctUntilChanged() }
+        .collectAsState(initial = preferences.loadedSnapshot()?.appLock)
+    var record by remember { mutableStateOf<String?>(null) }
+    // The record and whose it is; a failed look-up keeps the lock (with no Orbit to name).
+    val found by produceState<Pair<String, Result<OrbitProfile?>>?>(null, record, appLock) {
+        val id = record ?: return@produceState
+        if (appLock != true) return@produceState
+        value = id to try {
+            Result.success(com.ai.assistance.operit.features.orbit.OrbitMemoryScope.owner(context.applicationContext, id))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+    }
+    val result = found?.takeIf { it.first == record }?.second
+    val owner = result?.getOrNull()
+    val known = appLock == false || (appLock == true && result != null)
+    val enabled = appLock == true && result != null && (result.isFailure || owner != null)
+    val lock = rememberOrbitLock(enabled)
+    val unlockedRecord = record?.takeIf { known && !lock.locked }
+    Box(Modifier.fillMaxSize()) {
+        content(unlockedRecord) { record = it }
+        if (enabled) {
+            OrbitLockRecentsGuard(enabled = true)
+            OrbitLockCover(orbit = owner, lock = lock, onBack = onBack)
+        }
+    }
+}
+
+/**
  * Keeps Orbit behind the app lock while it is on and not yet passed. The pages keep their saved
  * state while locked, so passing the check returns to where the user was.
  */
 @Composable
 internal fun OrbitAppLockGate(enabled: Boolean, orbit: OrbitProfile?, content: @Composable () -> Unit) {
+    OrbitLockRecentsGuard(enabled)
+    val lock = rememberOrbitLock(enabled)
+    val holder = rememberSaveableStateHolder()
+    if (!lock.locked) {
+        holder.SaveableStateProvider("orbit") { content() }
+        return
+    }
+    OrbitLockCover(orbit = orbit, lock = lock, onBack = null)
+}
+
+/** Keeps the recent apps view from showing what the lock covers, while the lock is on. */
+@Composable
+private fun OrbitLockRecentsGuard(enabled: Boolean) {
     val context = LocalContext.current
-    val unlocked by OrbitAppLock.unlocked.collectAsState()
-    val lifecycleState by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
-    val resumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
     val activity = context.lockActivity()
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(activity, enabled, lifecycle) {
@@ -112,26 +192,24 @@ internal fun OrbitAppLockGate(enabled: Boolean, orbit: OrbitProfile?, content: @
             else if (enabled && !alreadySecure) window?.clearFlags(secureFlag)
         }
     }
-    // Read again on each return: a phone whose screen lock was removed has nothing left to check
-    // against, and the user must not be shut out of Orbit (and of the switch that turns this off).
-    val secure = remember(enabled, resumed) { !enabled || OrbitAppLock.deviceSecure(context) }
-    val holder = rememberSaveableStateHolder()
-    if (!enabled || unlocked || !secure) {
-        holder.SaveableStateProvider("orbit") { content() }
-        return
-    }
+}
+
+/** The lock screen, while [lock] says it shows. [onBack] is what back does on it; without it back leaves the app. */
+@Composable
+private fun OrbitLockCover(orbit: OrbitProfile?, lock: OrbitLockState, onBack: (() -> Unit)?) {
+    if (!lock.locked) return
     // The lock has nothing to wait for; the launch mark opens onto it at once.
     com.ai.assistance.operit.ui.main.MarkLaunchReadyAfterFrame()
     // The lock wears Orbit's own look (its light or dark mode and colors), like the pages behind it.
     if (orbit != null) {
-        OrbitAppearanceTheme(orbit) { OrbitLockScreen(orbit = orbit, resumed = resumed) }
+        OrbitAppearanceTheme(orbit) { OrbitLockScreen(orbit = orbit, resumed = lock.resumed, onBack = onBack) }
     } else {
-        OrbitLockScreen(orbit = null, resumed = resumed)
+        OrbitLockScreen(orbit = null, resumed = lock.resumed, onBack = onBack)
     }
 }
 
 @Composable
-private fun OrbitLockScreen(orbit: OrbitProfile?, resumed: Boolean) {
+private fun OrbitLockScreen(orbit: OrbitProfile?, resumed: Boolean, onBack: (() -> Unit)?) {
     val context = LocalContext.current
     val name = orbit?.let { orbitName(it) } ?: stringResource(R.string.nav_orbit)
     val title = stringResource(R.string.orbit_app_lock_prompt_title, name)
@@ -143,10 +221,13 @@ private fun OrbitLockScreen(orbit: OrbitProfile?, resumed: Boolean) {
             check(title)
         }
     }
-    // Back leaves the app as it would from Orbit's first page; it never skips the lock.
+    // Back leaves the app as it would from Orbit's first page (or leaves the locked page it covers);
+    // it never skips the lock.
     // The lock's content follows the back swipe; its background stays, so nothing behind shows.
     val leaveBack = rememberOrbitBackMotion()
-    OrbitBackHandler(leaveBack) { context.lockActivity()?.moveTaskToBack(true) }
+    OrbitBackHandler(leaveBack) {
+        if (onBack != null) onBack() else context.lockActivity()?.moveTaskToBack(true)
+    }
     com.ai.assistance.operit.ui.theme.FillsCaptionStrips(MaterialTheme.colorScheme.background)
     androidx.compose.material3.Surface(
         modifier = Modifier.fillMaxSize(),

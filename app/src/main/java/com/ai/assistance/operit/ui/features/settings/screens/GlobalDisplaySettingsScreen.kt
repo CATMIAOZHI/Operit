@@ -30,7 +30,6 @@ import com.ai.assistance.operit.data.preferences.androidPermissionPreferences
 import com.ai.assistance.operit.services.floating.StatusIndicatorStyle
 import com.ai.assistance.operit.ui.components.CustomScaffold
 import com.ai.assistance.operit.ui.features.settings.components.SettingsCard
-import com.ai.assistance.operit.ui.features.settings.components.LaunchModeSettingsRow
 import com.ai.assistance.operit.ui.features.settings.components.settingsSearchTarget
 import com.ai.assistance.operit.ui.features.settings.components.SettingsRowDivider
 import com.ai.assistance.operit.ui.features.settings.components.SettingsSectionTitle
@@ -66,7 +65,6 @@ fun GlobalDisplaySettingsScreen(
     )
     val enableEnterToSend by displayPreferencesManager.enableEnterToSend.collectAsState(initial = false)
     val enableNavigationAnimation by displayPreferencesManager.enableNavigationAnimation.collectAsState(initial = true)
-    val startWithNewChat by displayPreferencesManager.startWithNewChat.collectAsState(initial = false)
     val enableBackgroundKeepAlive by displayPreferencesManager.enableBackgroundKeepAlive.collectAsState(initial = true)
     // Null until read, so the rows that depend on these never show for a moment and then go.
     val virtualDisplaySetting by displayPreferencesManager.enableExperimentalVirtualDisplay.collectAsState<Boolean, Boolean?>(initial = null)
@@ -194,11 +192,6 @@ fun GlobalDisplaySettingsScreen(
                 Spacer(Modifier.height(16.dp))
             }
             if (!automationOnly) {
-            SettingsCard(backgroundColor = componentBackgroundColor) {
-                LaunchModeSettingsRow()
-            }
-            Spacer(Modifier.height(16.dp))
-
             SettingsSectionTitle(
                 text = stringResource(R.string.message_display_settings),
                 icon = Icons.Default.Message
@@ -406,19 +399,6 @@ fun GlobalDisplaySettingsScreen(
                             displayPreferencesManager.saveDisplaySettings(
                                 enableNavigationAnimation = it
                             )
-                        }
-                    },
-                    backgroundColor = componentBackgroundColor
-                )
-
-                SettingsRowDivider(inset = false)
-                DisplayToggleItem(
-                    title = stringResource(R.string.start_with_new_chat),
-                    subtitle = stringResource(R.string.start_with_new_chat_description),
-                    checked = startWithNewChat,
-                    onCheckedChange = {
-                        scope.launch {
-                            displayPreferencesManager.saveDisplaySettings(startWithNewChat = it)
                         }
                     },
                     backgroundColor = componentBackgroundColor

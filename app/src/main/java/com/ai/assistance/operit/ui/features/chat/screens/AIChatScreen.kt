@@ -87,7 +87,6 @@ import com.ai.assistance.operit.ui.features.chat.webview.computer.ComputerScreen
 import com.ai.assistance.operit.ui.features.chat.viewmodel.ChatViewModel
 import com.ai.assistance.operit.ui.main.LocalTopBarActions
 import com.ai.assistance.operit.ui.main.navigation.AppRouterGateway
-import com.ai.assistance.operit.ui.main.PendingChatDraftHandler
 import com.ai.assistance.operit.ui.main.components.LocalAppBarContentColor
 import com.ai.assistance.operit.ui.main.screens.GestureStateHolder
 import com.ai.assistance.operit.ui.main.SharedFileHandler
@@ -123,6 +122,8 @@ import com.ai.assistance.operit.plugins.chatview.ChatViewHookParams
 import com.ai.assistance.operit.plugins.chatview.ChatViewHookPluginRegistry
 import java.util.UUID
 
+/** An empty chat header, for an audit record whose page shows its title in the top bar. */
+private val NoChatHeader: @Composable () -> Unit = {}
 
 @RequiresApi(Build.VERSION_CODES.O)
 @OptIn(ExperimentalMaterial3Api::class)
@@ -152,12 +153,28 @@ fun AIChatScreen(
         /** Keeps the screen on this chat, for pages that show one fixed chat such as Orbit. */
         chatIdOverride: String? = null,
         /** Replaces the chat header, for pages that show one fixed chat such as Orbit. */
-        headerContent: (@Composable () -> Unit)? = null
+        headerContent: (@Composable () -> Unit)? = null,
+        /**
+         * The audit record (a reading or memory audit chat) this page shows, read only: no input
+         * box, chat list, panels, share prompt or run management. The page puts the record in the
+         * main runtime itself and takes it out again when it closes.
+         */
+        transcriptChatId: String? = null,
+        /** The token of the opening made for this record page; a page without its opening is turned away. */
+        transcriptOpening: String? = null,
+        /**
+         * The record Orbit's app lock lets through (any record, for one that is not an Orbit's): the
+         * page opens and shows a record only when it is this one.
+         */
+        recordUnlocked: String? = null,
+        /** Told which record the page shows, once it is checked (null before), for the lock. */
+        onRecordShown: (String?) -> Unit = {},
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val colorScheme = MaterialTheme.colorScheme
     val isCurrentScreen = LocalIsCurrentScreen.current
+    val transcriptOnly = transcriptChatId != null
 // Correctly initialize ViewModel using the viewModel() composable function
 val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(context.applicationContext) }
 
@@ -304,9 +321,9 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     // The workspace and the terminal belong to the normal chat page, the chat list to any chat
     // not shown on Orbit's behalf. The chat inside Orbit shares this view model but has no top
     // bar to close them, so it never shows them (they stay as they were for the chat page).
-    val ownsChatPanels = !embedded && chatIdOverride == null
+    val ownsChatPanels = !embedded && chatIdOverride == null && !transcriptOnly
     val chatHistorySelectorState by actualViewModel.showChatHistorySelector.collectAsState()
-    val showChatHistorySelector = chatHistorySelectorState && chatIdOverride == null
+    val showChatHistorySelector = chatHistorySelectorState && chatIdOverride == null && !transcriptOnly
     val chatHistories by actualViewModel.chatHistories.collectAsState()
     val chatHistoriesLoaded by actualViewModel.chatHistoriesLoaded.collectAsState()
     val currentChatId by actualViewModel.currentChatId.collectAsState()
@@ -330,7 +347,159 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
                 (ReadingCompanionAudit.isPermanentHiddenReason(currentChatView.hiddenReason) ||
                     currentChatView.hiddenReason == "MEMORY_LEARNING")
         ) || com.ai.assistance.operit.core.chat.AuditChatNavigation.hasPendingReturnFor(currentChatId)
-    val isReadOnlyTranscript = isSubagentChat || isHiddenReadingAuditChat
+    val isReadOnlyTranscript = transcriptOnly || isSubagentChat || isHiddenReadingAuditChat
+    // A record page shows the record the user picked: the one opened, or another of the same batch
+    // picked in its header since. Nothing of it shows (and nothing is built) until the page was let
+    // in by the opening made for it (never by a bare route), the pick was checked to be a record,
+    // Orbit's lock let it through (when it is an Orbit's) and the main runtime has it open; the
+    // runtime opens it only once the lock let it through. The pick and the chat to go back to stay
+    // with the page when it is rebuilt; the pick is null until let in.
+    var recordId by rememberSaveable(transcriptChatId) { mutableStateOf<String?>(null) }
+    var recordReturnChatId by rememberSaveable(transcriptChatId) { mutableStateOf<String?>(null) }
+    var recordChecked by remember(transcriptChatId) { mutableStateOf<String?>(null) }
+    var leavingRecord by remember(transcriptChatId) { mutableStateOf(false) }
+    // Every record this page let in for the main runtime, kept when the page is rebuilt, so
+    // closing takes any of them back out.
+    var recordsShown by rememberSaveable(transcriptChatId) { mutableStateOf<List<String>>(emptyList()) }
+    val recordContentReady = !transcriptOnly || (
+        recordId != null && recordChecked == recordId && recordUnlocked == recordId &&
+            currentChatId == recordId && displayedChatId == recordId
+        )
+    if (transcriptChatId != null) {
+        // The page's own name: the token of the opening made for it. Two pages on the same record
+        // tell each other apart by it, so only the one holding the main runtime gives it back.
+        val recordPage = transcriptOpening
+        val chatDao = remember(context) {
+            com.ai.assistance.operit.data.db.AppDatabase.getDatabase(context.applicationContext).chatDao()
+        }
+        val mainHistory = remember(context) {
+            com.ai.assistance.operit.api.chat.ChatRuntimeHolder.getInstance(context.applicationContext)
+                .getCore(com.ai.assistance.operit.api.chat.ChatRuntimeSlot.MAIN).getChatHistoryDelegate()
+        }
+        val stillHere by rememberUpdatedState(isCurrentScreen)
+        // Leaves only from the front; a page already being taken away has nothing to leave.
+        val leaveRecord = {
+            if (!leavingRecord && stillHere) {
+                leavingRecord = true
+                onNavigateBack()
+            }
+        }
+        // Let in once, by the opening made for this page; a rebuilt page was let in already.
+        LaunchedEffect(transcriptChatId) {
+            if (recordId != null) return@LaunchedEffect
+            val opening = com.ai.assistance.operit.core.chat.AuditChatNavigation
+                .takeOpening(transcriptChatId, transcriptOpening)
+            if (opening == null) {
+                leaveRecord()
+                return@LaunchedEffect
+            }
+            recordReturnChatId = opening.returnChatId
+            recordId = opening.chatId
+        }
+        // Each pick is checked to be a record before anything of it shows.
+        LaunchedEffect(recordId) {
+            val target = recordId ?: return@LaunchedEffect
+            recordChecked = null
+            // A pick that cannot be read is turned away like one that is not a record.
+            val record = try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    chatDao.getChatById(target)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.w("AIChatScreen", "Record page could not read the record", e)
+                null
+            }?.takeIf { it.isHidden || it.chatKind == ChatKind.SUBAGENT.name }
+            if (leavingRecord) return@LaunchedEffect
+            if (record == null) {
+                leaveRecord()
+                return@LaunchedEffect
+            }
+            if (target !in recordsShown) recordsShown = ArrayList(recordsShown + target)
+            recordChecked = target
+        }
+        val latestOnRecordShown by rememberUpdatedState(onRecordShown)
+        LaunchedEffect(recordChecked) { latestOnRecordShown(recordChecked) }
+        // The main runtime opens the checked record once the lock let it through, never as the
+        // saved current chat, and opens it again when something else moved it off while this page
+        // is in front (Orbit handing back its chat as it closes, for one). The page in front holds
+        // the runtime, also when another page on the same record had put it there.
+        LaunchedEffect(recordChecked, recordUnlocked, currentChatId, openingChatId, isCurrentScreen) {
+            val target = recordChecked?.takeIf { it == recordId && it == recordUnlocked } ?: return@LaunchedEffect
+            val page = recordPage ?: return@LaunchedEffect
+            if (leavingRecord || !isCurrentScreen) return@LaunchedEffect
+            com.ai.assistance.operit.core.chat.AuditChatNavigation.holdMain(page)
+            if (openingChatId != target && (openingChatId != null || currentChatId != target)) {
+                actualViewModel.switchChatLocally(target, scrollToBottom = false)
+            }
+        }
+        // Closing runs once, however the page goes: by any way back (awaited before the page
+        // leaves) or taken away with the other pages (a side menu entry, a shortcut). Only when
+        // this page still holds the main runtime on one of its records does it come out; a chat
+        // the next page is opening, or the same record another page holds, stays.
+        // The runtime goes to the chat the record was opened from, or else the saved current chat,
+        // or else the visible chat it is on, which also stops a record still opening from landing
+        // after the page is gone; with none of them (or when they cannot be read) it shows no chat.
+        val recordClosed = remember(transcriptChatId) { java.util.concurrent.atomic.AtomicBoolean(false) }
+        val closeRecords: suspend () -> Unit = close@{
+            leavingRecord = true
+            if (!recordClosed.compareAndSet(false, true)) return@close
+            val page = recordPage ?: return@close
+            // Once begun, closing finishes even when the page's own work is cancelled on the way
+            // (the window going away while the chats are read), so no record stays behind.
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                val navigation = com.ai.assistance.operit.core.chat.AuditChatNavigation
+                val records = recordsShown.toSet() + listOfNotNull(recordId, transcriptChatId.takeIf { recordId != null })
+                fun holds() = navigation.holdsMain(page) && mainHistory.holdsRecord(records)
+                if (!holds()) {
+                    navigation.releaseMain(page)
+                    return@withContext
+                }
+                suspend fun visible(chatId: String?): String? =
+                    chatId?.takeIf { it !in records }?.let { id ->
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { chatDao.getChatById(id) }
+                    }?.takeIf { !it.isHidden && it.chatKind != ChatKind.SUBAGENT.name }?.id
+                val backTo = try {
+                    visible(recordReturnChatId)
+                        ?: visible(
+                            com.ai.assistance.operit.data.repository.ChatHistoryManager.getInstance(context.applicationContext)
+                                .persistedCurrentChatId.first(),
+                        )
+                        ?: visible(mainHistory.currentChatId.value)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AppLogger.w("AIChatScreen", "Record page could not read the chat to go back to", e)
+                    null
+                }
+                // Another page may have taken the runtime while the chats were read.
+                if (holds()) mainHistory.leaveRecords(records, backTo)
+                navigation.releaseMain(page)
+            }
+        }
+        com.ai.assistance.operit.ui.main.navigation.RegisterRouteBackGuard {
+            closeRecords()
+            true
+        }
+        val hostActivity = remember(context) {
+            generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
+                .filterIsInstance<android.app.Activity>().firstOrNull()
+        }
+        DisposableEffect(transcriptChatId) {
+            onDispose {
+                // Rebuilt with the window (a rotation), the page comes back on the same record.
+                if (!recordClosed.get() && hostActivity?.isChangingConfigurations != true) {
+                    kotlinx.coroutines.CoroutineScope(
+                        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate +
+                            kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
+                                AppLogger.e("AIChatScreen", "Record page failed to give back the main chat", e)
+                            },
+                    ).launch { closeRecords() }
+                }
+            }
+        }
+    }
     // Orbit's WeChat channel: read here, answered in WeChat, so it has no input box of its own.
     val orbitChannel = com.ai.assistance.operit.ui.features.chat.components.LocalOrbitReadOnlyChannel.current
         ?.takeIf { orbitLook }
@@ -366,7 +535,12 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
                 }
             }
         }
-    val exitHiddenReadingAuditRun = {
+    val exitHiddenReadingAuditRun: () -> Unit = exit@{
+        // A record page leaves through its route's back, which returns the main runtime once.
+        if (transcriptOnly) {
+            onNavigateBack()
+            return@exit
+        }
         val auditChildChatId = currentChatView?.id ?: currentChatId.orEmpty()
         val rememberedReturnChatId =
             ReadingCompanionAudit.takeReturnChat(auditChildChatId)
@@ -400,7 +574,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     // switched back to the shown chat again.
     BackHandler(
         enabled =
-            chatIdOverride == null && (isHiddenReadingAuditChat ||
+            chatIdOverride == null && !transcriptOnly && (isHiddenReadingAuditChat ||
                 (isSubagentChat && currentChatView?.parentChatId != null)),
     ) {
         if (isHiddenReadingAuditChat) {
@@ -423,29 +597,32 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
         )
     )
     var hasDispatchedChatViewOpen by remember(chatViewId) { mutableStateOf(false) }
-    LaunchedEffect(
-        chatViewId,
-        currentChatId,
-        currentChatView?.workspace,
-        currentChatView?.workspaceEnv,
-        currentChatView?.title,
-        chatViewRuntime
-    ) {
-        val event =
-            if (hasDispatchedChatViewOpen) {
-                ChatViewEvent.VIEW_UPDATED
-            } else {
-                hasDispatchedChatViewOpen = true
-                ChatViewEvent.VIEW_OPENED
+    // A record page is not a chat view: plugins are told nothing of the record it shows.
+    if (!transcriptOnly) {
+        LaunchedEffect(
+            chatViewId,
+            currentChatId,
+            currentChatView?.workspace,
+            currentChatView?.workspaceEnv,
+            currentChatView?.title,
+            chatViewRuntime
+        ) {
+            val event =
+                if (hasDispatchedChatViewOpen) {
+                    ChatViewEvent.VIEW_UPDATED
+                } else {
+                    hasDispatchedChatViewOpen = true
+                    ChatViewEvent.VIEW_OPENED
+                }
+            ChatViewHookPluginRegistry.dispatchAsync(event, latestChatViewParams)
+        }
+        DisposableEffect(chatViewId) {
+            onDispose {
+                ChatViewHookPluginRegistry.dispatchAsync(
+                    ChatViewEvent.VIEW_CLOSED,
+                    latestChatViewParams
+                )
             }
-        ChatViewHookPluginRegistry.dispatchAsync(event, latestChatViewParams)
-    }
-    DisposableEffect(chatViewId) {
-        onDispose {
-            ChatViewHookPluginRegistry.dispatchAsync(
-                ChatViewEvent.VIEW_CLOSED,
-                latestChatViewParams
-            )
         }
     }
     // 收集滚动事件
@@ -468,7 +645,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     }
 
     // 模型建议对话框
-    if (showModelSuggestionDialog) {
+    if (showModelSuggestionDialog && !transcriptOnly) {
         OrbitAwareAlertDialog(
             onDismissRequest = { showModelSuggestionDialog = false },
             title = { Text(stringResource(R.string.model_suggestion_title)) },
@@ -496,17 +673,6 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
             }
         )
     }
-
-    val pendingChatDraft by PendingChatDraftHandler.pendingDraft.collectAsState()
-    LaunchedEffect(pendingChatDraft, isCurrentScreen) {
-        if (!isCurrentScreen) return@LaunchedEffect
-        val draft = pendingChatDraft?.trim().orEmpty()
-        if (draft.isBlank()) return@LaunchedEffect
-
-        actualViewModel.createNewChatWithDraft(draft)
-        PendingChatDraftHandler.clearPendingDraft()
-    }
-
 
     // 添加WebView刷新相关状态
     val webViewRefreshCounter by actualViewModel.webViewRefreshCounter.collectAsState()
@@ -575,7 +741,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     }
     // Orbit's chat is this screen too; Orbit takes shares into its own input box, so only the
     // normal chat page in front asks where a share goes, offering the chats its list shows.
-    if (chatIdOverride == null && !embedded && isCurrentScreen) {
+    if (chatIdOverride == null && !embedded && !transcriptOnly && isCurrentScreen) {
         SharedIncomingContentHandler(
             sharedFiles = sharedFiles,
             sharedFileText = sharedFileText,
@@ -592,7 +758,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     // The normal chat page never stays on an Orbit chat: it can be left there when Orbit closes
     // with no earlier chat to return to, or when the app restarts on it. The short wait lets
     // Orbit's own hand-back finish first; any chat change cancels this check.
-    if (chatIdOverride == null && !isFloatingMode && !embedded) {
+    if (chatIdOverride == null && !isFloatingMode && !embedded && !transcriptOnly) {
         LaunchedEffect(currentChatId, orbitChatIds, chatHistoriesLoaded, isCurrentScreen) {
             val stuckOn = currentChatId ?: return@LaunchedEffect
             if (!isCurrentScreen || !chatHistoriesLoaded || stuckOn !in orbitChatIds) return@LaunchedEffect
@@ -645,8 +811,11 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
             chatHistory,
             isReadOnlyTranscript,
             transcriptRows,
+            recordContentReady,
         ) {
-            if (!isReadOnlyTranscript) {
+            if (!recordContentReady) {
+                emptyList()
+            } else if (!isReadOnlyTranscript) {
                 chatHistory
             } else {
                 val previous = java.util.IdentityHashMap(transcriptRows)
@@ -815,7 +984,8 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     val snackbarHostState = remember { SnackbarHostState() }
 
     // 用新的错误弹窗替换原有的错误显示逻辑
-    errorMessage?.let { message ->
+    // A record page shows the shared runtime's dialogs only with its record (never over the lock).
+    errorMessage?.takeIf { recordContentReady }?.let { message ->
         ErrorDialog(errorMessage = message, onDismiss = { actualViewModel.dismissErrorDialog() })
     }
 
@@ -831,10 +1001,11 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     var isSavingInitialConfiguration by remember { mutableStateOf(false) }
     var initialConfigurationSaveFailed by
         rememberSaveable(activeChatConfigId) { mutableStateOf(false) }
-    val showConfig =
+    // A record is read without any model, so a missing key never covers it.
+    val showConfig = !transcriptOnly && (
         shouldShowConfigDialog ||
             isSavingInitialConfiguration ||
-            initialConfigurationSaveFailed
+            initialConfigurationSaveFailed)
 
     // 添加手势状态
     var chatScreenGestureConsumed by remember { mutableStateOf(false) }
@@ -929,7 +1100,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     // 当showWebView或showAiComputer状态改变时，更新TopAppBar的actions
     // 使用DisposableEffect确保当AIChatScreen离开组合时，actions被清空
     LaunchedEffect(isCurrentScreen, embedded, showWebView, showAiComputer, isWorkspacePreparing, appBarContentColor, hasBoundWorkspace) {
-        if (isCurrentScreen && !embedded) {
+        if (isCurrentScreen && !embedded && !transcriptOnly) {
             setTopBarActions {
                 // AI电脑模式切换按钮
                 IconButton(
@@ -1186,7 +1357,14 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
                                 modifier = Modifier.fillMaxSize(),
                                 admissionAllowed = composerSurface,
                                 expectedChatId = chatIdOverride,
-                                headerContent = headerContent,
+                                // A record that is not a subagent's has no header: the normal one would
+                                // offer the floating window and the character switcher. The page's own
+                                // top bar has the title and back. Nothing shows before the record does
+                                // or while it is locked.
+                                headerContent =
+                                    if (transcriptOnly && (!isSubagentChat || !recordContentReady)) NoChatHeader
+                                    else headerContent,
+                                onPickRecord = if (transcriptOnly) { picked -> recordId = picked } else null,
                                 configurationNotice = {
                                     if (!isFloatingMode && !isReadOnlyTranscript && !embedded) {
                                         onNavigateToFunctionalConfig?.let { ModelConfigurationNotice(it) }
@@ -1203,7 +1381,8 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
                                 // Leaving the Orbit page, the normal chat page can appear a moment
                                 // before Orbit hands the chat back; never show Orbit's messages here.
                                 chatHistory =
-                                    if (chatIdOverride == null && !isFloatingMode && !embedded &&
+                                    if (!recordContentReady) emptyList()
+                                    else if (chatIdOverride == null && !isFloatingMode && !embedded && !transcriptOnly &&
                                         currentChatId?.let { it in orbitChatIds } == true
                                     ) emptyList()
                                     else if (orbitLook) orbitSpeechHistory
@@ -1342,7 +1521,8 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
                                         bottomBarHeightPx = it.size.height
                                     }
                         ) {
-                            if (isSubagentChat) {
+                            // On a record page, only with its record (never before it is checked or unlocked).
+                            if (isSubagentChat && recordContentReady) {
                                 val todos by actualViewModel.currentTodos.collectAsState()
                                 ChatTodoDock(chatId = currentChatId, todos = todos)
                             }
@@ -1485,7 +1665,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
 
         val contextEditor by actualViewModel.contextEditor.collectAsState()
         val contextEditorSaving by actualViewModel.contextEditorSaving.collectAsState()
-        contextEditor?.let { target ->
+        contextEditor?.takeIf { recordContentReady }?.let { target ->
             com.ai.assistance.operit.ui.features.chat.components.ChatContextEditorDialog(
                 target, actualViewModel::dismissContextEditor, actualViewModel::saveContextEditor, contextEditorSaving)
         }
@@ -1723,7 +1903,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     }
 
     // Show popup message dialog when needed
-    popupMessage?.let { message ->
+    popupMessage?.takeIf { recordContentReady }?.let { message ->
         OrbitAwareAlertDialog(
                 onDismissRequest = { actualViewModel.clearPopupMessage() },
                 title = { Text(stringResource(R.string.dialog_title_prompt)) },

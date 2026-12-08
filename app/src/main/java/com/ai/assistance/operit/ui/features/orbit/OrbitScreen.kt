@@ -274,6 +274,25 @@ private fun OrbitRestoresPreviousChat(orbitId: String) {
 /** The chat each Orbit page took over from the app, kept while the page is only rebuilt. */
 private val orbitHandBack = java.util.concurrent.ConcurrentHashMap<String, String>()
 
+/**
+ * No Orbit is running (the first setup, or the list of paused Orbits), so no chat can take a share.
+ * It is let go with a note, rather than turning up later in a chat started since.
+ */
+@Composable
+private fun LetGoOfShareWithoutOrbit() {
+    val context = LocalContext.current
+    val handler = com.ai.assistance.operit.ui.main.SharedFileHandler
+    val files by handler.sharedFiles.collectAsState()
+    val text by handler.sharedText.collectAsState()
+    LaunchedEffect(files, text) {
+        if (files.isNullOrEmpty() && text.isNullOrBlank()) return@LaunchedEffect
+        handler.clearSharedFiles()
+        handler.clearSharedText()
+        android.widget.Toast.makeText(context, context.getString(R.string.orbit_share_needs_orbit),
+            android.widget.Toast.LENGTH_LONG).show()
+    }
+}
+
 @Composable
 private fun OrbitScreenContent(
     loadedSettings: OrbitSettings,
@@ -307,6 +326,7 @@ private fun OrbitScreenContent(
         OrbitBackHandler(setupBack, enabled = fromList || setupRunning, canDismiss = !setupRunning) {
             showSetup = false
         }
+        LetGoOfShareWithoutOrbit()
         Box(Modifier.orbitDismissLayer(setupBack)) {
             com.ai.assistance.operit.ui.main.MarkLaunchReadyAfterFrame()
             OrbitSetupPage(onSkip = {
@@ -319,6 +339,7 @@ private fun OrbitScreenContent(
 
     if (activeOrbitId == null) {
         com.ai.assistance.operit.ui.main.MarkLaunchReadyAfterFrame()
+        LetGoOfShareWithoutOrbit()
         // The role card library slides in over the list, like Orbit's other pages.
         var showRoleCards by rememberSaveable { mutableStateOf(false) }
         Box(Modifier.fillMaxSize()) {
@@ -956,7 +977,6 @@ private fun OrbitChatPage(
     val hasUnread = unreadChats.any { (it != currentChatId || !chatOnScreen) && it in orbit.talkChatIds }
     // The tab pages keep one header; it reads the newest unread state from here.
     val hasUnreadState = rememberUpdatedState(hasUnread)
-    val leaveOrbit = com.ai.assistance.operit.ui.main.LocalLeaveOrbit.current
     var pageTab by rememberSaveable(orbit.id) { mutableStateOf(OrbitTab.FEED) }
     var memoryRetry by remember(orbit.id) { mutableStateOf(0) }
     val memoryResult by produceState<Result<String>?>(null, orbit.id, memoryRetry) {
@@ -1464,7 +1484,6 @@ private fun OrbitChatPage(
             },
             onDismiss = { showChats = false },
             onOpenSettings = { push(OrbitSubPage.SETTINGS) },
-            onLeaveOrbit = leaveOrbit,
         )
         // Search inside the chat on screen; a result opens its chat on that message.
         OrbitCoverPage(visible = chatSearchOpen && !devView, onDismiss = { chatSearchOpen = false }, fade = true) {
@@ -1639,8 +1658,6 @@ private fun OrbitChatPage(
             },
             onDismiss = { sidebarOpen = false },
             onOpenSettings = { if (settingsAt < 0) push(OrbitSubPage.SETTINGS) },
-            // An unsaved edit asks first here too.
-            onLeaveOrbit = { if (cardLeaveGuard.tryLeave() && leaveGuard.tryLeave()) leaveOrbit() },
             docked = true,
             selectedTab = tab,
             onSelectTab = { picked ->
@@ -2515,17 +2532,8 @@ private fun OrbitSettingsPage(
 
             LinkGroup(R.string.orbit_section_device, "smartphone", rowsOf("phone_permissions", "automation", "components"))
 
-            // How Orbit opens and reads.
-            Group(R.string.orbit_section_display, "paintbrush") {
-                rowsOf("appearance").forEach { link ->
-                    Nav(link.title, link.icon, link.onClick)
-                    SettingsRowDivider(inset = false)
-                }
-                Box(anchor(SWITCH_LAUNCH_MODE)) {
-                    com.ai.assistance.operit.ui.features.settings.components.LaunchModeSettingsRow(searchable = false)
-                }
-                Rows(rowsOf("pet", "text", "language"), dividerFirst = true)
-            }
+            // How Orbit looks and reads.
+            LinkGroup(R.string.orbit_section_display, "paintbrush", rowsOf("appearance", "pet", "text", "language"))
 
             // Locks, passwords and logins, then what Orbit keeps.
             Group(R.string.orbit_section_privacy, "shield-check") {
@@ -2699,7 +2707,6 @@ private fun OrbitSettingsPage(
     }
 }
 
-private const val SWITCH_LAUNCH_MODE = "launch_mode"
 private const val SWITCH_SHARED_LOGIN = "shared_login"
 private const val SWITCH_DEVELOPER = "developer"
 private const val SWITCH_APP_LOCK = "app_lock"
@@ -2796,7 +2803,6 @@ private fun orbitSettingsEntries(
             })
         }
         // Switches on the page itself: found, they are shown where they are.
-        add(entry(R.string.launch_mode_setting_title, R.string.launch_mode_setting_orbit, "rocket", display) { onShowSwitch(SWITCH_LAUNCH_MODE) })
         add(entry(R.string.orbit_log_export_app, R.string.orbit_log_export_app_desc, "scroll-text", help) { onShowSwitch(ROW_LOGS) })
         add(entry(R.string.orbit_log_export_tool_errors, R.string.orbit_log_export_tool_errors_desc, "file-warning", help) { onShowSwitch(ROW_TOOL_ERRORS) })
         add(entry(R.string.orbit_app_lock, R.string.orbit_app_lock_desc, "fingerprint", privacy) { onShowSwitch(SWITCH_APP_LOCK) })

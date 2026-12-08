@@ -111,7 +111,7 @@ fun FirstLaunchLanguagePicker(
                             }
                             // MainActivity applies the saved language when it is created, and no
                             // per-app system language is set, so the screen is redrawn here on every
-                            // Android version. Saved state (such as the launch mode picked below) survives.
+                            // Android version. Saved screen state survives.
                             (context as? Activity)?.recreate()
                             switching = false
                         }

@@ -3,7 +3,6 @@
     <string name="accessibility_service_description">Se utiliza para obtener la jerarquía de la interfaz de usuario, proporcionando al asistente de IA capacidades de análisis de interfaz más rápidas. No recopilará ni almacenará ninguna información personal.</string>
 
     <!-- Navigation -->
-    <string name="nav_ai_chat">Chat IA</string>
     <string name="nav_adb_commands">Concesión de permisos</string>
     <string name="nav_settings">Ajustes</string>
     <string name="nav_tool_permissions">Permisos de herramientas</string>
@@ -2143,8 +2142,6 @@
     <string name="settings_enable_summary_by_message_count_desc">Activa el resumen cuando la cantidad de mensajes nuevos alcanza el umbral</string>
     <string name="settings_summary_message_count_threshold">Umbral de número de mensajes</string>
     <string name="settings_summary_message_count_threshold_subtitle">Cantidad de mensajes nuevos para activar el resumen (1-20 mensajes)</string>
-    <string name="notification_permission_rationale">Para notificarle oportunamente cuando la IA complete su respuesta, es necesario otorgar el permiso de notificación</string>
-    <string name="notification_permission_denied">Permiso de notificación denegado, no podrá recibir avisos de respuesta de la IA</string>
     <string name="settings_section_external_calls">Llamadas externas</string>
     <string name="settings_total_tokens_breakdown">Entrada: %1$d (caché: %2$d) / Salida: %3$d</string>
     <string name="settings_cached_tokens">(caché: %1$d)</string>
@@ -7096,8 +7093,6 @@
     <string name="xml_tag_desc_font">Estilo de texto</string>
     <string name="xml_tag_desc_details">Contenido plegable</string>
     <string name="xml_tag_desc_meta">Metainformación</string>
-    <string name="start_with_new_chat">Iniciar con un chat nuevo en blanco</string>
-    <string name="start_with_new_chat_description">Al activarlo, cada vez que inicies la aplicación se abrirá una nueva ventana de chat en blanco, sin abrir automáticamente el último chat.</string>
     <string name="memory_embedding_cloud_endpoint_error_blank">El endpoint de la API de vectores no puede estar vacío</string>
     <string name="memory_embedding_cloud_endpoint_error_scheme">El endpoint de la API de vectores debe comenzar con http:// o https://</string>
     <string name="memory_embedding_cloud_endpoint_error_multiple_urls">El endpoint de la API de vectores solo puede contener una URL</string>
