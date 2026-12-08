@@ -317,7 +317,7 @@ object OrbitTaskRunner {
                                 result.observation()
                             } else if (OrbitReadingWatch.isReading(task.source)) {
                                 // Enough comments ahead: nothing for Orbit to do, and no row in the activity list.
-                                val ahead = OrbitReadingWatch.check(context, task.orbitId, OrbitReadingWatch.ahead(task.source))
+                                val ahead = OrbitReadingWatch.check(context, task)
                                 if (!ahead.wake) {
                                     // Noted as what was seen, so a later "something is missing" counts as a change.
                                     check(dao.checkpoint(token, ahead.observation.take(20_000), sha(ahead.observation), boot,
@@ -1057,7 +1057,11 @@ object OrbitTaskRunner {
         // The wake records the outcome once Orbit has answered (see [wakeOrbit]).
         if (decision == OrbitRunEntity.IN_CHAT) return result
         // A draft is only prepared here; whether it reaches the user is Orbit's call in the chat.
-        if (result) logRun(context, state, observation, error, message, drafted = error.isEmpty() && message.isNotEmpty())
+        // A reading watch finding enough ready (or leaving the book to another) did nothing worth a
+        // line: with a watch per book, those lines would fill the daily log and crowd out the rest.
+        val quietReading = decision == OrbitRunEntity.SKIPPED && state.task.kind == OrbitWatchSources.KIND &&
+            OrbitReadingWatch.isReading(state.task.source)
+        if (result && !quietReading) logRun(context, state, observation, error, message, drafted = error.isEmpty() && message.isNotEmpty())
         return result
     }
 

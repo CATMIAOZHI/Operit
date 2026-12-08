@@ -9819,7 +9819,8 @@
     <string name="orbit_watch_sms">看收到的短信</string>
     <string name="orbit_watch_sms_from">看 %1$s 发来的短信</string>
     <string name="orbit_watch_calendar">看未来 %1$d 天的日程</string>
-    <string name="orbit_watch_reading">陪你读书，提前写好后面 %1$d 章的段评</string>
+    <string name="orbit_watch_reading">跟着你正在看的书，提前写好后面 %1$d 章的段评</string>
+    <string name="orbit_watch_reading_book">陪你读这一本，提前写好后面 %1$d 章的段评</string>
     <string name="orbit_watch_reading_not_installed">没装能配合 Orbit 的「阅读」，看不到你在读的书</string>
     <string name="orbit_watch_reading_failed">读不到「阅读」：%1$s</string>
     <string name="orbit_watch_script">运行小脚本 %1$s 看结果</string>
@@ -9876,6 +9877,7 @@
     <string name="orbit_decision_no_new_talk">上次复盘后没有新的聊天，这次不用复盘</string>
     <string name="orbit_decision_proactive_skipped">上次巡检后没有新聊天，这次不用巡检</string>
     <string name="orbit_decision_reading_skipped">现在不用补段评，这次没打扰 Orbit</string>
+    <string name="orbit_decision_reading_other_watch">这本书由另一个看门狗负责，这个先不动；用不上可以取消它</string>
     <string name="orbit_item_told">%1$s 告诉了你：%2$s</string>
     <string name="orbit_item_skipped">%1$s 没有打扰你：%2$s</string>
     <string name="orbit_item_reason_time_sensitive">有截止时间</string>

@@ -410,6 +410,14 @@ interface OrbitTaskDao {
     @Query("SELECT * FROM orbit_tasks WHERE orbitId = :orbitId AND state = 'ACTIVE' ORDER BY createdAt DESC")
     suspend fun activeTasks(orbitId: String): List<OrbitTaskEntity>
 
+    /** Reading watches not yet ended, oldest first: the first of those on a book is the one that keeps it ready. */
+    @Query("SELECT t.id AS id, t.source AS source, t.state AS state, t.version AS version, t.scheduleMode AS scheduleMode, " +
+        "t.goalId AS goalId, COALESCE(g.state, '') AS goalState FROM orbit_tasks t " +
+        "LEFT JOIN orbit_goals g ON g.id = t.goalId WHERE t.orbitId = :orbitId AND t.kind = 'WATCH' AND " +
+        "(t.source = 'reading' OR t.source LIKE 'reading:%' OR t.source LIKE 'reading@%') AND " +
+        "t.state IN ('ACTIVE','PAUSED','WAITING_USER','VERIFY') ORDER BY t.createdAt, t.id")
+    suspend fun readingWatches(orbitId: String): List<com.ai.assistance.operit.data.model.OrbitReadingWatchRow>
+
     /** Tasks still under way: running, waiting for the user's answer or for an operation to be verified. Paused ones are left out. */
     @Query("SELECT COUNT(*) FROM orbit_tasks WHERE orbitId = :orbitId AND state IN ('ACTIVE','WAITING_USER','VERIFY')")
     suspend fun runningTaskCount(orbitId: String): Int

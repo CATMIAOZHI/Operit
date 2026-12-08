@@ -248,12 +248,17 @@ internal object OrbitRoutines {
     fun isProtected(task: OrbitTaskEntity) = task.id == feedId(task.orbitId) || task.id == ideasId(task.orbitId) ||
         task.id == alignmentId(task.orbitId) || task.id == proactiveScanId(task.orbitId)
 
-    /** Why a skipped run was skipped: the goal briefing and the alignment review skip for their own reasons. */
-    fun skippedReason(context: Context, task: OrbitTaskEntity): String = context.getString(
+    /**
+     * Why a skipped run was skipped: the goal briefing and the alignment review skip for their own
+     * reasons; a reading watch says whether another watch has its book ([observation] is the run's).
+     */
+    fun skippedReason(context: Context, task: OrbitTaskEntity, observation: String = ""): String = context.getString(
         when {
             task.source == GOALS_SOURCE -> R.string.orbit_decision_no_active_goals
             task.source == ALIGNMENT_SOURCE -> R.string.orbit_decision_no_new_talk
             task.source == PROACTIVE_SOURCE -> R.string.orbit_decision_proactive_skipped
+            OrbitReadingWatch.isReading(task.source) && OrbitReadingWatch.leftToAnother(observation) ->
+                R.string.orbit_decision_reading_other_watch
             OrbitReadingWatch.isReading(task.source) -> R.string.orbit_decision_reading_skipped
             else -> R.string.orbit_watch_notifications_starting
         }
