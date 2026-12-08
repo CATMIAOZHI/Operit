@@ -65,7 +65,7 @@ Use `ASSIST` for ordinary work.
 `URL_CHANGE` makes GET checks against a specified page and suits directly readable page changes.
 For sign-in, interaction, or complex page interpretation, use an appropriate browser task; a simple check is not a full browser.
 
-`WATCH` supports notification, SMS, calendar, and reading sources; when those are insufficient, it can also use a short condition-checking script. The reading source (`watch=reading` or `watch=reading:<chapters>`) keeps the book the user reads in Legado ready ahead, 20 chapters by default, and wakes you only once fewer than half are; see `docs/reading.md`.
+`WATCH` supports notification, SMS, calendar, and reading sources; when those are insufficient, it can also use a short condition-checking script. The reading source (`watch=reading` follows the open book, `watch=reading@` followed by a book's `book_id` one book; chapters go as `reading:<chapters>`, before the `@`) keeps the book the user reads in Legado ready ahead, 20 chapters by default, and wakes you only once fewer than half are; see `docs/reading.md`.
 A script wakes you only when its condition warrants it. A new or changed script starts paused; inspect it with `dry_run` before resuming. A dry run does not wake the chat.
 Notification, SMS, calendar, and reading sources do not need a script dry run.
 Scripts should be read-only, quick, and bounded in output; do not upload data, modify files, or handle raw credentials.

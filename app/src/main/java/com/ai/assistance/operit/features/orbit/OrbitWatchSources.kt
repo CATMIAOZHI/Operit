@@ -32,7 +32,8 @@ import org.json.JSONObject
  * - `sms` or `sms:<sender>`: the latest received text messages
  * - `calendar` or `calendar:<days>`: calendar events in the next days (1 to 30, default 7)
  * - `reading` or `reading:<chapters>`: the book open in Legado; keeps Orbit's comments ready that many
- *   chapters ahead (2 to 50, default 20), waking it once fewer than half are (see [OrbitReadingWatch])
+ *   chapters ahead (2 to 50, default 20), waking it once fewer than half are (see [OrbitReadingWatch]).
+ *   `reading@<book_id>` or `reading:<chapters>@<book_id>` does that for one book, wherever the user is in it.
  * - `script:files/hooks/<name>.sh@<hash>` or `.py`: a small script Orbit wrote, in the phone's shell
  *   or in Python in the Ubuntu terminal; its final verdict chooses whether to wake. The hash pins the
  *   reviewed script: if edited, the check stops until the task is updated with the new script.
@@ -94,6 +95,11 @@ object OrbitWatchSources {
 
     fun validate(source: String) {
         require(source.length <= 2048) { "watch source is too long" }
+        // A book id is a URL with its own colons, so a reading source is read whole.
+        if (OrbitReadingWatch.isReading(source)) {
+            OrbitReadingWatch.parse(source)
+            return
+        }
         val (type, arg) = split(source)
         when (type) {
             "notifications" -> require(arg.isEmpty() || arg.split(',').all { PACKAGE.matches(it.trim()) }) {
@@ -101,9 +107,6 @@ object OrbitWatchSources {
             }
             "sms" -> require(arg.length <= 40) { "sms:<sender> takes a phone number or sender name" }
             "calendar" -> require(arg.isEmpty() || arg.toIntOrNull() in 1..30) { "calendar:<days> takes 1 to 30" }
-            "reading" -> require(arg.isEmpty() || arg.toIntOrNull() in OrbitReadingWatch.AHEAD_RANGE) {
-                "reading:<chapters> takes 2 to 50 (default 20)"
-            }
             "script" -> require(SCRIPT.matches(source)) { "Create script watches with watch=script and the script text" }
             else -> error("watch must be notifications, sms, calendar, reading or script")
         }

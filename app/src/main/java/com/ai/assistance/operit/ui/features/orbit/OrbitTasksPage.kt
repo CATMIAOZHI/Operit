@@ -370,7 +370,7 @@ private fun runOutcome(run: OrbitRunEntity, task: OrbitTaskEntity): String {
         run.state == "CANCELLED" -> stringResource(R.string.orbit_run_cancelled)
         run.error.isNotBlank() -> com.ai.assistance.operit.features.orbit.OrbitWatchLegacyErrors.shown(context, run.error)
         run.state == "FAILED" -> stringResource(R.string.orbit_run_failed_unknown)
-        run.decision == OrbitRunEntity.SKIPPED -> OrbitRoutines.skippedReason(context, task)
+        run.decision == OrbitRunEntity.SKIPPED -> OrbitRoutines.skippedReason(context, task, run.observation)
         run.decision == OrbitRunEntity.UNCHANGED -> stringResource(R.string.orbit_decision_unchanged)
         // Stopped partway and going on: why it stopped, not the hand-over it started as.
         run.state == "INTERRUPTED" && run.observation.isNotBlank() -> run.observation
@@ -998,7 +998,7 @@ private fun TaskDetail(
                     val chatOutcome = run?.takeIf { chatRunEndedWell(it) }
                         ?.let { OrbitChatDecision.label(context, it.decision, rememberOrbitName(orbitId)) }
                     OrbitExpandableMarkdown(
-                        if (skipped) OrbitRoutines.skippedReason(context, task)
+                        if (skipped) OrbitRoutines.skippedReason(context, task, run?.observation.orEmpty())
                         else chatOutcome ?: run?.error?.takeIf { it.isNotBlank() }?.let { com.ai.assistance.operit.features.orbit.OrbitWatchLegacyErrors.shown(context, it) } ?: run?.observation?.takeIf { it.isNotBlank() }
                             ?: stringResource(R.string.orbit_task_no_result),
                         key = "result-${run?.id}", collapsedLines = 12,
@@ -1469,6 +1469,11 @@ internal fun watchLabel(task: OrbitTaskEntity): String {
         com.ai.assistance.operit.features.orbit.OrbitRoutines.GOALS_SOURCE -> return stringResource(R.string.orbit_routine_source_goals)
     }
     if (task.kind != com.ai.assistance.operit.features.orbit.OrbitWatchSources.KIND) return task.source
+    if (com.ai.assistance.operit.features.orbit.OrbitReadingWatch.isReading(task.source)) {
+        val target = runCatching { com.ai.assistance.operit.features.orbit.OrbitReadingWatch.parse(task.source) }.getOrNull()
+        val ahead = target?.ahead ?: com.ai.assistance.operit.features.orbit.OrbitReadingWatch.DEFAULT_AHEAD
+        return stringResource(if (target?.book != null) R.string.orbit_watch_reading_book else R.string.orbit_watch_reading, ahead)
+    }
     val type = task.source.substringBefore(':')
     val arg = task.source.substringAfter(':', "").trim()
     return when (type) {
@@ -1476,8 +1481,6 @@ internal fun watchLabel(task: OrbitTaskEntity): String {
             else stringResource(R.string.orbit_watch_notifications_apps, appNames(arg))
         "sms" -> if (arg.isEmpty()) stringResource(R.string.orbit_watch_sms) else stringResource(R.string.orbit_watch_sms_from, arg)
         "calendar" -> stringResource(R.string.orbit_watch_calendar, arg.toIntOrNull() ?: 7)
-        "reading" -> stringResource(R.string.orbit_watch_reading,
-            com.ai.assistance.operit.features.orbit.OrbitReadingWatch.ahead(task.source))
         else -> stringResource(R.string.orbit_watch_script,
             com.ai.assistance.operit.features.orbit.OrbitWatchSources.SCRIPT.matchEntire(task.source)?.groupValues?.get(1)
                 ?.substringAfterLast('/')?.replace(SCRIPT_SUFFIX, "") ?: task.source)
@@ -1589,7 +1592,8 @@ private fun openWatchPermission(context: android.content.Context, permission: St
 }
 
 /** The list icon for a WATCH task, by what it watches. */
-internal fun watchIcon(task: OrbitTaskEntity): String = when (task.source.substringBefore(':')) {
+internal fun watchIcon(task: OrbitTaskEntity): String = if (com.ai.assistance.operit.features.orbit.OrbitReadingWatch.isReading(task.source)) "book-open-text"
+    else when (task.source.substringBefore(':')) {
     "notifications" -> "bell-ring"
     "sms" -> "message-square-text"
     "calendar" -> "calendar-search"

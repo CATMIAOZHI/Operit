@@ -9844,7 +9844,8 @@
     <string name="orbit_watch_sms">Watches received text messages</string>
     <string name="orbit_watch_sms_from">Watches text messages from %1$s</string>
     <string name="orbit_watch_calendar">Watches the calendar for the next %1$d days</string>
-    <string name="orbit_watch_reading">Reads along, keeping comments ready %1$d chapters ahead</string>
+    <string name="orbit_watch_reading">Follows the book you have open, keeping comments ready %1$d chapters ahead</string>
+    <string name="orbit_watch_reading_book">Reads along with you in this book, keeping comments ready %1$d chapters ahead</string>
     <string name="orbit_watch_reading_not_installed">The Legado build that works with Orbit is not installed, so the book you read cannot be seen</string>
     <string name="orbit_watch_reading_failed">Could not read Legado: %1$s</string>
     <string name="orbit_watch_script">Runs the script %1$s and watches its output</string>
@@ -9901,6 +9902,7 @@
     <string name="orbit_decision_no_new_talk">No new chats since the last review, so nothing to review</string>
     <string name="orbit_decision_proactive_skipped">No new chats since the last check, so nothing to check</string>
     <string name="orbit_decision_reading_skipped">No comments to add right now, so Orbit was left alone</string>
+    <string name="orbit_decision_reading_other_watch">Another reading watch looks after this book, so this one stays quiet; cancel it if it is not needed</string>
     <string name="orbit_item_told">%1$s told you: %2$s</string>
     <string name="orbit_item_skipped">%1$s didn\'t interrupt you: %2$s</string>
     <string name="orbit_item_reason_time_sensitive">it has a deadline</string>
