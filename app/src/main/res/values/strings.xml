@@ -563,7 +563,7 @@
     <string name="about_description">Operit Ry是一个智能助手应用，能够帮助用户更高效地使用设备，提供界面分析、聊天对话等功能。</string>
     <string name="about_developer">维护者: &lt;a href="https://github.com/CATMIAOZHI"&gt;Rainy&lt;/a&gt;</string>
     <string name="about_contact">上游项目: AAswordman / Operit</string>
-    <string name="about_website">&lt;a href="https://github.com/CATMIAOZHI/orbit"&gt;GitHub: https://github.com/CATMIAOZHI/orbit&lt;/a&gt;</string>
+    <string name="about_website">&lt;a href="https://orbit.waterraincat.com"&gt;orbit.waterraincat.com&lt;/a&gt;</string>
     <string name="about_copyright">© 2025 - 2026 Operit. 保留所有权利。</string>
     <string name="star_on_github">在 GitHub 点个 Star</string>
     <string name="update_log">更新日志</string>
@@ -1628,6 +1628,7 @@
     <string name="developer">开发者</string>
     <string name="contact">联系方式</string>
     <string name="project_url">项目地址</string>
+    <string name="official_website">官网</string>
     <string name="open_source_licenses">开源许可声明</string>
     <string name="license_format">许可: %1$s</string>
     <string name="visit_project">访问项目</string>
