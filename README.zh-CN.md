@@ -17,6 +17,7 @@
 </p>
 
 <p align="center">
+  <a href="https://orbit.waterraincat.com/zh/">官网</a> ·
   <a href="https://github.com/CATMIAOZHI/orbit/releases/latest">下载</a> ·
   <a href="README.md">English</a>
 </p>
