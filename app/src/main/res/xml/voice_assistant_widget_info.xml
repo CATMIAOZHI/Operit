@@ -9,6 +9,7 @@
     android:updatePeriodMillis="0"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen"
+    android:widgetFeatures="hide_from_picker"
     android:description="@string/voice_assistant_widget_description"
     android:previewImage="@drawable/ic_voice_assistant_widget_preview" />
 
