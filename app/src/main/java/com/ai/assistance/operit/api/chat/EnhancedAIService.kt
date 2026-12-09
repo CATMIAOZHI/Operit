@@ -2394,6 +2394,7 @@ class EnhancedAIService private constructor(
             providerConversationId,
             workspacePath,
             savesChatHistory = true,
+            transcriptId = chatId?.takeIf { it.isNotBlank() } ?: providerConversationId,
         ) + (orbitUsageTag ?: kotlin.coroutines.EmptyCoroutineContext)
         val sessionStream = object : Stream<String> by wrappedStream {
             override suspend fun collect(collector: StreamCollector<String>) {
@@ -3071,6 +3072,7 @@ class EnhancedAIService private constructor(
                     ?: providerSessionId,
                 context.workspacePath,
                 savesChatHistory = true,
+                transcriptId = chatId?.takeIf { it.isNotBlank() } ?: context.providerSessionId ?: providerSessionId,
             ) + (kotlinx.coroutines.currentCoroutineContext()[com.ai.assistance.operit.features.orbit.OrbitUsageTag]
                 ?: kotlin.coroutines.EmptyCoroutineContext),
             start = CoroutineStart.LAZY,

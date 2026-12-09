@@ -59,9 +59,9 @@ object TokenCostCalculator {
     fun contextInputTokens(usage: TokenUsageInput?, attemptCount: Int = 1): Long? {
         // A logical request may sum multiple retries. That sum is not any one prompt's length.
         if (usage == null || attemptCount != 1) return null
-        if (usage.cacheWriteSeparateBilling &&
-            (usage.cachedInputTokens == null || usage.cacheWriteTokens == null)) return null
-        usage.totalInputTokens?.let { return it }
+        if (usage.cacheWriteSeparateBilling && usage.cacheWriteTokens == null) return null
+        val total = usage.totalInputTokens
+        if (total != null) return total.takeIf { ordinaryInputFromTotal(usage) != null }
         val input = billedInputTokens(usage) ?: return null
         return if (usage.cacheWriteSeparateBilling) saturatedAdd(input, usage.cacheWriteTokens!!)
         else input
@@ -82,6 +82,16 @@ object TokenCostCalculator {
         val uncached = usage.uncachedInputTokens ?: return null
         val cached = usage.cachedInputTokens ?: return null
         return saturatedAdd(uncached, cached)
+    }
+
+    private fun ordinaryInputFromTotal(usage: TokenUsageInput): Long? {
+        val total = usage.totalInputTokens ?: return null
+        if (!usage.cacheWriteSeparateBilling) return total
+        val writes = usage.cacheWriteTokens ?: return null
+        val ordinary = total - writes
+        // Older partial events could retain a total from before a later cache report.
+        val known = saturatedAdd(usage.uncachedInputTokens ?: 0L, usage.cachedInputTokens ?: 0L)
+        return ordinary.takeIf { it >= known }
     }
 
     fun computeCost(usage: TokenUsageInput, pricing: ResolvedPricing): TokenCostResult {
@@ -129,13 +139,12 @@ object TokenCostCalculator {
                     scaledTokenCost(cachedTokens, cachedPrice),
                 ) ?: return TokenCostResult(amount = null, currency = pricing.currency)
         } else {
-            val total = usage.totalInputTokens
-            if (total == null || inputPrice != cachedPrice) {
+            if (inputPrice != cachedPrice) {
                 return TokenCostResult(amount = null, currency = pricing.currency)
             }
-            billedInput = total
+            billedInput = ordinaryInputFromTotal(usage) ?: return TokenCostResult(amount = null, currency = pricing.currency)
             inputAmount =
-                scaledTokenCost(total, inputPrice)
+                scaledTokenCost(billedInput, inputPrice)
                     ?: return TokenCostResult(amount = null, currency = pricing.currency)
         }
         var amount =

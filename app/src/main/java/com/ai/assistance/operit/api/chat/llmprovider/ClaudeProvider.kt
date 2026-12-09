@@ -14,6 +14,9 @@ import com.ai.assistance.operit.data.model.ModelOption
 import com.ai.assistance.operit.data.model.ModelParameter
 import com.ai.assistance.operit.data.model.ToolPrompt
 import com.ai.assistance.operit.data.preferences.ApiPreferences
+import com.ai.assistance.operit.data.stats.ProviderUsageNormalizer
+import com.ai.assistance.operit.data.stats.ProviderUsageSnapshot
+import com.ai.assistance.operit.data.stats.TokenCostCalculator.saturatedAdd
 import com.ai.assistance.operit.api.chat.llmprovider.EndpointCompleter
 import com.ai.assistance.operit.util.ChatUtils
 import com.ai.assistance.operit.util.HttpLogSanitizer
@@ -223,79 +226,47 @@ class ClaudeProvider(
         AppLogger.d("AIService", "取消标志已设置，流读取将立即被中断")
     }
 
-    private data class AnthropicUsageCounts(
-        val actualInputTokens: Int,
-        val cachedInputTokens: Int,
-        val totalInputTokens: Int,
-        val outputTokens: Int,
-        val cacheCreationInputTokens: Int
-    )
+    /** Anthropic 的输入、缓存读取和写入可分散在同一响应的多个 SSE 事件中。 */
+    private class ResponseInputUsage {
+        private var input: Long? = null
+        private var promptIncludingCache: Long? = null
+        private var read: Long? = null
+        private var write: Long? = null
 
-    private fun sumNumericFields(jsonObject: JSONObject?): Long {
-        jsonObject ?: return 0L
+        fun update(usage: JSONObject, snapshot: ProviderUsageSnapshot, counts: TokenCacheManager): ProviderUsageSnapshot {
+            if (snapshot.uncachedInputTokens == null && snapshot.cachedInputTokens == null &&
+                snapshot.cacheWriteTokens == null) return snapshot
 
-        var total = 0L
-        val keys = jsonObject.keys()
-        while (keys.hasNext()) {
-            val key = keys.next()
-            when (val value = jsonObject.opt(key)) {
-                is Number -> total += value.toLong()
-                is JSONObject -> total += sumNumericFields(value)
+            usage.optLong("input_tokens", -1).takeIf { it >= 0 }?.let { input = it }
+            usage.optLong("prompt_tokens", -1).takeIf { it >= 0 }?.let { promptIncludingCache = it }
+            snapshot.cachedInputTokens?.let { read = it }
+            snapshot.cacheWriteTokens?.let { write = it }
+            val cached = read
+            val created = write
+            val nativeInput = input
+            val prompt = promptIncludingCache
+            val uncached = nativeInput ?: if (prompt != null && cached != null) (prompt - cached).coerceAtLeast(0) else null
+            // UI 实时显示已知用量，账本与下一轮上下文基准只使用可以确定的总量。
+            val max = Int.MAX_VALUE.toLong()
+            counts.updateActualTokens(
+                actualInput = saturatedAdd(uncached ?: prompt ?: 0, created ?: 0).coerceAtMost(max).toInt(),
+                cachedInput = (cached ?: 0).coerceAtMost(max).toInt(),
+            )
+            val total = when {
+                nativeInput != null && cached != null && created != null ->
+                    saturatedAdd(saturatedAdd(nativeInput, cached), created)
+                prompt != null && created != null -> saturatedAdd(prompt, created)
+                snapshot.completeSnapshot -> unsplitInputAtStop()
+                else -> null
             }
-        }
-        return total
-    }
-
-    private fun parseAnthropicUsage(usage: JSONObject?): AnthropicUsageCounts? {
-        usage ?: return null
-
-        // 评审 P1-5：显式全零 payload 也是“已观察到的 usage”——按字段存在判断，
-        // 不能按 “>0” 过滤；P2-1：Long 解析，旧 UI 计数边界饱和 Int。
-        val hasAny =
-            usage.has("input_tokens") || usage.has("prompt_tokens") ||
-                usage.has("cache_read_input_tokens") || usage.has("cached_tokens") ||
-                usage.has("cache_creation_input_tokens") || usage.has("cache_creation") ||
-                usage.has("output_tokens") || usage.has("completion_tokens")
-        if (!hasAny) return null
-
-        val cachedInputTokens = when {
-            usage.has("cache_read_input_tokens") -> usage.optLong("cache_read_input_tokens", 0)
-            usage.optJSONObject("input_tokens_details") != null ->
-                usage.optJSONObject("input_tokens_details")?.optLong("cached_tokens", 0) ?: 0
-            else -> usage.optLong("cached_tokens", 0)
-        }.coerceAtLeast(0).saturateToInt()
-
-        val cacheCreationInputTokens = when {
-            usage.has("cache_creation_input_tokens") -> usage.optLong("cache_creation_input_tokens", 0)
-            usage.optJSONObject("cache_creation") != null ->
-                sumNumericFields(usage.optJSONObject("cache_creation"))
-            else -> 0L
-        }.coerceAtLeast(0).saturateToInt()
-
-        val actualInputTokens = if (usage.has("input_tokens")) {
-            usage.optLong("input_tokens", 0).coerceAtLeast(0).saturateToInt() + cacheCreationInputTokens
-        } else {
-            (usage.optLong("prompt_tokens", 0).coerceAtLeast(0).saturateToInt() - cachedInputTokens)
-                .coerceAtLeast(0) + cacheCreationInputTokens
+            val reportsUncached = snapshot.uncachedInputTokens != null ||
+                (nativeInput == null && snapshot.cachedInputTokens != null)
+            return snapshot.copy(totalInputTokens = total, uncachedInputTokens = if (reportsUncached) uncached else null)
         }
 
-        val totalInputTokens = actualInputTokens + cachedInputTokens
-        val outputTokens =
-            usage.optLong("output_tokens", usage.optLong("completion_tokens", 0))
-                .coerceAtLeast(0)
-                .saturateToInt()
-
-        return AnthropicUsageCounts(
-            actualInputTokens = actualInputTokens,
-            cachedInputTokens = cachedInputTokens,
-            totalInputTokens = totalInputTokens,
-            outputTokens = outputTokens,
-            cacheCreationInputTokens = cacheCreationInputTokens
-        )
+        // 只给 input_tokens 或 prompt_tokens 时，等响应结束确认没有缓存分量再沿用旧总量语义。
+        fun unsplitInputAtStop(): Long? = if (read == null && write == null) input ?: promptIncludingCache else null
     }
-
-    /** 旧 UI 计数边界（P2-1）：Long 饱和为 Int，绝不回绕为负。 */
-    private fun Long.saturateToInt(): Int = coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
 
     private suspend fun applyAnthropicUsage(
         usage: JSONObject?,
@@ -304,38 +275,31 @@ class ClaudeProvider(
         overwriteOutputTokens: Boolean,
         onUsageReported: (suspend (com.ai.assistance.operit.data.stats.ProviderUsageSnapshot, attempt: Int) -> Unit)? = null,
         attemptNumber: Int = 1,
-        completeSnapshot: Boolean = false
+        completeSnapshot: Boolean = false,
+        responseInput: ResponseInputUsage = ResponseInputUsage(),
     ): Boolean {
-        val parsed = parseAnthropicUsage(usage) ?: return false
+        usage ?: return false
+        val snapshot = ProviderUsageNormalizer.anthropic(usage, completeSnapshot)?.let {
+            responseInput.update(usage, it, tokenCacheManager)
+        }
+        val output = snapshot?.outputTokens ?: usage.optLong("completion_tokens", -1).takeIf { it >= 0 }
+        if (snapshot == null && output == null) return false
 
-        tokenCacheManager.updateActualTokens(
-            actualInput = parsed.actualInputTokens,
-            cachedInput = parsed.cachedInputTokens
-        )
-
-        if (overwriteOutputTokens && parsed.outputTokens > 0) {
-            tokenCacheManager.setOutputTokens(parsed.outputTokens)
+        if (overwriteOutputTokens && output != null) {
+            tokenCacheManager.setOutputTokens(output.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
         }
 
         AppLogger.d(
             "AIService",
-            "Claude[$source]实际Token: 输入=${parsed.totalInputTokens}, 缓存=${parsed.cachedInputTokens}, 输出=${parsed.outputTokens}, cache_creation=${parsed.cacheCreationInputTokens}"
+            "Claude[$source]Token: 输入=${tokenCacheManager.totalInputTokenCount}, 缓存=${tokenCacheManager.cachedInputTokenCount}, 输出=${tokenCacheManager.outputTokenCount}"
         )
 
         onTokensUpdated(
-            parsed.totalInputTokens,
-            parsed.cachedInputTokens,
+            tokenCacheManager.totalInputTokenCount,
+            tokenCacheManager.cachedInputTokenCount,
             tokenCacheManager.outputTokenCount
         )
-        onUsageReported?.invoke(
-            // 流式 start/delta 是部分更新（省略字段保留旧值）；非流式最终响应是
-            // 完整快照（null = 明确未知，覆盖旧值）——见 TokenStatRequestContext 合并
-            com.ai.assistance.operit.data.stats.ProviderUsageNormalizer.anthropic(
-                usage,
-                completeSnapshot,
-            ) ?: return true,
-            attemptNumber
-        )
+        if (snapshot != null) onUsageReported?.invoke(snapshot, attemptNumber)
         return true
     }
 
@@ -1010,19 +974,30 @@ class ClaudeProvider(
     private fun buildMessagesAndCountTokens(
             chatHistory: List<PromptTurn>,
             preserveThinkInHistory: Boolean,
-            tools: JSONArray? = null
+            tools: JSONArray?,
+            requestParameters: JSONObject,
     ): Triple<JSONArray, JSONArray?, Int> {
         val serializedHistory = buildSerializedHistory(chatHistory, preserveThinkInHistory)
+        val effectiveTools = tools ?: requestParameters.optJSONArray("tools")
+        val customSystem = if (!isClaudeAccount && serializedHistory.systemBlocks == null) {
+            requestParameters.optJSONArray("system")
+        } else null
+        fun hasCacheControl(blocks: JSONArray?): Boolean =
+            blocks != null && (0 until blocks.length()).any { blocks.optJSONObject(it)?.has("cache_control") == true }
+
+        // 显式配置决定断点的位置和 TTL；叠加默认断点可能超过四个或打乱 TTL 顺序。
+        val callerControlsCache = requestParameters.has("cache_control") ||
+            (tools == null && hasCacheControl(effectiveTools)) || hasCacheControl(customSystem)
         val breakpointsApplied =
-            applyStableCacheBreakpoints(
+            if (callerControlsCache) 0 else applyStableCacheBreakpoints(
                 tools = tools,
                 systemBlocks = serializedHistory.systemBlocks,
                 messagesArray = serializedHistory.messagesArray
             )
-        val toolsJson = tools?.takeIf { it.length() > 0 }?.toString()
+        val toolsJson = effectiveTools?.takeIf { it.length() > 0 }?.toString()
         val comparableHistory =
             buildComparableHistory(
-                systemBlocks = serializedHistory.systemBlocks,
+                systemBlocks = serializedHistory.systemBlocks ?: customSystem,
                 messagesArray = serializedHistory.messagesArray
             )
         val tokenCount =
@@ -1103,7 +1078,7 @@ class ClaudeProvider(
         }
 
         val (messagesArray, systemBlocks, _) =
-            buildMessagesAndCountTokens(chatHistory, preserveThinkInHistory, tools)
+            buildMessagesAndCountTokens(chatHistory, preserveThinkInHistory, tools, jsonObject)
 
         jsonObject.put("messages", messagesArray)
 
@@ -1429,7 +1404,6 @@ class ClaudeProvider(
         val eventChannel = MutableSharedStream<TextStreamEvent>(replay = Int.MAX_VALUE)
         val responseStream = stream {
         isManuallyCancelled = false
-        tokenCacheManager.setOutputTokens(0)
 
         val maxRetries = LlmRetryPolicy.MAX_RETRY_ATTEMPTS
         var retryCount = 0
@@ -1515,6 +1489,7 @@ class ClaudeProvider(
 
         AppLogger.d("AIService", "准备连接到Claude AI服务...")
         while (retryCount <= maxRetries) {
+            tokenCacheManager.setOutputTokens(0)
             if (isManuallyCancelled) {
                 AppLogger.d("AIService", "【Claude】请求被用户取消，停止重试。")
                 throw UserCancellationException(context.getString(R.string.openai_error_request_cancelled))
@@ -1661,6 +1636,8 @@ class ClaudeProvider(
                         }
 
                         val reader = responseBody.charStream().buffered()
+                        val responseInput = ResponseInputUsage()
+                        var receivedStop = false
                         var currentToolParser: StreamingJsonXmlConverter? = null
                         var currentToolTagName: String? = null
                         var isInToolCall = false
@@ -1685,7 +1662,10 @@ class ClaudeProvider(
                                 continue
                             }
                             val data = line.substringAfter("data:").trimStart()
-                            if (data == "[DONE]") break
+                            if (data == "[DONE]") {
+                                receivedStop = true
+                                break
+                            }
                             if (data.isBlank()) continue
 
                             val jsonResponse = runCatching { JSONObject(data) }.getOrNull() ?: continue
@@ -1720,6 +1700,7 @@ class ClaudeProvider(
                                         onTokensUpdated = onTokensUpdated,
                                         source = "message_start",
                                         overwriteOutputTokens = false,
+                                        responseInput = responseInput,
                                         onUsageReported = onUsageReported,
                                         attemptNumber = retryCount + 1
                                     )
@@ -1878,11 +1859,13 @@ class ClaudeProvider(
                                         onTokensUpdated = onTokensUpdated,
                                         source = "message_delta",
                                         overwriteOutputTokens = true,
+                                        responseInput = responseInput,
                                         onUsageReported = onUsageReported,
                                         attemptNumber = retryCount + 1,
                                     )
                                 }
                                 "message_stop" -> {
+                                    receivedStop = true
                                     if (isInToolCall && currentToolParser != null) {
                                         val events = currentToolParser!!.flush()
                                         events.forEach { event ->
@@ -1920,6 +1903,16 @@ class ClaudeProvider(
                         if (shouldPropagateClaudeCancellation(isManuallyCancelled)) {
                             throw UserCancellationException(
                                 context.getString(R.string.openai_error_request_cancelled)
+                            )
+                        }
+                        if (receivedStop) responseInput.unsplitInputAtStop()?.let { total ->
+                            onUsageReported?.invoke(
+                                ProviderUsageSnapshot(
+                                    totalInputTokens = total,
+                                    reasoningIncludedInOutput = true,
+                                    source = ProviderUsageNormalizer.SOURCE_ANTHROPIC,
+                                ),
+                                retryCount + 1,
                             )
                         }
 

@@ -230,7 +230,7 @@ class GeminiInteractionsTest {
         assertFalse(officialInteractionsEndpoint("https://proxy.example/v1beta/models"))
     }
 
-    @Test fun expiredInteractionResendsFullHistoryOnceWithoutRetryNotification() = runBlocking {
+    @Test fun childSharingAffinityKeepsParentCheckpointAndExpiryResendsParentHistoryOnce() = runBlocking {
         val paths = mutableListOf<String>()
         val bodies = mutableListOf<JSONObject>()
         val client = OkHttpClient.Builder().addInterceptor { chain ->
@@ -239,21 +239,23 @@ class GeminiInteractionsTest {
             bodies += JSONObject(Buffer().also { req.body!!.writeTo(it) }.readUtf8())
             val (code, text) = when (paths.size) {
                 1 -> 200 to """{"id":"xyz","status":"completed","steps":[{"type":"model_output","content":[{"type":"text","text":"one"}]}]}"""
-                2 -> 404 to """{"error":{"code":"not_found","message":"Result not found"}}"""
+                2 -> 200 to """{"id":"child-id","status":"completed","steps":[{"type":"model_output","content":[{"type":"text","text":"child reply"}]}]}"""
+                3 -> 404 to """{"error":{"code":"not_found","message":"Result not found"}}"""
                 else -> 200 to """{"candidates":[{"content":{"role":"model","parts":[{"text":"fallback"}]}}]}"""
             }
             Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(code).message("test")
                 .body(text.toResponseBody()).build()
         }.build()
         val provider = GeminiProvider("https://generativelanguage.googleapis.com", SingleApiKeyProvider("offline-test-key"), "gemini-3", client)
-        var persisted: String? = null
+        val persisted = mutableMapOf<String, String>()
         val editor = Mockito.mock(SharedPreferences.Editor::class.java, Mockito.RETURNS_SELF)
         Mockito.`when`(editor.putString(Mockito.anyString(), Mockito.anyString())).thenAnswer {
-            persisted = it.getArgument(1); editor
+            persisted[it.getArgument(0)] = it.getArgument(1)
+            editor
         }
         val prefs = Mockito.mock(SharedPreferences::class.java)
         Mockito.`when`(prefs.edit()).thenReturn(editor)
-        Mockito.`when`(prefs.getString(Mockito.anyString(), Mockito.isNull())).thenAnswer { persisted }
+        Mockito.`when`(prefs.getString(Mockito.anyString(), Mockito.isNull())).thenAnswer { persisted[it.getArgument<String>(0)] }
         val context = Mockito.mock(Context::class.java) {
             when (it.method.name) {
                 "getString" -> "test"
@@ -275,16 +277,20 @@ class GeminiInteractionsTest {
                     val first = listOf(user("old content"))
                     val reply = send(first)
                     assertEquals("one", reply)
+                    withContext(OpenCodeSessionContext("test", savesChatHistory = true, transcriptId = "child")) {
+                        assertEquals("child reply", send(listOf(user("child task"))))
+                    }
                     assertEquals("fallback", send(first + assistant(reply) + user("new content")).trim())
                 } finally {
                     StreamLogger.setEnabled(true)
                 }
             }
         }
-        assertEquals(listOf("/v1beta/interactions", "/v1beta/interactions", "/v1beta/models/gemini-3:generateContent"), paths)
-        assertEquals("xyz", bodies[1].getString("previous_interaction_id"))
-        assertFalse(bodies[1].toString().contains("old content"))
-        assertTrue(bodies[1].toString().contains("new content"))
+        assertEquals(List(3) { "/v1beta/interactions" } + "/v1beta/models/gemini-3:generateContent", paths)
+        assertFalse(bodies[1].has("previous_interaction_id"))
+        assertEquals("xyz", bodies[2].getString("previous_interaction_id"))
+        assertFalse(bodies[2].toString().contains("old content"))
+        assertTrue(bodies[2].toString().contains("new content"))
         val full = bodies.last().getJSONArray("contents")
         assertEquals(listOf("old content", "one", "new content"), full.objects().map {
             it.getJSONArray("parts").getJSONObject(0).getString("text")

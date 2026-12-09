@@ -1630,7 +1630,7 @@ open class GeminiProvider(
                         var options: JSONObject? = null
                         if (preferInteractions && !key.isNullOrBlank()) {
                             unavailableModelKey = interactionHash("$configurationId|$providerModel|$apiEndpoint|$key")
-                            checkpointKey = interactionHash("$configurationId|${session?.sessionId}")
+                            checkpointKey = interactionHash("$configurationId|${session?.transcriptId}")
                             unavailableSessionKey = "$checkpointKey:$unavailableModelKey"
                             if (!InteractionAvailability.blocked(unavailableModelKey) &&
                                 (!saveInteraction || !InteractionAvailability.blocked(unavailableSessionKey))) {
