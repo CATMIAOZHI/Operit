@@ -12,14 +12,14 @@ class CodexModelListParserTest {
 
     @Test
     fun systemInstructionsAreSeparatedWithoutReorderingToolResults() {
-        val chatRequest = org.json.JSONObject("""{"messages":[
+        val chatRequest = org.json.JSONObject("""{"model":"gpt-6.1-sol","messages":[
           {"role":"system","content":"Keep rules"},
           {"role":"user","content":"Hello"},
           {"role":"assistant","tool_calls":[{"id":"call-1","type":"function","function":{"name":"test","arguments":"{}"}}]},
           {"role":"tool","tool_call_id":"call-1","content":"done"}
         ]}""")
         val request = OpenAIResponsesPayloadAdapter.toResponsesRequest(chatRequest)
-        CodexRequestAdapter.moveSystemInstructions(request)
+        CodexRequestAdapter.prepareInstructions(request)
         assertEquals("Keep rules", request.getString("instructions"))
         val input = request.getJSONArray("input")
         assertEquals(3, input.length())

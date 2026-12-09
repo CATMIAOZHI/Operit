@@ -90,6 +90,8 @@ data class ChatRecallHit(
 
 data class ChatRecallSession(val chatId: String, val title: String, val updatedAt: Long, val profile: String?)
 
+data class ChatRecallHead(val sender: String, val bytes: ByteArray)
+
 data class ChatRecallPart(val messageId: Long, val chatId: String, val sender: String,
     val timestamp: Long, val content: String, val totalChars: Int, val containsNull: Boolean = false)
 
@@ -314,6 +316,16 @@ abstract class ChatContentDao {
     """)
     abstract suspend fun readRecallMessageBytes(id: Long, byteOffset: Long,
         scopeMode: Int = 0, scopeIds: String = ""): ByteArray?
+
+    /** Recheck visibility and read the first chunk and its current role in one snapshot. */
+    @Query("""
+        SELECT m.sender, SUBSTR(CAST(m.content AS BLOB),1,32768) AS bytes
+        FROM messages m JOIN chats c ON c.id=m.chatId
+        WHERE m.messageId=:id AND m.timestamp>=:minimumTimestamp
+        AND c.isHidden=0 AND c.chatKind='NORMAL' AND c.parentChatId IS NULL AND m.sender IN ('user','ai')
+        AND (:scopeMode=0 OR (:scopeMode=1 AND INSTR(:scopeIds, ',' || HEX(c.id) || ',')>0) OR (:scopeMode=2 AND INSTR(:scopeIds, ',' || HEX(c.id) || ',')=0))
+    """)
+    abstract suspend fun readRecallHead(id: Long, minimumTimestamp: Long, scopeMode: Int, scopeIds: String): ChatRecallHead?
 
     /** Bounded projections keep even very large archived tool outputs out of CursorWindow. */
     @Query("""

@@ -3,7 +3,6 @@
     <string name="accessibility_service_description">Se utiliza para obtener la jerarquía de la interfaz de usuario, proporcionando al asistente de IA capacidades de análisis de interfaz más rápidas. No recopilará ni almacenará ninguna información personal.</string>
 
     <!-- Navigation -->
-    <string name="nav_ai_chat">Chat IA</string>
     <string name="nav_adb_commands">Concesión de permisos</string>
     <string name="nav_settings">Ajustes</string>
     <string name="nav_tool_permissions">Permisos de herramientas</string>
@@ -88,7 +87,8 @@
     <string name="about_description">Operit AI es una aplicación de asistente inteligente que ayuda a los usuarios a utilizar sus dispositivos de manera más eficiente, proporcionando funciones como análisis de interfaz y chat.</string>
     <string name="about_developer">Mantenedor: &lt;a href="https://github.com/CATMIAOZHI"&gt;Rainy&lt;/a&gt;</string>
     <string name="about_contact">Proyecto original: AAswordman / Operit</string>
-    <string name="about_website">&lt;a href="https://github.com/CATMIAOZHI/orbit"&gt;GitHub: https://github.com/CATMIAOZHI/orbit&lt;/a&gt;</string>
+    <string name="about_website">&lt;a href="https://orbit.waterraincat.com"&gt;orbit.waterraincat.com&lt;/a&gt;</string>
+    <string name="official_website">Sitio web</string>
     <string name="about_copyright">© 2025 - 2026 Operit. Todos los derechos reservados.</string>
 
     <!-- AI Chat Screen -->
@@ -2142,8 +2142,6 @@
     <string name="settings_enable_summary_by_message_count_desc">Activa el resumen cuando la cantidad de mensajes nuevos alcanza el umbral</string>
     <string name="settings_summary_message_count_threshold">Umbral de número de mensajes</string>
     <string name="settings_summary_message_count_threshold_subtitle">Cantidad de mensajes nuevos para activar el resumen (1-20 mensajes)</string>
-    <string name="notification_permission_rationale">Para notificarle oportunamente cuando la IA complete su respuesta, es necesario otorgar el permiso de notificación</string>
-    <string name="notification_permission_denied">Permiso de notificación denegado, no podrá recibir avisos de respuesta de la IA</string>
     <string name="settings_section_external_calls">Llamadas externas</string>
     <string name="settings_total_tokens_breakdown">Entrada: %1$d (caché: %2$d) / Salida: %3$d</string>
     <string name="settings_cached_tokens">(caché: %1$d)</string>
@@ -6763,9 +6761,11 @@
     <string name="github_login_external_cancelled">Autorización de GitHub cancelada</string>
     <string name="artifact_publication_pending_review_waiting_schedule">En revisión, espera la programación de publicación</string>
     <string name="artifact_publication_approved_waiting_schedule">Aprobado, espera la programación de publicación</string>
-    <string name="toolpkg_widget_host_label">Widget personalizado</string>
+    <string name="toolpkg_widget_host_label">Widget de complementos</string>
+    <string name="toolpkg_widget_pin">Añadir «%1$s» a la pantalla de inicio</string>
+    <string name="toolpkg_widget_pin_unavailable">Este lanzador no pudo añadir el widget. Prueba uno que permita añadir widgets desde las aplicaciones.</string>
+    <string name="toolpkg_widget_unavailable">El widget no está disponible. Toca para abrir el gestor de paquetes y activar su complemento.</string>
     <string name="toolpkg_widget_host_description">Después de añadirlo, se puede vincular a la página de widget registrada por un plugin</string>
-    <string name="toolpkg_widget_unconfigured_title">Widget personalizado</string>
     <string name="toolpkg_widget_unconfigured_subtitle">Toca para seleccionar una página de widget registrada</string>
     <string name="toolpkg_widget_open_label">Tocar para abrir</string>
     <string name="toolpkg_widget_picker_title">Seleccionar widget de escritorio</string>
@@ -7095,8 +7095,6 @@
     <string name="xml_tag_desc_font">Estilo de texto</string>
     <string name="xml_tag_desc_details">Contenido plegable</string>
     <string name="xml_tag_desc_meta">Metainformación</string>
-    <string name="start_with_new_chat">Iniciar con un chat nuevo en blanco</string>
-    <string name="start_with_new_chat_description">Al activarlo, cada vez que inicies la aplicación se abrirá una nueva ventana de chat en blanco, sin abrir automáticamente el último chat.</string>
     <string name="memory_embedding_cloud_endpoint_error_blank">El endpoint de la API de vectores no puede estar vacío</string>
     <string name="memory_embedding_cloud_endpoint_error_scheme">El endpoint de la API de vectores debe comenzar con http:// o https://</string>
     <string name="memory_embedding_cloud_endpoint_error_multiple_urls">El endpoint de la API de vectores solo puede contener una URL</string>

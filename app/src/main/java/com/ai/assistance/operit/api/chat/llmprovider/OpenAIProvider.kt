@@ -418,6 +418,11 @@ open class OpenAIProvider(
     /** Catalog-declared effort values; null means the catalog does not describe effort at all. */
     protected val catalogReasoningEfforts: List<String>? = null,
 ) : AIService {
+    internal val promptCacheAffinity by lazy {
+        PromptCacheAffinity(EndpointCompleter.completeEndpoint(apiEndpoint, providerType), customHeaders)
+    }
+    internal val mediaBudget = MediaRequestBudget(supportsVision, supportsAudio, supportsVideo,
+        toolImages = supportsVision, toolRichInput = !enableToolCall)
     // private val client: OkHttpClient = HttpClientFactory.instance
 
     protected val JSON = "application/json".toMediaType()
@@ -2228,13 +2233,15 @@ open class OpenAIProvider(
             )
         }
 
-        val retryDelayMs = LlmRetryPolicy.nextDelayMs(newRetryCount)
+        val retryDelayMs = LlmRetryPolicy.nextDelayMs(newRetryCount, exception, context)
         com.ai.assistance.operit.core.chat.currentLlmPerf()?.devEvent(
             com.ai.assistance.operit.core.chat.OrbitDevRecorder.EVENT_RETRY,
             context.getString(R.string.orbit_dev_event_retry, newRetryCount, maxRetries, retryDelayMs, errorText),
         )
         AppLogger.w("AIService", "【发送消息】$errorText，将在 ${retryDelayMs}ms 后进行第 $newRetryCount 次重试...", exception)
-        retryNotice(apiKeyProvider, exception, "AIService") { buildRetryMessage(errorText, newRetryCount) }
+        retryNotice(apiKeyProvider, exception, "AIService") {
+            LlmRetryPolicy.notice(context, exception, retryDelayMs, newRetryCount) { buildRetryMessage(errorText, newRetryCount) }
+        }
             ?.let { onNonFatalError(it) }
         delay(retryDelayMs)
 
@@ -3352,6 +3359,9 @@ open class OpenAIProvider(
         val eventChannel = MutableSharedStream<TextStreamEvent>(replay = Int.MAX_VALUE)
         val responseStream = stream {
             val logicalRequestId = UUID.randomUUID().toString()
+            val requestParameters = promptCacheAffinity.parameters(
+                kotlin.coroutines.coroutineContext[OpenCodeSessionContext]?.sessionId, logicalRequestId, modelParameters,
+            )
             isManuallyCancelled = false
             // 重置输出token计数（输入token由TokenCacheManager管理）
             synchronized(outputCountLock) {
@@ -3448,7 +3458,7 @@ open class OpenAIProvider(
                 val requestBody = preparedRequestBody ?: perf.timeBody({ it.contentLength() }) { withContext(Dispatchers.IO) { LlmBodyStages.collect(perf) { bodyReasoningScope.set(bodyScope); bodyStreamUsageSent.set(false); bodyUsageRefusalsIgnored.set(!usageRefusalRememberable); try { createRequestBody(
                     context,
                     currentHistory,
-                    modelParameters,
+                    requestParameters,
                     enableThinking,
                     effectiveStream,
                     availableTools,
@@ -3590,13 +3600,14 @@ open class OpenAIProvider(
                                     } else {
                                         context.getString(R.string.openai_error_api_request_failed_with_status, response.code, errorBody)
                                     }
-                                throw NonRetriableException(
+                                throw LlmRetryPolicy.withRetryAfter(response, NonRetriableException(
                                     errorMessage,
                                     statusCode = response.code
-                                )
+                                ))
                             }
                             // 对于5xx等服务端错误，允许重试
-                            throw IOException(context.getString(R.string.openai_error_api_request_failed_with_status, response.code, errorBody))
+                            throw LlmRetryPolicy.withRetryAfter(response,
+                                IOException(context.getString(R.string.openai_error_api_request_failed_with_status, response.code, errorBody)))
                         }
 
                         AppLogger.d(

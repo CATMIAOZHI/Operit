@@ -120,7 +120,7 @@
     <string name="orbit_mcp_config_title">MCP servers</string>
     <string name="orbit_mcp_config_row">Connect and manage MCP servers</string>
     <string name="orbit_app_costs_title">All app usage and pricing</string>
-    <string name="orbit_app_costs_row">Includes the app\'s ordinary chats, so it covers more than Orbit\'s usage above</string>
+    <string name="orbit_app_costs_row">Also includes use outside Orbit, such as older ordinary chats, so it covers more than Orbit\'s usage above</string>
     <string name="orbit_web_wait_title">Web page wait</string>
     <string name="orbit_web_wait_desc">How long Orbit waits after opening a page before reading it. Orbit reads pages without handing them to you, so 1 second is enough by default. The app\'s own setting is not affected.</string>
     <string name="orbit_language_row">Change the language the app shows</string>

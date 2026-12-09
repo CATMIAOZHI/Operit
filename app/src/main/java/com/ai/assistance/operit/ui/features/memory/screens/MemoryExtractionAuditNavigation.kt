@@ -8,7 +8,6 @@ import com.ai.assistance.operit.core.chat.AuditChatNavigation
 import com.ai.assistance.operit.data.db.AppDatabase
 import com.ai.assistance.operit.data.preferences.MemoryExtractionLog
 import com.ai.assistance.operit.data.repository.MemoryExtractionAuditRepository
-import com.ai.assistance.operit.ui.main.navigation.AppRouterGateway
 import com.ai.assistance.operit.ui.main.navigation.RouteEntrySource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -27,8 +26,6 @@ internal suspend fun openMemoryExtractionConversation(context: Context, log: Mem
         run.childChatId to safeReturn
     }
     withContext(Dispatchers.Main.immediate) {
-        AuditChatNavigation.rememberReturnChat(childId, returnId)
-        delegate.switchChat(childId, syncToGlobal = false, scrollToBottom = false)
-        AppRouterGateway.navigate("native.ai_chat", source = RouteEntrySource.DEFAULT)
+        AuditChatNavigation.open(childId, returnId, RouteEntrySource.DEFAULT)
     }
 }

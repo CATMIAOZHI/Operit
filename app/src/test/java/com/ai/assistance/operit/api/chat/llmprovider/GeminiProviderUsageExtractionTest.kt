@@ -13,6 +13,20 @@ import org.junit.Test
 import org.mockito.Mockito
 
 class GeminiProviderUsageExtractionTest {
+    @Test
+    fun `generateContent streaming reports malformed finishes even when no content arrived`() {
+        val provider = provider()
+        val context = Mockito.mock(Context::class.java)
+        Mockito.mockStatic(AppLogger::class.java).use {
+            for (reason in listOf("MALFORMED_RESPONSE", "MALFORMED_FUNCTION_CALL", "UNEXPECTED_TOOL_CALL")) {
+                val frame = JSONObject("""{"candidates":[{"finishReason":"$reason"}]}""")
+                org.junit.Assert.assertThrows(GeminiMalformedFinish::class.java) {
+                    runBlocking { provider.extractContentFromJson(context, frame, "test", { _, _, _ -> }, checkStreamFinish = true) }
+                }
+                assertEquals("", runBlocking { provider.extractContentFromJson(context, frame, "test", { _, _, _ -> }) })
+            }
+        }
+    }
 
     @Test
     fun `usage metadata is reported when response has no candidates`() = runBlocking {

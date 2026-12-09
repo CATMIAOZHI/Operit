@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="orbit_widget_portrait">Orbit Portrait</string>
+    <string name="orbit_widget_shortcuts">Orbit Quick Input</string>
+    <string name="orbit_widget_dashboard">Orbit Dashboard</string>
+    <string name="orbit_widget_portrait_description">Tap the portrait to open your main Orbit chat.</string>
+    <string name="orbit_widget_shortcuts_description">Write or dictate a message to Orbit.</string>
+    <string name="orbit_widget_dashboard_description">Write or dictate a message, or open Chat, Feed, Ideas, Goals, and Builds.</string>
+    <string name="orbit_widget_write">Write a message</string>
+    <string name="orbit_widget_ideas">Orbit Ideas</string>
+    <string name="orbit_widget_feed">Orbit Feed</string>
+    <string name="orbit_widget_goals">Orbit Goals</string>
+    <string name="orbit_widget_ideas_description">See up to three recent ideas and tap to explore one.</string>
+    <string name="orbit_widget_feed_description">Read the latest posts and tap to expand one.</string>
+    <string name="orbit_widget_goals_description">See active goals and task progress. Tap a goal for details.</string>
+    <string name="orbit_widget_updated">Updated %1$s</string>
+    <string name="orbit_widget_refresh">Refresh local list</string>
+    <string name="orbit_widget_locked">Content locked</string>
+    <string name="orbit_widget_resume">Orbit is paused</string>
+    <string name="orbit_widget_start">No Orbit yet</string>
+    <string name="orbit_widget_load_error">Couldn’t load this list</string>
+    <string name="orbit_widget_no_ideas">No ideas yet</string>
+    <string name="orbit_widget_no_posts">No posts yet</string>
+    <string name="orbit_widget_no_goals">No active goals</string>
+    <string name="orbit_widget_open_tab">Open %1$s</string>
+</resources>

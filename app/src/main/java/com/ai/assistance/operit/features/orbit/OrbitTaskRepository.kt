@@ -160,6 +160,11 @@ class OrbitTaskRepository(private val context: Context) {
         require(reportChatId in latest.talkChatIds) { "Reports can only go to this Orbit's chats" }
         val id = UUID.nameUUIDFromBytes("${orbit.id}:$requestId".toByteArray()).toString()
         dao.task(id)?.let { return it }
+        if (kind == OrbitWatchSources.KIND && OrbitReadingWatch.isReading(source)) {
+            require(scheduleMode != "EVENT") { "A reading watch checks on its own; leave schedule_mode out" }
+            // Asks Legado, so before the shared gate; a retry of a saved request returned above.
+            OrbitReadingWatch.requireOnShelf(context, orbit.id, source)
+        }
         val now = System.currentTimeMillis()
         val firstRun = if (kind == OrbitGeofence.KIND) 0L else when (scheduleMode) {
             "ONCE" -> maxOf(runAt ?: now, now)
@@ -184,6 +189,10 @@ class OrbitTaskRepository(private val context: Context) {
             // The WeChat channel is only for talking in WeChat; a task is never sent there on purpose.
             if (chosenChat) check(reportChatId !in OrbitWeixin.channelChats(context, orbit.id)) { WEIXIN_TARGET }
             if (dao.task(id) != null) return@serialized
+            // Inside the gate, so two calls at once cannot both find the book free.
+            if (kind == OrbitWatchSources.KIND && OrbitReadingWatch.isReading(source)) {
+                OrbitReadingWatch.requireOnlyWatch(dao, orbit.id, source, except = id)
+            }
             if (task.state == "ACTIVE" && !OrbitRoutines.isRoutine(task)) checkRunningRoom(orbit.id)
             if (goalId.isNotBlank()) check(dao.goal(goalId)?.let { it.orbitId == orbit.id && it.state == "ACTIVE" } == true) {
                 "goal_id $goalId is not an active goal of this Orbit; check orbit_goal list"
@@ -237,6 +246,11 @@ class OrbitTaskRepository(private val context: Context) {
             }
             if (state == "ACTIVE") check(dao.unresolvedActions(taskId).isEmpty()) {
                 "Verify the unfinished operation in task details before resuming"
+            }
+            // A finished reading watch left its book free; another may have taken it since.
+            if (state == "ACTIVE" && task.state == "DONE" && task.kind == OrbitWatchSources.KIND &&
+                OrbitReadingWatch.isReading(task.source)) {
+                OrbitReadingWatch.requireOnlyWatch(dao, orbitId, task.source, except = task.id)
             }
             // Only a paused or finished task adds to the running ones; the others already count.
             // Orbit's own routines (Feed, Ideas, reviews) are never held back by the limit.
@@ -339,6 +353,13 @@ class OrbitTaskRepository(private val context: Context) {
         // Only the calendar modes keep a day rule.
         val rule = checkedRule(scheduleMode, if (scheduleMode in OrbitCalendarSchedule.modes) calendarRule else "")
         checkSource(task.kind, source)
+        if (task.kind == OrbitWatchSources.KIND && OrbitReadingWatch.isReading(source)) {
+            require(scheduleMode != "EVENT" || source == task.source) {
+                "A reading watch checks on its own; it cannot wait on another task"
+            }
+            // Asks Legado, so before the shared gate; only a new book is looked up.
+            if (!OrbitReadingWatch.sameBook(task.source, source)) OrbitReadingWatch.requireOnShelf(context, task.orbitId, source)
+        }
         val now = System.currentTimeMillis()
         // Only a change to when it runs (or to the page it watches) sets a new next run; a new title or
         // notify policy keeps the time. Any saved edit still fences out a run in progress (replaceDefinition).
@@ -365,6 +386,11 @@ class OrbitTaskRepository(private val context: Context) {
             else -> now
         }
         val changed = OrbitExecutionGate.serialized {
+            // Only a new book is checked: a new number of chapters keeps the book it had.
+            if (task.kind == OrbitWatchSources.KIND && OrbitReadingWatch.isReading(source) &&
+                !OrbitReadingWatch.sameBook(task.source, source)) {
+                OrbitReadingWatch.requireOnlyWatch(dao, task.orbitId, source, except = task.id)
+            }
             dao.replaceDefinition(task.copy(title = title, instruction = instruction, source = source,
                 state = if (task.kind == OrbitWatchSources.KIND && OrbitWatchSources.isScript(source) &&
                     source != task.source) "PAUSED" else task.state,

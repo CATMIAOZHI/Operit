@@ -19,6 +19,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import com.ai.assistance.operit.widget.OrbitWidgetIdentity
+import com.ai.assistance.operit.widget.OrbitListKind
+import com.ai.assistance.operit.widget.OrbitListWidgets
+import com.ai.assistance.operit.widget.updateOrbitWidgets
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -245,8 +251,14 @@ class OrbitPreferences private constructor(context: Context) {
     fun loadedSnapshot(): OrbitSettings? = if (snapshotLoaded) snapshot else null
 
     init {
-        settingsFlow.onEach { keepSnapshot(it) }
-            .launchIn(CoroutineScope(SupervisorJob() + Dispatchers.IO))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        settingsFlow.onEach { keepSnapshot(it) }.launchIn(scope)
+        OrbitListWidgets.observe(appContext, this, scope)
+        settingsFlow.map(OrbitWidgetIdentity::from)
+            .distinctUntilChanged()
+            .drop(1)
+            .onEach { updateOrbitWidgets(appContext) }
+            .launchIn(scope)
     }
 
     private fun keepSnapshot(settings: OrbitSettings) {
@@ -282,6 +294,10 @@ class OrbitPreferences private constructor(context: Context) {
 
     suspend fun setAppLock(enabled: Boolean) {
         dataStore.edit { it[APP_LOCK] = enabled }
+        if (enabled) {
+            // Finish replacing any content already held by the launcher before returning.
+            for (kind in OrbitListKind.entries) OrbitListWidgets.refresh(appContext, kind)
+        }
     }
 
     suspend fun setFavoriteSettings(keys: List<String>) {

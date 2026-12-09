@@ -1,0 +1,15 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:gravity="center_horizontal">
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:layout_marginBottom="6dp"
+        android:importantForAccessibility="noHideDescendants">
+        <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+            android:scaleType="fitCenter" android:src="@drawable/orbit_widget_avatar_plate" />
+        <ImageView android:id="@+id/orbit_widget_portrait_image"
+            android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" />
+    </FrameLayout>
+    <TextView android:id="@+id/orbit_widget_portrait_name" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end"
+        android:gravity="center" android:textStyle="bold" android:textColor="@color/orbit_widget_ink" />
+</LinearLayout>

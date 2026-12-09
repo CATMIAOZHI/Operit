@@ -1,4 +1,8 @@
 <resources>
+    <string name="provider_server_retry_wait">Waiting %1$d seconds before retry %2$d, as requested by the server.</string>
+    <string name="provider_server_retry_later">The server requested a longer wait (Retry-After: %1$s). Automatic retries stopped. %2$s</string>
+    <string name="gemini_malformed_response">Gemini could not generate a valid reply (%1$s).</string>
+    <string name="mcp_bridge_unknown_outcome">The tool request was sent and its outcome is unknown. Check the target state before deciding whether to repeat it.</string>
     <string name="gemini_interactions_title">Faster follow-up messages</string>
     <string name="gemini_interactions_description">Save conversations at Google and upload only new messages on follow-up turns. Works when only one key is used.</string>
     <string name="web_session_download_storage_unavailable">Protected download records could not be read or saved. Records are preserved; restart the app and try again. Downloaded files have not been deleted.</string>
@@ -85,7 +89,6 @@
     <string name="model">Model</string>
     
     <!-- Navigation -->
-    <string name="nav_ai_chat">AI Chat</string>
     <string name="nav_adb_commands">Permissions</string>
     <string name="nav_settings">Settings</string>
     <string name="nav_tool_permissions">Tool Permissions</string>
@@ -564,7 +567,7 @@
     <string name="about_description">Operit Ry is an intelligent assistant application that helps users use their devices more efficiently, providing interface analysis, chat conversations, and more.</string>
     <string name="about_developer">Maintainer: &lt;a href="https://github.com/CATMIAOZHI"&gt;Rainy&lt;/a&gt;</string>
     <string name="about_contact">Upstream: AAswordman / Operit</string>
-    <string name="about_website">&lt;a href="https://github.com/CATMIAOZHI/orbit"&gt;GitHub: https://github.com/CATMIAOZHI/orbit&lt;/a&gt;</string>
+    <string name="about_website">&lt;a href="https://orbit.waterraincat.com"&gt;orbit.waterraincat.com&lt;/a&gt;</string>
     <string name="about_copyright">© 2025 - 2026 Operit. All Rights Reserved.</string>
     <string name="star_on_github">Star on GitHub</string>
     <string name="update_log">Update Log</string>
@@ -929,8 +932,6 @@
     <string name="settings_reply_notification_desc">Send notification when AI completes a reply</string>
     <string name="notification_ai_reply_title">AI Assistant</string>
     <string name="notification_ai_reply_content">AI has completed the reply</string>
-    <string name="notification_permission_rationale">Notification permission is needed to notify you when AI completes a reply</string>
-    <string name="notification_permission_denied">Notification permission denied, you will not receive AI reply notifications</string>
     <string name="settings_auto_accessibility">Auto-grant Accessibility Permission</string>
     <string name="settings_auto_accessibility_desc">When disabled, manual authorization is required each time the app is opened</string>
     
@@ -1580,6 +1581,8 @@
     <string name="code_editor">Code Editor</string>
     <string name="export_starting">Starting export...</string>
     <string name="floating_window_permission_denied">Floating window permission not granted, floating window mode closed</string>
+    <string name="floating_chat_temporarily_disabled">Floating chat is temporarily disabled</string>
+    <string name="workflow_floating_chat_skipped">Floating chat is temporarily disabled. This step was skipped. Subsequent messages will be processed in the background.</string>
     <string name="select_download_source">Select Download Source</string>
     <string name="select_download_source_desc">Please select a download source suitable for your network:</string>
     <string name="select_update_method">Choose Update Method</string>
@@ -1608,6 +1611,7 @@
     <string name="developer">Developer</string>
     <string name="contact">Contact</string>
     <string name="project_url">Project URL</string>
+    <string name="official_website">Website</string>
     <string name="open_source_licenses">Open Source Licenses</string>
     <string name="license_format">License: %1$s</string>
     <string name="visit_project">Visit Project</string>
@@ -5019,9 +5023,11 @@
     <!-- Voice Assistant Widget -->
     <string name="voice_assistant_widget_description">Quick launch Operit voice assistant</string>
     <string name="voice_assistant_widget_title">Voice Assistant</string>
-    <string name="toolpkg_widget_host_label">Custom Widget</string>
+    <string name="toolpkg_widget_host_label">Plugin Widget</string>
+    <string name="toolpkg_widget_pin">Add “%1$s” to the home screen</string>
+    <string name="toolpkg_widget_pin_unavailable">This launcher couldn’t add the widget. Try a launcher that supports adding widgets from apps.</string>
+    <string name="toolpkg_widget_unavailable">This widget is unavailable. Tap to open Package Manager and enable its plugin.</string>
     <string name="toolpkg_widget_host_description">Add it and bind it to a widget page registered by a plugin</string>
-    <string name="toolpkg_widget_unconfigured_title">Custom Widget</string>
     <string name="toolpkg_widget_unconfigured_subtitle">Tap to choose a registered widget page</string>
     <string name="toolpkg_widget_open_label">Tap to open</string>
     <string name="toolpkg_widget_picker_title">Choose widget</string>
@@ -5537,8 +5543,6 @@
     <string name="keep_screen_on_description">Keep screen awake to prevent auto-lock during conversations</string>
     <string name="enable_navigation_animation">New Navigation Animation</string>
     <string name="enable_navigation_animation_description">Turns on the enhanced animation set for both the phone sidebar and page transitions. Turn it off to use simpler navigation motion.</string>
-    <string name="start_with_new_chat">Start with New Blank Chat</string>
-    <string name="start_with_new_chat_description">When enabled, each app launch opens a new blank chat instead of reopening the previous conversation.</string>
     <string name="software_identity_option_operit">Operit Ry</string>
     <string name="reset_all_display_settings">Reset All Display Settings</string>
     <string name="reset_display_settings_confirm">The display and execution settings on this page go back to their defaults, including the global user name, avatar, root execution mode and custom su command.</string>
@@ -8829,6 +8833,7 @@
     <string name="hidden_chats_delete_confirm_message">Delete the hidden chat “%1$s” and all of its content? This cannot be undone.</string>
     <string name="open_audit_chat">Open subagent chat</string>
     <string name="open_audit_chat_failed">Could not open the audit chat: %1$s</string>
+    <string name="audit_chat_title">Audit record</string>
     <string name="reading_companion_loop_detected">The commentary subagent detected a repeated call loop; generation stopped.</string>
     <string name="reading_companion_no_progress">The commentary subagent made no effective progress; generation stopped.</string>
     <string name="chat_steer_turn">Steer turn</string>
@@ -9843,7 +9848,8 @@
     <string name="orbit_watch_sms">Watches received text messages</string>
     <string name="orbit_watch_sms_from">Watches text messages from %1$s</string>
     <string name="orbit_watch_calendar">Watches the calendar for the next %1$d days</string>
-    <string name="orbit_watch_reading">Reads along, keeping comments ready %1$d chapters ahead</string>
+    <string name="orbit_watch_reading">Follows the book you have open, keeping comments ready %1$d chapters ahead</string>
+    <string name="orbit_watch_reading_book">Reads along with you in this book, keeping comments ready %1$d chapters ahead</string>
     <string name="orbit_watch_reading_not_installed">The Legado build that works with Orbit is not installed, so the book you read cannot be seen</string>
     <string name="orbit_watch_reading_failed">Could not read Legado: %1$s</string>
     <string name="orbit_watch_script">Runs the script %1$s and watches its output</string>
@@ -9900,6 +9906,7 @@
     <string name="orbit_decision_no_new_talk">No new chats since the last review, so nothing to review</string>
     <string name="orbit_decision_proactive_skipped">No new chats since the last check, so nothing to check</string>
     <string name="orbit_decision_reading_skipped">No comments to add right now, so Orbit was left alone</string>
+    <string name="orbit_decision_reading_other_watch">Another reading watch looks after this book, so this one stays quiet; cancel it if it is not needed</string>
     <string name="orbit_item_told">%1$s told you: %2$s</string>
     <string name="orbit_item_skipped">%1$s didn\'t interrupt you: %2$s</string>
     <string name="orbit_item_reason_time_sensitive">it has a deadline</string>
@@ -9939,9 +9946,6 @@
     <string name="orbit_chats_long_press">Long press a side chat to rename, pin, archive or delete it</string>
     <string name="orbit_chats_unread">New messages</string>
     <string name="orbit_chats_title_unread">Chats — new messages</string>
-    <string name="orbit_menu_back_to_operit">Switch to classic chat</string>
-    <string name="orbit_menu_back_to_operit_confirm_title">Switch to classic chat?</string>
-    <string name="orbit_menu_back_to_operit_confirm_note">You can come back to Orbit from the classic chat menu.</string>
     <string name="orbit_chats_side_section">Side chats</string>
     <string name="orbit_sidebar_tabs">Tabs</string>
     <string name="orbit_chats_empty_title">Start a side chat</string>
@@ -10027,7 +10031,7 @@
     <string name="orbit_section_developer">Developer</string>
     <string name="orbit_section_help">Help and about</string>
     <string name="orbit_developer_switch">Developer mode</string>
-    <string name="orbit_developer_switch_desc">Shows \"Raw conversation\" at the top of the task list: Orbit\'s chat opened in the normal chat screen, with all thinking and tool calls, and messages hidden in the chat (such as tapback notices and quiet endings) labeled. Background task details also show their full instructions. When memory is nearly full, Orbit saves a memory snapshot on the phone to help trace crashes (the app pauses a few seconds while saving; the snapshot holds chats and keys, stays on this phone and is deleted once it is over 7 days old).</string>
+    <string name="orbit_developer_switch_desc">Shows \"Raw conversation\" at the top of the task list: Orbit\'s chat with all thinking and tool calls, and messages hidden in the chat (such as tapback notices and quiet endings) labeled. Background task details also show their full instructions. When memory is nearly full, Orbit saves a memory snapshot on the phone to help trace crashes (the app pauses a few seconds while saving; the snapshot holds chats and keys, stays on this phone and is deleted once it is over 7 days old).</string>
     <string name="orbit_tools_row">Per-tool permissions</string>
     <string name="orbit_tools_row_desc">Orbit\'s own list, separate from the main app</string>
     <string name="orbit_tools_title">Tool permissions</string>
@@ -10050,7 +10054,7 @@
     <string name="orbit_tools_sheet_default">Default: %1$s</string>
     <string name="orbit_tools_reset">Reset to default (%1$s)</string>
     <string name="orbit_dev_raw_row">Raw conversation</string>
-    <string name="orbit_dev_raw_row_desc">Developer: open it in the normal chat screen, with thinking, tools and hidden messages</string>
+    <string name="orbit_dev_raw_row_desc">Developer: see thinking, tool calls and hidden messages</string>
     <string name="orbit_dev_raw_user">User</string>
     <string name="orbit_dev_raw_ai">AI</string>
     <string name="orbit_dev_raw_hidden">Hidden in chat · %1$s</string>
@@ -10325,6 +10329,7 @@
     <string name="orbit_import_note">Only lasting things about you are saved. You will be asked first when something conflicts with what is already saved.</string>
     <string name="orbit_import_message">Here is a memory export from another AI assistant. Pick out the lasting facts and preferences about me, save them to your memory, and tell me what you saved. Ask me first when something conflicts with what you already know, and skip anything uncertain.\n\n---\n%1$s</string>
     <string name="orbit_share_target">Send to %1$s</string>
+    <string name="orbit_share_needs_orbit">No Orbit is running, so this share was not kept. Set up or resume Orbit, then share again.</string>
     <string name="orbit_share_target_desc">Let %1$s handle it</string>
     <string name="orbit_share_files_message">I shared %1$d file(s) with you. They are saved in your folder:\n%2$s</string>
     <string name="orbit_share_failed">Couldn\'t send to %1$s. Try again.</string>

@@ -41,7 +41,7 @@ Manifest 注册：
 | `create_if_none` | `Boolean` | 否 | `true` | 当未指定 `chat_id` 且当前没有对话时，是否允许自动创建对话（设为 `false` 则会报错返回） |
 | `show_floating` | `Boolean` | 否 | `false` | 是否启动/显示悬浮窗服务（会触发绑定并启动 `FloatingChatService`） |
 | `return_tool_status` | `Boolean` | 否 | `true` | 是否返回工具状态相关内容。设为 `false` 时，会从回传的 `ai_response` 中移除 `<tool*>`、`<tool_result*>`、`<status>` 这类辅助内容 |
-| `initial_mode` | `String` | 否 | - | 当 `show_floating=true` 时指定浮窗初始模式，可用值：`WINDOW`、`BALL`、`VOICE_BALL`、`FULLSCREEN`、`RESULT_DISPLAY`、`SCREEN_OCR` |
+| `initial_mode` | `String` | `show_floating=true` 时必填 | - | `VOICE_BALL`、`FULLSCREEN`（语音助手）、`RESULT_DISPLAY`、`SCREEN_OCR` |
 | `auto_exit_after_ms` | `Long` | 否 | `-1` | 当 `show_floating=true` 时：自动退出/关闭悬浮窗的超时（毫秒） |
 | `stop_after` | `Boolean` | 否 | `false` | 本次请求结束后是否停止对话服务（会 stop `FloatingChatService`） |
 | `reply_action` | `String` | 否 | `com.ai.assistance.operit.EXTERNAL_CHAT_RESULT` | 指定回传广播 action |
@@ -68,8 +68,7 @@ Operit 在处理完成后会发送一条广播（action 为 `reply_action` 或�
 - 若 `message` 为空，直接失败回传。
 - 若 `show_floating=true`：
   - 会尝试启动/连接 `FloatingChatService`。
-  - 可通过 `initial_mode` 指定初始界面。
-  - 若未传 `initial_mode`，则沿用当前/上次保存的浮窗模式；首次默认 `WINDOW`。
+  - 聊天悬浮窗已暂时停用。省略 `initial_mode` 或指定 `WINDOW`、`BALL` 会在发消息前返回错误。后台发送可省略 `show_floating`。
   - 可通过 `auto_exit_after_ms` 设置自动退出。
 - 若 `return_tool_status=false`：
   - 回传中的 `ai_response` 会移除工具状态相关 XML，减少消息体积。
@@ -87,7 +86,7 @@ Operit 在处理完成后会发送一条广播（action 为 `reply_action` 或�
 
 ## 5. adb 示例
 
-### 5.1 创建新对话 + 分组 + 发送消息 + 显示悬浮窗
+### 5.1 创建分组对话并在后台发送消息
 
 ```bash
 adb shell am broadcast \
@@ -96,10 +95,7 @@ adb shell am broadcast \
   --es message "你好，帮我总结一下这段话" \
   --es group "workflow" \
   --ez create_new_chat true \
-  --ez show_floating true \
-  --ez return_tool_status false \
-  --es initial_mode "WINDOW" \
-  --el auto_exit_after_ms 10000
+  --ez return_tool_status false
 ```
 
 ### 5.2 发到指定 chat_id（不新建）

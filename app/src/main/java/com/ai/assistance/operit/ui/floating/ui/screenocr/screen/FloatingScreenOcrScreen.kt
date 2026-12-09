@@ -299,7 +299,7 @@ fun FloatingScreenOcrScreen(floatContext: FloatContext) {
         (ready != null && entry.expectedCore != null && !entry.matches(ready))) {
         LaunchedEffect(entry) {
             if (window.screenOcrEntry.value === entry && window.currentMode.value == FloatingMode.SCREEN_OCR) {
-                floatContext.onModeChange(floatContext.previousMode)
+                floatContext.returnToModeOrClose(floatContext.previousMode)
             }
         }
         return
@@ -313,7 +313,7 @@ fun FloatingScreenOcrScreen(floatContext: FloatContext) {
             Surface(shape = RoundedCornerShape(24.dp)) {
                 Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(Modifier.size(28.dp))
-                    TextButton(onClick = { floatContext.onModeChange(floatContext.previousMode) }) {
+                    TextButton(onClick = { floatContext.returnToModeOrClose(floatContext.previousMode) }) {
                         Text(stringResource(R.string.back))
                     }
                 }
@@ -795,7 +795,7 @@ private fun ScreenSelection(floatContext: FloatContext, entry: FloatingScreenOcr
                         onClick = {
                             if (isBusy) {
                                 addJob?.cancel()
-                                floatContext.onModeChange(floatContext.previousMode)
+                                floatContext.returnToModeOrClose(floatContext.previousMode)
                             } else {
                                 points.clear()
                                 selectionRect = null
@@ -853,7 +853,7 @@ private fun ScreenSelection(floatContext: FloatContext, entry: FloatingScreenOcr
 
                                     showToast(context.getString(R.string.screen_ocr_selection_content_captured))
 
-                                    floatContext.onModeChange(floatContext.previousMode)
+                                    floatContext.returnToModeOrClose(floatContext.previousMode)
                                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                     throw cancelled
                                 } catch (e: Exception) {
@@ -897,7 +897,7 @@ private fun ScreenSelection(floatContext: FloatContext, entry: FloatingScreenOcr
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TextButton(onClick = { floatContext.onModeChange(floatContext.previousMode) },
+                        TextButton(onClick = { floatContext.returnToModeOrClose(floatContext.previousMode) },
                             modifier = Modifier.heightIn(min = 48.dp)) {
                             Text(stringResource(R.string.back))
                         }
@@ -945,7 +945,7 @@ private fun ScreenSelection(floatContext: FloatContext, entry: FloatingScreenOcr
                     )
                     Spacer(Modifier.width(8.dp))
                     TextButton(
-                        onClick = { floatContext.onModeChange(floatContext.previousMode) },
+                        onClick = { floatContext.returnToModeOrClose(floatContext.previousMode) },
                         modifier = Modifier.heightIn(min = 44.dp),
                     ) {
                         Text(stringResource(R.string.cancel), color = MaterialTheme.colorScheme.primary)

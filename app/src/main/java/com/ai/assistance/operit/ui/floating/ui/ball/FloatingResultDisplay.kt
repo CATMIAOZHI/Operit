@@ -31,19 +31,20 @@ fun FloatingResultDisplay(floatContext: FloatContext) {
         stringResource(R.string.floating_hello)
     }
 
+    val ballMode = if (FloatingMode.BALL.available) FloatingMode.BALL else FloatingMode.VOICE_BALL
     Box(
         modifier = Modifier
             .background(Color.Transparent) // 背景透明
             .clickable { 
                 // 点击切回球模式
-                floatContext.onModeChange(FloatingMode.BALL) 
+                floatContext.onModeChange(ballMode)
             },
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
                 .background(Color.White, RoundedCornerShape(12.dp))
-                .clickable { floatContext.onModeChange(FloatingMode.BALL) }
+                .clickable { floatContext.onModeChange(ballMode) }
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
             Text(

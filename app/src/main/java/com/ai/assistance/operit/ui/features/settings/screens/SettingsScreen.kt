@@ -406,7 +406,6 @@ private fun settingsOptionEntries(pageOf: (String) -> SettingsEntry): List<Setti
 
         return listOf(
                 page(R.string.settings_global_display) to listOf(
-                        R.string.launch_mode_setting_title,
                         R.string.collapse_completed_process_title,
                         R.string.tool_collapse_mode_title,
                         R.string.global_user_name,
@@ -418,7 +417,6 @@ private fun settingsOptionEntries(pageOf: (String) -> SettingsEntry): List<Setti
                         R.string.composer_predictions,
                         R.string.keep_screen_on,
                         R.string.enable_navigation_animation,
-                        R.string.start_with_new_chat,
                         R.string.ui_accessibility_mode,
                         R.string.enable_background_keep_alive,
                         R.string.experimental_virtual_display,

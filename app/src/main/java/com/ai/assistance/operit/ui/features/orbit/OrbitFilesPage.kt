@@ -376,6 +376,12 @@ internal fun OrbitEditableOrReader(
     }
     when (val d = decided) {
         null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            // A widget tap after unlocking must wait for a restored editor to register its draft.
+            val leaveGuard = LocalOrbitLeaveGuard.current
+            androidx.compose.runtime.DisposableEffect(leaveGuard) {
+                leaveGuard.editorLoading()
+                onDispose { leaveGuard.editorReady() }
+            }
             // A spinner only for a slow check, so a page never flashes one.
             var slow by remember { mutableStateOf(false) }
             androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(400); slow = true }

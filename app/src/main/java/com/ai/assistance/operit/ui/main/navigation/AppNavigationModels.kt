@@ -151,12 +151,15 @@ object AppRouterGateway {
         resetHandler = null
     }
 
+    /** False when no app window is there to navigate. */
     fun navigate(
         routeId: String,
         args: Map<String, Any?> = emptyMap(),
         source: RouteEntrySource = RouteEntrySource.SCRIPT
-    ) {
-        navigateHandler?.invoke(routeId, args, source)
+    ): Boolean {
+        val handler = navigateHandler ?: return false
+        handler.invoke(routeId, args, source)
+        return true
     }
 
     fun resetTo(

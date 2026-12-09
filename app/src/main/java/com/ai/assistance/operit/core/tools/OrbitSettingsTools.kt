@@ -9,8 +9,6 @@ import com.ai.assistance.operit.data.model.AITool
 import com.ai.assistance.operit.data.model.ToolParameterSchema
 import com.ai.assistance.operit.data.model.ToolPrompt
 import com.ai.assistance.operit.data.model.ToolResult
-import com.ai.assistance.operit.data.preferences.AppLaunchMode
-import com.ai.assistance.operit.data.preferences.LaunchModePreferences
 import com.ai.assistance.operit.data.preferences.MemorySearchSettingsPreferences
 import com.ai.assistance.operit.data.preferences.OrbitAvatarSize
 import com.ai.assistance.operit.data.preferences.OrbitChatPalette
@@ -56,7 +54,6 @@ internal object OrbitSettingsTools {
         REFILL("refill_extra", R.string.orbit_settings_refill, true),
         DELAY("learning_delay_minutes", R.string.orbit_settings_delay),
         DEVELOPER("developer_mode", R.string.orbit_settings_developer, true),
-        LAUNCH("launch_mode", R.string.orbit_settings_launch, true, listOf("orbit", "standard")),
         NOTIFY("message_notifications", R.string.orbit_settings_message_notifications),
         CONTEXT_WINDOW("context_window_k", R.string.orbit_settings_context_window),
         // Kept last: all other changes finish before the current companion is stopped.
@@ -66,7 +63,7 @@ internal object OrbitSettingsTools {
     val prompt = ToolPrompt(
         name = NAME,
         description = "Read Orbit and app settings, ask to change several with one approval card, or put a data export card in the chat. " +
-            "查看设置，申请修改外观、额度、记忆整理等待时间、开发者模式、启动模式、消息通知、上下文预算或暂停 Orbit，用户批准后由 App 执行；也能放一张数据导出卡片。",
+            "查看设置，申请修改外观、额度、记忆整理等待时间、开发者模式、消息通知、上下文预算或暂停 Orbit，用户批准后由 App 执行；也能放一张数据导出卡片。",
         parametersStructured = listOf(
             ToolParameterSchema("action", description = "get / request_change / request_export / open_page", required = true),
             ToolParameterSchema("changes", "string",
@@ -76,7 +73,7 @@ internal object OrbitSettingsTools {
             ToolParameterSchema("reason", description = "request_change: explain why these changes help, in the user's language", required = false),
         ),
         details = """
-  - get returns current values, allowed values/ranges, units and shared_by_all_orbits. Quotas, developer mode, launch mode and pausing are app settings (the app has one Orbit); appearance, the memory review wait, message notifications and the context budget belong to this Orbit.
+  - get returns current values, allowed values/ranges, units and shared_by_all_orbits. Quotas, developer mode and pausing are app settings (the app has one Orbit); appearance, the memory review wait, message notifications and the context budget belong to this Orbit.
   - context_window_k is the context budget for the main chat and every side chat together, in K tokens measured against your main model. Automatic compaction is always on and the app picks where it starts (get returns it); neither can be changed. For DeepSeek Flash models 500K is recommended.
   - message_notifications=true lets your messages also appear as their own phone notification while the app is closed; false keeps them in the chat only. It is separate from the system notification permission, which orbit_permission_card notify asks for.
   - request_change validates every item, including unknown keys, invalid values and unchanged values; correct all reported errors and ask again. weekly_limit, extra_limit and refill's current follow quota_mode: US dollars (a number such as 100 or 12.5) when money, raw tokens when tokens, never millions. Ask for quota_mode on its own card, then for the limits in the new unit. Only get's allowlisted settings can be changed.
@@ -95,7 +92,6 @@ internal object OrbitSettingsTools {
         val orbit: OrbitProfile,
         val quota: OrbitQuota.State,
         val memory: MemorySearchSettingsPreferences,
-        val launchMode: AppLaunchMode,
         /** Null when the main model is not set; [contextError] then says why. */
         val context: OrbitContextSettings.State?,
         val contextError: String?,
@@ -111,7 +107,6 @@ internal object OrbitSettingsTools {
             Setting.REFILL -> limit(quota, quota.extraUsed)
             Setting.DELAY -> memory.learningDelayMinutes().toLong()
             Setting.DEVELOPER -> settings.developerMode
-            Setting.LAUNCH -> launchMode.name.lowercase(Locale.ROOT)
             Setting.NOTIFY -> orbit.messageNotifications
             Setting.CONTEXT_WINDOW -> context?.policy?.windowK?.let(::kValue) ?: JSONObject.NULL
             Setting.PAUSE -> settings.activeOrbitId == null
@@ -156,8 +151,7 @@ internal object OrbitSettingsTools {
             null
         }
         return Snapshot(settings, orbit, OrbitQuota.state(context),
-            MemorySearchSettingsPreferences(context, spaceId), LaunchModePreferences.getInstance(context).mode,
-            contextState, contextError)
+            MemorySearchSettingsPreferences(context, spaceId), contextState, contextError)
     }
 
     private fun textContext(context: Context): Context =
@@ -418,7 +412,6 @@ internal object OrbitSettingsTools {
                 "dark" -> R.string.orbit_mode_dark
                 else -> R.string.orbit_mode_system
             }
-            Setting.LAUNCH -> if (value == "orbit") R.string.nav_orbit else R.string.launch_mode_standard
             Setting.QUOTA_MODE -> if (value == "money") R.string.orbit_settings_quota_money else R.string.orbit_settings_quota_tokens
             Setting.PAUSE -> if (value == true) R.string.orbit_settings_paused else R.string.orbit_settings_running
             else -> null
@@ -525,8 +518,6 @@ internal object OrbitSettingsTools {
             Setting.REFILL -> OrbitQuota.refillExtra(context, expected = { it.byMoney == state.quota.byMoney })
             Setting.DELAY -> state.memory.setLearningDelayMinutes((value as Long).toInt())
             Setting.DEVELOPER -> preferences.setDeveloperMode(value as Boolean)
-            Setting.LAUNCH -> LaunchModePreferences.getInstance(context).setMode(
-                AppLaunchMode.valueOf((value as String).uppercase(Locale.ROOT)))
             Setting.NOTIFY -> preferences.setMessageNotifications(state.orbit.id, value as Boolean)
             Setting.CONTEXT_WINDOW -> OrbitContextSettings.setBudget(context, state.orbit.id, (value as Long).toFloat())
             Setting.PAUSE -> OrbitCompanion.pause(context, state.orbit.id)

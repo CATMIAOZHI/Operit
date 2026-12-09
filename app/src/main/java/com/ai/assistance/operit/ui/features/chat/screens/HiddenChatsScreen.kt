@@ -44,11 +44,10 @@ import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.api.chat.ChatRuntimeHolder
 import com.ai.assistance.operit.api.chat.ChatRuntimeSlot
+import com.ai.assistance.operit.core.chat.AuditChatNavigation
 import com.ai.assistance.operit.data.db.AppDatabase
 import com.ai.assistance.operit.data.model.ChatEntity
 import com.ai.assistance.operit.data.repository.ChatHistoryManager
-import com.ai.assistance.operit.features.reading.ReadingCompanionAudit
-import com.ai.assistance.operit.ui.main.navigation.AppRouterGateway
 import com.ai.assistance.operit.ui.main.navigation.RouteEntrySource
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -57,14 +56,14 @@ import kotlinx.coroutines.launch
  * 隐藏聊天列表（阅读伴侣审计等隐藏入口专用）。
  *
  * - 列表来自 ChatDao.observeHiddenChats（全部隐藏聊天，含审计根/审计 run 子聊天）。
- * - 点击行：switchChat(chatId) 后经路由 native.ai_chat 进入主聊天界面。
+ * - 点击行：switchChat(chatId) 后打开只读审计页（AuditChatNavigation.ROUTE_ID），只看不发。
  * - 删除：ChatHistoryManager.deleteChatHistory 子树删除（先取消任务、child-first）。
  * - 列表不提供解除隐藏入口；READING_COMPANION_AUDIT_ 前缀的审计聊天永久隐藏
  *   （ChatHistoryManager.setChatHidden 已对该前缀禁止 hidden=false）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HiddenChatsScreen() {
+fun HiddenChatsScreen(onGoBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val chatDao = remember { AppDatabase.getDatabase(context.applicationContext).chatDao() }
@@ -87,30 +86,15 @@ fun HiddenChatsScreen() {
 
     val openChat: (ChatEntity) -> Unit = { chat ->
         scope.launch {
-            val isReadingAuditChat =
-                ReadingCompanionAudit.isPermanentHiddenReason(chat.hiddenReason)
-            if (isReadingAuditChat) {
-                val safeReturnChatId =
-                    chatHistoryManager.currentChatIdFlow
-                        .first()
-                        ?.let { returnChatId -> chatDao.getChatById(returnChatId) }
-                        ?.takeIf { !it.isHidden }
-                        ?.id
-                ReadingCompanionAudit.rememberReturnChat(
-                    auditChildChatId = chat.id,
-                    returnChatId = safeReturnChatId,
-                )
-            }
-            chatHistoryDelegate.switchChat(
-                chat.id,
-                syncToGlobal = !isReadingAuditChat,
-                scrollToBottom = false,
-            )
-            AppRouterGateway.navigate(
-                routeId = "native.ai_chat",
-                args = emptyMap(),
-                source = RouteEntrySource.SCRIPT,
-            )
+            // Every hidden chat opens as a read-only record; leaving it returns to the visible chat.
+            val safeReturnChatId =
+                chatHistoryManager.currentChatIdFlow
+                    .first()
+                    ?.let { returnChatId -> chatDao.getChatById(returnChatId) }
+                    ?.takeIf { !it.isHidden }
+                    ?.id
+            // The record page opens it in the main runtime, never as the saved current chat.
+            AuditChatNavigation.open(chat.id, safeReturnChatId, RouteEntrySource.SCRIPT)
         }
     }
 
@@ -133,7 +117,7 @@ fun HiddenChatsScreen() {
             TopAppBar(
                 title = { Text(title) },
                 navigationIcon = {
-                    IconButton(onClick = { AppRouterGateway.navigate("native.ai_chat") }) {
+                    IconButton(onClick = onGoBack) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.back),

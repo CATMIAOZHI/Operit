@@ -120,7 +120,7 @@
     <string name="orbit_mcp_config_title">MCP 服务</string>
     <string name="orbit_mcp_config_row">连接和管理 MCP 服务器</string>
     <string name="orbit_app_costs_title">全应用费用与定价</string>
-    <string name="orbit_app_costs_row">包含主应用的普通聊天，范围比上面 Orbit 的用量更大</string>
+    <string name="orbit_app_costs_row">也包含 Orbit 以外的用量（比如以前的普通聊天），范围比上面 Orbit 的用量更大</string>
     <string name="orbit_web_wait_title">网页等待时间</string>
     <string name="orbit_web_wait_desc">Orbit 打开网页后，等多久再读内容。Orbit 读网页不用你接管，默认 1 秒就够。主应用的设置不受影响。</string>
     <string name="orbit_language_row">切换 App 显示的语言</string>

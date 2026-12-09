@@ -148,7 +148,7 @@ class CodexProvider private constructor(
         requestObject.put("store", false)
         // Several calls in one turn let independent searches and drawings run side by side.
         requestObject.put("parallel_tool_calls", true)
-        CodexRequestAdapter.moveSystemInstructions(requestObject)
+        CodexRequestAdapter.prepareInstructions(requestObject)
         val include = requestObject.optJSONArray("include") ?: JSONArray().also {
             requestObject.put("include", it)
         }
@@ -279,7 +279,16 @@ object CodexModelListFetcher {
 }
 
 internal object CodexRequestAdapter {
-    fun moveSystemInstructions(request: JSONObject) {
+    private val gptVersion = Regex("""^gpt-(\d+)(?:\.(\d+))?(?:-|$)""")
+
+    fun prepareInstructions(request: JSONObject) {
+        // Starting with GPT-6.2, top-level instructions follow the last cache breakpoint.
+        // The Responses adapter already put our persistent guidance in developer input messages.
+        val version = gptVersion.find(request.optString("model"))
+        val major = version?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val minor = version?.groupValues?.get(2)?.toIntOrNull() ?: 0
+        if (major > 6 || (major == 6 && minor >= 2)) return
+
         val input = request.optJSONArray("input") ?: JSONArray()
         val retained = JSONArray()
         val instructions = mutableListOf<String>()

@@ -36,7 +36,7 @@ import com.ai.assistance.operit.ui.floating.FloatingMode
  * Voice Assistant Widget using Glance (Jetpack Compose for Widgets)
  * 
  * This widget provides a quick launcher for the voice assistant fullscreen mode.
- * Users can add it to their home screen and tap to instantly launch the voice assistant.
+ * Existing home screen instances can still launch the voice assistant.
  * 
  * The widget directly starts the FloatingChatService without going through MainActivity,
  * which simplifies the launch process and improves performance.

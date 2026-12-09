@@ -556,7 +556,8 @@ class MCPBridge private constructor(private val context: Context) {
                 context: Context,
                 command: JSONObject,
                 host: String = DEFAULT_HOST,
-                port: Int? = null
+                port: Int? = null,
+                onWriting: () -> Unit = {},
         ): JSONObject? =
                 withContext(Dispatchers.IO) {
                     try {
@@ -651,6 +652,7 @@ class MCPBridge private constructor(private val context: Context) {
                                 return@withLock null
                             }
 
+                            onWriting()
                             val jsonResponse = sendCommandThroughStream(
                                 command = command,
                                 writer = writer,

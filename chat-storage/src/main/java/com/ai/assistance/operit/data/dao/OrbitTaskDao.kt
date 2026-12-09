@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.Flow
 
 data class OrbitSourceMessage(val sender: String, val content: String)
 
+data class OrbitWidgetGoal(val id: String, val title: String, val plan: String, val done: Int, val steps: Int)
+
 /** A message of a run's chat for its record; [clipped] when only its last 12,000 characters were read. */
 data class OrbitRecordMessage(val sender: String, val content: String, val clipped: Boolean)
 
@@ -156,6 +158,15 @@ interface OrbitTaskDao {
         }
     @Query("SELECT * FROM orbit_goals WHERE orbitId=:orbitId ORDER BY updatedAt DESC")
     fun observeGoals(orbitId: String): Flow<List<OrbitGoalEntity>>
+    @Query("""
+        SELECT g.id, g.title, substr(g.`plan`, 1, 180) AS `plan`, count(t.id) AS steps,
+               count(CASE WHEN t.state = 'DONE' THEN 1 END) AS done
+        FROM (SELECT id, title, `plan`, updatedAt FROM orbit_goals WHERE orbitId = :orbitId AND state = 'ACTIVE'
+              ORDER BY updatedAt DESC, id LIMIT 3) AS g
+        LEFT JOIN orbit_tasks AS t ON t.orbitId = :orbitId AND t.goalId = g.id
+        GROUP BY g.id ORDER BY g.updatedAt DESC, g.id
+    """)
+    fun observeWidgetGoals(orbitId: String): Flow<List<OrbitWidgetGoal>>
     @Query("SELECT * FROM orbit_goals WHERE orbitId=:orbitId ORDER BY updatedAt DESC")
     suspend fun goals(orbitId: String): List<OrbitGoalEntity>
     @Query("SELECT * FROM orbit_goals WHERE id=:id")
@@ -409,6 +420,14 @@ interface OrbitTaskDao {
     /** [tasks] that are ACTIVE, in the same order: what scheduling reads, without the finished history. */
     @Query("SELECT * FROM orbit_tasks WHERE orbitId = :orbitId AND state = 'ACTIVE' ORDER BY createdAt DESC")
     suspend fun activeTasks(orbitId: String): List<OrbitTaskEntity>
+
+    /** Reading watches not yet ended, oldest first: the first of those on a book is the one that keeps it ready. */
+    @Query("SELECT t.id AS id, t.source AS source, t.state AS state, t.version AS version, t.scheduleMode AS scheduleMode, " +
+        "t.goalId AS goalId, COALESCE(g.state, '') AS goalState FROM orbit_tasks t " +
+        "LEFT JOIN orbit_goals g ON g.id = t.goalId WHERE t.orbitId = :orbitId AND t.kind = 'WATCH' AND " +
+        "(t.source = 'reading' OR t.source LIKE 'reading:%' OR t.source LIKE 'reading@%') AND " +
+        "t.state IN ('ACTIVE','PAUSED','WAITING_USER','VERIFY') ORDER BY t.createdAt, t.id")
+    suspend fun readingWatches(orbitId: String): List<com.ai.assistance.operit.data.model.OrbitReadingWatchRow>
 
     /** Tasks still under way: running, waiting for the user's answer or for an operation to be verified. Paused ones are left out. */
     @Query("SELECT COUNT(*) FROM orbit_tasks WHERE orbitId = :orbitId AND state IN ('ACTIVE','WAITING_USER','VERIFY')")

@@ -126,7 +126,8 @@ private suspend fun runQuickPluginCreatorSetupAndPublishResult(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun PackageManagerScreen(
-    onStartPluginCreation: (PluginCreationIntent) -> Unit = {},
+    /** Opens a chat that writes the plugin; null hides the quick plugin creator. */
+    onStartPluginCreation: ((PluginCreationIntent) -> Unit)? = null,
     onOpenToolPkgPluginConfig: (String, String, String, Boolean) -> Unit = { _, _, _, _ -> },
     onOpenTerminalStartupServices: () -> Unit = {},
     onOpenMarket: () -> Unit = {},
@@ -881,8 +882,8 @@ fun PackageManagerScreen(
                             enabledPackageNames = visibleImportedPackages.value,
                             isLoading = isLoading,
                             isSearchActive = packageSearchQuery.isNotBlank(),
-                            onQuickPluginCreatorClick = {
-                                showQuickPluginCreatorDialog = true
+                            onQuickPluginCreatorClick = onStartPluginCreation?.let {
+                                { showQuickPluginCreatorDialog = true }
                             },
                             onPackageClick = { packageName ->
                                 selectedPackage = packageName
@@ -967,6 +968,7 @@ fun PackageManagerScreen(
                         ?: "",
                     toolPackage = allAvailablePackages.value[selectedPackage],
                     packageManager = packageManager,
+                    packageEnabled = selectedPackage in importedPackages.value,
                     onRunScript = { toolPackageName, tool ->
                         selectedToolPackageName = toolPackageName
                         selectedTool = tool
@@ -1182,7 +1184,7 @@ fun PackageManagerScreen(
                 )
             }
 
-            if (showQuickPluginCreatorDialog) {
+            if (showQuickPluginCreatorDialog && onStartPluginCreation != null) {
                 val requirementEmptyMessage =
                     stringResource(R.string.quick_plugin_creator_requirement_empty)
                 QuickPluginCreatorDialog(

@@ -6,7 +6,7 @@ The model provider's balance, prices and actual bill are separate. Changing a lo
 
 ## Two allowances
 
-The app has only one Orbit, and the allowance is its own. Ordinary chats in the main app do not count against this Orbit allowance.
+The app has only one Orbit, and the allowance is its own. Use outside Orbit, such as older ordinary chats, does not count against it.
 The weekly allowance is spent first, followed by the extra allowance.
 
 The user picks how the allowance is counted:

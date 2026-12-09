@@ -289,15 +289,17 @@ internal fun OrbitPetSettingsPage(onBack: () -> Unit) {
                     }
                 }
             }
-            item("entry-title") { SectionTitle(stringResource(R.string.pet_floating_entry)) }
-            item("entry") {
-                PetGroup(Modifier.selectableGroup()) {
-                    PetChoiceRow(stringResource(R.string.pet_entry_pet), null, usePetEntry) { preferences.setUsePetEntry(true) }
-                    PetDivider()
-                    PetChoiceRow(stringResource(R.string.pet_entry_legacy), null, !usePetEntry) { preferences.setUsePetEntry(false) }
+            if (com.ai.assistance.operit.ui.floating.FloatingMode.BALL.available) {
+                item("entry-title") { SectionTitle(stringResource(R.string.pet_floating_entry)) }
+                item("entry") {
+                    PetGroup(Modifier.selectableGroup()) {
+                        PetChoiceRow(stringResource(R.string.pet_entry_pet), null, usePetEntry) { preferences.setUsePetEntry(true) }
+                        PetDivider()
+                        PetChoiceRow(stringResource(R.string.pet_entry_legacy), null, !usePetEntry) { preferences.setUsePetEntry(false) }
+                    }
                 }
+                item("entry-hint") { PetNote(stringResource(R.string.pet_entry_hint), Modifier.padding(horizontal = 8.dp)) }
             }
-            item("entry-hint") { PetNote(stringResource(R.string.pet_entry_hint), Modifier.padding(horizontal = 8.dp)) }
             item("dock-title") { SectionTitle(stringResource(R.string.pet_dock_edge)) }
             item("dock") {
                 PetGroup(Modifier.selectableGroup()) {

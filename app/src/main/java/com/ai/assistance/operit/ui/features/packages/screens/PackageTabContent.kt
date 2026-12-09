@@ -50,7 +50,8 @@ fun PackageTabContent(
     enabledPackageNames: List<String>,
     isLoading: Boolean,
     isSearchActive: Boolean,
-    onQuickPluginCreatorClick: () -> Unit,
+    /** Null hides the quick plugin creator entry. */
+    onQuickPluginCreatorClick: (() -> Unit)?,
     onPackageClick: (String) -> Unit,
     onTogglePackage: (String, Boolean) -> Unit
 ) {
@@ -103,7 +104,7 @@ fun PackageTabContent(
                     verticalArrangement = Arrangement.spacedBy(1.dp),
                     contentPadding = PaddingValues(top = 12.dp, bottom = 120.dp)
                 ) {
-                    if (!isSearchActive) {
+                    if (!isSearchActive && onQuickPluginCreatorClick != null) {
                         item(key = "quick_plugin_creator_entry") {
                             QuickPluginCreatorEntry(onClick = onQuickPluginCreatorClick)
                         }

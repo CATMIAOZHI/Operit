@@ -31,6 +31,26 @@ class OrbitWatchSourcesTest {
         assertEquals(30, OrbitReadingWatch.ahead("reading:30"))
     }
 
+    @Test fun aReadingWatchCanFollowOneBook() {
+        // Legado book ids are URLs, colons and all.
+        val book = "https://www.example.com:8080/book/12?a=1"
+        assertTrue(ok("reading@$book"))
+        assertTrue(ok("reading:30@$book"))
+        assertFalse(ok("reading@"))
+        assertFalse(ok("reading:1@$book"))
+        // The field's name copied from the docs is not a book.
+        assertFalse(ok("reading@book_id"))
+        assertFalse(ok("reading@<book_id>"))
+        assertEquals(OrbitReadingWatch.Target(OrbitReadingWatch.DEFAULT_AHEAD, book), OrbitReadingWatch.parse("reading@$book"))
+        assertEquals(OrbitReadingWatch.Target(30, book), OrbitReadingWatch.parse("reading:30@$book"))
+        assertEquals(OrbitReadingWatch.Target(20, null), OrbitReadingWatch.parse("reading:20"))
+        assertEquals(30, OrbitReadingWatch.ahead("reading:30@$book"))
+        // A new number of chapters keeps the book; a new book does not.
+        assertTrue(OrbitReadingWatch.sameBook("reading", "reading:30"))
+        assertTrue(OrbitReadingWatch.sameBook("reading@$book", "reading:30@$book"))
+        assertFalse(OrbitReadingWatch.sameBook("reading", "reading@$book"))
+    }
+
     @Test fun scriptsArePinnedToTheirHash() {
         val hash0 = OrbitWatchSources.hash("print(1)")
         // Python hooks and vault keys ride in the pinned source and come back out unchanged.

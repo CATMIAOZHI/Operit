@@ -233,7 +233,7 @@ open class OpenAIResponsesProvider(
     }
 
     private fun shouldAttachPromptCacheKey(): Boolean {
-        return responsesProviderType == ApiProviderType.OPENAI_RESPONSES
+        return responsesProviderType == ApiProviderType.OPENAI_RESPONSES && !promptCacheAffinity.hasExplicitRoutingHeader
     }
 
     private fun buildPromptCacheKey(

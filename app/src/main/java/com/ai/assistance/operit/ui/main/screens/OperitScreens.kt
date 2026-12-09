@@ -17,7 +17,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -47,7 +46,6 @@ import com.ai.assistance.operit.ui.features.packages.screens.marketCategoryLabel
 import com.ai.assistance.operit.ui.features.packages.screens.toArtifactPublishClusterContext
 import com.ai.assistance.operit.ui.features.packages.market.ArtifactPublishClusterContext
 import com.ai.assistance.operit.ui.features.packages.market.MarketStatsType
-import com.ai.assistance.operit.ui.features.packages.market.PluginCreationIntent
 import com.ai.assistance.operit.ui.features.settings.screens.ChatBackupSettingsScreen
 import com.ai.assistance.operit.ui.features.settings.screens.ChatHistorySettingsScreen
 import com.ai.assistance.operit.ui.features.settings.screens.ContextSummarySettingsScreen
@@ -90,7 +88,6 @@ import com.ai.assistance.operit.ui.features.toolbox.screens.tooltester.ToolTeste
 import com.ai.assistance.operit.ui.features.update.screens.UpdateScreen
 import com.ai.assistance.operit.ui.features.workflow.screens.WorkflowListScreen
 import com.ai.assistance.operit.ui.features.workflow.screens.WorkflowDetailScreen
-import com.ai.assistance.operit.ui.main.PendingChatDraftHandler
 import com.ai.assistance.operit.ui.main.navigation.AppRouterGateway
 
 // 路由配置类
@@ -139,43 +136,9 @@ sealed class Screen(
         // 子类实现具体内容
     }
 
-    // Main screens (primary)
-    data object AiChat : Screen(navItem = NavItem.AiChat) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            AIChatScreen(
-                    padding = PaddingValues(0.dp),
-                    viewModel = null,
-                    isFloatingMode = false,
-                    hasBackgroundImage = hasBackgroundImage,
-                    onNavigateToTokenConfig = { navigateTo(TokenConfig) },
-                    onNavigateToSettings = { navigateTo(Settings) },
-                    onNavigateToUserPreferences = { navigateTo(UserPreferencesSettings) },
-                    onNavigateToModelConfig = { navigateTo(ModelConfig) },
-                    onNavigateToFunctionalConfig = { navigateTo(FunctionalConfig) },
-                    onNavigateToOnboardingModelConfig = { navigateTo(ModelConfigOnboarding) },
-                    onNavigateToModelPrompts = { navigateTo(ModelPromptsSettings) },
-                    onNavigateToPackageManager = { navigateTo(Packages) },
-                    onNavigateToOrbit = { navigateTo(Orbit) },
-                    onNavigateBack = onGoBack,
-                    onLoading = onLoading,
-                    onError = onError,
-                    onGestureConsumed = onGestureConsumed
-            )
-        }
-    }
-
     /**
      * 隐藏聊天列表（阅读伴侣审计等隐藏入口专用）。无侧栏入口：仅能通过
-     * ChatHistorySelector 的“隐藏聊天”入口与路由 native.hidden_chats 进入；
+     * 路由 native.hidden_chats 进入；
      * 只能查看/删除，审计聊天不可取消隐藏。
      */
     data object HiddenChats : Screen(titleRes = R.string.hidden_chats_title) {
@@ -189,7 +152,43 @@ sealed class Screen(
                 onError: (String) -> Unit,
                 onGestureConsumed: (Boolean) -> Unit
         ) {
-            HiddenChatsScreen()
+            HiddenChatsScreen(onGoBack = onGoBack)
+        }
+    }
+
+    /**
+     * An audit record, read only: a Reading Companion or memory extraction audit chat, or another
+     * hidden chat. The page checks [chatId] is one and shows it in the main chat runtime without
+     * making it the saved current chat. Nothing here sends, continues or manages a chat.
+     */
+    /** [opening] names the opening made for this page (see AuditChatNavigation.open). */
+    data class AuditChat(val chatId: String, val opening: String? = null) : Screen(titleRes = R.string.audit_chat_title) {
+        @Composable
+        override fun Content(
+                navController: NavController,
+                navigateTo: ScreenNavigationHandler,
+                onGoBack: () -> Unit,
+                hasBackgroundImage: Boolean,
+                onLoading: (Boolean) -> Unit,
+                onError: (String) -> Unit,
+                onGestureConsumed: (Boolean) -> Unit
+        ) {
+            com.ai.assistance.operit.ui.features.orbit.OrbitRecordLock(onBack = onGoBack) { unlockedRecord, onRecordShown ->
+                AIChatScreen(
+                    padding = PaddingValues(0.dp),
+                    viewModel = null,
+                    isFloatingMode = false,
+                    hasBackgroundImage = hasBackgroundImage,
+                    onNavigateBack = onGoBack,
+                    onLoading = onLoading,
+                    onError = onError,
+                    onGestureConsumed = onGestureConsumed,
+                    transcriptChatId = chatId,
+                    transcriptOpening = opening,
+                    recordUnlocked = unlockedRecord,
+                    onRecordShown = onRecordShown,
+                )
+            }
         }
     }
 
@@ -219,12 +218,7 @@ sealed class Screen(
                 onError: (String) -> Unit,
                 onGestureConsumed: (Boolean) -> Unit
         ) {
-            val context = LocalContext.current
             PackageManagerScreen(
-                onStartPluginCreation = { intent ->
-                    PendingChatDraftHandler.setPendingDraft(intent.toPrompt(context))
-                    navigateTo(AiChat)
-                },
                 onOpenToolPkgPluginConfig = { containerPackageName, uiModuleId, title, keepAlive ->
                     navigateTo(
                         ToolPkgPluginConfig(
@@ -758,7 +752,7 @@ sealed class Screen(
             Screen(
                     navItem = NavItem.Orbit,
                     titleRes = R.string.nav_orbit,
-                    // The page is a live chat, like AiChat, so it skips the crossfade too.
+                    // The page is a live chat, so it skips the crossfade.
                     participatesInCrossfadeTransition = false
             ) {
         @Composable

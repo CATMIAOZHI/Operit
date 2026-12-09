@@ -1,9 +1,7 @@
 package com.ai.assistance.operit.ui.main
 
-import android.Manifest
 import android.app.ActivityManager
 import android.content.Context
-import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
@@ -15,8 +13,6 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
@@ -54,12 +50,8 @@ import com.ai.assistance.operit.api.chat.AIForegroundService
 import com.ai.assistance.operit.core.application.OperitApplication
 import com.ai.assistance.operit.core.tools.AIToolHandler
 import com.ai.assistance.operit.data.preferences.AgreementPreferences
-import com.ai.assistance.operit.data.preferences.AppLaunchMode
-import com.ai.assistance.operit.data.preferences.LaunchModePreferences
-import com.ai.assistance.operit.data.preferences.DisplayPreferencesManager
 import com.ai.assistance.operit.data.preferences.androidPermissionPreferences
 import com.ai.assistance.operit.core.tools.system.AndroidPermissionLevel
-import com.ai.assistance.operit.data.repository.ChatHistoryManager
 import com.ai.assistance.operit.data.updates.UpdateManager
 import com.ai.assistance.operit.data.updates.UpdateStatus
 import com.ai.assistance.operit.ui.common.NavItem
@@ -69,7 +61,6 @@ import com.ai.assistance.operit.ui.features.startup.screens.PluginLoadingScreenW
 import com.ai.assistance.operit.ui.features.startup.screens.PluginLoadingState
 import com.ai.assistance.operit.ui.features.startup.screens.LocalPluginLoadingState
 import com.ai.assistance.operit.ui.features.startup.screens.PluginLoadingStateRegistry
-import com.ai.assistance.operit.ui.features.startup.screens.LaunchModeSelectionScreen
 import com.ai.assistance.operit.ui.main.navigation.AppRouteCatalog
 import com.ai.assistance.operit.ui.main.navigation.AppNavigationViewModel
 import com.ai.assistance.operit.ui.main.navigation.RouteEntry
@@ -163,7 +154,6 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
         private const val STATE_WIDGET_ARGS = "pending_widget_args"
         private const val STATE_SHARED_URIS = "pending_shared_uris"
         private const val STATE_SHARED_TEXT = "pending_shared_text"
-        private const val STATE_EXPLICIT_TARGET = "explicit_launch_target"
         private const val STATE_CURRENT_ROUTE = "current_route"
         private const val STATE_CURRENT_ARGS = "current_route_args"
         private const val STATE_CURRENT_INSTANCE = "current_route_instance"
@@ -180,7 +170,6 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
     // ======== 工具和管理器 ========
     private lateinit var toolHandler: AIToolHandler
     private lateinit var agreementPreferences: AgreementPreferences
-    private lateinit var launchModePreferences: LaunchModePreferences
     private lateinit var anrMonitor: AnrMonitor
 
     // ======== MCP插件状态 ========
@@ -198,10 +187,7 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
 
     // 是否显示权限引导界面
     private var showPermissionGuide by mutableStateOf(false)
-    private var showModeSelection by mutableStateOf(false)
-    private var isSavingModeSelection by mutableStateOf(false)
     private var appContentReady = false
-    private var hasExplicitLaunchTarget = false
     private val navigationViewModel: AppNavigationViewModel by viewModels()
 
     // 存储待处理的分享文件URIs
@@ -210,7 +196,8 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
     private var pendingSharedText: String? = null
     private var pendingShortcutNavItem: NavItem? = null
     private var pendingShortcutRequestId: Long = 0L
-    private var currentMainNavItem: NavItem = NavItem.AiChat
+    private var orbitWidgetLaunch by mutableStateOf<com.ai.assistance.operit.widget.OrbitWidgetLaunch?>(null)
+    private var currentMainNavItem: NavItem = NavItem.Orbit
         set(value) {
             field = value
             orbitShown = value == NavItem.Orbit
@@ -222,18 +209,6 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
     private var pendingRouteId: String? = null
     private var pendingRouteArgs: Map<String, Any?> = emptyMap()
     private var pendingRouteRequestId: Long = 0L
-
-    // 通知权限请求启动器
-    private val notificationPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { isGranted ->
-        if (isGranted) {
-            AppLogger.d(TAG, "通知权限已授予")
-        } else {
-            AppLogger.d(TAG, "通知权限被拒绝")
-            Toast.makeText(this, getString(R.string.notification_permission_denied), Toast.LENGTH_LONG).show()
-        }
-    }
 
     private fun processPendingSharedText() {
         if (pendingSharedFileUris != null) {
@@ -412,13 +387,11 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
         // 语言设置已在Application中初始化，这里无需重复
 
         initializeComponents()
-        launchModePreferences.initializeModeSelection(agreementPreferences.hasAcceptedAnyAgreement())
-        showModeSelection = !launchModePreferences.hasCompletedModeSelection
         restoreLaunchNavigation(savedInstanceState)
         // A restored Activity already consumed its original Intent. Only restore pending requests;
         // replaying a notification here would replace a page the user navigated to afterward.
         if (savedInstanceState == null) {
-            hasExplicitLaunchTarget = handleIntent(intent)
+            handleIntent(intent)
         }
         configureDisplaySettings()
 
@@ -453,7 +426,7 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
                     hasProcessStartupLease = processStartupLease != null,
                 )
             ) {
-                performActivityStartupChecks(prepareStartupChat = isFreshActivityLaunch)
+                performActivityStartupChecks()
             }
         }
 
@@ -642,7 +615,6 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
         val handledShortcutIntent = handleIntent(intent)
 
         if (handledShortcutIntent) {
-            hasExplicitLaunchTarget = true
             if (appContentReady) setAppContent()
             return
         }
@@ -658,6 +630,11 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
     }
 
     private fun handleIntent(intent: Intent?): Boolean {
+        orbitWidgetLaunch = com.ai.assistance.operit.widget.OrbitWidgetLaunch.from(intent)
+        if (orbitWidgetLaunch != null) {
+            requestMainNavItem(NavItem.Orbit)
+            return true
+        }
         if (intent?.action == com.ai.assistance.operit.pet.PetTasks.ACTION_OPEN_CHAT) {
             if (intent.getBooleanExtra(com.ai.assistance.operit.features.orbit.OrbitDelivery.EXTRA_OPEN_ORBIT, false)) {
                 requestMainNavItem(NavItem.Orbit)
@@ -665,22 +642,13 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
             }
             val chatId = intent.getStringExtra(com.ai.assistance.operit.pet.PetTasks.EXTRA_CHAT_ID)
             if (!chatId.isNullOrBlank()) {
-                // An Orbit report opens on the Orbit page; its chats never go into the normal chat screen.
+                // An Orbit report opens its chat on the Orbit page; any other chat opens Orbit as it is.
                 val orbitOwner = runCatching {
                     com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(this)
                         .loadedSettingsBlocking().orbitForChat(chatId)
                 }.getOrNull()
-                if (orbitOwner != null) {
-                    com.ai.assistance.operit.features.orbit.OrbitNavigation.openChat(chatId)
-                    requestMainNavItem(NavItem.Orbit)
-                    return true
-                }
-                lifecycleScope.launch {
-                    val core = com.ai.assistance.operit.api.chat.ChatRuntimeHolder.getInstance(this@MainActivity)
-                        .getCore(com.ai.assistance.operit.api.chat.ChatRuntimeSlot.MAIN)
-                    if (core.chatExists(chatId)) core.switchChat(chatId)
-                }
-                requestMainNavItem(NavItem.AiChat)
+                if (orbitOwner != null) com.ai.assistance.operit.features.orbit.OrbitNavigation.openChat(chatId)
+                requestMainNavItem(NavItem.Orbit)
                 return true
             }
         }
@@ -758,12 +726,8 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
             }
         }
         if (pendingSharedFileUris != null || !pendingSharedText.isNullOrBlank()) {
-            // In Orbit mode with a running Orbit, the share lands in the chat open there.
-            val toOrbit = launchModePreferences.mode == AppLaunchMode.ORBIT && runCatching {
-                com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(this)
-                    .loadedSettingsBlocking().active != null
-            }.getOrDefault(false)
-            requestMainNavItem(if (toOrbit) NavItem.Orbit else NavItem.AiChat)
+            // The share lands in the Orbit chat open on the Orbit page.
+            requestMainNavItem(NavItem.Orbit)
             return true
         }
         return false
@@ -778,17 +742,19 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
         currentMainNavItem = navItem
     }
 
-    private fun defaultLaunchNavItem(): NavItem =
-        if (launchModePreferences.mode == AppLaunchMode.ORBIT) NavItem.Orbit else NavItem.AiChat
-
     private fun navItemFromSavedRoute(routeId: String?): NavItem? =
         routeId?.let { ScreenRouteRegistry.screenFromEntry(RouteEntry(routeId = it))?.navItem }
 
     private fun restoreLaunchNavigation(state: Bundle?) {
         currentMainNavItem =
-            navItemFromSavedRoute(state?.getString(STATE_MAIN_ROUTE)) ?: defaultLaunchNavItem()
+            navItemFromSavedRoute(state?.getString(STATE_MAIN_ROUTE)) ?: NavItem.Orbit
         if (state == null) return
-        hasExplicitLaunchTarget = state.getBoolean(STATE_EXPLICIT_TARGET)
+        state.getString("pendingOrbitWidgetAction")?.let { action ->
+            com.ai.assistance.operit.widget.OrbitWidgetAction.entries.firstOrNull { it.name == action }?.let {
+                orbitWidgetLaunch = com.ai.assistance.operit.widget.OrbitWidgetLaunch(it,
+                    state.getString("pendingOrbitWidgetOwner"), state.getString("pendingOrbitWidgetItem"))
+            }
+        }
         pendingShortcutNavItem = navItemFromSavedRoute(state.getString(STATE_SHORTCUT_ROUTE))
         if (pendingShortcutNavItem != null) pendingShortcutRequestId = System.currentTimeMillis()
         pendingRouteId = state.getString(STATE_WIDGET_ROUTE)
@@ -808,9 +774,13 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        if (::launchModePreferences.isInitialized) {
+        orbitWidgetLaunch?.let {
+            outState.putString("pendingOrbitWidgetAction", it.action.name)
+            outState.putString("pendingOrbitWidgetOwner", it.orbitId)
+            outState.putString("pendingOrbitWidgetItem", it.itemId)
+        }
+        if (::agreementPreferences.isInitialized) {
             outState.putString(STATE_MAIN_ROUTE, AppRouteCatalog.initialEntry(currentMainNavItem).routeId)
-            outState.putBoolean(STATE_EXPLICIT_TARGET, hasExplicitLaunchTarget)
             pendingShortcutNavItem?.let {
                 outState.putString(STATE_SHORTCUT_ROUTE, AppRouteCatalog.initialEntry(it).routeId)
             }
@@ -831,25 +801,6 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
             }
         }
         super.onSaveInstanceState(outState)
-    }
-
-    private suspend fun prepareStartupChatIfNeeded() {
-        try {
-            val displayPreferencesManager =
-                DisplayPreferencesManager.getInstance(this@MainActivity)
-            if (!displayPreferencesManager.startWithNewChat.first()) {
-                return
-            }
-
-            val chatHistoryManager = ChatHistoryManager.getInstance(this@MainActivity)
-            val newChat = chatHistoryManager.createNewChat(
-                setAsCurrentChat = false
-            )
-            chatHistoryManager.setCurrentChatId(newChat.id)
-            AppLogger.d(TAG, "启动时已创建新的空白聊天")
-        } catch (e: Exception) {
-            AppLogger.e(TAG, "启动时创建空白聊天失败", e)
-        }
     }
 
     private fun parseRouteArgsJson(raw: String?): Map<String, Any?> {
@@ -876,17 +827,11 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
     // ======== 设置初始占位内容 ========
 
     // ======== 执行初始化检查 ========
-    private fun performActivityStartupChecks(prepareStartupChat: Boolean) {
+    private fun performActivityStartupChecks() {
         lifecycleScope.launch {
-            if (!agreementPreferences.isAgreementAccepted() || showModeSelection) return@launch
-            // 1. 检查通知权限（Android 13+）
-            if (launchModePreferences.mode == AppLaunchMode.STANDARD) checkNotificationPermission()
-
-            if (prepareStartupChat && !hasExplicitLaunchTarget && currentMainNavItem == NavItem.AiChat) {
-                prepareStartupChatIfNeeded()
-            }
-
-            // 3. 在协议已接受且无需权限引导时，启动插件加载
+            if (!agreementPreferences.isAgreementAccepted()) return@launch
+            // Orbit asks for the notification permission in its chat, when it needs it.
+            // 在协议已接受且无需权限引导时，启动插件加载
             if (shouldStartProcessOwnedInitialization(
                     hasProcessStartupLease = processStartupLease != null,
                     showPermissionGuide = showPermissionGuide,
@@ -1140,39 +1085,7 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
 
         // 初始化协议偏好管理器
         agreementPreferences = AgreementPreferences(this)
-        launchModePreferences = LaunchModePreferences.getInstance(this)
 
-    }
-
-    // ======== 检查通知权限 ========
-    private fun checkNotificationPermission() {
-        // Android 13 (API 33) 及以上需要请求通知权限
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val permission = Manifest.permission.POST_NOTIFICATIONS
-            when {
-                ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED -> {
-                    AppLogger.d(TAG, "通知权限已授予")
-                }
-                shouldShowRequestPermissionRationale(permission) -> {
-                    // 用户之前拒绝过，显示说明并再次请求
-                    AppLogger.d(TAG, "需要显示通知权限说明")
-                    Toast.makeText(
-                        this,
-                        getString(R.string.notification_permission_rationale),
-                        Toast.LENGTH_LONG
-                    ).show()
-                    notificationPermissionLauncher.launch(permission)
-                }
-                else -> {
-                    // 直接请求权限
-                    AppLogger.d(TAG, "请求通知权限")
-                    notificationPermissionLauncher.launch(permission)
-                }
-            }
-        } else {
-            // Android 13 以下不需要运行时通知权限
-            AppLogger.d(TAG, "Android 版本 < 13，无需请求通知权限")
-        }
     }
 
     // ======== 检查权限级别设置 ========
@@ -1180,14 +1093,17 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
         var permissionLevel = withContext(Dispatchers.IO) {
             androidPermissionPreferences.preferredPermissionLevelFlow.first()
         }
-        if (permissionLevel == null &&
-            agreementPreferences.isAgreementAccepted() &&
-            launchModePreferences.hasCompletedModeSelection &&
-            launchModePreferences.mode == AppLaunchMode.ORBIT
-        ) {
+        if (permissionLevel == null && agreementPreferences.isAgreementAccepted()) {
             // STANDARD needs no elevated access. Orbit asks for system permissions in context.
-            androidPermissionPreferences.savePreferredPermissionLevel(AndroidPermissionLevel.STANDARD)
-            permissionLevel = AndroidPermissionLevel.STANDARD
+            // If it cannot be saved, the permission page below asks instead and saves the pick.
+            try {
+                androidPermissionPreferences.savePreferredPermissionLevel(AndroidPermissionLevel.STANDARD)
+                permissionLevel = AndroidPermissionLevel.STANDARD
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.e(TAG, "Could not save the default permission level", e)
+            }
         }
         AppLogger.d(TAG, "当前权限级别: $permissionLevel")
         showPermissionGuide = permissionLevel == null
@@ -1276,48 +1192,13 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
                                         agreementPreferences.acceptCurrentAgreement()
                                         lifecycleScope.launch {
                                             checkPermissionLevelSet()
-                                            if (!showModeSelection && !showPermissionGuide) {
+                                            if (!showPermissionGuide) {
                                                 startPluginLoading()
-                                            }
-                                            // The startup checks skipped this while the agreement was open.
-                                            if (!showModeSelection && !hasExplicitLaunchTarget &&
-                                                currentMainNavItem == NavItem.AiChat) {
-                                                prepareStartupChatIfNeeded()
                                             }
                                             // 重新设置应用内容
                                             setAppContent()
-                                            if (!showModeSelection && launchModePreferences.mode == AppLaunchMode.STANDARD) {
-                                                checkNotificationPermission()
-                                            }
                                         }
                                     }
-                            )
-                        }
-                        else if (showModeSelection) {
-                            MarkLaunchReadyAfterFrame()
-                            LaunchModeSelectionScreen(
-                                isSaving = isSavingModeSelection,
-                                onModeSelected = { mode ->
-                                    if (!isSavingModeSelection) lifecycleScope.launch {
-                                        isSavingModeSelection = true
-                                        try {
-                                            launchModePreferences.setMode(mode)
-                                            if (!hasExplicitLaunchTarget) currentMainNavItem = defaultLaunchNavItem()
-                                            checkPermissionLevelSet()
-                                            showModeSelection = false
-                                            if (!showPermissionGuide) startPluginLoading()
-                                            setAppContent()
-                                            if (mode == AppLaunchMode.STANDARD) checkNotificationPermission()
-                                        } catch (e: kotlinx.coroutines.CancellationException) {
-                                            throw e
-                                        } catch (e: Exception) {
-                                            AppLogger.e(TAG, "Could not complete launch mode selection", e)
-                                            Toast.makeText(this@MainActivity, R.string.launch_mode_save_failed, Toast.LENGTH_SHORT).show()
-                                        } finally {
-                                            isSavingModeSelection = false
-                                        }
-                                    }
-                                },
                             )
                         }
                         // 检查是否需要显示权限引导界面
@@ -1346,10 +1227,14 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
                                 shortcutNavItem != null -> shortcutNavItem
                                 else -> currentMainNavItem
                             }
-                            // Orbit says itself when its chat has drawn.
-                            if (initialNavItem != NavItem.Orbit) MarkLaunchReadyAfterFrame()
 
-                            CompositionLocalProvider(LocalPluginLoadingState provides pluginLoadingState) {
+                            CompositionLocalProvider(
+                                LocalPluginLoadingState provides pluginLoadingState,
+                                com.ai.assistance.operit.widget.LocalOrbitWidgetLaunch provides orbitWidgetLaunch,
+                                com.ai.assistance.operit.widget.LocalConsumeOrbitWidget provides { launch ->
+                                    if (orbitWidgetLaunch === launch) orbitWidgetLaunch = null
+                                },
+                            ) {
                                 // 主应用界面 (始终存在于底层)
                                 OperitApp(
                                         initialNavItem = initialNavItem,

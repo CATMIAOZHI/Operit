@@ -301,6 +301,22 @@ open class GeminiProvider(
     private val enableInteractions: Boolean = true,
     private val configurationId: String = "",
 ) : AIService {
+    internal val mediaBudget = MediaRequestBudget(supportsVision, supportsAudio, supportsVideo,
+        toolImages = true, toolRichInput = !enableToolCall, gemini = true, nativeGeminiTools = enableToolCall,
+        signedImageBytes = ::signedImageSizes)
+
+    /** Gemini's native replay images have visible file links written alongside the signed
+     * metadata. Inspect only our output directory and keep the signed parts completely intact. */
+    private fun signedImageSizes(content: String): List<Long> {
+        if (!content.contains("![gemini_image_")) return emptyList()
+        val directory = getOutputImagesDir().absoluteFile
+        return SIGNED_IMAGE_LINK.findAll(content).mapNotNull {
+            val uri = runCatching { java.net.URI(it.groupValues[1]) }.getOrNull() ?: return@mapNotNull null
+            val file = runCatching { File(uri) }.getOrNull() ?: return@mapNotNull null
+            if (file.parentFile != directory || !file.name.startsWith("gemini_image_")) return@mapNotNull null
+            file.length().takeIf { size -> size > 0 }?.let { bytes -> ((bytes + 2) / 3) * 4 }
+        }.toList()
+    }
     companion object {
         private const val TAG = "GeminiProvider"
         private const val DEBUG = true // 开启调试日志
@@ -1481,13 +1497,15 @@ open class GeminiProvider(
             )
         }
 
-        val retryDelayMs = LlmRetryPolicy.nextDelayMs(newRetryCount)
+        val retryDelayMs = LlmRetryPolicy.nextDelayMs(newRetryCount, exception, context)
         com.ai.assistance.operit.core.chat.currentLlmPerf()?.devEvent(
             com.ai.assistance.operit.core.chat.OrbitDevRecorder.EVENT_RETRY,
             context.getString(R.string.orbit_dev_event_retry, newRetryCount, maxRetries, retryDelayMs, errorText),
         )
         AppLogger.w(TAG, "$errorText，将在 ${retryDelayMs}ms 后进行第 $newRetryCount 次重试...", exception)
-        retryNotice(apiKeyProvider, exception, TAG) { buildRetryMessage(errorText, newRetryCount) }
+        retryNotice(apiKeyProvider, exception, TAG) {
+            LlmRetryPolicy.notice(context, exception, retryDelayMs, newRetryCount) { buildRetryMessage(errorText, newRetryCount) }
+        }
             ?.let { onNonFatalError(it) }
         delay(retryDelayMs)
         return newRetryCount
@@ -1540,6 +1558,7 @@ open class GeminiProvider(
         var checkpointKey = ""
         var failedParentId: String? = null
         var billableFallbacks = 0
+        var retriedMalformedFinish = false
         var reportedInteractionUsage = false
         var retryCount = 0
         var lastException: Exception? = null
@@ -1611,7 +1630,7 @@ open class GeminiProvider(
                         var options: JSONObject? = null
                         if (preferInteractions && !key.isNullOrBlank()) {
                             unavailableModelKey = interactionHash("$configurationId|$providerModel|$apiEndpoint|$key")
-                            checkpointKey = interactionHash("$configurationId|${session?.sessionId}")
+                            checkpointKey = interactionHash("$configurationId|${session?.transcriptId}")
                             unavailableSessionKey = "$checkpointKey:$unavailableModelKey"
                             if (!InteractionAvailability.blocked(unavailableModelKey) &&
                                 (!saveInteraction || !InteractionAvailability.blocked(unavailableSessionKey))) {
@@ -1695,13 +1714,14 @@ open class GeminiProvider(
                             logError("API请求失败: ${response.code}, $errorBody")
                             // 保留 4xx 状态，让统一策略在多密钥配置下尝试下一密钥。
                             if (response.code in 400..499) {
-                                throw NonRetriableException(
+                                throw LlmRetryPolicy.withRetryAfter(response, NonRetriableException(
                                     context.getString(R.string.gemini_error_api_request_failed, response.code, errorBody),
                                     statusCode = response.code
-                                )
+                                ))
                             }
                             // 对于5xx等服务端错误，允许重试
-                            throw IOException(context.getString(R.string.gemini_error_api_request_failed, response.code, errorBody))
+                            throw LlmRetryPolicy.withRetryAfter(response,
+                                IOException(context.getString(R.string.gemini_error_api_request_failed, response.code, errorBody)))
                         }
 
                         // 根据stream参数处理响应
@@ -1780,6 +1800,16 @@ open class GeminiProvider(
                     tokenCacheManager.addOutputTokens(-tokenCacheManager.outputTokenCount)
                     if (receivedContent.isNotEmpty()) emitRollback(requestSavepointId)
                     continue
+                }
+                if (e is GeminiMalformedFinish) {
+                    // Tools only execute after sampling finishes successfully. Roll back even a
+                    // terminal failed attempt so an unexecuted fragment cannot become history.
+                    isInThinkingMode = false
+                    if (retriedMalformedFinish || !enableRetry || retryCount >= maxRetries) {
+                        emitRollback(requestSavepointId)
+                        throw e
+                    }
+                    retriedMalformedFinish = true
                 }
                 emitRollback(requestSavepointId)
                 retryCount = handleRetryableError(
@@ -2070,6 +2100,7 @@ open class GeminiProvider(
                 attemptNumber = attemptNumber,
                 includeReplayMetadata = false,
                 replayContentAccumulator = replayContentAccumulator,
+                checkStreamFinish = true,
             )
         }
 
@@ -2347,6 +2378,7 @@ open class GeminiProvider(
         attemptNumber: Int = 1,
         includeReplayMetadata: Boolean = true,
         replayContentAccumulator: GeminiReplayContentAccumulator? = null,
+        checkStreamFinish: Boolean = false,
     ): String {
         val contentBuilder = StringBuilder()
         val searchSourcesBuilder = StringBuilder()
@@ -2486,6 +2518,9 @@ open class GeminiProvider(
 
             // 检查finish_reason
             val finishReason = candidate.optString("finishReason", "")
+            if (checkStreamFinish && finishReason in MALFORMED_STREAM_FINISHES) {
+                throw GeminiMalformedFinish(context.getString(R.string.gemini_malformed_response, finishReason))
+            }
             if (finishReason.isNotEmpty() && finishReason != "STOP") {
                 logDebug("收到完成原因: $finishReason")
             }
@@ -2709,4 +2744,8 @@ open class GeminiProvider(
 }
 
 /** 旧 UI 计数边界（P2-1）：Long 饱和为 Int，绝不回绕为负。 */
+internal class GeminiMalformedFinish(message: String?) : IOException(message)
+private val MALFORMED_STREAM_FINISHES = setOf("MALFORMED_FUNCTION_CALL", "MALFORMED_RESPONSE", "UNEXPECTED_TOOL_CALL")
+private val SIGNED_IMAGE_LINK = Regex("""!\[gemini_image_\d+]\((file:[^)\r\n]+)\)""")
+
 private fun Long.saturateToInt(): Int = coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()

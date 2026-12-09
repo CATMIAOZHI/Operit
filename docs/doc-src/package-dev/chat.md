@@ -23,7 +23,7 @@ Tools.Chat
 
 ```ts
 startService(options?: {
-  initial_mode?: 'WINDOW' | 'BALL' | 'VOICE_BALL' | 'FULLSCREEN' | 'RESULT_DISPLAY' | 'SCREEN_OCR'
+  initial_mode: 'VOICE_BALL' | 'FULLSCREEN' | 'RESULT_DISPLAY' | 'SCREEN_OCR'
   auto_enter_voice_chat?: boolean
   wake_launched?: boolean
   timeout_ms?: number
@@ -31,11 +31,10 @@ startService(options?: {
 }): Promise<ChatServiceStartResultData>
 ```
 
-启动聊天服务或浮窗。
+打开语音助手、语音球、结果展示或屏幕识字。聊天悬浮窗已暂时停用，省略 `initial_mode` 或传入 `WINDOW`、`BALL` 会失败。后台建聊天或发消息可以直接调用对应 API。
 
 可选参数：
 
-- `initial_mode?`
 - `auto_enter_voice_chat?`
 - `wake_launched?`
 - `timeout_ms?`

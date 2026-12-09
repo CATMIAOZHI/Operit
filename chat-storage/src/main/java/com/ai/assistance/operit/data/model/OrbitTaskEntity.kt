@@ -58,6 +58,18 @@ data class OrbitTaskKey(
     val createdAt: Long,
 )
 
+/** A reading watch, just what tells which book it follows and whether it checks on its own. */
+data class OrbitReadingWatchRow(
+    val id: String,
+    val source: String,
+    val state: String,
+    val version: Long,
+    val scheduleMode: String,
+    val goalId: String,
+    /** The state of [goalId]'s goal; "" when there is none. */
+    val goalState: String,
+)
+
 @Entity(tableName = "orbit_events", indices = [Index("taskId"), Index("sourceRunId")])
 data class OrbitEventEntity(
     /** Stable key: task + definition version + scheduled time, or explicit request id. */

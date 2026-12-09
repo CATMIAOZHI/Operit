@@ -1023,6 +1023,21 @@ private fun AboutScreenContent(
             item {
                 SettingsGroup {
                     SettingsRow(
+                        icon = Icons.Default.Public,
+                        iconTint = MaterialTheme.colorScheme.secondary,
+                        title = stringResource(id = R.string.official_website),
+                        subtitleText = DistributionConfig.WEBSITE_URL,
+                        onClick = {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(DistributionConfig.WEBSITE_URL)).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
+                        }
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(start = 66.dp))
+
+                    SettingsRow(
                         icon = Icons.Default.Language,
                         iconTint = MaterialTheme.colorScheme.secondary,
                         title = stringResource(id = R.string.project_url),

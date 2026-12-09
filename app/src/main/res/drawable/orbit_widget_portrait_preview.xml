@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="110dp" android:height="110dp"
+    android:viewportWidth="110" android:viewportHeight="110">
+    <path android:pathData="M24,0h62q24,0 24,24v62q0,24 -24,24h-62q-24,0 -24,-24v-62q0,-24 24,-24z" android:fillColor="@color/orbit_widget_surface" />
+    <group android:translateX="31" android:translateY="18" android:scaleX="2" android:scaleY="2">
+        <path android:fillColor="@color/orbit_widget_avatar_plate" android:pathData="M-4,12a16,16 0 1,0 32,0a16,16 0 1,0 -32,0" />
+        <path android:pathData="M20.34,6.48 A10,10 0 0,1 10.26,21.85 M3.66,17.52 A10,10 0 0,1 13.74,2.15 M17,5 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0 M3,19 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0" android:strokeColor="#3D6FD1" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M9,12a3,3 0 1,0 6,0a3,3 0 1,0 -6,0" android:strokeColor="#D9531F" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+    <group android:translateX="32" android:translateY="81" android:scaleX="0.96" android:scaleY="0.96">
+        <path android:pathData="M10,8c0,9 -11,9 -11,0s11,-9 11,0z M15,14V5m0,4q1,-4 5,-4 M24,14V1m0,8q0,-4 4,-4c5,0 5,9 0,9q-4,0 -4,-4 M37,5v9 M37,1v0.2 M44,2v9q0,4 4,3 M41,5h6" android:strokeColor="@color/orbit_widget_ink" android:strokeWidth="2.1" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+</vector>

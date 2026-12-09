@@ -73,6 +73,7 @@ import com.ai.assistance.operit.core.tools.ToolPackage
 import com.ai.assistance.operit.core.tools.packTool.PackageManager
 import com.ai.assistance.operit.data.preferences.OrbitProfile
 import com.ai.assistance.operit.features.orbit.OrbitPackages
+import com.ai.assistance.operit.ui.features.packages.dialogs.ToolPkgWidgetPinButtons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -102,6 +103,7 @@ private class PackagesState(
     val missing: List<String>,
     val enabled: Set<String>,
     val importable: List<PackageFolder>,
+    val widgets: List<PackageManager.ToolPkgDesktopWidget>,
 ) {
     val total = folders.sumOf { it.rows.size }
     val importableCount = importable.sumOf { it.rows.size }
@@ -196,6 +198,7 @@ internal fun OrbitPackagesPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenMc
                     enabled = state.enabled,
                     importable = folders(context, packageManager, all,
                         OrbitPackages.importable(packageManager).filterKeys { it !in state.imported }),
+                    widgets = packageManager.getToolPkgDesktopWidgets(context),
                 )
             }) } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
@@ -320,6 +323,10 @@ internal fun OrbitPackagesPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenMc
         }
         // The MCP servers, with Orbit's own switch for each; hidden while searching packages.
         if (query.isBlank()) item(key = "mcp") { OrbitMcpSection(orbit, onManage = onOpenMcp) }
+        if (query.isBlank() && state.widgets.isNotEmpty()) item(key = "desktop-widgets") {
+            SectionTitle(stringResource(R.string.toolpkg_widget_host_label))
+            ToolPkgWidgetPinButtons(state.widgets)
+        }
         if (state.total == 0 && state.missing.isEmpty()) {
             item(key = "none") {
                 Text(

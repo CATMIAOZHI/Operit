@@ -9,7 +9,6 @@
     <string name="model">Model</string>
 
     <!-- Navigation -->
-    <string name="nav_ai_chat">AI Dialog</string>
     <string name="nav_adb_commands">Acordarea drepturilor</string>
     <string name="nav_settings">Setări</string>
     <string name="nav_tool_permissions">Drepturi de acces la instrumente</string>
@@ -477,7 +476,8 @@
     <string name="about_description">Operit Ry este o aplicație de asistență inteligentă, care ajută utilizatorii să-și folosească dispozitivele mai eficient, oferind funcții precum analiza interfeței și conversații prin chat.</string>
     <string name="about_developer">Dezvoltator: &lt;a href="https://github.com/CATMIAOZHI"&gt;Rainy&lt;/a&gt;</string>
     <string name="about_contact">Proiect original: AAswordman / Operit</string>
-    <string name="about_website">&lt;a href="https://github.com/CATMIAOZHI/orbit"&gt;GitHub: https://github.com/CATMIAOZHI/orbit&lt;/a&gt;</string>
+    <string name="about_website">&lt;a href="https://orbit.waterraincat.com"&gt;orbit.waterraincat.com&lt;/a&gt;</string>
+    <string name="official_website">Site web</string>
     <string name="about_copyright">© 2025 - 2026 Operit. Toate drepturile rezervate.</string>
     <string name="star_on_github">în GitHub Dă un clic pe Star</string>
     <string name="update_log">Jurnalul de actualizări</string>
@@ -790,8 +790,6 @@
     <string name="settings_reply_notification_desc">AITrimite o notificare după finalizarea răspunsului</string>
     <string name="notification_ai_reply_title">AIasistent</string>
     <string name="notification_ai_reply_content">AIRăspunsul a fost trimis</string>
-    <string name="notification_permission_rationale">Pentru aAIVă vom anunța imediat ce răspunsul va fi finalizat; este necesar să ne acordați permisiunea de notificare</string>
-    <string name="notification_permission_denied">Dreptul de notificare a fost refuzat; nu veți putea primiAINotificări privind răspunsurile</string>
     <string name="settings_auto_accessibility">Acordarea automată a permisiunilor de accesibilitate</string>
     <string name="settings_auto_accessibility_desc">După închidere, va trebui să autorizați manual aplicația de fiecare dată când o deschideți</string>
 
@@ -4844,9 +4842,11 @@
     <!-- Voice Assistant Widget -->
     <string name="voice_assistant_widget_description">Pornire rapidă Operit Asistent vocal</string>
     <string name="voice_assistant_widget_title">Asistent vocal</string>
-    <string name="toolpkg_widget_host_label">Widgeturi personalizate</string>
+    <string name="toolpkg_widget_host_label">Widget pentru extensii</string>
+    <string name="toolpkg_widget_pin">Adaugă „%1$s” pe ecranul de pornire</string>
+    <string name="toolpkg_widget_pin_unavailable">Acest lansator nu a putut adăuga widgetul. Încearcă un lansator care permite adăugarea widgeturilor din aplicații.</string>
+    <string name="toolpkg_widget_unavailable">Widgetul este indisponibil. Atinge pentru a deschide managerul de pachete și a activa extensia.</string>
     <string name="toolpkg_widget_host_description">După adăugare, poate fi asociat cu pagina unui widget înregistrat de un anumit plugin</string>
-    <string name="toolpkg_widget_unconfigured_title">Widgeturi personalizate</string>
     <string name="toolpkg_widget_unconfigured_subtitle">Faceți clic pentru a selecta o pagină de componentă înregistrată</string>
     <string name="toolpkg_widget_open_label">Faceți clic pentru a deschide</string>
     <string name="toolpkg_widget_picker_title">Selectați widget-urile de pe desktop</string>
@@ -5265,8 +5265,6 @@
     <string name="keep_screen_on_description">Menține ecranul aprins în permanență, pentru a preveni blocarea automată a ecranului în timpul conversațiilor</string>
     <string name="enable_navigation_animation">Noua animație de navigare</string>
     <string name="enable_navigation_animation_description">După activare, se vor activa simultan bara laterală a telefonului și efectele de animație îmbunătățite pentru schimbarea paginilor. După dezactivare, se vor utiliza tranziții simple de navigare.</string>
-    <string name="start_with_new_chat">La pornire, se creează o conversație nouă goală</string>
-    <string name="start_with_new_chat_description">După activare, la fiecare pornire a aplicației se va deschide o nouă fereastră de chat goală, iar conversația anterioară nu se va mai deschide automat.</string>
     <string name="software_identity_option_operit">Operit Ry</string>
     <string name="reset_all_display_settings">Resetează toate setările de afișare</string>
     <string name="ui_accessibility_mode">Modul de adaptare pentru accesibilitate</string>

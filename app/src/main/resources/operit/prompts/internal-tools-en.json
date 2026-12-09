@@ -2173,7 +2173,7 @@
           {
             "name": "initial_mode",
             "type": "string",
-            "description": "optional, initial floating mode: WINDOW, BALL, VOICE_BALL, FULLSCREEN, RESULT_DISPLAY, SCREEN_OCR",
+            "description": "Specify VOICE_BALL, FULLSCREEN (voice assistant), RESULT_DISPLAY, or SCREEN_OCR. Floating chat windows and chat balls are temporarily disabled.",
             "required": false,
             "default": null
           },

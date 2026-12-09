@@ -6,7 +6,6 @@
     <string name="model_selector_toggle">모델 선택기 표시</string>
     <string name="model_selector_toggle_desc">다양한 모델 구성 간을 쉽게 전환할 수 있도록 채팅 인터페이스 상단에 모델 구성 선택기를 표시합니다.</string>
     <string name="model">모델</string>
-    <string name="nav_ai_chat">AI 채팅</string>
     <string name="nav_adb_commands">권한</string>
     <string name="nav_settings">설정</string>
     <string name="nav_tool_permissions">도구 권한</string>
@@ -430,7 +429,8 @@
     <string name="about_description">Operit AI는 인터페이스 분석, 채팅 대화 등을 제공하여 사용자가 장치를 보다 효율적으로 사용할 수 있도록 돕는 지능형 보조 애플리케이션입니다.</string>
     <string name="about_developer">관리자: &lt;a href="https://github.com/CATMIAOZHI"&gt;Rainy&lt;/a&gt;</string>
     <string name="about_contact">업스트림: AAswordman / Operit</string>
-    <string name="about_website">&lt;a href="https://github.com/CATMIAOZHI/orbit"&gt;GitHub: https://github.com/CATMIAOZHI/orbit&lt;/a&gt;</string>
+    <string name="about_website">&lt;a href="https://orbit.waterraincat.com"&gt;orbit.waterraincat.com&lt;/a&gt;</string>
+    <string name="official_website">웹사이트</string>
     <string name="about_copyright">© 2025 - 2026 Operit. 모든 권리 보유.</string>
     <string name="star_on_github">GitHub에 스타 추가</string>
     <string name="update_log">업데이트 로그</string>
@@ -708,8 +708,6 @@
     <string name="settings_reply_notification_desc">AI가 답변을 완료하면 알림 보내기</string>
     <string name="notification_ai_reply_title">AI 도우미</string>
     <string name="notification_ai_reply_content">AI가 답변을 완료했습니다.</string>
-    <string name="notification_permission_rationale">AI가 답변을 완료했을 때 알려드리기 위해 알림 권한이 필요합니다.</string>
-    <string name="notification_permission_denied">알림 권한이 거부되어 AI 답변 알림을 받을 수 없습니다.</string>
     <string name="settings_auto_accessibility">접근성 권한 자동 부여</string>
     <string name="settings_auto_accessibility_desc">비활성화하면 앱을 열 때마다 수동 인증이 필요합니다.</string>
     <string name="settings_section_permissions">권한 및 보안</string>
@@ -4223,9 +4221,11 @@
     <string name="custom">맞춤형</string>
     <string name="voice_assistant_widget_description">Operit 음성 도우미 빠른 실행</string>
     <string name="voice_assistant_widget_title">음성 도우미</string>
-    <string name="toolpkg_widget_host_label">사용자 정의 위젯</string>
+    <string name="toolpkg_widget_host_label">ToolPkg 플러그인 위젯</string>
+    <string name="toolpkg_widget_pin">홈 화면에 ‘%1$s’ 추가</string>
+    <string name="toolpkg_widget_pin_unavailable">현재 런처에서 위젯을 추가할 수 없습니다. 앱에서 위젯 추가를 지원하는 런처를 사용해 보세요.</string>
+    <string name="toolpkg_widget_unavailable">위젯을 사용할 수 없습니다. 여기를 눌러 패키지 관리자를 열고 플러그인을 활성화하세요.</string>
     <string name="toolpkg_widget_host_description">추가 후 플러그인에 등록된 위젯 페이지에 바인딩합니다.</string>
-    <string name="toolpkg_widget_unconfigured_title">사용자 정의 위젯</string>
     <string name="toolpkg_widget_unconfigured_subtitle">등록된 위젯 페이지를 선택하려면 탭하세요.</string>
     <string name="toolpkg_widget_open_label">열려면 탭하세요.</string>
     <string name="toolpkg_widget_picker_title">위젯 선택</string>
@@ -6880,8 +6880,6 @@
     <string name="xml_tag_desc_font">글꼴 스타일</string>
     <string name="xml_tag_desc_details">접을 수 있는 내용</string>
     <string name="xml_tag_desc_meta">메타 정보</string>
-    <string name="start_with_new_chat">시작 시 새 빈 채팅 만들기</string>
-    <string name="start_with_new_chat_description">활성화하면 앱을 시작할 때마다 새 빈 채팅 화면이 열리며, 더 이상 이전 채팅이 자동으로 열리지 않습니다.</string>
     <string name="memory_embedding_cloud_endpoint_error_blank">벡터 API 엔드포인트는 비워둘 수 없습니다</string>
     <string name="memory_embedding_cloud_endpoint_error_scheme">벡터 API 엔드포인트는 http:// 또는 https://로 시작해야 합니다</string>
     <string name="memory_embedding_cloud_endpoint_error_multiple_urls">벡터 API 엔드포인트에는 하나의 URL만 입력할 수 있습니다</string>

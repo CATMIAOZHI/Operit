@@ -2173,7 +2173,7 @@
           {
             "name": "initial_mode",
             "type": "string",
-            "description": "可选，初始悬浮模式：WINDOW, BALL, VOICE_BALL, FULLSCREEN, RESULT_DISPLAY, SCREEN_OCR",
+            "description": "指定要打开的模式：VOICE_BALL、FULLSCREEN（语音助手）、RESULT_DISPLAY 或 SCREEN_OCR。聊天悬浮窗与聊天悬浮球已暂时停用。",
             "required": false,
             "default": null
           },

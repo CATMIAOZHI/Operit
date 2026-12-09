@@ -1127,27 +1127,6 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         )
     }
 
-    fun createNewChatWithDraft(draft: String) {
-        invalidateCurrentComposerPrediction()
-        val trimmedDraft = draft.trim()
-        if (trimmedDraft.isBlank()) return
-
-        viewModelScope.launch {
-            showChatHistorySelector(false)
-            val previousChatId = chatHistoryDelegate.currentChatId.value
-            chatHistoryDelegate.createNewChat()
-            chatHistoryDelegate.currentChatId
-                .filter { chatId -> chatId != null && chatId != previousChatId }
-                .first()
-            messageProcessingDelegate.updateUserMessage(
-                TextFieldValue(
-                    text = trimmedDraft,
-                    selection = TextRange(trimmedDraft.length)
-                )
-            )
-        }
-    }
-
     /** [refreshWorkspace] is false for a chat shown inside Orbit, which never shows the chat page's workspace. */
     fun switchChat(chatId: String, scrollToBottom: Boolean = true, refreshWorkspace: Boolean = true) {
         invalidateCurrentComposerPrediction()
@@ -1416,9 +1395,14 @@ class ChatViewModel(private val context: Context) : ViewModel() {
                 if (summaryMessage != null) {
                     // 插入总结消息
                     chatHistoryDelegate.addSummaryMessage(
-                        summaryMessage = summaryMessage,
+                        summaryMessage = summaryMessage.let {
+                            val text = com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator
+                                .checkpoint(currentChatId, it.content)
+                            if (text === it.content) it else it.copy(content = text)
+                        },
                         beforeTimestamp = beforeTimestamp,
                         afterTimestamp = afterTimestamp,
+                        chatIdOverride = currentChatId,
                     )
 
                     messageCoordinationDelegate.refreshStableContextWindow(chatId = currentChatId)
@@ -2657,6 +2641,10 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         typography: Typography,
         moveTaskToBackOnReady: Boolean = false
     ) {
+        if (!mode.available) {
+            showToast(context.getString(R.string.floating_chat_temporarily_disabled))
+            return
+        }
         viewModelScope.launch {
             // 如果悬浮窗已经开启，则关闭它
             if (isFloatingMode.value) {
@@ -2676,7 +2664,7 @@ class ChatViewModel(private val context: Context) : ViewModel() {
                 FloatingMode.FULLSCREEN -> launchFullscreenVoiceModeWithPermissionCheck(permissionLauncher, colorScheme, typography)
                 FloatingMode.SCREEN_OCR -> launchFloatingWindowWithPermissionCheck(permissionLauncher) {
                     launchFloatingModeIn(
-                        mode = FloatingMode.WINDOW,
+                        mode = FloatingMode.SCREEN_OCR,
                         colorScheme = colorScheme,
                         typography = typography,
                         moveTaskToBackOnReady = moveTaskToBackOnReady
@@ -3442,6 +3430,10 @@ class ChatViewModel(private val context: Context) : ViewModel() {
             typography: Typography? = null,
             moveTaskToBackOnReady: Boolean = false
     ) {
+        if (!FloatingMode.WINDOW.available) {
+            showToast(context.getString(R.string.floating_chat_temporarily_disabled))
+            return
+        }
         if (!Settings.canDrawOverlays(context)) {
             openOverlayPermissionSettings()
             return

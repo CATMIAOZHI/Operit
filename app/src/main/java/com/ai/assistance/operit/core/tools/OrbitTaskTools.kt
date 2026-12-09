@@ -16,7 +16,7 @@ internal object OrbitTaskTools {
             ToolParameterSchema("action", description = "create/list/detail/update/pause/resume/cancel/run/dry_run/pending（列出在等用户答复、等核实、或最近一次运行失败的任务；waiting_for 是在等什么或失败原因，unverified_actions 是还没核实结果的操作）"),
             ToolParameterSchema("kind", description = "ASSIST（默认；填了 watch 或 script 时默认 WATCH）：使用现有工具推进事情；URL_CHANGE：网页变化预检查；WATCH：盯通知、短信、日历、阅读或脚本；GEOFENCE：进入/离开地点时唤醒，需 location", required = false),
             ToolParameterSchema("location", description = "GEOFENCE 地点 JSON：{\"name\":\"家\",\"latitude\":31.2,\"longitude\":121.4,\"radius\":200,\"transition\":\"ENTER\"}。坐标用 WGS84，不直接用地图 GCJ02/BD09。或用 {\"name\":\"家\",\"current\":true,\"radius\":200,\"transition\":\"EXIT\"} 取当前位置。radius 100-10000米，默认200；ENTER进入/EXIT离开。ONCE一次（默认）/INTERVAL每次，不填 run_at；update 传完整 location。后台监测需要精准位置和始终允许定位", required = false),
-            ToolParameterSchema("watch", description = "WATCH 必填：notifications（通知栏里还在的通知）或 notifications:包名,包名；sms 或 sms:发件人；calendar 或 calendar:天数（1-30，默认7）；reading 或 reading:章数（阅读 App 伴读，默认提前准备 20 章段评，少于一半时叫醒你补满，2-50，见 docs/reading.md）；script（同时填 script）", required = false),
+            ToolParameterSchema("watch", description = "WATCH 必填：notifications（通知栏里还在的通知）或 notifications:包名,包名；sms 或 sms:发件人；calendar 或 calendar:天数（1-30，默认7）；reading（跟着正开着的书）或 reading@ 接 orbit_reading where/books 返回的 book_id 原样照抄（只管这一本，同时读几本就每本一个，如 reading@https://www.example.com/book/123）；章数写在 @ 前，如 reading:30 或 reading:30@https://www.example.com/book/123（阅读 App 伴读，默认提前准备 20 章段评，少于一半时叫醒你补满，2-50，见 docs/reading.md）；script（同时填 script）", required = false),
             ToolParameterSchema("script", description = "watch=script 时脚本全文，最多8000字符，语言看 language。没有系统沙箱：只读，不改文件、不下单、不上传私人数据，密码和密钥不写进脚本（用 vault_proxy/vault_env）。" +
                 "sh：在手机 shell 跑，沿用 Orbit 当前的 shell 权限（含 root/Shizuku），25秒超时；每轮以 silent \"理由\" '{\"数据\":1}' 或 wake \"理由\" '{}' 结束。" +
                 "python：在本机 Ubuntu 终端用 python3 跑（要先装终端），60秒超时；每轮调用 silent(\"理由\", {\"数据\": 1}) 或 wake(\"理由\", {})，第二个参数是 dict 或 JSON 字符串。" +
@@ -323,7 +323,7 @@ internal object OrbitTaskTools {
                             else when (it.decision) {
                                 OrbitRunEntity.UNCHANGED -> context.getString(com.ai.assistance.operit.R.string.orbit_decision_unchanged)
                                 OrbitRunEntity.IN_CHAT -> context.getString(com.ai.assistance.operit.R.string.orbit_decision_in_chat, orbit.name.ifBlank { context.getString(com.ai.assistance.operit.R.string.nav_orbit) })
-                                OrbitRunEntity.SKIPPED -> com.ai.assistance.operit.features.orbit.OrbitRoutines.skippedReason(context, task)
+                                OrbitRunEntity.SKIPPED -> com.ai.assistance.operit.features.orbit.OrbitRoutines.skippedReason(context, task, it.observation)
                                 else -> it.decision
                             })
                     })

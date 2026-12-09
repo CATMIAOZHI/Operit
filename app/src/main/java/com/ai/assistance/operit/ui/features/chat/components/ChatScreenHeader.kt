@@ -87,9 +87,15 @@ fun ChatScreenHeader(
         chatHeaderHistoryIconColor: Int?,
         chatHeaderPipIconColor: Int?,
         onExitHiddenReadingAuditRun: () -> Unit,
-        onCharacterSwitcherClick: () -> Unit
+        onCharacterSwitcherClick: () -> Unit,
+        /**
+         * Set on an audit record page: back leaves the record, nothing manages the runs, and
+         * another record of the batch is picked through this.
+         */
+        onPickRecord: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val recordOnly = onPickRecord != null
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val currentChatId by actualViewModel.currentChatId.collectAsState()
@@ -98,7 +104,7 @@ fun ChatScreenHeader(
         remember { histories.map { all -> all.firstOrNull { it.id == currentChatId } }.distinctUntilChanged() }
             .collectAsState(initial = remember { histories.value.firstOrNull { it.id == currentChatId } }).value
     }
-    val isHiddenReadingAuditRun =
+    val isHiddenReadingAuditRun = recordOnly ||
         currentChat?.chatKind == ChatKind.SUBAGENT.name &&
             currentChat.isHidden &&
             (ReadingCompanionAudit.isHiddenAuditRun(currentChat.hiddenReason) ||
@@ -268,7 +274,9 @@ fun ChatScreenHeader(
                 }
             },
             onSwitchSubagent = { childChatId ->
-                if (isHiddenReadingAuditRun) {
+                if (onPickRecord != null) {
+                    onPickRecord(childChatId)
+                } else if (isHiddenReadingAuditRun) {
                     ReadingCompanionAudit.carryReturnChat(
                         fromAuditChildChatId = currentChat.id,
                         toAuditChildChatId = childChatId,
@@ -281,7 +289,7 @@ fun ChatScreenHeader(
                     actualViewModel.switchChat(childChatId, scrollToBottom = false)
                 }
             },
-            onManageSubagents = { showSubagentManager = true },
+            onManageSubagents = if (recordOnly) null else { { showSubagentManager = true } },
             reviewCount = permissionReviewCount,
             currentWindowSize = currentWindowSize,
             maxWindowSizeInK = maxWindowSizeInK,
@@ -553,7 +561,8 @@ private fun SubagentChatHeader(
     transparent: Boolean,
     onBackToParent: () -> Unit,
     onSwitchSubagent: (String) -> Unit,
-    onManageSubagents: () -> Unit,
+    /** Null on a read-only record: no button to stop, archive or restore runs. */
+    onManageSubagents: (() -> Unit)?,
     reviewCount: Int,
     currentWindowSize: Long,
     maxWindowSizeInK: Float,
@@ -608,11 +617,13 @@ private fun SubagentChatHeader(
             onClick = { showSwitcher = true },
             modifier = Modifier.weight(1f),
         )
-        SubagentManageButton(
-            hasActiveRun = hasActiveRun,
-            reviewCount = reviewCount,
-            onClick = onManageSubagents,
-        )
+        if (onManageSubagents != null) {
+            SubagentManageButton(
+                hasActiveRun = hasActiveRun,
+                reviewCount = reviewCount,
+                onClick = onManageSubagents,
+            )
+        }
         TokenUsageRing(
             currentWindowSize = currentWindowSize,
             inputTokenCount = inputTokenCount,

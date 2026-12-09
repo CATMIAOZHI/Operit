@@ -5,7 +5,6 @@
     <string name="model_selector_toggle">Mostrar seletor de modelo</string>
     <string name="model_selector_toggle_desc">Exiba o seletor de configuração de modelo na parte superior da interface de bate-papo para alternar rapidamente entre diferentes configurações de modelo</string>
     <string name="model">Modelo</string>
-    <string name="nav_ai_chat">Conversa de IA</string>
     <string name="nav_adb_commands">permissão concedida</string>
     <string name="nav_settings">configurar</string>
     <string name="nav_tool_permissions">Permissões de ferramentas</string>
@@ -421,7 +420,8 @@
     <string name="about_description">Operit AI é um aplicativo assistente inteligente que pode ajudar os usuários a usar os dispositivos com mais eficiência, fornecendo análise de interface, diálogo de chat e outras funções.</string>
     <string name="about_developer">Mantenedor: &lt;a href="https://github.com/CATMIAOZHI"&gt;Rainy&lt;/a&gt;</string>
     <string name="about_contact">Projeto original: AAswordman / Operit</string>
-    <string name="about_website">&lt;a href="https://github.com/CATMIAOZHI/orbit"&gt;GitHub: https://github.com/CATMIAOZHI/orbit&lt;/a&gt;</string>
+    <string name="about_website">&lt;a href="https://orbit.waterraincat.com"&gt;orbit.waterraincat.com&lt;/a&gt;</string>
+    <string name="official_website">Site oficial</string>
     <string name="about_copyright">© 2025 - 2026 Operit. Todos os direitos reservados.</string>
     <string name="star_on_github">Clique em uma estrela no GitHub</string>
     <string name="update_log">Registro de alterações</string>
@@ -698,8 +698,6 @@
     <string name="settings_reply_notification_desc">Enviar lembrete de notificação depois que a IA concluir a resposta</string>
     <string name="notification_ai_reply_title">Assistente de IA</string>
     <string name="notification_ai_reply_content">AI terminou de responder</string>
-    <string name="notification_permission_rationale">Para notificá-lo imediatamente após a IA concluir sua resposta, a permissão de notificação precisa ser concedida</string>
-    <string name="notification_permission_denied">Permissão de notificação negada, você não poderá receber lembretes de resposta de IA</string>
     <string name="settings_auto_accessibility">Conceder permissões de acessibilidade automaticamente</string>
     <string name="settings_auto_accessibility_desc">Após fechar, você precisa autorizar manualmente cada vez que abrir o software.</string>
     <string name="settings_section_permissions">Permissões e segurança</string>
@@ -6533,9 +6531,11 @@
     <string name="github_login_external_cancelled">Autorização do GitHub cancelada</string>
     <string name="artifact_publication_pending_review_waiting_schedule">Em revisão, aguarde o agendamento da publicação</string>
     <string name="artifact_publication_approved_waiting_schedule">Aprovado, aguarde o agendamento da publicação</string>
-    <string name="toolpkg_widget_host_label">Widget personalizado</string>
+    <string name="toolpkg_widget_host_label">Widget de plugins</string>
+    <string name="toolpkg_widget_pin">Adicionar “%1$s” à tela inicial</string>
+    <string name="toolpkg_widget_pin_unavailable">Este inicializador não conseguiu adicionar o widget. Tente um que permita adicionar widgets pelos aplicativos.</string>
+    <string name="toolpkg_widget_unavailable">Este widget está indisponível. Toque para abrir o gerenciador de pacotes e ativar o plugin.</string>
     <string name="toolpkg_widget_host_description">Após adicionar, pode ser vinculado à página de widget registrada por um plugin</string>
-    <string name="toolpkg_widget_unconfigured_title">Widget personalizado</string>
     <string name="toolpkg_widget_unconfigured_subtitle">Clique para selecionar uma página de widget registrada</string>
     <string name="toolpkg_widget_open_label">Clique para abrir</string>
     <string name="toolpkg_widget_picker_title">Selecionar widget da área de trabalho</string>
@@ -6865,8 +6865,6 @@
     <string name="xml_tag_desc_font">Estilo de texto</string>
     <string name="xml_tag_desc_details">Conteúdo recolhível</string>
     <string name="xml_tag_desc_meta">Metadados</string>
-    <string name="start_with_new_chat">Iniciar com novo chat em branco</string>
-    <string name="start_with_new_chat_description">Quando ativado, ao iniciar o aplicativo será aberto um novo chat em branco, sem reabrir o último chat automaticamente.</string>
     <string name="memory_embedding_cloud_endpoint_error_blank">O endpoint da API de vetor não pode estar vazio</string>
     <string name="memory_embedding_cloud_endpoint_error_scheme">O endpoint da API de vetor deve começar com http:// ou https://</string>
     <string name="memory_embedding_cloud_endpoint_error_multiple_urls">O endpoint da API de vetor deve conter apenas uma URL</string>

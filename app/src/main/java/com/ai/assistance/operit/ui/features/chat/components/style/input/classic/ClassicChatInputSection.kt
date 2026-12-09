@@ -50,6 +50,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import com.ai.assistance.operit.widget.LocalConsumeOrbitWidget
+import com.ai.assistance.operit.widget.LocalOrbitWidgetLaunch
+import com.ai.assistance.operit.widget.OrbitWidgetAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -103,6 +109,7 @@ import com.ai.assistance.operit.ui.features.chat.components.style.input.common.r
 import com.ai.assistance.operit.ui.features.chat.components.style.input.agent.collapseWidth
 import androidx.compose.ui.layout.onGloballyPositioned
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import com.ai.assistance.operit.data.preferences.ApiPreferences
 import com.ai.assistance.operit.data.preferences.OrbitPreferences
 import com.ai.assistance.operit.ui.features.chat.viewmodel.ChatViewModel
@@ -287,6 +294,35 @@ fun ClassicChatInputSection(
     }
     val holdArea = remember { HoldToTalkArea() }
     val keyboardDown = rememberKeyboardDown()
+    val inputFocus = remember { FocusRequester() }
+    val widgetLaunch = LocalOrbitWidgetLaunch.current
+    if (widgetLaunch != null && com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatLook.current &&
+        widgetLaunch.orbitId == chatOrbit?.id && currentChatId == chatOrbit?.chatId) {
+        val consume = LocalConsumeOrbitWidget.current
+        val visible = com.ai.assistance.operit.ui.features.chat.screens.LocalComposerRouteVisible.current
+        val keyboard = LocalSoftwareKeyboardController.current
+        val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(widgetLaunch, dictation.isActive) {
+            lifecycle.currentStateFlow.first { it.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) }
+            if (widgetLaunch.action == OrbitWidgetAction.WRITE && dictation.isActive && visible(currentChatId)) {
+                dictation.confirmNow()
+                return@LaunchedEffect
+            }
+            consume(widgetLaunch)
+            if (visible(currentChatId) && actualViewModel.composerReady(currentChatId)) {
+                when (widgetLaunch.action) {
+                    OrbitWidgetAction.DICTATE -> {
+                        if (!dictation.isActive || dictation.errorText != null) startDictation(false)
+                    }
+                    OrbitWidgetAction.WRITE -> {
+                        inputFocus.requestFocus()
+                        keyboard?.show()
+                    }
+                    else -> Unit
+                }
+            }
+        }
+    }
 
     val modelPreparingChatIds by actualViewModel.modelPreparingChatIds.collectAsState()
     val isPreparingModel = currentChatIdForPermission in modelPreparingChatIds
@@ -845,6 +881,7 @@ fun ClassicChatInputSection(
                     onValueChange = longPaste,
                     modifier = Modifier
                         .weight(1f)
+                        .focusRequester(inputFocus)
                         .then(pasteModifier)
                         .onGloballyPositioned { holdArea.field = it }
                         .heightIn(min = 24.dp)

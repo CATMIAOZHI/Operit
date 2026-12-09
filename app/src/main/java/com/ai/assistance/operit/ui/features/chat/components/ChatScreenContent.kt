@@ -171,6 +171,11 @@ fun ChatScreenContent(
         showChatFloatingDotsAnimation: Boolean = true,
         headerContent: (@Composable () -> Unit)? = null,
         configurationNotice: @Composable () -> Unit = {},
+        /**
+         * Set on an audit record page: the subagent header only goes back, or to another record of
+         * the same batch through this (the page checks it before showing it).
+         */
+        onPickRecord: ((String) -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     var headerHeight by remember { mutableStateOf(0.dp) }
@@ -718,7 +723,8 @@ fun ChatScreenContent(
                         chatHeaderHistoryIconColor = chatHeaderHistoryIconColor,
                         chatHeaderPipIconColor = chatHeaderPipIconColor,
                         onExitHiddenReadingAuditRun = onExitHiddenReadingAuditRun,
-                        onCharacterSwitcherClick = { onShowCharacterSelectorChange(true) }
+                        onCharacterSwitcherClick = { onShowCharacterSelectorChange(true) },
+                        onPickRecord = onPickRecord,
                     )
                     configurationNotice()
                 }
@@ -732,7 +738,8 @@ fun ChatScreenContent(
                         chatHeaderHistoryIconColor = chatHeaderHistoryIconColor,
                         chatHeaderPipIconColor = chatHeaderPipIconColor,
                         onExitHiddenReadingAuditRun = onExitHiddenReadingAuditRun,
-                        onCharacterSwitcherClick = { onShowCharacterSelectorChange(true) }
+                        onCharacterSwitcherClick = { onShowCharacterSelectorChange(true) },
+                        onPickRecord = onPickRecord,
                 )
                 configurationNotice()
                 ChatArea(
