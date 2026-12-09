@@ -9,10 +9,12 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.util.TypedValue
+import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.ExperimentalGlanceApi
@@ -20,10 +22,13 @@ import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
+import androidx.glance.LocalSize
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.AndroidRemoteViews
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
@@ -43,9 +48,12 @@ import com.ai.assistance.operit.ui.features.orbit.OrbitLogoDefaults
 import com.ai.assistance.operit.util.AppLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
 
 internal data class OrbitWidgetIdentity(
@@ -61,7 +69,7 @@ internal data class OrbitWidgetIdentity(
     }
 }
 
-private enum class Layout { PORTRAIT, SHORTCUTS, DASHBOARD }
+internal enum class OrbitShortcutLayout { PORTRAIT, SHORTCUTS, DASHBOARD }
 
 abstract class OrbitWidgetReceiver : GlanceAppWidgetReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -70,13 +78,13 @@ abstract class OrbitWidgetReceiver : GlanceAppWidgetReceiver() {
 }
 
 class OrbitPortraitReceiver : OrbitWidgetReceiver() {
-    override val glanceAppWidget: GlanceAppWidget = OrbitWidget(Layout.PORTRAIT)
+    override val glanceAppWidget: GlanceAppWidget = OrbitWidget(OrbitShortcutLayout.PORTRAIT)
 }
 class OrbitShortcutsReceiver : OrbitWidgetReceiver() {
-    override val glanceAppWidget: GlanceAppWidget = OrbitWidget(Layout.SHORTCUTS)
+    override val glanceAppWidget: GlanceAppWidget = OrbitWidget(OrbitShortcutLayout.SHORTCUTS)
 }
 class OrbitDashboardReceiver : OrbitWidgetReceiver() {
-    override val glanceAppWidget: GlanceAppWidget = OrbitWidget(Layout.DASHBOARD)
+    override val glanceAppWidget: GlanceAppWidget = OrbitWidget(OrbitShortcutLayout.DASHBOARD)
 }
 
 /** Wake only placed widgets when their displayed profile changes outside a Glance session. */
@@ -97,22 +105,31 @@ internal suspend fun updateOrbitWidgets(context: Context) {
     }
 }
 
-private class OrbitWidget(private val layout: Layout) : GlanceAppWidget() {
+private class OrbitWidget(private val layout: OrbitShortcutLayout) : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Responsive(when (layout) {
+        OrbitShortcutLayout.PORTRAIT -> setOf(DpSize(110.dp, 110.dp), DpSize(136.dp, 148.dp))
+        OrbitShortcutLayout.SHORTCUTS -> setOf(DpSize(250.dp, 40.dp), DpSize(280.dp, 60.dp))
+        OrbitShortcutLayout.DASHBOARD -> setOf(DpSize(250.dp, 110.dp), DpSize(300.dp, 146.dp), DpSize(320.dp, 176.dp))
+    })
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         if (!OperitApplication.isMainDataAccessAllowed(context)) return
         val profile = OrbitPreferences.getInstance(context).settingsFlow.map(OrbitWidgetIdentity::from).distinctUntilChanged()
         suspend fun render(identity: OrbitWidgetIdentity) = identity to avatarThumbnail(context, identity)
         val initial = render(profile.first())
-        provideContent {
-            // update() reuses a live Glance composition. Observe subsequent identity changes there.
-            val rendered by remember { profile.map { if (it == initial.first) initial else render(it) } }.collectAsState(initial)
-            WidgetContent(context, layout, rendered.first, rendered.second)
+        coroutineScope {
+            // A responsive widget composes more than one size. Decode each avatar once per session.
+            val pictures = profile.map { if (it == initial.first) initial else render(it) }
+                .stateIn(this, SharingStarted.Lazily, initial)
+            provideContent {
+                val rendered by pictures.collectAsState()
+                WidgetContent(context, layout, rendered.first, rendered.second)
+            }
         }
     }
 }
 
 /** A still image of at most 144 × 144 pixels crosses the launcher binder, including for a live pet. */
-private suspend fun avatarThumbnail(context: Context, profile: OrbitWidgetIdentity): Bitmap = withContext(Dispatchers.IO) {
+internal suspend fun avatarThumbnail(context: Context, profile: OrbitWidgetIdentity): Bitmap = withContext(Dispatchers.IO) {
     val side = 144
     val drawable = profile.picture?.let { picture ->
         OperitApplication.globalImageLoader.execute(
@@ -124,8 +141,8 @@ private suspend fun avatarThumbnail(context: Context, profile: OrbitWidgetIdenti
     val canvas = Canvas(bitmap)
     val radius = side / 2f
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-    canvas.drawCircle(radius, radius, radius, paint)
     if (drawable != null && drawable.intrinsicWidth > 0 && drawable.intrinsicHeight > 0) {
+        canvas.drawCircle(radius, radius, radius, paint)
         val width = drawable.intrinsicWidth
         val height = drawable.intrinsicHeight
         val scale = if (profile.pet) side * 0.84f / maxOf(width, height) else side.toFloat() / minOf(width, height)
@@ -135,8 +152,8 @@ private suspend fun avatarThumbnail(context: Context, profile: OrbitWidgetIdenti
         drawable.mutate().setBounds(0, 0, width, height)
         drawable.draw(canvas)
     } else {
-        canvas.scale(side / 36f, side / 36f)
-        canvas.translate(6f, 6f)
+        canvas.scale(side / 32f, side / 32f)
+        canvas.translate(4f, 4f)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1.8f
         paint.strokeCap = Paint.Cap.ROUND
@@ -163,56 +180,83 @@ private enum class Shortcut(val action: OrbitWidgetAction, val icon: Int, val la
 
 @OptIn(ExperimentalGlanceApi::class)
 @Composable
-private fun WidgetContent(context: Context, layout: Layout, profile: OrbitWidgetIdentity, avatar: Bitmap) {
+internal fun WidgetContent(context: Context, layout: OrbitShortcutLayout, profile: OrbitWidgetIdentity, avatar: Bitmap) {
     fun click(action: OrbitWidgetAction) = actionStartActivity(OrbitWidgetLaunch(action, profile.id).intent(context))
     val open = click(if (profile.id == null) OrbitWidgetAction.OPEN else OrbitWidgetAction.CHAT)
     val card = GlanceModifier.fillMaxSize().background(ImageProvider(R.drawable.orbit_widget_card), ContentScale.FillBounds)
     val name = if (profile.id != null) profile.name.ifBlank { context.getString(R.string.nav_orbit) }
         else context.getString(if (profile.paused) R.string.orbit_run_paused else R.string.orbit_create)
-    val style = TextStyle(color = ColorProvider(R.color.orbit_widget_ink), fontSize = 16.sp, fontWeight = FontWeight.Bold)
-    if (layout == Layout.PORTRAIT || profile.id == null) {
-        if (layout == Layout.SHORTCUTS) {
-            Row(card.clickable(open).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Image(ImageProvider(avatar), null, GlanceModifier.size(36.dp))
+    val size = LocalSize.current
+    val height = size.height
+    val dashboard = layout == OrbitShortcutLayout.DASHBOARD
+    val roomy = when (layout) {
+        OrbitShortcutLayout.SHORTCUTS -> height >= 60.dp && size.width >= 280.dp
+        OrbitShortcutLayout.PORTRAIT -> height >= 146.dp
+        OrbitShortcutLayout.DASHBOARD -> height >= 146.dp && size.width >= 300.dp
+    }
+    val tallPanel = dashboard && height >= 176.dp && size.width >= 320.dp
+    val nameSize = if (roomy) 20 else 17
+    val style = TextStyle(color = ColorProvider(R.color.orbit_widget_ink), fontSize = nameSize.sp,
+        fontWeight = FontWeight.Bold)
+    if (layout == OrbitShortcutLayout.PORTRAIT || profile.id == null) {
+        if (layout == OrbitShortcutLayout.SHORTCUTS) {
+            Row(card.clickable(open).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                WidgetAvatar(avatar, if (roomy) 48 else 36)
                 Spacer(GlanceModifier.width(8.dp))
                 Text(name, style = style, maxLines = 1)
             }
         } else {
-            Column(card.clickable(open).padding(6.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Image(ImageProvider(avatar), null, GlanceModifier.size(54.dp))
-                Spacer(GlanceModifier.height(4.dp))
-                Text(name, style = style, maxLines = 1)
+            Box(card.clickable(open).padding(6.dp), contentAlignment = Alignment.Center) {
+                // The launcher measures the name first, including after a font change with the app closed.
+                val portrait = RemoteViews(context.packageName, R.layout.orbit_widget_portrait).apply {
+                    setImageViewBitmap(R.id.orbit_widget_portrait_image, avatar)
+                    setTextViewText(R.id.orbit_widget_portrait_name, name)
+                    setTextViewTextSize(R.id.orbit_widget_portrait_name, TypedValue.COMPLEX_UNIT_SP, nameSize.toFloat())
+                }
+                AndroidRemoteViews(portrait, GlanceModifier.fillMaxWidth().height(if (roomy) 128.dp else 91.dp))
             }
         }
         return
     }
-    Column(card.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    val face = when { tallPanel -> 68; roomy && dashboard -> 58; roomy -> 48; else -> 36 }
+    val buttonSize = if (tallPanel) 48.dp else if (roomy) 44.dp else 36.dp
+    val target = if (tallPanel) 56 else if (roomy) 52 else 40
+    val inset = if (dashboard && roomy) 16.dp else 12.dp
+    val vertical = when { !dashboard -> 0.dp; tallPanel -> 18.dp; roomy -> 16.dp; else -> 8.dp }
+    Column(card.padding(horizontal = inset, vertical = vertical), verticalAlignment = Alignment.CenterVertically) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(GlanceModifier.defaultWeight().height(40.dp).clickable(open), verticalAlignment = Alignment.CenterVertically) {
-                Image(ImageProvider(avatar), null, GlanceModifier.size(36.dp))
-                Spacer(GlanceModifier.width(6.dp))
+            Row(GlanceModifier.defaultWeight().height(maxOf(face, target).dp).clickable(open), verticalAlignment = Alignment.CenterVertically) {
+                WidgetAvatar(avatar, face)
+                Spacer(GlanceModifier.width(if (roomy) 10.dp else 8.dp))
                 Text(name, style = style, maxLines = 1)
             }
             for (button in listOf(Shortcut.Voice, Shortcut.Write)) {
-                Box(GlanceModifier.size(44.dp, 40.dp).clickable(click(button.action)), contentAlignment = Alignment.Center) {
-                    Box(GlanceModifier.size(36.dp).background(ImageProvider(R.drawable.orbit_widget_pill), ContentScale.FillBounds),
+                Box(GlanceModifier.size((target + 2).dp, target.dp).clickable(click(button.action)), contentAlignment = Alignment.Center) {
+                    Box(GlanceModifier.size(buttonSize).background(ImageProvider(R.drawable.orbit_widget_pill), ContentScale.FillBounds),
                         contentAlignment = Alignment.Center) {
-                        Image(ImageProvider(button.icon), context.getString(button.label), GlanceModifier.size(20.dp))
+                        Image(ImageProvider(button.icon), context.getString(button.label), GlanceModifier.size(if (roomy) 23.dp else 20.dp))
                     }
                 }
             }
         }
-        if (layout == Layout.DASHBOARD) {
-            Spacer(GlanceModifier.height(10.dp))
-            Row(GlanceModifier.fillMaxWidth().height(42.dp)
+        if (dashboard) {
+            Spacer(GlanceModifier.defaultWeight())
+            Row(GlanceModifier.fillMaxWidth().height(if (tallPanel) 56.dp else if (roomy) 52.dp else 42.dp)
                 .background(ImageProvider(R.drawable.orbit_widget_pill), ContentScale.FillBounds)) {
                 for (tab in listOf(Shortcut.Chat, Shortcut.Feed, Shortcut.Ideas, Shortcut.Goals, Shortcut.Builds)) {
                     Box(GlanceModifier.defaultWeight().fillMaxHeight().clickable(click(tab.action)), contentAlignment = Alignment.Center) {
-                        Image(ImageProvider(tab.icon), context.getString(tab.label), GlanceModifier.size(21.dp))
+                        Image(ImageProvider(tab.icon), context.getString(tab.label), GlanceModifier.size(if (roomy) 25.dp else 21.dp))
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun WidgetAvatar(avatar: Bitmap, size: Int) {
+    Box(GlanceModifier.size(size.dp).background(ImageProvider(R.drawable.orbit_widget_avatar_plate), ContentScale.FillBounds),
+        contentAlignment = Alignment.Center) {
+        Image(ImageProvider(avatar), null, GlanceModifier.fillMaxSize())
     }
 }
