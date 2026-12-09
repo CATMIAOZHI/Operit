@@ -8,6 +8,7 @@
     <string name="orbit_widget_dashboard_description">写消息、用语音转文字，或打开对话、动态、点子、目标和构建。</string>
     <string name="orbit_widget_write">写消息</string>
     <color name="orbit_widget_surface">#FFFFFF</color>
+    <color name="orbit_widget_avatar_plate">#F0EAF8</color>
     <color name="orbit_widget_control">#F0F0F2</color>
     <color name="orbit_widget_ink">#28282C</color>
     <color name="orbit_widget_secondary">#626269</color>
@@ -19,11 +20,12 @@
     <string name="orbit_widget_goals_description">查看进行中的目标和任务进度，轻点打开目标。</string>
     <string name="orbit_widget_updated">%1$s 更新</string>
     <string name="orbit_widget_refresh">刷新本地列表</string>
-    <string name="orbit_widget_locked">内容已锁定，轻点进入 Orbit</string>
-    <string name="orbit_widget_resume">Orbit 已暂停，轻点选择 Orbit</string>
-    <string name="orbit_widget_start">轻点创建你的 Orbit</string>
-    <string name="orbit_widget_load_error">暂时无法读取，轻点刷新重试</string>
-    <string name="orbit_widget_no_ideas">还没有点子，轻点打开点子页</string>
-    <string name="orbit_widget_no_posts">还没有动态，轻点打开动态页</string>
-    <string name="orbit_widget_no_goals">还没有进行中的目标，轻点打开目标页</string>
+    <string name="orbit_widget_locked">内容已锁定</string>
+    <string name="orbit_widget_resume">Orbit 已暂停</string>
+    <string name="orbit_widget_start">还没有 Orbit</string>
+    <string name="orbit_widget_load_error">暂时无法读取</string>
+    <string name="orbit_widget_no_ideas">还没有点子</string>
+    <string name="orbit_widget_no_posts">还没有动态</string>
+    <string name="orbit_widget_no_goals">暂无进行中的目标</string>
+    <string name="orbit_widget_open_tab">打开%1$s</string>
 </resources>
