@@ -29,7 +29,7 @@ class CollaborationCoordinator private constructor(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val core get() = ChatRuntimeHolder.getInstance(appContext).getCore(ChatRuntimeSlot.MAIN)
     private val runner get() = SubagentCoordinator.getInstance(appContext)
-    private var state = store.loadIndex().let { loaded ->
+    @Volatile private var state = store.loadIndex().let { loaded ->
         // Mail saved before envelopes carried a sender ID gets it now. Unread mail keeps its sender
         // from being archived, so the live agent at that path is the one that wrote it.
         val liveChat = loaded.agents.filterNot { it.archived }.associate { (it.rootChatId to it.path) to it.chatId }
@@ -939,6 +939,10 @@ class CollaborationCoordinator private constructor(context: Context) {
         private const val WAKE_RETRY_MS = 2_000L
         private val MESSAGE_ID = Regex("^Message ID: ([0-9a-f-]{36})$", RegexOption.MULTILINE)
         @Volatile private var instance: CollaborationCoordinator? = null
+        /** No running children can exist before this process has started the coordinator. */
+        internal fun checkpoint(chatId: String, summary: String): String =
+            instance?.state?.let { CollaborationCheckpoint.withRunningChildren(chatId, summary, it.agents) } ?: summary
+
         fun getInstance(context: Context): CollaborationCoordinator =
             instance ?: synchronized(this) {
                 instance ?: CollaborationCoordinator(context.applicationContext).also { instance = it }

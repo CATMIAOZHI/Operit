@@ -264,6 +264,25 @@ object ImagePoolManager {
         }
     }
 
+    /** Size of this registered model input, without decoding it or opening a source path. */
+    fun base64Length(id: String): Long? {
+        if (!isSimplePoolCacheId(id)) return null
+        val dir = synchronized(this) {
+            imagePool[id]?.let { return it.base64.length.toLong() }
+            cacheDir ?: return null
+        }
+        return File(dir, "$id.dat").length().takeIf { it > 0 && File(dir, "$id.meta").isFile }
+    }
+
+    /** Exported backups contain the original encoded bytes. For legacy sources this is an
+     * estimate before resizing. A single unusual source cannot evict a whole history by size alone. */
+    fun sourceBase64Length(path: String): Long? {
+        val file = File(path)
+        if (!file.isFile) return null
+        val bytes = file.length().takeIf { it > 0 } ?: return null
+        return (bytes.coerceAtMost(12L shl 20) + 2) / 3 * 4
+    }
+
     @Synchronized
     fun getImage(id: String): ImageData? {
         imagePool[id]?.let {

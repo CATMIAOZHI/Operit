@@ -160,22 +160,25 @@ class ChatRecallRepository internal constructor(
             }
         }
         if (filterAssistantThinking) {
+            val searching = id == null && query.isNotBlank()
+            val literal = args["literal"] == "true" || recallUsesLiteral(query)
+            val terms = if (!searching) emptyList() else if (literal) listOf(query.trim())
+                else query.trim().split(Regex("\\s+"))
             suspend fun clean(item: JSONObject, start: Int, limit: Int) {
                 val messageId = item.optLong("message_id", item.optLong("id"))
                 if (messageId <= 0) return
-                val raw = readPart(messageId, 0, 1)
-                if (raw == null) {
+                val head = if (searching && messageId >= minimumMessageId) scope().let { (mode, ids) ->
+                    dao.readRecallHead(messageId, minimumTimestamp, mode, ids)
+                } else null
+                val sender = if (searching) head?.sender else readPart(messageId, 0, 1)?.sender
+                if (sender == null) {
                     item.remove("content"); item.remove("excerpt")
                     item.put("unavailable", true)
                     return
                 }
-                val terms = if (id == null && query.isNotBlank()) {
-                    if (args["literal"] == "true" || recallUsesLiteral(query)) listOf(query.trim())
-                    else query.trim().split(Regex("\\s+"))
-                } else emptyList()
-                val page = RecallEvidenceReader.read({ readBytes(messageId, it) },
-                    raw.sender in setOf("ai", "assistant"), includeThinking, start, limit, terms,
-                    fts=args["literal"]!="true" && !recallUsesLiteral(query))
+                val page = RecallEvidenceReader.read({ offset ->
+                    if (offset == 0L && head != null) head.bytes else readBytes(messageId, offset)
+                }, sender in setOf("ai", "assistant"), includeThinking, start, limit, terms, fts = !literal)
                 if (page == null) {
                     item.remove("content"); item.remove("excerpt")
                     item.put("unavailable", true)

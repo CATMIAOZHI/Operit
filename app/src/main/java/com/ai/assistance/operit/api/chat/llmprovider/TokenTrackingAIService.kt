@@ -72,6 +72,12 @@ class TokenTrackingAIService(
 ) : AIService {
 
     private val appContext: Context = context.applicationContext
+    private val mediaBudget = when (delegate) {
+        is OpenAIProvider -> delegate.mediaBudget
+        is ClaudeProvider -> delegate.mediaBudget
+        is GeminiProvider -> delegate.mediaBudget
+        else -> null
+    }
 
     override val inputTokenCount: Int get() = delegate.inputTokenCount
     override val cachedInputTokenCount: Int get() = delegate.cachedInputTokenCount
@@ -83,10 +89,21 @@ class TokenTrackingAIService(
     override fun cancelStreaming() = delegate.cancelStreaming()
     override suspend fun getModelsList(context: Context): Result<List<ModelOption>> =
         delegate.getModelsList(context)
+
+    override suspend fun prepareInputHistory(history: List<PromptTurn>): List<PromptTurn> {
+        val budget = mediaBudget ?: return history
+        if (history is MediaRequestBudget.Prepared && history.owner === budget) return history
+        return withContext(kotlinx.coroutines.Dispatchers.IO) { budget.prepare(history) }
+    }
     override suspend fun calculateInputTokens(
         chatHistory: List<PromptTurn>,
         availableTools: List<ToolPrompt>?,
-    ): Int = delegate.calculateInputTokens(chatHistory, availableTools)
+    ): Int {
+        val sent = prepareInputHistory(chatHistory)
+        val prepared = sent as? MediaRequestBudget.Prepared
+        val text = delegate.calculateInputTokens(prepared?.measuredHistory ?: sent, availableTools)
+        return (text.toLong() + (prepared?.extraTokens ?: 0)).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    }
 
     override fun release() = delegate.release()
 
@@ -109,13 +126,14 @@ class TokenTrackingAIService(
         if (orbitTag != null) {
             com.ai.assistance.operit.features.orbit.OrbitQuota.checkAllowed(appContext, orbitTag)
         }
-        val meter = orbitTag?.let { OrbitMeter(chatHistory, availableTools) }
+        val sentHistory = prepareInputHistory(chatHistory)
+        val meter = orbitTag?.let { OrbitMeter(sentHistory, availableTools) }
         val request = newRequest(statsCategory)
         meter?.let { m -> request.meteredInputTokens = { m.input } }
         val delegateStream =
             delegate.sendMessage(
                 context = context,
-                chatHistory = chatHistory,
+                chatHistory = sentHistory,
                 modelParameters = modelParameters,
                 enableThinking = enableThinking,
                 stream = stream,

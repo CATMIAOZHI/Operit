@@ -426,7 +426,7 @@ class MCPBridgeClient(private val context: Context, private val serviceName: Str
     }
 
     /** Call a tool on the MCP service - 返回完整的响应（包括 success, result, error） */
-    suspend fun callTool(method: String, params: JSONObject): JSONObject? =
+    suspend fun callTool(method: String, params: JSONObject, repeatable: Boolean = false): JSONObject? =
             withContext(Dispatchers.IO) {
                 try {
                     // Connect if not connected
@@ -446,66 +446,17 @@ class MCPBridgeClient(private val context: Context, private val serviceName: Str
                         }
                     }
 
-                    // Build parameters
-                    val callParams =
-                            JSONObject().apply {
-                                put("method", method)
-                                put("params", params)
-                                put("name", serviceName)
-                                put("id", UUID.randomUUID().toString())
-                            }
-
-                    // Build command
-                    val command = buildToolCallCommand(name = serviceName, method = method, params = params)
-
-                    // Send command
-                    val response = MCPBridge.sendCommand(context, command)
-
-                    if (response == null) {
-                        // 如果响应为空，返回一个包含错误信息的对象
-                        return@withContext JSONObject().apply {
-                            put("success", false)
-                            put("error", JSONObject().apply {
-                                put("code", -1)
-                                put("message", context.getString(R.string.mcp_bridge_cannot_connect_or_no_response))
-                            })
-                        }
-                    }
-
-                    // 返回完整的响应（包括 success, result, error）
-                    if (response.optBoolean("success", false)) {
-                        return@withContext response
-                    } else {
-                        val errorMsg =
-                                response.optJSONObject("error")?.optString("message")
-                                        ?: "Unknown error"
-
-                        // Check for connection errors and handle reconnection
-                        if (errorMsg.contains("not available") ||
-                                        errorMsg.contains("not connected") ||
-                                        errorMsg.contains("connection closed") ||
-                                        errorMsg.contains("timeout")
-                        ) {
-                            AppLogger.w(TAG, "检测到连接错误: $errorMsg, 标记为已断开")
-                            isConnected.set(false)
-
-                            // Try to reconnect once
-                            AppLogger.d(TAG, "尝试立即重新连接")
-                            if (connect()) {
-                                // If reconnect succeeds, try the call again (one retry)
-                                AppLogger.d(TAG, "重新连接成功，重试工具调用")
-                                val retryCommand = JSONObject(command.toString())
-                                val retryResponse = MCPBridge.sendCommand(context, retryCommand)
-
-                                if (retryResponse != null) {
-                                    return@withContext retryResponse
-                                }
-                            }
-                        }
-
-                        AppLogger.e(TAG, "工具调用错误: $errorMsg")
-                        return@withContext response
-                    }
+                    recoverMcpCall(
+                        serviceName, repeatable,
+                        send = { writing -> MCPBridge.sendCommand(context,
+                            buildToolCallCommand(name = serviceName, method = method, params = params), onWriting = writing) },
+                        invalidate = { isConnected.set(false) },
+                        reconnect = { connect() },
+                        unavailable = context.getString(R.string.mcp_bridge_cannot_connect_or_no_response),
+                        unknown = context.getString(R.string.mcp_bridge_unknown_outcome),
+                    )
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     AppLogger.e(TAG, "Error calling tool $method: ${e.message}", e)
                     // Mark as disconnected on exception
@@ -526,14 +477,14 @@ class MCPBridgeClient(private val context: Context, private val serviceName: Str
     }
 
     /** Synchronous tool call with Map */
-    fun callToolSync(method: String, params: Map<String, Any>): JSONObject? {
+    fun callToolSync(method: String, params: Map<String, Any>, repeatable: Boolean = false): JSONObject? {
         val paramsJson = JSONObject()
         params.forEach { (key, value) -> 
             // 将值转换为正确的 JSON 类型
             val jsonValue = convertToJsonType(value)
             paramsJson.put(key, jsonValue)
         }
-        return callToolSync(method, paramsJson)
+        return kotlinx.coroutines.runBlocking { callTool(method, paramsJson, repeatable) }
     }
 
     /**

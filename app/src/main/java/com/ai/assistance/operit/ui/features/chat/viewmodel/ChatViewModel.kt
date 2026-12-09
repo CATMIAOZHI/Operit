@@ -1395,9 +1395,14 @@ class ChatViewModel(private val context: Context) : ViewModel() {
                 if (summaryMessage != null) {
                     // 插入总结消息
                     chatHistoryDelegate.addSummaryMessage(
-                        summaryMessage = summaryMessage,
+                        summaryMessage = summaryMessage.let {
+                            val text = com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator
+                                .checkpoint(currentChatId, it.content)
+                            if (text === it.content) it else it.copy(content = text)
+                        },
                         beforeTimestamp = beforeTimestamp,
                         afterTimestamp = afterTimestamp,
+                        chatIdOverride = currentChatId,
                     )
 
                     messageCoordinationDelegate.refreshStableContextWindow(chatId = currentChatId)
