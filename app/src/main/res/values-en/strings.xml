@@ -5020,6 +5020,9 @@
     <string name="voice_assistant_widget_description">Quick launch Operit voice assistant</string>
     <string name="voice_assistant_widget_title">Voice Assistant</string>
     <string name="toolpkg_widget_host_label">Plugin Widget</string>
+    <string name="toolpkg_widget_pin">Add “%1$s” to the home screen</string>
+    <string name="toolpkg_widget_pin_unavailable">This launcher couldn’t add the widget. Try a launcher that supports adding widgets from apps.</string>
+    <string name="toolpkg_widget_unavailable">This widget is unavailable. Tap to open Package Manager and enable its plugin.</string>
     <string name="toolpkg_widget_host_description">Add it and bind it to a widget page registered by a plugin</string>
     <string name="toolpkg_widget_unconfigured_subtitle">Tap to choose a registered widget page</string>
     <string name="toolpkg_widget_open_label">Tap to open</string>

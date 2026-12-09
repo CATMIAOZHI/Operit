@@ -5365,6 +5365,9 @@
     <string name="voice_assistant_widget_description">快速启动 Operit 语音助手</string>
     <string name="voice_assistant_widget_title">语音助手</string>
     <string name="toolpkg_widget_host_label">ToolPkg 插件小部件</string>
+    <string name="toolpkg_widget_pin">将「%1$s」添加到桌面</string>
+    <string name="toolpkg_widget_pin_unavailable">当前桌面无法添加此小部件。可换用支持从应用添加小部件的桌面。</string>
+    <string name="toolpkg_widget_unavailable">小部件暂不可用。点此打开包管理器，启用它的插件。</string>
     <string name="toolpkg_widget_host_description">添加后可绑定到某个插件注册的小组件页面</string>
     <string name="toolpkg_widget_unconfigured_subtitle">点击选择一个已注册的小组件页面</string>
     <string name="toolpkg_widget_open_label">点击打开</string>

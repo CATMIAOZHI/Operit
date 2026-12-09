@@ -6694,6 +6694,9 @@
     <string name="artifact_publication_pending_review_waiting_schedule">Sedang ditinjau, harap tunggu jadwal rilis</string>
     <string name="artifact_publication_approved_waiting_schedule">Disetujui, harap tunggu jadwal rilis</string>
     <string name="toolpkg_widget_host_label">Widget Plugin</string>
+    <string name="toolpkg_widget_pin">Tambahkan “%1$s” ke layar utama</string>
+    <string name="toolpkg_widget_pin_unavailable">Peluncur ini tidak dapat menambahkan widget. Coba peluncur yang mendukung penambahan widget dari aplikasi.</string>
+    <string name="toolpkg_widget_unavailable">Widget ini tidak tersedia. Ketuk untuk membuka pengelola paket dan mengaktifkan pluginnya.</string>
     <string name="toolpkg_widget_host_description">Setelah ditambahkan, dapat diikat ke halaman widget yang didaftarkan oleh plugin</string>
     <string name="toolpkg_widget_unconfigured_subtitle">Klik untuk memilih halaman widget yang sudah terdaftar</string>
     <string name="toolpkg_widget_open_label">Klik untuk Membuka</string>

@@ -6762,6 +6762,9 @@
     <string name="artifact_publication_pending_review_waiting_schedule">En revisión, espera la programación de publicación</string>
     <string name="artifact_publication_approved_waiting_schedule">Aprobado, espera la programación de publicación</string>
     <string name="toolpkg_widget_host_label">Widget de complementos</string>
+    <string name="toolpkg_widget_pin">Añadir «%1$s» a la pantalla de inicio</string>
+    <string name="toolpkg_widget_pin_unavailable">Este lanzador no pudo añadir el widget. Prueba uno que permita añadir widgets desde las aplicaciones.</string>
+    <string name="toolpkg_widget_unavailable">El widget no está disponible. Toca para abrir el gestor de paquetes y activar su complemento.</string>
     <string name="toolpkg_widget_host_description">Después de añadirlo, se puede vincular a la página de widget registrada por un plugin</string>
     <string name="toolpkg_widget_unconfigured_subtitle">Toca para seleccionar una página de widget registrada</string>
     <string name="toolpkg_widget_open_label">Tocar para abrir</string>

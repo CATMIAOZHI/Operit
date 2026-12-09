@@ -9,6 +9,7 @@
     android:updatePeriodMillis="0"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen"
+    android:widgetFeatures="hide_from_picker"
     android:description="@string/toolpkg_widget_host_description"
     android:previewImage="@drawable/toolpkg_widget_preview"
     android:configure="com.ai.assistance.operit.widget.ToolPkgDesktopWidgetConfigActivity" />
