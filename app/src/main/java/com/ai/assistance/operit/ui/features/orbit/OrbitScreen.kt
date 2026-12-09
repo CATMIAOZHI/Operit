@@ -1,5 +1,10 @@
 package com.ai.assistance.operit.ui.features.orbit
 
+import com.ai.assistance.operit.widget.LocalConsumeOrbitWidget
+import com.ai.assistance.operit.widget.LocalOrbitWidgetLaunch
+import com.ai.assistance.operit.widget.OrbitWidgetAction
+import com.ai.assistance.operit.widget.OrbitWidgetLaunch
+
 import androidx.compose.animation.animateContentSize
 import android.Manifest
 import android.net.Uri
@@ -306,6 +311,15 @@ private fun OrbitScreenContent(
     // It stays up while setup runs, even after the new Orbit is saved, until every step is done.
     val setupRunning by com.ai.assistance.operit.features.orbit.OrbitSetup.inProgress.collectAsState()
     var showSetup by rememberSaveable { mutableStateOf(!com.ai.assistance.operit.features.orbit.OrbitSetup.skipped(context)) }
+    val widgetLaunch = LocalOrbitWidgetLaunch.current
+    val consumeWidget = LocalConsumeOrbitWidget.current
+    var showRoleCards by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(widgetLaunch, activeOrbitId, setupRunning) {
+        if (widgetLaunch != null && (activeOrbitId == null || setupRunning || loadedSettings.active?.deleting == true)) {
+            if (!showRoleCards && loadedSettings.orbits.isEmpty()) showSetup = true
+            consumeWidget(widgetLaunch)
+        }
+    }
     // A setup the app was closed in the middle of is undone first, then the setup page runs again.
     var recovering by remember { mutableStateOf(com.ai.assistance.operit.features.orbit.OrbitSetup.interrupted(context)) }
     if (recovering) LaunchedEffect(Unit) {
@@ -341,7 +355,6 @@ private fun OrbitScreenContent(
         com.ai.assistance.operit.ui.main.MarkLaunchReadyAfterFrame()
         LetGoOfShareWithoutOrbit()
         // The role card library slides in over the list, like Orbit's other pages.
-        var showRoleCards by rememberSaveable { mutableStateOf(false) }
         Box(Modifier.fillMaxSize()) {
             // The covered list is not read out or reachable by a screen reader.
             Box(Modifier.fillMaxSize().then(if (showRoleCards) Modifier.clearAndSetSemantics { } else Modifier)) {
@@ -466,6 +479,14 @@ private fun OrbitQuotaPauseNotice(orbit: OrbitProfile) {
     }
 }
 
+private fun OrbitWidgetAction.tab() = when (this) {
+    OrbitWidgetAction.FEED -> OrbitTab.FEED
+    OrbitWidgetAction.IDEAS -> OrbitTab.IDEAS
+    OrbitWidgetAction.GOALS -> OrbitTab.GOALS
+    OrbitWidgetAction.BUILDS -> OrbitTab.BUILDS
+    else -> OrbitTab.CHAT
+}
+
 @Composable
 private fun OrbitChatPage(
     orbit: OrbitProfile,
@@ -476,6 +497,13 @@ private fun OrbitChatPage(
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
+    val widgetLaunch = LocalOrbitWidgetLaunch.current
+    val consumeWidget = LocalConsumeOrbitWidget.current
+    val entryTab = widgetLaunch?.takeIf { it.orbitId == orbit.id && !orbit.deleting }?.action?.tab()
+    var composerLaunch by remember(orbit.id) { mutableStateOf<OrbitWidgetLaunch?>(null) }
+    val leaveGuard = remember(orbit.id) { OrbitLeaveGuard() }
+    val cardLeaveGuard = remember(orbit.id) { OrbitLeaveGuard() }
+    var widgetRoot by remember(orbit.id) { mutableStateOf<OrbitTab?>(null) }
     var showProfile by rememberSaveable(orbit.id) { mutableStateOf(false) }
     // The chat screen's own view model (same owner, same key), for quoting a post above its input box.
     val chatViewModel: com.ai.assistance.operit.ui.features.chat.viewmodel.ChatViewModel =
@@ -582,7 +610,7 @@ private fun OrbitChatPage(
     // Which of Orbit's chats is shown: the main chat or a side chat, at first the one shown last.
     // A deleted side chat falls back to main.
     var talkChatId by rememberSaveable(orbit.id) {
-        mutableStateOf(com.ai.assistance.operit.features.orbit.OrbitLastChat.get(context, orbit.id) ?: orbit.chatId)
+        mutableStateOf(if (entryTab == OrbitTab.CHAT) orbit.chatId else com.ai.assistance.operit.features.orbit.OrbitLastChat.get(context, orbit.id) ?: orbit.chatId)
     }
     // A side chat made a moment ago may not be in the settings yet; keep showing it meanwhile.
     var justCreatedChatId by remember(orbit.id) { mutableStateOf<String?>(null) }
@@ -655,9 +683,6 @@ private fun OrbitChatPage(
     LaunchedEffect(wide) { if (wide) showChats = false }
     // The tablet sidebar's search covers the whole page, chat included.
     var sidebarSearch by remember(orbit.id) { mutableStateOf(false) }
-    // Pages that must not just vanish (an unsaved edit) are asked before a sidebar pick closes them.
-    val leaveGuard = remember(orbit.id) { OrbitLeaveGuard() }
-    val cardLeaveGuard = remember(orbit.id) { OrbitLeaveGuard() }
     // The search inside the chat on screen, opened from the round button at the top right.
     var chatSearchOpen by remember(orbit.id) { mutableStateOf(false) }
     // Outlives a message's menu, so keeping a message finishes after the menu closes.
@@ -854,7 +879,8 @@ private fun OrbitChatPage(
         }
     }
     // The bottom tabs. The chat stays composed under the other tabs so going back never reloads it.
-    var tab by rememberSaveable(orbit.id) { mutableStateOf(OrbitTab.CHAT) }
+    var tab by rememberSaveable(orbit.id) { mutableStateOf(entryTab ?: OrbitTab.CHAT) }
+    var pageTab by rememberSaveable(orbit.id) { mutableStateOf(entryTab?.takeUnless { it == OrbitTab.CHAT } ?: OrbitTab.FEED) }
     // A file or text shared to the app from elsewhere goes into the input box of the chat open
     // here, as if the user had picked it; they finish the message and decide whether to send.
     val sharedFiles by com.ai.assistance.operit.ui.main.SharedFileHandler.sharedFiles.collectAsState()
@@ -901,6 +927,44 @@ private fun OrbitChatPage(
     // on a tab cannot drop an unsaved edit.
     var editingFile by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
     var filesVersion by remember(orbit.id) { mutableStateOf(0) }
+    fun closeChatOverlays() {
+        devEnter?.cancel()
+        devSwap?.cancel()
+        devPicture = null
+        devChatView = false
+        devSubChatId = null
+        openTaskId = null
+        openSystemTasks = false
+        showProfile = false
+        stackNames = ""
+        showChats = false
+        chatSearchOpen = false
+        if (editingFile != null) { editingFile = null; filesVersion++ }
+    }
+    // An editor dialog keeps its window and unsaved input until the user finishes with it.
+    val window = androidx.compose.ui.platform.LocalWindowInfo.current
+    LaunchedEffect(widgetLaunch, orbit.id) {
+        val request = widgetLaunch ?: return@LaunchedEffect
+        if (entryTab == null) { consumeWidget(request); return@LaunchedEffect }
+        androidx.compose.runtime.snapshotFlow { window.isWindowFocused }.first { it }
+        cardLeaveGuard.awaitEditors()
+        leaveGuard.awaitEditors()
+        if (!cardLeaveGuard.tryLeave() || !leaveGuard.tryLeave()) {
+            consumeWidget(request)
+            return@LaunchedEffect
+        }
+        closeChatOverlays()
+        showImport = false
+        if (sidebarSearch) {
+            sidebarOpen = false
+            sidebarSearch = false
+        }
+        widgetRoot = entryTab.takeUnless { it == OrbitTab.CHAT }
+        if (entryTab == OrbitTab.CHAT) talkChatId = orbit.chatId else pageTab = entryTab
+        tab = entryTab
+        if (request.action == OrbitWidgetAction.DICTATE || request.action == OrbitWidgetAction.WRITE) composerLaunch = request
+        else consumeWidget(request)
+    }
     // A tapped report notification or a share opens that chat, over whatever page was showing.
     val openRequest by com.ai.assistance.operit.features.orbit.OrbitNavigation.pendingChat.collectAsState()
     LaunchedEffect(openRequest, orbit.talkChatIds) {
@@ -915,21 +979,9 @@ private fun OrbitChatPage(
         if (canLeave) {
             // An explicit chat navigation leaves the inspector too. Otherwise it would keep a
             // subagent selected after closing the profile that its back preview needs underneath.
-            devEnter?.cancel()
-            devSwap?.cancel()
-            devPicture = null
-            devChatView = false
-            devSubChatId = null
+            closeChatOverlays()
             talkChatId = id
-            // A task's "chat" row opens its chat from the task page; the page closes for it.
-            openTaskId = null
-            openSystemTasks = false
             tab = OrbitTab.CHAT
-            showProfile = false
-            stackNames = ""
-            showChats = false
-            chatSearchOpen = false
-            if (editingFile != null) { editingFile = null; filesVersion++ }
         }
         com.ai.assistance.operit.features.orbit.OrbitNavigation.consume(id)
     }
@@ -977,7 +1029,6 @@ private fun OrbitChatPage(
     val hasUnread = unreadChats.any { (it != currentChatId || !chatOnScreen) && it in orbit.talkChatIds }
     // The tab pages keep one header; it reads the newest unread state from here.
     val hasUnreadState = rememberUpdatedState(hasUnread)
-    var pageTab by rememberSaveable(orbit.id) { mutableStateOf(OrbitTab.FEED) }
     var memoryRetry by remember(orbit.id) { mutableStateOf(0) }
     val memoryResult by produceState<Result<String>?>(null, orbit.id, memoryRetry) {
         value = null
@@ -1306,6 +1357,7 @@ private fun OrbitChatPage(
                 val cardVisibleState = rememberUpdatedState(chatOnScreen && stack.isEmpty() && editingFile == null)
                 CompositionLocalProvider(
                     LocalOrbitChatLook provides !devView,
+                    LocalOrbitWidgetLaunch provides composerLaunch?.takeIf { it === widgetLaunch },
                     com.ai.assistance.operit.ui.features.chat.screens.LocalComposerRouteVisible provides { expected ->
                         val shown = talkChatId.takeIf { it in orbit.talkChatIds || it == justCreatedChatId } ?: orbit.chatId
                         OrbitPreferences.getInstance(context).snapshot.activeOrbitId == orbit.id &&
@@ -1417,8 +1469,10 @@ private fun OrbitChatPage(
                             )
                         }
                     }
-                    CompositionLocalProvider(LocalOrbitTabHeader provides tabHeader) {
+                    CompositionLocalProvider(LocalOrbitTabHeader provides tabHeader, LocalOrbitLeaveGuard provides leaveGuard) {
                         OrbitTabPage(orbit, pageTab, visible = onTab,
+                            openRoot = onTab && widgetRoot == pageTab,
+                            onRootShown = { widgetRoot = null },
                             contentLayer = Modifier.orbitDismissLayer(tabBack),
                             onOpenProcess = { openProcess = it; push(OrbitSubPage.PROCESS) },
                             onDraft = { text ->

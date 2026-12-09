@@ -1,0 +1,5 @@
+<resources>
+    <color name="orbit_widget_surface">#232327</color>
+    <color name="orbit_widget_control">#38383E</color>
+    <color name="orbit_widget_ink">#F4F4F6</color>
+</resources>

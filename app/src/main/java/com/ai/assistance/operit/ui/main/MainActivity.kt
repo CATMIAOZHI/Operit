@@ -196,6 +196,7 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
     private var pendingSharedText: String? = null
     private var pendingShortcutNavItem: NavItem? = null
     private var pendingShortcutRequestId: Long = 0L
+    private var orbitWidgetLaunch by mutableStateOf<com.ai.assistance.operit.widget.OrbitWidgetLaunch?>(null)
     private var currentMainNavItem: NavItem = NavItem.Orbit
         set(value) {
             field = value
@@ -629,6 +630,11 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
     }
 
     private fun handleIntent(intent: Intent?): Boolean {
+        orbitWidgetLaunch = com.ai.assistance.operit.widget.OrbitWidgetLaunch.from(intent)
+        if (orbitWidgetLaunch != null) {
+            requestMainNavItem(NavItem.Orbit)
+            return true
+        }
         if (intent?.action == com.ai.assistance.operit.pet.PetTasks.ACTION_OPEN_CHAT) {
             if (intent.getBooleanExtra(com.ai.assistance.operit.features.orbit.OrbitDelivery.EXTRA_OPEN_ORBIT, false)) {
                 requestMainNavItem(NavItem.Orbit)
@@ -743,6 +749,11 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
         currentMainNavItem =
             navItemFromSavedRoute(state?.getString(STATE_MAIN_ROUTE)) ?: NavItem.Orbit
         if (state == null) return
+        state.getString("pendingOrbitWidgetAction")?.let { action ->
+            com.ai.assistance.operit.widget.OrbitWidgetAction.entries.firstOrNull { it.name == action }?.let {
+                orbitWidgetLaunch = com.ai.assistance.operit.widget.OrbitWidgetLaunch(it, state.getString("pendingOrbitWidgetOwner"))
+            }
+        }
         pendingShortcutNavItem = navItemFromSavedRoute(state.getString(STATE_SHORTCUT_ROUTE))
         if (pendingShortcutNavItem != null) pendingShortcutRequestId = System.currentTimeMillis()
         pendingRouteId = state.getString(STATE_WIDGET_ROUTE)
@@ -762,6 +773,10 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        orbitWidgetLaunch?.let {
+            outState.putString("pendingOrbitWidgetAction", it.action.name)
+            outState.putString("pendingOrbitWidgetOwner", it.orbitId)
+        }
         if (::agreementPreferences.isInitialized) {
             outState.putString(STATE_MAIN_ROUTE, AppRouteCatalog.initialEntry(currentMainNavItem).routeId)
             pendingShortcutNavItem?.let {
@@ -1211,7 +1226,13 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
                                 else -> currentMainNavItem
                             }
 
-                            CompositionLocalProvider(LocalPluginLoadingState provides pluginLoadingState) {
+                            CompositionLocalProvider(
+                                LocalPluginLoadingState provides pluginLoadingState,
+                                com.ai.assistance.operit.widget.LocalOrbitWidgetLaunch provides orbitWidgetLaunch,
+                                com.ai.assistance.operit.widget.LocalConsumeOrbitWidget provides { launch ->
+                                    if (orbitWidgetLaunch === launch) orbitWidgetLaunch = null
+                                },
+                            ) {
                                 // 主应用界面 (始终存在于底层)
                                 OperitApp(
                                         initialNavItem = initialNavItem,

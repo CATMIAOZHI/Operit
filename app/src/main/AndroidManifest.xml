@@ -296,6 +296,11 @@
             </intent-filter>
         </activity>
 
+        <activity-alias
+            android:name="com.ai.assistance.operit.widget.OrbitWidgetEntry"
+            android:targetActivity=".ui.main.MainActivity"
+            android:exported="false" />
+
         <!-- The home-screen entry is always Orbit. The Operit Ry entry stays declared, off, only so a
              phone that picked it in an older version is turned back to Orbit (AppLauncherIdentity). -->
         <activity-alias
@@ -504,6 +509,22 @@
                 android:value="Shows a user-triggered floating UI debugger overlay across apps for inspection tasks that do not match other foreground service types." />
         </service>
         
+        <receiver android:name=".widget.OrbitPortraitReceiver" android:exported="false"
+            android:label="@string/orbit_widget_portrait">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/orbit_widget_portrait" />
+        </receiver>
+        <receiver android:name=".widget.OrbitShortcutsReceiver" android:exported="false"
+            android:label="@string/orbit_widget_shortcuts">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/orbit_widget_shortcuts" />
+        </receiver>
+        <receiver android:name=".widget.OrbitDashboardReceiver" android:exported="false"
+            android:label="@string/orbit_widget_dashboard">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/orbit_widget_dashboard" />
+        </receiver>
+
         <!-- Voice Assistant Widget Receiver -->
         <receiver
             android:name=".widget.VoiceAssistantWidgetReceiver"

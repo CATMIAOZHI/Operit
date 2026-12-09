@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="orbit_widget_portrait">Orbit Portrait</string>
+    <string name="orbit_widget_shortcuts">Orbit Quick Input</string>
+    <string name="orbit_widget_dashboard">Orbit Dashboard</string>
+    <string name="orbit_widget_portrait_description">Tap the portrait to open your main Orbit chat.</string>
+    <string name="orbit_widget_shortcuts_description">Write or dictate a message to Orbit.</string>
+    <string name="orbit_widget_dashboard_description">Write or dictate a message, or open Chat, Feed, Ideas, Goals, and Builds.</string>
+    <string name="orbit_widget_write">Write a message</string>
+</resources>
