@@ -46,9 +46,17 @@ const index_js_1 = __nccwpck_require__(9874);
 const sse_js_1 = __nccwpck_require__(3131);
 const streamableHttp_js_1 = __nccwpck_require__(1772);
 const stdio_js_1 = __nccwpck_require__(5387);
+const types_js_1 = __nccwpck_require__(4293);
 // The official MCP SDK client, used directly (it was wrapped by the mcp-client package before).
+class ExpiredToolSession extends Error {
+}
+class SessionRenewalFailed extends Error {
+}
+class ToolNotSent extends Error {
+}
 class BridgeClient {
     constructor(info) {
+        this.info = info;
         this.client = new index_js_1.Client(info);
     }
     /** A local server started as a child process, talking over stdio. */
@@ -72,6 +80,7 @@ class BridgeClient {
             ? new sse_js_1.SSEClientTransport(new URL(options.url), { requestInit })
             : new streamableHttp_js_1.StreamableHTTPClientTransport(new URL(options.url), { requestInit });
         await this.client.connect(transport);
+        this.remote = options;
     }
     /** Every tool, following the server's pages. */
     async getAllTools() {
@@ -85,7 +94,70 @@ class BridgeClient {
         return tools;
     }
     async callTool(invocation) {
-        return (await this.client.callTool(invocation));
+        if (this.renewal) {
+            try {
+                await this.renewal;
+            }
+            catch (error) {
+                throw new ToolNotSent(`Reconnect failed before calling tool: ${String(error)}`);
+            }
+        }
+        const used = this.client;
+        const transport = used.transport;
+        const sentSession = transport instanceof streamableHttp_js_1.StreamableHTTPClientTransport && transport.sessionId;
+        try {
+            return await used.callTool(invocation);
+        }
+        catch (error) {
+            const prefix = 'Error POSTing to endpoint: ';
+            if (!sentSession || !this.remote || !(error instanceof streamableHttp_js_1.StreamableHTTPError) ||
+                !error.message.includes(prefix) || (error.code !== 400 && error.code !== 404))
+                throw error;
+            let reason = error.message.slice(error.message.indexOf(prefix) + prefix.length).trim();
+            try {
+                const reply = JSON.parse(reason);
+                if (reply?.error?.code === types_js_1.ErrorCode.MethodNotFound)
+                    throw new types_js_1.McpError(types_js_1.ErrorCode.MethodNotFound, reply.error.message);
+                reason = typeof reply?.error?.message === 'string' ? reply.error.message.trim() : '';
+            }
+            catch (parseError) {
+                if (!(parseError instanceof SyntaxError))
+                    throw parseError;
+            }
+            const rejected = /^(?:(?:bad request|not found):\s*)?(?:no valid session id provided|server not initialized|(?:invalid|expired|unknown) session(?: id)?|session(?: id)? (?:not found|expired|invalid))\.?$/i.test(reason);
+            if (!rejected && error.code !== 404)
+                throw error;
+            if (this.client === used) {
+                const options = this.remote;
+                this.renewal ?? (this.renewal = (async () => {
+                    const next = new BridgeClient(this.info);
+                    try {
+                        await next.connectWithHeaders(options);
+                        this.client = next.client;
+                    }
+                    catch (failure) {
+                        await next.close().catch(() => { });
+                        throw failure;
+                    }
+                    await used.close().catch(() => { });
+                })().finally(() => { this.renewal = undefined; }));
+                if (!rejected) {
+                    // The command socket is shared by every service. Report uncertainty immediately.
+                    this.renewal.catch(() => { });
+                    throw error;
+                }
+                try {
+                    await this.renewal;
+                }
+                catch (failure) {
+                    throw new SessionRenewalFailed(`Session expired; reconnect failed: ${String(failure)}`);
+                }
+            }
+            // A generic gateway 404 warrants a fresh connection, but does not prove a write was rejected.
+            if (rejected)
+                throw new ExpiredToolSession(error.message);
+            throw error;
+        }
     }
     close() {
         return this.client.close();
@@ -181,7 +253,7 @@ const handlers = {
             process.send({
                 event: 'tool_result',
                 id: params.id,
-                result: { success: false, error: { message: 'Client not initialized' } }
+                result: { success: false, error: { message: 'Client not initialized', delivery: 'not-sent' } }
             });
             return;
         }
@@ -195,6 +267,7 @@ const handlers = {
             const toolCallError = result.isError
                 ? {
                     code: -32000,
+                    delivery: 'answered',
                     message: firstContent?.type === "text" ? firstContent.text : "Remote tool error",
                 }
                 : undefined;
@@ -210,12 +283,16 @@ const handlers = {
         }
         catch (error) {
             const errorMessage = error instanceof Error ? error.message : String(error);
+            const delivery = error instanceof ToolNotSent ? 'not-sent' : error instanceof ExpiredToolSession ? 'session-rejected' : error instanceof SessionRenewalFailed ? 'answered' :
+                (error instanceof types_js_1.McpError && [types_js_1.ErrorCode.InvalidParams, types_js_1.ErrorCode.MethodNotFound, types_js_1.ErrorCode.InvalidRequest].includes(error.code)) ||
+                    (error instanceof streamableHttp_js_1.StreamableHTTPError && [401, 403, 405, 429].includes(error.code ?? -1))
+                    ? 'answered' : 'unknown';
             process.send({
                 event: 'tool_result',
                 id: params.id,
                 result: {
                     success: false,
-                    error: { message: `Tool call failed: ${errorMessage}` }
+                    error: { message: `Tool call failed: ${errorMessage}`, delivery }
                 }
             });
         }

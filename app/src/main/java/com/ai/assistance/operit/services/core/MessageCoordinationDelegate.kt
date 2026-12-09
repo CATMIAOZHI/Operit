@@ -17,6 +17,7 @@ import com.ai.assistance.operit.data.model.ConversationSummaryConfig
 import com.ai.assistance.operit.data.model.FunctionType
 import com.ai.assistance.operit.data.model.PromptFunctionType
 import com.ai.assistance.operit.data.model.ChatMessage
+import com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator
 import com.ai.assistance.operit.data.model.ChatTurnOptions
 import com.ai.assistance.operit.data.model.userTurnDisplayMode
 import com.ai.assistance.operit.data.model.InputProcessingState
@@ -2609,7 +2610,7 @@ class MessageCoordinationDelegate(
         }.getOrNull() ?: return false
         val saved = summarySaveLock(chatId).withLock {
             chatHistoryDelegate.addSummaryMessage(
-                summaryMessage = summary,
+                summaryMessage = summary.withRunningChildren(chatId),
                 beforeTimestamp = messages.getOrNull(held.insertAt - 1)?.timestamp,
                 afterTimestamp = messages.getOrNull(held.insertAt)?.timestamp,
                 chatIdOverride = chatId,
@@ -2785,7 +2786,8 @@ class MessageCoordinationDelegate(
             }.getOrNull() ?: return null
             // The request it makes still has to come under the line; otherwise it stays held and the
             // whole chat before the turn is summarized instead.
-            if (!fits(summary.content)) return null
+            val checkpoint = summary.withRunningChildren(chatId)
+            if (!fits(checkpoint.content)) return null
             return withContext(Dispatchers.Default + kotlinx.coroutines.NonCancellable) {
                 val messages = chatHistoryDelegate.getRuntimeChatHistoryUpTo(chatId, turnStart - 1)
                 // The rows the request was cut at are still the chat before the turn.
@@ -2800,7 +2802,7 @@ class MessageCoordinationDelegate(
                 if (!taken) return@withContext null
                 val saved = summarySaveLock(chatId).withLock {
                     chatHistoryDelegate.addSummaryMessage(
-                        summaryMessage = summary,
+                        summaryMessage = checkpoint,
                         beforeTimestamp = messages.getOrNull(held.insertAt - 1)?.timestamp,
                         afterTimestamp = messages.getOrNull(held.insertAt)?.timestamp,
                         chatIdOverride = chatId,
@@ -2816,7 +2818,7 @@ class MessageCoordinationDelegate(
                     return@withContext null
                 }
                 AppLogger.d(TAG, "Swapped in the summary written in the background inside the turn: chatId=$chatId")
-                summary.content
+                checkpoint.content
             }
         }
 
@@ -2893,7 +2895,8 @@ class MessageCoordinationDelegate(
                 if (!existing.job.isCompleted || existing.failed || !existing.fits(history, tailLimit)) return null
                 steps = null
                 stepFailures.set(0)
-                TurnCompactor.StepSummary(existing.covered.size, existing.resultOrNull() ?: return null)
+                TurnCompactor.StepSummary(existing.covered.size,
+                    CollaborationCoordinator.checkpoint(chatId, existing.resultOrNull() ?: return null))
             }
 
         override suspend fun awaitSteps(history: List<PromptTurn>, anchor: Int, tailLimit: Int): TurnCompactor.StepSummary? {
@@ -2907,7 +2910,7 @@ class MessageCoordinationDelegate(
                 if (!text.isNullOrBlank()) {
                     synchronized(this) { if (steps === held) steps = null }
                     stepFailures.set(0)
-                    return TurnCompactor.StepSummary(held.covered.size, text)
+                    return TurnCompactor.StepSummary(held.covered.size, CollaborationCoordinator.checkpoint(chatId, text))
                 }
             }
             if (anchor <= 0 || anchor > history.size) return null
@@ -2923,7 +2926,7 @@ class MessageCoordinationDelegate(
             synchronized(this) { if (steps === fresh) steps = null }
             val text = fresh.resultOrNull()?.takeIf { it.isNotBlank() } ?: return null
             stepFailures.set(0)
-            return TurnCompactor.StepSummary(fresh.covered.size, text)
+            return TurnCompactor.StepSummary(fresh.covered.size, CollaborationCoordinator.checkpoint(chatId, text))
         }
 
         override fun endTurn() {
@@ -3127,9 +3130,10 @@ class MessageCoordinationDelegate(
                 AppLogger.d(TAG, "Summary inside the turn dropped: the conversation before it changed, chatId=$chatId")
                 return@withContext null
             }
+            val checkpoint = summary.withRunningChildren(chatId)
             val saved = summarySaveLock(chatId).withLock {
                 chatHistoryDelegate.addSummaryMessage(
-                    summaryMessage = summary,
+                    summaryMessage = checkpoint,
                     beforeTimestamp = coveredLastTimestamp,
                     afterTimestamp = null,
                     chatIdOverride = chatId,
@@ -3137,12 +3141,17 @@ class MessageCoordinationDelegate(
             }
             if (!saved) return@withContext null
             AppLogger.d(TAG, "Summary inside the turn saved: chatId=$chatId")
-            summary.content
+            checkpoint.content
         }
     }
 
     private fun compactionCeiling(contextLengthK: Float, threshold: Double): Int =
         ((contextLengthK * 1024).toDouble() * threshold).coerceIn(0.0, Int.MAX_VALUE.toDouble()).toInt()
+
+    private fun ChatMessage.withRunningChildren(chatId: String): ChatMessage {
+        val text = CollaborationCoordinator.checkpoint(chatId, content)
+        return if (text === content) this else copy(content = text)
+    }
 
     /**
      * The chat's summary, written by resending the latest turn's request when the summary model is
@@ -3266,7 +3275,7 @@ class MessageCoordinationDelegate(
                 // message was already taken as sent.
                 val saved = summarySaveLock(originalChatId).withLock {
                     chatHistoryDelegate.addSummaryMessage(
-                        summaryMessage = summaryMessage,
+                        summaryMessage = summaryMessage.withRunningChildren(originalChatId),
                         beforeTimestamp = beforeTimestamp,
                         afterTimestamp = afterTimestamp,
                         chatIdOverride = originalChatId,
@@ -3519,7 +3528,7 @@ class MessageCoordinationDelegate(
 
             if (summaryMessage != null) {
                 val saved = chatHistoryDelegate.addSummaryMessage(
-                    summaryMessage = summaryMessage,
+                    summaryMessage = summaryMessage.withRunningChildren(currentChatId),
                     beforeTimestamp = beforeTimestamp,
                     afterTimestamp = afterTimestamp,
                     chatIdOverride = currentChatId,

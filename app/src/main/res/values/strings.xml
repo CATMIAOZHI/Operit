@@ -1,4 +1,8 @@
 <resources>
+    <string name="provider_server_retry_wait">按照服务端要求，%1$d 秒后进行第 %2$d 次重试。</string>
+    <string name="provider_server_retry_later">服务端要求稍后再试（Retry-After：%1$s），已停止自动重试。%2$s</string>
+    <string name="gemini_malformed_response">Gemini 未能生成有效回复（%1$s）。</string>
+    <string name="mcp_bridge_unknown_outcome">工具请求已发出，执行结果未知。请先核对目标状态，再决定是否重新执行。</string>
     <string name="gemini_interactions_title">连续对话加速</string>
     <string name="gemini_interactions_description">在 Google 保存对话，后续只上传新增消息。只用一个 Key 时生效。</string>
     <string name="web_session_download_storage_unavailable">无法读取或保存受保护的下载记录。记录已保留，请重启应用后再试；已有下载文件不会被删除。</string>

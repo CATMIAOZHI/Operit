@@ -45,6 +45,26 @@ import org.junit.Test
 import org.mockito.Mockito
 
 class Gemini37ProviderTest {
+    @Test fun ordinaryStreamRetriesMalformedFinishOnlyOnceAndSurfacesTheSecondFailure() = runBlocking {
+        val calls = AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            calls.incrementAndGet()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body("data: {\"candidates\":[{\"finishReason\":\"MALFORMED_FUNCTION_CALL\"}]}\n\n"
+                    .toResponseBody("text/event-stream".toMediaType())).build()
+        }.build()
+        val provider = GeminiProvider(apiEndpoint = "https://proxy.example/google/v1beta/models",
+            apiKeyProvider = SingleApiKeyProvider("test-key"), modelName = GEMINI_37_FLASH_MODEL, client = client)
+        val failure = withoutAndroidLogging {
+            runCatching {
+                provider.sendMessage(mockContext(), listOf(PromptTurn(PromptTurnKind.USER, "hello")),
+                    emptyList(), false, true, null, false, { _, _, _ -> },
+                    onNonFatalError = {}, enableRetry = true).collect {}
+            }.exceptionOrNull()
+        }
+        assertEquals(2, calls.get())
+        assertTrue(failure.toString(), failure is GeminiMalformedFinish && !failure.message.isNullOrBlank())
+    }
     @Test fun replaySnapshotsDoNotSplitOrMutateAContinuingTextPart() {
         val accumulator = GeminiReplayContentAccumulator()
         fun add(parts: String) = accumulator.appendContent(JSONObject("""{"parts":[$parts]}"""))
@@ -707,6 +727,10 @@ class Gemini37ProviderTest {
             assertEquals(1, payloads.size)
             assertTrue(assistantOutput.length < 4_096)
             assertFalse(assistantOutput.contains(imageBase64.take(1_024)))
+            val signedHistory = listOf(PromptTurn(PromptTurnKind.ASSISTANT, assistantOutput))
+            val estimated = provider.mediaBudget.prepare(signedHistory)
+            assertEquals(signedHistory, estimated.history)
+            assertEquals(256, estimated.extraTokens)
             val compactReplay =
                 JSONObject(
                     String(Base64.getDecoder().decode(payloads.single()), Charsets.UTF_8)

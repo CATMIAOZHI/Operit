@@ -97,6 +97,7 @@ class ClaudeProvider(
     private val enableClaude1hPromptCache: Boolean = false,
     private val configId: String = "",
 ) : AIService {
+    internal val mediaBudget = MediaRequestBudget(images = supportsVision, toolImages = !enableToolCall)
     // private val client: OkHttpClient = HttpClientFactory.instance
 
     private val JSON = "application/json".toMediaType()
@@ -1397,13 +1398,15 @@ class ClaudeProvider(
             )
         }
 
-        val retryDelayMs = LlmRetryPolicy.nextDelayMs(newRetryCount)
+        val retryDelayMs = LlmRetryPolicy.nextDelayMs(newRetryCount, exception, context)
         com.ai.assistance.operit.core.chat.currentLlmPerf()?.devEvent(
             com.ai.assistance.operit.core.chat.OrbitDevRecorder.EVENT_RETRY,
             context.getString(R.string.orbit_dev_event_retry, newRetryCount, maxRetries, retryDelayMs, errorText),
         )
         AppLogger.w("AIService", "【Claude】$errorText，将在 ${retryDelayMs}ms 后进行第 $newRetryCount 次重试...", exception)
-        retryNotice(apiKeyProvider, exception, "AIService") { buildRetryMessage(errorText, newRetryCount) }
+        retryNotice(apiKeyProvider, exception, "AIService") {
+            LlmRetryPolicy.notice(context, exception, retryDelayMs, newRetryCount) { buildRetryMessage(errorText, newRetryCount) }
+        }
             ?.let { onNonFatalError(it) }
         delay(retryDelayMs)
         return newRetryCount
@@ -1563,12 +1566,13 @@ class ClaudeProvider(
                             val errorBody = response.body?.string() ?: context.getString(R.string.openai_error_no_error_details)
                             // 4xx错误仍保留单独的异常类型，具体是否重试由统一策略决定
                             if (response.code in 400..499) {
-                                throw NonRetriableException(
+                                throw LlmRetryPolicy.withRetryAfter(response, NonRetriableException(
                                     context.getString(R.string.openai_error_api_request_failed_with_status, response.code, errorBody),
                                     statusCode = response.code
-                                )
+                                ))
                             }
-                            throw IOException(context.getString(R.string.openai_error_api_request_failed_with_status, response.code, errorBody))
+                            throw LlmRetryPolicy.withRetryAfter(response,
+                                IOException(context.getString(R.string.openai_error_api_request_failed_with_status, response.code, errorBody)))
                         }
 
                         AppLogger.d("AIService", "连接成功，等待响应...")

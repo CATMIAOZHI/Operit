@@ -975,9 +975,12 @@ class EnhancedAIService private constructor(
 
     private fun beginInputUsage(
         service: AIService, history: List<PromptTurn>, tools: List<ToolPrompt>?
-    ): RequestInputUsage = RequestInputUsage(history.toList(), tools?.toList()).also {
+    ): RequestInputUsage = RequestInputUsage(mediaUsageHistory(history).toList(), tools?.toList()).also {
         requestInputUsages[service] = it
     }
+
+    private fun mediaUsageHistory(history: List<PromptTurn>) =
+        (history as? com.ai.assistance.operit.api.chat.llmprovider.MediaRequestBudget.Prepared)?.measuredHistory ?: history
 
     private fun reportInputUsage(
         tracker: RequestInputUsage,
@@ -997,15 +1000,17 @@ class EnhancedAIService private constructor(
         availableTools: List<ToolPrompt>?,
         publishEstimate: Boolean
     ): Int {
-        val baseline = requestInputUsages[serviceForFunction]?.baseline(preparedHistory, availableTools)
+        val sent = serviceForFunction.prepareInputHistory(preparedHistory)
+        val measured = mediaUsageHistory(sent)
+        val baseline = requestInputUsages[serviceForFunction]?.baseline(measured, availableTools)
         val windowSize = if (baseline != null) {
-            val addedHistory = preparedHistory.drop(baseline.second)
+            val addedHistory = measured.drop(baseline.second)
             val addedTokens = if (addedHistory.isEmpty()) 0 else
                 serviceForFunction.calculateInputTokens(addedHistory, null)
             (baseline.first + addedTokens.toLong()).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
         } else {
             serviceForFunction.calculateInputTokens(
-                chatHistory = preparedHistory,
+                chatHistory = sent,
                 availableTools = availableTools
             )
         }
@@ -1039,7 +1044,8 @@ class EnhancedAIService private constructor(
         )
         check(summary.isNotBlank()) { "Agent context compaction returned an empty checkpoint" }
         val durable = com.ai.assistance.operit.core.agent.collaboration.CollaborationCheckpoint
-            .durableHistory(summary, execution.collaborationInputs.toList())
+            .durableHistory(com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator.checkpoint(chatId, summary),
+                execution.collaborationInputs.toList())
         val compacted = com.ai.assistance.operit.core.agent.collaboration.CollaborationCheckpoint
             .resumeHistory(history.filter { it.kind == PromptTurnKind.SYSTEM }, durable)
         val compactedTokens = estimatePreparedRequestWindow(service, compacted, tools, true)
@@ -2093,7 +2099,8 @@ class EnhancedAIService private constructor(
                     AppLogger.d(TAG, "sendMessage请求前准备耗时: ${messageTimingNow() - startTime}ms, 流式输出: $stream")
                     val requestStartTime = messageTimingNow()
                     notifyModelRequestStarted(chatId, isSubTask, modelSnapshot)
-                    val inputUsage = beginInputUsage(serviceForFunction, requestHistory, availableTools)
+                    val sentHistory = serviceForFunction.prepareInputHistory(requestHistory)
+                    val inputUsage = beginInputUsage(serviceForFunction, sentHistory, availableTools)
                     perf.lap("计入用量")
                     var requestReportedTokens = false
                     startAssistantResponseRound(execContext, responseCollector)
@@ -2108,7 +2115,7 @@ class EnhancedAIService private constructor(
                     val responseStream =
                             serviceForFunction.sendMessage(
                                     context = this@EnhancedAIService.context,
-                                    chatHistory = requestHistory,
+                                    chatHistory = sentHistory,
                                     modelParameters = modelParameters,
                                     enableThinking = enableThinking,
                                     stream = stream,
@@ -3365,7 +3372,8 @@ class EnhancedAIService private constructor(
                     turnInputs.forEachIndexed { index, input ->
                         val rawInputTurn = PromptTurn(
                             kind = PromptTurnKind.USER, content = input.text,
-                            metadata = if (input.agentPath != null) mapOf(
+                            metadata = mapOf(com.ai.assistance.operit.api.chat.llmprovider.MediaRequestBudget.CONTINUATION to true) +
+                                if (input.agentPath != null) mapOf(
                                 com.ai.assistance.operit.core.agent.collaboration.CollaborationPromptHistory.EVENT_METADATA to true,
                                 com.ai.assistance.operit.core.agent.collaboration.CollaborationPromptHistory.TASK_METADATA to input.startsAgentTurn,
                             ) else emptyMap(),
@@ -3545,7 +3553,8 @@ class EnhancedAIService private constructor(
                     // 发送消息并获取响应流
                     val aiStartTime = messageTimingNow()
                     notifyModelRequestStarted(chatId, isSubTask, modelSnapshot)
-                    val inputUsage = beginInputUsage(serviceForFunction, currentChatHistory, availableTools)
+                    val sentHistory = serviceForFunction.prepareInputHistory(currentChatHistory)
+                    val inputUsage = beginInputUsage(serviceForFunction, sentHistory, availableTools)
                     perf.lap("计入用量")
                     var requestReportedTokens = false
                     context.samplingSavepoint = "sampling_${java.util.UUID.randomUUID()}"
@@ -3559,7 +3568,7 @@ class EnhancedAIService private constructor(
                     val responseStream =
                             serviceForFunction.sendMessage(
                                     context = this@EnhancedAIService.context,
-                                    chatHistory = currentChatHistory,
+                                    chatHistory = sentHistory,
                                     modelParameters = modelParameters,
                                     enableThinking = enableThinking,
                                     stream = stream,

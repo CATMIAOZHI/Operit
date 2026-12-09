@@ -170,6 +170,11 @@ object MediaLinkParser {
         return result
     }
 
+    internal fun omitImages(message: String, ids: Set<String>): String =
+        IMAGE_LINK_PATTERN_PLAIN.replace(message) { match ->
+            if (match.groupValues[1] in ids) "[Earlier image omitted from model input]" else match.value
+        }
+
     fun hasImageLinks(message: String): Boolean {
         return IMAGE_LINK_PATTERN_PLAIN.containsMatchIn(message) ||
             IMAGE_LINK_PATTERN_ESCAPED.containsMatchIn(message)

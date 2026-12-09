@@ -43,10 +43,7 @@ class MCPToolExecutor(private val context: Context, private val mcpManager: MCPM
             return result
         }
 
-        val outputFile = writeMcpResultToFile(result, serverName, toolName)
-        val truncated = result.substring(0, maxResultLength).trimEnd()
-        val remainingLength = result.length - maxResultLength
-        return "$truncated\n\n[Result too long. Full MCP result saved to file: ${outputFile.absolutePath}]\n[Original result length: ${result.length} chars, inline preview omitted $remainingLength chars]\nUse read_file_part or grep_code to inspect the saved file."
+        return mcpResultPreview(result, maxResultLength) { writeMcpResultToFile(result, serverName, toolName) }
     }
 
     private fun writeMcpResultToFile(result: String, serverName: String, toolName: String): File {
@@ -58,8 +55,14 @@ class MCPToolExecutor(private val context: Context, private val mcpManager: MCPM
                         outputDir,
                         "mcp_${safeServerName}_${safeToolName}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.txt"
                 )
-        file.writeText(result, Charsets.UTF_8)
-        return file
+        var saved = false
+        try {
+            file.writeText(result, Charsets.UTF_8)
+            saved = true
+            return file
+        } finally {
+            if (!saved) file.delete()
+        }
     }
 
     private fun sanitizeFileNamePart(value: String): String =
@@ -344,7 +347,10 @@ class MCPToolExecutor(private val context: Context, private val mcpManager: MCPM
                                 onRevoked = { mcpClient.unspawn() },
                         ) {
                             listOfNotNull(
-                                    mcpClient.callToolSync(actualToolName, convertedParameters)
+                                    mcpClient.callToolSync(actualToolName, convertedParameters,
+                                        toolInfo?.optJSONObject("annotations")?.let {
+                                            it.opt("readOnlyHint") == true || it.opt("idempotentHint") == true
+                                        } == true)
                             )
                         }
                     } ?: return disabledOrUnavailableResult(tool.name, serverName)

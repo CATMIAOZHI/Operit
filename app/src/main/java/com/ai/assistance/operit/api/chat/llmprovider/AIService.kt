@@ -26,6 +26,9 @@ interface AIService {
     /** Whether read_file should return an audio attachment for this model's next turn. */
     val acceptsToolResultAudio: Boolean get() = false
 
+    /** The history the provider will replay, including any old inline pictures replaced by a note. */
+    suspend fun prepareInputHistory(history: List<PromptTurn>): List<PromptTurn> = history
+
     /** 重置token计数器 */
     fun resetTokenCounts()
 
