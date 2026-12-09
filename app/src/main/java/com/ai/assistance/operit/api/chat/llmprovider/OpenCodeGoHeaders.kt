@@ -19,6 +19,8 @@ internal class OpenCodeSessionContext(
     val workspacePath: String? = null,
     /** The caller persists assistant turns, including opaque provider replay metadata. */
     val savesChatHistory: Boolean = false,
+    /** A saved transcript has its own server continuation even when related chats share affinity. */
+    val transcriptId: String = sessionId,
 ) : AbstractCoroutineContextElement(Key) {
     companion object Key : CoroutineContext.Key<OpenCodeSessionContext>
 }

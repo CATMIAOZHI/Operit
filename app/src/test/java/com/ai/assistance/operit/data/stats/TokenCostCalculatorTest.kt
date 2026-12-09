@@ -337,6 +337,19 @@ outputTokens = 500L,
     }
 
     @Test
+    fun `equal read prices bill separate cache writes only once when the read split is unknown`() {
+        val usage = TokenUsageInput(totalInputTokens = 120, cacheWriteTokens = 20, outputTokens = 0)
+        val pricing = tokenPricing.copy(cachedInputPricePerMillion = 1.0, cacheWritePricePerMillion = 2.0)
+        val result = TokenCostCalculator.computeCost(usage, pricing)
+        assertEquals(120L, TokenCostCalculator.contextInputTokens(usage))
+        assertEquals(100L, result.billedInputTokens)
+        assertEquals(0.00014, result.amount!!, 1e-12)
+        val staleTotal = usage.copy(uncachedInputTokens = 500L, totalInputTokens = 500L, cacheWriteTokens = 100L)
+        assertNull(TokenCostCalculator.contextInputTokens(staleTotal))
+        assertNull(TokenCostCalculator.computeCost(staleTotal, pricing).amount)
+    }
+
+    @Test
     fun `total input keeps cost unknown when split unknown and prices differ`() {
         // tokenPricing：input 1.0 vs cached 0.5，单价不同且拆分未知 → 不得伪造 uncached
         val usage =
