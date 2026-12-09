@@ -30,6 +30,32 @@ import org.mockito.Mockito
  * assuming equal input objects produce an equal request prefix. No network or account is used.
  */
 class ComposerPredictionRequestBodyTest {
+    @Test fun codex62KeepsDeveloperInstructionsInTheReusableInputPrefix() {
+        Mockito.mockStatic(AppLogger::class.java).use {
+            val provider = CodexProvider(
+                authManager = Mockito.mock(CodexAuthManager::class.java),
+                modelName = "gpt-6.2-sol", httpClient = OkHttpClient(), enableToolCall = true,
+            )
+            val history = listOf(
+                PromptTurn(PromptTurnKind.SYSTEM, "Stable system instructions"),
+                PromptTurn(PromptTurnKind.USER, "Read the file"),
+            )
+            val continuation = history +
+                PromptTurn(PromptTurnKind.TOOL_CALL, """<tool name="read"><param name="file">a</param></tool>""") +
+                PromptTurn(PromptTurnKind.TOOL_RESULT, """<tool_result name="read">done</tool_result>""")
+            val tools = listOf(ToolPrompt(name = "read", description = "Read a file"))
+            val first = body(provider, emptyList(), history, tools)
+            val next = body(provider, emptyList(), continuation, tools)
+            assertFalse(first.has("instructions"))
+            assertFalse(next.has("instructions"))
+            val developer = first.getJSONArray("input").getJSONObject(0)
+            assertEquals("developer", developer.getString("role"))
+            assertEquals("Stable system instructions", developer.getString("content"))
+            assertPrefix(first, next, "input")
+            assertEquals("function_call_output", next.getJSONArray("input").getJSONObject(3).getString("type"))
+        }
+    }
+
     @Test fun codexPredictionPreservesInstructionsToolsReasoningAndInputPrefix() {
         Mockito.mockStatic(AppLogger::class.java).use {
             val provider = CodexProvider(
