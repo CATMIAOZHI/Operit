@@ -8,12 +8,13 @@ import androidx.compose.runtime.staticCompositionLocalOf
 internal enum class OrbitWidgetAction { OPEN, CHAT, FEED, IDEAS, GOALS, BUILDS, DICTATE, WRITE }
 
 /** The identity of each tap matters, including two consecutive taps on the same shortcut. */
-internal class OrbitWidgetLaunch(val action: OrbitWidgetAction, val orbitId: String?) {
+internal class OrbitWidgetLaunch(val action: OrbitWidgetAction, val orbitId: String?, val itemId: String? = null) {
     fun intent(context: Context) = Intent("$PREFIX${action.name}")
         .setClassName(context, ENTRY)
         .setData(Uri.Builder().scheme("orbit-widget").authority(context.packageName)
-            .appendPath(action.name).appendPath(orbitId.orEmpty()).build())
+            .appendPath(action.name).appendPath(orbitId.orEmpty()).apply { itemId?.let(::appendPath) }.build())
         .putExtra(ORBIT, orbitId)
+        .putExtra(ITEM, itemId)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
     companion object {
@@ -21,11 +22,12 @@ internal class OrbitWidgetLaunch(val action: OrbitWidgetAction, val orbitId: Str
         private const val ENTRY = "com.ai.assistance.operit.widget.OrbitWidgetEntry"
         private const val PREFIX = "com.ai.assistance.operit.widget.ORBIT."
         private const val ORBIT = "orbit_widget_owner"
+        private const val ITEM = "orbit_widget_item"
 
         fun from(intent: Intent?): OrbitWidgetLaunch? {
             if (intent?.component?.className != ENTRY) return null
             val action = OrbitWidgetAction.entries.firstOrNull { "$PREFIX${it.name}" == intent.action } ?: return null
-            return OrbitWidgetLaunch(action, intent.getStringExtra(ORBIT))
+            return OrbitWidgetLaunch(action, intent.getStringExtra(ORBIT), intent.getStringExtra(ITEM))
         }
     }
 }

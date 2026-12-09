@@ -59,6 +59,7 @@ internal val LocalOrbitPageActive = compositionLocalOf { true }
 internal class OrbitLeaveGuard {
     private val checks = mutableListOf<() -> Boolean>()
     private var loadingEditors by mutableIntStateOf(0)
+    val readerWindows = androidx.compose.runtime.mutableStateListOf<androidx.compose.ui.platform.WindowInfo>()
 
     fun editorLoading() { loadingEditors++ }
     fun editorReady() { loadingEditors-- }
@@ -74,6 +75,17 @@ internal class OrbitLeaveGuard {
 }
 
 internal val LocalOrbitLeaveGuard = staticCompositionLocalOf { OrbitLeaveGuard() }
+
+/** A detail sheet may receive the next widget tap while its read-only window holds focus. */
+@Composable
+internal fun OrbitReaderWindow() {
+    val guard = LocalOrbitLeaveGuard.current
+    val window = androidx.compose.ui.platform.LocalWindowInfo.current
+    androidx.compose.runtime.DisposableEffect(guard, window) {
+        guard.readerWindows.add(window)
+        onDispose { guard.readerWindows.remove(window) }
+    }
+}
 
 /** Lets [canLeave] stop navigation that would close this page; it shows its own question when it says no. */
 @Composable

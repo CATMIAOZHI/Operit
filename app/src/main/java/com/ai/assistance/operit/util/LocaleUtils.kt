@@ -222,6 +222,7 @@ object LocaleUtils {
                 // 错误时静默处理
             }
         }
+        com.ai.assistance.operit.widget.OrbitListWidgets.configurationChanged()
     }
 
     /** Called from the application after a configuration change, which brings back the start-up language. */

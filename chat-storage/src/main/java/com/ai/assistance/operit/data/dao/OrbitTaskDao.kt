@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.Flow
 
 data class OrbitSourceMessage(val sender: String, val content: String)
 
+data class OrbitWidgetGoal(val id: String, val title: String, val plan: String, val done: Int, val steps: Int)
+
 /** A message of a run's chat for its record; [clipped] when only its last 12,000 characters were read. */
 data class OrbitRecordMessage(val sender: String, val content: String, val clipped: Boolean)
 
@@ -156,6 +158,15 @@ interface OrbitTaskDao {
         }
     @Query("SELECT * FROM orbit_goals WHERE orbitId=:orbitId ORDER BY updatedAt DESC")
     fun observeGoals(orbitId: String): Flow<List<OrbitGoalEntity>>
+    @Query("""
+        SELECT g.id, g.title, substr(g.`plan`, 1, 180) AS `plan`, count(t.id) AS steps,
+               count(CASE WHEN t.state = 'DONE' THEN 1 END) AS done
+        FROM (SELECT id, title, `plan`, updatedAt FROM orbit_goals WHERE orbitId = :orbitId AND state = 'ACTIVE'
+              ORDER BY updatedAt DESC, id LIMIT 3) AS g
+        LEFT JOIN orbit_tasks AS t ON t.orbitId = :orbitId AND t.goalId = g.id
+        GROUP BY g.id ORDER BY g.updatedAt DESC, g.id
+    """)
+    fun observeWidgetGoals(orbitId: String): Flow<List<OrbitWidgetGoal>>
     @Query("SELECT * FROM orbit_goals WHERE orbitId=:orbitId ORDER BY updatedAt DESC")
     suspend fun goals(orbitId: String): List<OrbitGoalEntity>
     @Query("SELECT * FROM orbit_goals WHERE id=:id")

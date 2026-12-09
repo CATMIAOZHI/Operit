@@ -503,7 +503,8 @@ private fun OrbitChatPage(
     var composerLaunch by remember(orbit.id) { mutableStateOf<OrbitWidgetLaunch?>(null) }
     val leaveGuard = remember(orbit.id) { OrbitLeaveGuard() }
     val cardLeaveGuard = remember(orbit.id) { OrbitLeaveGuard() }
-    var widgetRoot by remember(orbit.id) { mutableStateOf<OrbitTab?>(null) }
+    var widgetRoot by rememberSaveable(orbit.id) { mutableStateOf<OrbitTab?>(null) }
+    var widgetItem by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
     var showProfile by rememberSaveable(orbit.id) { mutableStateOf(false) }
     // The chat screen's own view model (same owner, same key), for quoting a post above its input box.
     val chatViewModel: com.ai.assistance.operit.ui.features.chat.viewmodel.ChatViewModel =
@@ -946,7 +947,9 @@ private fun OrbitChatPage(
     LaunchedEffect(widgetLaunch, orbit.id) {
         val request = widgetLaunch ?: return@LaunchedEffect
         if (entryTab == null) { consumeWidget(request); return@LaunchedEffect }
-        androidx.compose.runtime.snapshotFlow { window.isWindowFocused }.first { it }
+        androidx.compose.runtime.snapshotFlow {
+            window.isWindowFocused || leaveGuard.readerWindows.any { it.isWindowFocused }
+        }.first { it }
         cardLeaveGuard.awaitEditors()
         leaveGuard.awaitEditors()
         if (!cardLeaveGuard.tryLeave() || !leaveGuard.tryLeave()) {
@@ -960,6 +963,7 @@ private fun OrbitChatPage(
             sidebarSearch = false
         }
         widgetRoot = entryTab.takeUnless { it == OrbitTab.CHAT }
+        widgetItem = request.itemId
         if (entryTab == OrbitTab.CHAT) talkChatId = orbit.chatId else pageTab = entryTab
         tab = entryTab
         if (request.action == OrbitWidgetAction.DICTATE || request.action == OrbitWidgetAction.WRITE) composerLaunch = request
@@ -1472,7 +1476,8 @@ private fun OrbitChatPage(
                     CompositionLocalProvider(LocalOrbitTabHeader provides tabHeader, LocalOrbitLeaveGuard provides leaveGuard) {
                         OrbitTabPage(orbit, pageTab, visible = onTab,
                             openRoot = onTab && widgetRoot == pageTab,
-                            onRootShown = { widgetRoot = null },
+                            itemId = widgetItem,
+                            onRootShown = { widgetRoot = null; widgetItem = null },
                             contentLayer = Modifier.orbitDismissLayer(tabBack),
                             onOpenProcess = { openProcess = it; push(OrbitSubPage.PROCESS) },
                             onDraft = { text ->

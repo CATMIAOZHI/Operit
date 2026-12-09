@@ -860,6 +860,7 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
         super.onConfigurationChanged(newConfig)
         // A language picked since start-up is lost when the system updates the configuration.
         LocaleUtils.reapplyInProcess(this)
+        com.ai.assistance.operit.widget.OrbitListWidgets.configurationChanged()
     }
 
     override fun onTerminate() {

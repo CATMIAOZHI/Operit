@@ -7,4 +7,19 @@
     <string name="orbit_widget_shortcuts_description">Write or dictate a message to Orbit.</string>
     <string name="orbit_widget_dashboard_description">Write or dictate a message, or open Chat, Feed, Ideas, Goals, and Builds.</string>
     <string name="orbit_widget_write">Write a message</string>
+    <string name="orbit_widget_ideas">Orbit Ideas</string>
+    <string name="orbit_widget_feed">Orbit Feed</string>
+    <string name="orbit_widget_goals">Orbit Goals</string>
+    <string name="orbit_widget_ideas_description">See up to three recent ideas and tap to explore one.</string>
+    <string name="orbit_widget_feed_description">Read the latest posts and tap to expand one.</string>
+    <string name="orbit_widget_goals_description">See active goals and task progress. Tap a goal for details.</string>
+    <string name="orbit_widget_updated">Updated %1$s</string>
+    <string name="orbit_widget_refresh">Refresh local list</string>
+    <string name="orbit_widget_locked">Content locked. Tap to open Orbit.</string>
+    <string name="orbit_widget_resume">Orbit is paused. Tap to choose an Orbit.</string>
+    <string name="orbit_widget_start">Tap to create your Orbit.</string>
+    <string name="orbit_widget_load_error">Couldn’t load this list. Tap refresh to retry.</string>
+    <string name="orbit_widget_no_ideas">No ideas yet. Tap to open Ideas.</string>
+    <string name="orbit_widget_no_posts">No posts yet. Tap to open Feed.</string>
+    <string name="orbit_widget_no_goals">No active goals. Tap to open Goals.</string>
 </resources>
