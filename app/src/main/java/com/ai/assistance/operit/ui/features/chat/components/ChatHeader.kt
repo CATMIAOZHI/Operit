@@ -118,7 +118,7 @@ fun ChatHeader(
                         }
                 }
 
-                Box(
+                if (com.ai.assistance.operit.ui.floating.FloatingMode.WINDOW.available) Box(
                         modifier =
                                 Modifier.size(32.dp)
                                         .background(

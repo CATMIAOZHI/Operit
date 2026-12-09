@@ -465,12 +465,12 @@ private fun TemplateTypeDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                TemplateTypeItem(
+                if (com.ai.assistance.operit.ui.floating.FloatingMode.WINDOW.available) TemplateTypeItem(
                     title = stringResource(R.string.workflow_template_intent_chat_broadcast_title),
                     subtitle = stringResource(R.string.workflow_template_intent_chat_broadcast_desc),
                     onClick = onSelectIntentChatBroadcastTemplate
                 )
-                TemplateTypeItem(
+                if (com.ai.assistance.operit.ui.floating.FloatingMode.WINDOW.available) TemplateTypeItem(
                     title = stringResource(R.string.workflow_template_chat_title),
                     subtitle = stringResource(R.string.workflow_template_chat_desc),
                     onClick = onSelectChatTemplate
@@ -500,7 +500,7 @@ private fun TemplateTypeDialog(
                     subtitle = stringResource(R.string.workflow_template_error_branch_desc),
                     onClick = onSelectErrorBranchTemplate
                 )
-                TemplateTypeItem(
+                if (com.ai.assistance.operit.ui.floating.FloatingMode.WINDOW.available) TemplateTypeItem(
                     title = stringResource(R.string.workflow_template_speech_trigger_title),
                     subtitle = stringResource(R.string.workflow_template_speech_trigger_desc),
                     onClick = onSelectSpeechTriggerTemplate

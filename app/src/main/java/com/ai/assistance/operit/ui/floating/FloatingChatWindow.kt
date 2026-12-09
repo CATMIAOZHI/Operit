@@ -156,7 +156,7 @@ fun FloatingChatWindow(
     if (com.ai.assistance.operit.ui.floating.ui.window.screen.FloatingOrbitLockScreen(floatContext, selectedChatId)) return
     val orbitNotesInline = selectedOrbit != null &&
         (floatContext.currentMode == FloatingMode.WINDOW ||
-            (floatContext.currentMode == FloatingMode.FULLSCREEN && !floatContext.voiceMode))
+            (FloatingMode.CHAT_WINDOWS_ENABLED && floatContext.currentMode == FloatingMode.FULLSCREEN && !floatContext.voiceMode))
 
     // 将窗口缩放限制在合理范围内 - 已通过回调和状态源头处理，不再需要
     // LaunchedEffect(initialWindowScale) {

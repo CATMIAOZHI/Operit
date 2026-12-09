@@ -112,7 +112,8 @@ fun FloatingChatWindowMode(floatContext: FloatContext) {
             floatContext.chatService?.consumeAutoEnterVoiceChat()
         }
     }
-    if (fullscreen && floatContext.voiceMode) {
+    if (fullscreen && pendingVoice && !floatContext.voiceMode) return
+    if (fullscreen && (floatContext.voiceMode || !FloatingMode.CHAT_WINDOWS_ENABLED)) {
         com.ai.assistance.operit.ui.floating.ui.fullscreen.FloatingFullscreenMode(floatContext)
     } else {
         FloatingConversationSurface(floatContext, fullscreen)

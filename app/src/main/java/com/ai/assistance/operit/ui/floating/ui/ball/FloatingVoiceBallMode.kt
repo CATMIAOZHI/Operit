@@ -27,7 +27,7 @@ fun FloatingVoiceBallMode(floatContext: FloatContext) {
                 delay(3000)
                 // 只有当前还是结果展示模式时才切回（避免用户已经切换到其他模式）
                 if (floatContext.currentMode == FloatingMode.RESULT_DISPLAY) {
-                    floatContext.onModeChange(FloatingMode.BALL)
+                    floatContext.onModeChange(if (FloatingMode.BALL.available) FloatingMode.BALL else FloatingMode.VOICE_BALL)
                 }
             }
         }

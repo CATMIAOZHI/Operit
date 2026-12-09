@@ -287,7 +287,7 @@ fun BottomControlBar(
                                 // 已有圈选内容，点击清除
                                 onClearOcrSelection()
                             } else if (isScreenOcrMode) {
-                                floatContext.onModeChange(floatContext.previousMode)
+                                floatContext.returnToModeOrClose(floatContext.previousMode)
                             } else if (composerTarget != null && floatContext.isComposerTargetCurrent(composerTarget)) {
                                 floatContext.startScreenOcr(composerTarget)
                             }

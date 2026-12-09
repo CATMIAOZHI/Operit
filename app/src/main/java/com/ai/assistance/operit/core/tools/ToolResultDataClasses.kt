@@ -2047,7 +2047,8 @@ data class WorkflowDetailResultData(
 @Serializable
 data class ChatServiceStartResultData(
     val isConnected: Boolean,
-    val connectionTime: Long = System.currentTimeMillis()
+    val connectionTime: Long = System.currentTimeMillis(),
+    @kotlinx.serialization.Transient internal val chatWindowDisabled: Boolean = false
 ) : ToolResultData() {
     override fun toString(): String {
         return if (isConnected) {

@@ -16,8 +16,6 @@ import com.ai.assistance.operit.R
 import com.ai.assistance.operit.services.floating.UIDebuggerWindowManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import android.content.ComponentName
-import android.content.ServiceConnection
 import androidx.lifecycle.ViewModelProvider
 import com.ai.assistance.operit.ui.features.toolbox.screens.uidebugger.UIDebuggerViewModel
 
@@ -33,28 +31,6 @@ class UIDebuggerService : Service(), ViewModelStoreOwner {
     private lateinit var lifecycleOwner: ServiceLifecycleOwner
     override val viewModelStore = ViewModelStore()
     private lateinit var viewModel: UIDebuggerViewModel
-
-    private var floatingChatService: FloatingChatService? = null
-    private var isBound = false
-
-    private val connection = object : ServiceConnection {
-        override fun onServiceConnected(className: ComponentName, service: IBinder) {
-            val binder = service as FloatingChatService.LocalBinder
-            val chatService = binder.getService()
-            floatingChatService = chatService
-            isBound = true
-            viewModel.setWindowInteractionController { visible ->
-                // 控制悬浮窗的可见性，从而控制其可交互性
-                chatService.setFloatingWindowVisible(visible)
-            }
-        }
-
-        override fun onServiceDisconnected(arg0: ComponentName) {
-            isBound = false
-            floatingChatService = null
-            viewModel.setWindowInteractionController(null)
-        }
-    }
 
     private val NOTIFICATION_ID = 1337
     private val CHANNEL_ID = "UIDebuggerChannel"
@@ -72,9 +48,8 @@ class UIDebuggerService : Service(), ViewModelStoreOwner {
         windowManager = UIDebuggerWindowManager(this, this, lifecycleOwner)
         createNotificationChannel()
 
-        // Bind to FloatingChatService
-        Intent(this, FloatingChatService::class.java).also { intent ->
-            bindService(intent, connection, Context.BIND_AUTO_CREATE)
+        viewModel.setWindowInteractionController { visible ->
+            FloatingChatService.getInstance()?.setFloatingWindowVisible(visible)
         }
     }
 
@@ -103,11 +78,7 @@ class UIDebuggerService : Service(), ViewModelStoreOwner {
             stopForeground(true)
         }
 
-        // Unbind from FloatingChatService
-        if (isBound) {
-            unbindService(connection)
-            isBound = false
-        }
+        viewModel.setWindowInteractionController(null)
     }
 
     private fun createNotificationChannel() {
