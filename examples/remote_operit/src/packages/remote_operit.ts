@@ -131,7 +131,7 @@
                 },
                 {
                     "name": "show_floating",
-                    "description": { "zh": "是否让远程 Operit 显示悬浮聊天窗口", "en": "Whether the remote Operit should show the floating chat window" },
+                    "description": { "zh": "仅支持聊天悬浮窗的远端可设为 true。向 Orbit 发送消息请省略或设为 false。", "en": "Use true only for remote versions that support floating chat. Omit or use false when sending to Orbit." },
                     "type": "boolean",
                     "required": false
                 },

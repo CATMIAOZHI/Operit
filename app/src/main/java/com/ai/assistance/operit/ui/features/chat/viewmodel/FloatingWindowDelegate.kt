@@ -163,6 +163,10 @@ class FloatingWindowDelegate(
         val newMode = !_isFloatingMode.value
 
         if (newMode) {
+            if (!FloatingMode.WINDOW.available) {
+                showChatWindowDisabled()
+                return
+            }
             _isFloatingMode.value = true
             moveTaskToBackOnWindowShownPending = false
 
@@ -199,6 +203,10 @@ class FloatingWindowDelegate(
         typography: Typography? = null,
         moveTaskToBackOnReady: Boolean = false
     ) {
+        if (!mode.available) {
+            showChatWindowDisabled()
+            return
+        }
         if (_isFloatingMode.value && floatingService != null) {
             // 如果服务已在运行，直接切换模式（仍按“从 App 打开”决定是否显示 Orbit）
             floatingService?.routeOpenedFromApp()
@@ -240,6 +248,11 @@ class FloatingWindowDelegate(
      */
     private fun closeFloatingWindow() {
         disconnectFromService(updateFloatingMode = true)
+    }
+
+    private fun showChatWindowDisabled() {
+        android.widget.Toast.makeText(context, com.ai.assistance.operit.R.string.floating_chat_temporarily_disabled,
+            android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun disconnectFromService(updateFloatingMode: Boolean) {

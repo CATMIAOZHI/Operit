@@ -824,6 +824,10 @@ class FloatingWindowManager(
     }
 
     fun switchMode(newMode: FloatingMode) {
+        if (!newMode.available) {
+            android.widget.Toast.makeText(context, R.string.floating_chat_temporarily_disabled, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         if (state.isTransitioning || state.currentMode.value == newMode) return
         finishWindowResize()
         state.isTransitioning = true

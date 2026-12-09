@@ -644,17 +644,7 @@ async function buildAutoReplyStatusAsync(options: {
     };
 }
 
-async function ensureChatServiceReadyAsync(): Promise<void> {
-    await Tools.Chat.startService({
-        initial_mode: "BALL",
-        keep_if_exists: true,
-        timeout_ms: 20000
-    });
-}
-
 async function resolveBoundChatIdAsync(config: AutoReplyConfig, event: AutoReplyEvent): Promise<string> {
-    await ensureChatServiceReadyAsync();
-
     const conversationKey = buildConversationKey(event);
     if (!conversationKey) {
         throw new Error("Unable to resolve conversation key for QQ event");

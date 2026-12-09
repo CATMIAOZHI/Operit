@@ -440,13 +440,15 @@ internal fun ThemeSettingsColorCustomizationSection(
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { onShowColorPicker("historyIcon") },
             )
-            Spacer(modifier = Modifier.height(8.dp))
-            ColorSelectionItem(
-                title = stringResource(id = R.string.theme_chat_header_pip_icon_color),
-                color = Color(chatHeaderPipIconColorInput),
-                modifier = Modifier.fillMaxWidth(),
-                onClick = { onShowColorPicker("pipIcon") },
-            )
+            if (com.ai.assistance.operit.ui.floating.FloatingMode.WINDOW.available) {
+                Spacer(modifier = Modifier.height(8.dp))
+                ColorSelectionItem(
+                    title = stringResource(id = R.string.theme_chat_header_pip_icon_color),
+                    color = Color(chatHeaderPipIconColorInput),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { onShowColorPicker("pipIcon") },
+                )
+            }
         }
     }
     }

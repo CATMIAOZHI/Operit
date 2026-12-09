@@ -435,15 +435,7 @@ async function buildAutoReplyStatusAsync(options = {}) {
         } : {})
     };
 }
-async function ensureChatServiceReadyAsync() {
-    await Tools.Chat.startService({
-        initial_mode: "BALL",
-        keep_if_exists: true,
-        timeout_ms: 20000
-    });
-}
 async function resolveBoundChatIdAsync(config, event) {
-    await ensureChatServiceReadyAsync();
     const conversationKey = buildConversationKey(event);
     if (!conversationKey) {
         throw new Error("Unable to resolve conversation key for QQ event");

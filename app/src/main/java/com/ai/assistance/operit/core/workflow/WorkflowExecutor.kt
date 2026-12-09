@@ -25,6 +25,7 @@ import com.ai.assistance.operit.data.model.WorkflowLogLevel
 import com.ai.assistance.operit.data.model.WorkflowNode
 import com.ai.assistance.operit.data.model.WorkflowNodeConnection
 import com.ai.assistance.operit.core.tools.MessageSendResultData
+import com.ai.assistance.operit.core.tools.ChatServiceStartResultData
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -75,9 +76,9 @@ class WorkflowExecutionRetryableException(message: String) : Exception(message)
  * 工作流执行器
  * 负责解析和执行工作流
  */
-class WorkflowExecutor(private val context: Context) {
+class WorkflowExecutor(private val context: Context, handler: AIToolHandler? = null) {
     
-    private val toolHandler by lazy { AIToolHandler.getInstance(context) }
+    private val toolHandler by lazy { handler ?: AIToolHandler.getInstance(context) }
     
     companion object {
         private const val TAG = "WorkflowExecutor"
@@ -1269,10 +1270,15 @@ class WorkflowExecutor(private val context: Context) {
             // 执行工具
             val result = toolHandler.executeTool(tool)
             
-            if (result.success) {
+            val disabledChatWindow = tool.name == "start_chat_service" &&
+                (result.result as? ChatServiceStartResultData)?.chatWindowDisabled == true
+            if (result.success || disabledChatWindow) {
                 val resultData = result.result
                 val resultMessage =
-                    if (resultData is MessageSendResultData && !resultData.aiResponse.isNullOrBlank()) {
+                    if (disabledChatWindow) {
+                        // Older reminders require on_success here before they can send their message.
+                        context.getString(R.string.workflow_floating_chat_skipped)
+                    } else if (resultData is MessageSendResultData && !resultData.aiResponse.isNullOrBlank()) {
                         resultData.aiResponse
                     } else {
                         resultData.toString()

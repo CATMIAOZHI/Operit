@@ -56,7 +56,7 @@ internal fun FloatingOrbitLockScreen(floatContext: FloatContext, chatId: String?
             } else {
                 val open = {
                     if (chatId != null) FloatingOrbit.openInApp(context, chatId)
-                    floatContext.onModeChange(com.ai.assistance.operit.ui.floating.FloatingMode.BALL)
+                    floatContext.returnToModeOrClose(com.ai.assistance.operit.ui.floating.FloatingMode.BALL)
                 }
                 if (maxHeight < 120.dp) {
                     IconButton(onClick = open) {
@@ -121,7 +121,7 @@ internal fun FloatingOrbitScope(floatContext: FloatContext, orbit: OrbitProfile,
             LocalOrbitCardsInApp provides remember(service, chatId) {
                 {
                     service?.let { FloatingOrbit.openInApp(it, chatId) }
-                    floatContext.onModeChange(com.ai.assistance.operit.ui.floating.FloatingMode.BALL)
+                    floatContext.returnToModeOrClose(com.ai.assistance.operit.ui.floating.FloatingMode.BALL)
                 }
             },
             content = content,

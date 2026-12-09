@@ -796,9 +796,8 @@ class StandardChatManagerTool(private val context: Context) {
                 )
             }
 
-            val connected = ensureServiceConnected()
-            val chatService = chatCore
-            if (!connected || chatService == null) {
+            val chatService = currentChatManagementCore()
+            if (chatService == null) {
                 return ToolResult(
                     toolName = tool.name,
                     success = false,
@@ -1101,6 +1100,14 @@ class StandardChatManagerTool(private val context: Context) {
     private val appContext = context.applicationContext
     private val chatRuntimeHolder by lazy { ChatRuntimeHolder.getInstance(appContext) }
 
+    private suspend fun currentChatManagementCore(): ChatServiceCore? {
+        if (FloatingChatService.getInstance() == null) {
+            // Background chat tools use the same runtime as send_message_to_ai.
+            return chatRuntimeHolder.getCore(ChatRuntimeSlot.FLOATING)
+        }
+        return if (ensureServiceConnected()) chatCore else null
+    }
+
     // Service 连接状态
     private var chatCore: ChatServiceCore? = null
     private var floatingService: FloatingChatService? = null
@@ -1333,6 +1340,14 @@ class StandardChatManagerTool(private val context: Context) {
                 )
             }
 
+            if (!FloatingMode.canStart(initialMode)) {
+                return ToolResult(
+                    toolName = tool.name,
+                    success = false,
+                    result = ChatServiceStartResultData(isConnected = false, chatWindowDisabled = true),
+                    error = appContext.getString(com.ai.assistance.operit.R.string.floating_chat_temporarily_disabled)
+                )
+            }
             val intent = Intent(appContext, FloatingChatService::class.java)
             if (initialMode != null) {
                 intent.putExtra("INITIAL_MODE", initialMode.name)
@@ -1422,16 +1437,7 @@ class StandardChatManagerTool(private val context: Context) {
 
     internal suspend fun createNewChat(tool: AITool, targetCore: ChatServiceCore?): ToolResult {
         return try {
-            if (targetCore == null && !ensureServiceConnected()) {
-                return ToolResult(
-                    toolName = tool.name,
-                    success = false,
-                    result = ChatCreationResultData(chatId = ""),
-                    error = "Service not connected"
-                )
-            }
-
-            val core = targetCore ?: chatCore ?: return ToolResult(
+            val core = targetCore ?: currentChatManagementCore() ?: return ToolResult(
                 toolName = tool.name,
                 success = false,
                 result = ChatCreationResultData(chatId = ""),
@@ -1687,16 +1693,7 @@ class StandardChatManagerTool(private val context: Context) {
      */
     suspend fun switchChat(tool: AITool): ToolResult {
         return try {
-            if (!ensureServiceConnected()) {
-                return ToolResult(
-                    toolName = tool.name,
-                    success = false,
-                    result = ChatSwitchResultData(chatId = "", chatTitle = ""),
-                    error = "Service not connected"
-                )
-            }
-
-            val core = chatCore ?: return ToolResult(
+            val core = currentChatManagementCore() ?: return ToolResult(
                 toolName = tool.name,
                 success = false,
                 result = ChatSwitchResultData(chatId = "", chatTitle = ""),

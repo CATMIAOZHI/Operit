@@ -198,6 +198,10 @@ class FloatContext(
     var onResize: (Dp, Dp, Boolean) -> Unit = { _, _, _ -> }
     var onScaleChange: (Float) -> Unit = {}
     var onModeChange: (FloatingMode) -> Unit = {}
+
+    internal fun returnToModeOrClose(mode: FloatingMode) {
+        if (mode.available) onModeChange(mode) else onClose()
+    }
     var onMove: (Float, Float, Float) -> Unit = { _, _, _ -> }
     var snapToEdge: (Boolean) -> Unit = {}
     var saveWindowState: (() -> Unit)? = null

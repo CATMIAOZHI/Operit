@@ -2636,6 +2636,10 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         typography: Typography,
         moveTaskToBackOnReady: Boolean = false
     ) {
+        if (!mode.available) {
+            showToast(context.getString(R.string.floating_chat_temporarily_disabled))
+            return
+        }
         viewModelScope.launch {
             // 如果悬浮窗已经开启，则关闭它
             if (isFloatingMode.value) {
@@ -2655,7 +2659,7 @@ class ChatViewModel(private val context: Context) : ViewModel() {
                 FloatingMode.FULLSCREEN -> launchFullscreenVoiceModeWithPermissionCheck(permissionLauncher, colorScheme, typography)
                 FloatingMode.SCREEN_OCR -> launchFloatingWindowWithPermissionCheck(permissionLauncher) {
                     launchFloatingModeIn(
-                        mode = FloatingMode.WINDOW,
+                        mode = FloatingMode.SCREEN_OCR,
                         colorScheme = colorScheme,
                         typography = typography,
                         moveTaskToBackOnReady = moveTaskToBackOnReady
@@ -3421,6 +3425,10 @@ class ChatViewModel(private val context: Context) : ViewModel() {
             typography: Typography? = null,
             moveTaskToBackOnReady: Boolean = false
     ) {
+        if (!FloatingMode.WINDOW.available) {
+            showToast(context.getString(R.string.floating_chat_temporarily_disabled))
+            return
+        }
         if (!Settings.canDrawOverlays(context)) {
             openOverlayPermissionSettings()
             return

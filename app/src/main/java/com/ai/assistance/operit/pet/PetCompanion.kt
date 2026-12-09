@@ -261,7 +261,7 @@ internal fun PetCompanion(
                                         )
                                     }
                                 }
-                                IconButton(
+                                if (com.ai.assistance.operit.ui.floating.FloatingMode.WINDOW.available) IconButton(
                                     onClick = { model?.openFloating(task) },
                                     enabled = !preview,
                                     modifier = Modifier.size(48.dp),

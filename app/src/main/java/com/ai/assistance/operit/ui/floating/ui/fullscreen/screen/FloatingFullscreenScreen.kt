@@ -88,9 +88,9 @@ fun FloatingFullscreenMode(floatContext: FloatContext) {
                     modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
                     onClick = {
                         floatContext.voiceMode = false
-                        floatContext.onModeChange(FloatingMode.WINDOW)
+                        floatContext.returnToModeOrClose(FloatingMode.WINDOW)
                     },
-                ) { Text(stringResource(R.string.floating_back_to_window)) }
+                ) { Text(stringResource(if (FloatingMode.WINDOW.available) R.string.floating_back_to_window else R.string.close)) }
             }
         }
         return
@@ -306,7 +306,7 @@ private fun FullscreenConversation(floatContext: FloatContext, target: FloatingC
             verticalAlignment = Alignment.CenterVertically
         ) {
             // 返回窗口模式
-            IconButton(onClick = {
+            if (FloatingMode.WINDOW.available) IconButton(onClick = {
                 floatContext.voiceMode = false
                 floatContext.onModeChange(FloatingMode.WINDOW)
             }) {
@@ -420,7 +420,11 @@ private fun FullscreenConversation(floatContext: FloatContext, target: FloatingC
                     }
                 }
                 TextButton(
-                    onClick = { viewModel.exitWaveMode(); floatContext.voiceMode = false },
+                    onClick = {
+                        viewModel.exitWaveMode()
+                        floatContext.voiceMode = false
+                        if (!FloatingMode.CHAT_WINDOWS_ENABLED) floatContext.onClose()
+                    },
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) { Text(stringResource(R.string.voice_end_conversation)) }
             }

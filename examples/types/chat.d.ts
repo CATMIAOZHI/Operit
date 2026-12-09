@@ -30,6 +30,7 @@ export namespace Chat {
     type Runtime = 'main' | 'floating';
 
     interface StartServiceOptions {
+        /** Specify a voice, result, or OCR mode. Omission, WINDOW and BALL currently return a floating-chat-disabled error. */
         initial_mode?: 'WINDOW' | 'BALL' | 'VOICE_BALL' | 'FULLSCREEN' | 'RESULT_DISPLAY' | 'SCREEN_OCR';
         auto_enter_voice_chat?: boolean;
         wake_launched?: boolean;

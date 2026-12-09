@@ -538,7 +538,6 @@ const dailyLife = (function () {
 
         const uniqueId = Date.now().toString();
         const triggerNodeId = `trigger_${uniqueId}`;
-        const startNodeId = `start_${uniqueId}`;
         const sendNodeId = `send_${uniqueId}`;
         const deleteNodeId = `delete_${uniqueId}`;
 
@@ -577,8 +576,6 @@ const dailyLife = (function () {
             ? {
                 triggerName: "定时触发",
                 triggerDesc: "一次性定时触发",
-                startName: "启动对话服务",
-                startDesc: "启动对话服务以便发送消息",
                 sendName: "唤醒AI",
                 sendDesc: "向对话发送唤醒消息，触发AI执行任务",
                 deleteName: "删除工作流",
@@ -587,8 +584,6 @@ const dailyLife = (function () {
             : {
                 triggerName: "Scheduled Trigger",
                 triggerDesc: "One-time scheduled trigger",
-                startName: "Start Chat Service",
-                startDesc: "Start chat service to enable messaging",
                 sendName: "Wake AI",
                 sendDesc: "Send a wake message to trigger AI task execution",
                 deleteName: "Delete Workflow",
@@ -608,18 +603,6 @@ const dailyLife = (function () {
                     specific_time: params.trigger_time,
                     repeat: "false",
                     enabled: "true"
-                }
-            },
-            {
-                id: startNodeId,
-                type: "execute",
-                name: nodeTexts.startName,
-                description: nodeTexts.startDesc,
-                position: { x: 260, y: 0 },
-                actionType: "start_chat_service",
-                actionConfig: {
-                    initial_mode: "BALL",
-                    keep_if_exists: "true"
                 }
             },
             {
@@ -647,11 +630,6 @@ const dailyLife = (function () {
         const connections: Workflow.ConnectionInput[] = [
             {
                 sourceNodeId: triggerNodeId,
-                targetNodeId: startNodeId,
-                condition: "on_success"
-            },
-            {
-                sourceNodeId: startNodeId,
                 targetNodeId: sendNodeId,
                 condition: "on_success"
             },

@@ -117,6 +117,7 @@ class FloatingChatService : Service(), FloatingWindowCallback {
     companion object {
         private val routeIds = java.util.concurrent.atomic.AtomicLong()
         private const val ACTION_CLOSE = "com.ai.assistance.operit.action.CLOSE_FLOATING_CHAT"
+        private const val ACTION_RESTORE = "com.ai.assistance.operit.action.RESTORE_FLOATING_CHAT"
         private const val BRING_INTO_VIEW_UNPLACED_MESSAGE =
             "Expected BringIntoViewRequester to not be used before parents are placed."
         @Volatile
@@ -231,9 +232,7 @@ class FloatingChatService : Service(), FloatingWindowCallback {
             }
 
             saveState()
-            val intent = Intent(applicationContext, FloatingChatService::class.java)
-            intent.setPackage(packageName)
-            startService(intent)
+            restartCurrentWindow()
         } catch (e: Exception) {
             AppLogger.e(TAG, "Error handling crash", e)
         } finally {
@@ -446,6 +445,21 @@ class FloatingChatService : Service(), FloatingWindowCallback {
             onClose()
             return START_NOT_STICKY
         }
+        val modeName = intent?.getStringExtra("INITIAL_MODE")
+        val requestedMode = FloatingMode.entries.firstOrNull { it.name == modeName }
+        // Android can restart a sticky service with no intent. Only restore an allowed mode.
+        val restoring = if (intent == null || intent.action == ACTION_RESTORE) windowState.currentMode.value else null
+        if (!FloatingMode.canStart(requestedMode, restoring)) {
+            val reason = getString(R.string.floating_chat_temporarily_disabled)
+            AppLogger.w(TAG, reason)
+            if (!hasHandledStartCommand) {
+                sendBroadcast(Intent(ACTION_FLOATING_CHAT_WINDOW_SHOW_FAILED).setPackage(packageName)
+                    .putExtra("error", reason))
+                stopSelfResult(startId)
+            }
+            return if (hasHandledStartCommand) START_STICKY else START_NOT_STICKY
+        }
+        if (restoring != null && hasHandledStartCommand) return START_STICKY
         AppLogger.d(TAG, "onStartCommand")
         lifecycleOwner.handleLifecycleEvent(Lifecycle.Event.ON_START)
         lifecycleOwner.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
@@ -454,7 +468,7 @@ class FloatingChatService : Service(), FloatingWindowCallback {
 
             val keepIfExists = intent?.getBooleanExtra(EXTRA_KEEP_IF_EXISTS, false) == true
             val isFirstStart = !hasHandledStartCommand
-            val screenOcr = if (intent?.getStringExtra("INITIAL_MODE") == FloatingMode.SCREEN_OCR.name &&
+            val screenOcr = if ((requestedMode ?: restoring) == FloatingMode.SCREEN_OCR &&
                 (isFirstStart || !keepIfExists)) {
                 com.ai.assistance.operit.ui.floating.FloatingScreenOcrEntry()
                     .also { windowState.screenOcrEntry.value = it }
@@ -473,26 +487,21 @@ class FloatingChatService : Service(), FloatingWindowCallback {
                     ?: boundCore.getChatHistoryDelegate().openingChatId.value ?: boundCore.currentChatId.value)
             }
 
-            if (intent != null && !intent.hasExtra(EXTRA_CHAT_SLOT) && !(keepIfExists && !isFirstStart)) {
-                routeOrbit(openedFromApp = intent.getBooleanExtra(EXTRA_OPENED_FROM_APP, false), screenOcr = screenOcr)
+            if ((intent != null || screenOcr != null) && intent?.hasExtra(EXTRA_CHAT_SLOT) != true && !(keepIfExists && !isFirstStart)) {
+                routeOrbit(openedFromApp = intent?.getBooleanExtra(EXTRA_OPENED_FROM_APP, false) == true, screenOcr = screenOcr)
             }
             if (keepIfExists && instance != null && !isFirstStart) {
                 AppLogger.d(TAG, "Service already running; keep_if_exists=true, skip mode change")
             } else {
                 // Handle initial mode from intent
-                intent?.getStringExtra("INITIAL_MODE")?.let { modeName ->
-                    try {
-                        val mode = FloatingMode.valueOf(modeName)
-                        if (isFirstStart) {
-                            if (mode == FloatingMode.SCREEN_OCR && windowState.currentMode.value != mode) {
-                                windowState.previousMode = windowState.currentMode.value
-                            }
-                            windowState.setMode(mode)
-                        } else switchToMode(mode)
-                        AppLogger.d(TAG, "Set mode from intent: $mode")
-                    } catch (e: IllegalArgumentException) {
-                        AppLogger.w(TAG, "Invalid mode name in intent: $modeName")
-                    }
+                requestedMode?.let { mode ->
+                    if (isFirstStart) {
+                        if (mode == FloatingMode.SCREEN_OCR && windowState.currentMode.value != mode) {
+                            windowState.previousMode = windowState.currentMode.value
+                        }
+                        windowState.setMode(mode)
+                    } else switchToMode(mode)
+                    AppLogger.d(TAG, "Set mode from intent: $mode")
                 }
             }
 
@@ -645,6 +654,7 @@ class FloatingChatService : Service(), FloatingWindowCallback {
             }
             val windowShown = windowManager.show()
             if (windowShown) {
+                if (isFirstStart) windowState.saveState()
                 windowManager.setFloatingWindowPersistentHidden(false)
                 windowManager.setFloatingWindowVisible(true)
             }
@@ -669,9 +679,13 @@ class FloatingChatService : Service(), FloatingWindowCallback {
     override fun onTaskRemoved(rootIntent: Intent) {
         super.onTaskRemoved(rootIntent)
         AppLogger.d(TAG, "onTaskRemoved")
-        val restartServiceIntent =
-                Intent(applicationContext, this.javaClass).apply { setPackage(packageName) }
-        startService(restartServiceIntent)
+        restartCurrentWindow()
+    }
+
+    private fun restartCurrentWindow() {
+        if (isServiceReady && hasHandledStartCommand && windowState.currentMode.value.available) {
+            startService(Intent(this, FloatingChatService::class.java).setAction(ACTION_RESTORE))
+        }
     }
 
     override fun onLowMemory() {

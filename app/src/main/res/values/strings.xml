@@ -1557,6 +1557,8 @@
     <string name="code_editor">代码编辑器</string>
     <string name="export_starting">开始导出...</string>
     <string name="floating_window_permission_denied">未获得悬浮窗权限，已关闭悬浮窗模式</string>
+    <string name="floating_chat_temporarily_disabled">聊天悬浮窗已暂时停用</string>
+    <string name="workflow_floating_chat_skipped">聊天悬浮窗已暂时停用，已跳过此步骤。后续消息将在后台处理。</string>
     <string name="select_download_source">选择下载源</string>
     <string name="select_download_source_desc">请选择适合您网络环境的下载源：</string>
     <string name="select_update_method">选择更新方式</string>
