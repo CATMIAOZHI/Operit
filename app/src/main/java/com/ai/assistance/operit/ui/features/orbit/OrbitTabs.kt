@@ -260,6 +260,8 @@ internal fun OrbitTabPage(
      * so the picture (a pet's animation especially) is not loaded again on every tab switch.
      */
     visible: Boolean = true,
+    openRoot: Boolean = false,
+    onRootShown: () -> Unit = {},
     /**
      * The back swipe's look for the page under the header. The header itself stays put, in the
      * same place as the chat's, so only one picture of Orbit ever shows.
@@ -275,6 +277,10 @@ internal fun OrbitTabPage(
     }
     val pageState = rememberSaveableStateHolder()
     var openTaskId by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
+    if (openRoot) androidx.compose.runtime.SideEffect {
+        openTaskId = null
+        onRootShown()
+    }
     // Keeps the task on screen while its page slides away.
     var shownTaskId by remember(orbit.id) { mutableStateOf(openTaskId) }
     LaunchedEffect(openTaskId) { openTaskId?.let { shownTaskId = it } }
@@ -309,10 +315,10 @@ internal fun OrbitTabPage(
                             when (tab) {
                                 OrbitTab.CHAT -> Unit
                                 OrbitTab.FEED -> OrbitFeedPage(orbit, data, onDraft, onQuote)
-                                OrbitTab.IDEAS -> OrbitIdeasPage(orbit, data, onDraft, onQuote)
+                                OrbitTab.IDEAS -> OrbitIdeasPage(orbit, data, onDraft, onQuote, openRoot)
                                 OrbitTab.GOALS -> OrbitGoalsPage(orbit, data, onOpenTask = { openTaskId = it }, onDraft = onDraft)
                                 OrbitTab.BUILDS -> OrbitBuildsPage(orbit, data, filesVersion, onOpenTask = { openTaskId = it }, onOpenFile = onOpenFile,
-                                    onDraft = onDraft, onQuoteFiles = onQuoteFiles)
+                                    onDraft = onDraft, onQuoteFiles = onQuoteFiles, openRoot = openRoot)
                             }
                         }
                     }
@@ -495,13 +501,16 @@ private fun showToast(context: android.content.Context, text: String) =
 
 /** Runs a block off the click; a failure only shows its message. */
 @Composable
-private fun rememberAction(): (suspend () -> Unit) -> Unit {
+private fun rememberAction(editorGuard: OrbitLeaveGuard? = null): (suspend () -> Unit) -> Unit {
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
-    return remember(scope) {
+    return remember(scope, editorGuard) {
         { block ->
-            scope.launch {
+            // A widget waiting for an editor dialog also waits for its confirmed write.
+            val start = if (editorGuard == null) kotlinx.coroutines.CoroutineStart.DEFAULT else kotlinx.coroutines.CoroutineStart.UNDISPATCHED
+            scope.launch(start = start) {
+                editorGuard?.editorLoading()
                 try {
                     block()
                 } catch (e: CancellationException) {
@@ -509,6 +518,8 @@ private fun rememberAction(): (suspend () -> Unit) -> Unit {
                 } catch (e: Exception) {
                     AppLogger.w(TABS_TAG, "Orbit tab action failed: ${e.message}")
                     showToast(context, orbitActionError(context, e))
+                } finally {
+                    editorGuard?.editorReady()
                 }
             }
         }
@@ -929,6 +940,7 @@ private fun OrbitFeedPage(
         ) { showIntro = false }
     }
 
+    val saveBrief = rememberAction(LocalOrbitLeaveGuard.current)
     if (editingBrief) {
         BriefDialog(
             who = who,
@@ -936,7 +948,7 @@ private fun OrbitFeedPage(
             onDismiss = { editingBrief = false },
             onSave = { text ->
                 editingBrief = false
-                action {
+                saveBrief {
                     val started = OrbitFeedGenerator.saveBrief(context, orbit.id, text)
                     briefVersion++
                     showToast(
@@ -979,6 +991,7 @@ private fun BriefPill(brief: String, onClick: () -> Unit) {
 private fun BriefDialog(who: String, initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf(initial) }
     val changed = text.trim() != initial.trim()
+    OrbitLeaveCheck { !changed }
     OrbitDialog(
         onDismissRequest = onDismiss,
         title = stringResource(R.string.orbit_feed_brief_dialog_title),
@@ -1492,6 +1505,7 @@ private fun OrbitIdeasPage(
     data: OrbitTabData,
     onDraft: (String) -> Unit,
     onQuote: (com.ai.assistance.operit.data.model.ChatMessage) -> Unit,
+    openRoot: Boolean,
 ) {
     val who = orbitName(orbit)
     val context = LocalContext.current
@@ -1524,6 +1538,7 @@ private fun OrbitIdeasPage(
     }
     var dismissing by remember { mutableStateOf<OrbitBoardRepository.Item?>(null) }
     var openedId by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
+    if (openRoot) androidx.compose.runtime.SideEffect { openedId = null }
     // Asks Orbit in the main chat; the request waits in the input box for the user to send.
     val askIdeas: () -> Unit = {
         onDraft(resources.getString(R.string.orbit_task_run_now_draft, resources.getString(R.string.orbit_routine_ideas)))
@@ -2094,13 +2109,14 @@ private fun OrbitGoalsPage(orbit: OrbitProfile, data: OrbitTabData, onOpenTask: 
         )
     }
 
+    val saveGoal = rememberAction(LocalOrbitLeaveGuard.current)
     editor?.let { goal ->
         GoalEditor(
             goal = goal,
             onDismiss = { editor = null },
             onSave = { title, plan ->
                 editor = null
-                action { OrbitGoalRepository(context).update(goal, title, plan, goal.state) }
+                saveGoal { OrbitGoalRepository(context).update(goal, title, plan, goal.state) }
             },
         )
     }
@@ -2199,6 +2215,7 @@ private fun GoalNoteCard(note: OrbitBoardRepository.Item, onDelete: () -> Unit) 
 private fun GoalEditor(goal: OrbitGoalEntity?, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
     var title by rememberSaveable { mutableStateOf(goal?.title.orEmpty()) }
     var plan by rememberSaveable { mutableStateOf(goal?.plan.orEmpty()) }
+    OrbitLeaveCheck { title == goal?.title.orEmpty() && plan == goal?.plan.orEmpty() }
     OrbitDialog(
         onDismissRequest = onDismiss,
         title = stringResource(if (goal == null) R.string.orbit_goal_create else R.string.orbit_goal_edit),
@@ -2269,6 +2286,7 @@ private fun OrbitBuildsPage(
     onOpenFile: (String) -> Unit,
     onDraft: (String) -> Unit,
     onQuoteFiles: (List<java.io.File>) -> Unit,
+    openRoot: Boolean,
 ) {
     val who = orbitName(orbit)
     val context = LocalContext.current
@@ -2287,6 +2305,12 @@ private fun OrbitBuildsPage(
     val sort = sorts[section]
     // The folder shown in section 2, relative to Orbit's folder; "" is the top.
     var folder by rememberSaveable(orbit.id) { mutableStateOf("") }
+    if (openRoot) androidx.compose.runtime.SideEffect {
+        openArtifact = null
+        madeFolder = ""
+        folder = ""
+        section = 0
+    }
     var folderReload by remember { mutableIntStateOf(0) }
     // The task copies in tasks/ change in the background; the top folder and tasks/ follow them.
     val taskCopies by remember(orbit.id) {

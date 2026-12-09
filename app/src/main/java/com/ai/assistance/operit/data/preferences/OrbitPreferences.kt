@@ -19,6 +19,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import com.ai.assistance.operit.widget.OrbitWidgetIdentity
+import com.ai.assistance.operit.widget.updateOrbitWidgets
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -245,8 +249,13 @@ class OrbitPreferences private constructor(context: Context) {
     fun loadedSnapshot(): OrbitSettings? = if (snapshotLoaded) snapshot else null
 
     init {
-        settingsFlow.onEach { keepSnapshot(it) }
-            .launchIn(CoroutineScope(SupervisorJob() + Dispatchers.IO))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        settingsFlow.onEach { keepSnapshot(it) }.launchIn(scope)
+        settingsFlow.map(OrbitWidgetIdentity::from)
+            .distinctUntilChanged()
+            .drop(1)
+            .onEach { updateOrbitWidgets(appContext) }
+            .launchIn(scope)
     }
 
     private fun keepSnapshot(settings: OrbitSettings) {

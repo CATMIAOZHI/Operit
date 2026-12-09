@@ -40,6 +40,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 
 /** True for a page inside an [OrbitPushHost]: the host does its plain back, with the iOS swipe. */
 internal val LocalOrbitHostedBack = staticCompositionLocalOf { false }
@@ -57,6 +58,13 @@ internal val LocalOrbitPageActive = compositionLocalOf { true }
  */
 internal class OrbitLeaveGuard {
     private val checks = mutableListOf<() -> Boolean>()
+    private var loadingEditors by mutableIntStateOf(0)
+
+    fun editorLoading() { loadingEditors++ }
+    fun editorReady() { loadingEditors-- }
+    suspend fun awaitEditors() {
+        androidx.compose.runtime.snapshotFlow { loadingEditors }.first { it == 0 }
+    }
 
     fun add(check: () -> Boolean) { checks += check }
     fun remove(check: () -> Boolean) { checks -= check }

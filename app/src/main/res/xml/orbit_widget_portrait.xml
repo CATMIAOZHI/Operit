@@ -1,0 +1,7 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="110dp" android:minHeight="110dp"
+    android:targetCellWidth="2" android:targetCellHeight="2" android:resizeMode="none"
+    android:updatePeriodMillis="0" android:widgetCategory="home_screen"
+    android:initialLayout="@layout/glance_default_loading_layout"
+    android:description="@string/orbit_widget_portrait_description"
+    android:previewImage="@drawable/orbit_widget_portrait_preview" />
