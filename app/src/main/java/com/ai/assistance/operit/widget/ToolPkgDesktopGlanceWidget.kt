@@ -104,7 +104,7 @@ private fun ToolPkgDesktopWidgetContent(
             if (selection == null) {
                 Column(modifier = GlanceModifier.fillMaxWidth()) {
                     Text(
-                        text = context.getString(R.string.toolpkg_widget_unconfigured_title),
+                        text = context.getString(R.string.toolpkg_widget_host_label),
                         style = TextStyle(
                             color = titleColor,
                             fontSize = 16.sp,

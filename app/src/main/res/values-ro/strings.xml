@@ -4842,9 +4842,8 @@
     <!-- Voice Assistant Widget -->
     <string name="voice_assistant_widget_description">Pornire rapidă Operit Asistent vocal</string>
     <string name="voice_assistant_widget_title">Asistent vocal</string>
-    <string name="toolpkg_widget_host_label">Widgeturi personalizate</string>
+    <string name="toolpkg_widget_host_label">Widget pentru extensii</string>
     <string name="toolpkg_widget_host_description">După adăugare, poate fi asociat cu pagina unui widget înregistrat de un anumit plugin</string>
-    <string name="toolpkg_widget_unconfigured_title">Widgeturi personalizate</string>
     <string name="toolpkg_widget_unconfigured_subtitle">Faceți clic pentru a selecta o pagină de componentă înregistrată</string>
     <string name="toolpkg_widget_open_label">Faceți clic pentru a deschide</string>
     <string name="toolpkg_widget_picker_title">Selectați widget-urile de pe desktop</string>

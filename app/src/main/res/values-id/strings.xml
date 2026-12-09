@@ -6693,9 +6693,8 @@
     <string name="github_login_external_cancelled">Otorisasi GitHub dibatalkan</string>
     <string name="artifact_publication_pending_review_waiting_schedule">Sedang ditinjau, harap tunggu jadwal rilis</string>
     <string name="artifact_publication_approved_waiting_schedule">Disetujui, harap tunggu jadwal rilis</string>
-    <string name="toolpkg_widget_host_label">Widget Kustom</string>
+    <string name="toolpkg_widget_host_label">Widget Plugin</string>
     <string name="toolpkg_widget_host_description">Setelah ditambahkan, dapat diikat ke halaman widget yang didaftarkan oleh plugin</string>
-    <string name="toolpkg_widget_unconfigured_title">Widget Kustom</string>
     <string name="toolpkg_widget_unconfigured_subtitle">Klik untuk memilih halaman widget yang sudah terdaftar</string>
     <string name="toolpkg_widget_open_label">Klik untuk Membuka</string>
     <string name="toolpkg_widget_picker_title">Pilih Widget Desktop</string>
