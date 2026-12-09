@@ -261,6 +261,7 @@ internal fun OrbitTabPage(
      */
     visible: Boolean = true,
     openRoot: Boolean = false,
+    itemId: String? = null,
     onRootShown: () -> Unit = {},
     /**
      * The back swipe's look for the page under the header. The header itself stays put, in the
@@ -314,9 +315,10 @@ internal fun OrbitTabPage(
                         pageState.SaveableStateProvider("${orbit.id}:${tab.name}") {
                             when (tab) {
                                 OrbitTab.CHAT -> Unit
-                                OrbitTab.FEED -> OrbitFeedPage(orbit, data, onDraft, onQuote)
-                                OrbitTab.IDEAS -> OrbitIdeasPage(orbit, data, onDraft, onQuote, openRoot)
-                                OrbitTab.GOALS -> OrbitGoalsPage(orbit, data, onOpenTask = { openTaskId = it }, onDraft = onDraft)
+                                OrbitTab.FEED -> OrbitFeedPage(orbit, data, onDraft, onQuote, openRoot, itemId)
+                                OrbitTab.IDEAS -> OrbitIdeasPage(orbit, data, onDraft, onQuote, openRoot, itemId)
+                                OrbitTab.GOALS -> OrbitGoalsPage(orbit, data, onOpenTask = { openTaskId = it },
+                                    onDraft = onDraft, openRoot = openRoot, itemId = itemId)
                                 OrbitTab.BUILDS -> OrbitBuildsPage(orbit, data, filesVersion, onOpenTask = { openTaskId = it }, onOpenFile = onOpenFile,
                                     onDraft = onDraft, onQuoteFiles = onQuoteFiles, openRoot = openRoot)
                             }
@@ -425,6 +427,7 @@ private fun TabIntroSheet(emoji: String, title: String, lines: List<String>, onD
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     OrbitModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = colors.surface) {
+        OrbitReaderWindow()
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
                 .padding(start = 24.dp, end = 24.dp, bottom = 16.dp),
@@ -814,6 +817,8 @@ private fun OrbitFeedPage(
     data: OrbitTabData,
     onDraft: (String) -> Unit,
     onQuote: (com.ai.assistance.operit.data.model.ChatMessage) -> Unit,
+    openRoot: Boolean,
+    itemId: String?,
 ) {
     val who = orbitName(orbit)
     val context = LocalContext.current
@@ -845,6 +850,25 @@ private fun OrbitFeedPage(
     }
     val askingOpenUrl = remember { { url: String -> pendingLink = url } }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var scrollToPost by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
+    var expandPost by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
+    if (openRoot) androidx.compose.runtime.SideEffect {
+        editingBrief = false
+        showIntro = false
+        pendingLink = null
+        expandPost = null
+        scrollToPost = itemId
+    }
+    LaunchedEffect(scrollToPost, posts, brief != null) {
+        val id = scrollToPost ?: return@LaunchedEffect
+        val list = posts ?: return@LaunchedEffect
+        if (brief == null) return@LaunchedEffect
+        val index = list.indexOfFirst { it.id == id }
+        if (index < 0) return@LaunchedEffect // The retained tab can still show the previous list.
+        listState.scrollToItem(index + 2) // the heading and the brief precede the posts
+        expandPost = id
+        scrollToPost = null
+    }
     // Votes are saved in the order they were tapped, so the last tap is the vote that stays.
     val voteLock = remember { kotlinx.coroutines.sync.Mutex() }
 
@@ -874,6 +898,8 @@ private fun OrbitFeedPage(
                 else -> items(list, key = { it.id }) { post ->
                     FeedPostRow(
                         post = post,
+                        reveal = expandPost == post.id,
+                        onRevealed = { expandPost = null },
                         // A long post folded while its top is scrolled away would leave the list
                         // past its end for a frame; its top is brought back into view first.
                         beforeCollapse = {
@@ -1022,6 +1048,8 @@ private data class PendingVote(val tap: Int, val vote: Int, val saved: Boolean =
 @Composable
 private fun FeedPostRow(
     post: OrbitBoardRepository.Item,
+    reveal: Boolean,
+    onRevealed: () -> Unit,
     /** Saves the post's new vote (1, -1 or 0); [onSettled] tells whether it was saved. */
     onVote: (vote: Int, onSettled: (saved: Boolean) -> Unit) -> Unit,
     onDiscuss: () -> Unit,
@@ -1038,6 +1066,7 @@ private fun FeedPostRow(
 ) {
     val colors = MaterialTheme.colorScheme
     var expanded by rememberSaveable(post.id) { mutableStateOf(false) }
+    if (reveal) androidx.compose.runtime.SideEffect { expanded = true; onRevealed() }
     // The tapped vote shows at once; saving the board takes a moment. Each tap is numbered, and
     // only the latest one hands over: on failure at once, once saved when the list shows it too.
     var pendingVote by remember(post.id) { mutableStateOf<PendingVote?>(null) }
@@ -1506,6 +1535,7 @@ private fun OrbitIdeasPage(
     onDraft: (String) -> Unit,
     onQuote: (com.ai.assistance.operit.data.model.ChatMessage) -> Unit,
     openRoot: Boolean,
+    itemId: String?,
 ) {
     val who = orbitName(orbit)
     val context = LocalContext.current
@@ -1538,7 +1568,6 @@ private fun OrbitIdeasPage(
     }
     var dismissing by remember { mutableStateOf<OrbitBoardRepository.Item?>(null) }
     var openedId by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
-    if (openRoot) androidx.compose.runtime.SideEffect { openedId = null }
     // Asks Orbit in the main chat; the request waits in the input box for the user to send.
     val askIdeas: () -> Unit = {
         onDraft(resources.getString(R.string.orbit_task_run_now_draft, resources.getString(R.string.orbit_routine_ideas)))
@@ -1559,6 +1588,11 @@ private fun OrbitIdeasPage(
     }
     val done = remember(list) { list.orEmpty().filter { it.state == "BUILT" }.sortedByDescending { it.builtAt }.take(10) }
     var showIntro by rememberSaveable { mutableStateOf(false) }
+    if (openRoot) androidx.compose.runtime.SideEffect {
+        dismissing = null
+        showIntro = false
+        openedId = itemId
+    }
     if (showIntro) {
         TabIntroSheet(
             "💡", stringResource(R.string.orbit_ideas_intro_title),
@@ -1615,8 +1649,7 @@ private fun OrbitIdeasPage(
 
     // The sheet follows the saved idea, so a vote shows at once; an idea that is gone closes it.
     val opened = openedId?.let { id -> list?.firstOrNull { it.id == id && it.state in setOf("OPEN", "BUILT") } }
-    LaunchedEffect(list, openedId) { if (openedId != null && list != null && opened == null) openedId = null }
-    if (opened != null) {
+    if (opened != null) key(opened.id) {
         IdeaSheet(
             idea = opened,
             onDismiss = { openedId = null },
@@ -1776,6 +1809,7 @@ private fun IdeaSheet(
         }
     }
     OrbitModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = colors.surface) {
+        OrbitReaderWindow()
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 Column(Modifier.padding(horizontal = 24.dp)) {
@@ -1843,6 +1877,7 @@ private fun IdeaSheet(
                         Box(contentAlignment = Alignment.Center) { Icon(orbitIcon("ellipsis"), stringResource(R.string.more)) }
                     }
                     OrbitDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        OrbitReaderWindow()
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.orbit_feed_like)) },
                             leadingIcon = { Icon(orbitIcon("thumbs-up"), null, tint = if (idea.liked) LikeGreen else colors.onSurface) },
@@ -1902,7 +1937,8 @@ private fun IdeaSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OrbitGoalsPage(orbit: OrbitProfile, data: OrbitTabData, onOpenTask: (String) -> Unit, onDraft: (String) -> Unit) {
+private fun OrbitGoalsPage(orbit: OrbitProfile, data: OrbitTabData, onOpenTask: (String) -> Unit, onDraft: (String) -> Unit,
+    openRoot: Boolean, itemId: String?) {
     val who = orbitName(orbit)
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -1916,10 +1952,17 @@ private fun OrbitGoalsPage(orbit: OrbitProfile, data: OrbitTabData, onOpenTask: 
     val notesRepository = data.notesRepository
     val goalNotes by data.goalNotes.collectAsState()
     var deletingNote by remember { mutableStateOf<String?>(null) }
-    var goalSheet by remember { mutableStateOf<String?>(null) }
+    var goalSheet by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
     var trackingSheet by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf<String?>(null) }
     var editor by remember { mutableStateOf<OrbitGoalEntity?>(null) }
+    if (openRoot) androidx.compose.runtime.SideEffect {
+        deletingNote = null
+        trackingSheet = null
+        confirmDelete = null
+        editor = null
+        goalSheet = itemId
+    }
     // A new goal starts as a message the user finishes in the chat; Orbit then sets it up.
     val newGoal = { onDraft(resources.getString(R.string.orbit_goal_new_message)) }
     // A goal a background task cancelled stays listed, so the user can still read why. Reading the
@@ -1979,9 +2022,10 @@ private fun OrbitGoalsPage(orbit: OrbitProfile, data: OrbitTabData, onOpenTask: 
     }
 
     val sheetGoal = goalSheet?.let { id -> goals?.firstOrNull { it.id == id } }
-    if (sheetGoal != null) {
+    if (sheetGoal != null) key(sheetGoal.id) {
         val goal = sheetGoal
         OrbitModalBottomSheet(onDismissRequest = { goalSheet = null }) {
+            OrbitReaderWindow()
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
                     .padding(horizontal = 20.dp).padding(bottom = 20.dp),
@@ -2065,6 +2109,7 @@ private fun OrbitGoalsPage(orbit: OrbitProfile, data: OrbitTabData, onOpenTask: 
     if (sheetItem != null) {
         val item = sheetItem
         OrbitModalBottomSheet(onDismissRequest = { trackingSheet = null }) {
+            OrbitReaderWindow()
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
                     .padding(horizontal = 20.dp).padding(bottom = 20.dp),

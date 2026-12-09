@@ -751,7 +751,8 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
         if (state == null) return
         state.getString("pendingOrbitWidgetAction")?.let { action ->
             com.ai.assistance.operit.widget.OrbitWidgetAction.entries.firstOrNull { it.name == action }?.let {
-                orbitWidgetLaunch = com.ai.assistance.operit.widget.OrbitWidgetLaunch(it, state.getString("pendingOrbitWidgetOwner"))
+                orbitWidgetLaunch = com.ai.assistance.operit.widget.OrbitWidgetLaunch(it,
+                    state.getString("pendingOrbitWidgetOwner"), state.getString("pendingOrbitWidgetItem"))
             }
         }
         pendingShortcutNavItem = navItemFromSavedRoute(state.getString(STATE_SHORTCUT_ROUTE))
@@ -776,6 +777,7 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
         orbitWidgetLaunch?.let {
             outState.putString("pendingOrbitWidgetAction", it.action.name)
             outState.putString("pendingOrbitWidgetOwner", it.orbitId)
+            outState.putString("pendingOrbitWidgetItem", it.itemId)
         }
         if (::agreementPreferences.isInitialized) {
             outState.putString(STATE_MAIN_ROUTE, AppRouteCatalog.initialEntry(currentMainNavItem).routeId)
