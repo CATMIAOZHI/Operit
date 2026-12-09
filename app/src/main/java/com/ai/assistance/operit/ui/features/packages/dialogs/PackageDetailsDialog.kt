@@ -2,6 +2,7 @@ package com.ai.assistance.operit.ui.features.packages.dialogs
 
 import com.ai.assistance.operit.util.AppLogger
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,6 +26,7 @@ import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.tools.PackageTool
 import com.ai.assistance.operit.core.tools.ToolPackage
 import com.ai.assistance.operit.core.tools.packTool.PackageManager
+import com.ai.assistance.operit.widget.requestToolPkgWidgetPin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -32,6 +34,50 @@ import kotlinx.coroutines.withContext
 enum class PackageRemovalKind {
     ARCHIVED,
     DELETED,
+}
+
+@Composable
+internal fun ToolPkgWidgetPinButtons(widgets: List<PackageManager.ToolPkgDesktopWidget>) {
+    if (widgets.isEmpty()) return
+    val context = LocalContext.current
+    var choosing by remember { mutableStateOf(false) }
+    val only = widgets.singleOrNull()
+    OutlinedButton(
+        onClick = { if (only == null) choosing = true else requestToolPkgWidgetPin(context, only) },
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+    ) {
+        Text(if (only == null) stringResource(R.string.toolpkg_widget_picker_title)
+             else stringResource(R.string.toolpkg_widget_pin, only.title))
+    }
+    if (choosing) AlertDialog(
+        onDismissRequest = { choosing = false },
+        title = { Text(stringResource(R.string.toolpkg_widget_picker_title)) },
+        text = {
+            LazyColumn {
+                items(widgets) { widget ->
+                    ListItem(
+                        supportingContent = {
+                            Column {
+                                val detail = widget.subtitle.ifBlank { widget.description }
+                                if (detail.isNotBlank()) Text(detail, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(widget.widgetId, style = MaterialTheme.typography.labelSmall)
+                                Text(widget.containerPackageName, style = MaterialTheme.typography.labelSmall)
+                            }
+                        },
+                        modifier = Modifier.clickable {
+                            choosing = false
+                            requestToolPkgWidgetPin(context, widget)
+                        }
+                    ) { Text(stringResource(R.string.toolpkg_widget_pin, widget.title)) }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { choosing = false }) {
+                Text(stringResource(R.string.toolpkg_widget_picker_cancel))
+            }
+        }
+    )
 }
 
 internal fun shouldShowPackageRemovalAction(
@@ -46,6 +92,7 @@ fun PackageDetailsDialog(
         packageDescription: String,
         toolPackage: ToolPackage?,
         packageManager: PackageManager,
+        packageEnabled: Boolean,
         onRunScript: (String, PackageTool) -> Unit,
         onOpenToolPkgPluginConfig: (String, String, String, Boolean) -> Unit,
         onDismiss: () -> Unit,
@@ -82,7 +129,7 @@ fun PackageDetailsDialog(
     var subpackageDialogTools by remember { mutableStateOf<List<PackageTool>>(emptyList()) }
     var isLoadingSubpackageTools by remember { mutableStateOf(false) }
 
-    LaunchedEffect(packageName, toolPackage) {
+    LaunchedEffect(packageName, toolPackage, packageEnabled) {
         toolPkgDetails =
             try {
                 withContext(Dispatchers.IO) {
@@ -356,6 +403,7 @@ fun PackageDetailsDialog(
                                     }
                                 }
 
+                                if (packageEnabled) ToolPkgWidgetPinButtons(details.desktopWidgets)
                                 if (details.toolboxUiModules.isNotEmpty()) {
                                     Spacer(modifier = Modifier.height(8.dp))
                                     ToolPkgPluginConfigCard(

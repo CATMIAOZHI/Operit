@@ -563,6 +563,8 @@
                 android:resource="@xml/toolpkg_desktop_widget_info" />
         </receiver>
 
+        <receiver android:name=".widget.ToolPkgWidgetPinnedReceiver" android:exported="false" />
+
         <activity
             android:name=".widget.ToolPkgDesktopWidgetConfigActivity"
             android:exported="true"

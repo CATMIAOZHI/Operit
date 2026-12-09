@@ -3,11 +3,20 @@ package com.ai.assistance.operit.widget
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
+import android.util.Base64
 import com.ai.assistance.operit.core.tools.AIToolHandler
 import com.ai.assistance.operit.core.tools.packTool.PackageManager
 import com.ai.assistance.operit.ui.main.MainActivity
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import androidx.glance.appwidget.updateAll
+import java.security.MessageDigest
 
 object ToolPkgDesktopWidgetHost {
     const val EXTRA_OPEN_ROUTE_ID = "com.ai.assistance.operit.extra.OPEN_ROUTE_ID"
@@ -15,6 +24,7 @@ object ToolPkgDesktopWidgetHost {
 
     private const val PREFS_NAME = "toolpkg_desktop_widget_host"
     private const val KEY_PREFIX_SELECTION = "selection:"
+    private const val KEY_PREFIX_PIN = "pin:"
     private const val KEY_PREFIX_ROUTE = "route:"
     private const val KEY_PREFIX_RENDER_ROUTE = "render_route:"
     private const val KEY_PREFIX_CONTAINER = "container:"
@@ -24,6 +34,8 @@ object ToolPkgDesktopWidgetHost {
     private const val KEY_PREFIX_DESCRIPTION = "description:"
     private const val KEY_PREFIX_ICON = "icon:"
     private const val KEY_PREFIX_ORDER = "order:"
+    private val revision = MutableStateFlow(0L)
+    internal val registryRevision = revision.asStateFlow()
 
     data class WidgetSelection(
         val key: String,
@@ -39,12 +51,33 @@ object ToolPkgDesktopWidgetHost {
         return packageManager.getToolPkgDesktopWidgets(resolveContext = context)
     }
 
+    internal fun awaitRegistry(context: Context) {
+        PackageManager.getInstance(context, AIToolHandler.getInstance(context)).ensureInitialized()
+    }
+
+    /** Length-prefix the package name so punctuation inside either registration ID is unambiguous. */
+    internal fun pinToken(widget: PackageManager.ToolPkgDesktopWidget): String {
+        val name = widget.containerPackageName
+        val key = "${name.length}:$name${widget.widgetId}"
+        return Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(key.toByteArray()), Base64.NO_WRAP)
+    }
+
+    internal fun savePinnedSelection(context: Context, appWidgetId: Int, token: String): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString("$KEY_PREFIX_PIN$appWidgetId", token).commit()
+
     fun resolveSelection(
         context: Context,
         appWidgetId: Int
     ): WidgetSelection? {
         if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
             return null
+        }
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val token = prefs.getString("$KEY_PREFIX_PIN$appWidgetId", null)
+        if (token != null) {
+            val selected = listAvailableWidgets(context).firstOrNull { pinToken(it) == token } ?: return null
+            return WidgetSelection(token, selected)
         }
         val persisted = loadPersistedSelection(context, appWidgetId) ?: return null
         val current =
@@ -66,6 +99,7 @@ object ToolPkgDesktopWidgetHost {
         return context
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
+            .remove("$KEY_PREFIX_PIN$appWidgetId")
             .putString(selectionPrefKey(appWidgetId), selectionKey)
             .putString(routePrefKey(appWidgetId), widget.routeId)
             .putString(renderRoutePrefKey(appWidgetId), widget.renderRouteId)
@@ -83,6 +117,7 @@ object ToolPkgDesktopWidgetHost {
         context
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
+            .remove("$KEY_PREFIX_PIN$appWidgetId")
             .remove(selectionPrefKey(appWidgetId))
             .remove(routePrefKey(appWidgetId))
             .remove(renderRoutePrefKey(appWidgetId))
@@ -116,10 +151,24 @@ object ToolPkgDesktopWidgetHost {
     }
 
     fun refreshAll(context: Context) {
+        revision.update { it + 1 }
         runBlocking {
             ToolPkgDesktopGlanceWidget().updateAll(context)
         }
     }
+
+    internal fun observeSelectionKey(context: Context, appWidgetId: Int) = callbackFlow<String?> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val key = selectionPrefKey(appWidgetId)
+        val pin = "$KEY_PREFIX_PIN$appWidgetId"
+        fun selected() = prefs.getString(pin, null) ?: prefs.getString(key, null)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changed ->
+            if (changed == key || changed == pin) trySend(selected())
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        trySend(selected())
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }.distinctUntilChanged()
 
     private fun loadSelectionKey(context: Context, appWidgetId: Int): String? {
         return context

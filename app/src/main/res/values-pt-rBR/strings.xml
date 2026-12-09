@@ -6532,6 +6532,9 @@
     <string name="artifact_publication_pending_review_waiting_schedule">Em revisão, aguarde o agendamento da publicação</string>
     <string name="artifact_publication_approved_waiting_schedule">Aprovado, aguarde o agendamento da publicação</string>
     <string name="toolpkg_widget_host_label">Widget de plugins</string>
+    <string name="toolpkg_widget_pin">Adicionar “%1$s” à tela inicial</string>
+    <string name="toolpkg_widget_pin_unavailable">Este inicializador não conseguiu adicionar o widget. Tente um que permita adicionar widgets pelos aplicativos.</string>
+    <string name="toolpkg_widget_unavailable">Este widget está indisponível. Toque para abrir o gerenciador de pacotes e ativar o plugin.</string>
     <string name="toolpkg_widget_host_description">Após adicionar, pode ser vinculado à página de widget registrada por um plugin</string>
     <string name="toolpkg_widget_unconfigured_subtitle">Clique para selecionar uma página de widget registrada</string>
     <string name="toolpkg_widget_open_label">Clique para abrir</string>

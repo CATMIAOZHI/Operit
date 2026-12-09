@@ -4843,6 +4843,9 @@
     <string name="voice_assistant_widget_description">Pornire rapidă Operit Asistent vocal</string>
     <string name="voice_assistant_widget_title">Asistent vocal</string>
     <string name="toolpkg_widget_host_label">Widget pentru extensii</string>
+    <string name="toolpkg_widget_pin">Adaugă „%1$s” pe ecranul de pornire</string>
+    <string name="toolpkg_widget_pin_unavailable">Acest lansator nu a putut adăuga widgetul. Încearcă un lansator care permite adăugarea widgeturilor din aplicații.</string>
+    <string name="toolpkg_widget_unavailable">Widgetul este indisponibil. Atinge pentru a deschide managerul de pachete și a activa extensia.</string>
     <string name="toolpkg_widget_host_description">După adăugare, poate fi asociat cu pagina unui widget înregistrat de un anumit plugin</string>
     <string name="toolpkg_widget_unconfigured_subtitle">Faceți clic pentru a selecta o pagină de componentă înregistrată</string>
     <string name="toolpkg_widget_open_label">Faceți clic pentru a deschide</string>

@@ -4222,6 +4222,9 @@
     <string name="voice_assistant_widget_description">Operit 음성 도우미 빠른 실행</string>
     <string name="voice_assistant_widget_title">음성 도우미</string>
     <string name="toolpkg_widget_host_label">ToolPkg 플러그인 위젯</string>
+    <string name="toolpkg_widget_pin">홈 화면에 ‘%1$s’ 추가</string>
+    <string name="toolpkg_widget_pin_unavailable">현재 런처에서 위젯을 추가할 수 없습니다. 앱에서 위젯 추가를 지원하는 런처를 사용해 보세요.</string>
+    <string name="toolpkg_widget_unavailable">위젯을 사용할 수 없습니다. 여기를 눌러 패키지 관리자를 열고 플러그인을 활성화하세요.</string>
     <string name="toolpkg_widget_host_description">추가 후 플러그인에 등록된 위젯 페이지에 바인딩합니다.</string>
     <string name="toolpkg_widget_unconfigured_subtitle">등록된 위젯 페이지를 선택하려면 탭하세요.</string>
     <string name="toolpkg_widget_open_label">열려면 탭하세요.</string>

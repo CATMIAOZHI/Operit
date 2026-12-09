@@ -2,6 +2,8 @@ package com.ai.assistance.operit.widget
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -28,26 +30,42 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.ai.assistance.operit.R
+import com.ai.assistance.operit.ui.main.screens.Screen
+import com.ai.assistance.operit.ui.main.screens.ScreenRouteRegistry
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.withContext
+
+private data class ToolPkgWidgetSnapshot(
+    val selection: ToolPkgDesktopWidgetHost.WidgetSelection?,
+    val renderData: ToolPkgDesktopWidgetRenderData?,
+    val unavailable: Boolean
+)
 
 class ToolPkgDesktopGlanceWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
-        val selection = ToolPkgDesktopWidgetHost.resolveSelection(context, appWidgetId)
-        val renderData =
-            selection?.let {
-                loadToolPkgDesktopWidgetRenderData(
-                    context = context,
-                    appWidgetId = appWidgetId,
-                    selection = it
-                )
+        suspend fun load(key: String?) = withContext(Dispatchers.IO) {
+            val selection = ToolPkgDesktopWidgetHost.resolveSelection(context, appWidgetId)
+            ToolPkgWidgetSnapshot(selection, selection?.let { loadToolPkgDesktopWidgetRenderData(context, appWidgetId, it) },
+                unavailable = key != null && selection == null)
+        }
+        val keys = ToolPkgDesktopWidgetHost.observeSelectionKey(context, appWidgetId)
+        val registry = ToolPkgDesktopWidgetHost.registryRevision
+        coroutineScope {
+            val snapshots = combine(keys, registry) { key, _ ->
+                // Cold registry initialization publishes its first revision before it returns.
+                if (key != null) withContext(Dispatchers.IO) { ToolPkgDesktopWidgetHost.awaitRegistry(context) }
+                key to registry.value
+            }.distinctUntilChanged().map { (key, _) -> load(key) }.stateIn(this)
+            provideContent {
+                val snapshot by snapshots.collectAsState()
+                ToolPkgDesktopWidgetContent(context, appWidgetId, snapshot.selection, snapshot.renderData, snapshot.unavailable)
             }
-        provideContent {
-            ToolPkgDesktopWidgetContent(
-                context = context,
-                appWidgetId = appWidgetId,
-                selection = selection,
-                renderData = renderData
-            )
         }
     }
 }
@@ -58,7 +76,8 @@ private fun ToolPkgDesktopWidgetContent(
     context: Context,
     appWidgetId: Int,
     selection: ToolPkgDesktopWidgetHost.WidgetSelection?,
-    renderData: ToolPkgDesktopWidgetRenderData?
+    renderData: ToolPkgDesktopWidgetRenderData?,
+    unavailable: Boolean
 ) {
     val background =
         ColorProvider(
@@ -89,7 +108,10 @@ private fun ToolPkgDesktopWidgetContent(
                     routeId = it.widget.routeId
                 )
             )
-        } ?: actionStartActivity(ToolPkgDesktopWidgetHost.buildConfigIntent(context, appWidgetId))
+        } ?: actionStartActivity(
+            if (unavailable) ToolPkgDesktopWidgetHost.buildLaunchIntent(context, ScreenRouteRegistry.routeIdOf(Screen.Packages))
+            else ToolPkgDesktopWidgetHost.buildConfigIntent(context, appWidgetId)
+        )
 
     GlanceTheme {
         Box(
@@ -113,7 +135,7 @@ private fun ToolPkgDesktopWidgetContent(
                     )
                     Spacer(modifier = GlanceModifier.height(6.dp))
                     Text(
-                        text = context.getString(R.string.toolpkg_widget_unconfigured_subtitle),
+                        text = context.getString(if (unavailable) R.string.toolpkg_widget_unavailable else R.string.toolpkg_widget_unconfigured_subtitle),
                         style = TextStyle(
                             color = bodyColor,
                             fontSize = 12.sp

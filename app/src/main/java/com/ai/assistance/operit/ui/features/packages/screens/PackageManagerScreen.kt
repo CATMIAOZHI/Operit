@@ -968,6 +968,7 @@ fun PackageManagerScreen(
                         ?: "",
                     toolPackage = allAvailablePackages.value[selectedPackage],
                     packageManager = packageManager,
+                    packageEnabled = selectedPackage in importedPackages.value,
                     onRunScript = { toolPackageName, tool ->
                         selectedToolPackageName = toolPackageName
                         selectedTool = tool

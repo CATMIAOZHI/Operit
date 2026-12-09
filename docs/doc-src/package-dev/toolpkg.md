@@ -588,8 +588,8 @@ ToolPkg.registerDesktopWidget({
     en: 'Tap to open dashboard'
   },
   description: {
-    zh: '用于桌面添加时的说明',
-    en: 'Shown in widget picker'
+    zh: '在桌面查看今天的摘要',
+    en: 'See today’s summary on the home screen'
   }
 });
 ```
@@ -598,7 +598,8 @@ ToolPkg.registerDesktopWidget({
 
 - `route` / `routeId` 必须指向已经注册的 UI route。
 - `render` / `renderRouteId` 用于指定小组件本体渲染所使用的 UI route；不填时默认等于 `route`。
-- 当前宿主使用一个通用桌面小组件承载多个 ToolPkg widget；用户在添加到桌面时，会先进入配置页选择具体条目。
+- 在包管理器中启用插件，然后打开插件详情，或前往 Orbit「设置 → 工具包 → ToolPkg 插件小部件」。只有一个条目时直接点击“将「小部件名称」添加到桌面”，有多个时先点击“选择桌面小组件”并选中一个，然后在桌面确认。Orbit 这个入口列出包管理器中已启用插件注册的小部件，也支持没有子包的插件。
+- 该功能需要桌面支持从应用添加小部件。在遵循 Android 9 及以上隐藏标志的桌面上，通用的插件小部件会从系统选择器隐藏。Android 8.0、8.1 的桌面仍可能列出它。
 - 当前点击行为是打开对应 route。
 
 ### 注册应用生命周期钩子

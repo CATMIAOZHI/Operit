@@ -148,6 +148,7 @@ private constructor(private val context: Context, private val aiToolHandler: AIT
         val uiModuleCount: Int,
         val wasmModules: List<ToolPkgWasmModule>,
         val toolboxUiModules: List<ToolPkgToolboxUiModule>,
+        val desktopWidgets: List<ToolPkgDesktopWidget>,
         val subpackages: List<ToolPkgSubpackageInfo>,
         val workflowTemplates: List<ToolPkgWorkflowTemplate>,
         val workspaceTemplates: List<ToolPkgWorkspaceTemplate>,

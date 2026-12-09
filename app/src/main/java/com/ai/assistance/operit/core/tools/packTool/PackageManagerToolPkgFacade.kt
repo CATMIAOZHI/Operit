@@ -322,6 +322,7 @@ internal class PackageManagerToolPkgFacade(
             uiModuleCount = container.uiModules.size,
             wasmModules = wasmModules,
             toolboxUiModules = toolboxUiModules,
+            desktopWidgets = if (containerEnabled) buildToolPkgDesktopWidgets(container, localizationContext) else emptyList(),
             subpackages = subpackages,
             workflowTemplates = workflowTemplates,
             workspaceTemplates = workspaceTemplates
