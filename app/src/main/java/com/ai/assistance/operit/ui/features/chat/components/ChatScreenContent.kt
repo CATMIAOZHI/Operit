@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.ui.features.chat.components
 
 import com.ai.assistance.operit.ui.features.orbit.OrbitAwareAlertDialog
+import com.ai.assistance.operit.ui.features.orbit.LocalOrbitChatAppearance
 import com.ai.assistance.operit.ui.features.orbit.orbitDismissLayer
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
@@ -540,6 +541,9 @@ fun ChatScreenContent(
     }
 
     val activeRunStartedAt by actualViewModel.activeRunStartedAt.collectAsState()
+    val orbitUserWaiting = if (LocalOrbitChatLook.current && !LocalOrbitChatAppearance.current.detailedRunStatus) {
+        currentChatId in actualViewModel.userWaitingChatIds.collectAsState().value
+    } else false
     val summaryHeldSends by actualViewModel.summaryHeldSends.collectAsState()
     // Messages handed to Orbit's running turn: shown as sent at once, until their chat rows are in.
     val pendingQueueStates by actualViewModel.pendingMessageQueueStates.collectAsState()
@@ -594,6 +598,7 @@ fun ChatScreenContent(
                         currentChatId = currentChatId,
                         isLoading = isLoading,
                         activeRunStartedAt = activeRunStartedAt[currentChatId],
+                        orbitUserWaiting = orbitUserWaiting,
                         summaryHeldSend = summaryHeldSends[currentChatId],
                         steeringSends = steeringSends,
                         enableDialogs = enableMessageDialogs && !readOnlyTranscript,
@@ -745,6 +750,7 @@ fun ChatScreenContent(
                         currentChatId = currentChatId,
                         isLoading = isLoading,
                         activeRunStartedAt = activeRunStartedAt[currentChatId],
+                        orbitUserWaiting = orbitUserWaiting,
                         summaryHeldSend = summaryHeldSends[currentChatId],
                         steeringSends = steeringSends,
                         enableDialogs = enableMessageDialogs && !readOnlyTranscript,

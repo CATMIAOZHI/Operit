@@ -9,12 +9,14 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -117,6 +119,28 @@ internal fun OrbitAppearancePage(orbit: OrbitProfile, onBack: () -> Unit) {
                         if (index < OrbitColorMode.entries.lastIndex) HorizontalDivider(
                             Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     }
+                }
+            }
+        }
+        item("run-status") {
+            Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surface) {
+                val detailed = appearance.detailedRunStatus
+                Row(
+                    Modifier.fillMaxWidth().toggleable(
+                        value = detailed, enabled = !saving, role = Role.Switch,
+                        onValueChange = orbitToggle { on -> change { it.copy(detailedRunStatus = on) } },
+                    ).padding(horizontal = 22.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.orbit_appearance_run_status), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            stringResource(R.string.orbit_appearance_run_status_note), Modifier.padding(top = 6.dp),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(checked = detailed, onCheckedChange = null, enabled = !saving)
                 }
             }
         }

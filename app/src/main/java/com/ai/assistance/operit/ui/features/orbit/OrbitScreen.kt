@@ -1362,6 +1362,7 @@ private fun OrbitChatPage(
                 CompositionLocalProvider(
                     LocalOrbitChatLook provides !devView,
                     LocalOrbitChatVisible provides cardVisibleState,
+                    LocalOrbitChatAppearance provides orbit.appearance,
                     com.ai.assistance.operit.ui.features.chat.screens.LocalOrbitDeveloperMode provides settings.developerMode,
                     LocalOrbitWidgetLaunch provides composerLaunch?.takeIf { it === widgetLaunch },
                     com.ai.assistance.operit.ui.features.chat.screens.LocalComposerRouteVisible provides { expected ->
@@ -1439,6 +1440,7 @@ private fun OrbitChatPage(
                             Column {
                                 OrbitHeader(
                                     orbit = orbit, sideTitle = currentSide?.title, hasUnread = hasUnread,
+                                    activity = orbitActivity(),
                                     avatarAnimated = chatOnScreen,
                                     onOpenProfile = { showProfile = true }, onOpenMenu = { openMenu() },
                                     onOpenSearch = { chatSearchOpen = true },
@@ -1663,8 +1665,6 @@ private fun OrbitChatPage(
         val profileOnScreen by remember(sharedAvatar) { androidx.compose.runtime.derivedStateOf { sharedAvatar.profile.value < 1f } }
         OrbitSharedAvatarLayer(
             orbit, sharedAvatar,
-            // The running mark in the chat sits with the messages. Keep the header logo still there.
-            animatePet = tab != OrbitTab.CHAT || profileShown || profileOnScreen || orbit.avatarPetId != null,
             playing = (headerAvatar && chatOnScreen) || ((profileShown || profileOnScreen) && subPage == null) ||
                 (headerAvatar && tab != OrbitTab.CHAT && !showProfile && !showChats && stackNames.isEmpty() &&
                     editingFile == null && !showImport &&
@@ -1882,7 +1882,7 @@ internal fun OrbitHeader(
 ) {
     val pageColor = MaterialTheme.colorScheme.background
     val avatarSize = orbit.appearance.avatarSize.dp
-    // On the other tabs the activity line appears only while Orbit works. The name block then
+    // In the main chat the activity line appears only while Orbit works. The name block then
     // reports its height without that line, so the header (and the chat's top padding, which
     // follows it) does not change and the messages never jump; the extra line just draws a
     // little lower. The line's own measured height is taken off, so no earlier idle frame is
@@ -1992,7 +1992,8 @@ internal fun OrbitHeader(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    // The chat keeps its topic under the name. Other tabs show global activity here.
+                    // While Orbit works, what it does sits under the name; otherwise in a side chat
+                    // its topic does, so the user knows where they are.
                     val subtitle = activity ?: sideTitle
                     if (subtitle != null) {
                         Text(
