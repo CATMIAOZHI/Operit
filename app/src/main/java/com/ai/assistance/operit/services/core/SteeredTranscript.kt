@@ -51,6 +51,11 @@ internal class SteeredTranscript {
         segmentStream = SteeredSegmentStream()
     }
 
+    fun samplingStarted(id: String, prefix: String) {
+        val previous = boundary?.displayPrefix ?: return
+        if (prefix.startsWith(previous)) segmentStream?.samplingStarted(id, prefix.substring(previous.length))
+    }
+
     fun project(input: ChatMessage): List<ChatMessage> {
         val message = if (input.displayMode ==
             com.ai.assistance.operit.data.model.ChatMessageDisplayMode.ASSISTANT_INTERMEDIATE

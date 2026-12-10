@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.ui.features.chat.components
 
 import com.ai.assistance.operit.ui.features.orbit.OrbitAwareAlertDialog
+import com.ai.assistance.operit.ui.features.orbit.OrbitRunStatusRow
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.core.RepeatMode
@@ -55,11 +56,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -201,8 +199,6 @@ fun ChatArea(
     transcriptReady: Boolean = true,
     onRetryTranscript: (() -> Unit)? = null,
     activeRunStartedAt: Long? = null,
-    /** The running turn answers what the user said themselves (Orbit shows its typing dots only then). */
-    orbitUserWaiting: Boolean = false,
     /** A message the user sent that waits for this chat's history summary; shown as sent meanwhile. */
     summaryHeldSend: com.ai.assistance.operit.services.core.MessageCoordinationDelegate.SummaryHeldSend? = null,
     /**
@@ -681,7 +677,6 @@ fun ChatArea(
                         chatHistory.none { it.sender == "user" && it.timestamp > held.sentAfter })
                 }
             }
-            val heldWaiting = summaryHeldSend != null && summaryHeldSend.sentAfter == null
             // Drawn by the same parts as a sent user message, so nothing moves when the real one takes its place.
             // Text only until its full content (attachments, reply) is built, a moment after sending.
             val heldContent = heldShown?.let { it.content ?: it.text }?.takeIf { it.isNotBlank() }
@@ -779,22 +774,8 @@ fun ChatArea(
                         sentBubble(message)
                     }
                 }
-                // Orbit is typing for as long as it works on a reply to the user, like a person would be.
-                // A reply started by a reaction, an approval, a background task or a subagent result
-                // shows no dots; the status under Orbit's name still says what it is doing. A message
-                // waiting for the summary is the user's too, so the dots show while it waits.
-                if (((isLoading && orbitUserWaiting) || heldWaiting) && !hasNewerDisplayHistory) {
-                    val typing = stringResource(R.string.orbit_typing, currentOrbitName())
-                    Surface(
-                        shape = RoundedCornerShape(topStart = 4.dp, topEnd = 20.dp, bottomEnd = 20.dp, bottomStart = 20.dp),
-                        color = aiMessageColor,
-                        modifier = Modifier.padding(top = 4.dp).heightIn(min = 44.dp).semantics {
-                            contentDescription = typing
-                            liveRegion = LiveRegionMode.Polite
-                        },
-                    ) {
-                        Box(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) { LoadingDotsIndicator(aiTextColor) }
-                    }
+                if (!hasNewerDisplayHistory) {
+                    androidx.compose.runtime.key(currentChatId) { OrbitRunStatusRow(currentChatId) }
                 }
             } else {
                 heldBubble()

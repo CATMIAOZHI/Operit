@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -813,6 +814,7 @@ val LocalOrbitTurnFloor = compositionLocalOf<Long?> { null }
 /** The time of the Orbit reply being written now, if any; its bubbles are not picked one by one. */
 val LocalOrbitWritingTimestamp = compositionLocalOf<Long?> { null }
 internal val LocalOrbitLiveSpeech = compositionLocalOf<androidx.compose.runtime.State<Pair<Long, String>?>?> { null }
+internal val LocalOrbitSpeakingRequest = compositionLocalOf<androidx.compose.runtime.State<String?>?> { null }
 
 /** Only appearing or disappearing changes the list. The active row reads its text itself. */
 @Composable
@@ -1634,8 +1636,12 @@ internal class OrbitLiveProjection {
  * stream and refreshed a few times a second. Null when there is no reply being written.
  */
 @Composable
-fun rememberOrbitLiveSpeech(message: ChatMessage?): androidx.compose.runtime.State<Pair<Long, String>?> =
-    androidx.compose.runtime.produceState<Pair<Long, String>?>(null, message?.timestamp, message?.contentStream) {
+fun rememberOrbitLiveSpeech(
+    message: ChatMessage?,
+    speakingRequest: MutableState<String?>? = null,
+): androidx.compose.runtime.State<Pair<Long, String>?> =
+    androidx.compose.runtime.produceState<Pair<Long, String>?>(null, message?.timestamp, message?.contentStream, speakingRequest) {
+        speakingRequest?.value = null
         val stream = message?.contentStream
         if (stream == null) {
             value = null
@@ -1650,6 +1656,9 @@ fun rememberOrbitLiveSpeech(message: ChatMessage?): androidx.compose.runtime.Sta
         var processedChars = 0
         val projection = OrbitLiveProjection()
         var unchangedThrough: Int? = null
+        var request: String? = null
+        var requestStart = 0
+        var priorWords: Int? = null
         fun drainRevisions() {
             val channel = carrier?.eventChannel ?: return
             // Only the events not seen yet, without copying the whole history on every chunk.
@@ -1660,7 +1669,16 @@ fun rememberOrbitLiveSpeech(message: ChatMessage?): androidx.compose.runtime.Sta
                 if (event.replayCharCount?.let { it > processedChars } == true) break
                 processedEvents++
                 when (event.eventType) {
-                    com.ai.assistance.operit.util.stream.TextStreamEventType.SAVEPOINT -> tracker.savepoint(event.id)
+                    com.ai.assistance.operit.util.stream.TextStreamEventType.SAVEPOINT -> {
+                        tracker.savepoint(event.id)
+                        if (speakingRequest != null && event.id.startsWith("sampling_")) {
+                            // Match the exact request even on replay or when a fast tool and the next
+                            // request land within one refresh. Previous words belong to the old call.
+                            request = event.id
+                            requestStart = tracker.currentContent().length
+                            priorWords = if (requestStart == 0) 0 else null
+                        }
+                    }
                     com.ai.assistance.operit.util.stream.TextStreamEventType.ROLLBACK -> if (tracker.rollback(event.id) != null) {
                         val length = tracker.currentContent().length
                         unchangedThrough = minOf(unchangedThrough ?: length, length)
@@ -1672,6 +1690,7 @@ fun rememberOrbitLiveSpeech(message: ChatMessage?): androidx.compose.runtime.Sta
         var dirty = false
         suspend fun show() {
             dirty = false
+            val previousLength = projection.rawLength
             unchangedThrough?.let { if (it < projection.rawLength) projection.rewind(it) }
             unchangedThrough = null
             val raw = tracker.currentContent()
@@ -1682,9 +1701,22 @@ fun rememberOrbitLiveSpeech(message: ChatMessage?): androidx.compose.runtime.Sta
                 projection.accepts(delta) -> null
                 else -> raw.toString()
             }
-            value = timestamp to kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                if (snapshot == null) projection.extend(delta) else projection.rebuild(snapshot)
+            val sample = request
+            val offset = requestStart
+            if (sample != null && priorWords == null && previousLength == offset && start == offset) {
+                priorWords = value?.takeIf { it.first == timestamp }?.second?.length
             }
+            val prefix = if (sample != null && priorWords == null) snapshot ?: raw.toString() else null
+            val shown = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val text = if (snapshot == null) projection.extend(delta) else projection.rebuild(snapshot)
+                val baseline = prefix?.let { if (text.isEmpty()) 0 else OrbitSpeech.live(it.take(offset)).length }
+                text to baseline
+            }
+            if (sample != null && request == sample) {
+                if (priorWords == null) priorWords = shown.second
+                speakingRequest?.value = sample.takeIf { shown.first.length > (priorWords ?: 0) }
+            }
+            value = timestamp to shown.first
             shownAt = android.os.SystemClock.uptimeMillis()
         }
         // One refresher shows the latest text at most every 200 ms, and also when no next chunk

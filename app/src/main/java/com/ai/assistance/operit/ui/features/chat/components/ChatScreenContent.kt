@@ -540,7 +540,6 @@ fun ChatScreenContent(
     }
 
     val activeRunStartedAt by actualViewModel.activeRunStartedAt.collectAsState()
-    val userWaitingChatIds by actualViewModel.userWaitingChatIds.collectAsState()
     val summaryHeldSends by actualViewModel.summaryHeldSends.collectAsState()
     // Messages handed to Orbit's running turn: shown as sent at once, until their chat rows are in.
     val pendingQueueStates by actualViewModel.pendingMessageQueueStates.collectAsState()
@@ -595,7 +594,6 @@ fun ChatScreenContent(
                         currentChatId = currentChatId,
                         isLoading = isLoading,
                         activeRunStartedAt = activeRunStartedAt[currentChatId],
-                        orbitUserWaiting = currentChatId in userWaitingChatIds,
                         summaryHeldSend = summaryHeldSends[currentChatId],
                         steeringSends = steeringSends,
                         enableDialogs = enableMessageDialogs && !readOnlyTranscript,
@@ -747,7 +745,6 @@ fun ChatScreenContent(
                         currentChatId = currentChatId,
                         isLoading = isLoading,
                         activeRunStartedAt = activeRunStartedAt[currentChatId],
-                        orbitUserWaiting = currentChatId in userWaitingChatIds,
                         summaryHeldSend = summaryHeldSends[currentChatId],
                         steeringSends = steeringSends,
                         enableDialogs = enableMessageDialogs && !readOnlyTranscript,
