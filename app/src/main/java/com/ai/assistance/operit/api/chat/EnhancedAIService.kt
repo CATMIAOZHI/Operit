@@ -531,6 +531,8 @@ class EnhancedAIService private constructor(
 
     private data class MessageExecutionContext(
         val executionId: Int,
+        /** Collaboration agents have their own chat, whose wait can block their parent. */
+        val reportChatActivity: Boolean,
         val dynamicUiRunId: String = java.util.UUID.randomUUID().toString(),
         val streamBuffer: StringBuilder = StringBuilder(),
         val roundManager: ConversationRoundManager = ConversationRoundManager(),
@@ -1753,6 +1755,7 @@ class EnhancedAIService private constructor(
             val execContext =
                 MessageExecutionContext(
                     executionId = nextExecutionContextId.incrementAndGet(),
+                    reportChatActivity = !isSubTask || options.collaborationInput,
                     conversationHistory = chatHistory.toMutableList(),
                     eventChannel = eventChannel,
                     onToolExecutionBoundary = options.onToolExecutionBoundary,
@@ -2191,10 +2194,11 @@ class EnhancedAIService private constructor(
                                 if (isFirstChunk) {
                                     // 先记到达时间，再切主线程更新状态，免得把主线程排队算成模型慢。
                                     perf.firstChunk()
-                                    if (!isSubTask) {
-                                    withContext(Dispatchers.Main) {
-                                        _inputProcessingState.value =
-                                                InputProcessingState.Receiving(context.getString(R.string.enhanced_receiving_response))
+                                    if (execContext.reportChatActivity) {
+                                        withContext(Dispatchers.Main) {
+                                            _inputProcessingState.value = InputProcessingState.Receiving(
+                                                context.getString(R.string.enhanced_receiving_response), execContext.samplingSavepoint,
+                                            )
                                         }
                                     }
                                     isFirstChunk = false
@@ -3075,10 +3079,12 @@ class EnhancedAIService private constructor(
             onToolInvocation?.invoke(invocation.tool.name)
         }
 
-        if (!isSubTask && toolInvocations.isNotEmpty()) {
+        if (context.reportChatActivity && toolInvocations.isNotEmpty()) {
             withContext(Dispatchers.Main) {
-                val toolNames = toolInvocations.joinToString(", ") { resolveToolDisplayName(it.tool) }
-                _inputProcessingState.value = InputProcessingState.ExecutingTool(toolNames)
+                val calls = toolInvocations.associate { it.invocationIndex to resolveToolDisplayName(it.tool) }
+                _inputProcessingState.value = InputProcessingState.ExecutingTool(
+                    calls.values.joinToString(", "), context.toolSequence.scopeId, calls,
+                )
             }
         }
 
@@ -3342,9 +3348,9 @@ class EnhancedAIService private constructor(
             }
 
             // Add transition state
-            if (!isSubTask) {
-            withContext(Dispatchers.Main) {
-                _inputProcessingState.value = InputProcessingState.ProcessingToolResult(displayToolNames)
+            if (context.reportChatActivity) {
+                withContext(Dispatchers.Main) {
+                    _inputProcessingState.value = InputProcessingState.ProcessingToolResult(displayToolNames)
                 }
             }
 
@@ -3610,10 +3616,11 @@ class EnhancedAIService private constructor(
                             )
 
                     // 更新状态为接收中
-                    if (!isSubTask) {
-                    withContext(Dispatchers.Main) {
-                        _inputProcessingState.value =
-                                InputProcessingState.Receiving(this@EnhancedAIService.context.getString(R.string.enhanced_receiving_tool_result))
+                    if (context.reportChatActivity) {
+                        withContext(Dispatchers.Main) {
+                            _inputProcessingState.value = InputProcessingState.Receiving(
+                                this@EnhancedAIService.context.getString(R.string.enhanced_receiving_tool_result), context.samplingSavepoint,
+                            )
                         }
                     }
 

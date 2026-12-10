@@ -237,7 +237,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     // Orbit's developer view is for reading what happened: no input box, nothing that rewrites
     // the conversation.
     val orbitDevView = com.ai.assistance.operit.ui.features.chat.components.LocalShowHiddenChatRows.current
-    // Orbit shows that it is working with its typing bubble; the status line would name its tools.
+    // Orbit has its own status at the end of the transcript.
     val showInputProcessingStatus = showInputProcessingStatusPreference && !orbitLook
     val chatStyle = if (orbitLook) ChatStyle.BUBBLE else chatAppearance.chatStyle
     // Orbit keeps its own input box: the default one, whatever input style regular chats use.
@@ -844,7 +844,10 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
         // The reply being written, even when the user spoke again or a card landed below it.
         displayedChatHistory.lastOrNull { it.sender == "ai" && it.contentStream != null && !it.displayMode.isCollaborationEvent }
     } else null
-    val orbitLiveSpeech = com.ai.assistance.operit.ui.features.chat.components.rememberOrbitLiveSpeech(orbitStreaming)
+    val orbitSpeakingRequest = remember(currentChatId) { mutableStateOf<String?>(null) }
+    val orbitLiveSpeech = com.ai.assistance.operit.ui.features.chat.components.rememberOrbitLiveSpeech(
+        orbitStreaming, orbitSpeakingRequest.takeIf { orbitLook },
+    )
     // Only the newest turn can still be in progress; an older page of the chat is never held back.
     // Until the reply now loading has a row of its own, the last turn on screen is a finished one
     // and keeps its cards.
@@ -1347,6 +1350,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
                             com.ai.assistance.operit.ui.features.chat.components.LocalOrbitWindowCardsReady provides (orbitSpokenHistory?.cardsReady != false),
                             com.ai.assistance.operit.ui.features.chat.components.LocalOrbitWritingTimestamp provides orbitStreaming?.timestamp,
                             com.ai.assistance.operit.ui.features.chat.components.LocalOrbitLiveSpeech provides orbitLiveSpeech,
+                            com.ai.assistance.operit.ui.features.chat.components.LocalOrbitSpeakingRequest provides orbitSpeakingRequest,
                             com.ai.assistance.operit.ui.features.chat.components.LocalOrbitBottomNoteLift provides
                                 with(density) { orbitNoteHeightPx.toDp() },
                             com.ai.assistance.operit.ui.features.chat.components.LocalSubagentTranscriptRole provides

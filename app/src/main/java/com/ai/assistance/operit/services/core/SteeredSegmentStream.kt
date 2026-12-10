@@ -18,6 +18,14 @@ internal class SteeredSegmentStream {
         events.tryEmit(TextStreamEvent(TextStreamEventType.SAVEPOINT, "segment-start", 0))
     }
 
+    fun samplingStarted(id: String, prefix: String) {
+        // A periodic snapshot may span a tool result and the first words of the next answer.
+        // Flush just the preceding text so replay sees the marker at the exact segment offset.
+        if (closed || !prefix.startsWith(content)) return
+        update(prefix)
+        events.tryEmit(TextStreamEvent(TextStreamEventType.SAVEPOINT, id, emittedChars))
+    }
+
     fun update(snapshot: String) {
         if (closed || snapshot == content) return
         val suffix =

@@ -154,7 +154,7 @@ internal fun OrbitAvatarSlot(
  * drawn above the profile and under any page pushed over it.
  */
 @Composable
-internal fun OrbitSharedAvatarLayer(orbit: OrbitProfile, shared: OrbitSharedAvatar, playing: Boolean) {
+internal fun OrbitSharedAvatarLayer(orbit: OrbitProfile, shared: OrbitSharedAvatar, playing: Boolean, animatePet: Boolean) {
     val side = maxOf(orbit.appearance.avatarSize.dp, ORBIT_PROFILE_AVATAR_DP)
     val moving by shared.isMoving
     val picture = rememberGraphicsLayer()
@@ -183,7 +183,7 @@ internal fun OrbitSharedAvatarLayer(orbit: OrbitProfile, shared: OrbitSharedAvat
                     if (shared.isMoving.value) drawLayer(picture)
                 }
         ) {
-            OrbitAvatar(orbit = orbit, size = side, animatePet = true, petVisible = playing || moving)
+            OrbitAvatar(orbit = orbit, size = side, animatePet = animatePet, petVisible = playing || moving)
         }
     }
 }
