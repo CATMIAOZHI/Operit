@@ -1543,10 +1543,15 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
 
                     // Orbit: "added" notes and the like rise just above its message box, where the
                     // finger just was, instead of at the top of the page.
-                    if (orbitLook) {
+                    if (orbitLook) key(composerChatId) {
+                        val notices by actualViewModel.chatNotices.collectAsState()
+                        val chatNotice = notices[composerChatId]
                         ChatToastHost(
-                            message = toastEvent,
-                            onDismiss = { actualViewModel.clearToastEvent() },
+                            message = chatNotice ?: toastEvent,
+                            onDismiss = {
+                                if (chatNotice != null && composerChatId != null) actualViewModel.dismissChatNotice(composerChatId, chatNotice)
+                                else actualViewModel.clearToastEvent()
+                            },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .graphicsLayer { translationY = -inputBarTranslationYPx }
@@ -2300,6 +2305,21 @@ private fun ChatInputBottomBar(
 
     val queueAddedMessage = stringResource(R.string.chat_queue_added)
     val attachmentStillAdding = stringResource(R.string.chat_processing_attachment)
+    val orbitDeveloperMode = LocalOrbitDeveloperMode.current
+    val manualCommand = (inputState as? InputProcessingState.Summarizing)?.manualCommand
+    val cancelMessage: () -> Unit = {
+        if (currentChatId != null && actualViewModel.composerReady(currentChatId)) {
+            if (manualCommand == null) actualViewModel.cancelMessage(currentChatId)
+            else if (manualCommand.chatId == currentChatId) manualCommand.stop()
+        }
+    }
+    fun submitDraft(action: () -> Unit) {
+        if (!admissionAllowed() || !actualViewModel.composerReady(currentChatId)) {
+            actualViewModel.showComposerRejection()
+            return
+        }
+        actualViewModel.submitMainComposerDraft(currentChatId, orbitDeveloperMode, isQueueBlocked, action)
+    }
     fun enqueueDraftToPendingQueue() {
         val chatId = currentChatId ?: return
 
@@ -2453,9 +2473,9 @@ private fun ChatInputBottomBar(
                 composerPrediction = composerPrediction,
                 onUserMessageChange = { value -> handleUserMessageChange(value) },
                 enableEnterToSend = enableEnterToSend,
-                onSendMessage = sendMessage,
-                onQueueMessage = queueOrSteerDraft,
-                onCancelMessage = { if (currentChatId != null && actualViewModel.composerReady(currentChatId)) actualViewModel.cancelMessage(currentChatId) },
+                onSendMessage = { submitDraft(sendMessage) },
+                onQueueMessage = { submitDraft(queueOrSteerDraft) },
+                onCancelMessage = cancelMessage,
                 isLoading = isLoading,
                 inputState = inputState,
                 allowTextInputWhileProcessing = true,
@@ -2548,9 +2568,9 @@ private fun ChatInputBottomBar(
                 composerPrediction = composerPrediction,
                 onUserMessageChange = { value -> handleUserMessageChange(value) },
                 enableEnterToSend = enableEnterToSend,
-                onSendMessage = sendMessage,
-                onQueueMessage = queueOrSteerDraft,
-                onCancelMessage = { if (currentChatId != null && actualViewModel.composerReady(currentChatId)) actualViewModel.cancelMessage(currentChatId) },
+                onSendMessage = { submitDraft(sendMessage) },
+                onQueueMessage = { submitDraft(queueOrSteerDraft) },
+                onCancelMessage = cancelMessage,
                 isLoading = isLoading,
                 inputState = inputState,
                 allowTextInputWhileProcessing = true,

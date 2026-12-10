@@ -1361,6 +1361,7 @@ private fun OrbitChatPage(
                 val cardVisibleState = rememberUpdatedState(chatOnScreen && stack.isEmpty() && editingFile == null)
                 CompositionLocalProvider(
                     LocalOrbitChatLook provides !devView,
+                    com.ai.assistance.operit.ui.features.chat.screens.LocalOrbitDeveloperMode provides settings.developerMode,
                     LocalOrbitWidgetLaunch provides composerLaunch?.takeIf { it === widgetLaunch },
                     com.ai.assistance.operit.ui.features.chat.screens.LocalComposerRouteVisible provides { expected ->
                         val shown = talkChatId.takeIf { it in orbit.talkChatIds || it == justCreatedChatId } ?: orbit.chatId

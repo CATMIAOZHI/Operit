@@ -9161,6 +9161,10 @@
     <string name="chat_shortcut_max">模型最大上下文 · /max on 开启，off 恢复自定义预算</string>
     <string name="chat_shortcut_invalid">参数无效，请按示例填写；仍可作为普通消息发送</string>
     <string name="chat_shortcut_busy">请等当前回复结束后再压缩</string>
+    <string name="chat_manual_compact_started">正在压缩上下文…</string>
+    <string name="chat_manual_compact_cancelled">已取消上下文压缩</string>
+    <string name="chat_manual_compact_done">已手动压缩上下文</string>
+    <string name="chat_manual_compact_tokens">已手动压缩上下文：约 %1$d → %2$d token</string>
     <string name="chat_context_legacy_turns">保留旧规则：每 %1$d 轮自动压缩</string>
     <string name="storage_title">存储管理</string>
     <string name="settings_search_hint">搜索设置</string>

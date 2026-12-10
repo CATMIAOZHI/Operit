@@ -9188,6 +9188,10 @@
     <string name="chat_shortcut_max">Use model capacity · /max on; off restores your budget</string>
     <string name="chat_shortcut_invalid">Invalid argument. Follow the example, or send it as ordinary text.</string>
     <string name="chat_shortcut_busy">Wait for the current reply to finish before compacting.</string>
+    <string name="chat_manual_compact_started">Compacting context…</string>
+    <string name="chat_manual_compact_cancelled">Context compaction cancelled.</string>
+    <string name="chat_manual_compact_done">Context compacted manually.</string>
+    <string name="chat_manual_compact_tokens">Context compacted manually: about %1$d → %2$d tokens.</string>
     <string name="chat_context_legacy_turns">Keep legacy rule: compact every %1$d turns</string>
     <string name="storage_title">Storage management</string>
     <string name="settings_search_hint">Search settings</string>

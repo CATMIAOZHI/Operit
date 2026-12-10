@@ -4,10 +4,13 @@ enum class ChatShortcut(val command: String) {
     COMPACT("compact"), AUTO_COMPACT("autocompact"), CONTEXT("context"), MAX("max")
 }
 
+fun isOrbitCompactCommand(text: String, orbitDeveloperMode: Boolean): Boolean =
+    orbitDeveloperMode && text.trim().equals("/compact", ignoreCase = true)
+
 fun formatContextK(value: Float): String =
     java.math.BigDecimal(value.toString()).stripTrailingZeros().toPlainString()
 
-/** Discovery only. Sending this text must never execute a shortcut. */
+/** Prefixes discover shortcuts. Only a full /compact in Orbit developer mode also runs on send. */
 fun chatShortcutSuggestions(text: String): List<ChatShortcut> {
     if (!text.startsWith("/") || text.any { it == '\n' || it == '\r' }) return emptyList()
     val name = text.drop(1).substringBefore(' ').lowercase()

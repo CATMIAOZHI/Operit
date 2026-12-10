@@ -27,7 +27,8 @@ sealed class InputProcessingState {
     data class ProcessingToolResult(val toolName: String) : InputProcessingState()
 
     /** 新增：正在总结记忆 */
-    data class Summarizing(val message: String) : InputProcessingState()
+    class ManualCompaction(val chatId: String, val stop: () -> Unit)
+    data class Summarizing(val message: String, val manualCommand: ManualCompaction? = null) : InputProcessingState()
 
     /** 新增：正在执行计划 */
     data class ExecutingPlan(val message: String) : InputProcessingState()

@@ -43,6 +43,7 @@ import com.github.difflib.DiffUtils
 import com.github.difflib.UnifiedDiffUtils
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.sync.Mutex
@@ -61,6 +62,26 @@ private val toolExecutionMetadataAttributeRegex = Regex(
     """\s+(?:call_id|invocation_index|duration_ms|execution_state|final)="[^"]*"""",
     RegexOption.IGNORE_CASE,
 )
+
+/** Stop a blocking provider read when this summary is cancelled, before its chat slot is released. */
+internal suspend fun <T> withSummaryConnection(cancelConnection: () -> Unit, request: suspend () -> T): T =
+    kotlinx.coroutines.coroutineScope {
+        val owner = coroutineContext[kotlinx.coroutines.Job]!!
+        val watcher = launch(kotlinx.coroutines.Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            try { kotlinx.coroutines.awaitCancellation() }
+            finally { if (!owner.isActive) cancelConnection() }
+        }
+        try {
+            coroutineContext.ensureActive()
+            request()
+        } catch (e: Exception) {
+            // Closing a socket can surface as IOException even though the user stopped the job.
+            coroutineContext.ensureActive()
+            throw e
+        } finally {
+            watcher.cancel()
+        }
+    }
 
 /**
  * Rewrites each tool result as `<name attrs-without-metadata>body</name>`. Every tool round runs
@@ -174,10 +195,9 @@ class ConversationService(
     ): String {
         // A summary written ahead in the background runs on its own provider: replacing or dropping
         // it closes that provider's connection, and it never shares the foreground summary's.
-        val quiet = kotlinx.coroutines.currentCoroutineContext()[
-            com.ai.assistance.operit.api.chat.compaction.QuietSummary
-        ] != null
-        val isolatedLease = if (quiet) multiServiceManager.acquireIsolatedServiceForFunction(FunctionType.SUMMARY) else null
+        val isolated = kotlinx.coroutines.currentCoroutineContext()[com.ai.assistance.operit.api.chat.compaction.IsolatedSummary]
+        val quiet = isolated?.background == true
+        val isolatedLease = isolated?.let { multiServiceManager.acquireIsolatedServiceForFunction(FunctionType.SUMMARY) }
         // A plugin provider cannot be built apart from the shared one, so a background summary on it
         // could not be stopped; the summary is then written when compaction is due.
         if (quiet && isolatedLease == null) {
@@ -328,33 +348,19 @@ class ConversationService(
                 }
             }
 
-            // 使用新的Stream API
-            val stream =
-                    summaryService.sendMessage(
-                            context = context,
-                            chatHistory = preparedHistory,
-                            modelParameters = modelParameters,
-                            statsCategory = com.ai.assistance.operit.data.stats.TokenStatCategory.SUMMARY
-                    )
-
-            // 收集流中的所有内容
-            kotlinx.coroutines.coroutineScope {
-                // A blocking network read does not stop for a cancelled coroutine; closing the
-                // isolated provider's connection does.
-                val cancellationWatcher = isolatedLease?.let { lease ->
-                    launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-                        try { kotlinx.coroutines.awaitCancellation() } finally { lease.service.cancelStreaming() }
-                    }
-                }
-                try {
-                    stream.collect { content ->
-                        contentBuilder.append(content)
-                        updateStageIfNeeded()
-                    }
-                } finally {
-                    cancellationWatcher?.cancel()
+            suspend fun collectSummary() {
+                summaryService.sendMessage(
+                    context = context,
+                    chatHistory = preparedHistory,
+                    modelParameters = modelParameters,
+                    statsCategory = com.ai.assistance.operit.data.stats.TokenStatCategory.SUMMARY
+                ).collect { content ->
+                    contentBuilder.append(content)
+                    updateStageIfNeeded()
                 }
             }
+            if (isolated != null) withSummaryConnection(summaryService::cancelStreaming, ::collectSummary)
+            else collectSummary()
 
             showProgress(1f, context.getString(R.string.conversation_summary_completed))
 

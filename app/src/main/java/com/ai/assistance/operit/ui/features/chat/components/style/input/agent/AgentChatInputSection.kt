@@ -488,7 +488,9 @@ fun AgentChatInputSection(
     // past it: there only a draft too big on its own cannot fit.
     val countedTokens = if (isOrbitChat) userMessageTokens.toLong() else projectedTokens
 
-    val isOverTokenLimit = maxTokens > 0 && countedTokens > maxTokens
+    val orbitDeveloperMode = com.ai.assistance.operit.ui.features.chat.screens.LocalOrbitDeveloperMode.current
+    val isOverTokenLimit = maxTokens > 0 && countedTokens > maxTokens &&
+        !com.ai.assistance.operit.ui.features.chat.util.isOrbitCompactCommand(userMessage.text, orbitDeveloperMode)
 
     val hasDraftText = userMessage.text.isNotBlank()
     val canSendMessage = hasDraftText || attachments.isNotEmpty()

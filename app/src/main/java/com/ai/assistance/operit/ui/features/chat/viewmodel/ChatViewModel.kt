@@ -558,6 +558,8 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     val errorMessage: StateFlow<String?> by lazy { uiStateDelegate.errorMessage }
     val popupMessage: StateFlow<String?> by lazy { uiStateDelegate.popupMessage }
     val toastEvent: StateFlow<String?> by lazy { uiStateDelegate.toastEvent }
+    internal val chatNotices get() = uiStateDelegate.chatNotices
+    internal fun dismissChatNotice(chatId: String, message: String) = uiStateDelegate.dismissChatNotice(chatId, message)
     /** The permission choice as one of the slider's five stops; the level comes with it. */
     val masterPermissionStop: StateFlow<ToolPermissionStop> by lazy {
         uiStateDelegate.masterPermissionStop
@@ -967,12 +969,14 @@ class ChatViewModel(private val context: Context) : ViewModel() {
                         if (targetChatId != null) {
                             messageProcessingDelegate.setInputProcessingStateForChat(
                                 targetChatId,
-                                InputProcessingState.Summarizing(context.getString(R.string.chat_summarizing_memory))
+                                InputProcessingState.Summarizing(context.getString(R.string.chat_summarizing_memory),
+                                    messageCoordinationDelegate.manualCompactRun?.takeIf { it.chatId == targetChatId })
                             )
                         }
                     } else if (::messageProcessingDelegate.isInitialized) {
                         val currentChatId = chatHistoryDelegate.currentChatId.value
                         if (currentChatId != null) {
+                            if (messageCoordinationDelegate.manualCompactRun?.chatId == currentChatId) return@collect
                             messageProcessingDelegate.setInputProcessingStateForChat(currentChatId, state)
                         }
                     }
@@ -2079,6 +2083,22 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         sendComposerMessage(currentChatId.value, promptFunctionType)
     }
 
+    internal fun submitMainComposerDraft(chatId: String?, orbitDeveloperMode: Boolean, queueBlocked: Boolean, send: () -> Unit) {
+        val draft = userMessage.value.text
+        messageCoordinationDelegate.submitComposerDraft(
+            chatId, draft, orbitDeveloperMode,
+            busy = { queueBlocked || mainChatCore.isChatBusy(it) || chatRuntimeHolder.floatingCore.value?.isChatBusy(it) == true },
+            clearCommand = {
+                // A command consumes just its text. Keep attachments and quoted messages for the next send.
+                if (currentChatId.value == chatId && userMessage.value.text == draft) {
+                    messageProcessingDelegate.updateUserMessage(TextFieldValue(""))
+                    hideMentionSuggestionPanel()
+                }
+            },
+            send = send,
+        )
+    }
+
     internal fun captureComposerClick(chatId: String?): MainComposerClick? {
         val submission = messageCoordinationDelegate.captureComposerSubmission(chatId) ?: return null
         val edit = userMessage.value
@@ -2612,6 +2632,7 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     fun cancelMessage(chatId: String) {
         invalidateCurrentComposerPrediction(chatId)
         if (::messageCoordinationDelegate.isInitialized) {
+            if (messageCoordinationDelegate.cancelManualCompactIfRunning(chatId)) return
             messageCoordinationDelegate.cancelSummaryForChat(chatId)
         }
         messageProcessingDelegate.cancelMessage(chatId)
