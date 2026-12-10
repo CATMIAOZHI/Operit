@@ -11,6 +11,7 @@ import com.ai.assistance.operit.core.agent.collaboration.CollaborationTools
 import com.ai.assistance.operit.util.AppLogger
 import com.ai.assistance.operit.core.tools.AIToolHandler
 import com.ai.assistance.operit.core.tools.AIToolHookDecision
+import com.ai.assistance.operit.core.tools.ChatTodoTool
 import com.ai.assistance.operit.core.tools.JsPackageToolExecutorMarker
 import com.ai.assistance.operit.core.tools.PermissionReviewInternalTools
 import com.ai.assistance.operit.core.tools.StringResultData
@@ -679,7 +680,7 @@ object ToolExecutionManager {
     }
 
     /** A call refused before review: an Orbit subagent's hidden tool, or the terminal switched off. */
-    private suspend fun buildCallDeniedResult(
+    internal suspend fun buildCallDeniedResult(
         context: Context,
         invocation: ToolInvocation,
         callerChatId: String?,
@@ -687,6 +688,9 @@ object ToolExecutionManager {
         // An Orbit's subagent knows all the Orbit's tools from its prompt; the hidden ones stay
         // with the main agent, through proxy as much as directly.
         val targetName = resolveToolTarget(invocation.tool).tool.name.trim()
+        if (ChatTodoTool.isDisabled(targetName)) {
+            return ChatTodoTool.disabledResult(context)
+        }
         com.ai.assistance.operit.core.tools.OrbitTools.subagentDenial(context, callerChatId, targetName)?.let {
             return ToolResult(toolName = targetName, success = false, result = StringResultData(""), error = it)
         }
@@ -1120,6 +1124,9 @@ object ToolExecutionManager {
                 }
                 if (consecutiveCount < SUBAGENT_EXACT_REPEAT_REVIEW_THRESHOLD) {
                     continue
+                }
+                if (ChatTodoTool.isDisabled(resolvedTool.name)) {
+                    throw SubagentLoopRejectedException(context.getString(R.string.chat_todo_tool_repeated))
                 }
                 val effectivePermission =
                     permissionSystem.getEffectivePermissionLevel(resolvedTool.name, callerChatId)

@@ -1,12 +1,15 @@
 package com.ai.assistance.operit.core.config
 
+import android.content.Context
 import com.ai.assistance.operit.core.agent.AgentProfile
 import com.ai.assistance.operit.core.agent.AgentProfileRepository
 import com.ai.assistance.operit.core.chat.hooks.PromptHookContext
 import com.ai.assistance.operit.core.chat.hooks.PromptHookRegistry
+import com.ai.assistance.operit.core.tools.ChatTodoTool
 import com.ai.assistance.operit.data.model.SystemToolPromptCategory
 import com.ai.assistance.operit.data.model.ToolPrompt
 import com.ai.assistance.operit.data.model.ToolParameterSchema
+import com.ai.assistance.operit.features.orbit.OrbitPromptDefaults
 
 /**
  * 系统工具提示词管理器
@@ -20,7 +23,7 @@ object SystemToolPrompts {
             tools =
                 listOf(
                     ToolPrompt(
-                        name = "todowrite",
+                        name = ChatTodoTool.NAME,
                         description = "Replace the current chat's native Todo list with a complete updated snapshot. The user sees this list in the chat UI.",
                         parametersStructured =
                             listOf(
@@ -49,7 +52,7 @@ object SystemToolPrompts {
             tools =
                 listOf(
                     ToolPrompt(
-                        name = "todowrite",
+                        name = ChatTodoTool.NAME,
                         description = "用完整的新快照替换当前聊天的原生 Todo 列表；用户会在聊天界面看到该列表。",
                         parametersStructured =
                             listOf(
@@ -71,6 +74,14 @@ object SystemToolPrompts {
                     )
                 ),
         )
+
+    /** V2 agents can resume with the exact system text inherited from an earlier app build. */
+    internal fun withoutDisabledTodoInstructions(context: Context, prompt: String): String {
+        if (ChatTodoTool.ENABLED || ChatTodoTool.NAME !in prompt) return prompt
+        val withoutCatalog = prompt.replace(nativeTodoToolsEn.toString().trimEnd(), "")
+            .replace(nativeTodoToolsCn.toString().trimEnd(), "")
+        return OrbitPromptDefaults.removeSavedTodoGuidance(context, withoutCatalog)
+    }
 
     private fun buildSafBookmarksSectionEn(safBookmarkNames: List<String>): String {
         val names = safBookmarkNames.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
@@ -619,7 +630,7 @@ object SystemToolPrompts {
         )
 
         return buildList {
-            add(nativeTodoToolsEn)
+            if (ChatTodoTool.ENABLED) add(nativeTodoToolsEn)
             add(basicTools)
             if (includeSubagentTools) {
                 add(subagentTools)
@@ -720,7 +731,7 @@ object SystemToolPrompts {
         )
 
         return buildList {
-            add(nativeTodoToolsCn)
+            if (ChatTodoTool.ENABLED) add(nativeTodoToolsCn)
             add(basicToolsCn)
             if (includeSubagentTools) {
                 add(subagentToolsCn)
@@ -808,9 +819,9 @@ object SystemToolPrompts {
         toolOrder: List<String> = emptyList()
     ): List<ManageableToolPrompt> {
         val baseCategories = if (useEnglish) {
-            listOf(nativeTodoToolsEn, basicTools, subagentTools, com.ai.assistance.operit.core.agent.collaboration.CollaborationTools.category(false, AgentProfileRepository.instance.listAvailableSubagents()), fileSystemTools, httpTools, memoryTools)
+            listOfNotNull(nativeTodoToolsEn.takeIf { ChatTodoTool.ENABLED }, basicTools, subagentTools, com.ai.assistance.operit.core.agent.collaboration.CollaborationTools.category(false, AgentProfileRepository.instance.listAvailableSubagents()), fileSystemTools, httpTools, memoryTools)
         } else {
-            listOf(nativeTodoToolsCn, basicToolsCn, subagentToolsCn, com.ai.assistance.operit.core.agent.collaboration.CollaborationTools.category(true, AgentProfileRepository.instance.listAvailableSubagents()), fileSystemToolsCn, httpToolsCn, memoryToolsCn)
+            listOfNotNull(nativeTodoToolsCn.takeIf { ChatTodoTool.ENABLED }, basicToolsCn, subagentToolsCn, com.ai.assistance.operit.core.agent.collaboration.CollaborationTools.category(true, AgentProfileRepository.instance.listAvailableSubagents()), fileSystemToolsCn, httpToolsCn, memoryToolsCn)
         }
 
         val result = baseCategories
@@ -898,6 +909,7 @@ object SystemToolPrompts {
         availableTools.forEach { item ->
             val categoryName = item["categoryName"] as? String ?: return@forEach
             val toolName = item["name"] as? String ?: return@forEach
+            if (ChatTodoTool.isDisabled(toolName)) return@forEach
             val description = item["description"] as? String ?: return@forEach
             val category = categories.getOrPut(categoryName) {
                 MutableToolPromptCategory(

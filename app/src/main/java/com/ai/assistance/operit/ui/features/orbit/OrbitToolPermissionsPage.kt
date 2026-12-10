@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.tools.AIToolHandler
+import com.ai.assistance.operit.core.tools.ChatTodoTool
 import com.ai.assistance.operit.ui.permissions.FOLLOW_UP_TOOLS
 import com.ai.assistance.operit.ui.permissions.PermissionLevel
 import com.ai.assistance.operit.core.tools.PermissionReviewInternalTools
@@ -101,7 +102,7 @@ internal fun OrbitToolPermissionsPage(onBack: () -> Unit) {
         val names = (toolHandler.getAllToolNames().filterNot {
             it == "package_proxy" || it in PermissionReviewInternalTools.names
         } + storedKeys.orEmpty() + FOLLOW_UP_TOOLS + com.ai.assistance.operit.core.tools.OrbitConnectorPackages.toolNames)
-            .distinct().sortedBy { it.lowercase() }
+            .filterNot(ChatTodoTool::isDisabled).distinct().sortedBy { it.lowercase() }
         val internal = names.filter(::isOrbitInternalTool)
         val rest = names.filterNot(::isOrbitInternalTool)
         val byPackage = rest.filter { ':' in it }.groupBy { it.substringBefore(':') }.toSortedMap()

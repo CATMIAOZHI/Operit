@@ -14,6 +14,7 @@ import com.ai.assistance.operit.core.chat.hooks.SummaryHookRegistry
 import com.ai.assistance.operit.core.chat.hooks.buildActivePromptHookMetadata
 import com.ai.assistance.operit.core.chat.hooks.toPromptTurns
 import com.ai.assistance.operit.core.config.SystemPromptConfig
+import com.ai.assistance.operit.core.config.SystemToolPrompts
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.tools.AIToolHandler
 import com.ai.assistance.operit.core.tools.packTool.PackageManager
@@ -646,6 +647,9 @@ class ConversationService(
                     }
                 } else if (kind == PromptTurnKind.TOOL_RESULT) {
                     preparedHistory.add(message.copy(content = normalizeToolResultMarkupForModel(message.content)))
+                } else if (kind == PromptTurnKind.SYSTEM) {
+                    val clean = SystemToolPrompts.withoutDisabledTodoInstructions(context, message.content)
+                    preparedHistory.add(if (clean === message.content) message else message.copy(content = clean))
                 } else {
                     // Add typed turns as is
                     preparedHistory.add(message)
@@ -791,7 +795,7 @@ class ConversationService(
                     },
             ).let {
                 if (isSubTask) com.ai.assistance.operit.core.agent.collaboration.CollaborationPromptHistory
-                    .splitInheritedSystem(it) else null to it
+                    .splitInheritedSystem(SystemToolPrompts.withoutDisabledTodoInstructions(context, it)) else null to it
             }
         return PromptRole(
             activeCard, orbit, orbitFolderNote, introPrompt, inheritedSystemPrompt, finalCustomSystemPromptTemplate,

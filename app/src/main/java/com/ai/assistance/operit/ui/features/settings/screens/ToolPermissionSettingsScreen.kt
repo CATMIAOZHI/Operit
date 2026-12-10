@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.window.DialogProperties
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.tools.AIToolHandler
+import com.ai.assistance.operit.core.tools.ChatTodoTool
 import com.ai.assistance.operit.core.tools.PermissionReviewInternalTools
 import com.ai.assistance.operit.data.preferences.UserPreferencesManager
 import com.ai.assistance.operit.ui.features.settings.components.SettingsCard
@@ -82,7 +83,7 @@ fun ToolPermissionSettingsScreen(navigateBack: () -> Unit) {
         (toolHandler.getAllToolNames().filterNot {
             it == "package_proxy" ||
                 it in PermissionReviewInternalTools.names
-        } + storedOverrides.keys +
+        } + storedOverrides.keys.filterNot(ChatTodoTool::isDisabled) +
             // Free follow-ups can be given a level before super_admin is first loaded.
             com.ai.assistance.operit.ui.permissions.FOLLOW_UP_TOOLS).distinct()
     }
@@ -104,7 +105,7 @@ fun ToolPermissionSettingsScreen(navigateBack: () -> Unit) {
 
     LaunchedEffect(storedOverrides) {
         toolPermissions.clear()
-        toolPermissions.putAll(storedOverrides)
+        toolPermissions.putAll(storedOverrides.filterKeys { !ChatTodoTool.isDisabled(it) })
     }
 
     fun handlePermissionChange(toolName: String, newLevel: PermissionLevel) {

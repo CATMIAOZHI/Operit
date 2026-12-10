@@ -34,6 +34,7 @@ import com.ai.assistance.operit.core.chat.hooks.toPromptTurns
 import com.ai.assistance.operit.core.chat.hooks.toRoleContentPairs
 import com.ai.assistance.operit.core.application.ActivityLifecycleManager
 import com.ai.assistance.operit.core.tools.AIToolHandler
+import com.ai.assistance.operit.core.tools.ChatTodoTool
 import com.ai.assistance.operit.core.tools.StringResultData
 import com.ai.assistance.operit.core.tools.ToolExecutionLimits
 import com.ai.assistance.operit.core.tools.packTool.PackageManager
@@ -3002,12 +3003,29 @@ class EnhancedAIService private constructor(
         val startTime = messageTimingNow()
 
         val isolatedToolNames = context.isolatedToolPrompts?.mapTo(linkedSetOf()) { it.name }
-        if (isolatedToolNames != null && toolInvocations.any { it.tool.name !in isolatedToolNames }) {
+        if (isolatedToolNames != null && toolInvocations.any {
+                it.tool.name !in isolatedToolNames || ChatTodoTool.isDisabled(resolveToolDisplayName(it.tool))
+            }) {
             AppLogger.w(
                 TAG,
                 "Isolated turn produced an unexposed tool call; refusing execution: " +
                     toolInvocations.map { it.tool.name },
             )
+            // Isolated turns stop on an unexposed call. Report the disabled tool before ending
+            // the turn and keep the whole batch out of the executor.
+            for (call in toolInvocations) {
+                if (!ChatTodoTool.isDisabled(resolveToolDisplayName(call.tool))) continue
+                val result = ChatTodoTool.disabledResult(this@EnhancedAIService.context).copy(
+                    callId = call.callId,
+                    invocationIndex = call.invocationIndex.takeIf { it >= 0 },
+                    executionState = com.ai.assistance.operit.data.model.ToolExecutionState.NOT_EXECUTED,
+                    isFinal = true,
+                )
+                val markup = "\n${ConversationMarkupManager.formatToolResultForMessage(result)}\n"
+                context.roundManager.appendChunk(markup)
+                collector.emit(markup)
+                context.emittedReplayCharCount.addAndGet(markup.length)
+            }
             finalizeAssistantResponse(
                 context = context,
                 content = context.roundManager.getDisplayContent(),
@@ -4216,7 +4234,7 @@ class EnhancedAIService private constructor(
                     TAG,
                     "Using isolated per-turn tools: ${isolatedToolPrompts.map { it.name }}",
                 )
-                return isolatedToolPrompts.takeIf { it.isNotEmpty() }
+                return isolatedToolPrompts.filterNot { ChatTodoTool.isDisabled(it.name) }.ifEmpty { null }
             }
             AppLogger.d(
                 TAG,
@@ -4339,7 +4357,7 @@ class EnhancedAIService private constructor(
                 functionType = functionType,
                 promptFunctionType = promptFunctionType,
                 useEnglish = isEnglish
-            )
+            ).filterNot { ChatTodoTool.isDisabled(it.name) }
 
             if (hookedTools.isEmpty()) {
                 AppLogger.d(TAG, "根据当前工具开关，未选择任何Tool Call工具")

@@ -8754,6 +8754,8 @@
     <string name="mcp_repository_invalid_plugin_id">Invalid plugin ID; package-directory access was rejected</string>
     <string name="chat_todo_step_progress">Step %1$d of %2$d</string>
     <string name="toolreg_todowrite_desc">Update the current chat Todo list</string>
+    <string name="chat_todo_tool_disabled">This tool is temporarily disabled.</string>
+    <string name="chat_todo_tool_repeated">todowrite is temporarily disabled. Repeated calls ended this subagent turn. The remaining calls did not run.</string>
     <string name="chat_todo_tool_active_chat_required">Updating Todos requires an active chat</string>
     <string name="chat_todo_tool_missing_todos">Missing required parameter: todos</string>
     <string name="chat_todo_tool_updated">Todo list updated (%1$d items)</string>

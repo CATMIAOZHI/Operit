@@ -41,7 +41,8 @@ Reference: local `codex`, OpenAI `main` commit
   prefix. Message navigation expands hidden target segments before scrolling.
 - The message locator excludes collaboration events and tasks from normal,
   search, and favorites results; they belong to the AI process, not human input.
-- Both v1 and v2 agents can use `todowrite` for their own chat. Storage and the
+- `ChatTodoTool.ENABLED` currently disables `todowrite` and hides the Todo dock.
+  When enabled, both v1 and v2 agents can use it for their own chat. Storage and the
   Todo dock are keyed by the executing chat ID, so parent and sibling lists stay
   independent. Opening a child chat shows that child's Todo progress.
 
