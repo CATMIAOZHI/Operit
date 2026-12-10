@@ -14,6 +14,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.ai.assistance.operit.core.agent.collaboration.CollaborationTools
 import com.ai.assistance.operit.core.tools.PermissionReviewInternalTools
+import com.ai.assistance.operit.core.tools.ChatTodoTool
 import com.ai.assistance.operit.data.model.AITool
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -1457,7 +1458,7 @@ internal fun defaultPermissionLevelFor(
     masterLevel: PermissionLevel,
 ): PermissionLevel? =
     if (masterLevel != PermissionLevel.FORBID &&
-        (CollaborationTools.isCollaborationTool(toolName) || toolName == "todowrite" ||
+        (CollaborationTools.isCollaborationTool(toolName) || (ChatTodoTool.ENABLED && toolName == ChatTodoTool.NAME) ||
             toolName == com.ai.assistance.operit.core.tools.OrbitTools.SET_NAME)) {
         PermissionLevel.ALLOW
     } else {

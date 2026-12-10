@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.core.tools
 
 import android.content.Context
+import com.ai.assistance.operit.R
 import com.ai.assistance.operit.api.chat.enhance.ToolExecutionManager
 import com.ai.assistance.operit.util.AppLogger
 import com.ai.assistance.operit.core.tools.mcp.MCPManager
@@ -105,6 +106,12 @@ class AIToolHandler private constructor(private val context: Context) {
 
     /** Ask hooks whether the tool call should continue. */
     fun checkToolInterception(tool: AITool): AIToolHookDecision {
+        val targetName = if (tool.name == "package_proxy") {
+            tool.parameters.firstOrNull { it.name == "tool_name" }?.value.orEmpty().trim()
+        } else tool.name
+        if (ChatTodoTool.isDisabled(targetName)) {
+            return AIToolHookDecision.Block(context.getString(R.string.chat_todo_tool_disabled))
+        }
         com.ai.assistance.operit.core.tools.phone.PhoneControlTools.legacyBlockReason(tool)?.let {
             return AIToolHookDecision.Block(it)
         }

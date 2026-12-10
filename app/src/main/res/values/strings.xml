@@ -8729,6 +8729,8 @@
     <string name="mcp_repository_invalid_plugin_id">插件 ID 无效，已拒绝访问包目录</string>
     <string name="chat_todo_step_progress">第 %1$d / %2$d 步</string>
     <string name="toolreg_todowrite_desc">更新当前聊天的 Todo 列表</string>
+    <string name="chat_todo_tool_disabled">该工具已暂时停用。</string>
+    <string name="chat_todo_tool_repeated">todowrite 已暂时停用。因重复调用，子代理已结束本轮，剩余调用未执行。</string>
     <string name="chat_todo_tool_active_chat_required">更新 Todo 需要一个当前聊天</string>
     <string name="chat_todo_tool_missing_todos">缺少必要参数：todos</string>
     <string name="chat_todo_tool_updated">Todo 列表已更新（%1$d 项）</string>

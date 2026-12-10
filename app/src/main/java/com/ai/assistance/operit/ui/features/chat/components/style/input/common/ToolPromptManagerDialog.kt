@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.config.SystemToolPrompts
+import com.ai.assistance.operit.core.tools.ChatTodoTool
 import com.ai.assistance.operit.util.LocaleUtils
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -73,7 +74,11 @@ fun ToolPromptManagerDialog(
             add(to.index, removeAt(from.index))
         }
         // Persist the new order immediately
-        val newOrder = orderedTools.map { it.name }
+        val newOrder = orderedTools.mapTo(mutableListOf()) { it.name }
+        val savedTodoIndex = toolOrder.indexOf(ChatTodoTool.NAME)
+        if (!ChatTodoTool.ENABLED && savedTodoIndex >= 0) {
+            newOrder.add(savedTodoIndex.coerceAtMost(newOrder.size), ChatTodoTool.NAME)
+        }
         onSaveToolOrder(newOrder)
     }
 

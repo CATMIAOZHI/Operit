@@ -49,6 +49,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.tools.AIToolHandler
+import com.ai.assistance.operit.core.tools.ChatTodoTool
 import com.ai.assistance.operit.data.model.AITool
 import com.ai.assistance.operit.data.model.ApiProviderType
 import com.ai.assistance.operit.data.model.AttachmentInfo
@@ -1522,7 +1523,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
                                     }
                         ) {
                             // On a record page, only with its record (never before it is checked or unlocked).
-                            if (isSubagentChat && recordContentReady) {
+                            if (ChatTodoTool.ENABLED && isSubagentChat && recordContentReady) {
                                 val todos by actualViewModel.currentTodos.collectAsState()
                                 ChatTodoDock(chatId = currentChatId, todos = todos)
                             }
@@ -1980,7 +1981,6 @@ private fun ChatInputBottomBar(
     onDockHeightChange: (Int) -> Unit,
     onDockRowCenterChange: (Int) -> Unit,
 ) {
-    val todos by actualViewModel.currentTodos.collectAsState()
     val context = LocalContext.current
     val orbitChat = com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatLook.current
     val focusManager = LocalFocusManager.current
@@ -2439,7 +2439,7 @@ private fun ChatInputBottomBar(
         ChatTodoDock(
             chatId = currentChatId,
             // Orbit's to-do list is part of its work, which the chat does not show.
-            todos = if (orbitChat) emptyList() else todos,
+            todos = if (ChatTodoTool.ENABLED && !orbitChat) actualViewModel.currentTodos.collectAsState().value else emptyList(),
             modifier = Modifier.onGloballyPositioned { onDockHeightChange(it.size.height) },
             onRowCenterOffsetPx = onDockRowCenterChange,
         ) {
