@@ -2442,7 +2442,7 @@ class ChatHistoryDelegate(
         )
 
         // 更新消息列表
-        if (isCurrentChat) {
+        if (isCurrentChat) afterSaved("summary window refresh") {
             if (
                 currentDisplayEndTimestamp != null &&
                 persistedSummaryMessage.timestamp > currentDisplayEndTimestamp

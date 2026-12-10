@@ -7,6 +7,7 @@ import com.ai.assistance.operit.ui.permissions.ToolPermissionStop
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /** 委托类，负责管理UI状态相关功能 */
 class UiStateDelegate {
@@ -19,6 +20,16 @@ class UiStateDelegate {
 
     private val _toastEvent = MutableStateFlow<String?>(null)
     val toastEvent: StateFlow<String?> = _toastEvent.asStateFlow()
+    private val _chatNotices = MutableStateFlow<Map<String, String>>(emptyMap())
+    internal val chatNotices = _chatNotices.asStateFlow()
+
+    internal fun showChatNotice(chatId: String, message: String) {
+        _chatNotices.update { it + (chatId to message) }
+    }
+
+    internal fun dismissChatNotice(chatId: String, message: String) {
+        _chatNotices.update { if (it[chatId] == message) it - chatId else it }
+    }
 
     /** Before the stores emit, the chat shows the level a fresh install starts on. */
     private val _masterPermissionLevel = MutableStateFlow(ToolPermissionStop.DEFAULT.level)
