@@ -45,10 +45,12 @@ import com.ai.assistance.operit.core.tools.ToolExecutionTimingRepository
 import com.ai.assistance.operit.core.tools.ToolExecutionTimingSnapshot
 import com.ai.assistance.operit.data.model.InputProcessingState
 import com.ai.assistance.operit.data.model.ToolExecutionState
+import com.ai.assistance.operit.data.preferences.OrbitAppearance
 import com.ai.assistance.operit.features.orbit.OrbitBrowserControl
 import com.ai.assistance.operit.pet.PetActivity
 import com.ai.assistance.operit.services.ChatServiceCore
 import com.ai.assistance.operit.ui.features.chat.components.LocalOrbitSpeakingRequest
+import com.ai.assistance.operit.ui.theme.RainyPinkHover
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -66,6 +68,18 @@ import kotlinx.coroutines.flow.transformLatest
 
 // Orbit keeps the transcript composed behind its other pages. Stop collecting and animating there.
 internal val LocalOrbitChatVisible = compositionLocalOf<State<Boolean>?> { null }
+internal val LocalOrbitChatAppearance = compositionLocalOf { OrbitAppearance() }
+
+internal enum class OrbitRunIndicator { NONE, DOTS, DETAILS }
+
+/** The detailed row observes its own run, including scheduled turns and manual compaction. */
+internal fun OrbitAppearance.runIndicator(
+    loading: Boolean, userWaiting: Boolean, waitingForSummary: Boolean,
+): OrbitRunIndicator = when {
+    detailedRunStatus -> OrbitRunIndicator.DETAILS
+    (loading && userWaiting) || waitingForSummary -> OrbitRunIndicator.DOTS
+    else -> OrbitRunIndicator.NONE
+}
 
 internal data class OrbitRunStatus(
     @param:StringRes val label: Int,
@@ -156,8 +170,16 @@ private fun OrbitRunLogo() {
             }
         }
     }
-    OrbitLogoAvatar(PetActivity.IDLE, animate = false,
-        modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = angle.floatValue })
+    val appearance = LocalOrbitChatAppearance.current
+    // A companion may customize just the core or ring. Use the avatar's own defaults for the
+    // other part, and the pink launcher mark only if neither color has been chosen.
+    val useBrandMark = appearance.logoUserColor == null && appearance.logoOrbitColor == null
+    OrbitLogoAvatar(
+        PetActivity.IDLE, animate = false,
+        userColor = if (useBrandMark) RainyPinkHover else orbitLogoColor(appearance.logoUserColor),
+        orbitColor = if (useBrandMark) RainyPinkHover else orbitLogoColor(appearance.logoOrbitColor),
+        modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = angle.floatValue },
+    )
 }
 
 // Each window retains the states of old runs. Only a running chat (including scheduled wake-ups)

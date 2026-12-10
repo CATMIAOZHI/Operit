@@ -5,6 +5,7 @@ import com.ai.assistance.operit.core.tools.ToolExecutionTimingRepository
 import com.ai.assistance.operit.data.model.AITool
 import com.ai.assistance.operit.data.model.InputProcessingState
 import com.ai.assistance.operit.data.model.ToolInvocation
+import com.ai.assistance.operit.data.preferences.OrbitAppearance
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -23,6 +24,21 @@ class OrbitRunStatusTest {
     private val thinking = OrbitRunStatus(R.string.pet_thinking)
     private val replying = OrbitRunStatus(R.string.orbit_profile_running_untitled)
     private val reading = OrbitRunStatus(R.string.orbit_run_calling, R.string.orbit_run_read_file)
+
+    @Test fun typingDotsOnlyShowForUserRepliesAndQueuedSendsWhenDetailsAreOff() {
+        val classic = OrbitAppearance()
+        assertEquals(OrbitRunIndicator.NONE, classic.runIndicator(loading = false, userWaiting = true, waitingForSummary = false))
+        assertEquals(OrbitRunIndicator.NONE, classic.runIndicator(loading = true, userWaiting = false, waitingForSummary = false))
+        assertEquals(OrbitRunIndicator.DOTS, classic.runIndicator(loading = false, userWaiting = false, waitingForSummary = true))
+        fun reply(appearance: OrbitAppearance) =
+            appearance.runIndicator(loading = true, userWaiting = true, waitingForSummary = false)
+        val detailed = classic.copy(detailedRunStatus = true)
+        assertEquals(OrbitRunIndicator.DOTS, reply(classic))
+        assertEquals(OrbitRunIndicator.DETAILS, reply(detailed))
+        assertEquals(OrbitRunIndicator.DOTS, reply(detailed.copy(detailedRunStatus = false)))
+        assertEquals(OrbitRunIndicator.DETAILS, detailed.runIndicator(loading = true, userWaiting = false, waitingForSummary = false))
+        assertEquals(OrbitRunIndicator.DETAILS, detailed.runIndicator(loading = false, userWaiting = false, waitingForSummary = true))
+    }
 
     @Test fun showsOnlyTheLatestAtEachDeadlineAndDropsPendingWorkWhenFinished() = runTest {
         val source = MutableStateFlow<OrbitRunStatus?>(null)

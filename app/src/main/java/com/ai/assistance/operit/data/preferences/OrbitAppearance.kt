@@ -19,9 +19,11 @@ data class OrbitAppearance(
      */
     val logoUserColor: String? = null,
     val logoOrbitColor: String? = null,
+    val detailedRunStatus: Boolean = false,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("palette", palette.name).put("avatarSize", avatarSize.name).put("mode", mode.name)
+        .put("detailedRunStatus", detailedRunStatus)
         .apply {
             logoUserColor?.let { put("logoUserColor", it) }
             logoOrbitColor?.let { put("logoOrbitColor", it) }
@@ -45,6 +47,7 @@ data class OrbitAppearance(
             mode = OrbitColorMode.entries.firstOrNull { it.name == json?.optString("mode") } ?: OrbitColorMode.SYSTEM,
             logoUserColor = normalizeColor(json?.optString("logoUserColor")),
             logoOrbitColor = normalizeColor(json?.optString("logoOrbitColor")),
+            detailedRunStatus = json?.optBoolean("detailedRunStatus", false) == true,
         )
     }
 }

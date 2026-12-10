@@ -2,6 +2,10 @@ package com.ai.assistance.operit.ui.features.chat.components
 
 import com.ai.assistance.operit.ui.features.orbit.OrbitAwareAlertDialog
 import com.ai.assistance.operit.ui.features.orbit.OrbitRunStatusRow
+import com.ai.assistance.operit.ui.features.orbit.LocalOrbitChatAppearance
+import com.ai.assistance.operit.ui.features.orbit.LocalOrbitChatVisible
+import com.ai.assistance.operit.ui.features.orbit.OrbitRunIndicator
+import com.ai.assistance.operit.ui.features.orbit.runIndicator
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.core.RepeatMode
@@ -56,8 +60,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -199,6 +206,7 @@ fun ChatArea(
     transcriptReady: Boolean = true,
     onRetryTranscript: (() -> Unit)? = null,
     activeRunStartedAt: Long? = null,
+    orbitUserWaiting: Boolean = false,
     /** A message the user sent that waits for this chat's history summary; shown as sent meanwhile. */
     summaryHeldSend: com.ai.assistance.operit.services.core.MessageCoordinationDelegate.SummaryHeldSend? = null,
     /**
@@ -775,7 +783,30 @@ fun ChatArea(
                     }
                 }
                 if (!hasNewerDisplayHistory) {
-                    androidx.compose.runtime.key(currentChatId) { OrbitRunStatusRow(currentChatId) }
+                    val indicator = LocalOrbitChatAppearance.current.runIndicator(
+                        loading = isLoading,
+                        userWaiting = orbitUserWaiting,
+                        waitingForSummary = summaryHeldSend != null && summaryHeldSend.sentAfter == null,
+                    )
+                    when (indicator) {
+                        OrbitRunIndicator.DETAILS -> key(currentChatId) { OrbitRunStatusRow(currentChatId) }
+                        OrbitRunIndicator.DOTS -> {
+                            val typing = stringResource(R.string.orbit_typing, currentOrbitName())
+                            Surface(
+                                shape = RoundedCornerShape(topStart = 4.dp, topEnd = 20.dp, bottomEnd = 20.dp, bottomStart = 20.dp),
+                                color = aiMessageColor,
+                                modifier = Modifier.padding(top = 4.dp).heightIn(min = 44.dp).semantics {
+                                    contentDescription = typing
+                                    liveRegion = LiveRegionMode.Polite
+                                },
+                            ) {
+                                Box(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
+                                    LoadingDotsIndicator(aiTextColor, animate = LocalOrbitChatVisible.current?.value != false)
+                                }
+                            }
+                        }
+                        OrbitRunIndicator.NONE -> Unit
+                    }
                 }
             } else {
                 heldBubble()
@@ -2363,8 +2394,8 @@ internal fun MessageFooterBar(
 }
 
 @Composable
-private fun LoadingDotsIndicator(textColor: Color) {
-    val infiniteTransition = rememberInfiniteTransition()
+private fun LoadingDotsIndicator(textColor: Color, animate: Boolean = true) {
+    val infiniteTransition = if (animate) rememberInfiniteTransition() else null
 
     Row(
         modifier = Modifier.padding(vertical = 4.dp),
@@ -2375,8 +2406,7 @@ private fun LoadingDotsIndicator(textColor: Color) {
         val animationDelay = 160
 
         (0..2).forEach { index ->
-            val offsetY by
-            infiniteTransition.animateFloat(
+            val offsetY = infiniteTransition?.animateFloat(
                 initialValue = 0f,
                 targetValue = jumpHeight,
                 animationSpec =
@@ -2396,7 +2426,7 @@ private fun LoadingDotsIndicator(textColor: Color) {
                     initialStartOffset = StartOffset(index * animationDelay),
                 ),
                 label = "",
-            )
+            )?.value ?: 0f
 
             Box(
                 modifier =
