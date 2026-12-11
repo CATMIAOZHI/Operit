@@ -1236,6 +1236,10 @@ abstract class AppDatabase : RoomDatabase() {
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE
                 ?: synchronized(this) {
+                    // Checked again under the lock: threads that all saw null at start-up would
+                    // otherwise each open their own instance. Writes through one do not reach the
+                    // other's observers (a new subagent chat may not show), and the two lock the file.
+                    INSTANCE?.let { return it }
                     MessageTimeRepair.attach(context.applicationContext.filesDir)
                     val instance =
                         Room.databaseBuilder(
