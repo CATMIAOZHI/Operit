@@ -36,6 +36,8 @@ data class OrbitWindowMessage(
 /** When a task's next run will really happen: its waiting event, which may have been put off. */
 data class OrbitTaskDue(val taskId: String, val dueAt: Long)
 
+data class OrbitTaskCardRow(val id: String, val title: String, val state: String, val nextAt: Long?)
+
 /** A queued task event and the run holding it (all null when none does). */
 data class OrbitQueuedEvent(
     val taskId: String,
@@ -457,6 +459,15 @@ interface OrbitTaskDao {
 
     @Query("SELECT * FROM orbit_tasks WHERE id = :id")
     suspend fun task(id: String): OrbitTaskEntity?
+
+    /** One query for visible cards, without instructions, scripts or observations. */
+    @Query("""
+        SELECT t.id, t.title, t.state, COALESCE(
+            (SELECT MIN(e.dueAt) FROM orbit_events e WHERE e.taskId=t.id AND e.taskVersion=t.version),
+            CASE WHEN t.kind!='GEOFENCE' AND t.scheduleMode!='EVENT' THEN t.nextRunAt END
+        ) AS nextAt FROM orbit_tasks t WHERE t.id IN (:ids) AND t.orbitId=:orbitId
+    """)
+    fun observeTaskCards(orbitId: String, ids: List<String>): Flow<List<OrbitTaskCardRow>>
 
     /** One task's model columns, followed as they change; null once the task is gone. */
     @Query("SELECT source, useSubagent, modelRole FROM orbit_tasks WHERE id = :id")
@@ -926,11 +937,12 @@ interface OrbitTaskDao {
      * what it does and when stay, so a run in progress is not fenced out and keeps its result.
      */
     @Query("UPDATE orbit_tasks SET title = :title, notifyPolicy = :notifyPolicy, modelRole = :modelRole, " +
-        "timeoutMinutes = :timeoutMinutes, updatedAt = :now WHERE id = :id AND version = :version AND state = :state")
+        "timeoutMinutes = :timeoutMinutes, updatedAt = :now WHERE id = :id AND version = :version AND state = :state " +
+        "AND (title != :title OR notifyPolicy != :notifyPolicy OR modelRole != :modelRole OR timeoutMinutes != :timeoutMinutes)")
     suspend fun updateLabels(id: String, version: Long, state: String, title: String, notifyPolicy: String,
         modelRole: String, timeoutMinutes: Int, now: Long): Int
 
-    @Query("UPDATE orbit_tasks SET chatId = :chatId, updatedAt = :now WHERE id = :id AND version = :version AND state = :state")
+    @Query("UPDATE orbit_tasks SET chatId = :chatId, updatedAt = :now WHERE id = :id AND version = :version AND state = :state AND chatId != :chatId")
     suspend fun updateChatRow(id: String, version: Long, state: String, chatId: String, now: Long): Int
 
     /** The user moved the task: a wait meant for the old chat does not carry over. */

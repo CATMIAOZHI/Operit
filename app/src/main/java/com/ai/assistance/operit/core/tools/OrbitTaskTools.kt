@@ -86,13 +86,17 @@ internal object OrbitTaskTools {
     fun execute(context: Context, tool: AITool): ToolResult = runBlockingIoPreservingToolRuntimeContext {
         val runtime = ToolExecutionManager.currentToolRuntimeContext()
         val orbit = OrbitMemoryScope.owner(context, runtime?.callerChatId) ?: error("This tool requires an Orbit chat")
-        val repository = OrbitTaskRepository(context)
+        var attachCard = false
+        suspend fun onTaskSaved(id: String, title: String) {
+            attachCard = !OrbitTaskRunner.postTaskCard(context, runtime?.callerChatId, id, title)
+        }
+        val repository = OrbitTaskRepository(context, ::onTaskSaved)
         val raw = tool.parameters.associate { it.name to it.value }
         val action = raw["action"]?.trim()?.takeIf { it.isNotEmpty() } ?: error("Missing action; use one of ${ACTIONS.joinToString("/")}")
         require(action in ACTIONS) { "Unknown action \"$action\"; use one of ${ACTIONS.joinToString("/")}" }
         // For create, an optional field sent empty counts as left out (update sorts its own fields).
         val arguments = if (action == "create") raw.filterValues { it.isNotBlank() } else raw
-        val payload: Any = when (action) {
+        val payload = when (action) {
             "create" -> {
                 // watch or script without kind would otherwise quietly become a one-off ASSIST task.
                 val kind = arguments["kind"]
@@ -341,6 +345,7 @@ internal object OrbitTaskTools {
                         }
                         if (task.state == "WAITING_USER") {
                             OrbitBrowserHandoff.resume(context, task, arguments["user_note"].orEmpty())
+                            onTaskSaved(task.id, task.title)
                             after(true, force = true) { put("user_note_passed", arguments["user_note"].orEmpty().isNotBlank()) }
                         } else after(repository.changeState(orbit.id, id, "ACTIVE"))
                     }
@@ -371,12 +376,21 @@ internal object OrbitTaskTools {
                 }
             }
         }
-        if (payload is JSONObject && payload.optString("kind") == OrbitGeofence.KIND) {
+        if (payload.optString("kind") == OrbitGeofence.KIND) {
             repository.dao.task(payload.getString("task_id"))?.let { saved ->
                 locationStatus(payload, context, saved)
             }
         }
-        ToolResult(NAME, true, StringResultData(payload.toString()))
+        taskResult(action, payload, attachCard)
+    }
+
+    internal fun taskResult(action: String, payload: JSONObject, saved: Boolean): ToolResult {
+        val changed = when (action) {
+            "create" -> true
+            "update", "pause", "resume", "cancel" -> payload.optBoolean("applied") && payload.optBoolean("changed")
+            else -> false
+        }
+        return ToolResult(NAME, true, StringResultData(payload.toString()), orbitTaskChanged = saved && changed)
     }
 
     private val ACTIONS = listOf("create", "list", "detail", "update", "pause", "resume", "cancel", "run", "dry_run", "pending")

@@ -2,6 +2,7 @@
 <resources>
     <string name="orbit_task_detail_title">Task</string>
     <string name="orbit_task_missing">This task no longer exists.</string>
+    <string name="orbit_task_card_deleted">Deleted</string>
     <string name="orbit_task_section_plan">Schedule</string>
     <string name="orbit_task_row_when">When</string>
     <string name="orbit_task_row_next">Next run</string>

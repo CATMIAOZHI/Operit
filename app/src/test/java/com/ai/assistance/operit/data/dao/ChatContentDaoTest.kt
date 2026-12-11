@@ -9,6 +9,7 @@ import com.ai.assistance.operit.data.model.ChatMessageProcessMetadata
 import com.ai.assistance.operit.data.model.MessageEntity
 import com.ai.assistance.operit.data.model.MessageVariantEntity
 import com.ai.assistance.operit.data.stats.JdbcSQLiteDriver
+import com.ai.assistance.operit.features.orbit.OrbitChatCards
 import com.ai.assistance.operit.features.orbit.OrbitChatFork
 import com.ai.assistance.operit.ui.features.chat.components.OrbitSpeech
 import com.ai.assistance.operit.ui.features.chat.components.OrbitConfirmedCards
@@ -27,6 +28,38 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 
 class ChatContentDaoTest {
+    @Test fun `task cards across pages follow the final answer past steers but background cards keep their own location`() = runBlocking {
+        val chat = "task-cards"
+        database.chatDao().insertChat(ChatEntity(id = chat, title = chat))
+        val dao = database.chatContentDao()
+        suspend fun row(time: Int, sender: String, text: String, mode: String = "NORMAL", completed: Long = 0) {
+            database.messageDao().insertMessage(MessageEntity(
+                chatId = chat, sender = sender, content = text, timestamp = time.toLong(),
+                orderIndex = time, displayMode = mode, completedAt = completed,
+            ))
+        }
+        row(1, "user", "first")
+        row(2, "ai", """<tool_result_ab12 name="orbit_task" status="success" orbit_card="task"><content>{"task_id":"a","title":"x"}</content></tool_result_ab12>""")
+        row(3, "user", "report", mode = "COLLABORATION_EVENT")
+        row(4, "user", "also", completed = 4)
+        val independent = OrbitChatCards.backgroundTask("other", "another task")
+        row(5, independent.sender, independent.content)
+        row(6, "ai", "done")
+        row(7, "user", "next")
+
+        assertEquals(6L, dao.orbitCardHost(chat, 2))
+        assertEquals(2L, readEarlierOrbitCards(dao, chat, 6).single().source)
+        assertEquals(5L, orbitJumpTimestamp(dao, chat, 5, "card:5:0"))
+        assertEquals(emptyList<OrbitToolCard>(), readEarlierOrbitCards(dao, chat, 8))
+
+        val wake = OrbitChatCards.backgroundTask("a", "renamed", inTurn = true)
+        row(8, wake.sender, wake.content)
+        assertEquals(8L, dao.orbitCardHost(chat, 8))
+        row(9, "ai", "renamed")
+        assertEquals(9L, orbitJumpTimestamp(dao, chat, 8, null))
+        assertEquals(8L, readEarlierOrbitCards(dao, chat, 9).single().source)
+    }
+
     @Test fun `Orbit cards across physical pages keep their source key and final reply`() = runBlocking {
         val chat = "window-cards"
         database.chatDao().insertChat(ChatEntity(id = chat, title = chat))

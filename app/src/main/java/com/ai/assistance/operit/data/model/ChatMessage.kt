@@ -29,7 +29,9 @@ data class ChatMessage(
         val isVariantPreview: Boolean = false,
         @Transient
         var contentStream: Stream<String>? =
-                null // 修改为Stream<String>类型，与EnhancedAIService.sendMessage返回类型匹配
+                null, // 修改为Stream<String>类型，与EnhancedAIService.sendMessage返回类型匹配
+        /** A display copy of an independent task card, never the reply being written. */
+        @Transient val isOrbitBackgroundCard: Boolean = false,
 ) : Parcelable {
     init {
         ChatMessageTimestampAllocator.observe(timestamp)

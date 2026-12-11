@@ -31,6 +31,8 @@ internal class OrbitMessageHost(
     val orbitName: String,
     val chatId: String,
     val scope: kotlinx.coroutines.CoroutineScope,
+    val taskCards: OrbitTaskCardIndex,
+    val openTask: (String) -> Unit,
     val orbit: () -> com.ai.assistance.operit.data.preferences.OrbitProfile? = { null },
 )
 

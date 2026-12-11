@@ -23,6 +23,20 @@ internal object OrbitChatCards {
     const val VAULT_OAUTH = "vault_oauth"
     const val IMAGE = "image"
     const val FILE = "file"
+    const val TASK = "task"
+    /** A hidden task run has no reply row in its destination chat. This sender is display-only. */
+    const val BACKGROUND_TASK_CARDS = "orbit_task_cards"
+    /** Saved before a chat wake can stop itself, displayed with the rest of that turn's cards. */
+    const val WAKE_TASK_CARD = "orbit_wake_task_card"
+
+    fun task(id: String, title: String): JSONObject =
+        JSONObject().put("kind", TASK).put("task_id", id).put("title", title)
+
+    fun backgroundTask(id: String, title: String, inTurn: Boolean = false) = com.ai.assistance.operit.data.model.ChatMessage(
+        sender = if (inTurn) WAKE_TASK_CARD else BACKGROUND_TASK_CARDS,
+        content = task(id, title).toString(),
+    )
+
     const val APPROVAL = "approval"
     /** A phone setting Orbit needs, turned on from the card ([OrbitPermissionCards]). */
     const val PERMISSION = "permission"
@@ -77,6 +91,7 @@ internal object OrbitChatCards {
         val o = runCatching { JSONObject(card) }.getOrNull()
         fun field(name: String) = o?.optString(name).orEmpty().replace(Regex("[\\r\\n\\[\\]<>]"), " ").trim().take(60)
         val (what, title) = when (o?.optString("kind")) {
+            TASK -> (if (english) "Task" else "任务") to field("title")
             APPROVAL -> (if (english) "Approval card" else "批准卡片") to field("title")
             PERMISSION -> (if (english) "Permission card" else "权限卡片") to
                 (o?.optString("permission")?.takeIf { it in OrbitPermissionCards.kinds }

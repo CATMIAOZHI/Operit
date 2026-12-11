@@ -2,6 +2,7 @@
 <resources>
     <string name="orbit_task_detail_title">任务详情</string>
     <string name="orbit_task_missing">这个任务已经不在了。</string>
+    <string name="orbit_task_card_deleted">已删除</string>
     <string name="orbit_task_section_plan">安排</string>
     <string name="orbit_task_row_when">时间</string>
     <string name="orbit_task_row_next">下次运行</string>

@@ -981,6 +981,7 @@ internal object OrbitWeixin {
                     .takeIf { piece.content.startsWith("```$ORBIT_CARD_FENCE\n") }
                     ?.let { runCatching { JSONObject(it) }.getOrNull() }
                 val kind = card?.optString("kind")
+                if (kind == OrbitChatCards.TASK) return@forEachIndexed
                 val path = card?.optString("path").orEmpty()
                 val file = if ((kind == OrbitChatCards.IMAGE || kind == OrbitChatCards.FILE) &&
                     card?.optString("orbit_id") == orbitId) {

@@ -98,7 +98,7 @@ data class ChatRecallPart(val messageId: Long, val chatId: String, val sender: S
 /** Who wrote a reply, without its text. */
 data class ReplyModelRow(val provider: String, val modelName: String)
 
-data class OrbitCardSourceRow(val timestamp: Long, val variantIndex: Int?)
+data class OrbitCardSourceRow(val timestamp: Long, val variantIndex: Int?, val wakeCard: Boolean = false)
 
 /** How many saved variants a message has besides its original text. */
 data class MessageVariantCountRow(val messageTimestamp: Long, val variantCount: Int)
@@ -187,25 +187,29 @@ abstract class ChatContentDao {
 
     /** The reply that receives tool cards from [source], before the next user row. */
     @Query("""
-        SELECT MAX(timestamp) FROM messages WHERE chatId=:chatId AND sender='ai'
+        SELECT MAX(timestamp) FROM messages WHERE chatId=:chatId AND sender IN ('ai','orbit_wake_task_card')
         AND displayMode NOT IN ('HIDDEN_PLACEHOLDER','COLLABORATION_EVENT','COLLABORATION_TASK')
         AND timestamp>=:source AND timestamp<=COALESCE(
-            (SELECT MIN(timestamp) FROM messages WHERE chatId=:chatId AND sender='user' AND timestamp>:source),
+            (SELECT MIN(timestamp) FROM messages WHERE chatId=:chatId AND sender='user' AND timestamp>:source
+                AND displayMode NOT IN ('COLLABORATION_EVENT','COLLABORATION_TASK')
+                AND NOT (displayMode='NORMAL' AND sentAt=0 AND completedAt>0)),
             9223372036854775807)
     """)
     abstract suspend fun orbitCardHost(chatId: String, source: Long): Long?
 
     /** Only possible card sources within the given part of the user turn containing [through]. */
     @Query("""
-        SELECT m.timestamp, v.variantIndex AS variantIndex FROM messages m
+        SELECT m.timestamp, v.variantIndex AS variantIndex, m.sender='orbit_wake_task_card' AS wakeCard FROM messages m
         LEFT JOIN message_variants v ON v.chatId=m.chatId AND v.messageTimestamp=m.timestamp
             AND v.variantIndex=m.selectedVariantIndex AND m.selectedVariantIndex!=0
-        WHERE m.chatId=:chatId AND m.sender='ai'
+        WHERE m.chatId=:chatId AND m.sender IN ('ai','orbit_wake_task_card')
         AND m.displayMode NOT IN ('HIDDEN_PLACEHOLDER','COLLABORATION_EVENT','COLLABORATION_TASK')
         AND m.timestamp BETWEEN MAX(:from,COALESCE(
-            (SELECT MAX(timestamp) FROM messages WHERE chatId=:chatId AND sender='user' AND timestamp<=:through),
+            (SELECT MAX(timestamp) FROM messages WHERE chatId=:chatId AND sender='user' AND timestamp<=:through
+                AND displayMode NOT IN ('COLLABORATION_EVENT','COLLABORATION_TASK')
+                AND NOT (displayMode='NORMAL' AND sentAt=0 AND completedAt>0)),
             -9223372036854775808)) AND :through
-        AND INSTR(CASE WHEN m.selectedVariantIndex=0 THEN m.content ELSE v.content END,'orbit_card')>0
+        AND (m.sender='orbit_wake_task_card' OR INSTR(CASE WHEN m.selectedVariantIndex=0 THEN m.content ELSE v.content END,'orbit_card')>0)
         ORDER BY m.timestamp
     """)
     abstract suspend fun orbitCardSources(chatId: String, from: Long, through: Long): List<OrbitCardSourceRow>

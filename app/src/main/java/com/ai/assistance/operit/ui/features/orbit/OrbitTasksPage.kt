@@ -1447,7 +1447,10 @@ private fun taskSchedule(task: OrbitTaskEntity, tasks: List<OrbitTaskEntity>, du
         if (task.scheduleMode == "INTERVAL") " · " + intervalText(task.intervalMinutes) else ""
 
 @Composable
-internal fun taskState(task: OrbitTaskEntity): String = stringResource(when (task.state) {
+internal fun taskState(task: OrbitTaskEntity): String = taskState(task.state)
+
+@Composable
+internal fun taskState(state: String): String = stringResource(when (state) {
     "ACTIVE" -> R.string.orbit_task_active
     "PAUSED" -> R.string.orbit_task_paused
     "WAITING_USER" -> R.string.orbit_task_waiting_user
