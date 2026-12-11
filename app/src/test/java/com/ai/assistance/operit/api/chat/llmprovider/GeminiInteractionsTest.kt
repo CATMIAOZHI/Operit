@@ -2,6 +2,8 @@ package com.ai.assistance.operit.api.chat.llmprovider
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.ai.assistance.operit.data.model.GeminiInteractionSetting
+import com.ai.assistance.operit.data.model.ModelConfigData
 import com.ai.assistance.operit.data.stats.TokenStatCategory
 import com.ai.assistance.operit.core.chat.hooks.PromptTurn
 import com.ai.assistance.operit.core.chat.hooks.PromptTurnKind
@@ -10,6 +12,8 @@ import com.ai.assistance.operit.util.stream.StreamLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
@@ -230,27 +234,15 @@ class GeminiInteractionsTest {
         assertFalse(officialInteractionsEndpoint("https://proxy.example/v1beta/models"))
     }
 
-    @Test fun childSharingAffinityKeepsParentCheckpointAndExpiryResendsParentHistoryOnce() = runBlocking {
-        val paths = mutableListOf<String>()
-        val bodies = mutableListOf<JSONObject>()
-        val client = OkHttpClient.Builder().addInterceptor { chain ->
-            val req = chain.request()
-            paths += req.url.encodedPath
-            bodies += JSONObject(Buffer().also { req.body!!.writeTo(it) }.readUtf8())
-            val (code, text) = when (paths.size) {
-                1 -> 200 to """{"id":"xyz","status":"completed","steps":[{"type":"model_output","content":[{"type":"text","text":"one"}]}]}"""
-                2 -> 200 to """{"id":"child-id","status":"completed","steps":[{"type":"model_output","content":[{"type":"text","text":"child reply"}]}]}"""
-                3 -> 404 to """{"error":{"code":"not_found","message":"Result not found"}}"""
-                else -> 200 to """{"candidates":[{"content":{"role":"model","parts":[{"text":"fallback"}]}}]}"""
-            }
-            Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(code).message("test")
-                .body(text.toResponseBody()).build()
-        }.build()
-        val provider = GeminiProvider("https://generativelanguage.googleapis.com", SingleApiKeyProvider("offline-test-key"), "gemini-3", client)
+    private fun withSavedChat(block: suspend (Context) -> Unit) = runBlocking {
         val persisted = mutableMapOf<String, String>()
         val editor = Mockito.mock(SharedPreferences.Editor::class.java, Mockito.RETURNS_SELF)
         Mockito.`when`(editor.putString(Mockito.anyString(), Mockito.anyString())).thenAnswer {
             persisted[it.getArgument(0)] = it.getArgument(1)
+            editor
+        }
+        Mockito.`when`(editor.remove(Mockito.anyString())).thenAnswer {
+            persisted.remove(it.getArgument<String>(0))
             editor
         }
         val prefs = Mockito.mock(SharedPreferences::class.java)
@@ -267,25 +259,139 @@ class GeminiInteractionsTest {
             Mockito.mockStatic(AppLogger::class.java).use {
                 try {
                     StreamLogger.setEnabled(false)
-                    suspend fun send(history: List<PromptTurn>): String {
-                        val output = StringBuilder()
-                        provider.sendMessage(context, history, emptyList(), false, false, null,
-                            onTokensUpdated = { _, _, _ -> }, onNonFatalError = { fail(it) }, enableRetry = false, statsCategory = TokenStatCategory.CHAT)
-                            .collect { output.append(it) }
-                        return output.toString()
-                    }
-                    val first = listOf(user("old content"))
-                    val reply = send(first)
-                    assertEquals("one", reply)
-                    withContext(OpenCodeSessionContext("test", savesChatHistory = true, transcriptId = "child")) {
-                        assertEquals("child reply", send(listOf(user("child task"))))
-                    }
-                    assertEquals("fallback", send(first + assistant(reply) + user("new content")).trim())
+                    block(context)
                 } finally {
                     StreamLogger.setEnabled(true)
                 }
             }
         }
+    }
+
+    private suspend fun GeminiProvider.send(
+        context: Context, history: List<PromptTurn>, afterAssembly: () -> Unit = {},
+    ): String {
+        val output = StringBuilder()
+        var tokenUpdates = 0
+        sendMessage(context, history, emptyList(), false, false, null,
+            // The first notification resets counters. The second follows request assembly.
+            onTokensUpdated = { _, _, _ -> if (++tokenUpdates == 2) afterAssembly() },
+            onNonFatalError = { fail(it) }, enableRetry = false,
+            statsCategory = TokenStatCategory.CHAT).collect { output.append(it) }
+        return output.toString().trim()
+    }
+
+    @Test fun fullHistoryIsTheDefaultAndEachOptInStartsAFreshChain() = withSavedChat { context ->
+        val bodies = mutableListOf<JSONObject>()
+        val paths = mutableListOf<String>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            paths += request.url.encodedPath
+            bodies += JSONObject(Buffer().also { request.body!!.writeTo(it) }.readUtf8())
+            val text = if (paths.last() == "/v1beta/interactions") {
+                """{"id":"id-${paths.size}","status":"completed","steps":[{"type":"model_output","content":[{"type":"text","text":"answer"}]}]}"""
+            } else {
+                """{"candidates":[{"content":{"role":"model","parts":[{"text":"answer"}]}}]}"""
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("test")
+                .body(text.toResponseBody()).build()
+        }.build()
+        val endpoint = "https://generativelanguage.googleapis.com"
+        val key = SingleApiKeyProvider("offline-test-key")
+        val default = GeminiProvider(endpoint, key, "gemini-3", client)
+        fun provider(config: ModelConfigData, load: suspend (String) -> ModelConfigData? = { config }) =
+            GeminiProvider(endpoint, key, "gemini-3", client,
+            enableInteractions = config.enableGeminiInteractions, configurationId = config.id,
+            interactionGeneration = config.geminiInteractionGeneration, loadInteractionConfig = load)
+
+        val old = Json.decodeFromString<ModelConfigData>("""{"id":"config","name":"Gemini"}""")
+        assertFalse(old.enableGeminiInteractions)
+        assertFalse(ModelConfigData("new", "Gemini").enableGeminiInteractions)
+        val initial = listOf(PromptTurn(PromptTurnKind.SYSTEM, "fixed"), user("first"))
+        val next = initial + assistant(default.send(context, initial)) + user("second")
+        provider(old).send(context, next)
+        assertEquals(List(2) { "/v1beta/models/gemini-3:generateContent" }, paths)
+        for (body in bodies) {
+            assertFalse(body.has("store"))
+            assertFalse(body.has("previous_interaction_id"))
+        }
+        assertEquals(bodies[0].getJSONObject("systemInstruction").toString(), bodies[1].getJSONObject("systemInstruction").toString())
+        assertEquals(bodies[0].getJSONArray("contents").getJSONObject(0).toString(),
+            bodies[1].getJSONArray("contents").getJSONObject(0).toString())
+        assertEquals(3, bodies[1].getJSONArray("contents").length())
+
+        val enabled = old.withGeminiInteractions(GeminiInteractionSetting(true))
+        val restored = Json.decodeFromString<ModelConfigData>(Json.encodeToString(enabled))
+        assertEquals(enabled, restored)
+        val followUp = next + assistant(provider(enabled).send(context, next)) + user("third")
+        val latest = followUp + assistant(provider(restored).send(context, followUp)) + user("fourth")
+        assertTrue(bodies[2].getBoolean("store"))
+        assertFalse(bodies[2].has("previous_interaction_id"))
+        assertEquals("id-3", bodies[3].getString("previous_interaction_id"))
+        assertFalse(bodies[3].toString().contains("second"))
+        assertTrue(bodies[3].toString().contains("third"))
+
+        var saved = restored
+        val leased = provider(restored) { saved }
+        saved = restored.withGeminiInteractions(GeminiInteractionSetting(false))
+        leased.send(context, latest)
+        assertEquals("/v1beta/models/gemini-3:generateContent", paths[4])
+        assertEquals(7, bodies[4].getJSONArray("contents").length())
+        assertFalse(bodies[4].has("previous_interaction_id"))
+        // Even retrying the exact same turn after re-enabling must not resume id-4.
+        val fresh = saved.withGeminiInteractions(GeminiInteractionSetting(true))
+        val reply = provider(fresh).send(context, latest)
+        assertEquals("/v1beta/interactions", paths[5])
+        assertFalse(bodies[5].has("previous_interaction_id"))
+        assertTrue(bodies[5].toString().contains("first"))
+        val fifth = latest + assistant(reply) + user("fifth")
+        val sixth = fifth + assistant(provider(fresh).send(context, fifth)) + user("sixth")
+        assertEquals("id-6", bodies[6].getString("previous_interaction_id"))
+        // A quick off/on pair can be saved as one edit with the same final boolean.
+        saved = fresh.withGeminiInteractions(GeminiInteractionSetting(true))
+        assertNotEquals(fresh.geminiInteractions, saved.geminiInteractions)
+        leased.send(context, sixth)
+        assertEquals("/v1beta/models/gemini-3:generateContent", paths[7])
+        val seventh = sixth + assistant(provider(saved).send(context, sixth)) + user("seventh")
+        assertFalse(bodies[8].has("previous_interaction_id"))
+        val imported = saved.renewGeminiInteractions()
+        saved = imported
+        val active = provider(imported) { saved }
+        val eighth = seventh + assistant(active.send(context, seventh)) + user("eighth")
+        assertEquals("/v1beta/interactions", paths[9])
+        assertFalse(bodies[9].has("previous_interaction_id"))
+        active.send(context, eighth) { saved = imported.withGeminiInteractions(GeminiInteractionSetting(false)) }
+        assertEquals(11, paths.size)
+        assertEquals("/v1beta/models/gemini-3:generateContent", paths.last())
+        assertEquals(15, bodies.last().getJSONArray("contents").length())
+        assertFalse(bodies.last().has("store"))
+        assertFalse(bodies.last().has("previous_interaction_id"))
+    }
+
+    @Test fun childSharingAffinityKeepsParentCheckpointAndExpiryResendsParentHistoryOnce() = withSavedChat { context ->
+        val paths = mutableListOf<String>()
+        val bodies = mutableListOf<JSONObject>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            paths += req.url.encodedPath
+            bodies += JSONObject(Buffer().also { req.body!!.writeTo(it) }.readUtf8())
+            val (code, text) = when (paths.size) {
+                1 -> 200 to """{"id":"xyz","status":"completed","steps":[{"type":"model_output","content":[{"type":"text","text":"one"}]}]}"""
+                2 -> 200 to """{"id":"child-id","status":"completed","steps":[{"type":"model_output","content":[{"type":"text","text":"child reply"}]}]}"""
+                3 -> 404 to """{"error":{"code":"not_found","message":"Result not found"}}"""
+                else -> 200 to """{"candidates":[{"content":{"role":"model","parts":[{"text":"fallback"}]}}]}"""
+            }
+            Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(code).message("test")
+                .body(text.toResponseBody()).build()
+        }.build()
+        val provider = GeminiProvider("https://generativelanguage.googleapis.com", SingleApiKeyProvider("offline-test-key"),
+            "gemini-3", client, enableInteractions = true)
+        val first = listOf(user("old content"))
+        val reply = provider.send(context, first)
+        assertEquals("one", reply)
+        withContext(OpenCodeSessionContext("test", savesChatHistory = true, transcriptId = "child")) {
+            assertEquals("child reply", provider.send(context, listOf(user("child task"))))
+        }
+        assertEquals("fallback", provider.send(context, first + assistant(reply) + user("new content")))
         assertEquals(List(3) { "/v1beta/interactions" } + "/v1beta/models/gemini-3:generateContent", paths)
         assertFalse(bodies[1].has("previous_interaction_id"))
         assertEquals("xyz", bodies[2].getString("previous_interaction_id"))

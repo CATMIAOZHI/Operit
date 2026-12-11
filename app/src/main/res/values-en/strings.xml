@@ -3,8 +3,8 @@
     <string name="provider_server_retry_later">The server requested a longer wait (Retry-After: %1$s). Automatic retries stopped. %2$s</string>
     <string name="gemini_malformed_response">Gemini could not generate a valid reply (%1$s).</string>
     <string name="mcp_bridge_unknown_outcome">The tool request was sent and its outcome is unknown. Check the target state before deciding whether to repeat it.</string>
-    <string name="gemini_interactions_title">Faster follow-up messages</string>
-    <string name="gemini_interactions_description">Save conversations at Google and upload only new messages on follow-up turns. Works when only one key is used.</string>
+    <string name="gemini_interactions_title">Incremental requests</string>
+    <string name="gemini_interactions_description">When off, each request sends the full conversation for better reliability. When on, Google saves the conversation. Resuming it sends only new content to save bandwidth. Only works in chats that save history and use a single API key.</string>
     <string name="web_session_download_storage_unavailable">Protected download records could not be read or saved. Records are preserved; restart the app and try again. Downloaded files have not been deleted.</string>
     <string name="memory_editor_process_records">Process · Reasoning and tools</string>
     <string name="memory_editor_expand_process">Expand process records</string>
