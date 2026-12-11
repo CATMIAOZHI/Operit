@@ -1,0 +1,91 @@
+package com.ai.assistance.operit.ui.features.orbit
+
+import com.ai.assistance.operit.data.dao.OrbitActivityRow
+import com.ai.assistance.operit.data.model.OrbitTaskEntity
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Locale
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class OrbitActivityHistoryTest {
+    private fun history(
+        zone: String = "Asia/Taipei",
+        runs: List<OrbitActivityRow> = emptyList(),
+        turns: List<OrbitChatTurn> = emptyList(),
+    ) = orbitActivityHistory(runs, OrbitChatTurns(turns, false), emptyList(), emptyList(), listOf("chat"), ZoneId.of(zone))
+
+    private fun turn(at: String): OrbitChatTurn {
+        val time = Instant.parse(at).toEpochMilli()
+        return OrbitChatTurn(OrbitProcess.ChatTurn("chat", listOf(time), "Question", time), "Reply")
+    }
+
+    @Test
+    fun emptyHistoryHasNoGroups() {
+        val empty = history()
+        assertTrue(empty.days.isEmpty())
+        assertFalse(empty.running)
+        assertTrue(orbitUserSchedules(emptyList(), emptySet()).isEmpty())
+    }
+
+    @Test
+    fun localNewYearSeparatesTalkOnlyWhereMidnightPassed() {
+        val before = turn("2025-12-31T15:59:59Z")
+        val after = turn("2025-12-31T16:00:00Z")
+        val turns = listOf(before, after)
+        val taipei = history(turns = turns).days
+        assertEquals(listOf(LocalDate.of(2026, 1, 1), LocalDate.of(2025, 12, 31)), taipei.keys.toList())
+        assertEquals(listOf(OrbitWorkRow.Turn(after), OrbitWorkRow.Turn(before)), taipei.values.flatten())
+        val utc = history("UTC", turns = turns).days
+        assertEquals(OrbitWorkRow.Talk(listOf(after, before)), utc.values.single().single())
+    }
+
+    @Test
+    fun repeatedHourBelongsToOneLocalDay() {
+        val first = turn("2026-11-01T05:30:00Z")
+        val second = turn("2026-11-01T06:30:00Z")
+        val days = history("America/New_York", turns = listOf(first, second)).days
+        assertEquals(LocalDate.of(2026, 11, 1), days.keys.single())
+        assertEquals(OrbitWorkRow.Talk(listOf(second, first)), days.values.single().single())
+    }
+
+    @Test
+    fun completedRunStaysOnItsStartDayAndActiveRunStaysPinned() {
+        val time = Instant.parse("2026-12-09T15:59:59Z").toEpochMilli()
+        val completed = OrbitActivityRow("done", "task", "Title", "ASSIST", "COMPLETED", "", "", time, time + 5000, 1)
+        val active = completed.copy(id = "active", state = "RUNNING")
+        val result = history(runs = listOf(active, completed))
+        assertEquals(listOf(active), result.runningRuns)
+        assertEquals(mapOf(LocalDate.of(2026, 12, 9) to listOf(OrbitWorkRow.Run(completed))), result.days)
+    }
+
+    @Test
+    fun datesIncludeTheYearOnlyWhenItDiffers() {
+        val today = LocalDate.of(2026, 12, 11)
+        val day = LocalDate.of(2026, 12, 9)
+        val previous = day.minusYears(1)
+        assertEquals("12月9日", orbitActivityDate(day, today, Locale.CHINA))
+        assertEquals("Dec 09", orbitActivityDate(day, today, Locale.US))
+        assertEquals("2025年12月9日", orbitActivityDate(previous, today, Locale.CHINA))
+        assertEquals("Dec 09, 2025", orbitActivityDate(previous, today, Locale.US))
+    }
+
+    @Test
+    fun schedulesMatchProfileTabIncludingOneTimeRemindersButExcludingInternalCheckIns() {
+        val reminder = OrbitTaskEntity(
+            id = "reminder", orbitId = "orbit", chatId = "chat", title = "Reminder", instruction = "",
+            kind = "ASSIST", source = "", intervalMinutes = 15, dailyMinute = 0, notifyPolicy = "ALWAYS",
+            state = "ACTIVE", version = 1, nextRunAt = 1, lastObservation = "", lastFingerprint = "",
+            createdAt = 0, updatedAt = 0, scheduleMode = "ONCE",
+        )
+        val paused = reminder.copy(id = "paused", state = "PAUSED", scheduleMode = "DAILY")
+        val tasks = listOf(
+            reminder, paused, reminder.copy(id = "system"), reminder.copy(id = "internal", kind = "ONCE"),
+            reminder.copy(id = "done", state = "DONE"), reminder.copy(id = "cancelled", state = "CANCELLED"),
+        )
+        assertEquals(listOf(reminder, paused), orbitUserSchedules(tasks, setOf("system")))
+    }
+}

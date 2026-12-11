@@ -506,6 +506,7 @@ private fun OrbitChatPage(
     var widgetRoot by rememberSaveable(orbit.id) { mutableStateOf<OrbitTab?>(null) }
     var widgetItem by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
     var showProfile by rememberSaveable(orbit.id) { mutableStateOf(false) }
+    val activityExpansion = rememberActivityExpansion(orbit.id)
     // The chat screen's own view model (same owner, same key), for quoting a post above its input box.
     val chatViewModel: com.ai.assistance.operit.ui.features.chat.viewmodel.ChatViewModel =
         androidx.lifecycle.viewmodel.compose.viewModel {
@@ -1616,6 +1617,7 @@ private fun OrbitChatPage(
                 ) {
                     OrbitProfilePage(
                         orbit = orbit,
+                        activityExpansion = activityExpansion,
                         visible = profileShown && subPage == null && !sidebarSearch,
                         onClose = { showProfile = false },
                         onOpenSettings = { push(OrbitSubPage.SETTINGS) },

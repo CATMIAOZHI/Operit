@@ -407,7 +407,7 @@ internal object OrbitChatDay {
 }
 
 @Composable
-private fun rememberOrbitChatToday(context: android.content.Context): Long {
+internal fun rememberOrbitChatToday(context: android.content.Context): Long {
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(owner) {
         OrbitChatDay.attach(owner.lifecycle, context)

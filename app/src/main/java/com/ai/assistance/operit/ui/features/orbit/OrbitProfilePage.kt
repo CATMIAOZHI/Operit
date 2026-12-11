@@ -7,6 +7,7 @@ import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -49,6 +50,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -62,16 +64,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,9 +90,16 @@ import com.ai.assistance.operit.data.preferences.OrbitPreferences
 import com.ai.assistance.operit.data.preferences.OrbitProfile
 import com.ai.assistance.operit.features.orbit.OrbitBrowserWatch
 import com.ai.assistance.operit.features.orbit.OrbitCompanion
+import com.ai.assistance.operit.features.orbit.OrbitRoutines
 import com.ai.assistance.operit.features.orbit.OrbitTaskRepository
 import com.ai.assistance.operit.pet.displayName
+import com.ai.assistance.operit.ui.features.chat.components.OrbitChatDay
+import com.ai.assistance.operit.ui.features.chat.components.rememberOrbitChatToday
 import java.text.DateFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.flow.catch
@@ -101,6 +114,11 @@ private enum class OrbitProfileTab(val icon: String, val label: Int) {
     SCHEDULES("alarm-clock", R.string.orbit_profile_tab_schedules),
     IDENTITY("fingerprint", R.string.orbit_profile_tab_identity),
 }
+
+/** Kept above the profile cover so returning from the chat restores the user's choices, too. */
+@Composable
+internal fun rememberActivityExpansion(orbitId: String) =
+    rememberSaveable(orbitId) { mutableStateOf(emptyMap<String, Boolean>()) }
 
 /**
  * Muse-style profile of the running Orbit: its look, name and state on top, then four tabs for
@@ -132,6 +150,7 @@ internal fun OrbitProfilePage(
     onOpenRawChat: () -> Unit = {},
     /** Puts a prompt in Orbit's main chat box and shows the chat; nothing is sent. */
     onDraft: (String) -> Unit = {},
+    activityExpansion: MutableState<Map<String, Boolean>> = rememberActivityExpansion(orbit.id),
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -207,8 +226,21 @@ internal fun OrbitProfilePage(
         }
         }
     }
-    // Back is the screen's: it lowers this page with the swipe.
+    val todayStart = rememberOrbitChatToday(context)
+    val zone = remember(OrbitChatDay.formatEpoch) { ZoneId.systemDefault() }
+    val today = remember(todayStart, zone) { Instant.ofEpochMilli(todayStart).atZone(zone).toLocalDate() }
+    val history = if (tab == OrbitProfileTab.ACTIVITY) {
+        remember(activity, chatTurns, liveTurns, liveAgents, orbit.talkChatIds, zone) {
+            activity?.let { orbitActivityHistory(it, chatTurns, liveTurns, liveAgents, orbit.talkChatIds, zone) }
+        }
+    } else null
+    val routineIds = remember(orbit.id) { OrbitRoutines.routineIds(orbit.id) }
+    val schedules = remember(tasks, routineIds) { orbitUserSchedules(tasks.orEmpty(), routineIds) }
+    val upcoming = if (tab == OrbitProfileTab.ACTIVITY) remember(schedules) {
+        schedules.sortedBy { if (it.state == "ACTIVE") it.nextRunAt else Long.MAX_VALUE }
+    } else emptyList()
 
+    // Back is the screen's: it lowers this page with the swipe.
     CompositionLocalProvider(LocalProfileVisible provides visible) {
     LazyColumn(
         modifier =
@@ -266,7 +298,7 @@ internal fun OrbitProfilePage(
                         onClick = onOpenRawChat,
                     )
                 }
-                activitySection(who, activity, chatTurns, liveTurns, liveAgents, orbit.talkChatIds, onOpenProcess)
+                activitySection(who, history, chatTurns, today, tasks, upcoming, activityExpansion, onOpenTask, onOpenProcess)
             }
             OrbitProfileTab.APPROVALS -> approvalsSection(tasks, approvals, vaultUsage, onOpenKeyUse, onOpenApprovalRecords,
                 onOpenTask) { openApproval = it }
@@ -281,7 +313,7 @@ internal fun OrbitProfilePage(
                     android.widget.Toast.makeText(context, R.string.orbit_profile_browser_gone, android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
-            OrbitProfileTab.SCHEDULES -> schedulesSection(orbit.id, tasks, onOpenTask, onOpenAllTasks, onOpenSystemTasks)
+            OrbitProfileTab.SCHEDULES -> schedulesSection(routineIds, tasks, schedules, onOpenTask, onOpenAllTasks, onOpenSystemTasks)
             OrbitProfileTab.IDENTITY -> item(key = "identity") {
                 IdentitySection(
                     orbit = orbit,
@@ -848,27 +880,67 @@ private fun LazyListScope.loading() = item(key = "loading") {
     }
 }
 
-@Composable
-private fun dayLabel(time: Long): String = when {
-    DateUtils.isToday(time) -> stringResource(R.string.orbit_profile_today)
-    DateUtils.isToday(time + DateUtils.DAY_IN_MILLIS) -> stringResource(R.string.orbit_profile_yesterday)
-    else -> DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(time))
+internal fun orbitActivityDate(day: LocalDate, today: LocalDate, locale: Locale): String {
+    val pattern = if (locale.language == "zh") {
+        if (day.year == today.year) "M月d日" else "yyyy年M月d日"
+    } else {
+        if (day.year == today.year) "MMM dd" else "MMM dd, yyyy"
+    }
+    return day.format(DateTimeFormatter.ofPattern(pattern, locale))
 }
 
-private fun clockTime(time: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(time))
+@Composable
+private fun dayLabel(day: LocalDate, today: LocalDate): String = when (day) {
+    today -> stringResource(R.string.orbit_profile_today)
+    today.minusDays(1) -> stringResource(R.string.orbit_profile_yesterday)
+    else -> {
+        val locale = LocalConfiguration.current.locales[0]
+        remember(day, today, locale) { orbitActivityDate(day, today, locale) }
+    }
+}
 
-private fun startOfDay(time: Long): Long {
-    val calendar = java.util.Calendar.getInstance()
-    calendar.timeInMillis = time
-    calendar.set(java.util.Calendar.HOUR_OF_DAY, 0)
-    calendar.set(java.util.Calendar.MINUTE, 0)
-    calendar.set(java.util.Calendar.SECOND, 0)
-    calendar.set(java.util.Calendar.MILLISECOND, 0)
-    return calendar.timeInMillis
+@Composable
+private fun clockTime(time: Long): String {
+    val context = LocalContext.current
+    return remember(time, context, LocalConfiguration.current.locales[0], OrbitChatDay.formatEpoch) {
+        android.text.format.DateFormat.getTimeFormat(context).format(Date(time))
+    }
+}
+
+/** Registers only the header when collapsed. Each expanded row stays a separate lazy item. */
+private fun LazyListScope.activityHeader(
+    key: String,
+    expansion: MutableState<Map<String, Boolean>>,
+    initiallyOpen: Boolean,
+    title: @Composable () -> String,
+): Boolean {
+    val expanded = expansion.value[key] ?: initiallyOpen
+    item(key = key, contentType = "activity-header") {
+        val angle by animateFloatAsState(if (expanded) 180f else 0f, label = "activity-chevron")
+        val state = stringResource(if (expanded) R.string.expanded else R.string.collapsed)
+        Row(
+            Modifier.animateItem().fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                .semantics { heading(); stateDescription = state }
+                .clickable(role = Role.Button, onClickLabel = stringResource(if (expanded) R.string.collapse else R.string.expand)) {
+                    expansion.value = expansion.value + (key to !expanded)
+                }
+                .heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title(), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Icon(
+                orbitIcon("chevron-down"),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = angle },
+            )
+        }
+    }
+    return expanded
 }
 
 /** One row of the activity list: a background run or a chat turn Orbit worked on. */
-private sealed interface OrbitWorkRow {
+internal sealed interface OrbitWorkRow {
     val key: String
     val time: Long
     data class Run(val run: OrbitActivityRow) : OrbitWorkRow {
@@ -888,7 +960,7 @@ private sealed interface OrbitWorkRow {
 }
 
 /**
- * Neighbouring turns of plain talk (no tool used) in one chat on one day become one row; a turn
+ * Within one day, neighbouring turns of plain talk (no tool used) in one chat become one row; a turn
  * that used a tool, or a background run, stays a row of its own and ends the group.
  */
 private fun groupTalk(rows: List<OrbitWorkRow>): List<OrbitWorkRow> {
@@ -910,24 +982,31 @@ private fun groupTalk(rows: List<OrbitWorkRow>): List<OrbitWorkRow> {
             return@forEach
         }
         val last = talk.lastOrNull()
-        if (last != null && (last.process.chatId != turn.process.chatId ||
-                startOfDay(last.process.time) != startOfDay(turn.process.time))) flush()
+        if (last != null && last.process.chatId != turn.process.chatId) flush()
         talk += turn
     }
     flush()
     return out
 }
 
-private fun LazyListScope.activitySection(
-    who: String,
-    runs: List<OrbitActivityRow>?,
+internal data class OrbitActivityHistory(
+    val live: List<OrbitProcess.LiveTurn>,
+    val runningRuns: List<OrbitActivityRow>,
+    val waitingTurns: List<OrbitChatTurn>,
+    val loneAgents: List<OrbitProcess.Subagent>,
+    val days: Map<LocalDate, List<OrbitWorkRow>>,
+) {
+    val running = runningRuns.isNotEmpty() || live.isNotEmpty() || waitingTurns.isNotEmpty() || loneAgents.isNotEmpty()
+}
+
+internal fun orbitActivityHistory(
+    runs: List<OrbitActivityRow>,
     chat: OrbitChatTurns?,
     live: List<OrbitProcess.LiveTurn>,
     agents: List<OrbitSubagents.LiveOwner>,
     talkChatIds: Collection<String>,
-    onOpenProcess: (OrbitProcess) -> Unit,
-) {
-    if (runs == null) return loading()
+    zone: ZoneId,
+): OrbitActivityHistory {
     // What Orbit is doing right now goes first: background runs still going, replies being
     // written, and finished work whose subagents are still at it.
     fun runHasAgents(run: OrbitActivityRow): Boolean {
@@ -964,9 +1043,34 @@ private fun LazyListScope.activitySection(
     }.toSet()
     val loneAgents = agents.filter { it !in ownedAgents && it.chatId in talkChatIds }
         .mapNotNull { it.agent }.distinctBy { it.chatId }
-    if (runningRuns.isNotEmpty() || live.isNotEmpty() || waitingTurns.isNotEmpty() || loneAgents.isNotEmpty()) {
-        item(key = "running-title") { SectionTitle(stringResource(R.string.orbit_profile_running)) }
-        items(live, key = { "live-${it.chatId}" }) { turn ->
+    val runningIds = runningRuns.map { it.id }.toSet()
+    val waitingKeys = waitingTurns.map { it.process.chatId to it.process.time }.toSet()
+    val days = (runs.filter { it.id !in runningIds }.map { OrbitWorkRow.Run(it) } +
+        chat?.turns.orEmpty().filter { (it.process.chatId to it.process.time) !in waitingKeys }.map { OrbitWorkRow.Turn(it) })
+        .distinctBy { it.key }
+        .sortedByDescending { it.time }
+        .take(200)
+        .groupBy { Instant.ofEpochMilli(it.time).atZone(zone).toLocalDate() }
+        .mapValues { groupTalk(it.value) }
+    return OrbitActivityHistory(live, runningRuns, waitingTurns, loneAgents, days)
+}
+
+private fun LazyListScope.activitySection(
+    who: String,
+    history: OrbitActivityHistory?,
+    chat: OrbitChatTurns?,
+    today: LocalDate,
+    tasks: List<OrbitTaskEntity>?,
+    schedules: List<OrbitTaskEntity>,
+    expansion: MutableState<Map<String, Boolean>>,
+    onOpenTask: (String) -> Unit,
+    onOpenProcess: (OrbitProcess) -> Unit,
+) {
+    if (history == null) return loading()
+    if (history.running && activityHeader("running-title", expansion, initiallyOpen = true) {
+            stringResource(R.string.orbit_profile_running)
+        }) {
+        items(history.live, key = { "live-${it.chatId}" }) { turn ->
             Box(Modifier.animateItem()) {
             OrbitListRow(
                 icon = orbitIcon("loader"),
@@ -978,10 +1082,10 @@ private fun LazyListScope.activitySection(
             )
             }
         }
-        items(runningRuns, key = { "running-${it.id}" }) { run ->
+        items(history.runningRuns, key = { "running-${it.id}" }) { run ->
             Box(Modifier.animateItem()) { RunRow(run, who, onOpenProcess, agentsWorking = run.state != "RUNNING") }
         }
-        items(waitingTurns, key = { "waiting-${it.process.chatId}-${it.process.time}" }) { turn ->
+        items(history.waitingTurns, key = { "waiting-${it.process.chatId}-${it.process.time}" }) { turn ->
             Box(Modifier.animateItem()) {
             OrbitListRow(
                 icon = orbitIcon("loader"),
@@ -993,7 +1097,7 @@ private fun LazyListScope.activitySection(
             )
             }
         }
-        items(loneAgents, key = { "agent-${it.chatId}" }) { agent ->
+        items(history.loneAgents, key = { "agent-${it.chatId}" }) { agent ->
             Box(Modifier.animateItem()) {
             OrbitListRow(
                 icon = orbitIcon("loader"),
@@ -1006,28 +1110,26 @@ private fun LazyListScope.activitySection(
             }
         }
     }
+    if (schedules.isNotEmpty() && activityHeader("scheduled-title", expansion, initiallyOpen = true) {
+            pluralStringResource(R.plurals.orbit_activity_scheduled, schedules.size, schedules.size)
+        }) {
+        items(schedules, key = { "upcoming-${it.id}" }) { task ->
+            Box(Modifier.animateItem()) { ScheduleRow(task, tasks.orEmpty(), onOpenTask) }
+        }
+    }
     // Background runs show at once; the chat turns, read from every chat, join them when ready.
-    if (chat == null) loading()
+    if (chat == null || tasks == null) loading()
     if (chat?.failed == true) {
         item(key = "turns-failed") { EmptyHint(stringResource(R.string.orbit_activity_load_failed)) }
     }
-    val runningIds = runningRuns.map { it.id }.toSet()
-    val waitingKeys = waitingTurns.map { it.process.chatId to it.process.time }.toSet()
-    val rows = (runs.filter { it.id !in runningIds }.map { OrbitWorkRow.Run(it) } +
-        chat?.turns.orEmpty().filter { (it.process.chatId to it.process.time) !in waitingKeys }.map { OrbitWorkRow.Turn(it) })
-        .distinctBy { it.key }
-        .sortedByDescending { it.time }
-        .take(200)
-    if (chat == null && rows.isEmpty()) return
-    if (rows.isEmpty() && chat?.failed != true) {
-        if (runningRuns.isEmpty() && live.isEmpty() && waitingTurns.isEmpty() && loneAgents.isEmpty()) {
-            item(key = "empty") { EmptyHint(stringResource(R.string.orbit_profile_activity_empty)) }
-        }
-        return
+    if (chat?.failed == false && tasks != null && history.days.isEmpty() && !history.running && schedules.isEmpty()) {
+        item(key = "empty") { EmptyHint(stringResource(R.string.orbit_profile_activity_empty)) }
     }
-    groupTalk(rows).groupBy { startOfDay(it.time) }.forEach { (day, dayRows) ->
-        item(key = "day-$day") { SectionTitle(dayLabel(day)) }
+    history.days.forEach { (day, dayRows) ->
+        val expanded = activityHeader("day-$day", expansion, initiallyOpen = day == today) { dayLabel(day, today) }
+        if (!expanded) return@forEach
         items(dayRows, key = { it.key }) { row ->
+            Box(Modifier.animateItem()) {
             when (row) {
                 is OrbitWorkRow.Run -> RunRow(row.run, who, onOpenProcess)
                 is OrbitWorkRow.Turn -> {
@@ -1066,6 +1168,7 @@ private fun LazyListScope.activitySection(
                         },
                     )
                 }
+            }
             }
         }
     }
@@ -1366,9 +1469,14 @@ private fun OpenBrowserCard(orbit: OrbitProfile, onOpen: () -> Unit) {
     }
 }
 
+/** User schedules on both profile tabs. An internal ONCE check-in is distinct from an ONCE reminder. */
+internal fun orbitUserSchedules(tasks: List<OrbitTaskEntity>, routineIds: Set<String>): List<OrbitTaskEntity> =
+    tasks.filter { it.id !in routineIds && it.state != "CANCELLED" && it.state != "DONE" && it.kind != "ONCE" }
+
 private fun LazyListScope.schedulesSection(
-    orbitId: String,
+    routineIds: Set<String>,
     tasks: List<OrbitTaskEntity>?,
+    live: List<OrbitTaskEntity>,
     onOpenTask: (String) -> Unit,
     onOpenAll: () -> Unit,
     onOpenSystem: () -> Unit,
@@ -1386,9 +1494,7 @@ private fun LazyListScope.schedulesSection(
         )
     }
     // Orbit's own routines sit together in one row at the bottom, so the groups show only the user's tasks.
-    val routineIds = com.ai.assistance.operit.features.orbit.OrbitRoutines.routineIds(orbitId)
     val system = tasks.filter { it.id in routineIds }
-    val live = tasks.filter { it.id !in routineIds && it.state != "CANCELLED" && it.state != "DONE" && it.kind != "ONCE" }
     if (live.isEmpty()) item(key = "empty") { EmptyHint(stringResource(R.string.orbit_profile_schedules_empty)) }
     val groups = listOf(
         R.string.orbit_geofence_group to live.filter { it.kind == com.ai.assistance.operit.features.orbit.OrbitGeofence.KIND },
@@ -1409,19 +1515,7 @@ private fun LazyListScope.schedulesSection(
         if (group.isEmpty()) return@forEach
         item(key = "schedule-title-$label") { SectionTitle(stringResource(label)) }
         items(group, key = { "schedule-${it.id}" }) { task ->
-            val paused = task.state != "ACTIVE"
-            val (icon, detail) = taskIconAndSchedule(task, tasks)
-            OrbitListRow(
-                icon = orbitIcon(icon),
-                title = task.title,
-                detail = detail,
-                meta = if (paused) taskState(task)
-                    else if (task.scheduleMode == "EVENT" || task.kind == com.ai.assistance.operit.features.orbit.OrbitGeofence.KIND) null
-                    else if (task.scheduleMode == "ONCE") DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(task.nextRunAt))
-                    else stringResource(R.string.orbit_task_next, relativeTime(task.nextRunAt)),
-                showChevron = true,
-                onClick = { onOpenTask(task.id) },
-            )
+            ScheduleRow(task, tasks, onOpenTask)
         }
     }
     if (system.isNotEmpty()) {
@@ -1441,6 +1535,24 @@ private fun LazyListScope.schedulesSection(
     }
 }
 
+@Composable
+private fun ScheduleRow(task: OrbitTaskEntity, tasks: List<OrbitTaskEntity>, onOpenTask: (String) -> Unit) {
+    val (icon, detail) = taskIconAndSchedule(task, tasks)
+    OrbitListRow(
+        icon = orbitIcon(icon),
+        title = task.title,
+        detail = detail,
+        meta = when {
+            task.state != "ACTIVE" -> taskState(task)
+            task.scheduleMode == "EVENT" || task.kind == com.ai.assistance.operit.features.orbit.OrbitGeofence.KIND -> null
+            task.scheduleMode == "ONCE" -> clockTime(task.nextRunAt)
+            else -> stringResource(R.string.orbit_task_next, relativeTime(task.nextRunAt))
+        },
+        showChevron = true,
+        onClick = { onOpenTask(task.id) },
+    )
+}
+
 /** The icon for a task's schedule; cheap, for rows that do not show the time text. */
 internal fun taskScheduleIcon(task: OrbitTaskEntity): String = when {
     task.kind == com.ai.assistance.operit.features.orbit.OrbitGeofence.KIND -> "map-pin"
@@ -1457,7 +1569,6 @@ internal fun taskScheduleIcon(task: OrbitTaskEntity): String = when {
 /** The icon and the "when" line of a task, the same in the schedule list and the task page. */
 @Composable
 internal fun taskIconAndSchedule(task: OrbitTaskEntity, tasks: List<OrbitTaskEntity>): Pair<String, String> {
-    val trigger = tasks.firstOrNull { it.id == task.triggerTaskId }?.title ?: task.triggerTaskId
     return when {
         task.kind == com.ai.assistance.operit.features.orbit.OrbitGeofence.KIND -> "map-pin" to geofenceSchedule(task)
         task.kind == "DAILY" || task.scheduleMode == "DAILY" -> "calendar-clock" to stringResource(
@@ -1469,7 +1580,10 @@ internal fun taskIconAndSchedule(task: OrbitTaskEntity, tasks: List<OrbitTaskEnt
         task.scheduleMode == "YEARLY" -> "calendar-heart" to calendarScheduleText(task)
         task.scheduleMode == "ONCE" -> "bell" to (DateFormat.getDateInstance(DateFormat.MEDIUM)
             .format(Date(task.nextRunAt)) + watchSuffix(task))
-        task.scheduleMode == "EVENT" -> "zap" to (stringResource(R.string.orbit_task_event_wait, trigger) + watchSuffix(task))
+        task.scheduleMode == "EVENT" -> {
+            val trigger = tasks.firstOrNull { it.id == task.triggerTaskId }?.title ?: task.triggerTaskId
+            "zap" to (stringResource(R.string.orbit_task_event_wait, trigger) + watchSuffix(task))
+        }
         task.kind == com.ai.assistance.operit.features.orbit.OrbitWatchSources.KIND ->
             watchIcon(task) to (watchLabel(task) + " · " + intervalText(task.intervalMinutes))
         else -> "timer" to intervalText(task.intervalMinutes)

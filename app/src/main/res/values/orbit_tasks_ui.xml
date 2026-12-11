@@ -35,6 +35,9 @@
     <string name="orbit_tasks_group_empty">这个分组暂时没有任务。</string>
     <string name="orbit_tasks_group_system">系统任务</string>
     <string name="orbit_tasks_system_separator">、</string>
+    <plurals name="orbit_activity_scheduled">
+        <item quantity="other">%d 项预定任务</item>
+    </plurals>
     <plurals name="orbit_tasks_system_waiting">
         <item quantity="other">%d 个需要你处理</item>
     </plurals>
