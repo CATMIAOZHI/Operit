@@ -179,19 +179,20 @@ internal fun MessageEditor(
     memoryAnchorTimestamp: Long? = null,
     /** A save is on its way: the editor takes no input, so nothing typed now is lost when it closes. */
     busy: Boolean = false,
-    rawRow: Boolean = false,
+    /** Why the last save did not go, shown above the content. */
     editError: String? = null,
+    /** Resending needs words: no message box attachments can go with it. */
+    resendNeedsText: Boolean = false,
 ) {
     val context = LocalContext.current
     val initialParts = remember {
-        if (rawRow) emptyList()
-        else if (memoryFragments.isNotEmpty()) memoryEditorParts(memoryFragments)
+        if (memoryFragments.isNotEmpty()) memoryEditorParts(memoryFragments)
         else parseMessageContentForEditor(editingMessageContent.value)
     }
     var partsState by remember { mutableStateOf(initialParts) }
     var partToEdit by remember { mutableStateOf<Pair<Int, ParsedMessagePart>?>(null) }
     var showCreateTagDialog by remember { mutableStateOf(false) }
-    var isRawEditMode by remember { mutableStateOf(rawRow) }
+    var isRawEditMode by remember { mutableStateOf(false) }
     var processExpanded by remember { mutableStateOf(false) }
     val processIndices = remember(partsState, memoryFragments, isRawEditMode) {
         if (isRawEditMode) emptySet() else memoryEditorProcessIndices(partsState, memoryFragments)
@@ -213,8 +214,17 @@ internal fun MessageEditor(
         }
     }
 
+    // The blocks are copied into the text after each change; a save, resend or switch right after
+    // a change takes them now, so it never reads the text from before it.
+    fun syncParts() {
+        if (!isRawEditMode && memoryFragments.isEmpty()) {
+            editingMessageContent.value = recomposeMessageFromParts(partsState)
+        }
+    }
+
     fun saveEditor() {
         if (busy) return
+        syncParts()
         if (memoryFragments.isNotEmpty()) {
             val updated = updatedMemoryEditorFragments(memoryFragments, initialParts, partsState)
             onMemoryFragmentsChange(updated)
@@ -264,14 +274,14 @@ internal fun MessageEditor(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        if (showResendButton || rawRow) context.getString(R.string.edit_message) else context.getString(R.string.modify_memory),
+                        if (showResendButton) context.getString(R.string.edit_message) else context.getString(R.string.modify_memory),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (!rawRow) TextButton(onClick = {
+                        TextButton(onClick = {
                             if (memoryFragments.isNotEmpty()) {
                                 partsState = if (!isRawEditMode) {
                                     memoryFragments.flatMap { fragment ->
@@ -288,6 +298,10 @@ internal fun MessageEditor(
                                     if (part.type == PartType.COLLABORATION) listOf(part)
                                     else parseMessageContentForEditor(recomposeMessageFromParts(listOf(part))).map { it.copy(sourceTimestamp = part.sourceTimestamp) }
                                 }
+                            } else if (isRawEditMode) {
+                                partsState = parseMessageContentForEditor(editingMessageContent.value)
+                            } else {
+                                syncParts()
                             }
                             isRawEditMode = !isRawEditMode
                         }) {
@@ -309,10 +323,10 @@ internal fun MessageEditor(
                     }
                 }
 
-                if (rawRow) Text(
-                    text = editError ?: context.getString(R.string.orbit_dev_edit_hint),
+                if (editError != null) Text(
+                    text = editError,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (editError == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                    color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
                 // Content
@@ -581,8 +595,11 @@ internal fun MessageEditor(
                         Spacer(modifier = Modifier.width(6.dp))
 
                         Button(
-                            onClick = onResend,
-                            enabled = !rawRow || editingMessageContent.value.isNotBlank(),
+                            onClick = {
+                                syncParts()
+                                onResend()
+                            },
+                            enabled = !resendNeedsText || editingMessageContent.value.isNotBlank(),
                             shape = RoundedCornerShape(16.dp),
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                             colors = ButtonDefaults.buttonColors(
@@ -607,7 +624,7 @@ internal fun MessageEditor(
                             shape = RoundedCornerShape(16.dp)
                         ) {
                             Text(
-                                context.getString(if (rawRow) R.string.save else R.string.update_memory),
+                                context.getString(R.string.update_memory),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium
                             )

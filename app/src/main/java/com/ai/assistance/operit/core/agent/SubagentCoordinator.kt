@@ -39,6 +39,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -503,11 +504,12 @@ class SubagentCoordinator private constructor(context: Context) {
                 run.modelConfigIdSnapshot?.let { activeModelLeases[taskId] = it }
             }
 
-            withTimeout(CHILD_VISIBILITY_TIMEOUT_MS) {
+            // A timeout here is a failure, not a cancel: it must say what did not happen.
+            withTimeoutOrNull(CHILD_VISIBILITY_TIMEOUT_MS) {
                 chatCore.chatHistories.first { histories ->
                     histories.any { it.id == childChatId }
                 }
-            }
+            } ?: error("Subagent chat $childChatId did not appear in the chat list within ${CHILD_VISIBILITY_TIMEOUT_MS / 1000}s")
             check(
                 runRepository.updateStatus(
                 taskId = taskId,
