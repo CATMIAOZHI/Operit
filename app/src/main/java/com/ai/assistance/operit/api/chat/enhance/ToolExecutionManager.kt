@@ -229,6 +229,9 @@ object ToolExecutionManager {
         var anyInterruptTurn: Boolean = false
             private set
 
+        var orbitTaskChanged: Boolean = false
+            private set
+
         fun add(result: ToolResult) {
             val resultText =
                 (if (result.success) {
@@ -246,6 +249,7 @@ object ToolExecutionManager {
             lastResultSuccess = result.success
             lastResultError = result.error?.take(maxChars)
             anyInterruptTurn = anyInterruptTurn || result.interruptTurn
+            orbitTaskChanged = result.orbitTaskChanged
         }
 
         fun isEmpty(): Boolean = resultCount == 0
@@ -2057,6 +2061,7 @@ object ToolExecutionManager {
                         result = StringResultData(combinedResultString),
                         error = masked(collectedResults.lastResultError),
                         interruptTurn = collectedResults.anyInterruptTurn,
+                        orbitTaskChanged = collectedResults.orbitTaskChanged,
                     ).withExecutionMetadata(
                         invocation = invocation,
                         state = ToolExecutionState.COMPLETED,

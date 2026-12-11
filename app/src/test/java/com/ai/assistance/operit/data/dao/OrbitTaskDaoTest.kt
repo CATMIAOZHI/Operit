@@ -12,6 +12,7 @@ import com.ai.assistance.operit.data.model.OrbitActionEntity
 import com.ai.assistance.operit.data.model.OrbitArtifactVersionEntity
 import com.ai.assistance.operit.data.model.OrbitRunEntity
 import com.ai.assistance.operit.data.stats.JdbcSQLiteDriver
+import com.ai.assistance.operit.ui.features.orbit.openTaskCard
 import java.io.File
 import java.sql.DriverManager
 import kotlinx.coroutines.*
@@ -49,6 +50,35 @@ class OrbitTaskDaoTest {
     private suspend fun claim(id: String = "task", owner: String = "worker", boot: String = "boot",
         now: Long = 1000, elapsed: Long = 10) =
         dao.claim(checkNotNull(dao.enqueueDue(id, now)), owner, boot, now, elapsed, 100)
+
+    @Test fun `chat task cards follow the owned schedule and recheck deletion on tap`() = runBlocking {
+        val rows = dao.observeTaskCards("orbit", listOf("task"))
+        dao.insertTask(definition())
+        assertEquals(OrbitTaskCardRow("task", "Test", "ACTIVE", 1000L), rows.first().single())
+        assertTrue(dao.observeTaskCards("another", listOf("task")).first().isEmpty())
+        assertTrue(dao.enqueueManual("task", "manual", 500L))
+        assertEquals(500L, rows.first().single().nextAt)
+        dao.updateTask(definition().copy(title = "Updated", state = "PAUSED", version = 2))
+        assertEquals(OrbitTaskCardRow("task", "Updated", "PAUSED", 1000L), rows.first().single())
+        val taps = mutableListOf<String>()
+        suspend fun tap() = openTaskCard(dao, "orbit", "task", { taps += it }, { taps += "missing" })
+        tap()
+        dao.deleteOrbitTasks("orbit")
+        tap()
+        assertEquals(listOf("task", "missing"), taps)
+    }
+
+    @Test fun `two callers editing the same version only report one rename and move`() = runBlocking {
+        val task = definition()
+        dao.insertTask(task)
+        suspend fun rename(now: Long) = dao.updateLabels(task.id, task.version, task.state, "Updated",
+            task.notifyPolicy, task.modelRole, task.timeoutMinutes, now)
+        assertEquals(1, rename(10))
+        assertEquals(0, rename(11))
+        assertTrue(dao.updateChat(task.id, task.version, task.state, "other", 12))
+        assertFalse(dao.updateChat(task.id, task.version, task.state, "other", 13))
+        assertEquals(12L, dao.task(task.id)?.updatedAt)
+    }
 
     @Test fun `geofence never runs by clock and one shot finishes after a real event`() = runBlocking {
         dao.insertTask(definition(kind = "GEOFENCE").copy(scheduleMode = "ONCE", nextRunAt = 0))

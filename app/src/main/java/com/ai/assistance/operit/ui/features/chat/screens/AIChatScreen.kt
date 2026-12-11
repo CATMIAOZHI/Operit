@@ -860,7 +860,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
         )
     } else null
     val orbitTurnBusy = isLoading && !hasNewerDisplayHistory &&
-        com.ai.assistance.operit.ui.features.chat.components.orbitInCurrentTurn(displayedChatHistory.lastOrNull(), orbitTurnFloor)
+        displayedChatHistory.orbitReplyStarted(orbitTurnFloor)
     val orbitSpokenHistory = if (orbitLook) com.ai.assistance.operit.ui.features.chat.components.rememberOrbitWindowHistory(
         displayedChatId, displayedChatHistory, actualViewModel.processMetadata.collectAsState().value,
         actualViewModel.historyReload.collectAsState().value,

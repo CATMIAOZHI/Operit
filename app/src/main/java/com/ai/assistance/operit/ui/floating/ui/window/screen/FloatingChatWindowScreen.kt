@@ -62,6 +62,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import com.ai.assistance.operit.ui.features.chat.components.ChatAppearance
 import com.ai.assistance.operit.ui.features.chat.components.ChatStyle
+import com.ai.assistance.operit.ui.features.chat.components.orbitReplyStarted
 import com.ai.assistance.operit.ui.features.chat.components.rememberChatAppearance
 import com.ai.assistance.operit.ui.features.chat.components.MessageFooterBar
 import com.ai.assistance.operit.ui.features.chat.components.style.bubble.BubbleStyleChatMessage
@@ -775,7 +776,7 @@ private fun FloatingTranscript(
         ready = !isLoadingDisplayWindow,
     ).takeIf { orbitLook }
     val orbitBusy = orbitLook && isLoading && !hasNewerDisplayHistory &&
-        com.ai.assistance.operit.ui.features.chat.components.orbitInCurrentTurn(rawMessages.lastOrNull(), orbitTurnFloor)
+        rawMessages.orbitReplyStarted(orbitTurnFloor)
     val orbitSpoken = if (orbitLook) com.ai.assistance.operit.ui.features.chat.components.rememberOrbitWindowHistory(
         currentChatId, rawMessages, processMetadata,
         chatCore?.currentChatHistoryReload?.collectAsState()?.value ?: 0L,

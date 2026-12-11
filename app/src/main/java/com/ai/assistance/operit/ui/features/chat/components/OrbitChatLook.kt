@@ -54,9 +54,11 @@ import kotlinx.coroutines.launch
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.ChatMessageDisplayMode
+import com.ai.assistance.operit.features.orbit.OrbitChatCards
 import com.ai.assistance.operit.util.ChatMarkupRegex
 import com.ai.assistance.operit.util.ChatUtils
 import com.ai.assistance.operit.util.stream.asFlow
+import org.json.JSONObject
 
 /**
  * True inside an Orbit chat. Orbit chats read like messages with a person: only what the user and
@@ -1368,17 +1370,14 @@ object OrbitSpeech {
                     nextKey = content.indexOf(com.ai.assistance.operit.features.orbit.OrbitChatCards.KEY, start)
                 }
                 if (nextKey < 0 || nextKey >= end) return
-                cardOf(content.substring(start, end))?.let { card ->
-                    cards += card
+                visitCards(content.substring(start, end)) { card ->
+                    cards += inert(card.toString())
                     out.append('\uE000').append(cards.size - 1).append('\uE001')
                 }
             }
         })
         return if (whole) content.trim() else out.trim().toString()
     }
-
-    /** The card in one of Orbit's tool results, as one line of JSON, or null. */
-    private fun cardOf(block: String): String? = cardJsonOf(block)?.let(::inert)
 
     /**
      * [json] with the characters that mean something in a reply written as `\u` escapes, so a card
@@ -1397,22 +1396,27 @@ object OrbitSpeech {
         return out.toString()
     }
 
-    private fun cardJsonOf(block: String): String? {
-        if (!block.contains(com.ai.assistance.operit.features.orbit.OrbitChatCards.KEY)) return null
-        val opening = toolResultOpening.find(block) ?: return null
+    /** A task mutation can also carry a vault approval. Both belong after this turn. */
+    private fun visitCards(block: String, emit: (JSONObject) -> Unit) {
+        val opening = toolResultOpening.find(block) ?: return
         // From the space after the name, so a `\b` before an attribute reads as it does in the tag.
         val attributes = block.substring(opening.range.last, block.indexOf('>').let { if (it < 0) block.length else it })
         val name = cardToolName.find(attributes)
         if (name == null || successStatus.find(attributes, name.range.last + 1) == null) {
             if (!errorStatus.containsMatchIn(attributes) ||
-                !block.contains(com.ai.assistance.operit.features.orbit.OrbitConnectorSend.PREFIX)) return null
+                !block.contains(com.ai.assistance.operit.features.orbit.OrbitConnectorSend.PREFIX)) return
             val error = block.substringAfter("<error>", "").substringBeforeLast("</error>", "")
-            return com.ai.assistance.operit.features.orbit.OrbitConnectorSend.cardIn(error)?.toString()
+            com.ai.assistance.operit.features.orbit.OrbitConnectorSend.cardIn(error)?.let(emit)
+            return
         }
         val body = block.substringAfter("<content>", "").substringBeforeLast("</content>", "")
-        return runCatching {
-            org.json.JSONObject(body.trim()).optJSONObject(com.ai.assistance.operit.features.orbit.OrbitChatCards.KEY)?.toString()
-        }.getOrNull()
+        val result = runCatching { JSONObject(body.trim()) }.getOrNull() ?: return
+        result.optJSONObject(OrbitChatCards.KEY)?.let(emit)
+        if (name.value == "name=\"orbit_task\"" && attributes.contains(" orbit_card=\"task\"")) {
+            val id = result.optString("task_id")
+            val title = result.optString("title")
+            if (id.isNotBlank() && title.isNotBlank()) emit(OrbitChatCards.task(id, title))
+        }
     }
 
     // The key names the original tool result even on another page. Rewriting JSON to add it
@@ -1420,11 +1424,22 @@ object OrbitSpeech {
     internal fun keyedCards(timestamp: Long, cards: List<String>): List<OrbitToolCard> =
         cards.mapIndexed { i, card ->
             val generated = com.ai.assistance.operit.features.orbit.OrbitReactions.pieceKey("card", timestamp, i)
-            val field = com.ai.assistance.operit.features.orbit.OrbitChatCards.PIECE_KEY
-            val saved = if (card.contains("\"$field\"")) runCatching { org.json.JSONObject(card).optString(field) }.getOrNull() else null
-            val key = saved?.takeIf { it.isNotBlank() } ?: generated
-            OrbitToolCard(timestamp, key, inert(com.ai.assistance.operit.features.orbit.OrbitChatCards.withPieceKey(card, key)))
+            val field = OrbitChatCards.PIECE_KEY
+            val parsed = if (card.contains("\"$field\"") || card.contains("\"task_id\""))
+                runCatching { JSONObject(card) }.getOrNull() else null
+            val key = parsed?.optString(field)?.takeIf { it.isNotBlank() } ?: generated
+            // Merge only within this turn. The surviving bubble still has its own timestamp for reactions.
+            val turnKey = if (parsed?.optString("kind") == OrbitChatCards.TASK) "task:${parsed.optString("task_id")}" else key
+            OrbitToolCard(timestamp, turnKey, inert(OrbitChatCards.withPieceKey(card, key)))
         }
+
+    private fun List<OrbitToolCard>.fences() = joinToString("") { "\n\n```$ORBIT_CARD_FENCE\n${it.json}\n```" }
+
+    internal fun savedTaskCards(timestamp: Long, content: String): List<OrbitToolCard> {
+        val card = runCatching { JSONObject(content) }.getOrNull()
+        val cards = listOfNotNull(card?.takeIf { it.optString("kind") == OrbitChatCards.TASK }?.toString())
+        return keyedCards(timestamp, cards)
+    }
 
     /**
      * The chat as an Orbit chat shows it. The list keeps its length and order, because message
@@ -1449,13 +1464,25 @@ object OrbitSpeech {
         fun flush() {
             if (lastAi >= 0 && pending.isNotEmpty()) {
                 val row = out[lastAi]
-                out[lastAi] = row.copy(content = (row.content + pending.values.joinToString("") { "\n\n```$ORBIT_CARD_FENCE\n${it.json}\n```" }).trim())
-                onTurnCards?.invoke(row.timestamp, pending.values.toList())
+                val cards = pending.values.toList()
+                out[lastAi] = row.copy(content = (row.content + cards.fences()).trim())
+                onTurnCards?.invoke(row.timestamp, cards)
             }
             pending.clear()
         }
         for (message in messages) {
-            if (message.sender == "user") {
+            if (message.sender == OrbitChatCards.BACKGROUND_TASK_CARDS || message.sender == OrbitChatCards.WAKE_TASK_CARD) {
+                val cards = savedTaskCards(message.timestamp, message.content)
+                val inTurn = message.sender == OrbitChatCards.WAKE_TASK_CARD
+                if (inTurn) {
+                    cards.associateByTo(pending) { it.key }
+                    lastAi = out.size
+                }
+                out += message.copy(sender = "ai", isOrbitBackgroundCard = true,
+                    content = if (inTurn) "" else cards.fences().trim())
+                continue
+            }
+            if (message.startsOrbitTurn()) {
                 flush()
                 lastAi = -1
             }

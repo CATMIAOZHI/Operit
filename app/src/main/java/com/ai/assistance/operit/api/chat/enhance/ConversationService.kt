@@ -59,7 +59,7 @@ import com.ai.assistance.operit.api.chat.llmprovider.MediaLinkBuilder
 import com.ai.assistance.operit.api.chat.llmprovider.MediaLinkParser
 
 private val toolExecutionMetadataAttributeRegex = Regex(
-    """\s+(?:call_id|invocation_index|duration_ms|execution_state|final)="[^"]*"""",
+    """\s+(?:call_id|invocation_index|duration_ms|execution_state|final|orbit_card)="[^"]*"""",
     RegexOption.IGNORE_CASE,
 )
 

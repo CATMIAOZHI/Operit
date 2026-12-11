@@ -198,6 +198,7 @@ class ConversationMarkupManager {
                     if (result?.isFinal == true) {
                         append(""" final="true"""")
                     }
+                    if (result?.orbitTaskChanged == true) append(""" orbit_card="task"""")
                 }
             return """<$tagName name="$toolName" status="$status"$executionAttributes>$content</$tagName>"""
                 .trimIndent()

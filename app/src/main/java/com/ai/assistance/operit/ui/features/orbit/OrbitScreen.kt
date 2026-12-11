@@ -1380,8 +1380,13 @@ private fun OrbitChatPage(
                         if (devView) null else {
                             val name = orbitName(orbit)
                             val orbitNow = rememberUpdatedState(orbit)
+                            val taskCards = rememberTaskCardIndex(orbit.id)
                             remember(orbit.id, name, currentChatId, messageScope) {
-                                OrbitMessageHost(orbit.id, name, currentChatId, messageScope) { orbitNow.value }
+                                OrbitMessageHost(orbit.id, name, currentChatId, messageScope, taskCards, openTask = { id ->
+                                    openTaskId = id
+                                    openSystemTasks = false
+                                    openOver(OrbitSubPage.TASK)
+                                }) { orbitNow.value }
                             }
                         },
                     LocalOrbitForkMessage provides

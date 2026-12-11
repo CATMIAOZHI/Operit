@@ -40,6 +40,8 @@ data class ToolResult(
         val isFinal: Boolean = false,
         /** Host-only control signal: do not give denied results back to the same model turn. */
         val interruptTurn: Boolean = false,
+        /** Display metadata only. The task id and title already live in the tool result. */
+        val orbitTaskChanged: Boolean = false,
 )
 
 @Serializable
