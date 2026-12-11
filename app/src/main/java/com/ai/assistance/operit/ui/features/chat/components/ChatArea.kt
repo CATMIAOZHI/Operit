@@ -1744,7 +1744,7 @@ private fun MessageItem(
                     DropdownMenuItem(
                         text = {
                             Text(
-                                stringResource(if (developer == null) R.string.edit_and_resend else R.string.edit_message),
+                                stringResource(R.string.edit_and_resend),
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         },
@@ -1815,7 +1815,7 @@ private fun MessageItem(
                 DropdownMenuItem(
                     text = {
                         Text(
-                            stringResource(if (developer == null) R.string.modify_memory else R.string.edit_message),
+                            stringResource(R.string.modify_memory),
                             style = MaterialTheme.typography.bodyMedium
                         )
                     },

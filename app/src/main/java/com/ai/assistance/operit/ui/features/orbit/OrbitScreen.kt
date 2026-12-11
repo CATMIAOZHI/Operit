@@ -793,6 +793,17 @@ private fun OrbitChatPage(
             }
         }
     }
+    // After a rollback: straight to the chat, where its text waits in the message box, as a regular
+    // chat's rollback does. No slide: the chat is not drawn under the recording. Done even while a
+    // back swipe moves or settles the view, which then only finishes its own animation.
+    fun leaveDevViewToChat() {
+        showProfile = false
+        if (devLeaving) return
+        devEnter?.cancel()
+        devSwap?.cancel()
+        devChatView = false
+        devSubChatId = null
+    }
     // Turning the developer option off leaves the developer view altogether, so turning it on
     // again does not reopen it.
     LaunchedEffect(settings.developerMode) {
@@ -1395,6 +1406,20 @@ private fun OrbitChatPage(
                         },
                     LocalOrbitForkMessage provides if (forkingMessage) null else forkAction,
                     com.ai.assistance.operit.ui.features.chat.components.LocalShowHiddenChatRows provides devView,
+                    // A rollback in the developer view goes back to the chat, where its text waits in the
+                    // message box, as in a regular chat.
+                    com.ai.assistance.operit.ui.features.chat.components.LocalOrbitDeveloperRolledBack provides
+                        if (devView && devSubChatId == null) {
+                            {
+                                // Checked again when it comes: a subagent's chat may have opened meanwhile.
+                                if (devChatView && devSubChatId == null) devScope.launch {
+                                    // The hidden profile is put away at once, so closing it does not
+                                    // slide it out over the chat.
+                                    if (showProfile) sharedAvatar.profile.snapTo(1f)
+                                    leaveDevViewToChat()
+                                }
+                            }
+                        } else null,
                     com.ai.assistance.operit.ui.features.chat.components.LocalOrbitReadOnlyChannel provides readOnlyChannel,
                     com.ai.assistance.operit.ui.features.chat.components.LocalTranscriptPreparing provides
                         (devPreparing.takeIf { devEntering } ?: entryPreparing.takeIf { entering }),

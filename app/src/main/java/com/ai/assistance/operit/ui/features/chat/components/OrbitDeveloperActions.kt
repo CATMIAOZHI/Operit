@@ -22,6 +22,9 @@ import kotlinx.coroutines.launch
 /** Only the raw view provides these. Its extra rows have no index in the shared chat window. */
 internal val LocalOrbitDeveloperActions = compositionLocalOf<OrbitDeveloperActions?> { null }
 
+/** Leaves the developer view for the chat itself, where a rolled-back question waits in the message box. */
+val LocalOrbitDeveloperRolledBack = compositionLocalOf<(() -> Unit)?> { null }
+
 internal class OrbitDeveloperActions(
     val lastReply: Long?,
     val reload: Long,
@@ -55,6 +58,7 @@ internal fun rememberOrbitDeveloperActions(
     val scope = rememberCoroutineScope()
     val latestFollow by rememberUpdatedState(follow)
     val latestReply by rememberUpdatedState(lastReply)
+    val latestRolledBack by rememberUpdatedState(LocalOrbitDeveloperRolledBack.current)
     var editing by remember { mutableStateOf<ChatMessage?>(null) }
     var editError by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<ChatMessage?>(null) }
@@ -115,8 +119,8 @@ internal fun rememberOrbitDeveloperActions(
             editingMessageContent = text,
             memoryFragments = emptyList(),
             onMemoryFragmentsChange = {},
-            rawRow = true,
             editError = editError,
+            resendNeedsText = true,
             busy = busy,
             onCancel = ::closeEditor,
             onSave = {
@@ -154,6 +158,7 @@ internal fun rememberOrbitDeveloperActions(
                         val source = request.question
                         if (request.mode == MessageRevertMode.ROLLBACK) {
                             viewModel.editDeveloperMessage(chatId, source, null, checkNotNull(request.check.tail)) { scope.isActive }
+                                .also { if (it) latestRolledBack?.invoke() }
                         } else {
                             val content = if (request.mode == MessageRevertMode.REGENERATE) source.content else text.value
                             val result = CompletableDeferred<Boolean>()

@@ -10040,8 +10040,6 @@
     <string name="orbit_dev_edit_busy">Orbit 或子代理还在运行，请等结束后再修改</string>
     <string name="orbit_dev_edit_changed">对话已变化或正在运行，请重新选择消息</string>
     <string name="orbit_dev_edit_failed">修改消息失败，请稍后重试</string>
-    <string name="orbit_dev_rolled_back">已回滚，返回 Orbit 对话可继续编辑草稿</string>
-    <string name="orbit_dev_edit_hint">保存只修改这条消息。包含旧内容的摘要会失效。</string>
     <string name="orbit_dev_delete_confirm">删除这条消息？包含它的摘要会失效。此操作无法撤销。</string>
     <string name="orbit_dev_regenerate">重新生成最后一轮</string>
     <string name="orbit_dev_no_question">找不到可以重新发送的提问</string>
