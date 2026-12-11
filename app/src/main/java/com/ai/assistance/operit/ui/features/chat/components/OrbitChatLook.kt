@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -53,9 +54,11 @@ import kotlinx.coroutines.launch
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.ChatMessageDisplayMode
+import com.ai.assistance.operit.features.orbit.OrbitChatCards
 import com.ai.assistance.operit.util.ChatMarkupRegex
 import com.ai.assistance.operit.util.ChatUtils
 import com.ai.assistance.operit.util.stream.asFlow
+import org.json.JSONObject
 
 /**
  * True inside an Orbit chat. Orbit chats read like messages with a person: only what the user and
@@ -406,7 +409,7 @@ internal object OrbitChatDay {
 }
 
 @Composable
-private fun rememberOrbitChatToday(context: android.content.Context): Long {
+internal fun rememberOrbitChatToday(context: android.content.Context): Long {
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(owner) {
         OrbitChatDay.attach(owner.lifecycle, context)
@@ -813,6 +816,7 @@ val LocalOrbitTurnFloor = compositionLocalOf<Long?> { null }
 /** The time of the Orbit reply being written now, if any; its bubbles are not picked one by one. */
 val LocalOrbitWritingTimestamp = compositionLocalOf<Long?> { null }
 internal val LocalOrbitLiveSpeech = compositionLocalOf<androidx.compose.runtime.State<Pair<Long, String>?>?> { null }
+internal val LocalOrbitSpeakingRequest = compositionLocalOf<androidx.compose.runtime.State<String?>?> { null }
 
 /** Only appearing or disappearing changes the list. The active row reads its text itself. */
 @Composable
@@ -1366,17 +1370,14 @@ object OrbitSpeech {
                     nextKey = content.indexOf(com.ai.assistance.operit.features.orbit.OrbitChatCards.KEY, start)
                 }
                 if (nextKey < 0 || nextKey >= end) return
-                cardOf(content.substring(start, end))?.let { card ->
-                    cards += card
+                visitCards(content.substring(start, end)) { card ->
+                    cards += inert(card.toString())
                     out.append('\uE000').append(cards.size - 1).append('\uE001')
                 }
             }
         })
         return if (whole) content.trim() else out.trim().toString()
     }
-
-    /** The card in one of Orbit's tool results, as one line of JSON, or null. */
-    private fun cardOf(block: String): String? = cardJsonOf(block)?.let(::inert)
 
     /**
      * [json] with the characters that mean something in a reply written as `\u` escapes, so a card
@@ -1395,22 +1396,27 @@ object OrbitSpeech {
         return out.toString()
     }
 
-    private fun cardJsonOf(block: String): String? {
-        if (!block.contains(com.ai.assistance.operit.features.orbit.OrbitChatCards.KEY)) return null
-        val opening = toolResultOpening.find(block) ?: return null
+    /** A task mutation can also carry a vault approval. Both belong after this turn. */
+    private fun visitCards(block: String, emit: (JSONObject) -> Unit) {
+        val opening = toolResultOpening.find(block) ?: return
         // From the space after the name, so a `\b` before an attribute reads as it does in the tag.
         val attributes = block.substring(opening.range.last, block.indexOf('>').let { if (it < 0) block.length else it })
         val name = cardToolName.find(attributes)
         if (name == null || successStatus.find(attributes, name.range.last + 1) == null) {
             if (!errorStatus.containsMatchIn(attributes) ||
-                !block.contains(com.ai.assistance.operit.features.orbit.OrbitConnectorSend.PREFIX)) return null
+                !block.contains(com.ai.assistance.operit.features.orbit.OrbitConnectorSend.PREFIX)) return
             val error = block.substringAfter("<error>", "").substringBeforeLast("</error>", "")
-            return com.ai.assistance.operit.features.orbit.OrbitConnectorSend.cardIn(error)?.toString()
+            com.ai.assistance.operit.features.orbit.OrbitConnectorSend.cardIn(error)?.let(emit)
+            return
         }
         val body = block.substringAfter("<content>", "").substringBeforeLast("</content>", "")
-        return runCatching {
-            org.json.JSONObject(body.trim()).optJSONObject(com.ai.assistance.operit.features.orbit.OrbitChatCards.KEY)?.toString()
-        }.getOrNull()
+        val result = runCatching { JSONObject(body.trim()) }.getOrNull() ?: return
+        result.optJSONObject(OrbitChatCards.KEY)?.let(emit)
+        if (name.value == "name=\"orbit_task\"" && attributes.contains(" orbit_card=\"task\"")) {
+            val id = result.optString("task_id")
+            val title = result.optString("title")
+            if (id.isNotBlank() && title.isNotBlank()) emit(OrbitChatCards.task(id, title))
+        }
     }
 
     // The key names the original tool result even on another page. Rewriting JSON to add it
@@ -1418,11 +1424,22 @@ object OrbitSpeech {
     internal fun keyedCards(timestamp: Long, cards: List<String>): List<OrbitToolCard> =
         cards.mapIndexed { i, card ->
             val generated = com.ai.assistance.operit.features.orbit.OrbitReactions.pieceKey("card", timestamp, i)
-            val field = com.ai.assistance.operit.features.orbit.OrbitChatCards.PIECE_KEY
-            val saved = if (card.contains("\"$field\"")) runCatching { org.json.JSONObject(card).optString(field) }.getOrNull() else null
-            val key = saved?.takeIf { it.isNotBlank() } ?: generated
-            OrbitToolCard(timestamp, key, inert(com.ai.assistance.operit.features.orbit.OrbitChatCards.withPieceKey(card, key)))
+            val field = OrbitChatCards.PIECE_KEY
+            val parsed = if (card.contains("\"$field\"") || card.contains("\"task_id\""))
+                runCatching { JSONObject(card) }.getOrNull() else null
+            val key = parsed?.optString(field)?.takeIf { it.isNotBlank() } ?: generated
+            // Merge only within this turn. The surviving bubble still has its own timestamp for reactions.
+            val turnKey = if (parsed?.optString("kind") == OrbitChatCards.TASK) "task:${parsed.optString("task_id")}" else key
+            OrbitToolCard(timestamp, turnKey, inert(OrbitChatCards.withPieceKey(card, key)))
         }
+
+    private fun List<OrbitToolCard>.fences() = joinToString("") { "\n\n```$ORBIT_CARD_FENCE\n${it.json}\n```" }
+
+    internal fun savedTaskCards(timestamp: Long, content: String): List<OrbitToolCard> {
+        val card = runCatching { JSONObject(content) }.getOrNull()
+        val cards = listOfNotNull(card?.takeIf { it.optString("kind") == OrbitChatCards.TASK }?.toString())
+        return keyedCards(timestamp, cards)
+    }
 
     /**
      * The chat as an Orbit chat shows it. The list keeps its length and order, because message
@@ -1447,13 +1464,25 @@ object OrbitSpeech {
         fun flush() {
             if (lastAi >= 0 && pending.isNotEmpty()) {
                 val row = out[lastAi]
-                out[lastAi] = row.copy(content = (row.content + pending.values.joinToString("") { "\n\n```$ORBIT_CARD_FENCE\n${it.json}\n```" }).trim())
-                onTurnCards?.invoke(row.timestamp, pending.values.toList())
+                val cards = pending.values.toList()
+                out[lastAi] = row.copy(content = (row.content + cards.fences()).trim())
+                onTurnCards?.invoke(row.timestamp, cards)
             }
             pending.clear()
         }
         for (message in messages) {
-            if (message.sender == "user") {
+            if (message.sender == OrbitChatCards.BACKGROUND_TASK_CARDS || message.sender == OrbitChatCards.WAKE_TASK_CARD) {
+                val cards = savedTaskCards(message.timestamp, message.content)
+                val inTurn = message.sender == OrbitChatCards.WAKE_TASK_CARD
+                if (inTurn) {
+                    cards.associateByTo(pending) { it.key }
+                    lastAi = out.size
+                }
+                out += message.copy(sender = "ai", isOrbitBackgroundCard = true,
+                    content = if (inTurn) "" else cards.fences().trim())
+                continue
+            }
+            if (message.startsOrbitTurn()) {
                 flush()
                 lastAi = -1
             }
@@ -1634,8 +1663,12 @@ internal class OrbitLiveProjection {
  * stream and refreshed a few times a second. Null when there is no reply being written.
  */
 @Composable
-fun rememberOrbitLiveSpeech(message: ChatMessage?): androidx.compose.runtime.State<Pair<Long, String>?> =
-    androidx.compose.runtime.produceState<Pair<Long, String>?>(null, message?.timestamp, message?.contentStream) {
+fun rememberOrbitLiveSpeech(
+    message: ChatMessage?,
+    speakingRequest: MutableState<String?>? = null,
+): androidx.compose.runtime.State<Pair<Long, String>?> =
+    androidx.compose.runtime.produceState<Pair<Long, String>?>(null, message?.timestamp, message?.contentStream, speakingRequest) {
+        speakingRequest?.value = null
         val stream = message?.contentStream
         if (stream == null) {
             value = null
@@ -1650,6 +1683,9 @@ fun rememberOrbitLiveSpeech(message: ChatMessage?): androidx.compose.runtime.Sta
         var processedChars = 0
         val projection = OrbitLiveProjection()
         var unchangedThrough: Int? = null
+        var request: String? = null
+        var requestStart = 0
+        var priorWords: Int? = null
         fun drainRevisions() {
             val channel = carrier?.eventChannel ?: return
             // Only the events not seen yet, without copying the whole history on every chunk.
@@ -1660,7 +1696,16 @@ fun rememberOrbitLiveSpeech(message: ChatMessage?): androidx.compose.runtime.Sta
                 if (event.replayCharCount?.let { it > processedChars } == true) break
                 processedEvents++
                 when (event.eventType) {
-                    com.ai.assistance.operit.util.stream.TextStreamEventType.SAVEPOINT -> tracker.savepoint(event.id)
+                    com.ai.assistance.operit.util.stream.TextStreamEventType.SAVEPOINT -> {
+                        tracker.savepoint(event.id)
+                        if (speakingRequest != null && event.id.startsWith("sampling_")) {
+                            // Match the exact request even on replay or when a fast tool and the next
+                            // request land within one refresh. Previous words belong to the old call.
+                            request = event.id
+                            requestStart = tracker.currentContent().length
+                            priorWords = if (requestStart == 0) 0 else null
+                        }
+                    }
                     com.ai.assistance.operit.util.stream.TextStreamEventType.ROLLBACK -> if (tracker.rollback(event.id) != null) {
                         val length = tracker.currentContent().length
                         unchangedThrough = minOf(unchangedThrough ?: length, length)
@@ -1672,6 +1717,7 @@ fun rememberOrbitLiveSpeech(message: ChatMessage?): androidx.compose.runtime.Sta
         var dirty = false
         suspend fun show() {
             dirty = false
+            val previousLength = projection.rawLength
             unchangedThrough?.let { if (it < projection.rawLength) projection.rewind(it) }
             unchangedThrough = null
             val raw = tracker.currentContent()
@@ -1682,9 +1728,22 @@ fun rememberOrbitLiveSpeech(message: ChatMessage?): androidx.compose.runtime.Sta
                 projection.accepts(delta) -> null
                 else -> raw.toString()
             }
-            value = timestamp to kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                if (snapshot == null) projection.extend(delta) else projection.rebuild(snapshot)
+            val sample = request
+            val offset = requestStart
+            if (sample != null && priorWords == null && previousLength == offset && start == offset) {
+                priorWords = value?.takeIf { it.first == timestamp }?.second?.length
             }
+            val prefix = if (sample != null && priorWords == null) snapshot ?: raw.toString() else null
+            val shown = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val text = if (snapshot == null) projection.extend(delta) else projection.rebuild(snapshot)
+                val baseline = prefix?.let { if (text.isEmpty()) 0 else OrbitSpeech.live(it.take(offset)).length }
+                text to baseline
+            }
+            if (sample != null && request == sample) {
+                if (priorWords == null) priorWords = shown.second
+                speakingRequest?.value = sample.takeIf { shown.first.length > (priorWords ?: 0) }
+            }
+            value = timestamp to shown.first
             shownAt = android.os.SystemClock.uptimeMillis()
         }
         // One refresher shows the latest text at most every 200 ms, and also when no next chunk

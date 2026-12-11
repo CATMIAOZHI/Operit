@@ -179,16 +179,19 @@ internal fun MessageEditor(
     memoryAnchorTimestamp: Long? = null,
     /** A save is on its way: the editor takes no input, so nothing typed now is lost when it closes. */
     busy: Boolean = false,
+    rawRow: Boolean = false,
+    editError: String? = null,
 ) {
     val context = LocalContext.current
     val initialParts = remember {
-        if (memoryFragments.isNotEmpty()) memoryEditorParts(memoryFragments)
+        if (rawRow) emptyList()
+        else if (memoryFragments.isNotEmpty()) memoryEditorParts(memoryFragments)
         else parseMessageContentForEditor(editingMessageContent.value)
     }
     var partsState by remember { mutableStateOf(initialParts) }
     var partToEdit by remember { mutableStateOf<Pair<Int, ParsedMessagePart>?>(null) }
     var showCreateTagDialog by remember { mutableStateOf(false) }
-    var isRawEditMode by remember { mutableStateOf(false) }
+    var isRawEditMode by remember { mutableStateOf(rawRow) }
     var processExpanded by remember { mutableStateOf(false) }
     val processIndices = remember(partsState, memoryFragments, isRawEditMode) {
         if (isRawEditMode) emptySet() else memoryEditorProcessIndices(partsState, memoryFragments)
@@ -261,14 +264,14 @@ internal fun MessageEditor(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        if (showResendButton) context.getString(R.string.edit_message) else context.getString(R.string.modify_memory),
+                        if (showResendButton || rawRow) context.getString(R.string.edit_message) else context.getString(R.string.modify_memory),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = {
+                        if (!rawRow) TextButton(onClick = {
                             if (memoryFragments.isNotEmpty()) {
                                 partsState = if (!isRawEditMode) {
                                     memoryFragments.flatMap { fragment ->
@@ -306,6 +309,12 @@ internal fun MessageEditor(
                     }
                 }
 
+                if (rawRow) Text(
+                    text = editError ?: context.getString(R.string.orbit_dev_edit_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (editError == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
                 // Content
                 Box(
                     modifier = Modifier
@@ -573,6 +582,7 @@ internal fun MessageEditor(
 
                         Button(
                             onClick = onResend,
+                            enabled = !rawRow || editingMessageContent.value.isNotBlank(),
                             shape = RoundedCornerShape(16.dp),
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                             colors = ButtonDefaults.buttonColors(
@@ -597,7 +607,7 @@ internal fun MessageEditor(
                             shape = RoundedCornerShape(16.dp)
                         ) {
                             Text(
-                                context.getString(R.string.update_memory),
+                                context.getString(if (rawRow) R.string.save else R.string.update_memory),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium
                             )

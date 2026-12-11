@@ -76,6 +76,19 @@ internal fun boundaryAfterRollback(
 ): EnhancedAIService.ToolExecutionBoundarySnapshot? =
     current?.takeIf { it.revisionEventCount >= processedRevisionEventCount } ?: sealed
 
+/** A delayed collector may see a tool boundary from after the request it is replaying. */
+internal fun samplingPrefix(
+    replay: String,
+    current: EnhancedAIService.ToolExecutionBoundarySnapshot?,
+    steering: EnhancedAIService.ToolExecutionBoundarySnapshot?,
+    eventCount: Int,
+): String? {
+    fun precedesRequest(boundary: EnhancedAIService.ToolExecutionBoundarySnapshot) =
+        boundary.revisionEventCount < eventCount && boundary.replayCharCount <= replay.length
+    val known = current?.takeIf(::precedesRequest) ?: steering?.takeIf(::precedesRequest) ?: return null
+    return preferToolBoundarySnapshot(known, replay)
+}
+
 /** Cancellation bypasses provider EOF finalization, so close only Operit's own reasoning envelope. */
 internal fun finalizeInterruptedStreamingContent(content: String): String {
     var searchFrom = 0
@@ -420,7 +433,11 @@ class MessageProcessingDelegate(
             state is EnhancedInputProcessingState.Completed
     }
 
-    private fun setChatInputProcessingState(chatId: String?, state: EnhancedInputProcessingState) {
+    private fun setChatInputProcessingState(
+        chatId: String?,
+        state: EnhancedInputProcessingState,
+        clearToolProgress: Boolean = true,
+    ) {
         if (chatId != null &&
             runtimeFor(chatId).isLoading.value &&
             isTerminalInputState(state)
@@ -432,7 +449,7 @@ class MessageProcessingDelegate(
                 return
             }
         }
-        if (state !is EnhancedInputProcessingState.ExecutingTool &&
+        if (clearToolProgress && state !is EnhancedInputProcessingState.ExecutingTool &&
             state !is EnhancedInputProcessingState.Summarizing
         ) {
             ToolProgressBus.clear()
@@ -1406,7 +1423,8 @@ class MessageProcessingDelegate(
             coroutineScope.launch {
                 var lastErrorMessage: String? = null
                 service.inputProcessingState.collect { state ->
-                    setChatInputProcessingState(activeChatId, state)
+                    // An agent changing phases must not clear the foreground chat's progress bar.
+                    setChatInputProcessingState(activeChatId, state, clearToolProgress = !turnOptions.isCollaborationAgent)
 
                     if (state is EnhancedInputProcessingState.Error) {
                         val msg = state.message
@@ -2010,8 +2028,18 @@ class MessageProcessingDelegate(
                             }
                             processedRevisionEventCount++
                             when (event.eventType) {
-                                TextStreamEventType.SAVEPOINT ->
+                                TextStreamEventType.SAVEPOINT -> {
                                     synchronized(revisionLock) { revisionTracker.savepoint(event.id) }
+                                    if (chatRuntime.steeringBoundarySnapshot != null && event.id.startsWith("sampling_")) {
+                                        chatRuntime.transcriptMutex.withLock {
+                                            val replay = synchronized(revisionLock) { revisionTracker.currentContent().toString() }
+                                            samplingPrefix(
+                                                replay, toolBoundaryContentSnapshot.get(),
+                                                chatRuntime.steeringBoundarySnapshot, processedRevisionEventCount,
+                                            )?.let { chatRuntime.steeredTranscript.samplingStarted(event.id, it) }
+                                        }
+                                    }
+                                }
 
                                 TextStreamEventType.ROLLBACK -> {
                                     // Provider rollback applies to the new response, not

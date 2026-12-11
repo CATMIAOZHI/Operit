@@ -182,8 +182,9 @@ class ToolPermissionPoliciesTest {
                     defaultPermissionLevelFor(toolName, PermissionLevel.AUTO_REVIEW),
                 )
             }
-        assertEquals(PermissionLevel.ALLOW, defaultPermissionLevelFor("todowrite", PermissionLevel.AUTO_REVIEW))
-        assertEquals(PermissionLevel.ALLOW, defaultPermissionLevelFor("todowrite", PermissionLevel.ASK))
+        val todoDefault = PermissionLevel.ALLOW.takeIf { com.ai.assistance.operit.core.tools.ChatTodoTool.ENABLED }
+        assertEquals(todoDefault, defaultPermissionLevelFor("todowrite", PermissionLevel.AUTO_REVIEW))
+        assertEquals(todoDefault, defaultPermissionLevelFor("todowrite", PermissionLevel.ASK))
         assertNull(defaultPermissionLevelFor("todowrite", PermissionLevel.FORBID))
         assertEquals(PermissionLevel.FORBID, resolveEffectivePermissionLevel(
             masterLevel = PermissionLevel.AUTO_REVIEW, toolOverride = PermissionLevel.FORBID))

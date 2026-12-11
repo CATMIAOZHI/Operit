@@ -98,7 +98,7 @@ data class ChatRecallPart(val messageId: Long, val chatId: String, val sender: S
 /** Who wrote a reply, without its text. */
 data class ReplyModelRow(val provider: String, val modelName: String)
 
-data class OrbitCardSourceRow(val timestamp: Long, val variantIndex: Int?)
+data class OrbitCardSourceRow(val timestamp: Long, val variantIndex: Int?, val wakeCard: Boolean = false)
 
 /** How many saved variants a message has besides its original text. */
 data class MessageVariantCountRow(val messageTimestamp: Long, val variantCount: Int)
@@ -147,6 +147,33 @@ abstract class ChatContentDao {
     @Query("SELECT MAX(timestamp) FROM messages WHERE chatId=:chatId AND sender='summary'")
     abstract suspend fun latestSummaryAt(chatId: String): Long?
 
+    /** Summary timestamps precede the verbatim tail. completedAt is their real coverage end.
+     * Older summaries lack it, and every subsequent summary builds on the previous one. */
+    @Transaction
+    open suspend fun invalidateSummariesCovering(chatId: String, timestamp: Long): Boolean {
+        val first = firstAffectedSummary(chatId, timestamp) ?: return false
+        deleteSummaryVariantsFrom(chatId, first)
+        return deleteSummariesFrom(chatId, first) > 0
+    }
+
+    @Query("""
+        SELECT MIN(timestamp) FROM messages WHERE chatId = :chatId AND sender = 'summary'
+            AND (timestamp >= :timestamp OR completedAt >= :timestamp OR completedAt <= 0)
+    """)
+    protected abstract suspend fun firstAffectedSummary(chatId: String, timestamp: Long): Long?
+
+    @Query("""
+        DELETE FROM message_variants WHERE chatId = :chatId AND messageTimestamp IN (
+            SELECT s.timestamp FROM messages s WHERE s.chatId = :chatId AND s.sender = 'summary' AND s.timestamp >= :timestamp
+                AND NOT EXISTS (SELECT 1 FROM messages kept WHERE kept.chatId = s.chatId
+                    AND kept.timestamp = s.timestamp AND kept.sender != 'summary')
+        )
+    """)
+    protected abstract suspend fun deleteSummaryVariantsFrom(chatId: String, timestamp: Long)
+
+    @Query("DELETE FROM messages WHERE chatId = :chatId AND sender = 'summary' AND timestamp >= :timestamp")
+    protected abstract suspend fun deleteSummariesFrom(chatId: String, timestamp: Long): Int
+
     /**
      * The models of the newest replies before [before] by any of [roleNames] (the names a role is
      * stored under), newest first, without their text, read as the chat shows them (the selected
@@ -187,25 +214,29 @@ abstract class ChatContentDao {
 
     /** The reply that receives tool cards from [source], before the next user row. */
     @Query("""
-        SELECT MAX(timestamp) FROM messages WHERE chatId=:chatId AND sender='ai'
+        SELECT MAX(timestamp) FROM messages WHERE chatId=:chatId AND sender IN ('ai','orbit_wake_task_card')
         AND displayMode NOT IN ('HIDDEN_PLACEHOLDER','COLLABORATION_EVENT','COLLABORATION_TASK')
         AND timestamp>=:source AND timestamp<=COALESCE(
-            (SELECT MIN(timestamp) FROM messages WHERE chatId=:chatId AND sender='user' AND timestamp>:source),
+            (SELECT MIN(timestamp) FROM messages WHERE chatId=:chatId AND sender='user' AND timestamp>:source
+                AND displayMode NOT IN ('COLLABORATION_EVENT','COLLABORATION_TASK')
+                AND NOT (displayMode='NORMAL' AND sentAt=0 AND completedAt>0)),
             9223372036854775807)
     """)
     abstract suspend fun orbitCardHost(chatId: String, source: Long): Long?
 
     /** Only possible card sources within the given part of the user turn containing [through]. */
     @Query("""
-        SELECT m.timestamp, v.variantIndex AS variantIndex FROM messages m
+        SELECT m.timestamp, v.variantIndex AS variantIndex, m.sender='orbit_wake_task_card' AS wakeCard FROM messages m
         LEFT JOIN message_variants v ON v.chatId=m.chatId AND v.messageTimestamp=m.timestamp
             AND v.variantIndex=m.selectedVariantIndex AND m.selectedVariantIndex!=0
-        WHERE m.chatId=:chatId AND m.sender='ai'
+        WHERE m.chatId=:chatId AND m.sender IN ('ai','orbit_wake_task_card')
         AND m.displayMode NOT IN ('HIDDEN_PLACEHOLDER','COLLABORATION_EVENT','COLLABORATION_TASK')
         AND m.timestamp BETWEEN MAX(:from,COALESCE(
-            (SELECT MAX(timestamp) FROM messages WHERE chatId=:chatId AND sender='user' AND timestamp<=:through),
+            (SELECT MAX(timestamp) FROM messages WHERE chatId=:chatId AND sender='user' AND timestamp<=:through
+                AND displayMode NOT IN ('COLLABORATION_EVENT','COLLABORATION_TASK')
+                AND NOT (displayMode='NORMAL' AND sentAt=0 AND completedAt>0)),
             -9223372036854775808)) AND :through
-        AND INSTR(CASE WHEN m.selectedVariantIndex=0 THEN m.content ELSE v.content END,'orbit_card')>0
+        AND (m.sender='orbit_wake_task_card' OR INSTR(CASE WHEN m.selectedVariantIndex=0 THEN m.content ELSE v.content END,'orbit_card')>0)
         ORDER BY m.timestamp
     """)
     abstract suspend fun orbitCardSources(chatId: String, from: Long, through: Long): List<OrbitCardSourceRow>
@@ -737,10 +768,12 @@ abstract class ChatContentDao {
         timestamp: Long,
         originalContent: String,
         expectedTail: TailMark?,
-        admit: () -> Boolean,
+        admit: suspend () -> Boolean,
+        requireTyped: Boolean = false,
         replaceTail: suspend () -> Unit,
     ): Boolean {
         val source = queryMessageByTimestamp(chatId, timestamp) ?: return false
+        if (requireTyped && source.message.displayMode != "NORMAL") return false
         if (source.message.sender != "user" || materializeMessage(source).content != originalContent) return false
         // A message written after the user confirmed the edit must not be deleted with the old tail.
         if (expectedTail != null && getTailMark(chatId, timestamp) != expectedTail) return false

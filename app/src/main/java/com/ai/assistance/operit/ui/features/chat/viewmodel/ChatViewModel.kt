@@ -33,6 +33,10 @@ import com.ai.assistance.operit.data.model.AITool
 import com.ai.assistance.operit.data.model.ChatHistory
 import com.ai.assistance.operit.data.model.ChatKind
 import com.ai.assistance.operit.data.model.ChatMessage
+import com.ai.assistance.operit.data.db.AppDatabase
+import com.ai.assistance.operit.data.model.EditedUserMessage
+import com.ai.assistance.operit.data.preferences.OrbitPreferences
+import com.ai.assistance.operit.data.preferences.OrbitSettings
 import com.ai.assistance.operit.data.model.ChatMessageLocatorPreview
 import com.ai.assistance.operit.data.model.ChatTodo
 import com.ai.assistance.operit.data.model.forSelectedModel
@@ -106,6 +110,7 @@ import com.ai.assistance.operit.services.core.ComposerSubmission
 import com.ai.assistance.operit.data.model.InputProcessingState
 import com.ai.assistance.operit.data.model.WorkspaceRenameResult
 import com.ai.assistance.operit.services.ChatServiceCore
+import com.ai.assistance.operit.services.core.submitEditedQuestion
 import com.ai.assistance.operit.services.ChatServiceUiBridge
 import com.ai.assistance.operit.services.EmptyChatServiceUiBridge
 import com.ai.assistance.operit.ui.features.chat.util.MessageImageGenerator
@@ -115,6 +120,11 @@ enum class ChatHistoryDisplayMode {
     BY_CHARACTER_CARD,
     BY_FOLDER,
     CURRENT_CHARACTER_ONLY
+}
+
+internal fun OrbitSettings.allowsDeveloperEdit(chatId: String): Boolean {
+    val owner = active ?: return false
+    return developerMode && !owner.deleting && orbitForChat(chatId) == owner && ownerForChat(chatId) == owner
 }
 
 class ChatViewModel(private val context: Context) : ViewModel() {
@@ -558,6 +568,8 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     val errorMessage: StateFlow<String?> by lazy { uiStateDelegate.errorMessage }
     val popupMessage: StateFlow<String?> by lazy { uiStateDelegate.popupMessage }
     val toastEvent: StateFlow<String?> by lazy { uiStateDelegate.toastEvent }
+    internal val chatNotices get() = uiStateDelegate.chatNotices
+    internal fun dismissChatNotice(chatId: String, message: String) = uiStateDelegate.dismissChatNotice(chatId, message)
     /** The permission choice as one of the slider's five stops; the level comes with it. */
     val masterPermissionStop: StateFlow<ToolPermissionStop> by lazy {
         uiStateDelegate.masterPermissionStop
@@ -967,12 +979,14 @@ class ChatViewModel(private val context: Context) : ViewModel() {
                         if (targetChatId != null) {
                             messageProcessingDelegate.setInputProcessingStateForChat(
                                 targetChatId,
-                                InputProcessingState.Summarizing(context.getString(R.string.chat_summarizing_memory))
+                                InputProcessingState.Summarizing(context.getString(R.string.chat_summarizing_memory),
+                                    messageCoordinationDelegate.manualCompactRun?.takeIf { it.chatId == targetChatId })
                             )
                         }
                     } else if (::messageProcessingDelegate.isInitialized) {
                         val currentChatId = chatHistoryDelegate.currentChatId.value
                         if (currentChatId != null) {
+                            if (messageCoordinationDelegate.manualCompactRun?.chatId == currentChatId) return@collect
                             messageProcessingDelegate.setInputProcessingStateForChat(currentChatId, state)
                         }
                     }
@@ -1839,9 +1853,10 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     fun rewindAndResendMessage(
         chatId: String, timestamp: Long, originalContent: String, editedContent: String,
         tail: com.ai.assistance.operit.data.dao.ChatContentDao.TailMark?, admissionAllowed: () -> Boolean,
+        developerResult: ((Boolean) -> Unit)? = null,
     ) {
         invalidateCurrentComposerPrediction()
-        fun rejected() = refuseEditResend(chatId, editedContent)
+        fun rejected() = developerResult?.invoke(false) ?: refuseEditResend(chatId, editedContent)
         val submission = messageCoordinationDelegate.captureComposerSubmission(chatId)
         val generation = chatHistoryDelegate.selectionGeneration.value
         fun canEdit() = admissionAllowed() && chatHistoryDelegate.selectionGeneration.value == generation &&
@@ -1851,15 +1866,82 @@ class ChatViewModel(private val context: Context) : ViewModel() {
             rejected()
             return
         }
-        messageCoordinationDelegate.trySendCapturedComposerMessage(
-            // The message box's own text is not the edit: it stays (it may be another edit sent back there).
-            submission.withText(editedContent, takeDraftText = false),
-            admissionAllowed = ::canEdit,
-            onComposerResult = { accepted -> if (!accepted) rejected() },
-            turnOptions = com.ai.assistance.operit.data.model.ChatTurnOptions(
-                replacedUserMessage = com.ai.assistance.operit.data.model.EditedUserMessage(timestamp, originalContent, tail),
-            ),
-        )
+        val edit = EditedUserMessage(timestamp, originalContent, tail,
+            orbitDeveloperAdmission = admissionAllowed.takeIf { developerResult != null })
+        messageCoordinationDelegate.submitEditedQuestion(
+            submission, edit, editedContent, ::canEdit,
+        ) { accepted ->
+            if (!accepted) rejected()
+            else if (developerResult != null) {
+                viewModelScope.launch { refreshFloatingHistory(chatId) }
+                developerResult(true)
+            }
+        }
+    }
+
+    private suspend fun refreshFloatingHistory(chatId: String) {
+        chatRuntimeHolder.floatingCore.value?.takeIf { it.currentChatId.value == chatId }
+            ?.getChatHistoryDelegate()?.reloadAfterDeveloperEdit(chatId)
+    }
+
+    internal fun ownsDeveloperChat(chatId: String): Boolean =
+        OrbitPreferences.getInstance(context).snapshot.allowsDeveloperEdit(chatId) &&
+            composerReady(chatId) && !isCurrentTranscriptReadOnly()
+
+    /** A resend owns the main core's preparation and loading state once admitted. */
+    internal fun developerChatAvailable(chatId: String, sending: Boolean = false): Boolean =
+        ownsDeveloperChat(chatId) && (sending || !mainChatCore.isChatBusy(chatId)) &&
+            !CollaborationCoordinator.hasActiveWorkers(chatId) &&
+            chatRuntimeHolder.floatingCore.value?.isChatBusy(chatId) != true
+
+    internal suspend fun developerWorkersIdle(chatId: String): Boolean =
+        !AppDatabase.getDatabase(context).subagentRunDao().hasActiveDescendant(chatId)
+
+    internal suspend fun developerQuestion(chatId: String): ChatMessage? {
+        val at = AppDatabase.getDatabase(context).messageDao().latestReplayableQuestion(chatId) ?: return null
+        return com.ai.assistance.operit.data.repository.ChatHistoryManager.getInstance(context)
+            .loadChatMessagesByTimestamps(chatId, listOf(at)).singleOrNull()
+    }
+
+    internal suspend fun isLatestDeveloperReply(chatId: String, timestamp: Long): Boolean =
+        AppDatabase.getDatabase(context).messageDao().latestTurnRow(chatId) == timestamp
+
+    /** A null content deletes one row. A confirmed tail instead rolls back to the user draft. */
+    internal suspend fun editDeveloperMessage(
+        chatId: String, source: ChatMessage, content: String?,
+        rollback: com.ai.assistance.operit.data.dao.ChatContentDao.TailMark?,
+        visible: () -> Boolean,
+    ): Boolean {
+        invalidateCurrentComposerPrediction(chatId)
+        fun allowed() = visible() && developerChatAvailable(chatId)
+        suspend fun afterCommit() = withContext(kotlinx.coroutines.NonCancellable) {
+            if (rollback != null) {
+                val plain = withContext(Dispatchers.Default) { XmlTagStripper.stripXmlLikeTags(source.content) }
+                keepEditDraft(chatId, plain)
+                showToast(context.getString(R.string.orbit_dev_rolled_back))
+            } else if (content != null) showToast(context.getString(R.string.chat_message_updated))
+            refreshFloatingHistory(chatId)
+            withContext(Dispatchers.Default) {
+                try {
+                    messageCoordinationDelegate.refreshStableContextWindow(chatId)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AppLogger.e(TAG, "Failed to refresh edited Orbit context", e)
+                }
+                Unit
+            }
+        }
+        return messageCoordinationDelegate.editIdleOrbitHistory(chatId, ::allowed, ::afterCommit) {
+            if (rollback != null) {
+                val edit = EditedUserMessage(source.timestamp, source.content, rollback, ::allowed)
+                chatHistoryDelegate.replaceEditedUserMessage(chatId, edit, replacement = null)
+            } else {
+                val edited = if (content == null) source else source.copy(content = content, contentStream = null)
+                val deleted = if (content == null) setOf(source.timestamp) else emptySet()
+                chatHistoryDelegate.saveMemoryEdit(chatId, edited, emptyList(), deleted, source, ::allowed)
+            }
+        }
     }
 
     /** An edit-and-resend that did not go: the edit waits in [chatId]'s message box, said once. */
@@ -2077,6 +2159,22 @@ class ChatViewModel(private val context: Context) : ViewModel() {
 
     fun sendUserMessage(promptFunctionType: PromptFunctionType = PromptFunctionType.CHAT) {
         sendComposerMessage(currentChatId.value, promptFunctionType)
+    }
+
+    internal fun submitMainComposerDraft(chatId: String?, orbitDeveloperMode: Boolean, queueBlocked: Boolean, send: () -> Unit) {
+        val draft = userMessage.value.text
+        messageCoordinationDelegate.submitComposerDraft(
+            chatId, draft, orbitDeveloperMode,
+            busy = { queueBlocked || mainChatCore.isChatBusy(it) || chatRuntimeHolder.floatingCore.value?.isChatBusy(it) == true },
+            clearCommand = {
+                // A command consumes just its text. Keep attachments and quoted messages for the next send.
+                if (currentChatId.value == chatId && userMessage.value.text == draft) {
+                    messageProcessingDelegate.updateUserMessage(TextFieldValue(""))
+                    hideMentionSuggestionPanel()
+                }
+            },
+            send = send,
+        )
     }
 
     internal fun captureComposerClick(chatId: String?): MainComposerClick? {
@@ -2612,6 +2710,7 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     fun cancelMessage(chatId: String) {
         invalidateCurrentComposerPrediction(chatId)
         if (::messageCoordinationDelegate.isInitialized) {
+            if (messageCoordinationDelegate.cancelManualCompactIfRunning(chatId)) return
             messageCoordinationDelegate.cancelSummaryForChat(chatId)
         }
         messageProcessingDelegate.cancelMessage(chatId)

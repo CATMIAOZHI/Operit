@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="orbit_appearance_title">Appearance</string>
-    <string name="orbit_appearance_note">Chat colors, avatar size, and display mode</string>
+    <string name="orbit_appearance_note">Chat colors, avatar size, display mode, and detailed activity</string>
+    <string name="orbit_appearance_run_status">Detailed activity</string>
+    <string name="orbit_appearance_run_status_note">Replace the typing dots at the bottom of the chat with what Orbit is doing, including which tools it’s using.</string>
     <string name="orbit_appearance_palette">Chat theme</string>
     <string name="orbit_appearance_avatar_size">Avatar size</string>
     <string name="orbit_appearance_mode">Mode</string>

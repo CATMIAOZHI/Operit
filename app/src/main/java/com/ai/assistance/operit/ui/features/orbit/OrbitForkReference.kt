@@ -24,11 +24,11 @@ import com.ai.assistance.operit.features.orbit.OrbitChatFork
 import java.text.DateFormat
 import java.util.Date
 
-/** Supplied only by the main Orbit chat; developer and other chats cannot fork through this menu. */
+/** Supplied in writable Orbit chats outside the developer view. */
 val LocalOrbitForkMessage = compositionLocalOf<((ChatMessage) -> Unit)?> { null }
 
 @Composable
-internal fun OrbitForkReference(origin: OrbitChatOrigin, onOpenMain: () -> Unit) {
+internal fun OrbitForkReference(origin: OrbitChatOrigin, sideTitle: String?, onOpenSource: () -> Unit) {
     val context = LocalContext.current
     val english = !androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language.startsWith("zh")
     key(origin, english) {
@@ -37,10 +37,12 @@ internal fun OrbitForkReference(origin: OrbitChatOrigin, onOpenMain: () -> Unit)
         }
         val time = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(origin.messageId))
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background.copy(alpha = 0.94f))
-            .clickable(onClick = onOpenMain).padding(horizontal = 24.dp, vertical = 6.dp)) {
-            Text(stringResource(R.string.orbit_fork_origin, time),
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(excerpt ?: stringResource(R.string.orbit_fork_open_main),
+            .clickable(onClick = onOpenSource).padding(horizontal = 24.dp, vertical = 6.dp)) {
+            Text(if (sideTitle == null) stringResource(R.string.orbit_fork_origin, time)
+                else stringResource(R.string.orbit_fork_side_origin, sideTitle, time),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(excerpt ?: stringResource(R.string.orbit_fork_open_source),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

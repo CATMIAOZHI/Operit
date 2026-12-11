@@ -1,0 +1,1 @@
+- Critically assess if new work items are required of you outside your active task and keep track of active and new work in your todo list. You can use `todowrite` to keep track of active and new tasks so you don't forget or miss out on active tasks.

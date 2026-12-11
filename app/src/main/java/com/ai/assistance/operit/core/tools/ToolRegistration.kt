@@ -81,11 +81,13 @@ fun registerAllTools(handler: AIToolHandler, context: Context) {
             executor = ReadingCompanionSubagentTools::execute,
         )
     }
-    handler.registerTool(
-        name = ChatTodoTool.NAME,
-        descriptionGenerator = { context.getString(R.string.toolreg_todowrite_desc) },
-        executor = { tool -> ChatTodoTool.execute(context, tool) },
-    )
+    if (ChatTodoTool.ENABLED) {
+        handler.registerTool(
+            name = ChatTodoTool.NAME,
+            descriptionGenerator = { context.getString(R.string.toolreg_todowrite_desc) },
+            executor = { tool -> ChatTodoTool.execute(context, tool) },
+        )
+    }
     // Only shown to the model inside an Orbit chat (see OrbitTools.visibility); the executor
     // checks the calling chat again.
     handler.registerTool(

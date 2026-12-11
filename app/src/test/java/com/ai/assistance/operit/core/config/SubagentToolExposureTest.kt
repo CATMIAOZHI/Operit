@@ -1,5 +1,7 @@
 package com.ai.assistance.operit.core.config
 
+import com.ai.assistance.operit.core.tools.ChatTodoTool
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -108,6 +110,19 @@ class SubagentToolExposureTest {
 
     @Test
     fun todoIsAvailableToEachAgentAndUsesJsonStringSchema() {
+        if (!ChatTodoTool.ENABLED) {
+            for (includeSubagents in listOf(true, false)) {
+                val categories = SystemToolPrompts.getAllCategoriesEn(includeSubagentTools = includeSubagents) +
+                    SystemToolPrompts.getAllCategoriesCn(includeSubagentTools = includeSubagents)
+                assertFalse(categories.any { category -> category.tools.any { it.name == TODO_TOOL_NAME } })
+            }
+            for (english in listOf(true, false)) {
+                assertFalse(SystemToolPrompts.getManageableToolPrompts(english).any { it.name == TODO_TOOL_NAME })
+            }
+            assertFalse(SystemToolPrompts.generateToolsPromptCn().contains(TODO_TOOL_NAME))
+            assertFalse(SystemToolPrompts.generateToolsPromptEn().contains(TODO_TOOL_NAME))
+            return
+        }
         val englishTodo =
             SystemToolPrompts.getAIAllCategoriesEn()
                 .flatMap { it.tools }

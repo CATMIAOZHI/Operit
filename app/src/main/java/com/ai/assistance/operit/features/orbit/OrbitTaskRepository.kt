@@ -11,7 +11,11 @@ import java.util.UUID
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-class OrbitTaskRepository(private val context: Context) {
+class OrbitTaskRepository(
+    private val context: Context,
+    /** Only a committed write, never an unchanged request or a replay of a create. */
+    private val onTaskSaved: suspend (id: String, title: String) -> Unit = { _, _ -> },
+) {
     val dao = AppDatabase.getDatabase(context).orbitTaskDao()
 
     /** Calendar tasks follow local time; elapsed intervals and one-off deadlines keep their instant. */
@@ -177,7 +181,7 @@ class OrbitTaskRepository(private val context: Context) {
             if (kind == OrbitWatchSources.KIND && OrbitWatchSources.isScript(source)) "PAUSED" else "ACTIVE", 1, firstRun,
             "", "", now, now, scheduleMode, goalId, triggerTaskId, sourceArtifactVersionId, rule, timeoutMinutes,
             useSubagent = useSubagent, modelRole = modelRole)
-        OrbitExecutionGate.serialized {
+        val inserted = OrbitExecutionGate.serialized {
             val current = OrbitPreferences.getInstance(context).current().orbits.firstOrNull { it.id == orbit.id && !it.deleting }
             checkNotNull(current) { "This Orbit no longer exists" }
             if (chosenChat) require(reportChatId in current.talkChatIds &&
@@ -188,7 +192,7 @@ class OrbitTaskRepository(private val context: Context) {
                 .getChatById(reportChatId) != null) { "That chat no longer exists; pick another from orbit_chat list" }
             // The WeChat channel is only for talking in WeChat; a task is never sent there on purpose.
             if (chosenChat) check(reportChatId !in OrbitWeixin.channelChats(context, orbit.id)) { WEIXIN_TARGET }
-            if (dao.task(id) != null) return@serialized
+            if (dao.task(id) != null) return@serialized false
             // Inside the gate, so two calls at once cannot both find the book free.
             if (kind == OrbitWatchSources.KIND && OrbitReadingWatch.isReading(source)) {
                 OrbitReadingWatch.requireOnlyWatch(dao, orbit.id, source, except = id)
@@ -205,7 +209,9 @@ class OrbitTaskRepository(private val context: Context) {
                 "No artifact version $sourceArtifactVersionId in this Orbit; check orbit_artifact list"
             }
             dao.insertSubscribedTask(task, now)
+            true
         }
+        if (inserted) onTaskSaved(id, task.title)
         OrbitTaskScheduler.reschedule(context)
         return checkNotNull(dao.task(id))
     }
@@ -263,6 +269,7 @@ class OrbitTaskRepository(private val context: Context) {
                 updatedAt = now), task.version, task.state)
         }
         if (changed) {
+            onTaskSaved(task.id, task.title)
             OrbitBrowserControl.release(task.id)
             if (task.kind == "DAILY") OrbitPreferences.getInstance(context).setProactiveEnabled(targetState == "ACTIVE", orbitId)
             OrbitTaskRunner.cancelTask(task.id)
@@ -315,8 +322,14 @@ class OrbitTaskRepository(private val context: Context) {
             dao.updateChat(task.id, task.version, task.state, chatId, System.currentTimeMillis())
         }
         // Results that were waiting out a busy old chat can go to the new one now.
-        if (moved) OrbitTaskScheduler.reschedule(context, syncPlaces = false)
-        return moved
+        if (moved) {
+            onTaskSaved(task.id, task.title)
+            OrbitTaskScheduler.reschedule(context, syncPlaces = false)
+        }
+        // Concurrent moves do not bump the version. An identical move already applied is a no-op.
+        return moved || dao.task(task.id)?.let {
+            it.version == task.version && it.state == task.state && it.chatId == chatId
+        } == true
     }
 
     suspend fun edit(task: OrbitTaskEntity, title: String, instruction: String, source: String,
@@ -373,9 +386,14 @@ class OrbitTaskRepository(private val context: Context) {
         // going and settles as usual, so a one-off task is never run twice for a new title.
         if (!timingChanged && scheduleMode == task.scheduleMode && instruction == task.instruction &&
             source == task.source && useSubagent == task.useSubagent) {
-            return OrbitExecutionGate.serialized {
+            val saved = OrbitExecutionGate.serialized {
                 dao.updateLabels(task.id, task.version, task.state, title, notifyPolicy, modelRole, timeoutMinutes, now) == 1
             }
+            if (saved) onTaskSaved(task.id, title)
+            return saved || dao.task(task.id)?.let {
+                it.version == task.version && it.state == task.state && it.title == title &&
+                    it.notifyPolicy == notifyPolicy && it.modelRole == modelRole && it.timeoutMinutes == timeoutMinutes
+            } == true
         }
         val nextRun = if (task.kind == OrbitGeofence.KIND) 0L else if (!timingChanged && source == task.source) task.nextRunAt else when (scheduleMode) {
             "ONCE" -> maxOf(runAt ?: task.nextRunAt, now)
@@ -402,6 +420,7 @@ class OrbitTaskRepository(private val context: Context) {
                 updatedAt = now), task.version, expectedState = task.state)
         }
         if (changed) {
+            onTaskSaved(task.id, title)
             // The run in progress was fenced out: its turn already in the chat stops too, so the old
             // version cannot go on using tools while the new one runs.
             OrbitTaskRunner.cancelTask(task.id)

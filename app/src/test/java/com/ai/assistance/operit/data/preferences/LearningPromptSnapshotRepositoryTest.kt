@@ -50,6 +50,8 @@ class LearningPromptSnapshotRepositoryTest {
         fun build(version: String) = LearningPromptSnapshotRepository(folder.root, "chat", version)
         build("1").bindMemoryScope("global")
         assertEquals("old tools", build("1").bindSystem("old tools", emptyMap()))
+        assertEquals("old tools", build("1").latestSystem()?.system)
+        assertNull(build("2").latestSystem())
         build("2").bindMemoryScope("global")
         assertEquals("new tools", build("2").bindSystem("new tools", emptyMap()))
         build("2").beginEpoch("summary")

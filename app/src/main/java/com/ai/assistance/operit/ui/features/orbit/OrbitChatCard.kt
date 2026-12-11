@@ -53,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -73,6 +74,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.ai.assistance.operit.R
+import com.ai.assistance.operit.data.dao.OrbitTaskCardRow
+import com.ai.assistance.operit.data.dao.OrbitTaskDao
+import com.ai.assistance.operit.data.db.AppDatabase
 import com.ai.assistance.operit.features.orbit.OrbitChatCards
 import com.ai.assistance.operit.features.orbit.OrbitFiles
 import com.ai.assistance.operit.features.orbit.OrbitReactions
@@ -81,6 +85,7 @@ import com.ai.assistance.operit.ui.common.ZoomBox
 import com.ai.assistance.operit.ui.common.ZoomState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -114,6 +119,7 @@ fun OrbitChatCard(source: String) {
             // Keyed by the card, so a reused slot never keeps showing an earlier card.
             androidx.compose.runtime.key(source) { VerifiedVaultCard(source, card) }
         OrbitChatCards.IMAGE, OrbitChatCards.FILE -> AttachmentCard(card)
+        OrbitChatCards.TASK -> key(source) { TaskChatCard(card) }
         OrbitChatCards.APPROVAL -> OrbitApprovalCard(card)
         OrbitChatCards.PERMISSION -> OrbitPermissionCard(card)
         OrbitChatCards.CHATGPT_LOGIN -> ChatGptLoginCard(card)
@@ -130,8 +136,101 @@ private val inAppKinds = setOf(
     OrbitChatCards.VAULT_LOGIN, OrbitChatCards.VAULT_KEY, OrbitChatCards.VAULT_OAUTH,
     OrbitChatCards.APPROVAL, OrbitChatCards.PERMISSION, OrbitChatCards.CHATGPT_LOGIN,
     OrbitChatCards.ACCOUNT_LOGIN, OrbitChatCards.SPEECH_SETTINGS, OrbitChatCards.WEIXIN_LOGIN,
-    OrbitChatCards.DATA_EXPORT, OrbitChatCards.OPEN_PAGE,
+    OrbitChatCards.DATA_EXPORT, OrbitChatCards.OPEN_PAGE, OrbitChatCards.TASK,
 )
+
+/** All cards on screen, including repeated references to the same task, share one Room observer. */
+internal class OrbitTaskCardIndex {
+    val references = mutableStateMapOf<String, Int>()
+    val rows = mutableStateMapOf<String, OrbitTaskCardRow?>()
+}
+
+@Composable
+internal fun rememberTaskCardIndex(orbitId: String): OrbitTaskCardIndex {
+    val context = LocalContext.current
+    val index = remember(orbitId) { OrbitTaskCardIndex() }
+    LaunchedEffect(index) {
+        snapshotFlow { index.references.keys.toList() }.collectLatest { ids ->
+            if (ids.isEmpty()) return@collectLatest
+            val dao = AppDatabase.getDatabase(context).orbitTaskDao()
+            // Keep a small warm set for cards just scrolled away. Drop it on leaving this Orbit.
+            if (index.rows.size > 128) index.rows.keys.retainAll(ids.toHashSet())
+            kotlinx.coroutines.coroutineScope {
+                for (batch in ids.chunked(900)) launch {
+                    dao.observeTaskCards(orbitId, batch).collect { tasks ->
+                        val byId = tasks.associateBy { it.id }
+                        batch.forEach { index.rows[it] = byId[it] }
+                    }
+                }
+            }
+        }
+    }
+    return index
+}
+
+@Composable
+private fun TaskChatCard(card: JSONObject) {
+    val host = LocalOrbitMessageHost.current ?: return
+    val context = LocalContext.current
+    val id = card.optString("task_id")
+    val scope = rememberCoroutineScope()
+    val index = host.taskCards
+    DisposableEffect(index, id) {
+        index.references[id] = (index.references[id] ?: 0) + 1
+        onDispose {
+            val remaining = index.references.getValue(id) - 1
+            if (remaining > 0) index.references[id] = remaining else index.references.remove(id)
+        }
+    }
+    val current = index.rows[id]
+    val loading = id !in index.rows
+    val next = current?.nextAt
+    val subtitle = when {
+        loading -> "…"
+        current == null -> stringResource(R.string.orbit_task_card_deleted)
+        current.state != "ACTIVE" || next == null -> taskState(current.state)
+        else -> remember(next, androidx.compose.ui.platform.LocalConfiguration.current) {
+            java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+                .format(java.util.Date(next))
+        }
+    }
+    val title = if (loading) stringResource(R.string.orbit_tasks_title) else current?.title ?: card.optString("title")
+    TaskChatCardRow(title, subtitle) {
+        scope.launch {
+            openTaskCard(AppDatabase.getDatabase(context).orbitTaskDao(), host.orbitId, id, host.openTask) {
+                Toast.makeText(context, R.string.orbit_task_missing, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+}
+
+/** Recheck ownership and existence on tap, including taps before the first observation. */
+internal suspend fun openTaskCard(
+    dao: OrbitTaskDao, orbitId: String, id: String, open: (String) -> Unit, missing: () -> Unit,
+) {
+    if (dao.observeTaskCards(orbitId, listOf(id)).first().isEmpty()) missing() else open(id)
+}
+
+@Composable
+private fun TaskChatCardRow(title: String, subtitle: String, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.widthIn(max = 280.dp).fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(12.dp))
+            .orbitCardGestures(onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(orbitIcon("calendar-clock"), null, Modifier.size(24.dp), tint = colors.onSurface)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = colors.onSurface, style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(8.dp))
+        Icon(orbitIcon("chevron-right"), null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+    }
+}
 
 /** Cards already checked, so scrolling back to one shows it at once. */
 private val verifiedVaultCards = android.util.LruCache<String, Result<OrbitVault.Request?>>(64)

@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="orbit_run_calling">Using %1$s</string>
+    <string name="orbit_run_calling_many">Using %2$d tools including %1$s</string>
+    <string name="orbit_run_calling_count">Using %1$d tools</string>
+    <string name="orbit_run_wait_agents">Waiting for subagents</string>
+    <string name="orbit_run_wait_browser">Waiting for you to return browser control</string>
+    <string name="orbit_run_read_file">Read File</string>
+    <string name="orbit_run_write_file">Write File</string>
     <string name="orbit_chats_pin">Pin</string>
     <string name="orbit_chats_unpin">Unpin</string>
     <string name="orbit_chats_pinned">Pinned</string>

@@ -507,6 +507,8 @@ object AIServiceFactory {
                     enableGoogleSearch = config.enableGoogleSearch,
                     enableInteractions = config.enableGeminiInteractions,
                     configurationId = config.id,
+                    interactionGeneration = config.geminiInteractionGeneration,
+                    loadInteractionConfig = modelConfigManager::getModelConfig,
                     supportsVision = supportsVision,
                     supportsAudio = supportsAudio,
                     supportsVideo = supportsVideo,

@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.ui.features.chat.components
 
 import com.ai.assistance.operit.ui.features.orbit.OrbitAwareAlertDialog
+import com.ai.assistance.operit.ui.features.orbit.LocalOrbitChatAppearance
 import com.ai.assistance.operit.ui.features.orbit.orbitDismissLayer
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
@@ -462,7 +463,7 @@ fun ChatScreenContent(
         inner
     } else outerPreparing
     // The floating window may be showing the same core. Its physical page stays intact while the
-    // read-only developer view also shows the final answer of a process cut by that page.
+    // developer view also shows the final answer of a process cut by that page.
     val displayedRows = if (developerView) key(currentChatId) {
         val timestamps = remember(chatHistory) { chatHistory.mapTo(hashSetOf()) { it.timestamp } }
         val missing = remember(timestamps, processMetadata) {
@@ -470,8 +471,9 @@ fun ChatScreenContent(
         }
         if (missing.isEmpty()) chatHistory else {
             val manager = remember(context) { ChatHistoryManager.getInstance(context) }
+            val reload by actualViewModel.historyReload.collectAsState()
             val finals by key(missing) {
-                produceState(emptyList<ChatMessage>(), processMetadata) {
+                produceState(emptyList<ChatMessage>(), processMetadata, reload) {
                     value = manager.loadChatMessagesByTimestamps(currentChatId, missing)
                 }
             }
@@ -540,7 +542,9 @@ fun ChatScreenContent(
     }
 
     val activeRunStartedAt by actualViewModel.activeRunStartedAt.collectAsState()
-    val userWaitingChatIds by actualViewModel.userWaitingChatIds.collectAsState()
+    val orbitUserWaiting = if (LocalOrbitChatLook.current && !LocalOrbitChatAppearance.current.detailedRunStatus) {
+        currentChatId in actualViewModel.userWaitingChatIds.collectAsState().value
+    } else false
     val summaryHeldSends by actualViewModel.summaryHeldSends.collectAsState()
     // Messages handed to Orbit's running turn: shown as sent at once, until their chat rows are in.
     val pendingQueueStates by actualViewModel.pendingMessageQueueStates.collectAsState()
@@ -574,7 +578,17 @@ fun ChatScreenContent(
             }
         }
     } else null
+    val developerActions = if (developerView && !readOnlyTranscript && expectedChatId == currentChatId &&
+        LocalOrbitReadOnlyChannel.current == null && com.ai.assistance.operit.ui.main.components.LocalIsCurrentScreen.current &&
+        com.ai.assistance.operit.ui.features.chat.screens.LocalOrbitDeveloperMode.current &&
+        actualViewModel.ownsDeveloperChat(currentChatId)
+    ) key(actualViewModel, currentChatId) {
+        val lastReply = remember(displayedRows, hasNewerDisplayHistory) { lastOrbitReply(displayedRows, hasNewerDisplayHistory) }
+        val reload by actualViewModel.historyReload.collectAsState()
+        rememberOrbitDeveloperActions(currentChatId, actualViewModel, lastReply, reload, onAutoScrollToBottomChange)
+    } else null
     androidx.compose.runtime.CompositionLocalProvider(
+        LocalOrbitDeveloperActions provides developerActions,
         com.ai.assistance.operit.ui.common.dynamicui.LocalDynamicUiSubmit provides
             if (transcriptLocked) null else { owner, text -> actualViewModel.submitDynamicUi(owner, text, admissionAllowed) },
         com.ai.assistance.operit.ui.features.orbit.LocalOrbitOptionSend provides
@@ -595,7 +609,7 @@ fun ChatScreenContent(
                         currentChatId = currentChatId,
                         isLoading = isLoading,
                         activeRunStartedAt = activeRunStartedAt[currentChatId],
-                        orbitUserWaiting = currentChatId in userWaitingChatIds,
+                        orbitUserWaiting = orbitUserWaiting,
                         summaryHeldSend = summaryHeldSends[currentChatId],
                         steeringSends = steeringSends,
                         enableDialogs = enableMessageDialogs && !readOnlyTranscript,
@@ -747,7 +761,7 @@ fun ChatScreenContent(
                         currentChatId = currentChatId,
                         isLoading = isLoading,
                         activeRunStartedAt = activeRunStartedAt[currentChatId],
-                        orbitUserWaiting = currentChatId in userWaitingChatIds,
+                        orbitUserWaiting = orbitUserWaiting,
                         summaryHeldSend = summaryHeldSends[currentChatId],
                         steeringSends = steeringSends,
                         enableDialogs = enableMessageDialogs && !readOnlyTranscript,

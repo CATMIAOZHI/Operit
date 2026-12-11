@@ -16,8 +16,13 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 
 internal object ChatTodoTool {
+    const val ENABLED = false
     const val NAME = "todowrite"
     private const val TAG = "ChatTodoTool"
+
+    fun isDisabled(toolName: String): Boolean = !ENABLED && toolName.trim() == NAME
+
+    fun disabledResult(context: Context): ToolResult = failure(context.getString(R.string.chat_todo_tool_disabled))
 
     fun execute(context: Context, tool: AITool): ToolResult {
         val runtime = ToolExecutionManager.currentToolRuntimeContext()

@@ -1110,12 +1110,14 @@ class ModelConfigManager(
     private fun ModelConfigData.filledForImport(
         catalogs: com.ai.assistance.operit.data.model.ModelAutoConfig.Catalogs?,
     ): ModelConfigData {
-        if (catalogs == null) return this
+        // Restoring a backup must not resurrect an old local continuation.
+        val restored = renewGeminiInteractions()
+        if (catalogs == null) return restored
         return try {
-            with(com.ai.assistance.operit.data.model.ModelAutoConfig) { filled(catalogs) }
+            with(com.ai.assistance.operit.data.model.ModelAutoConfig) { restored.filled(catalogs) }
         } catch (e: Exception) {
             AppLogger.w("ModelConfigManager", "Could not match restored models of $id: ${e.message}")
-            this
+            restored
         }
     }
 

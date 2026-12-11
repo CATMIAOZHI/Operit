@@ -14,10 +14,23 @@ import com.ai.assistance.operit.data.db.AppDatabase
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.ChatMessageDisplayMode
 import com.ai.assistance.operit.data.model.ChatMessageProcessMetadata
+import com.ai.assistance.operit.features.orbit.OrbitChatCards
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 internal val LocalOrbitWindowCardsReady = compositionLocalOf { true }
+
+/** A message steered into a reply has its arrival time in completedAt and no sentAt.
+ * Keep this boundary in sync with ChatContentDao.orbitCardHost and orbitCardSources. */
+internal fun startsOrbitTurn(sender: String, mode: String, sentAt: Long, completedAt: Long): Boolean =
+    sender == "user" && mode != "COLLABORATION_EVENT" && mode != "COLLABORATION_TASK" &&
+        !(mode == "NORMAL" && sentAt == 0L && completedAt > 0L)
+
+internal fun ChatMessage.startsOrbitTurn() = startsOrbitTurn(sender, displayMode.name, sentAt, completedAt)
+
+internal fun List<ChatMessage>.orbitReplyStarted(floor: Long?): Boolean =
+    orbitInCurrentTurn(lastOrNull { it.sender != OrbitChatCards.BACKGROUND_TASK_CARDS }, floor)
+
 internal data class OrbitToolCard(val source: Long, val key: String, val json: String)
 internal data class OrbitWindowHistory(
     val rows: List<ChatMessage>, val cardsReady: Boolean,
@@ -33,13 +46,14 @@ internal class OrbitConfirmedCards {
         val cards = byHost[host] ?: return emptyList()
         // The current page owns every source from its first row on, including a changed variant
         // with no cards. A deleted source or a new user boundary in the known metadata wins too.
-        val firstSource = cards.first().source
+        // A task edited again keeps its position but now belongs to the later source.
+        val firstSource = cards.minOf { it.source }
         val end = metadata.binarySearchBy(host) { it.timestamp }.let { if (it < 0) -it - 2 else it }
         var turnStart = Long.MIN_VALUE
         for (i in end downTo 0) {
             val row = metadata[i]
             if (row.timestamp < firstSource) break
-            if (row.sender == "user") {
+            if (startsOrbitTurn(row.sender, row.displayMode, row.sentAt, row.completedAt)) {
                 turnStart = row.timestamp
                 break
             }
@@ -62,8 +76,8 @@ internal suspend fun readEarlierOrbitCards(dao: ChatContentDao, chatId: String, 
     if (before > Long.MIN_VALUE) {
         for (source in dao.orbitCardSources(chatId, Long.MIN_VALUE, before - 1)) {
             val content = dao.orbitCardContent(chatId, source) ?: continue
-            val cards = OrbitSpeech.splitCards(OrbitSpeech.of(content)).second
-            addAll(OrbitSpeech.keyedCards(source.timestamp, cards))
+            if (source.wakeCard) addAll(OrbitSpeech.savedTaskCards(source.timestamp, content))
+            else addAll(OrbitSpeech.keyedCards(source.timestamp, OrbitSpeech.splitCards(OrbitSpeech.of(content)).second))
         }
     }
 }
@@ -72,10 +86,13 @@ internal suspend fun readEarlierOrbitCards(dao: ChatContentDao, chatId: String, 
 internal suspend fun orbitJumpTimestamp(dao: ChatContentDao, chatId: String, source: Long, piece: String?): Long {
     if (piece == null) {
         val candidate = dao.orbitCardSources(chatId, source, source).firstOrNull() ?: return source
-        val content = dao.orbitCardContent(chatId, candidate) ?: return source
-        val (words, cards) = OrbitSpeech.splitCards(OrbitSpeech.of(content))
-        if (words.isNotBlank() || cards.isEmpty()) return source
-    } else if (!piece.startsWith("card:")) return source
+        if (!candidate.wakeCard) {
+            val content = dao.orbitCardContent(chatId, candidate) ?: return source
+            val (words, cards) = OrbitSpeech.splitCards(OrbitSpeech.of(content))
+            if (words.isNotBlank() || cards.isEmpty()) return source
+        }
+    } else if (!piece.startsWith("card:") ||
+        dao.getMessageRolesAt(chatId, source).any { it.sender == OrbitChatCards.BACKGROUND_TASK_CARDS }) return source
     return dao.orbitCardHost(chatId, source) ?: source
 }
 
@@ -130,10 +147,11 @@ private fun rememberOrbitPageHistory(
         var last: Long? = null
         var beforeUser = true
         for (message in messages) {
-            if (message.sender == "user") {
+            if (message.startsOrbitTurn()) {
                 beforeUser = false
                 last = null
-            } else if (message.sender == "ai" && !message.displayMode.isCollaborationEvent &&
+            } else if ((message.sender == "ai" || message.sender == OrbitChatCards.WAKE_TASK_CARD) &&
+                !message.displayMode.isCollaborationEvent &&
                 message.displayMode != ChatMessageDisplayMode.HIDDEN_PLACEHOLDER) {
                 if (beforeUser) first = message.timestamp
                 last = message.timestamp

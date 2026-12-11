@@ -1,6 +1,8 @@
 package com.ai.assistance.operit.data.preferences
 
 import android.content.Context
+import com.ai.assistance.operit.BuildConfig
+import com.ai.assistance.operit.core.tools.ChatTodoTool
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -15,7 +17,7 @@ import org.json.JSONObject
 /** A persisted prefix belongs to exactly one chat. Tool reads remain fresh history entries. */
 class LearningPromptSnapshotRepository internal constructor(root: File, chatId: String,
     /** The app build a prefix was made by. Tool descriptions and built-in rules change with it. */
-    private val appVersion: String = "${com.ai.assistance.operit.BuildConfig.VERSION_CODE}:${com.ai.assistance.operit.BuildConfig.VERSION_NAME}") {
+    private val appVersion: String = "${BuildConfig.VERSION_CODE}:${BuildConfig.VERSION_NAME}:todo=${ChatTodoTool.ENABLED}") {
     constructor(context: Context, chatId: String) : this(File(context.filesDir,"learning_prompt_snapshots"),chatId)
     companion object {
         private class SnapshotFile(val mutex: Mutex = Mutex(), var generation: Long = 0)
@@ -164,7 +166,9 @@ class LearningPromptSnapshotRepository internal constructor(root: File, chatId: 
      */
     suspend fun latestSystem(roleCardId: String? = null): SavedSystem? = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val systems = read().optJSONObject("_systems") ?: return@withLock null
+            val data = read()
+            if (data.optString("_app_version") != appVersion) return@withLock null
+            val systems = data.optJSONObject("_systems") ?: return@withLock null
             // Lane: roleCard|proxyCard|promptFunctionType|groupHint.
             fun isTextChat(lane: String) = lane.split('|').let {
                 (roleCardId == null || it.getOrNull(0) == roleCardId) &&

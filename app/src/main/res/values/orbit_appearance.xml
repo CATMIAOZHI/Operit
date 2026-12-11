@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="orbit_appearance_title">外观</string>
-    <string name="orbit_appearance_note">聊天配色、头像大小和显示模式</string>
+    <string name="orbit_appearance_note">聊天配色、头像大小、显示模式和详细运行状态</string>
+    <string name="orbit_appearance_run_status">详细运行状态</string>
+    <string name="orbit_appearance_run_status_note">将聊天底部的三点气泡换成「正在思考」「正在调用网络搜索」等提示。</string>
     <string name="orbit_appearance_palette">聊天主题</string>
     <string name="orbit_appearance_avatar_size">头像大小</string>
     <string name="orbit_appearance_mode">模式</string>

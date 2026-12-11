@@ -34,6 +34,7 @@ import com.ai.assistance.operit.core.chat.hooks.toPromptTurns
 import com.ai.assistance.operit.core.chat.hooks.toRoleContentPairs
 import com.ai.assistance.operit.core.application.ActivityLifecycleManager
 import com.ai.assistance.operit.core.tools.AIToolHandler
+import com.ai.assistance.operit.core.tools.ChatTodoTool
 import com.ai.assistance.operit.core.tools.StringResultData
 import com.ai.assistance.operit.core.tools.ToolExecutionLimits
 import com.ai.assistance.operit.core.tools.packTool.PackageManager
@@ -530,6 +531,8 @@ class EnhancedAIService private constructor(
 
     private data class MessageExecutionContext(
         val executionId: Int,
+        /** Collaboration agents have their own chat, whose wait can block their parent. */
+        val reportChatActivity: Boolean,
         val dynamicUiRunId: String = java.util.UUID.randomUUID().toString(),
         val streamBuffer: StringBuilder = StringBuilder(),
         val roundManager: ConversationRoundManager = ConversationRoundManager(),
@@ -1752,6 +1755,7 @@ class EnhancedAIService private constructor(
             val execContext =
                 MessageExecutionContext(
                     executionId = nextExecutionContextId.incrementAndGet(),
+                    reportChatActivity = !isSubTask || options.collaborationInput,
                     conversationHistory = chatHistory.toMutableList(),
                     eventChannel = eventChannel,
                     onToolExecutionBoundary = options.onToolExecutionBoundary,
@@ -2190,10 +2194,11 @@ class EnhancedAIService private constructor(
                                 if (isFirstChunk) {
                                     // 先记到达时间，再切主线程更新状态，免得把主线程排队算成模型慢。
                                     perf.firstChunk()
-                                    if (!isSubTask) {
-                                    withContext(Dispatchers.Main) {
-                                        _inputProcessingState.value =
-                                                InputProcessingState.Receiving(context.getString(R.string.enhanced_receiving_response))
+                                    if (execContext.reportChatActivity) {
+                                        withContext(Dispatchers.Main) {
+                                            _inputProcessingState.value = InputProcessingState.Receiving(
+                                                context.getString(R.string.enhanced_receiving_response), execContext.samplingSavepoint,
+                                            )
                                         }
                                     }
                                     isFirstChunk = false
@@ -3002,12 +3007,29 @@ class EnhancedAIService private constructor(
         val startTime = messageTimingNow()
 
         val isolatedToolNames = context.isolatedToolPrompts?.mapTo(linkedSetOf()) { it.name }
-        if (isolatedToolNames != null && toolInvocations.any { it.tool.name !in isolatedToolNames }) {
+        if (isolatedToolNames != null && toolInvocations.any {
+                it.tool.name !in isolatedToolNames || ChatTodoTool.isDisabled(resolveToolDisplayName(it.tool))
+            }) {
             AppLogger.w(
                 TAG,
                 "Isolated turn produced an unexposed tool call; refusing execution: " +
                     toolInvocations.map { it.tool.name },
             )
+            // Isolated turns stop on an unexposed call. Report the disabled tool before ending
+            // the turn and keep the whole batch out of the executor.
+            for (call in toolInvocations) {
+                if (!ChatTodoTool.isDisabled(resolveToolDisplayName(call.tool))) continue
+                val result = ChatTodoTool.disabledResult(this@EnhancedAIService.context).copy(
+                    callId = call.callId,
+                    invocationIndex = call.invocationIndex.takeIf { it >= 0 },
+                    executionState = com.ai.assistance.operit.data.model.ToolExecutionState.NOT_EXECUTED,
+                    isFinal = true,
+                )
+                val markup = "\n${ConversationMarkupManager.formatToolResultForMessage(result)}\n"
+                context.roundManager.appendChunk(markup)
+                collector.emit(markup)
+                context.emittedReplayCharCount.addAndGet(markup.length)
+            }
             finalizeAssistantResponse(
                 context = context,
                 content = context.roundManager.getDisplayContent(),
@@ -3057,10 +3079,12 @@ class EnhancedAIService private constructor(
             onToolInvocation?.invoke(invocation.tool.name)
         }
 
-        if (!isSubTask && toolInvocations.isNotEmpty()) {
+        if (context.reportChatActivity && toolInvocations.isNotEmpty()) {
             withContext(Dispatchers.Main) {
-                val toolNames = toolInvocations.joinToString(", ") { resolveToolDisplayName(it.tool) }
-                _inputProcessingState.value = InputProcessingState.ExecutingTool(toolNames)
+                val calls = toolInvocations.associate { it.invocationIndex to resolveToolDisplayName(it.tool) }
+                _inputProcessingState.value = InputProcessingState.ExecutingTool(
+                    calls.values.joinToString(", "), context.toolSequence.scopeId, calls,
+                )
             }
         }
 
@@ -3324,9 +3348,9 @@ class EnhancedAIService private constructor(
             }
 
             // Add transition state
-            if (!isSubTask) {
-            withContext(Dispatchers.Main) {
-                _inputProcessingState.value = InputProcessingState.ProcessingToolResult(displayToolNames)
+            if (context.reportChatActivity) {
+                withContext(Dispatchers.Main) {
+                    _inputProcessingState.value = InputProcessingState.ProcessingToolResult(displayToolNames)
                 }
             }
 
@@ -3592,10 +3616,11 @@ class EnhancedAIService private constructor(
                             )
 
                     // 更新状态为接收中
-                    if (!isSubTask) {
-                    withContext(Dispatchers.Main) {
-                        _inputProcessingState.value =
-                                InputProcessingState.Receiving(this@EnhancedAIService.context.getString(R.string.enhanced_receiving_tool_result))
+                    if (context.reportChatActivity) {
+                        withContext(Dispatchers.Main) {
+                            _inputProcessingState.value = InputProcessingState.Receiving(
+                                this@EnhancedAIService.context.getString(R.string.enhanced_receiving_tool_result), context.samplingSavepoint,
+                            )
                         }
                     }
 
@@ -4216,7 +4241,7 @@ class EnhancedAIService private constructor(
                     TAG,
                     "Using isolated per-turn tools: ${isolatedToolPrompts.map { it.name }}",
                 )
-                return isolatedToolPrompts.takeIf { it.isNotEmpty() }
+                return isolatedToolPrompts.filterNot { ChatTodoTool.isDisabled(it.name) }.ifEmpty { null }
             }
             AppLogger.d(
                 TAG,
@@ -4339,7 +4364,7 @@ class EnhancedAIService private constructor(
                 functionType = functionType,
                 promptFunctionType = promptFunctionType,
                 useEnglish = isEnglish
-            )
+            ).filterNot { ChatTodoTool.isDisabled(it.name) }
 
             if (hookedTools.isEmpty()) {
                 AppLogger.d(TAG, "根据当前工具开关，未选择任何Tool Call工具")

@@ -9,6 +9,14 @@ class OrbitAppearanceTest {
         assertEquals(OrbitAppearance(), OrbitAppearance.fromJson(null))
     }
 
+    @Test fun detailedRunStatusIsOptInAndCanBeTurnedBackOff() {
+        val old = OrbitAppearance.fromJson(JSONObject().put("logoOrbitColor", "#914DBB"))
+        assertEquals(false, old.detailedRunStatus)
+        val enabled = old.copy(detailedRunStatus = true)
+        assertEquals(enabled, OrbitAppearance.fromJson(JSONObject(enabled.toJson().toString())))
+        assertEquals(old, OrbitAppearance.fromJson(enabled.copy(detailedRunStatus = false).toJson()))
+    }
+
     @Test fun persistedSelectionsRoundTripIncludingHiddenAndDark() {
         val appearance = OrbitAppearance(OrbitChatPalette.INK, OrbitAvatarSize.HIDDEN, OrbitColorMode.DARK)
         assertEquals(appearance, OrbitAppearance.fromJson(JSONObject(appearance.toJson().toString())))

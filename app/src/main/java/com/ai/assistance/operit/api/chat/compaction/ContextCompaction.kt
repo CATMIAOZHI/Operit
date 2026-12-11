@@ -266,9 +266,9 @@ object ContextCompaction {
         }
 }
 
-/** Present in a summary's coroutine context when it runs in the background and must not show progress. */
-class QuietSummary : AbstractCoroutineContextElement(Key) {
-    companion object Key : CoroutineContext.Key<QuietSummary>
+/** A background summary or a manual command can close its own provider when cancelled. */
+internal class IsolatedSummary(val background: Boolean) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<IsolatedSummary>
 }
 
 /** A request the provider rejected, inside an otherwise successful response, as too long. */

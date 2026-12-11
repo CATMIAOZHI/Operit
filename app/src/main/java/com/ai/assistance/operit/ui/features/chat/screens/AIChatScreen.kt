@@ -49,6 +49,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.tools.AIToolHandler
+import com.ai.assistance.operit.core.tools.ChatTodoTool
 import com.ai.assistance.operit.data.model.AITool
 import com.ai.assistance.operit.data.model.ApiProviderType
 import com.ai.assistance.operit.data.model.AttachmentInfo
@@ -233,10 +234,9 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     // An Orbit chat always reads as message bubbles, whatever style regular chats use.
     val orbitLook = com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatLook.current
     val effectiveHasBackgroundImage = !orbitLook && (hasBackgroundImage || hasBackgroundImageFromPrefs)
-    // Orbit's developer view is for reading what happened: no input box, nothing that rewrites
-    // the conversation.
+    // The raw view hides the composer. ChatScreenContent supplies its scoped message actions.
     val orbitDevView = com.ai.assistance.operit.ui.features.chat.components.LocalShowHiddenChatRows.current
-    // Orbit shows that it is working with its typing bubble; the status line would name its tools.
+    // Orbit has its own status at the end of the transcript.
     val showInputProcessingStatus = showInputProcessingStatusPreference && !orbitLook
     val chatStyle = if (orbitLook) ChatStyle.BUBBLE else chatAppearance.chatStyle
     // Orbit keeps its own input box: the default one, whatever input style regular chats use.
@@ -843,7 +843,10 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
         // The reply being written, even when the user spoke again or a card landed below it.
         displayedChatHistory.lastOrNull { it.sender == "ai" && it.contentStream != null && !it.displayMode.isCollaborationEvent }
     } else null
-    val orbitLiveSpeech = com.ai.assistance.operit.ui.features.chat.components.rememberOrbitLiveSpeech(orbitStreaming)
+    val orbitSpeakingRequest = remember(currentChatId) { mutableStateOf<String?>(null) }
+    val orbitLiveSpeech = com.ai.assistance.operit.ui.features.chat.components.rememberOrbitLiveSpeech(
+        orbitStreaming, orbitSpeakingRequest.takeIf { orbitLook },
+    )
     // Only the newest turn can still be in progress; an older page of the chat is never held back.
     // Until the reply now loading has a row of its own, the last turn on screen is a finished one
     // and keeps its cards.
@@ -856,7 +859,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
         )
     } else null
     val orbitTurnBusy = isLoading && !hasNewerDisplayHistory &&
-        com.ai.assistance.operit.ui.features.chat.components.orbitInCurrentTurn(displayedChatHistory.lastOrNull(), orbitTurnFloor)
+        displayedChatHistory.orbitReplyStarted(orbitTurnFloor)
     val orbitSpokenHistory = if (orbitLook) com.ai.assistance.operit.ui.features.chat.components.rememberOrbitWindowHistory(
         displayedChatId, displayedChatHistory, actualViewModel.processMetadata.collectAsState().value,
         actualViewModel.historyReload.collectAsState().value,
@@ -1346,6 +1349,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
                             com.ai.assistance.operit.ui.features.chat.components.LocalOrbitWindowCardsReady provides (orbitSpokenHistory?.cardsReady != false),
                             com.ai.assistance.operit.ui.features.chat.components.LocalOrbitWritingTimestamp provides orbitStreaming?.timestamp,
                             com.ai.assistance.operit.ui.features.chat.components.LocalOrbitLiveSpeech provides orbitLiveSpeech,
+                            com.ai.assistance.operit.ui.features.chat.components.LocalOrbitSpeakingRequest provides orbitSpeakingRequest,
                             com.ai.assistance.operit.ui.features.chat.components.LocalOrbitBottomNoteLift provides
                                 with(density) { orbitNoteHeightPx.toDp() },
                             com.ai.assistance.operit.ui.features.chat.components.LocalSubagentTranscriptRole provides
@@ -1522,7 +1526,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
                                     }
                         ) {
                             // On a record page, only with its record (never before it is checked or unlocked).
-                            if (isSubagentChat && recordContentReady) {
+                            if (ChatTodoTool.ENABLED && isSubagentChat && recordContentReady) {
                                 val todos by actualViewModel.currentTodos.collectAsState()
                                 ChatTodoDock(chatId = currentChatId, todos = todos)
                             }
@@ -1542,10 +1546,15 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
 
                     // Orbit: "added" notes and the like rise just above its message box, where the
                     // finger just was, instead of at the top of the page.
-                    if (orbitLook) {
+                    if (orbitLook) key(composerChatId) {
+                        val notices by actualViewModel.chatNotices.collectAsState()
+                        val chatNotice = notices[composerChatId]
                         ChatToastHost(
-                            message = toastEvent,
-                            onDismiss = { actualViewModel.clearToastEvent() },
+                            message = chatNotice ?: toastEvent,
+                            onDismiss = {
+                                if (chatNotice != null && composerChatId != null) actualViewModel.dismissChatNotice(composerChatId, chatNotice)
+                                else actualViewModel.clearToastEvent()
+                            },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .graphicsLayer { translationY = -inputBarTranslationYPx }
@@ -1980,7 +1989,6 @@ private fun ChatInputBottomBar(
     onDockHeightChange: (Int) -> Unit,
     onDockRowCenterChange: (Int) -> Unit,
 ) {
-    val todos by actualViewModel.currentTodos.collectAsState()
     val context = LocalContext.current
     val orbitChat = com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatLook.current
     val focusManager = LocalFocusManager.current
@@ -2300,6 +2308,21 @@ private fun ChatInputBottomBar(
 
     val queueAddedMessage = stringResource(R.string.chat_queue_added)
     val attachmentStillAdding = stringResource(R.string.chat_processing_attachment)
+    val orbitDeveloperMode = LocalOrbitDeveloperMode.current
+    val manualCommand = (inputState as? InputProcessingState.Summarizing)?.manualCommand
+    val cancelMessage: () -> Unit = {
+        if (currentChatId != null && actualViewModel.composerReady(currentChatId)) {
+            if (manualCommand == null) actualViewModel.cancelMessage(currentChatId)
+            else if (manualCommand.chatId == currentChatId) manualCommand.stop()
+        }
+    }
+    fun submitDraft(action: () -> Unit) {
+        if (!admissionAllowed() || !actualViewModel.composerReady(currentChatId)) {
+            actualViewModel.showComposerRejection()
+            return
+        }
+        actualViewModel.submitMainComposerDraft(currentChatId, orbitDeveloperMode, isQueueBlocked, action)
+    }
     fun enqueueDraftToPendingQueue() {
         val chatId = currentChatId ?: return
 
@@ -2439,7 +2462,7 @@ private fun ChatInputBottomBar(
         ChatTodoDock(
             chatId = currentChatId,
             // Orbit's to-do list is part of its work, which the chat does not show.
-            todos = if (orbitChat) emptyList() else todos,
+            todos = if (ChatTodoTool.ENABLED && !orbitChat) actualViewModel.currentTodos.collectAsState().value else emptyList(),
             modifier = Modifier.onGloballyPositioned { onDockHeightChange(it.size.height) },
             onRowCenterOffsetPx = onDockRowCenterChange,
         ) {
@@ -2453,9 +2476,9 @@ private fun ChatInputBottomBar(
                 composerPrediction = composerPrediction,
                 onUserMessageChange = { value -> handleUserMessageChange(value) },
                 enableEnterToSend = enableEnterToSend,
-                onSendMessage = sendMessage,
-                onQueueMessage = queueOrSteerDraft,
-                onCancelMessage = { if (currentChatId != null && actualViewModel.composerReady(currentChatId)) actualViewModel.cancelMessage(currentChatId) },
+                onSendMessage = { submitDraft(sendMessage) },
+                onQueueMessage = { submitDraft(queueOrSteerDraft) },
+                onCancelMessage = cancelMessage,
                 isLoading = isLoading,
                 inputState = inputState,
                 allowTextInputWhileProcessing = true,
@@ -2548,9 +2571,9 @@ private fun ChatInputBottomBar(
                 composerPrediction = composerPrediction,
                 onUserMessageChange = { value -> handleUserMessageChange(value) },
                 enableEnterToSend = enableEnterToSend,
-                onSendMessage = sendMessage,
-                onQueueMessage = queueOrSteerDraft,
-                onCancelMessage = { if (currentChatId != null && actualViewModel.composerReady(currentChatId)) actualViewModel.cancelMessage(currentChatId) },
+                onSendMessage = { submitDraft(sendMessage) },
+                onQueueMessage = { submitDraft(queueOrSteerDraft) },
+                onCancelMessage = cancelMessage,
                 isLoading = isLoading,
                 inputState = inputState,
                 allowTextInputWhileProcessing = true,

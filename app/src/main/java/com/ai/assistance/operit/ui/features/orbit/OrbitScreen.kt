@@ -144,12 +144,13 @@ import com.ai.assistance.operit.api.chat.ChatRuntimeSlot
 import com.ai.assistance.operit.data.model.CharacterCard
 import com.ai.assistance.operit.data.preferences.CharacterCardManager
 import com.ai.assistance.operit.data.preferences.OrbitPreferences
+import com.ai.assistance.operit.data.preferences.OrbitChatOrigin
 import com.ai.assistance.operit.data.preferences.OrbitProfile
 import com.ai.assistance.operit.data.preferences.OrbitRunOutcome
 import com.ai.assistance.operit.data.preferences.OrbitSettings
 import com.ai.assistance.operit.data.preferences.UserPreferencesManager
+import com.ai.assistance.operit.features.orbit.OrbitChatFork
 import com.ai.assistance.operit.features.orbit.OrbitCompanion
-import com.ai.assistance.operit.data.preferences.canAddSideChat
 import com.ai.assistance.operit.ui.common.dynamicui.CardIcons
 import com.ai.assistance.operit.ui.common.centeredMaxWidth
 import com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatLook
@@ -506,6 +507,7 @@ private fun OrbitChatPage(
     var widgetRoot by rememberSaveable(orbit.id) { mutableStateOf<OrbitTab?>(null) }
     var widgetItem by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
     var showProfile by rememberSaveable(orbit.id) { mutableStateOf(false) }
+    val activityExpansion = rememberActivityExpansion(orbit.id)
     // The chat screen's own view model (same owner, same key), for quoting a post above its input box.
     val chatViewModel: com.ai.assistance.operit.ui.features.chat.viewmodel.ChatViewModel =
         androidx.lifecycle.viewmodel.compose.viewModel {
@@ -839,12 +841,12 @@ private fun OrbitChatPage(
     }.collectAsState(initial = emptyMap())
     val reactionScope = rememberCoroutineScope()
     var forkingMessage by remember(orbit.id) { mutableStateOf(false) }
-    fun forkMessage(message: com.ai.assistance.operit.data.model.ChatMessage) {
+    fun forkMessage(origin: OrbitChatOrigin) {
         if (forkingMessage) return
         forkingMessage = true
         reactionScope.launch {
             try {
-                val created = OrbitCompanion.forkSideChat(context, orbit.id, message.timestamp)
+                val created = OrbitCompanion.forkSideChat(context, orbit.id, origin)
                 justCreatedChatId = created.chatId
                 talkChatId = created.chatId
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -856,6 +858,9 @@ private fun OrbitChatPage(
                 forkingMessage = false
             }
         }
+    }
+    val forkAction = remember(orbit, currentChatId, devView, inChannel) {
+        OrbitChatFork.menuAction(orbit, currentChatId, devView, inChannel, ::forkMessage)
     }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val userReactions = remember(userReactionStore, userReactionMap, currentChatId, haptic) {
@@ -1361,6 +1366,9 @@ private fun OrbitChatPage(
                 val cardVisibleState = rememberUpdatedState(chatOnScreen && stack.isEmpty() && editingFile == null)
                 CompositionLocalProvider(
                     LocalOrbitChatLook provides !devView,
+                    LocalOrbitChatVisible provides cardVisibleState,
+                    LocalOrbitChatAppearance provides orbit.appearance,
+                    com.ai.assistance.operit.ui.features.chat.screens.LocalOrbitDeveloperMode provides settings.developerMode,
                     LocalOrbitWidgetLaunch provides composerLaunch?.takeIf { it === widgetLaunch },
                     com.ai.assistance.operit.ui.features.chat.screens.LocalComposerRouteVisible provides { expected ->
                         val shown = talkChatId.takeIf { it in orbit.talkChatIds || it == justCreatedChatId } ?: orbit.chatId
@@ -1376,13 +1384,16 @@ private fun OrbitChatPage(
                         if (devView) null else {
                             val name = orbitName(orbit)
                             val orbitNow = rememberUpdatedState(orbit)
+                            val taskCards = rememberTaskCardIndex(orbit.id)
                             remember(orbit.id, name, currentChatId, messageScope) {
-                                OrbitMessageHost(orbit.id, name, currentChatId, messageScope) { orbitNow.value }
+                                OrbitMessageHost(orbit.id, name, currentChatId, messageScope, taskCards, openTask = { id ->
+                                    openTaskId = id
+                                    openSystemTasks = false
+                                    openOver(OrbitSubPage.TASK)
+                                }) { orbitNow.value }
                             }
                         },
-                    LocalOrbitForkMessage provides
-                        if (!devView && currentChatId == orbit.chatId && !forkingMessage && orbit.canAddSideChat)
-                            ::forkMessage else null,
+                    LocalOrbitForkMessage provides if (forkingMessage) null else forkAction,
                     com.ai.assistance.operit.ui.features.chat.components.LocalShowHiddenChatRows provides devView,
                     com.ai.assistance.operit.ui.features.chat.components.LocalOrbitReadOnlyChannel provides readOnlyChannel,
                     com.ai.assistance.operit.ui.features.chat.components.LocalTranscriptPreparing provides
@@ -1442,11 +1453,12 @@ private fun OrbitChatPage(
                                     onOpenProfile = { showProfile = true }, onOpenMenu = { openMenu() },
                                     onOpenSearch = { chatSearchOpen = true },
                                 )
-                                currentSide?.forkOrigin?.let { origin ->
-                                    OrbitForkReference(origin, onOpenMain = {
+                                currentSide?.forkOrigin?.takeIf { it.chatId in orbit.talkChatIds }?.let { origin ->
+                                    val parent = orbit.sideChats.firstOrNull { it.chatId == origin.chatId }
+                                    OrbitForkReference(origin, parent?.title, onOpenSource = {
                                         com.ai.assistance.operit.ui.features.chat.components.TranscriptJumpHost
                                             .requestMessage(origin.chatId, origin.messageId)
-                                        talkChatId = orbit.chatId
+                                        talkChatId = origin.chatId
                                     })
                                 }
                             }
@@ -1613,6 +1625,7 @@ private fun OrbitChatPage(
                 ) {
                     OrbitProfilePage(
                         orbit = orbit,
+                        activityExpansion = activityExpansion,
                         visible = profileShown && subPage == null && !sidebarSearch,
                         onClose = { showProfile = false },
                         onOpenSettings = { push(OrbitSubPage.SETTINGS) },
@@ -2306,7 +2319,7 @@ internal fun OrbitAvatar(
         pets.firstOrNull { it.id == petId }
     } else null
     var lastPetActivity by remember(orbit?.id, petId) { mutableStateOf(com.ai.assistance.operit.pet.PetActivity.IDLE) }
-    val petActivity = if (petVisible) LocalOrbitActivity.current.value.pet else lastPetActivity
+    val petActivity = if (animatePet && petVisible) LocalOrbitActivity.current.value.pet else lastPetActivity
     androidx.compose.runtime.SideEffect { if (petVisible) lastPetActivity = petActivity }
     Box(
         modifier =

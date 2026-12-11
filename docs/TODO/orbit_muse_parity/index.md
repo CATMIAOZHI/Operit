@@ -38,7 +38,7 @@ status: in-progress
 | 长期目标 | `orbit_goal` |
 | 成果版本 | `orbit_artifact` |
 | 子代理 | `spawn_agent`（v2 协作） |
-| 待办清单 | `todowrite` |
+| 待办清单 | `todowrite` 暂时停用，已有清单保留。开关为 `ChatTodoTool.ENABLED`。 |
 | 浏览器和人工接管 | `browser_*` 工具 |
 | 审批 | 固定「自动审核快速」权限，审批卡由系统弹出 |
 | 头像和名字 | 头像用户可换（相册 / 角色卡 / 宠物），名字只能 Orbit 自己改 |

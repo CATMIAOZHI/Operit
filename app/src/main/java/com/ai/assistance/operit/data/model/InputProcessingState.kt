@@ -12,10 +12,15 @@ sealed class InputProcessingState {
     data class Connecting(val message: String) : InputProcessingState()
 
     /** 正在从AI服务接收数据 */
-    data class Receiving(val message: String) : InputProcessingState()
+    data class Receiving(val message: String, val samplingId: String? = null) : InputProcessingState()
 
     /** 新增：正在执行工具 */
-    data class ExecutingTool(val toolName: String) : InputProcessingState()
+    data class ExecutingTool(
+        val toolName: String,
+        val timingScopeId: String? = null,
+        /** Invocation index to resolved tool name. The display string is not a wire format. */
+        val invocations: Map<Int, String> = emptyMap(),
+    ) : InputProcessingState()
 
     data class ToolProgress(
         val toolName: String,
@@ -27,7 +32,8 @@ sealed class InputProcessingState {
     data class ProcessingToolResult(val toolName: String) : InputProcessingState()
 
     /** 新增：正在总结记忆 */
-    data class Summarizing(val message: String) : InputProcessingState()
+    class ManualCompaction(val chatId: String, val stop: () -> Unit)
+    data class Summarizing(val message: String, val manualCommand: ManualCompaction? = null) : InputProcessingState()
 
     /** 新增：正在执行计划 */
     data class ExecutingPlan(val message: String) : InputProcessingState()

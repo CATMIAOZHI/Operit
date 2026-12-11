@@ -49,8 +49,39 @@ object OrbitTaskRunner {
     private data class ActiveRun(
         val orbitId: String, val task: OrbitTaskEntity, val token: OrbitRunEntity,
         val job: Job, val boot: String,
-    )
+    ) {
+        val postedTasks = ConcurrentHashMap.newKeySet<String>()
+    }
     private val active = ConcurrentHashMap<String, ActiveRun>()
+
+    /** A hidden run has no visible reply. A chat wake editing itself may stop its own turn
+     * before it can save a tool result. In either case the card needs its own history row. */
+    internal suspend fun postTaskCard(context: Context, caller: String?, id: String, title: String): Boolean {
+        if (caller == null) return false
+        val handoff = handoffs[id]?.takeIf { it.chatId == caller && it.decision.accepting }
+        val run = handoff?.run ?: active[caller] ?: return false
+        if (!run.postedTasks.add(id)) return true
+        // Save as soon as the tool commits, even if the run pauses itself or takes hours to finish.
+        // Later edits in this run are already reflected by the live card.
+        return withContext(NonCancellable) {
+            try {
+                val db = AppDatabase.getDatabase(context)
+                val orbit = OrbitPreferences.getInstance(context).current().orbits.firstOrNull {
+                    it.id == run.orbitId && !it.deleting
+                } ?: return@withContext false
+                val target = handoff?.chatId ?: db.orbitTaskDao().task(run.task.id)?.chatId ?: run.task.chatId
+                val chatId = target.takeIf { it in orbit.talkChatIds && db.chatDao().getChatById(it) != null } ?: orbit.chatId
+                if (chatId.isBlank()) return@withContext false
+                ChatRuntimeHolder.getInstance(context).getCore(ChatRuntimeSlot.MAIN).getChatHistoryDelegate()
+                    .addMessageToChat(OrbitChatCards.backgroundTask(id, title, inTurn = handoff?.chatId == chatId), chatId)
+                true
+            } catch (e: Exception) {
+                run.postedTasks.remove(id)
+                com.ai.assistance.operit.util.AppLogger.w("OrbitTasks", "Could not post task change: ${e.javaClass.simpleName}")
+                false
+            }
+        }
+    }
     /**
      * Tasks a lane here holds, from picking a due event until its run is cleaned up: lanes run side
      * by side, and one task's next event must not start while its last run is still ending.
@@ -75,7 +106,9 @@ object OrbitTaskRunner {
     )
 
     /** A turn a task handed to its Orbit's chat, kept while it may still run. */
-    private class Handoff(val orbitId: String, val turnId: String)
+    private class Handoff(val run: ActiveRun, val decision: OrbitChatDecision.Turn, val chatId: String) {
+        val turnId get() = decision.turnId
+    }
 
     /** The chat turn each task handed to Orbit, while it still runs, by task id. */
     private val handoffs = ConcurrentHashMap<String, Handoff>()
@@ -91,12 +124,12 @@ object OrbitTaskRunner {
     fun cancelUnlessActive(orbitId: String?) {
         active.values.filter { it.orbitId != orbitId }.forEach { it.job.cancel() }
         // Pausing fences out their runs; the turns they already handed over stop with them.
-        handoffs.values.filter { it.orbitId != orbitId }.forEach { OrbitWake.stopTurn(it.turnId) }
+        handoffs.values.filter { it.run.orbitId != orbitId }.forEach { OrbitWake.stopTurn(it.turnId) }
     }
     suspend fun cancelOrbit(orbitId: String) {
         val jobs = active.values.filter { it.orbitId == orbitId }.map { it.job }
         jobs.forEach { it.cancel() }
-        handoffs.values.filter { it.orbitId == orbitId }.forEach { OrbitWake.stopTurn(it.turnId) }
+        handoffs.values.filter { it.run.orbitId == orbitId }.forEach { OrbitWake.stopTurn(it.turnId) }
         withTimeout(60_000) { jobs.joinAll() }
     }
 
@@ -783,7 +816,7 @@ object OrbitTaskRunner {
             },
             onSending = {
                 // Known before the hand-off is saved: a stop that lands right after it still finds the turn.
-                handoffs[task.id] = Handoff(task.orbitId, decision.turnId)
+                handoffs[task.id] = Handoff(state, decision, chatId)
                 check(dao.beginChatHandoff(state.token, decision.turnId, state.boot,
                     System.currentTimeMillis(), SystemClock.elapsedRealtime())) { "Task was paused, cancelled or replaced" }
             }, onFinished = ::finish, decision = decision,

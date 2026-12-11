@@ -12,6 +12,7 @@ import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.EditedUserMessage
 import com.ai.assistance.operit.data.model.MessageEntity
 import com.ai.assistance.operit.data.model.MessageVariantEntity
+import com.ai.assistance.operit.data.model.SubagentRunEntity
 import com.ai.assistance.operit.data.model.SYSTEM_UNGROUPED_FOLDER_ID
 import com.ai.assistance.operit.data.stats.JdbcSQLiteDriver
 import java.io.File
@@ -24,6 +25,73 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 
 class ChatHistoryManagerPersistenceTest {
+    @Test
+    fun `developer edit invalidates summaries covering the verbatim tail and their descendants only`() = withDatabase { db ->
+        insertFolderedCurrentChat(db)
+        val chat = CURRENT_CHAT_ID
+        suspend fun row(time: Int, sender: String, text: String, covered: Long = 0) {
+            db.messageDao().insertMessage(MessageEntity(chatId = chat, sender = sender, timestamp = time.toLong(),
+                content = text, orderIndex = time, completedAt = covered))
+        }
+        row(1, "summary", "safe", 1)
+        row(2, "summary", "covers question", 4)
+        row(3, "user", "original")
+        row(4, "ai", "reply")
+        row(5, "summary", "later", 4)
+        db.messageVariantDao().insertVariant(MessageVariantEntity(chatId = chat, messageTimestamp = 2, variantIndex = 1, content = "variant"))
+        val edit = EditedUserMessage(3, "original", db.chatContentDao().getTailMark(chat, 3)) { true }
+        assertTrue(db.replaceEditedTail(chat, edit, ChatMessage("user", "edited", 6)) { true })
+        assertEquals(listOf("safe", "edited"), db.runtimeMessageEntities(chat, null).map { it.content })
+        assertEquals(0, db.messageVariantDao().countForMessage(chat, 2))
+        row(7, "summary", "unknown")
+        row(8, "ai", "newer answer")
+        assertTrue(db.chatContentDao().invalidateSummariesCovering(chat, 8))
+        assertEquals(listOf("safe", "edited", "newer answer"), db.runtimeMessageEntities(chat, null).map { it.content })
+    }
+
+    @Test
+    fun `developer rollback checks active descendants and confirmed history in the write transaction`() = withDatabase { db ->
+        insertEditableTurn(db)
+        val chat = CURRENT_CHAT_ID
+        val tail = db.chatContentDao().getTailMark(chat, 2)
+        var allowed = false
+        val edit = EditedUserMessage(2, "original", tail) { allowed }
+        assertEquals(false, db.replaceEditedTail(chat, edit, null) { true })
+        allowed = true
+        for (id in listOf("child", "worker")) db.chatDao().insertChat(ChatEntity(id = id, title = id))
+        val child = SubagentRunEntity("a", chat, "child", agentProfileId = "a", title = "a", status = "COMPLETED")
+        val worker = child.copy(id = "b", parentChatId = "child", childChatId = "worker", status = "RUNNING")
+        db.subagentRunDao().insert(child)
+        db.subagentRunDao().insert(worker)
+        assertEquals(false, db.replaceEditedTail(chat, edit, null) { true })
+        assertEquals(tail, db.chatContentDao().getTailMark(chat, 2))
+        db.subagentRunDao().update(worker.copy(status = "COMPLETED"))
+        assertEquals(true, db.replaceEditedTail(chat, edit, null) { true })
+        assertEquals(listOf("prefix"), db.runtimeMessageEntities(chat, null).map { it.content })
+        assertEquals(1L, db.chatDao().getChatById(chat)?.lastMessageAt)
+    }
+
+    @Test
+    fun `developer resend replaces the selected question and keeps hidden deliveries out of the owner role`() = withDatabase { db ->
+        insertEditableTurn(db)
+        val chat = CURRENT_CHAT_ID
+        val dao = db.messageDao()
+        val edited = ChatMessage("user", "edited", 5)
+        assertEquals(2L, dao.latestReplayableQuestion(chat))
+        val edit = EditedUserMessage(2, "original", db.chatContentDao().getTailMark(chat, 2)) { true }
+        assertTrue(db.replaceEditedTail(chat, edit, edited) { true })
+        assertEquals(listOf("prefix", "edited"), db.runtimeMessageEntities(chat, null).map { it.content })
+        dao.insertMessage(MessageEntity(chatId = chat, sender = "user", content = "wake", timestamp = 6,
+            orderIndex = 3, displayMode = "HIDDEN_PLACEHOLDER"))
+        assertEquals(null, dao.latestReplayableQuestion(chat))
+        val wake = EditedUserMessage(6, "wake", db.chatContentDao().getTailMark(chat, 6)) { true }
+        assertEquals(false, db.replaceEditedTail(chat, wake, edited.copy(timestamp = 7)) { true })
+        dao.insertMessage(MessageEntity(chatId = chat, sender = "user", content = "edited", timestamp = 5, orderIndex = 4))
+        val duplicate = EditedUserMessage(5, "edited", db.chatContentDao().getTailMark(chat, 5)) { true }
+        assertEquals(false, db.replaceEditedTail(chat, duplicate, null) { true })
+        assertEquals(2, db.chatContentDao().getMessageRolesAt(chat, 5).size)
+    }
+
     @Test
     fun `refused edit and failed replacement write keep the complete original turn`() = withDatabase { db ->
         val rows = insertEditableTurn(db)

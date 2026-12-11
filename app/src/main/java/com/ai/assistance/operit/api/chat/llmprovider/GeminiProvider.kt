@@ -7,6 +7,7 @@ import com.ai.assistance.operit.core.chat.withPerf
 import com.ai.assistance.operit.core.chat.hooks.PromptTurnKind
 import com.ai.assistance.operit.core.chat.hooks.toPromptTurns
 import com.ai.assistance.operit.data.model.ApiProviderType
+import com.ai.assistance.operit.data.model.ModelConfigData
 import com.ai.assistance.operit.data.model.ModelOption
 import com.ai.assistance.operit.data.model.ModelParameter
 import com.ai.assistance.operit.data.model.ToolPrompt
@@ -298,9 +299,25 @@ open class GeminiProvider(
     private val supportsVideo: Boolean = true,
     private val enableToolCall: Boolean = false, // 是否启用Tool Call接口
     private val antigravity: AntigravityTransport? = null,
-    private val enableInteractions: Boolean = true,
+    private val enableInteractions: Boolean = false,
     private val configurationId: String = "",
+    private val interactionGeneration: String = "",
+    private val loadInteractionConfig: (suspend (String) -> ModelConfigData?)? = null,
 ) : AIService {
+    // A tool loop can retain this provider after settings change. Check each new attempt and
+    // suppress late checkpoint writes if the user switched off or started another generation.
+    private suspend fun interactionSettingIsCurrent(): Boolean {
+        val load = loadInteractionConfig ?: return true
+        return try {
+            val current = load(configurationId)
+            current?.enableGeminiInteractions == true && current.geminiInteractionGeneration == interactionGeneration
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     internal val mediaBudget = MediaRequestBudget(supportsVision, supportsAudio, supportsVideo,
         toolImages = true, toolRichInput = !enableToolCall, gemini = true, nativeGeminiTools = enableToolCall,
         signedImageBytes = ::signedImageSizes)
@@ -1615,6 +1632,7 @@ open class GeminiProvider(
                 val attemptAccount = antigravity?.pick()
                 val accountScope = if (antigravity != null && attemptAccount != null) antigravity.scoped(attemptAccount)
                     else kotlin.coroutines.EmptyCoroutineContext
+                if (preferInteractions && !interactionSettingIsCurrent()) preferInteractions = false
                 val key = if (preferInteractions) apiKeyProvider.getApiKey() else fallbackKey
                 fallbackKey = null
                 var history: InteractionHistory? = null
@@ -1631,7 +1649,7 @@ open class GeminiProvider(
                         if (preferInteractions && !key.isNullOrBlank()) {
                             unavailableModelKey = interactionHash("$configurationId|$providerModel|$apiEndpoint|$key")
                             checkpointKey = interactionHash("$configurationId|${session?.transcriptId}")
-                            unavailableSessionKey = "$checkpointKey:$unavailableModelKey"
+                            unavailableSessionKey = "$checkpointKey:$unavailableModelKey:$interactionGeneration"
                             if (!InteractionAvailability.blocked(unavailableModelKey) &&
                                 (!saveInteraction || !InteractionAvailability.blocked(unavailableSessionKey))) {
                                 // Validate options before compiling history, opening media files or constructing Base64.
@@ -1697,6 +1715,9 @@ open class GeminiProvider(
 
                 val startTime = System.currentTimeMillis()
                 withContext(kotlinx.coroutines.Dispatchers.IO + accountScope) {
+                    // Preparing media can take long enough for the user to turn off storage.
+                    // Rebuild locally on the full-history path before sending any bytes.
+                    if (usingInteractions && !interactionSettingIsCurrent()) throw InteractionUnavailable()
                     val response = call.execute()
                     activeResponse = response
                     try {
@@ -1758,9 +1779,12 @@ open class GeminiProvider(
                                 val separator = if (receivedContent.endsWith("\n")) "" else "\n"
                                 emitChunk(separator + ChatMarkupRegex.geminiContentMetaTag(encodeGeminiContent(it)))
                             }
-                            decoder.completedId?.let { id -> history?.let {
-                                InteractionCheckpoints.save(context, checkpointKey, it.checkpoint(receivedContent.toString(), id, decoder.pending))
-                            } }
+                            val id = decoder.completedId
+                            if (id != null && interactionSettingIsCurrent()) {
+                                history?.let {
+                                    InteractionCheckpoints.save(context, checkpointKey, it.checkpoint(receivedContent.toString(), id, decoder.pending))
+                                }
+                            }
                         } else if (stream) {
                             // 处理流式响应
                             processStreamingResponse(context, response, streamCollector, requestId, onTokensUpdated, receivedContent, onUsageReported, usageAttempt)

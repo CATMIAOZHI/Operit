@@ -43,6 +43,7 @@ import com.ai.assistance.operit.util.stream.Stream
 import com.ai.assistance.operit.util.LocaleUtils
 import com.ai.assistance.operit.data.repository.MemoryAutoSaveCandidateRepository
 import com.ai.assistance.operit.api.chat.compaction.ContextCompaction
+import com.ai.assistance.operit.api.chat.compaction.IsolatedSummary
 import com.ai.assistance.operit.api.chat.compaction.TurnCompactor
 import kotlinx.coroutines.sync.withLock
 import com.ai.assistance.operit.data.model.ChatMessageTimestampAllocator
@@ -152,6 +153,8 @@ class MessageCoordinationDelegate(
 
     // 保存总结任务的 Job 引用，用于取消
     private var summaryJob: Job? = null
+    internal var manualCompactRun: InputProcessingState.ManualCompaction? = null
+        private set
     private var sendTriggeredSummaryJob: Job? = null
     /**
      * Who holds the summary-before-send slot: the send that took it, then its summary job. Only the
@@ -566,6 +569,10 @@ class MessageCoordinationDelegate(
                 sendMessageInternal(
                     promptFunctionType, chatIdOverride = id, composer = submitted, onComposerResult = complete,
                     turnOptions = turnOptions,
+                    // The developer edits a complete stored row, including its attachment and reply markup.
+                    prebuiltUserMessage = if (turnOptions.replacedUserMessage?.orbitDeveloperAdmission != null)
+                        ChatMessage(sender = "user", content = submitted.text) else null,
+                    enableGroupOrchestration = turnOptions.replacedUserMessage?.orbitDeveloperAdmission == null,
                     admission = admission,
                 )
             }
@@ -958,6 +965,7 @@ class MessageCoordinationDelegate(
             // so the role card it was made from no longer affects it.
             val isOrbitChat =
                 (ownerSnapshot ?: orbitPreferences.current()).ownerForChat(chatId) != null
+            if (edit?.orbitDeveloperAdmission != null && !isOrbitChat) return false
             var orbitReasoningLevel: Int? = null
             val roleCardId =
                 roleCardIdOverride?.takeIf { it.isNotBlank() }
@@ -1367,6 +1375,7 @@ class MessageCoordinationDelegate(
                     AppLogger.w(TAG, "Summary written ahead not swapped in before the turn: ${e.message}")
                 }
             }
+            if (edit?.orbitDeveloperAdmission != null) discardHeldSummary(chatId)
             val accepted = sendPreparedMessage()
             if (!accepted || edit == null) return accepted
             // The processing slot was reserved. Only consume this draft once its replacement is durable.
@@ -2144,34 +2153,62 @@ class MessageCoordinationDelegate(
         uiStateDelegate.showToast(context.getString(R.string.memory_legacy_read_only))
     }
 
-    /**
-     * 手动触发对话总结
-     */
+    /** Route a tap from the main composer before a normal send, input hook, or in-turn queue can take the text. */
+    internal fun submitComposerDraft(
+        chatId: String?, draft: String, orbitDeveloperMode: Boolean,
+        busy: (String) -> Boolean, clearCommand: () -> Unit, send: () -> Unit,
+    ) {
+        if (chatId == null || !com.ai.assistance.operit.ui.features.chat.util.isOrbitCompactCommand(draft, orbitDeveloperMode)) {
+            send()
+            return
+        }
+        if (busy(chatId)) {
+            uiStateDelegate.showChatNotice(chatId, context.getString(R.string.chat_shortcut_busy))
+            return
+        }
+        manuallySummarizeConversation(chatId, onCommandStarted = clearCommand)
+    }
+
     /** [onBusy]: nothing was started, as a summary is being written here or, of this chat, in the other window. */
     fun manuallySummarizeConversation(
         chatId: String? = chatHistoryDelegate.currentChatId.value,
         onBusy: () -> Unit = {},
+        onCommandStarted: (() -> Unit)? = null,
         onSuccess: () -> Unit = {},
     ) {
+        fun notifyManual(message: String) {
+            if (onCommandStarted != null && chatId != null) uiStateDelegate.showChatNotice(chatId, message)
+            else uiStateDelegate.showToast(message)
+        }
         if (_isSummarizing.value || chatId != null && wholeSummaryRunning(chatId)) {
-            uiStateDelegate.showToast(context.getString(R.string.chat_summarizing_please_wait))
+            notifyManual(context.getString(R.string.chat_summarizing_please_wait))
             onBusy()
             return
         }
-        coroutineScope.launch {
+        // Claim the summary slot during the command click, before another tap can start a turn.
+        val start = if (onCommandStarted != null) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT
+        coroutineScope.launch(start = start) {
             val currentChatId = chatId ?: return@launch
+            val before = tokenStatsDelegate.getLastCurrentWindowSize(currentChatId)
             val success =
                 summarizeHistory(
                     autoContinue = false,
                     chatIdOverride = currentChatId,
-                    isGroupChat = isGroupChatSession(currentChatId)
+                    isGroupChat = isGroupChatSession(currentChatId),
+                    onManualCommandStarted = onCommandStarted,
                 )
             if (success) {
                 onSuccess()
-                uiStateDelegate.showToast(context.getString(R.string.chat_conversation_summary_generated))
+                val after = tokenStatsDelegate.getLastCurrentWindowSize(currentChatId)
+                val message = when {
+                    onCommandStarted == null -> context.getString(R.string.chat_conversation_summary_generated)
+                    before > 0 && after > 0 -> context.getString(R.string.chat_manual_compact_tokens, before, after)
+                    else -> context.getString(R.string.chat_manual_compact_done)
+                }
+                notifyManual(message)
             } else if (wholeSummaryRunning(currentChatId)) {
                 // The other window began one first.
-                uiStateDelegate.showToast(context.getString(R.string.chat_summarizing_please_wait))
+                notifyManual(context.getString(R.string.chat_summarizing_please_wait))
                 onBusy()
             }
         }
@@ -2375,11 +2412,44 @@ class MessageCoordinationDelegate(
         }
     }
 
+    /** Stopping the command leaves any independently running child agents alone. */
+    fun cancelManualCompactIfRunning(chatId: String): Boolean {
+        val run = manualCompactRun?.takeIf { it.chatId == chatId } ?: return false
+        run.stop()
+        return true
+    }
+
     suspend fun cancelSummaryForDestructiveMutation(chatId: String) {
         cancelSummaryInternal(chatId)
         lastSendRoutes.remove(chatId)
         discardHeldSummary(chatId)
         com.ai.assistance.operit.api.chat.compaction.CompactionSnapshots.clear(chatId)
+    }
+
+    /** Use the same exclusive history slot as compaction. Never stop a running turn to edit it. */
+    internal suspend fun editIdleOrbitHistory(
+        chatId: String, allowed: () -> Boolean, afterCommit: suspend () -> Unit = {}, write: suspend () -> Boolean,
+    ): Boolean {
+        val slot = beginWholeSummary(chatId) ?: return false
+        try {
+            if (!allowed()) return false
+            discardHeldSummary(chatId)
+            val saved = summarySaveLock(chatId).withLock {
+                // Admission still checks the screen's lifetime inside Room. Once committed, finish
+                // invalidating the snapshot and refreshing the window even if the page goes away.
+                withContext(kotlinx.coroutines.NonCancellable) {
+                    if (!allowed() || !write()) return@withContext false
+                    com.ai.assistance.operit.api.chat.compaction.CompactionSnapshots.clear(chatId)
+                    true
+                }
+            }
+            // Keep competing sends out until the edited window has been counted. Other chats
+            // sharing this summary lock are free to save their own summaries in the meantime.
+            if (saved) afterCommit()
+            return saved
+        } finally {
+            endWholeSummary(chatId, slot)
+        }
     }
 
     /** The held message went to its turn: hide the waiting copy once the turn is over (its real message is in by then). */
@@ -2535,7 +2605,7 @@ class MessageCoordinationDelegate(
                 if (existing.coveredCount == messages.size && existing.coveredFingerprint == fingerprint) return
             }
             val job = coroutineScope.async(
-                Dispatchers.Default + com.ai.assistance.operit.api.chat.compaction.QuietSummary(),
+                Dispatchers.Default + IsolatedSummary(background = true),
                 start = kotlinx.coroutines.CoroutineStart.LAZY,
             ) {
                 try {
@@ -2660,6 +2730,16 @@ class MessageCoordinationDelegate(
         held.job.cancel()
         return null
     }
+
+    private suspend fun awaitHeldSummary(held: kotlinx.coroutines.Deferred<ChatMessage?>): ChatMessage? =
+        try {
+            held.await()
+        } catch (e: CancellationException) {
+            held.cancel()
+            // A cancelled caller stops here. If only the held summary stopped, write a fresh one.
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            null
+        }
 
     /** Stops the chat's background summary; a compaction or an edit makes it useless. */
     private suspend fun discardHeldSummary(chatId: String?) {
@@ -3015,7 +3095,7 @@ class MessageCoordinationDelegate(
         }
 
         private fun summaryContext(background: Boolean): kotlin.coroutines.CoroutineContext =
-            if (background) com.ai.assistance.operit.api.chat.compaction.QuietSummary() else kotlin.coroutines.EmptyCoroutineContext
+            if (background) IsolatedSummary(background = true) else kotlin.coroutines.EmptyCoroutineContext
 
         private fun failed(done: kotlinx.coroutines.Deferred<ChatMessage?>): Boolean =
             done.isCompleted && (done.isCancelled || runCatching {
@@ -3251,16 +3331,7 @@ class MessageCoordinationDelegate(
                 val isGroupChat = currentChat?.characterGroupId != null
 
                 val summaryConfig = readSummaryConfig(originalChatId)
-                val heldMessage = heldSummary?.let { held ->
-                    try {
-                        held.await()
-                    } catch (e: CancellationException) {
-                        held.cancel()
-                        // Only this send's cancellation stops it; a held summary that was stopped is written again.
-                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                        null
-                    }
-                }
+                val heldMessage = heldSummary?.let { awaitHeldSummary(it) }
                 if (heldMessage != null) AppLogger.d(TAG, "Swapped in the summary written in the background: chatId=$originalChatId")
                 val summaryMessage = heldMessage ?: writeSummary(
                     service = service,
@@ -3386,8 +3457,13 @@ class MessageCoordinationDelegate(
          * instead of being dropped, and becomes the job a cancel of this chat stops.
          */
         queueBehindOtherChat: Boolean = false,
+        onManualCommandStarted: (() -> Unit)? = null,
     ): Boolean {
         val currentChatId = chatIdOverride ?: chatHistoryDelegate.currentChatId.value
+        fun showSummaryError(message: String) {
+            if (onManualCommandStarted != null && currentChatId != null) uiStateDelegate.showChatNotice(currentChatId, message)
+            else uiStateDelegate.showErrorMessage(message)
+        }
         var waited = false
         var ownRun: WholeSummaryRun? = null
         try {
@@ -3449,14 +3525,18 @@ class MessageCoordinationDelegate(
             throw e
         }
         _summarizingChatId.value = currentChatId
-        if (queueBehindOtherChat) {
+        if (queueBehindOtherChat || onManualCommandStarted != null) {
             summaryJob = kotlinx.coroutines.currentCoroutineContext()[Job]
+        }
+        if (onManualCommandStarted != null && currentChatId != null) {
+            val owner = requireNotNull(summaryJob)
+            manualCompactRun = InputProcessingState.ManualCompaction(currentChatId) { owner.cancel() }
         }
         if (currentChatId != null) {
             messageProcessingDelegate.setSuppressIdleCompletedStateForChat(currentChatId, true)
             messageProcessingDelegate.setInputProcessingStateForChat(
                 currentChatId,
-                InputProcessingState.Summarizing(context.getString(R.string.chat_compressing_history))
+                InputProcessingState.Summarizing(context.getString(R.string.chat_compressing_history), manualCompactRun)
             )
         }
         val lastRoute = currentChatId?.let(lastSendRoutes::get)
@@ -3472,7 +3552,12 @@ class MessageCoordinationDelegate(
         val effectiveIsGroupChat = isGroupChat || isGroupChatSession(currentChatId)
 
         var summarySuccess = false
+        var commandSummarySaved = false
         try {
+            if (onManualCommandStarted != null && currentChatId != null) {
+                onManualCommandStarted()
+                uiStateDelegate.showChatNotice(currentChatId, context.getString(R.string.chat_manual_compact_started))
+            }
             // Looked up inside the try, so a failed or cancelled lookup still releases the summary lock.
             val effectiveChatModel =
                 if (chatModelConfigIdOverride != null) Pair(chatModelConfigIdOverride, chatModelIndexOverride)
@@ -3480,11 +3565,12 @@ class MessageCoordinationDelegate(
             val effectiveChatModelConfigIdOverride = effectiveChatModel?.first
             val service = getEnhancedAiService()
             if (service == null) {
-                uiStateDelegate.showErrorMessage(context.getString(R.string.chat_ai_service_unavailable_summarize))
+                showSummaryError(context.getString(R.string.chat_ai_service_unavailable_summarize))
                 return false
             }
-            // This compaction replaces any summary still being written in the background.
-            discardHeldSummary(currentChatId)
+            // The command can use the same background summary as a send, with its original anchors.
+            val useHeldSummary = onManualCommandStarted != null && !effectiveIsGroupChat
+            if (!useHeldSummary) discardHeldSummary(currentChatId)
 
             val currentMessages =
                 currentChatId?.let { id ->
@@ -3496,27 +3582,43 @@ class MessageCoordinationDelegate(
                         chatHistoryDelegate.getRuntimeChatHistory(id)
                     }
                 }.orEmpty()
+            if (onManualCommandStarted != null && currentChatId != null) {
+                // Retained rows can be edited in place, so timestamps alone cannot mark them unchanged.
+                val tail = currentMessages.asReversed().asSequence().takeWhile { it.sender != "summary" }
+                if (tail.none { it.sender == "user" || it.sender == "ai" }) {
+                    uiStateDelegate.showChatNotice(currentChatId, context.getString(R.string.chat_no_messages_to_summarize))
+                    return false
+                }
+            }
             if (currentMessages.isEmpty()) {
                 AppLogger.d(TAG, "历史记录为空，无需总结")
                 return false
             }
-            // A reply rejected as too long before it wrote anything is deleted when its turn ends,
-            // so it can be no anchor for the summary.
-            val summaryInsertReferenceMessages = currentMessages.filterNot {
-                it.sender == "ai" && it.completedAt <= 0L && it.content.isBlank()
-            }
             val contextSettings = resolveChatContextSettingsForRequest(effectiveChatModelConfigIdOverride,
                 currentChatId!!, effectiveChatModel?.second)
             val ceiling = compactionCeiling(contextSettings.effectiveContextLength, contextSettings.summaryTokenThreshold.toDouble())
-            // The newest conversation stays word for word after the summary.
-            val insertPosition =
-                ContextCompaction.summaryPosition(summaryInsertReferenceMessages, ContextCompaction.keepTokens(ceiling))
-            val beforeTimestamp =
-                summaryInsertReferenceMessages.getOrNull(insertPosition - 1)?.timestamp
-            val afterTimestamp =
-                summaryInsertReferenceMessages.getOrNull(insertPosition)?.timestamp
             val summaryConfig = readSummaryConfig(currentChatId)
-            val summaryMessage =
+            val precomputed = if (useHeldSummary) withContext(Dispatchers.Default) {
+                val held = takeHeldSummary(currentChatId, currentMessages, summaryConfig, ceiling, 0)
+                if (held == null) {
+                    discardHeldSummary(currentChatId)
+                    null
+                } else awaitHeldSummary(held.job)?.let { it to held.insertAt }
+            } else null
+            // The newest conversation stays word for word after the summary.
+            // An unfinished blank reply may be deleted and cannot anchor a freshly written summary.
+            val anchors = if (precomputed != null) currentMessages else currentMessages.filterNot {
+                it.sender == "ai" && it.completedAt <= 0L && it.content.isBlank()
+            }
+            val insertPosition = precomputed?.second ?:
+                ContextCompaction.summaryPosition(anchors, ContextCompaction.keepTokens(ceiling))
+            val beforeTimestamp =
+                anchors.getOrNull(insertPosition - 1)?.timestamp
+            val afterTimestamp =
+                anchors.getOrNull(insertPosition)?.timestamp
+            val summaryMessage = precomputed?.first ?: withContext(
+                if (onManualCommandStarted != null) IsolatedSummary(background = false) else kotlin.coroutines.EmptyCoroutineContext
+            ) {
                 writeSummary(
                     service = service,
                     messages = currentMessages,
@@ -3525,14 +3627,22 @@ class MessageCoordinationDelegate(
                     isGroupChat = effectiveIsGroupChat,
                     summaryConfig = summaryConfig,
                 )
+            }
 
             if (summaryMessage != null) {
-                val saved = chatHistoryDelegate.addSummaryMessage(
-                    summaryMessage = summaryMessage.withRunningChildren(currentChatId),
-                    beforeTimestamp = beforeTimestamp,
-                    afterTimestamp = afterTimestamp,
-                    chatIdOverride = currentChatId,
-                )
+                val commandJob = if (onManualCommandStarted != null) coroutineContext[Job] else null
+                // Once admitted under the history lock, finish the save even if Stop arrives.
+                val saveContext = if (commandJob != null) kotlinx.coroutines.NonCancellable else kotlin.coroutines.EmptyCoroutineContext
+                val saved = withContext(saveContext) {
+                    chatHistoryDelegate.addSummaryMessage(
+                        summaryMessage = summaryMessage.withRunningChildren(currentChatId),
+                        beforeTimestamp = beforeTimestamp,
+                        afterTimestamp = afterTimestamp,
+                        chatIdOverride = currentChatId,
+                        stillWanted = commandJob?.let { job -> { job.isActive } },
+                    ).also { commandSummarySaved = it && commandJob != null }
+                }
+                coroutineContext.ensureActive()
                 check(saved) { "Conversation changed before compaction could be saved" }
 
                 // Only a model the caller fixed is passed on; otherwise the refresh looks the chat's
@@ -3549,21 +3659,26 @@ class MessageCoordinationDelegate(
                 summarySuccess = true
             } else {
                 AppLogger.w(TAG, "总结失败或无需总结")
-                uiStateDelegate.showErrorMessage(context.getString(R.string.chat_summarize_failed_no_valid_summary))
+                showSummaryError(context.getString(R.string.chat_summarize_failed_no_valid_summary))
             }
         } catch (e: CancellationException) {
             // 总结被取消，这是正常流程
             AppLogger.d(TAG, "总结操作被取消")
+            if (onManualCommandStarted != null && currentChatId != null) {
+                val result = if (commandSummarySaved) R.string.chat_manual_compact_done else R.string.chat_manual_compact_cancelled
+                uiStateDelegate.showChatNotice(currentChatId, context.getString(result))
+            }
             throw e // 重新抛出取消异常，让协程正确取消
         } catch (e: Exception) {
             AppLogger.e(TAG, "生成总结时出错: ${e.message}", e)
-            uiStateDelegate.showErrorMessage(
-                context.getString(
-                    R.string.chat_summarize_generation_failed,
-                    e.message ?: ""
-                )
-            )
+            if (commandSummarySaved && currentChatId != null) {
+                uiStateDelegate.showChatNotice(currentChatId, context.getString(R.string.chat_manual_compact_done))
+            } else showSummaryError(context.getString(R.string.chat_summarize_generation_failed, e.message.orEmpty()))
         } finally {
+            if (onManualCommandStarted != null) {
+                manualCompactRun = null
+                if (summaryJob === kotlinx.coroutines.currentCoroutineContext()[Job]) summaryJob = null
+            }
             ownRun?.let { run -> currentChatId?.let { endWholeSummary(it, run) } }
             _isSummarizing.value = false
             if (_summarizingChatId.value == currentChatId) {

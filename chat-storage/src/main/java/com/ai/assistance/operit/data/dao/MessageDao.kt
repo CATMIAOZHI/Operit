@@ -105,6 +105,22 @@ interface MessageDao {
     """)
     suspend fun getLatestUserTimestampSentAt(chatId: String, sentAt: Long): Long?
 
+    /** A hidden wake or a tool delivery must never be replayed as the owner's request. */
+    @Query("""
+        SELECT CASE WHEN displayMode = 'NORMAL' THEN timestamp END FROM messages
+        WHERE chatId = :chatId AND sender = 'user'
+            AND displayMode NOT IN ('COLLABORATION_EVENT', 'COLLABORATION_TASK')
+        ORDER BY timestamp DESC LIMIT 1
+    """)
+    suspend fun latestReplayableQuestion(chatId: String): Long?
+
+    @Query("""
+        SELECT timestamp FROM messages WHERE chatId = :chatId AND
+            (sender = 'ai' OR (sender = 'user' AND displayMode NOT IN ('COLLABORATION_EVENT', 'COLLABORATION_TASK')))
+        ORDER BY timestamp DESC LIMIT 1
+    """)
+    suspend fun latestTurnRow(chatId: String): Long?
+
     /** The rows of [getProcessMetadata] from [since] on, oldest first. */
     @Query("""
         SELECT m.timestamp, m.sender, m.displayMode,

@@ -8,6 +8,7 @@ import androidx.compose.runtime.rememberUpdatedState
 
 /** A host such as Orbit can keep the chat composed behind another page. */
 internal val LocalComposerRouteVisible = compositionLocalOf<(String?) -> Boolean> { { true } }
+internal val LocalOrbitDeveloperMode = compositionLocalOf { false }
 
 internal class ComposerSurface(private val visible: () -> Boolean) : () -> Boolean {
     @Volatile private var closed = false

@@ -1064,6 +1064,16 @@ class ChatHistoryDelegate(
         }
     }
 
+    private var pendingDeveloperReload: String? = null
+
+    private fun resumeDeveloperReload() {
+        val id = pendingDeveloperReload ?: return
+        if (_currentChatId.value == id && _displayedChatId.value == id) {
+            pendingDeveloperReload = null
+            coroutineScope.launch { reloadAfterDeveloperEdit(id) }
+        }
+    }
+
     private suspend fun loadChatMessages(chatId: String) {
         if (_currentChatId.value != chatId) return
         confirmInitialSelection()
@@ -1129,8 +1139,24 @@ class ChatHistoryDelegate(
         } finally {
             if (_currentChatId.value == chatId && currentChatWindow.isCurrent(generation)) {
                 allowAddMessage.set(true)
+                resumeDeveloperReload()
                 AppLogger.d(TAG, "聊天 $chatId 加载流程结束，已允许添加消息")
             }
+        }
+    }
+
+    /** Invalidate pages read before an edit in the other window before reloading the current one. */
+    internal suspend fun reloadAfterDeveloperEdit(chatId: String) = withContext(Dispatchers.Main.immediate) {
+        historyUpdateMutex.withLock {
+            if (_currentChatId.value != chatId) return@withLock
+            // Initial loading sets up Orbit paging and statistics. Let it finish before replacing
+            // a page it may already have read from the database before the edit.
+            if (_displayedChatId.value != chatId || !allowAddMessage.get()) {
+                pendingDeveloperReload = chatId
+                return@withLock
+            }
+            currentChatWindow.invalidateLoads()
+            afterSaved("developer edit in another window") { reloadCurrentChatDisplayHistory(chatId) }
         }
     }
 
@@ -1581,6 +1607,7 @@ class ChatHistoryDelegate(
                     selections.dropPending(dropMark)
                     if (!allowAddMessage.get()) {
                         allowAddMessage.set(true)
+                        resumeDeveloperReload()
                         AppLogger.w(TAG, "切换对话流程结束时消息添加仍被禁用，已恢复状态: chatId=$chatId, syncToGlobal=$syncToGlobal")
                     }
                 }
@@ -2196,10 +2223,11 @@ class ChatHistoryDelegate(
      */
     internal suspend fun saveMemoryEdit(
         chatId: String, edited: ChatMessage, fragments: List<ChatMessage>, deleted: Set<Long>,
+        developerSource: ChatMessage? = null, admit: () -> Boolean = { true },
     ): Boolean {
         var saved = false
         val write: suspend () -> Boolean = write@{
-            saved = chatHistoryManager.saveEditedMessages(chatId, edited, fragments, deleted)
+            saved = chatHistoryManager.saveEditedMessages(chatId, edited, fragments, deleted, developerSource, admit)
             if (!saved) return@write false
             afterSaved("memory edit window refresh") {
                 val written = (fragments + edited).filter { it.timestamp !in deleted }
@@ -2209,13 +2237,16 @@ class ChatHistoryDelegate(
                         chatId, edited.content, edited.timestamp)
                 }
                 if (_currentChatId.value == chatId) {
-                    if (deleted.isEmpty()) written.forEach { upsertCurrentChatMessageInMemory(it) }
+                    if (developerSource != null) {
+                        currentChatWindow.invalidateLoads()
+                        reloadCurrentChatDisplayHistory(chatId, edited.timestamp.takeIf { deleted.isEmpty() })
+                    } else if (deleted.isEmpty()) written.forEach { upsertCurrentChatMessageInMemory(it) }
                     else reloadCurrentChatDisplayHistory(chatId)
                 }
             }
             true
         }
-        if (deleted.isEmpty()) {
+        if (deleted.isEmpty() || developerSource != null) {
             historyUpdateMutex.withLock { write() }
         } else {
             prepareChatForDestructiveMutation(chatId)
@@ -2238,7 +2269,7 @@ class ChatHistoryDelegate(
     }
 
     internal suspend fun replaceEditedUserMessage(
-        chatId: String, edit: EditedUserMessage, replacement: ChatMessage, admission: ComposerAdmission? = null,
+        chatId: String, edit: EditedUserMessage, replacement: ChatMessage?, admission: ComposerAdmission? = null,
     ): Boolean = historyUpdateMutex.withLock {
         currentCoroutineContext().ensureActive()
         val caller = currentCoroutineContext()[kotlinx.coroutines.Job]
@@ -2442,7 +2473,7 @@ class ChatHistoryDelegate(
         )
 
         // 更新消息列表
-        if (isCurrentChat) {
+        if (isCurrentChat) afterSaved("summary window refresh") {
             if (
                 currentDisplayEndTimestamp != null &&
                 persistedSummaryMessage.timestamp > currentDisplayEndTimestamp
