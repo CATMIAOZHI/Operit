@@ -234,8 +234,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     // An Orbit chat always reads as message bubbles, whatever style regular chats use.
     val orbitLook = com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatLook.current
     val effectiveHasBackgroundImage = !orbitLook && (hasBackgroundImage || hasBackgroundImageFromPrefs)
-    // Orbit's developer view is for reading what happened: no input box, nothing that rewrites
-    // the conversation.
+    // The raw view hides the composer. ChatScreenContent supplies its scoped message actions.
     val orbitDevView = com.ai.assistance.operit.ui.features.chat.components.LocalShowHiddenChatRows.current
     // Orbit has its own status at the end of the transcript.
     val showInputProcessingStatus = showInputProcessingStatusPreference && !orbitLook

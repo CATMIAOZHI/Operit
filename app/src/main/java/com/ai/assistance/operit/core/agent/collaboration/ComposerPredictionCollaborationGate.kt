@@ -2,7 +2,7 @@ package com.ai.assistance.operit.core.agent.collaboration
 
 /** Mutations are serialized by the coordinator. Prediction readers never acquire its I/O lock. */
 internal class ComposerPredictionCollaborationGate(agents: List<CollaborationAgent>) {
-    private data class AgentBlockers(val children: Set<String>, val busyRoots: Set<String>) {
+    private data class AgentBlockers(val children: Set<String>, val busyRoots: Set<String>, val runningRoots: Set<String>) {
         fun blocks(chatId: String) = chatId in children || chatId in busyRoots
     }
 
@@ -19,10 +19,18 @@ internal class ComposerPredictionCollaborationGate(agents: List<CollaborationAge
         return gate.committed.blocks(chatId) || gate.pending?.blocks(chatId) == true || chatId in gate.runtime
     }
 
+    /** Undelivered mail alone must not lock the developer editor. */
+    fun hasActiveWorkers(chatId: String): Boolean {
+        val gate = snapshot
+        return chatId in gate.runtime || chatId in gate.committed.runningRoots ||
+            gate.pending?.runningRoots?.contains(chatId) == true
+    }
+
     private fun blockedChats(agents: List<CollaborationAgent>, previousChildren: Set<String>): AgentBlockers {
         var childCount = 0
         var newChild = false
         val busyRoots = mutableSetOf<String>()
+        val runningRoots = mutableSetOf<String>()
         for (agent in agents) {
             if (agent.path != AgentPath.ROOT) {
                 childCount++
@@ -30,13 +38,14 @@ internal class ComposerPredictionCollaborationGate(agents: List<CollaborationAge
             }
             if (!agent.archived && (agent.status == CollaborationStatus.RUNNING || agent.messages.isNotEmpty())) {
                 busyRoots.add(agent.rootChatId)
+                if (agent.path != AgentPath.ROOT && agent.status == CollaborationStatus.RUNNING) runningRoots.add(agent.rootChatId)
             }
         }
         // Ordinary mail/status changes reuse the child-ID set, including all archived chats.
         val children = if (!newChild && childCount == previousChildren.size) previousChildren else buildSet {
             agents.forEach { if (it.path != AgentPath.ROOT) add(it.chatId) }
         }
-        return AgentBlockers(children, busyRoots)
+        return AgentBlockers(children, busyRoots, runningRoots)
     }
 
     fun updateRuntime(jobKeys: Set<String>, reservations: Set<String>, deleting: Set<String>, stopping: Set<String>) {

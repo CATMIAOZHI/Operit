@@ -8,6 +8,8 @@ class EditedUserMessage(
     val timestamp: Long,
     val originalContent: String,
     val tail: com.ai.assistance.operit.data.dao.ChatContentDao.TailMark? = null,
+    /** Rechecked inside the write transaction after the Orbit model has been prepared. */
+    internal val orbitDeveloperAdmission: (() -> Boolean)? = null,
 ) {
     internal val stored = kotlinx.coroutines.CompletableDeferred<Boolean>()
 }

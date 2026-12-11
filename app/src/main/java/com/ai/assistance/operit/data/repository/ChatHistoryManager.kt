@@ -2685,7 +2685,7 @@ class ChatHistoryManager private constructor(private val context: Context) {
     internal suspend fun replaceEditedUserMessage(
         chatId: String,
         edit: EditedUserMessage,
-        replacement: ChatMessage,
+        replacement: ChatMessage?,
         admit: () -> Boolean,
     ): Boolean = chatMutex(chatId).withLock {
         database.replaceEditedTail(chatId, edit, replacement, admit)
@@ -2883,16 +2883,30 @@ class ChatHistoryManager private constructor(private val context: Context) {
         edited: ChatMessage,
         fragments: List<ChatMessage>,
         deleted: Set<Long>,
+        developerSource: ChatMessage? = null,
+        admit: () -> Boolean = { true },
     ): Boolean = chatMutex(chatId).withLock {
         database.withTransaction {
+            if (developerSource != null) {
+                // Imported rows can share a millisecond. A timestamp-based edit must target one row.
+                if (chatContentDao.getMessageRolesAt(chatId, developerSource.timestamp).size != 1) return@withTransaction false
+                val stored = chatContentDao.getMessageByTimestamp(chatId, developerSource.timestamp)
+                    ?: return@withTransaction false
+                if (hydrateMessages(chatId, listOf(stored)).single() != developerSource ||
+                    database.subagentRunDao().hasActiveDescendant(chatId)
+                ) return@withTransaction false
+            }
             val writes = (fragments + edited).filter { it.timestamp !in deleted }
             // Each row is looked up once: the check and the write share the stored place.
             val slots = writes.map { chatContentDao.getMessageSlotByTimestamp(chatId, it.timestamp) ?: return@withTransaction false }
+            if (!admit()) return@withTransaction false
+            val summariesChanged = developerSource != null &&
+                chatContentDao.invalidateSummariesCovering(chatId, developerSource.timestamp)
             deleted.forEach { timestamp ->
                 messageVariantDao.deleteVariantsForMessage(chatId, timestamp)
                 messageDao.deleteMessageByTimestamp(chatId, timestamp)
             }
-            if (deleted.isNotEmpty()) chatDao.recalculateLastMessageAt(chatId)
+            if (deleted.isNotEmpty() || summariesChanged) chatDao.recalculateLastMessageAt(chatId)
             writes.forEachIndexed { i, message ->
                 writeMessage(chatId, message, clearTodosAfterUpdate = false, insertIfMissing = false, slot = slots[i], touchChat = false)
             }
@@ -5061,14 +5075,24 @@ private suspend fun AppDatabase.appendMessageRow(chatId: String, message: ChatMe
 internal suspend fun AppDatabase.replaceEditedTail(
     chatId: String,
     edit: EditedUserMessage,
-    replacement: ChatMessage,
+    replacement: ChatMessage?,
     admit: () -> Boolean,
-): Boolean = chatContentDao().replaceUserMessageIfCurrent(chatId, edit.timestamp, edit.originalContent, edit.tail, admit) {
+): Boolean = chatContentDao().replaceUserMessageIfCurrent(
+    chatId, edit.timestamp, edit.originalContent, edit.tail,
+    admit = {
+        val developer = edit.orbitDeveloperAdmission
+        (developer == null || (chatContentDao().getMessageRolesAt(chatId, edit.timestamp).size == 1 &&
+            !subagentRunDao().hasActiveDescendant(chatId) && developer())) && admit()
+    },
+    requireTyped = edit.orbitDeveloperAdmission != null,
+) {
+    if (edit.orbitDeveloperAdmission != null) chatContentDao().invalidateSummariesCovering(chatId, edit.timestamp)
     messageVariantDao().deleteVariantsFrom(chatId, edit.timestamp)
     messageDao().deleteMessagesFrom(chatId, edit.timestamp)
     chatTodoDao().deleteByChatId(chatId)
     chatDao().recalculateLastMessageAt(chatId)
-    appendMessageRow(chatId, replacement)
+    if (replacement == null) chatDao().touchChat(chatId, System.currentTimeMillis())
+    else appendMessageRow(chatId, replacement)
 }
 
 internal fun mergePersistedChatEntity(

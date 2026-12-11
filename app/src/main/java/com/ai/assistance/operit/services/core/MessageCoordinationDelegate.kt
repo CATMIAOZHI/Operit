@@ -569,6 +569,10 @@ class MessageCoordinationDelegate(
                 sendMessageInternal(
                     promptFunctionType, chatIdOverride = id, composer = submitted, onComposerResult = complete,
                     turnOptions = turnOptions,
+                    // The developer edits a complete stored row, including its attachment and reply markup.
+                    prebuiltUserMessage = if (turnOptions.replacedUserMessage?.orbitDeveloperAdmission != null)
+                        ChatMessage(sender = "user", content = submitted.text) else null,
+                    enableGroupOrchestration = turnOptions.replacedUserMessage?.orbitDeveloperAdmission == null,
                     admission = admission,
                 )
             }
@@ -961,6 +965,7 @@ class MessageCoordinationDelegate(
             // so the role card it was made from no longer affects it.
             val isOrbitChat =
                 (ownerSnapshot ?: orbitPreferences.current()).ownerForChat(chatId) != null
+            if (edit?.orbitDeveloperAdmission != null && !isOrbitChat) return false
             var orbitReasoningLevel: Int? = null
             val roleCardId =
                 roleCardIdOverride?.takeIf { it.isNotBlank() }
@@ -1370,6 +1375,7 @@ class MessageCoordinationDelegate(
                     AppLogger.w(TAG, "Summary written ahead not swapped in before the turn: ${e.message}")
                 }
             }
+            if (edit?.orbitDeveloperAdmission != null) discardHeldSummary(chatId)
             val accepted = sendPreparedMessage()
             if (!accepted || edit == null) return accepted
             // The processing slot was reserved. Only consume this draft once its replacement is durable.
@@ -2418,6 +2424,32 @@ class MessageCoordinationDelegate(
         lastSendRoutes.remove(chatId)
         discardHeldSummary(chatId)
         com.ai.assistance.operit.api.chat.compaction.CompactionSnapshots.clear(chatId)
+    }
+
+    /** Use the same exclusive history slot as compaction. Never stop a running turn to edit it. */
+    internal suspend fun editIdleOrbitHistory(
+        chatId: String, allowed: () -> Boolean, afterCommit: suspend () -> Unit = {}, write: suspend () -> Boolean,
+    ): Boolean {
+        val slot = beginWholeSummary(chatId) ?: return false
+        try {
+            if (!allowed()) return false
+            discardHeldSummary(chatId)
+            val saved = summarySaveLock(chatId).withLock {
+                // Admission still checks the screen's lifetime inside Room. Once committed, finish
+                // invalidating the snapshot and refreshing the window even if the page goes away.
+                withContext(kotlinx.coroutines.NonCancellable) {
+                    if (!allowed() || !write()) return@withContext false
+                    com.ai.assistance.operit.api.chat.compaction.CompactionSnapshots.clear(chatId)
+                    true
+                }
+            }
+            // Keep competing sends out until the edited window has been counted. Other chats
+            // sharing this summary lock are free to save their own summaries in the meantime.
+            if (saved) afterCommit()
+            return saved
+        } finally {
+            endWholeSummary(chatId, slot)
+        }
     }
 
     /** The held message went to its turn: hide the waiting copy once the turn is over (its real message is in by then). */

@@ -9,6 +9,7 @@ import com.ai.assistance.operit.api.chat.ChatRuntimeHolder
 import com.ai.assistance.operit.api.chat.ChatRuntimeSlot
 import com.ai.assistance.operit.core.application.OperitApplication
 import com.ai.assistance.operit.data.preferences.CharacterCardManager
+import com.ai.assistance.operit.data.preferences.OrbitChatOrigin
 import com.ai.assistance.operit.data.preferences.OrbitPreferences
 import com.ai.assistance.operit.data.preferences.OrbitProfile
 import com.ai.assistance.operit.data.preferences.OrbitRunOutcome
@@ -240,14 +241,18 @@ object OrbitCompanion {
     }
 
     /** Navigation only: starts no model turn and copies no source messages into the new history. */
-    suspend fun forkSideChat(context: Context, orbitId: String, messageId: Long): OrbitChatFork.Created {
+    suspend fun forkSideChat(context: Context, orbitId: String, origin: OrbitChatOrigin): OrbitChatFork.Created {
         val appContext = context.applicationContext
         return chatMutex.withLock {
             val preferences = OrbitPreferences.getInstance(appContext)
             val orbit = preferences.current().orbits.firstOrNull { it.id == orbitId && !it.deleting }
                 ?: error("Orbit no longer exists")
             check(orbit.canAddSideChat) { "Too many side chats" }
-            val origin = com.ai.assistance.operit.data.preferences.OrbitChatOrigin(orbit.chatId, messageId)
+            require(origin.chatId in orbit.talkChatIds &&
+                (origin.chatId == orbit.chatId || origin.chatId !in OrbitWeixin.channelChats(appContext, orbitId))) {
+                "Choose a writable chat in this Orbit"
+            }
+            val messageId = origin.messageId
             require(!core(appContext).getMessageProcessingDelegate().isStreamingMessage(origin.chatId, messageId)) {
                 "That reply is still being written; choose an earlier finished message or wait for it to finish"
             }

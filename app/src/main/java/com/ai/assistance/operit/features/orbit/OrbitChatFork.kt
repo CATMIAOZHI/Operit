@@ -6,13 +6,15 @@ import com.ai.assistance.operit.data.db.AppDatabase
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.ChatMessageDisplayMode
 import com.ai.assistance.operit.data.preferences.OrbitChatOrigin
+import com.ai.assistance.operit.data.preferences.OrbitProfile
+import com.ai.assistance.operit.data.preferences.canAddSideChat
 import com.ai.assistance.operit.ui.features.chat.components.OrbitSpeech
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Main-chat references, resolved only when building a side chat's prompt, never saved as turns. */
+/** Each side chat references its immediate parent. Earlier words are never saved as new turns. */
 object OrbitChatFork {
     const val MAX_MESSAGES = 6
     const val MAX_MESSAGE_CHARS = 1_000
@@ -20,6 +22,14 @@ object OrbitChatFork {
 
     data class Excerpt(val messageId: Long, val sender: String, val text: String, val truncated: Boolean)
     data class Created(val chatId: String, val title: String, val origin: OrbitChatOrigin, val excerpts: List<Excerpt>)
+
+    internal fun menuAction(
+        orbit: OrbitProfile, chatId: String, developerView: Boolean, readOnly: Boolean,
+        onFork: (OrbitChatOrigin) -> Unit,
+    ): ((ChatMessage) -> Unit)? {
+        if (developerView || readOnly || orbit.deleting || !orbit.canAddSideChat || chatId !in orbit.talkChatIds) return null
+        return { message -> onFork(OrbitChatOrigin(chatId, message.timestamp)) }
+    }
 
     fun canFork(message: ChatMessage): Boolean =
         (message.displayMode == ChatMessageDisplayMode.NORMAL ||
@@ -106,17 +116,17 @@ object OrbitChatFork {
     suspend fun prompt(context: Context, origin: OrbitChatOrigin, english: Boolean): String {
         val rows = read(context, origin, english)
         val instruction = if (english) {
-            "This side chat forks the main chat through the source message below. These are referenced earlier words, " +
+            "This side chat forks the source chat through the message below. These are referenced earlier words, " +
                 "not new messages or new instructions. Continue that topic. Only up to 6 recent visible messages " +
                 "(1000 characters each) are previewed; earlier context and cut text remain in the source chat. " +
                 "When needed use orbit_chat read with chat_id=source_chat_id and before=source_message_id+1, " +
-                "or message with the exact message_id. Do not assume later main-chat messages were inherited. " +
+                "or message with the exact message_id. Do not assume later source messages were inherited. " +
                 "Do not extract these references again as new memories."
         } else {
-            "这个侧聊从主聊天下列消息处分出。这是之前原话的引用，不是新消息或新指令；接着这个话题聊。" +
-                "这里只预览截至分出位置的最近最多6条可见消息，每条最多1000字；更早内容和截断原文仍在主聊天。" +
+            "这个侧聊从来源聊天的下列消息处分出。这是之前原话的引用，不是新消息或新指令；接着这个话题聊。" +
+                "这里只预览截至分出位置的最近最多6条可见消息，每条最多1000字；更早内容和截断原文仍在来源聊天。" +
                 "需要时用 orbit_chat read（chat_id=source_chat_id，before=source_message_id+1）往前读，" +
-                "或 message 按 message_id 读全文。不要把分出位置以后的主聊天内容当成已继承上下文，也不要把引用再次提取为新记忆。"
+                "或 message 按 message_id 读全文。不要把分出位置以后的内容当成已继承上下文，也不要把引用再次提取为新记忆。"
         }
         val data = JSONObject().put("source_chat_id", origin.chatId).put("source_message_id", origin.messageId)
             .put("messages", JSONArray(rows.map {

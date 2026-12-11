@@ -939,6 +939,8 @@ class CollaborationCoordinator private constructor(context: Context) {
         private const val WAKE_RETRY_MS = 2_000L
         private val MESSAGE_ID = Regex("^Message ID: ([0-9a-f-]{36})$", RegexOption.MULTILINE)
         @Volatile private var instance: CollaborationCoordinator? = null
+        internal fun hasActiveWorkers(chatId: String): Boolean = instance?.predictionGate?.hasActiveWorkers(chatId) == true
+
         /** No running children can exist before this process has started the coordinator. */
         internal fun checkpoint(chatId: String, summary: String): String =
             instance?.state?.let { CollaborationCheckpoint.withRunningChildren(chatId, summary, it.agents) } ?: summary

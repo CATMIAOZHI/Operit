@@ -34,7 +34,8 @@ import com.ai.assistance.operit.R
 
 enum class MessageRevertMode {
     ROLLBACK,
-    EDIT_AND_RESEND
+    EDIT_AND_RESEND,
+    REGENERATE
 }
 
 /**
@@ -87,6 +88,7 @@ fun MessageRevertConfirmDialog(
                                 stringResource(id = R.string.confirm_rollback_title)
                             MessageRevertMode.EDIT_AND_RESEND ->
                                 stringResource(id = R.string.confirm_edit_and_resend_title)
+                            MessageRevertMode.REGENERATE -> stringResource(R.string.orbit_dev_regenerate)
                         },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
@@ -102,6 +104,7 @@ fun MessageRevertConfirmDialog(
                             stringResource(id = R.string.confirm_rollback_message)
                         MessageRevertMode.EDIT_AND_RESEND ->
                             stringResource(id = R.string.confirm_edit_and_resend_message)
+                        MessageRevertMode.REGENERATE -> stringResource(R.string.orbit_dev_regenerate_confirm)
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface
@@ -146,6 +149,7 @@ fun MessageRevertConfirmDialog(
                                     stringResource(id = R.string.confirm_rollback_confirm)
                                 MessageRevertMode.EDIT_AND_RESEND ->
                                     stringResource(id = R.string.confirm_edit_and_resend_confirm)
+                                MessageRevertMode.REGENERATE -> stringResource(R.string.orbit_dev_regenerate)
                             }
                         )
                     }

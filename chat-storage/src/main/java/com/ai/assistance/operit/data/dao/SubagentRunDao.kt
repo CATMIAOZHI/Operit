@@ -81,6 +81,17 @@ interface SubagentRunDao {
     @Query(SUMMARIES_BY_PARENT)
     suspend fun getSummariesByParentChatId(parentChatId: String): List<SubagentRunEntity>
 
+    /** A worker may outlive its parent turn. Walk up from active workers, including nested ones. */
+    @Query("""
+        WITH RECURSIVE owners(chatId) AS (
+            SELECT parentChatId FROM subagent_runs WHERE status IN ('CREATED', 'QUEUED', 'RUNNING')
+            UNION
+            SELECT r.parentChatId FROM subagent_runs r JOIN owners ON r.childChatId = owners.chatId
+        )
+        SELECT EXISTS(SELECT 1 FROM owners WHERE chatId = :chatId)
+    """)
+    suspend fun hasActiveDescendant(chatId: String): Boolean
+
     @Query(SELECT_SUMMARY + "WHERE status IN (:statuses) ORDER BY createdAt ASC, id ASC")
     suspend fun getSummariesByStatuses(statuses: List<String>): List<SubagentRunEntity>
 

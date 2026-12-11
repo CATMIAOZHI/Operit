@@ -463,7 +463,7 @@ fun ChatScreenContent(
         inner
     } else outerPreparing
     // The floating window may be showing the same core. Its physical page stays intact while the
-    // read-only developer view also shows the final answer of a process cut by that page.
+    // developer view also shows the final answer of a process cut by that page.
     val displayedRows = if (developerView) key(currentChatId) {
         val timestamps = remember(chatHistory) { chatHistory.mapTo(hashSetOf()) { it.timestamp } }
         val missing = remember(timestamps, processMetadata) {
@@ -471,8 +471,9 @@ fun ChatScreenContent(
         }
         if (missing.isEmpty()) chatHistory else {
             val manager = remember(context) { ChatHistoryManager.getInstance(context) }
+            val reload by actualViewModel.historyReload.collectAsState()
             val finals by key(missing) {
-                produceState(emptyList<ChatMessage>(), processMetadata) {
+                produceState(emptyList<ChatMessage>(), processMetadata, reload) {
                     value = manager.loadChatMessagesByTimestamps(currentChatId, missing)
                 }
             }
@@ -577,7 +578,17 @@ fun ChatScreenContent(
             }
         }
     } else null
+    val developerActions = if (developerView && !readOnlyTranscript && expectedChatId == currentChatId &&
+        LocalOrbitReadOnlyChannel.current == null && com.ai.assistance.operit.ui.main.components.LocalIsCurrentScreen.current &&
+        com.ai.assistance.operit.ui.features.chat.screens.LocalOrbitDeveloperMode.current &&
+        actualViewModel.ownsDeveloperChat(currentChatId)
+    ) key(actualViewModel, currentChatId) {
+        val lastReply = remember(displayedRows, hasNewerDisplayHistory) { lastOrbitReply(displayedRows, hasNewerDisplayHistory) }
+        val reload by actualViewModel.historyReload.collectAsState()
+        rememberOrbitDeveloperActions(currentChatId, actualViewModel, lastReply, reload, onAutoScrollToBottomChange)
+    } else null
     androidx.compose.runtime.CompositionLocalProvider(
+        LocalOrbitDeveloperActions provides developerActions,
         com.ai.assistance.operit.ui.common.dynamicui.LocalDynamicUiSubmit provides
             if (transcriptLocked) null else { owner, text -> actualViewModel.submitDynamicUi(owner, text, admissionAllowed) },
         com.ai.assistance.operit.ui.features.orbit.LocalOrbitOptionSend provides
