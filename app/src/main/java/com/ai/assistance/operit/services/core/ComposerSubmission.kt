@@ -2,6 +2,8 @@ package com.ai.assistance.operit.services.core
 
 import com.ai.assistance.operit.data.model.AttachmentInfo
 import com.ai.assistance.operit.data.model.ChatMessage
+import com.ai.assistance.operit.data.model.ChatTurnOptions
+import com.ai.assistance.operit.data.model.EditedUserMessage
 import com.ai.assistance.operit.services.ChatServiceUiBridge
 
 /** Input held across first-chat creation, group planning and asynchronous model preparation. */
@@ -39,3 +41,14 @@ internal class ComposerSubmission private constructor(
         }
     }
 }
+
+/** Keep the box's draft. The developer view edits the whole stored request, with its own files and quote. */
+internal fun MessageCoordinationDelegate.submitEditedQuestion(
+    submission: ComposerSubmission, edit: EditedUserMessage, content: String,
+    allowed: () -> Boolean, onResult: (Boolean) -> Unit,
+) = trySendCapturedComposerMessage(
+    submission.withText(content, takeDraft = edit.orbitDeveloperAdmission == null, takeDraftText = false),
+    admissionAllowed = allowed,
+    onComposerResult = onResult,
+    turnOptions = ChatTurnOptions(replacedUserMessage = edit),
+)

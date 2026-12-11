@@ -9959,7 +9959,8 @@
     <string name="orbit_chats_empty_hint">Use a side chat for one topic. It shares memory with the main chat.</string>
     <string name="orbit_fork_here">Start a side chat from here</string>
     <string name="orbit_fork_origin">From main chat · %1$s</string>
-    <string name="orbit_fork_open_main">Tap to return to the main chat</string>
+    <string name="orbit_fork_side_origin">From side chat “%1$s” · %2$s</string>
+    <string name="orbit_fork_open_source">Tap to return to the source chat</string>
     <string name="orbit_work_reaction_title">You reacted %1$s</string>
     <string name="orbit_work_scheduled_title">Scheduled: %1$s</string>
     <string name="orbit_reaction_label">%1$s reacted with %2$s</string>
@@ -10060,7 +10061,16 @@
     <string name="orbit_tools_sheet_default">Default: %1$s</string>
     <string name="orbit_tools_reset">Reset to default (%1$s)</string>
     <string name="orbit_dev_raw_row">Raw conversation</string>
-    <string name="orbit_dev_raw_row_desc">Developer: see thinking, tool calls and hidden messages</string>
+    <string name="orbit_dev_raw_row_desc">See thinking, tool calls and hidden messages. Long-press a message to edit or resend it.</string>
+    <string name="orbit_dev_edit_busy">Wait for Orbit and its subagents to finish before editing.</string>
+    <string name="orbit_dev_edit_changed">The chat changed or is busy. Select the message again.</string>
+    <string name="orbit_dev_edit_failed">Couldn’t update the message. Try again later.</string>
+    <string name="orbit_dev_rolled_back">Rolled back. Return to the Orbit chat to edit the draft.</string>
+    <string name="orbit_dev_edit_hint">Save updates only this message. Summaries that include the old text will be cleared.</string>
+    <string name="orbit_dev_delete_confirm">Delete this message and clear summaries that include it? This can’t be undone.</string>
+    <string name="orbit_dev_regenerate">Regenerate last reply</string>
+    <string name="orbit_dev_no_question">No question available to resend.</string>
+    <string name="orbit_dev_regenerate_confirm">Delete all messages after your last question and ask Orbit to answer again? Actions already taken by tools will stay in effect.</string>
     <string name="orbit_dev_raw_user">User</string>
     <string name="orbit_dev_raw_ai">AI</string>
     <string name="orbit_dev_raw_hidden">Hidden in chat · %1$s</string>

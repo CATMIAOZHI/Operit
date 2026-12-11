@@ -147,6 +147,33 @@ abstract class ChatContentDao {
     @Query("SELECT MAX(timestamp) FROM messages WHERE chatId=:chatId AND sender='summary'")
     abstract suspend fun latestSummaryAt(chatId: String): Long?
 
+    /** Summary timestamps precede the verbatim tail. completedAt is their real coverage end.
+     * Older summaries lack it, and every subsequent summary builds on the previous one. */
+    @Transaction
+    open suspend fun invalidateSummariesCovering(chatId: String, timestamp: Long): Boolean {
+        val first = firstAffectedSummary(chatId, timestamp) ?: return false
+        deleteSummaryVariantsFrom(chatId, first)
+        return deleteSummariesFrom(chatId, first) > 0
+    }
+
+    @Query("""
+        SELECT MIN(timestamp) FROM messages WHERE chatId = :chatId AND sender = 'summary'
+            AND (timestamp >= :timestamp OR completedAt >= :timestamp OR completedAt <= 0)
+    """)
+    protected abstract suspend fun firstAffectedSummary(chatId: String, timestamp: Long): Long?
+
+    @Query("""
+        DELETE FROM message_variants WHERE chatId = :chatId AND messageTimestamp IN (
+            SELECT s.timestamp FROM messages s WHERE s.chatId = :chatId AND s.sender = 'summary' AND s.timestamp >= :timestamp
+                AND NOT EXISTS (SELECT 1 FROM messages kept WHERE kept.chatId = s.chatId
+                    AND kept.timestamp = s.timestamp AND kept.sender != 'summary')
+        )
+    """)
+    protected abstract suspend fun deleteSummaryVariantsFrom(chatId: String, timestamp: Long)
+
+    @Query("DELETE FROM messages WHERE chatId = :chatId AND sender = 'summary' AND timestamp >= :timestamp")
+    protected abstract suspend fun deleteSummariesFrom(chatId: String, timestamp: Long): Int
+
     /**
      * The models of the newest replies before [before] by any of [roleNames] (the names a role is
      * stored under), newest first, without their text, read as the chat shows them (the selected
@@ -741,10 +768,12 @@ abstract class ChatContentDao {
         timestamp: Long,
         originalContent: String,
         expectedTail: TailMark?,
-        admit: () -> Boolean,
+        admit: suspend () -> Boolean,
+        requireTyped: Boolean = false,
         replaceTail: suspend () -> Unit,
     ): Boolean {
         val source = queryMessageByTimestamp(chatId, timestamp) ?: return false
+        if (requireTyped && source.message.displayMode != "NORMAL") return false
         if (source.message.sender != "user" || materializeMessage(source).content != originalContent) return false
         // A message written after the user confirmed the edit must not be deleted with the old tail.
         if (expectedTail != null && getTailMark(chatId, timestamp) != expectedTail) return false

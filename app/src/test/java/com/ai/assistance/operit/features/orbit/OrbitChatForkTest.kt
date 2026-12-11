@@ -3,12 +3,50 @@ package com.ai.assistance.operit.features.orbit
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.ChatMessageDisplayMode
 import com.ai.assistance.operit.data.dao.OrbitForkSource
+import com.ai.assistance.operit.data.preferences.OrbitChatOrigin
+import com.ai.assistance.operit.data.preferences.OrbitProfile
+import com.ai.assistance.operit.data.preferences.OrbitSideChat
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
 class OrbitChatForkTest {
+    @Test fun menuIsOnlyAvailableInWritableMainAndSideChats() {
+        val orbit = OrbitProfile("o", "card", "main", "Orbit", ownedChatIds = setOf("agent"),
+            sideChats = listOf(OrbitSideChat("side", "Trip", 1), OrbitSideChat("channel", "WeChat", 2)))
+        fun action(chatId: String, dev: Boolean = false, readOnly: Boolean = false) =
+            OrbitChatFork.menuAction(orbit, chatId, dev, readOnly) {}
+        assertNotNull(action("main"))
+        assertNotNull(action("side"))
+        assertNull(action("side", dev = true))
+        assertNull(action("main", dev = true))
+        assertNull(action("channel", readOnly = true))
+        assertNull(action("agent"))
+        assertNull(action("audit"))
+    }
+
+    @Test fun nestedForksUseTheImmediateParentAndStopAtItsSelectedMessage() {
+        var orbit = OrbitProfile("o", "card", "main", "Orbit")
+        val source = ChatMessage("user", "selected", timestamp = 20)
+        fun fork(from: String, to: String, message: ChatMessage) {
+            val action = checkNotNull(OrbitChatFork.menuAction(orbit, from, false, false) { origin ->
+                val child = OrbitSideChat(to, to, 100, forkOrigin = origin)
+                orbit = orbit.copy(sideChats = orbit.sideChats + child)
+            })
+            action(message)
+        }
+        fork("main", "side", ChatMessage("user", "original", timestamp = 10))
+        fork("side", "child", source)
+        fork("child", "grandchild", ChatMessage("ai", "next", timestamp = 30))
+        assertEquals(listOf(OrbitChatOrigin("main", 10), OrbitChatOrigin("side", 20), OrbitChatOrigin("child", 30)),
+            orbit.sideChats.map { it.forkOrigin })
+        val origin = checkNotNull(orbit.sideChats[1].forkOrigin)
+        val side = listOf(ChatMessage("user", "prior", timestamp = 11), source,
+            ChatMessage("ai", "later", timestamp = 21))
+        assertEquals(listOf("prior", "selected"), OrbitChatFork.excerpts(side, origin.messageId).map { it.text })
+    }
+
     @Test fun referenceStopsAtSelectedMessageAndKeepsOnlyRecentVisibleWords() {
         val messages = (1L..12L).map { ChatMessage("user", "message $it", timestamp = it) } +
             ChatMessage("user", "hidden notice", timestamp = 9, displayMode = ChatMessageDisplayMode.HIDDEN_PLACEHOLDER) +

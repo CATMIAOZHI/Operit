@@ -6,6 +6,7 @@ import com.ai.assistance.operit.data.model.AITool
 import com.ai.assistance.operit.data.model.ToolParameterSchema
 import com.ai.assistance.operit.data.model.ToolPrompt
 import com.ai.assistance.operit.data.model.ToolResult
+import com.ai.assistance.operit.data.preferences.OrbitChatOrigin
 import com.ai.assistance.operit.data.preferences.OrbitPreferences
 import com.ai.assistance.operit.data.repository.ChatHistoryManager
 import com.ai.assistance.operit.features.orbit.OrbitCompanion
@@ -131,7 +132,7 @@ internal object OrbitChatTools {
                     }
                     val stamp = args["message_id"]?.trim()?.toLongOrNull()?.takeIf { it > 0 }
                         ?: error("fork needs a message_id from reading the main chat")
-                    val created = OrbitCompanion.forkSideChat(context, orbit.id, stamp)
+                    val created = OrbitCompanion.forkSideChat(context, orbit.id, OrbitChatOrigin(orbit.chatId, stamp))
                     JSONObject().put("status", "created").put("chat_id", created.chatId).put("title", created.title)
                         .put("title_status", "automatic_after_first_message")
                         .put("source_chat_id", created.origin.chatId).put("source_message_id", stamp)

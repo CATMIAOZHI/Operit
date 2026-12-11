@@ -27,6 +27,8 @@ class ComposerPredictionCollaborationGateTest {
             assertTrue(entered.await(5, TimeUnit.SECONDS))
             val reader = threads.submit<List<Boolean>> { listOf("old", "new", "other").map(gate::blocks) }
             assertEquals(listOf(true, true, false), reader.get(2, TimeUnit.SECONDS))
+            assertTrue(gate.hasActiveWorkers("old"))
+            assertTrue(gate.hasActiveWorkers("new"))
             release.countDown()
             assertTrue(assertThrows(ExecutionException::class.java) { writer.get(5, TimeUnit.SECONDS) }.cause is IOException)
             assertTrue(gate.blocks("old"))
@@ -45,9 +47,12 @@ class ComposerPredictionCollaborationGateTest {
         val gate = ComposerPredictionCollaborationGate(listOf(old))
         gate.updateRuntime(setOf("root:one:/root/a"), setOf("reserved:/root/b"), setOf("deleting"), setOf("stopping"))
         for (id in listOf("root:one", "reserved", "deleting", "stopping", old.chatId)) assertTrue(gate.blocks(id))
+        assertTrue(gate.hasActiveWorkers("root:one"))
+        assertTrue(gate.hasActiveWorkers("reserved"))
         assertFalse(gate.blocks("root"))
         assertFalse(gate.blocks(old.rootChatId))
         gate.updateRuntime(emptySet(), emptySet(), emptySet(), emptySet())
+        assertFalse(gate.hasActiveWorkers("root:one"))
         for (id in listOf("root:one", "reserved", "deleting", "stopping")) assertFalse(gate.blocks(id))
         assertTrue(gate.blocks(old.chatId))
     }

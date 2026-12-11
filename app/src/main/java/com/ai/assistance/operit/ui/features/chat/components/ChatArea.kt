@@ -504,6 +504,7 @@ fun ChatArea(
     val shownSummaryAt = remember(chatHistory) { chatHistory.lastOrNull { it.sender == "summary" }?.timestamp }
     val devSummary by androidx.compose.runtime.produceState<Pair<String, Long?>?>(
         null, devView, currentChatId, shownSummaryAt, chatHistory.lastOrNull()?.timestamp,
+        LocalOrbitDeveloperActions.current?.reload,
     ) {
         val chatId = currentChatId?.takeIf { devView && it.isNotBlank() } ?: run { value = null; return@produceState }
         value = try {
@@ -899,10 +900,16 @@ private fun MessageItem(
     bubbleAiContentPaddingLeft: Float = 12f,
     bubbleAiContentPaddingRight: Float = 12f,
 ) {
-    var showContextMenu by remember { mutableStateOf(false) }
+    val developer = LocalOrbitDeveloperActions.current?.takeIf {
+        (message.sender == "user" || message.sender == "ai") && !message.isOrbitBackgroundCard && !message.isVariantPreview
+    }
+    val developerQuestion = developer != null && message.sender == "user" && message.displayMode == ChatMessageDisplayMode.NORMAL
+    var showContextMenu by remember(currentChatId, message.timestamp, developer != null) { mutableStateOf(false) }
     var showMessageInfoDialog by remember { mutableStateOf(false) }
     var showHiddenUserMessageDialog by remember { mutableStateOf(false) }
-    var showDeleteMessageConfirmDialog by remember { mutableStateOf(false) }
+    var showDeleteMessageConfirmDialog by remember(currentChatId, message.timestamp, developer != null, allowTranscriptMutation) {
+        mutableStateOf(false)
+    }
     var copyPreviewText by remember { mutableStateOf<String?>(null) }
     var toolPkgDialogRequest by remember(currentChatId, message.timestamp) {
         mutableStateOf<ChatMessageMenuDialogRequest?>(null)
@@ -965,7 +972,7 @@ private fun MessageItem(
         )
     /** Opens the message menu; [voice] gives the recording it is for (its "to text"), found only when needed. */
     val openMenuFor: (voice: () -> String?) -> Unit = { voice ->
-        if (!isMultiSelectMode && isActionable) {
+        if (!isMultiSelectMode && (isActionable || developer != null)) {
             menuPiece = null
             menuWords = null
             menuVoice = voice()
@@ -1515,7 +1522,7 @@ private fun MessageItem(
                 }
             }
             // A card has no words to copy or read out.
-            if (!isHiddenUserMessage && menuPiece == null) {
+            if ((!isHiddenUserMessage || developer != null) && menuPiece == null) {
                 // A voice message's words, kept when it was made ("to text", as in a messenger).
                 val voice = menuVoice
                 // While its words are being recognized, the item stops that.
@@ -1554,8 +1561,9 @@ private fun MessageItem(
                         // In an Orbit reply shown as several bubbles, the one pressed. A voice
                         // bubble copies the whole reply, as its link alone says nothing.
                         val pressed = menuWords?.takeIf { orbitLook && OrbitSpeech.voiceCaption(it) == null }
-                        val cleanContent = cleanMessageContentForCopy(pressed?.content ?: message.content)
-                        copyPreviewText = cleanContent
+                        if (developer != null) {
+                            com.ai.assistance.operit.ui.features.orbit.orbitDevCopy(context, message.content, R.string.orbit_dev_copy_use_export)
+                        } else copyPreviewText = cleanMessageContentForCopy(pressed?.content ?: message.content)
                         onCopyMessage?.invoke(message)
                         showContextMenu = false
                     },
@@ -1571,6 +1579,7 @@ private fun MessageItem(
                 )
 
                 // 朗读消息选项
+                if (!isHiddenUserMessage && isActionable)
                 DropdownMenuItem(
                     text = {
                         Text(
@@ -1727,26 +1736,27 @@ private fun MessageItem(
                     )
                 }
             }
-            if (allowTranscriptMutation && !orbitLook) {
+            if ((allowTranscriptMutation && !orbitLook) || developer != null) {
                 // 根据消息发送者显示不同的操作
-                if (message.sender == "user") {
+                if (message.sender == "user" && (developer == null || developerQuestion)) {
                 if (!isHiddenUserMessage) {
                     // 编辑并重发选项
                     DropdownMenuItem(
                         text = {
                             Text(
-                                stringResource(id = R.string.edit_and_resend),
+                                stringResource(if (developer == null) R.string.edit_and_resend else R.string.edit_message),
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         },
                         onClick = {
-                            onSelectMessageToEdit?.invoke(index, message, "user")
+                            if (developer != null) developer.edit(message)
+                            else onSelectMessageToEdit?.invoke(index, message, "user")
                             showContextMenu = false
                         },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Edit,
-                                contentDescription = stringResource(id = R.string.edit_and_resend),
+                                contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -1763,7 +1773,8 @@ private fun MessageItem(
                         )
                     },
                     onClick = {
-                        onRollbackToMessage?.invoke(index)
+                        if (developer != null) developer.revert(message, MessageRevertMode.ROLLBACK)
+                        else onRollbackToMessage?.invoke(index)
                         showContextMenu = false
                     },
                     leadingIcon = {
@@ -1776,22 +1787,24 @@ private fun MessageItem(
                     },
                     modifier = Modifier.heightIn(min = 44.dp)
                 )
-                } else if (message.sender == "ai") {
+                } else if (message.sender == "ai" && isActionable) {
+                if (developer == null || developer.lastReply == message.timestamp)
                 DropdownMenuItem(
                     text = {
                         Text(
-                            stringResource(id = R.string.chat_regenerate_single),
+                            stringResource(if (developer == null) R.string.chat_regenerate_single else R.string.orbit_dev_regenerate),
                             style = MaterialTheme.typography.bodyMedium
                         )
                     },
                     onClick = {
-                        onRegenerateMessage?.invoke(index)
+                        if (developer != null) developer.revert(message, MessageRevertMode.REGENERATE)
+                        else onRegenerateMessage?.invoke(index)
                         showContextMenu = false
                     },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Default.Refresh,
-                            contentDescription = stringResource(id = R.string.chat_regenerate_single),
+                            contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
@@ -1802,18 +1815,19 @@ private fun MessageItem(
                 DropdownMenuItem(
                     text = {
                         Text(
-                            stringResource(id = R.string.modify_memory),
+                            stringResource(if (developer == null) R.string.modify_memory else R.string.edit_message),
                             style = MaterialTheme.typography.bodyMedium
                         )
                     },
                     onClick = {
-                        onSelectMessageToEdit?.invoke(index, message, "ai")
+                        if (developer != null) developer.edit(message)
+                        else onSelectMessageToEdit?.invoke(index, message, "ai")
                         showContextMenu = false
                     },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Default.AutoFixHigh,
-                            contentDescription = stringResource(id = R.string.modify_memory),
+                            contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
@@ -1822,7 +1836,7 @@ private fun MessageItem(
                 )
             }
 
-                if (message.sender == "ai" && message.variantCount > 1) {
+                if (developer == null && message.sender == "ai" && message.variantCount > 1) {
                 DropdownMenuItem(
                     text = {
                         Text(
@@ -1858,7 +1872,8 @@ private fun MessageItem(
                 },
                 onClick = {
                     showContextMenu = false
-                    showDeleteMessageConfirmDialog = true
+                    if (developer != null) developer.delete(message)
+                    else showDeleteMessageConfirmDialog = true
                 },
                 leadingIcon = {
                     Icon(
@@ -1871,6 +1886,8 @@ private fun MessageItem(
                 modifier = Modifier.heightIn(min = 44.dp)
             )
 
+            }
+            if (allowTranscriptMutation && !orbitLook) {
                 // 回复选项
                 if (message.sender == "ai" || (orbitLook && !isHiddenUserMessage)) {
                 DropdownMenuItem(
@@ -2070,27 +2087,13 @@ private fun MessageItem(
                     OrbitSpeech.pieceList(message.content, message.timestamp, english, splitVoice = true).count { it.summary == null }
                 }
             } else 1
-            OrbitAwareAlertDialog(
-                onDismissRequest = { showDeleteMessageConfirmDialog = false },
-                title = { Text(text = stringResource(R.string.confirm_delete)) },
-                text = {
-                    Text(text = if (parts > 1) stringResource(R.string.orbit_delete_split_reply_confirm, parts)
-                        else stringResource(R.string.chat_delete_message_confirm_message))
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            onDeleteMessage?.invoke(index)
-                            showDeleteMessageConfirmDialog = false
-                        }
-                    ) {
-                        Text(text = stringResource(R.string.confirm_delete_action))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showDeleteMessageConfirmDialog = false }) {
-                        Text(text = stringResource(R.string.cancel))
-                    }
+            MessageDeleteConfirmDialog(
+                text = if (parts > 1) stringResource(R.string.orbit_delete_split_reply_confirm, parts)
+                    else stringResource(R.string.chat_delete_message_confirm_message),
+                onDismiss = { showDeleteMessageConfirmDialog = false },
+                onConfirm = {
+                    onDeleteMessage?.invoke(index)
+                    showDeleteMessageConfirmDialog = false
                 },
             )
         }
@@ -2109,6 +2112,17 @@ private fun MessageItem(
             )
         }
     }
+}
+
+@Composable
+internal fun MessageDeleteConfirmDialog(text: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    OrbitAwareAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.confirm_delete)) },
+        text = { Text(text) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.confirm_delete_action)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
