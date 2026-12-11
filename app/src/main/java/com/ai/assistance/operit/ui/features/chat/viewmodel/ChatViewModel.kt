@@ -1918,7 +1918,7 @@ class ChatViewModel(private val context: Context) : ViewModel() {
             if (rollback != null) {
                 val plain = withContext(Dispatchers.Default) { XmlTagStripper.stripXmlLikeTags(source.content) }
                 keepEditDraft(chatId, plain)
-                showToast(context.getString(R.string.orbit_dev_rolled_back))
+                showToast(context.getString(R.string.chat_rolled_back_message_in_input))
             } else if (content != null) showToast(context.getString(R.string.chat_message_updated))
             refreshFloatingHistory(chatId)
             withContext(Dispatchers.Default) {
