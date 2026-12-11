@@ -143,6 +143,12 @@ fun Iterable<ModelMultimodalCapabilities>.unionMultimodalCapabilities(): ModelMu
         )
     }
 
+// Keep the switch and its checkpoint generation together: two taps can share one debounced save.
+internal data class GeminiInteractionSetting(
+    val enabled: Boolean,
+    val generation: String = if (enabled) java.util.UUID.randomUUID().toString() else "",
+)
+
 /** 表示完整的模型配置，包括API设置和模型参数 */
 @Serializable
 data class ModelConfigData(
@@ -222,7 +228,8 @@ data class ModelConfigData(
 
         // Gemini特定配置
         val enableGoogleSearch: Boolean = false, // 是否启用Google Search Grounding (仅Gemini支持)
-        val enableGeminiInteractions: Boolean = true,
+        val enableGeminiInteractions: Boolean = false,
+        val geminiInteractionGeneration: String = "",
 
         // Claude特定配置
         val enableClaude1hPromptCache: Boolean = false, // 是否启用1小时提示缓存TTL (仅Claude支持)
@@ -233,7 +240,18 @@ data class ModelConfigData(
         // 请求频率限制配置
         val requestLimitPerMinute: Int = 0, // 每分钟最大请求次数，0表示不限流
         val maxConcurrentRequests: Int = 0 // 最大并发请求数，0表示不限制
-)
+) {
+    internal val geminiInteractions
+        get() = GeminiInteractionSetting(enableGeminiInteractions, geminiInteractionGeneration)
+
+    internal fun withGeminiInteractions(setting: GeminiInteractionSetting) = copy(
+        enableGeminiInteractions = setting.enabled,
+        geminiInteractionGeneration = setting.generation,
+    )
+
+    internal fun renewGeminiInteractions() =
+        if (enableGeminiInteractions) withGeminiInteractions(GeminiInteractionSetting(true)) else this
+}
 
 /** 简化版的模型配置数据，用于列表显示 */
 @Serializable

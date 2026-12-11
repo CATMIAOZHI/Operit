@@ -70,6 +70,7 @@ import com.ai.assistance.operit.data.api.CodexUsageSnapshot
 import com.ai.assistance.operit.data.api.CodexUsageWindow
 import com.ai.assistance.operit.data.collects.ApiProviderConfigs
 import com.ai.assistance.operit.data.model.ApiProviderType
+import com.ai.assistance.operit.data.model.GeminiInteractionSetting
 import com.ai.assistance.operit.data.model.ModelConfigData
 import com.ai.assistance.operit.data.model.ModelProtocolCatalogRepository
 import com.ai.assistance.operit.data.model.ModelAutoConfig
@@ -164,7 +165,7 @@ private data class ApiAutoSaveState(
     /** The per-model fields as shown. */
     val autoFields: ModelAutoFields,
     val enableGoogleSearch: Boolean,
-    val enableGeminiInteractions: Boolean,
+    val geminiInteractions: GeminiInteractionSetting,
     val enableClaude1hPromptCache: Boolean,
     val enableToolCall: Boolean,
 ) {
@@ -180,7 +181,7 @@ private data class ApiAutoSaveState(
             enableDirectVideoProcessing = config.enableDirectVideoProcessing,
             autoFields = ModelAutoFields.of(config),
             enableGoogleSearch = config.enableGoogleSearch,
-            enableGeminiInteractions = config.enableGeminiInteractions,
+            geminiInteractions = config.geminiInteractions,
             enableClaude1hPromptCache = config.enableClaude1hPromptCache,
             enableToolCall = config.enableToolCall,
         )
@@ -445,7 +446,7 @@ fun ModelApiSettingsSection(
     
     // Google Search Grounding 配置状态 (仅Gemini)
     var enableGoogleSearchInput by remember(config.id) { mutableStateOf(config.enableGoogleSearch) }
-    var enableGeminiInteractionsInput by remember(config.id) { mutableStateOf(config.enableGeminiInteractions) }
+    var geminiInteractionsInput by remember(config.id) { mutableStateOf(config.geminiInteractions) }
 
     // Claude 1小时提示缓存配置状态 (仅Claude)
     var enableClaude1hPromptCacheInput by remember(config.id) {
@@ -506,7 +507,7 @@ fun ModelApiSettingsSection(
             enableDirectVideoProcessingInput = it
         }
         take(enableGoogleSearchInput, sent.enableGoogleSearch, stored.enableGoogleSearch) { enableGoogleSearchInput = it }
-        take(enableGeminiInteractionsInput, sent.enableGeminiInteractions, stored.enableGeminiInteractions) { enableGeminiInteractionsInput = it }
+        take(geminiInteractionsInput, sent.geminiInteractions, stored.geminiInteractions) { geminiInteractionsInput = it }
         take(enableClaude1hPromptCacheInput, sent.enableClaude1hPromptCache, stored.enableClaude1hPromptCache) {
             enableClaude1hPromptCacheInput = it
         }
@@ -604,10 +605,11 @@ fun ModelApiSettingsSection(
                             enableDirectVideoProcessing = pick(state.enableDirectVideoProcessing,
                                 page.enableDirectVideoProcessing, stored.enableDirectVideoProcessing),
                             enableGoogleSearch = pick(state.enableGoogleSearch, page.enableGoogleSearch, stored.enableGoogleSearch),
-                            enableGeminiInteractions = pick(state.enableGeminiInteractions, page.enableGeminiInteractions, stored.enableGeminiInteractions),
                             enableClaude1hPromptCache = pick(state.enableClaude1hPromptCache,
                                 page.enableClaude1hPromptCache, stored.enableClaude1hPromptCache),
                             enableToolCall = pick(state.enableToolCall, page.enableToolCall, stored.enableToolCall),
+                        ).withGeminiInteractions(
+                            pick(state.geminiInteractions, page.geminiInteractions, stored.geminiInteractions)
                         )
                         // Edits count only for models on the page; others keep their stored values.
                         val fields = ModelAutoFields.of(stored)
@@ -674,7 +676,7 @@ fun ModelApiSettingsSection(
             enableDirectVideoProcessing = enableDirectVideoProcessingInput,
             autoFields = currentAutoFields(),
             enableGoogleSearch = enableGoogleSearchInput,
-            enableGeminiInteractions = enableGeminiInteractionsInput,
+            geminiInteractions = geminiInteractionsInput,
             enableClaude1hPromptCache = enableClaude1hPromptCacheInput,
             enableToolCall = enableToolCallInput,
         )
@@ -953,7 +955,8 @@ fun ModelApiSettingsSection(
                                 modelMultimodalCapabilities =
                                     modelMultimodalCapabilitiesInput,
                                 enableGoogleSearch = enableGoogleSearchInput,
-                                enableGeminiInteractions = enableGeminiInteractionsInput,
+                                enableGeminiInteractions = geminiInteractionsInput.enabled,
+                                geminiInteractionGeneration = geminiInteractionsInput.generation,
                                 enableClaude1hPromptCache = enableClaude1hPromptCacheInput,
                                 enableToolCall = enableToolCallInput
                             ),
@@ -1680,14 +1683,13 @@ fun ModelApiSettingsSection(
                 }
             }
             
-            // Google Search Grounding 开关 (仅Gemini支持)
             if (selectedApiProvider == ApiProviderType.GOOGLE &&
                 com.ai.assistance.operit.api.chat.llmprovider.officialInteractionsEndpoint(apiEndpointInput)) {
                 SettingsSwitchRow(
                     title = stringResource(R.string.gemini_interactions_title),
                     subtitle = stringResource(R.string.gemini_interactions_description),
-                    checked = enableGeminiInteractionsInput,
-                    onCheckedChange = { enableGeminiInteractionsInput = it },
+                    checked = geminiInteractionsInput.enabled,
+                    onCheckedChange = { geminiInteractionsInput = GeminiInteractionSetting(it) },
                 )
             }
             if (selectedApiProvider == ApiProviderType.GOOGLE ||
