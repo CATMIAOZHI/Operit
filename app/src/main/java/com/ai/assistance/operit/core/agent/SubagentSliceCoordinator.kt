@@ -17,7 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -87,11 +87,12 @@ class SubagentSliceCoordinator(context: Context) {
         try {
             // MessageCoordinationDelegate currently resolves workspace metadata from this runtime
             // flow. Wait for the just-inserted child before dispatching its first turn.
-            withTimeout(CHILD_VISIBILITY_TIMEOUT_MS) {
+            // A timeout here is a failure, not a cancel: it must say what did not happen.
+            withTimeoutOrNull(CHILD_VISIBILITY_TIMEOUT_MS) {
                 chatCore.chatHistories.first { histories ->
                     histories.any { it.id == child.id }
                 }
-            }
+            } ?: error("Subagent chat ${child.id} did not appear in the chat list within ${CHILD_VISIBILITY_TIMEOUT_MS / 1000}s")
             updateStatus(taskId, SubagentRunStatus.RUNNING, startedAt = System.currentTimeMillis())
             val dispatch =
                 chatTurnDispatcher.dispatch(
