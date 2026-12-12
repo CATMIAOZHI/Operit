@@ -119,6 +119,13 @@ class Terminal internal constructor(private val terminalManager: TerminalManager
     /** Closes [sessionId] if never used; see TerminalManager.closeSessionIfUnused. */
     fun closeSessionIfUnused(sessionId: String): Boolean = terminalManager.closeSessionIfUnused(sessionId)
 
+    /** [sessionId] as a tool just made it, to close it once quiet; see TerminalManager.quietMark. */
+    fun quietMark(sessionId: String): TerminalManager.SessionUseMark? = terminalManager.quietMark(sessionId)
+
+    /** Closes [sessionId] if it sits quiet; see TerminalManager.closeSessionIfQuiet. */
+    fun closeSessionIfQuiet(sessionId: String, mark: TerminalManager.SessionUseMark, stillWanted: () -> Boolean): Boolean =
+        terminalManager.closeSessionIfQuiet(sessionId, mark, stillWanted)
+
     suspend fun closeSessionAndAwait(sessionId: String, timeoutMs: Long): Boolean =
         terminalManager.closeSessionAndAwait(sessionId, timeoutMs)
 
