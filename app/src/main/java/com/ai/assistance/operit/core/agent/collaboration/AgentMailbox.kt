@@ -53,10 +53,32 @@ private val legacyOrbitEnvelopeInstructions = Regex(
         """/root is the main agent that talks\s+with the user\.""",
 )
 
+/** How send_message reaches other agents; also replaces the old wording in saved prompts. */
+internal const val SEND_MESSAGE_RULE =
+    "send_message reaches a running agent at its next boundary and wakes an idle subagent (never the root); followup_task assigns a new task."
+
+/** What a message to an idle subagent costs, and what a turn messages alone started is for. */
+internal const val MESSAGE_TURN_RULE =
+    "A message to an idle subagent costs it a turn, so never send thanks or bare acknowledgements; use followup_task to assign new work. " +
+        "A turn started by messages alone, with no NEW_TASK, is for those messages: act on them, answer a sender other than your parent with send_message, and do not redo your earlier task."
+
+private val legacySendMessageRule =
+    Regex("""send_message queues input\s+without waking idle agents; followup_task starts a new turn when idle\.""")
+private val legacyIdleRecipientRule =
+    Regex("""If an idle non-root recipient must do more work, use followup_task;\s+send_message alone will not wake it\.""")
+
+/** Rewrites the old saying that messages never wake agents, anywhere in a saved prompt, parents' parts included. */
+internal fun currentCollaborationRules(prompt: String): String =
+    legacyIdleRecipientRule.replace(
+        legacySendMessageRule.replace(prompt, Regex.escapeReplacement(SEND_MESSAGE_RULE)),
+        Regex.escapeReplacement(MESSAGE_TURN_RULE),
+    )
+
 /** Saved host prompts may contain both this agent's and inherited parents' old instructions. */
 internal fun collaborationSystemPromptForScope(prompt: String, orbit: Boolean): String {
-    if (orbit) return prompt
-    return legacyOrbitEnvelopeInstructions.replace(prompt) { it.groupValues[1] }
+    val current = currentCollaborationRules(prompt)
+    if (orbit) return current
+    return legacyOrbitEnvelopeInstructions.replace(current) { it.groupValues[1] }
 }
 
 @Serializable

@@ -96,9 +96,14 @@ class CollaborationToolExecutor(context: Context) : ToolExecutor {
                     }
                 }
                 "send_message", "followup_task" -> {
-                    val agentId = coordinator.send(chatId, required("target"), required("message"), tool.name == "followup_task")
+                    val sent = coordinator.send(chatId, required("target"), required("message"), tool.name == "followup_task")
                     // The chat it reached lets the transcript open this agent even after its name is reused.
-                    buildJsonObject { put("accepted", true); put("agent_id", agentId) }
+                    buildJsonObject {
+                        put("accepted", true)
+                        put("agent_id", sent.agentId)
+                        sent.delivery?.let { put("delivery", it.name.lowercase()) }
+                        sent.skipped?.let { put("note", skipNote(it, isChineseLanguage())) }
+                    }
                 }
                 "interrupt_agent" -> buildJsonObject {
                     put("previous_status", coordinator.interrupt(chatId, required("target")).name.lowercase())
@@ -166,4 +171,15 @@ class CollaborationToolExecutor(context: Context) : ToolExecutor {
 
     /** Keeps result text in the same language the caller's tool prompts were rendered in. */
     private fun isChineseLanguage(): Boolean = !LocaleUtils.usesEnglishPrompt(appContext)
+
+    /** Why a message only queued; it says not to resend, so the model does not retry around the limit. */
+    private fun skipNote(skip: CollaborationCoordinator.SendSkip, chinese: Boolean): String {
+        val why = when (skip) {
+            CollaborationCoordinator.SendSkip.INTERRUPTED -> if (chinese) "这个代理被中断了" else "this agent was interrupted"
+            CollaborationCoordinator.SendSkip.WAKE_CHAIN -> if (chinese) "代理之间连续用消息互相唤醒的次数已达上限" else "agents have woken each other by message too many times in a row"
+            CollaborationCoordinator.SendSkip.CAPACITY -> if (chinese) "并行代理已满" else "the concurrent agent limit is reached"
+        }
+        return if (chinese) "已入队但没有唤醒：$why。它下次运行时会读到；不要重发，也不要把同一内容改用 followup_task 发送。"
+        else "Queued without waking: $why. It reads this when it next runs; do not resend it or send the same content with followup_task."
+    }
 }

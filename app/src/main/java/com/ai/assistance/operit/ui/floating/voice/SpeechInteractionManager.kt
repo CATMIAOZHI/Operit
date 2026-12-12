@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import com.ai.assistance.operit.api.chat.AIForegroundService
 import com.ai.assistance.operit.api.speech.EarlyCapture
 import com.ai.assistance.operit.api.speech.SpeechPrerollStore
+import com.ai.assistance.operit.api.speech.SpeechService
 import com.ai.assistance.operit.api.speech.WakePhraseSnapshot
 import com.ai.assistance.operit.api.speech.SpeechServiceFactory
 import com.ai.assistance.operit.api.voice.VoiceServiceFactory
@@ -27,6 +28,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.CancellationException
@@ -46,10 +51,11 @@ class SpeechInteractionManager(
     private val onStateChange: (String) -> Unit, // 更新状态提示文本
     /** A session ended without any recognised words; the microphone is already stopping. */
     private val onNothingHeard: () -> Unit = {},
+    private val loadRecognizer: suspend (Context) -> SpeechService = SpeechServiceFactory::getInstance,
 ) {
     companion object {
         private val captureOwnership = Mutex()
-        private var captureOwner: SpeechInteractionManager? = null
+        @Volatile private var captureOwner: SpeechInteractionManager? = null
     }
     private var closed = false
     // ===== 状态 =====
@@ -87,12 +93,9 @@ class SpeechInteractionManager(
     private var timing: com.ai.assistance.operit.api.speech.VoiceTiming? = null
 
     // ===== 服务 =====
-    // The recognizer in use. It is read again from the settings as each session starts, so a model
-    // or service switched in the settings takes effect on the next press without restarting the app.
-    private val serviceState = kotlinx.coroutines.flow.MutableStateFlow(SpeechServiceFactory.getInstance(context))
-    val speechService: com.ai.assistance.operit.api.speech.SpeechService get() = serviceState.value
-    val voiceService
-        get() = VoiceServiceFactory.getInstance(context)
+    // Creating the manager never waits for preferences or acquires a recognizer.
+    private val serviceState = MutableStateFlow<SpeechService?>(null)
+    val speechService: SpeechService? get() = serviceState.value
     private val inputMethodManager = context.getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
 
     // Where the flows below follow the recognizer; ends with [cleanup], so a closed manager keeps
@@ -104,27 +107,31 @@ class SpeechInteractionManager(
     // 暴露 Flow 给外部使用：始终跟随当前用的识别服务
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private fun <T> follow(
-        of: (com.ai.assistance.operit.api.speech.SpeechService) -> kotlinx.coroutines.flow.StateFlow<T>,
-    ): kotlinx.coroutines.flow.StateFlow<T> =
-        serviceState.flatMapLatest(of)
-            .stateIn(followScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, of(serviceState.value).value)
+        initial: T,
+        of: (SpeechService) -> StateFlow<T>,
+    ): StateFlow<T> =
+        serviceState.filterNotNull().flatMapLatest(of)
+            .stateIn(followScope, SharingStarted.Eagerly, initial)
 
-    val volumeLevelFlow = follow { it.volumeLevelFlow }
-    val recognitionResultFlow = follow { it.recognitionResultFlow }
-    val recognitionErrorFlow = follow { it.recognitionErrorFlow }
-    val recognitionStateFlow = follow { it.recognitionStateFlow }
+    val volumeLevelFlow = follow(0f) { it.volumeLevelFlow }
+    val recognitionResultFlow = follow(SpeechService.RecognitionResult("")) { it.recognitionResultFlow }
+    val recognitionErrorFlow = follow(SpeechService.RecognitionError(0, "")) { it.recognitionErrorFlow }
+    val recognitionStateFlow = follow(SpeechService.RecognitionState.UNINITIALIZED) { it.recognitionStateFlow }
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val speechActivityFlow: kotlinx.coroutines.flow.Flow<Boolean> = serviceState.flatMapLatest { it.speechActivityFlow }
+    val speechActivityFlow = serviceState.filterNotNull().flatMapLatest { it.speechActivityFlow }
 
     // ===== 初始化与清理 =====
-    suspend fun initialize() {
+    fun initialize() {
         resetState()
-        try {
-            // The recognition model is prepared lazily by startRecognition, so merely showing the
-            // floating ball never triggers a large download the user did not ask for.
-            voiceService.initialize()
-        } catch (e: Exception) {
-            AppLogger.e(TAG, "Failed to initialize speech services", e)
+        // Preparing playback must not delay focus or the first mic press.
+        followScope.launch {
+            try {
+                VoiceServiceFactory.getInstance(context).initialize()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.e(TAG, "Failed to initialize speech services", e)
+            }
         }
     }
 
@@ -141,13 +148,17 @@ class SpeechInteractionManager(
         followScope.cancel()
         stopJob = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             lifecycleMutex.withLock {
-                if (captureOwner === this@SpeechInteractionManager) {
-                    try { speechService.cancelRecognition() }
-                    catch (e: Exception) { AppLogger.w(TAG, "Speech cleanup failed", e) }
-                    captureOwner = null
-                }
+                try { cancelOwnedRecognition() }
+                catch (e: Exception) { AppLogger.w(TAG, "Speech cleanup failed", e) }
             }
         }
+    }
+
+    // Called under lifecycleMutex. A later disposal must not stop a resumed wake listener.
+    private suspend fun cancelOwnedRecognition() {
+        if (captureOwner !== this) return
+        captureOwner = null
+        withContext(NonCancellable) { speechService?.cancelRecognition() }
     }
 
     private fun resetState() {
@@ -244,12 +255,11 @@ class SpeechInteractionManager(
                 ++previous.generation
                 previous.startJob?.cancel()
                 previous.resetState()
-                previous.speechService.cancelRecognition()
+                previous.cancelOwnedRecognition()
             }
-            captureOwner = this@SpeechInteractionManager
             // The recognizer the settings name now; the last session has fully stopped by here.
             val current = try {
-                withContext(Dispatchers.IO) { SpeechServiceFactory.getInstance(context) }
+                loadRecognizer(context)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -261,11 +271,8 @@ class SpeechInteractionManager(
                 }
                 return@withLock
             }
-            if (current !== serviceState.value) {
-                try { serviceState.value.cancelRecognition() }
-                catch (e: Exception) { AppLogger.w(TAG, "Old recognizer cleanup failed", e) }
-                serviceState.value = current
-            }
+            if (closed || session != generation) return@withLock
+            serviceState.value = current
             val continuous = continuousMode
                 ?: ((dictation && current.supportsContinuousDictation) || current.supportsContinuousRecognition)
             // Wake sessions already hand over the audio around the wake word.
@@ -274,7 +281,7 @@ class SpeechInteractionManager(
                 // Not while a model download waits for the user: the microphone would stay open
                 // throughout, and keep the wrong audio.
                 if (captureEarly && wakePhraseSnapshot == null &&
-                    withContext(Dispatchers.IO) { speechService.canStartWithoutPrompt(context) }
+                    withContext(Dispatchers.IO) { current.canStartWithoutPrompt(context) }
                 ) {
                     // Not cancellable: once the microphone opens, its token must reach `finally`.
                     // Assigned inside: a cancel landing meanwhile still throws when withContext
@@ -315,7 +322,7 @@ class SpeechInteractionManager(
                     if (attempt > 0) {
                         delay(160)
                     }
-                    ok = speechService.startRecognition(
+                    ok = current.startRecognition(
                         languageCode = "zh-CN",
                         continuousMode = continuous,
                         partialResults = true
@@ -323,11 +330,13 @@ class SpeechInteractionManager(
                     attempt++
                     // A recognizer that never initialized cannot become ready by retrying, and
                     // retrying would ask for its download again right after the user declined.
-                    if (!ok && !speechService.isInitialized.value) break
+                    if (!ok && !current.isInitialized.value) break
                 }
 
+                // A failed attempt can mean that the shared NCNN microphone still belongs to wake.
+                if (ok) captureOwner = this@SpeechInteractionManager
                 if (session != generation) {
-                    speechService.cancelRecognition()
+                    cancelOwnedRecognition()
                     return@withLock
                 }
                 isPreparing = false
@@ -361,6 +370,7 @@ class SpeechInteractionManager(
                 throw e
             } catch (e: Exception) {
                 if (session != generation) return@withLock
+                cancelOwnedRecognition()
                 isPreparing = false
                 isRecording = false
                 isProcessingSpeech = false
@@ -375,7 +385,7 @@ class SpeechInteractionManager(
           }
           if (stopAfterStart && session == generation && isProcessingSpeech) {
               onStateChange(context.getString(R.string.floating_recognizing))
-              speechService.stopRecognition()
+              speechService?.stopRecognition()
               finishOnStart = false
               if (session == generation && isProcessingSpeech) startFallbackTimeout()
           }
@@ -416,8 +426,7 @@ class SpeechInteractionManager(
         stopJob = coroutineScope.launch {
             if (cancel) {
                 lifecycleMutex.withLock {
-                    if (captureOwner !== this@SpeechInteractionManager) return@withLock
-                    speechService.cancelRecognition()
+                    cancelOwnedRecognition()
                     if (session == generation) {
                         resetState()
                         onStateChange(context.getString(R.string.floating_hold_microphone))
@@ -426,7 +435,7 @@ class SpeechInteractionManager(
             } else {
                 if (session != generation || captureOwner !== this@SpeechInteractionManager) return@launch
                 onStateChange(context.getString(R.string.floating_recognizing))
-                speechService.stopRecognition()
+                speechService?.stopRecognition()
                 if (session == generation && isProcessingSpeech) startFallbackTimeout()
             }
         }
@@ -524,9 +533,7 @@ class SpeechInteractionManager(
         val session = ++generation
         stopJob = coroutineScope.launch {
             lifecycleMutex.withLock {
-                if (captureOwner === this@SpeechInteractionManager) {
-                    speechService.cancelRecognition()
-                }
+                cancelOwnedRecognition()
             }
         }
         val text = userMessage.ifBlank { accumulatedText }
@@ -553,7 +560,7 @@ class SpeechInteractionManager(
         if (text.isBlank()) return
         coroutineScope.launch {
             try {
-                voiceService.speak(text, interrupt)
+                VoiceServiceFactory.getInstance(context).speak(text, interrupt)
             } catch (e: Exception) {
                 AppLogger.e(TAG, "TTS Error", e)
             }

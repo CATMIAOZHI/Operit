@@ -4108,6 +4108,8 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         voiceStateCollectionJob?.cancel()
         VoiceServiceFactory.resetInstance()
         val currentVoiceService = VoiceServiceFactory.getInstance(context)
+        // Looking up the app profile suspends. Leave a newly started Orbit reading in control.
+        if (voiceServiceIsOwn) return true
         voiceService = currentVoiceService
         val initialized = currentVoiceService.initialize()
         // Another reading took over while this one started: leave the controls with it.
@@ -4144,6 +4146,7 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         // An Orbit with its own voice gets a separate service, so the app's never replaces it.
         val latestVoiceService = if (own != null) VoiceServiceFactory.getOwnInstance(context, own)
             else VoiceServiceFactory.getInstance(context)
+        if (!isCurrent()) return null
         voiceServiceIsOwn = own != null
         if (voiceService !== latestVoiceService) {
             AppLogger.d(TAG, "检测到TTS服务实例已切换，更新聊天页引用")

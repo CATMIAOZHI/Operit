@@ -3,6 +3,7 @@ package com.ai.assistance.operit.ui.floating.ui.fullscreen.viewmodel
 import android.content.Context
 import androidx.compose.runtime.*
 import com.ai.assistance.operit.R
+import com.ai.assistance.operit.api.voice.VoiceServiceFactory
 import com.ai.assistance.operit.data.model.AttachmentCapture
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.InputProcessingState
@@ -144,7 +145,8 @@ class FloatingFullscreenModeViewModel(
      private val captureRequested get() = attachScreenContent || attachNotifications || attachLocation
      val canSendInputMessage get() = canUseComposer() && !isCurrentChatReadOnly() && !captureSendInFlight &&
          fullscreenHasSendContent(inputText, floatContext.attachments.isNotEmpty(), captureRequested)
-     val hasSpeechPlayback get() = speechQueueBusy || speechManager.voiceService.isSpeaking
+     val hasSpeechPlayback get() = speechQueueBusy || isSpeaking
+     private var isSpeaking by mutableStateOf(false)
      private var speechQueueBusy by mutableStateOf(false)
      private var speechQueueGeneration = 0L
      private var pendingSpeech = 0
@@ -273,12 +275,12 @@ class FloatingFullscreenModeViewModel(
         speechQueue = kotlinx.coroutines.channels.Channel(8)
         speechQueueBusy = false
         pendingSpeech = 0
-        val service = speechManager.voiceService
+        val service = VoiceServiceFactory.activeService.value ?: return
         stopSpeechJob = coroutineScope.launch { service.stop() }
     }
 
     private fun isAiBusyOrSpeaking(): Boolean {
-        return isAiBusy() || speechManager.voiceService.isSpeaking || speechQueueBusy
+        return isAiBusy() || VoiceServiceFactory.activeService.value?.isSpeaking == true || speechQueueBusy
     }
 
     private fun canListenDuringPlayback(): Boolean {
@@ -290,7 +292,7 @@ class FloatingFullscreenModeViewModel(
                 android.media.AudioDeviceInfo.TYPE_USB_HEADSET,
                 android.media.AudioDeviceInfo.TYPE_BLE_HEADSET)
         }
-        val voice = speechManager.voiceService
+        val voice = VoiceServiceFactory.activeService.value ?: return false
         return connected && (voice.isPlayingThroughHeadphones || (interruptionCapture && !voice.isSpeaking))
     }
 
@@ -494,7 +496,7 @@ class FloatingFullscreenModeViewModel(
                 for ((sentence, replace) in queue) {
                     try {
                         if (!playbackSuppressed) {
-                            val played = speechManager.voiceService.speak(sentence, replace)
+                            val played = VoiceServiceFactory.getInstance(context).speak(sentence, replace)
                             if (!played && generation == speechQueueGeneration) {
                                 playbackSuppressed = true
                                 voiceStatus = context.getString(R.string.voice_playback_failed)
@@ -650,6 +652,12 @@ class FloatingFullscreenModeViewModel(
          prefsJob?.cancel()
          prefsJob = coroutineScope.launch {
              launch {
+                 VoiceServiceFactory.activeService.collectLatest { service ->
+                     isSpeaking = service?.isSpeaking == true
+                     service?.speakingStateFlow?.collect { isSpeaking = it }
+                 }
+             }
+             launch {
                  wakePrefs.voiceCallInactivityTimeoutSecondsFlow.collectLatest { seconds ->
                      inactivityTimeoutSeconds = seconds.coerceIn(1, 600)
                  }
@@ -723,8 +731,8 @@ class FloatingFullscreenModeViewModel(
                 if (remaining <= 0L) {
                     // 如果 AI 正在朗读，不要在朗读过程中退出/关闭。
                     // 等朗读结束后再重新评估 remaining。
-                    val voiceService = speechManager.voiceService
-                    if (voiceService.isSpeaking) {
+                    val voiceService = VoiceServiceFactory.activeService.value
+                    if (voiceService?.isSpeaking == true) {
                         withTimeoutOrNull(20_000L) {
                             voiceService.speakingStateFlow.filter { speaking -> !speaking }.first()
                         }
