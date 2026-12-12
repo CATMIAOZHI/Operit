@@ -67,7 +67,67 @@ class StandardTerminalCommandExecutor(private val context: Context) {
         private fun forget(sessionId: String) {
             oneRunSessions.remove(sessionId)
             sessionOwners.remove(sessionId)
+            quietSessions.remove(sessionId)
         }
+
+        /** A chat's own session a tool made: its processes when new, and when a tool last used it (elapsed realtime). */
+        private class QuietSession(val mark: TerminalManager.SessionUseMark, @Volatile var lastUsed: Long)
+        private val quietSessions = ConcurrentHashMap<String, QuietSession>()
+        private var quietSweep: Job? = null
+        /** How long a chat's session may sit unused before it is closed (its shell, thread and memory freed). */
+        private const val QUIET_CLOSE_MS = 30 * 60_000L
+
+        /**
+         * Watches [sessionId], a session a tool just made for a chat. Every subagent gets its own,
+         * and nothing else closes them: left alone they pile up, each holding a shell and a thread.
+         * Once unused for [QUIET_CLOSE_MS], with nothing running and no process it did not start
+         * with, it is closed; the next call opens a fresh one and reports context_preserved=false.
+         */
+        private fun watchQuiet(terminal: Terminal, sessionId: String) {
+            val mark = terminal.quietMark(sessionId) ?: return
+            quietSessions[sessionId] = QuietSession(mark, android.os.SystemClock.elapsedRealtime())
+            synchronized(quietSessions) {
+                if (quietSweep?.isActive == true) return
+                quietSweep = idleCloseScope.launch {
+                    while (true) {
+                        delay(60_000L)
+                        // Watched ones first: a session registered after this cannot be missing from the open list.
+                        val watched = quietSessions.entries.map { it.key to it.value }
+                        val sessions = terminal.terminalState.value.sessions.associateBy { it.id }
+                        watched.forEach { (id, session) ->
+                            fun unused() = android.os.SystemClock.elapsedRealtime() - session.lastUsed >= QUIET_CLOSE_MS
+                            val live = sessions[id]
+                            when {
+                                live == null || live.commandLifecycle.closed -> forget(id)
+                                // The user took it over: theirs now, never closed for sitting idle.
+                                live.commandLifecycle.attached -> quietSessions.remove(id)
+                                unused() && terminal.closeSessionIfQuiet(id, session.mark, ::unused) -> forget(id)
+                            }
+                        }
+                        synchronized(quietSessions) {
+                            if (quietSessions.isEmpty()) {
+                                quietSweep = null
+                                return@launch
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        private fun touch(sessionId: String?) {
+            sessionId?.let { quietSessions[it]?.lastUsed = android.os.SystemClock.elapsedRealtime() }
+        }
+
+        /**
+         * Marks [session] used and tells whether it is still open, under the lock its closing takes:
+         * a quiet close either finished already or now sees the fresh use and leaves it.
+         */
+        private fun takeForUse(session: com.ai.assistance.operit.terminal.data.TerminalSessionData): Boolean =
+            synchronized(session.commandLifecycle) {
+                touch(session.id)
+                !session.commandLifecycle.closed
+            }
 
         /** Closes the one-run session [sessionId] whose run never started, unless someone took it over. */
         fun discardOneRunSession(context: Context, sessionId: String) {
@@ -122,6 +182,7 @@ class StandardTerminalCommandExecutor(private val context: Context) {
             val result = if (action == "cancel") taskRegistry.cancel(chatId, id) else taskRegistry.poll(
                 chatId, id, yieldMs, inbox?.let { { it.awaitInput() } },
             )
+            touch(result.sessionId)
             val session = terminal.terminalState.value.sessions.find { it.id == result.sessionId }
             val status = if (result.status == "running" && session != null &&
                 synchronized(session.commandLifecycle) { session.commandQueue.any { it.id == result.runId } }
@@ -172,9 +233,10 @@ class StandardTerminalCommandExecutor(private val context: Context) {
                 val existingOnly = tool.parameters.find { it.name == "existing_only" }?.value?.trim() == "true"
 
                 // 修正：直接检查 Terminal 单例中是否已存在同名会话，而不是依赖本地缓存
-                val existingSession = if (oneRun) null else terminal.terminalState.value.sessions.find {
+                // A quiet close that runs meanwhile either finished (look again) or now sees the use and leaves it.
+                val existingSession = if (oneRun) null else terminal.terminalState.value.sessions.firstOrNull {
                     it.title == sessionName && it.automation && !it.commandLifecycle.closed &&
-                        (!existingOnly || chatId == null || sessionOwners[it.id] == chatId)
+                        (!existingOnly || chatId == null || sessionOwners[it.id] == chatId) && takeForUse(it)
                 }
                 if (existingSession != null) {
                     return@runBlocking ToolResult(
@@ -208,6 +270,7 @@ class StandardTerminalCommandExecutor(private val context: Context) {
                     chatId?.let { sessionOwners[newSessionId] = it }
                 }
                 if (oneRun) oneRunSessions += newSessionId
+                else if (chatId != null) watchQuiet(terminal, newSessionId)
 
                 ToolResult(
                     toolName = tool.name,
@@ -267,6 +330,7 @@ class StandardTerminalCommandExecutor(private val context: Context) {
                 }
 
                 val outputFlow = terminal.executeCommandFlow(sessionId, command)
+                touch(sessionId)
 
                 if (outputFlow != null) {
                     val output = BoundedTerminalOutput()
@@ -292,6 +356,7 @@ class StandardTerminalCommandExecutor(private val context: Context) {
                     }
 
                     val fullOutput = output.preview()
+                    touch(sessionId)
                     // Only the size: output can carry a password or key loaded into the terminal, and is masked later.
                     AppLogger.d(TAG, "Command output collected: ${fullOutput.length} chars, exitCode: $exitCode")
                     val errorMessage =
@@ -401,6 +466,7 @@ class StandardTerminalCommandExecutor(private val context: Context) {
             var hasCompleted = false
             var didTimeout = false
             var chunkIndex = 0
+            touch(sessionId)
 
             try {
                 withTimeout(timeout) {
@@ -444,6 +510,7 @@ class StandardTerminalCommandExecutor(private val context: Context) {
             }
 
             val fullOutput = output.preview()
+            touch(sessionId)
             val errorMessage =
                 when {
                     didTimeout -> commandTimeoutMessage(terminal, sessionId, timeout)
@@ -693,7 +760,7 @@ class StandardTerminalCommandExecutor(private val context: Context) {
                 }
 
                 val terminal = Terminal.getInstance(context)
-                val session = terminal.terminalState.value.sessions.find { it.id == sessionId }
+                val session = terminal.terminalState.value.sessions.find { it.id == sessionId }?.takeIf(::takeForUse)
                 if (session == null) {
                     forget(sessionId)
                     return@runBlocking ToolResult(
