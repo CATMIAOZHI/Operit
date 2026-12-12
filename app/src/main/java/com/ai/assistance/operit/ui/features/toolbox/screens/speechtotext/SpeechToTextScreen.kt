@@ -126,7 +126,11 @@ fun SpeechToTextScreen(navController: NavController) {
     val profile by profiles.currentSttProfileOrNullFlow.collectAsState(initial = null)
     val activeProfile = profile ?: return
     val recognitionMode = activeProfile.serviceType
-    val speechService = remember(activeProfile) { SpeechServiceFactory.createSpeechService(context) }
+    val speechService = remember(activeProfile) {
+        SpeechServiceFactory.createSpeechService(
+            context, recognitionMode, activeProfile.httpConfig, activeProfile.localModelId,
+        )
+    }
 
     DisposableEffect(speechService) {
         onDispose {

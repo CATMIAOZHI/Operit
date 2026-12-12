@@ -26,7 +26,6 @@ import com.ai.assistance.operit.R
 import com.ai.assistance.operit.api.chat.AIForegroundService
 import com.ai.assistance.operit.api.chat.ChatRuntimeHolder
 import com.ai.assistance.operit.api.chat.ChatRuntimeSlot
-import com.ai.assistance.operit.api.speech.SpeechServiceFactory
 import com.ai.assistance.operit.api.voice.VoiceServiceFactory
 import com.ai.assistance.operit.data.model.AttachmentInfo
 import com.ai.assistance.operit.data.model.ActivePrompt
@@ -805,21 +804,9 @@ class FloatingChatService : Service(), FloatingWindowCallback {
             }
 
 
-            try {
-                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                    try {
-                        try {
-                            SpeechServiceFactory.getInstance(applicationContext).cancelRecognition()
-                        } catch (_: Exception) {
-                        }
-                        try {
-                            VoiceServiceFactory.stopAll()
-                        } catch (_: Exception) {
-                        }
-                    } catch (_: Exception) {
-                    }
-                }
-            } catch (_: Exception) {
+            // Each disposed composer stops only its own capture through SpeechInteractionManager.
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                VoiceServiceFactory.stopAll()
             }
             
             serviceScope.cancel()
@@ -867,18 +854,8 @@ class FloatingChatService : Service(), FloatingWindowCallback {
             )
         } catch (_: Exception) {
         }
-        try {
-            serviceScope.launch(Dispatchers.IO) {
-                try {
-                    try {
-                        SpeechServiceFactory.getInstance(applicationContext).cancelRecognition()
-                    } catch (_: Exception) {
-                    }
-                    VoiceServiceFactory.stopAll()
-                } catch (_: Exception) {
-                }
-            }
-        } catch (_: Exception) {
+        serviceScope.launch(Dispatchers.IO) {
+            VoiceServiceFactory.stopAll()
         }
         try {
             if (Looper.myLooper() == Looper.getMainLooper()) {

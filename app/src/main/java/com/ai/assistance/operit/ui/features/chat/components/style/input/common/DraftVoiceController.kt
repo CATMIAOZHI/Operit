@@ -21,8 +21,11 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.api.speech.EarlyCapture
+import com.ai.assistance.operit.api.speech.SpeechServiceFactory
 import com.ai.assistance.operit.ui.features.chat.viewmodel.ChatViewModel
 import com.ai.assistance.operit.ui.floating.voice.SpeechInteractionManager
+import com.ai.assistance.operit.util.AppLogger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
 
@@ -233,6 +236,17 @@ fun rememberDraftVoiceController(
     val microphoneUnavailableText = stringResource(R.string.speech_error_microphone_unavailable)
     val engineUnavailableText = stringResource(R.string.speech_error_engine_unavailable)
 
+    // Warm only the preferences once per composer, not on every chat switch. A press retries.
+    LaunchedEffect(context) {
+        try {
+            SpeechServiceFactory.preloadProfile(context)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLogger.w("DraftVoiceController", "Could not preload the recognition profile", e)
+        }
+    }
+
     return key(chatId) {
         val controller = remember { DraftVoiceController(context, scope, view) }
         controller.bindInsert { text ->
@@ -252,13 +266,14 @@ fun rememberDraftVoiceController(
 
         LaunchedEffect(controller) {
             controller.manager.recognitionResultFlow.collect {
+                val service = controller.manager.speechService ?: return@collect
                 if (
                     it.isFinal &&
                         it.text.isBlank() &&
                         controller.liveText.isBlank() &&
                         (controller.isProcessing ||
                             (controller.isRecording &&
-                                !controller.manager.speechService.supportsContinuousDictation))
+                                !service.supportsContinuousDictation))
                 ) {
                     controller.nothingHeard(didNotHearText)
                     return@collect
@@ -267,7 +282,7 @@ fun rememberDraftVoiceController(
                 controller.manager.handleRecognitionResult(
                     it.text,
                     it.isFinal,
-                    autoSendSilence = !controller.manager.speechService.supportsContinuousDictation,
+                    autoSendSilence = !service.supportsContinuousDictation,
                 )
             }
         }

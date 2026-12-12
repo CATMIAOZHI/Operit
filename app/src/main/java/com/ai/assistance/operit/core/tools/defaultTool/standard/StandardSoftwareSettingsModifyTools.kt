@@ -839,7 +839,7 @@ class StandardSoftwareSettingsModifyTools(private val context: Context) {
             )
 
             VoiceServiceFactory.resetInstance()
-            SpeechServiceFactory.resetInstance()
+            // The next recording picks up the new STT profile. Do not retire a live recognizer.
 
             ToolResult(
                 toolName = tool.name,
