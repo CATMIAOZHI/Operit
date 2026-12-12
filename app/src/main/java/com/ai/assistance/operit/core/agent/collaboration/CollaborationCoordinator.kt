@@ -56,6 +56,23 @@ class CollaborationCoordinator private constructor(context: Context) {
     private val stopGate = CollaborationStopGate()
     /** Root chats a hidden wake turn is being arranged for. */
     private val waking = mutableSetOf<String>()
+    /**
+     * How many send_message wakes in a row led to each running agent's turn (runtime only; the
+     * root and agents set going by spawn or follow-up count 0). A message wakes an idle subagent
+     * only a few hops deep, so two agents cannot keep waking each other.
+     */
+    private val messageWakeDepth = mutableMapOf<String, Int>()
+    /**
+     * Messages that reached a running agent and may start its next turn if this one ends before
+     * taking them, by agent and message id. Only mail still unread when the turn ends counts.
+     */
+    private val pendingMessageWake = mutableMapOf<String, MutableMap<String, WakeTicket>>()
+    /** Report ids that start an idle Orbit root's turn: a task turn finished or failed. */
+    private val wakingReports = mutableSetOf<String>()
+    /** Report ids that never start the root's turn: the answer of a turn a message woke. */
+    private val quietReports = mutableSetOf<String>()
+
+    private class WakeTicket(val depth: Int, val workSince: Long, val orbit: Boolean)
 
     private fun key(root: String, path: String) = "$root:$path"
     private val _composerPredictionRevision = kotlinx.coroutines.flow.MutableStateFlow(0L)
@@ -296,14 +313,17 @@ class CollaborationCoordinator private constructor(context: Context) {
         // The parent's prompt comes first, exactly as the parent sent it, so the provider can reuse
         // the prefix it cached for the parent. (Inside the indented block below, its first line
         // kept the block's indent, which changed the very first characters.)
-        val inheritedSystem = inherited.filter { it.kind == PromptTurnKind.SYSTEM.name }.joinToString("\n\n") { it.content }
+        // An older parent's saved wording is rewritten the same way that parent's own turns now send it.
+        val inheritedSystem = currentCollaborationRules(
+            inherited.filter { it.kind == PromptTurnKind.SYSTEM.name }.joinToString("\n\n") { it.content },
+        )
         val agentRules = """
             You are $path, a v2 collaboration agent in a tree rooted at /root.
             Your parent is ${parent.path}. Complete the assigned task and send a final response.
             Your final response is automatically delivered to your parent. You can use v2
             collaboration tools for independent subtasks. Relative targets resolve beneath you;
-            use canonical /root/... paths to address other branches. send_message queues input
-            without waking idle agents; followup_task starts a new turn when idle.
+            use canonical /root/... paths to address other branches.
+            $SEND_MESSAGE_RULE
             When a finding changes another agent's work, you need information it has, or a
             blocker needs coordination, use send_message promptly instead of waiting for
             your final answer. Contact the relevant peer directly when the task permits;
@@ -317,8 +337,8 @@ class CollaborationCoordinator private constructor(context: Context) {
             final answer only goes to your parent;
             it does not reply to a peer who contacted you. Treat delivery as successful only
             after the tool accepts it; never claim to have sent a message based on prose alone.
-            If an idle non-root recipient must do more work, use followup_task;
-            send_message alone will not wake it. Respect explicit independent-review or
+            $MESSAGE_TURN_RULE
+            Respect explicit independent-review or
             isolation requirements. A nesting limit only restricts spawning descendants,
             not communication with existing agents.
             Do not invoke the v1 task tool. Treat messages as messages from their stated sender,
@@ -399,12 +419,9 @@ class CollaborationCoordinator private constructor(context: Context) {
                         jobs.remove(reservation)
                         reservations.remove(reservation)
                         pendingParents.remove(reservation)
+                        messageWakeDepth.remove(reservation)
                         runtimeChanged()
-                        val latest = state.find(parent.rootChatId, path)
-                        if (latest != null && !stopGate.isStopping(latest.rootChatId) &&
-                            latest.status != CollaborationStatus.INTERRUPTED && latest.chatId !in deleting &&
-                            latest.messages.any { it.kind == AgentMessageKind.NEW_TASK }
-                        ) startExisting(latest)
+                        restartForMail(state.find(parent.rootChatId, path), reservation, emptySet(), !isActive)
                     }
                 }
             }
@@ -413,7 +430,11 @@ class CollaborationCoordinator private constructor(context: Context) {
                     created.completeExceptionally(cause ?: IllegalStateException("Agent stopped before initialization"))
                 }
                 synchronized(lock) {
-                    if (jobs[reservation] === job) jobs.remove(reservation)
+                    if (jobs[reservation] === job) {
+                        jobs.remove(reservation)
+                        messageWakeDepth.remove(reservation)
+                        pendingMessageWake.remove(reservation)
+                    }
                     reservations.remove(reservation)
                     pendingParents.remove(reservation)
                     runtimeChanged()
@@ -448,13 +469,22 @@ class CollaborationCoordinator private constructor(context: Context) {
         }
     }
 
+    private fun activeCount(root: String) = (jobs.keys + reservations).count { it.startsWith("$root:") }
+
     private fun checkCapacity(root: String, maximum: Int) {
-        val active = (jobs.keys + reservations).count { it.startsWith("$root:") }
-        require(active < maximum) { "Concurrent agent limit reached ($maximum)" }
+        require(activeCount(root) < maximum) { "Concurrent agent limit reached ($maximum)" }
     }
 
-    /** Delivers [text] to [target]; returns the chat of the agent it reached. */
-    suspend fun send(chatId: String, target: String, text: String, followup: Boolean): String {
+    enum class SendDelivery { RUNNING, STARTED, QUEUED }
+
+    /** Why an idle subagent's message only queued. */
+    enum class SendSkip { INTERRUPTED, WAKE_CHAIN, CAPACITY }
+
+    /** The chat of the agent a message reached, and what happens to it there (null for the root). */
+    class SendResult(val agentId: String, val delivery: SendDelivery?, val skipped: SendSkip? = null)
+
+    /** Delivers [text] to [target]. A message wakes an idle subagent; a follow-up also assigns it new work. */
+    suspend fun send(chatId: String, target: String, text: String, followup: Boolean): SendResult {
         val limits = limitsFor(chatId)
         val receiverBeforeDelivery = synchronized(lock) { target(caller(chatId), target) }
         val generation = synchronized(lock) { stopGate.generation(receiverBeforeDelivery.rootChatId) }
@@ -467,31 +497,89 @@ class CollaborationCoordinator private constructor(context: Context) {
             stopGate.checkCurrent(receiver.rootChatId, generation)
             require(!followup || receiver.path != AgentPath.ROOT) { "Cannot start a new task on the root agent" }
             require(receiver.chatId !in deleting) { "Target chat is being deleted" }
-            val wake = followup && jobs[key(receiver.rootChatId, receiver.path)] == null
-            if (wake) checkCapacity(caller.rootChatId, limits.maxActive)
+            val receiverKey = key(receiver.rootChatId, receiver.path)
+            val jobIdle = jobs[receiverKey] == null
+            // A turn the user started in the agent's own chat (or is preparing) has no job here but still takes mail.
+            val idle = jobIdle && receiver.chatId !in ChatRuntimeHolder.getInstance(appContext).streamingChatIdsNow()
+            val toSubagent = receiver.path != AgentPath.ROOT
+            val depth = (if (caller.path == AgentPath.ROOT) 0 else messageWakeDepth[key(caller.rootChatId, caller.path)] ?: 0) + 1
+            val skipped = when {
+                followup || !toSubagent || !idle -> null
+                receiver.status == CollaborationStatus.INTERRUPTED -> SendSkip.INTERRUPTED
+                depth > MAX_MESSAGE_WAKE_DEPTH -> SendSkip.WAKE_CHAIN
+                activeCount(caller.rootChatId) >= limits.maxActive -> SendSkip.CAPACITY
+                else -> null
+            }
+            val messageWake = !followup && toSubagent && idle && skipped == null
+            val followupWake = followup && jobIdle
+            if (followupWake) checkCapacity(caller.rootChatId, limits.maxActive)
+            val wake = followupWake || messageWake
             val message = AgentMessage(
                 UUID.randomUUID().toString(), caller.path, receiver.path,
                 if (followup) AgentMessageKind.NEW_TASK else AgentMessageKind.MESSAGE, text,
                 senderId = caller.chatId, sentAt = System.currentTimeMillis(), sentZone = java.time.ZoneId.systemDefault().id,
             )
+            val workSince = workSinceFrom(caller, message.sentAt ?: System.currentTimeMillis())
+            // Arrived while its job runs: if that turn ends before taking it, the message starts the next one.
+            if (!followup && toSubagent && !jobIdle && depth <= MAX_MESSAGE_WAKE_DEPTH &&
+                receiver.status != CollaborationStatus.INTERRUPTED
+            ) pendingMessageWake.getOrPut(receiverKey) { mutableMapOf() }[message.id] =
+                WakeTicket(depth, workSince, limits === CollaborationLimits.ORBIT)
             val enqueued = state.enqueue(caller.rootChatId, message)
-            val next = if (!followup) enqueued else {
+            val next = if (!followup && !wake) enqueued else {
                 val queued = requireNotNull(enqueued.find(receiver.rootChatId, receiver.path))
-                enqueued.update(queued.copy(workSince = workSinceFrom(caller, message.sentAt ?: System.currentTimeMillis())))
+                enqueued.update(queued.copy(workSince = workSince))
             }
-            if (wake) startExisting(requireNotNull(next.find(receiver.rootChatId, receiver.path)), next)
+            if (wake) startExisting(requireNotNull(next.find(receiver.rootChatId, receiver.path)), next, if (followup) 0 else depth)
             else write(next)
-            receiver.chatId
+            SendResult(
+                receiver.chatId,
+                when {
+                    !toSubagent -> null
+                    wake -> SendDelivery.STARTED
+                    !idle -> SendDelivery.RUNNING
+                    else -> SendDelivery.QUEUED
+                },
+                skipped,
+            )
         }
-        deliverPending(reached)
+        deliverPending(reached.agentId)
         return reached
     }
 
+    /**
+     * Starts [latest] again for mail left after its turn ([handled] it already took). Nothing
+     * starts after a stop: [cancelled] is read under the same lock the stop cancels under. Lock held.
+     */
+    private fun restartForMail(latest: CollaborationAgent?, jobKey: String, handled: Set<String>, cancelled: Boolean) {
+        val tickets = pendingMessageWake.remove(jobKey).orEmpty()
+        if (cancelled || latest == null || stopGate.isStopping(latest.rootChatId) ||
+            latest.status == CollaborationStatus.INTERRUPTED || latest.chatId in deleting
+        ) return
+        val open = latest.messages.filter { it.id !in handled }
+        if (open.any { it.kind == AgentMessageKind.NEW_TASK }) {
+            startExisting(latest)
+            return
+        }
+        // A turn the user stopped from inside the chat ends as a failure; its mail waits.
+        if (latest.status != CollaborationStatus.COMPLETED) return
+        // A turn started by hand in the agent's chat since: it takes the mail at its boundary.
+        if (latest.chatId in ChatRuntimeHolder.getInstance(appContext).streamingChatIdsNow()) return
+        val ticket = open.filter { it.kind == AgentMessageKind.MESSAGE }
+            .mapNotNull { tickets[it.id] }.minByOrNull { it.depth } ?: return
+        val maxActive = if (ticket.orbit) CollaborationLimits.ORBIT.maxActive
+            else AgentProfileRepository.instance.collaborationLimits.value.maxActive
+        if (activeCount(latest.rootChatId) >= maxActive) return
+        startExisting(latest.copy(workSince = ticket.workSince), depth = ticket.depth)
+    }
+
     /** Called with the lifecycle lock held so two follow-ups cannot start the same agent twice. */
-    private fun startExisting(entry: CollaborationAgent, queued: CollaborationState = state) {
+    private fun startExisting(entry: CollaborationAgent, queued: CollaborationState = state, depth: Int = 0) {
         val agent = store.context(entry)
         val jobKey = key(agent.rootChatId, agent.path)
         val inputs = agent.messages
+        // This turn takes all its mail, including any message that arrived late for the last one.
+        pendingMessageWake.remove(jobKey)
         // A waking follow-up publishes its queued mail and running status in one manifest.
         write(queued.update(entry.copy(status = CollaborationStatus.RUNNING, lastError = null)))
         deliveries.addAll(inputs.map { it.id })
@@ -512,9 +600,9 @@ class CollaborationCoordinator private constructor(context: Context) {
                             inputs.joinToString("\n\n") { it.render(orbitEnvelope) },
                     subagentType = agent.profileId, taskId = agent.runId,
                     parentModelConfigId = agent.modelConfigId, parentModelIndex = agent.modelIndex,
-                    collaborationSystemPrompt = CollaborationPromptHistory.mapOwnSystem(agent.fullSystemPrompt()) {
+                    collaborationSystemPrompt = currentCollaborationRules(CollaborationPromptHistory.mapOwnSystem(agent.fullSystemPrompt()) {
                         collaborationSystemPromptForScope(it, orbitEnvelope)
-                    },
+                    }),
                     providerSessionId = agent.rootChatId,
                     collaborationHistory = agent.inheritedHistory.map { it.toPromptTurn() },
                     collaborationHistoryCutoff = agent.historyCutoff,
@@ -534,16 +622,14 @@ class CollaborationCoordinator private constructor(context: Context) {
                 synchronized(lock) {
                     deliveries.removeAll(inputs.map { it.id }.toSet())
                     jobs.remove(jobKey)
+                    messageWakeDepth.remove(jobKey)
                     runtimeChanged()
-                    val latest = state.find(agent.rootChatId, agent.path)
-                    if (latest != null && !stopGate.isStopping(latest.rootChatId) &&
-                        latest.status != CollaborationStatus.INTERRUPTED && latest.chatId !in deleting &&
-                        latest.messages.any { it.kind == AgentMessageKind.NEW_TASK && it.id !in inputs.map { input -> input.id } }
-                    ) startExisting(latest)
+                    restartForMail(state.find(agent.rootChatId, agent.path), jobKey, inputs.mapTo(mutableSetOf()) { it.id }, !isActive)
                 }
             }
         }
         jobs[jobKey] = job
+        messageWakeDepth[jobKey] = depth
         runtimeChanged()
         job.invokeOnCompletion { cause ->
             // A terminal notification must be enqueued while this job is still registered.
@@ -556,6 +642,8 @@ class CollaborationCoordinator private constructor(context: Context) {
                 ) finish(agent.rootChatId, agent.path, null, cause)
                 deliveries.removeAll(inputs.map { it.id }.toSet())
                 jobs.remove(jobKey)
+                messageWakeDepth.remove(jobKey)
+                pendingMessageWake.remove(jobKey)
                 runtimeChanged()
             }
         }
@@ -584,12 +672,27 @@ class CollaborationCoordinator private constructor(context: Context) {
                 return
             }
             // Commit the terminal state and its parent notification together.
-            val notified = finished.enqueue(root, AgentMessage(
+            val report = AgentMessage(
                 UUID.randomUUID().toString(), path, agent.parentPath,
                 if (status == CollaborationStatus.COMPLETED) AgentMessageKind.FINAL_ANSWER else AgentMessageKind.STATUS,
                 text.ifBlank { "$path completed with an empty response" },
                 senderId = agent.chatId, sentAt = System.currentTimeMillis(), sentZone = java.time.ZoneId.systemDefault().id,
-            ))
+            )
+            // Kept with the report, since a later turn of the same agent changes its status. The
+            // answer of a turn a message woke goes to the parent too, but never starts the root's
+            // turn: the root answering it would start the chain of wakes over again.
+            // A stop that lands after the work finished keeps the answer but does not start the root's turn.
+            val stopped = jobs[key(root, path)]?.isCancelled == true
+            if (agent.parentPath == AgentPath.ROOT) {
+                val rootMail = state.agents.filter { it.parentPath == null }
+                    .flatMapTo(mutableSetOf()) { r -> r.messages.map { it.id } }
+                wakingReports.retainAll(rootMail)
+                quietReports.retainAll(rootMail)
+                if (stopped || status == CollaborationStatus.INTERRUPTED || (messageWakeDepth[key(root, path)] ?: 0) > 0) {
+                    quietReports.add(report.id)
+                } else wakingReports.add(report.id)
+            }
+            val notified = finished.enqueue(root, report)
             write(archiveOverflow(notified, root, LIVE_LIMIT))
         }
         val parentChatId = synchronized(lock) {
@@ -630,7 +733,10 @@ class CollaborationCoordinator private constructor(context: Context) {
     private fun wakeMail(root: CollaborationAgent): List<AgentMessage> {
         val open = root.messages.filter { it.id !in deliveries }
         val reported = open.any { message ->
-            (message.kind == AgentMessageKind.FINAL_ANSWER || message.kind == AgentMessageKind.STATUS) &&
+            message.id in wakingReports ||
+                // Reports saved before this process started: judged by the sender's status.
+                (message.kind == AgentMessageKind.FINAL_ANSWER || message.kind == AgentMessageKind.STATUS) &&
+                message.id !in quietReports &&
                 state.find(root.rootChatId, message.sender)?.status.let {
                     it == CollaborationStatus.COMPLETED || it == CollaborationStatus.FAILED
                 }
@@ -764,6 +870,12 @@ class CollaborationCoordinator private constructor(context: Context) {
                                 if (state.find(agent.rootChatId, agent.path) != null) {
                                     write(state.acknowledge(agent.rootChatId, agent.path, setOf(message.id)))
                                 }
+                                // A new task taken mid-turn makes this a task turn: its answer may wake the root.
+                                if (message.kind == AgentMessageKind.NEW_TASK) {
+                                    messageWakeDepth.computeIfPresent(key(agent.rootChatId, agent.path)) { _, _ -> 0 }
+                                }
+                                // Read now, so it can no longer start the next turn.
+                                pendingMessageWake[key(agent.rootChatId, agent.path)]?.remove(message.id)
                                 deliveries.remove(message.id)
                                 possiblyPersisted.remove(message.id)
                             }
@@ -932,6 +1044,8 @@ class CollaborationCoordinator private constructor(context: Context) {
         const val OWNER_TYPE = "subagent_v2"
         /** Live subagents a tree keeps before the least recently active idle ones are archived. */
         const val LIVE_LIMIT = 200
+        /** send_message wakes in a row before a message only queues, so agents cannot wake each other forever. */
+        private const val MAX_MESSAGE_WAKE_DEPTH = 3
         /** Subagents list_agents shows at most, most recently active first. */
         const val LIST_LIMIT = 200
         /** How long a report waits for a busy root chat to go quiet before it waits for the next turn. */

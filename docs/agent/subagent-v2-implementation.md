@@ -12,8 +12,9 @@ Reference: local `codex`, OpenAI `main` commit
 - Canonical paths start at `/root`; relative names resolve beneath the caller.
   Cross-branch addressing uses canonical paths, scoped to one root conversation.
 - Spawn is asynchronous. Agents retain identity and conversation across turns.
-  Messages steer active turns at safe boundaries; queue-only messages do not wake
-  idle agents. Follow-up tasks wake idle agents and cannot target root.
+  Messages steer active turns at safe boundaries and wake idle subagents (never
+  root), within a short wake chain and the concurrency limit. Follow-up tasks
+  assign new work, wake idle agents and cannot target root.
 - Interrupt ends the active turn without deleting the agent. Wait wakes on inbox
   activity or user steering and respects a bounded timeout; when no other agent can
   reach the caller it returns an explicit idle result instead of idling to the
@@ -22,6 +23,8 @@ Reference: local `codex`, OpenAI `main` commit
 - Automatic new turns for completion or failure reports are limited to Orbit
   talk chats. An ordinary parent that already ended its turn keeps the report in
   its mailbox until its next turn; a running parent still receives it by steering.
+  The answer of a turn that messages alone started also goes to the parent, but
+  never starts the root's turn, so a root reply cannot restart the wake chain.
 - Context forking supports all, none and a positive turn count. Preserve parent
   model settings when inherited; expose explicit model selection consistently
   with Operit's configured models.
@@ -94,7 +97,11 @@ receive collaboration tools or recursively delegate.
 
 The legacy `task` tool is not exposed to chat models. v2 exposes six separate
 collaboration operations and the on-demand `list_agent_models` discovery tool.
-`send_message` queues input without waking an idle agent;
+`send_message` wakes an idle subagent (never root) unless it was interrupted, the
+message-wake chain exceeds 3 hops, or the tree is at capacity; then it only queues;
+a message reaching a running job that ends before reading it starts the next turn
+under the same rules. Results carry `delivery` (`running`, `started`, `queued`) for
+subagent targets, plus a `note` saying why a message only queued;
 `followup_task` starts an idle agent and reuses its identity and transcript.
 `interrupt_agent` stops the current turn without deleting that identity.
 `wait_agent` reports mailbox activity, user steering, an idle wait with nothing to
@@ -143,8 +150,8 @@ Agent-to-agent replies must use `send_message` addressed to the incoming sender;
 ordinary assistant prose or a handwritten envelope is not a delivery. A child's
 automatic final response goes only to its parent, so it cannot serve as a reply
 to a peer. Prompt guidance makes this distinction explicit and requires accepted
-tool delivery before claiming a message was sent. Idle non-root recipients that
-need to work must be continued with `followup_task`. These are model instructions,
+tool delivery before claiming a message was sent. A message to an idle subagent
+costs it a turn, so acknowledgements are discouraged; new work goes through `followup_task`. These are model instructions,
 not an automatic rewrite of assistant prose into outgoing messages.
 
 `fork_turns` accepts `none` (default), `all`, or a positive turn count, and only

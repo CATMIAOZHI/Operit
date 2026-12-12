@@ -51,6 +51,24 @@ class AgentMailboxTest {
         assertTrue(cleaned.contains("You are the subagent /root/worker/child, not the main agent /root."))
     }
 
+    @Test fun savedAgentPromptLosesTheOldSayingThatMessagesDoNotWake() {
+        val saved = """
+            use canonical /root/... paths to address other branches. send_message queues input
+            without waking idle agents; followup_task starts a new turn when idle.
+            it does not reply to a peer who contacted you.
+            If an idle non-root recipient must do more work, use followup_task;
+            send_message alone will not wake it. Respect explicit independent-review or
+        """.trimIndent()
+        listOf(true, false).forEach { orbit ->
+            val current = collaborationSystemPromptForScope(saved, orbit)
+            assertFalse(current.contains("will not wake"))
+            assertFalse(current.contains("without waking"))
+            assertTrue(current.contains("branches. $SEND_MESSAGE_RULE\n"))
+            assertTrue(current.contains("\n$MESSAGE_TURN_RULE Respect explicit"))
+            assertEquals(current, collaborationSystemPromptForScope(current, orbit))
+        }
+    }
+
     @Test fun orbitCompletionNoticeRetainsEnvelopeContextInBothLanguages() {
         val report = AgentMessage("report-id", "/root/worker", "/root", AgentMessageKind.FINAL_ANSWER,
             "done", senderId = "child-7", sentAt = 0L, sentZone = "UTC")
