@@ -2,7 +2,12 @@ package com.ai.assistance.operit.api.voice
 
 import android.content.Context
 import com.ai.assistance.operit.data.preferences.SpeechServiceProfilesPreferences
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** 语音服务工厂，用于创建不同类型的语音服务实例 */
 object VoiceServiceFactory {
@@ -26,19 +31,6 @@ object VoiceServiceFactory {
         /** 基于 VITS/Piper ONNX Runtime 推理形态的本地 TTS 服务 */
         VITS_TTS,
         SHERPA_ONNX,
-    }
-
-    /**
-     * 创建语音服务实例 (现在从Preferences中读取配置)
-     *
-     * @param context 应用上下文
-     * @return 对应类型的VoiceService实例
-     */
-    fun createVoiceService(
-        context: Context
-    ): VoiceService {
-        val profiles = SpeechServiceProfilesPreferences(context)
-        return createVoiceService(context, runBlocking { profiles.getCurrentTtsProfile() })
     }
 
     fun createVoiceService(
@@ -143,7 +135,10 @@ object VoiceServiceFactory {
     }
 
     // 单例实例缓存（App 的朗读配置）
-    private var instance: VoiceService? = null
+    private val instanceMutex = Mutex()
+    private val instance = MutableStateFlow<VoiceService?>(null)
+    /** Observe playback without reading preferences or starting a voice engine. */
+    val activeService = instance.asStateFlow()
     private var currentProfile: SpeechServiceProfilesPreferences.TtsProfile? = null
 
     // 某个 Orbit 自己选的声音单独一个实例，App 那边换配置或关悬浮窗都不会把它关掉
@@ -156,19 +151,17 @@ object VoiceServiceFactory {
      * @param context 应用上下文
      * @return VoiceService实例
      */
-    @Synchronized
-    fun getInstance(context: Context): VoiceService {
-        val profiles = SpeechServiceProfilesPreferences(context)
-        val profile = runBlocking { profiles.getCurrentTtsProfile() }
-
-        if (instance == null || profile != currentProfile) {
-            instance?.shutdown()
-            instance = null
-            currentProfile = null
-            instance = createVoiceService(context, profile)
-            currentProfile = profile
+    suspend fun getInstance(context: Context): VoiceService = withContext(Dispatchers.IO) {
+        instanceMutex.withLock {
+            val app = context.applicationContext
+            val profile = SpeechServiceProfilesPreferences(app).getCurrentTtsProfile()
+            instance.value?.takeIf { profile == currentProfile }?.let { return@withLock it }
+            clearInstance()
+            createVoiceService(app, profile).also {
+                instance.value = it
+                currentProfile = profile
+            }
         }
-        return instance!!
     }
 
     /**
@@ -199,15 +192,16 @@ object VoiceServiceFactory {
 
     /** Stops whatever is being read aloud, the app's voice and an Orbit's own, without starting anything. */
     suspend fun stopAll() {
-        val services = synchronized(this) { listOfNotNull(instance, ownInstance) }
+        val services = synchronized(this) { listOfNotNull(instance.value, ownInstance) }
         services.forEach { runCatching { it.stop() } }
     }
 
     /** 重置单例实例 在需要更改语音服务类型或释放资源时调用 */
-    @Synchronized
-    fun resetInstance() {
-        instance?.shutdown()
-        instance = null
+    suspend fun resetInstance() = instanceMutex.withLock { clearInstance() }
+
+    private fun clearInstance() {
+        instance.value?.shutdown()
+        instance.value = null
         currentProfile = null
     }
 }

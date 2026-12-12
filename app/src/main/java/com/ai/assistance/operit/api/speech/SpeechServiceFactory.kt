@@ -4,7 +4,12 @@ import android.content.Context
 import com.ai.assistance.operit.util.AppLogger
 import com.ai.assistance.operit.data.preferences.SpeechServiceProfilesPreferences
 import com.ai.assistance.operit.data.preferences.SpeechServicesPreferences.SttHttpConfig
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** 语音识别服务工厂类 用于创建和管理不同类型的语音识别服务 */
@@ -21,46 +26,9 @@ object SpeechServiceFactory {
         MIMO_STT,
     }
 
-    /**
-     * 创建语音识别服务实例
-     *
-     * @param context 应用上下文
-     * @return 对应类型的语音识别服务实例
-     */
-    fun createSpeechService(
-        context: Context
-    ): SpeechService {
-        val profiles = SpeechServiceProfilesPreferences(context)
-        val profile = runBlocking { profiles.getCurrentSttProfile() }
-
-        return createSpeechService(context, profile.serviceType, profile.httpConfig, profile.localModelId)
-    }
-
-    fun createWakeSpeechService(
-        context: Context,
-    ): SpeechService {
-        val profiles = SpeechServiceProfilesPreferences(context)
-        val profile = runBlocking { profiles.getCurrentSttProfile() }
-        val selectedType = profile.serviceType
-        val effectiveType = when (selectedType) {
-            SpeechServiceType.OPENAI_STT,
-            SpeechServiceType.DEEPGRAM_STT,
-            SpeechServiceType.MIMO_STT,
-            SpeechServiceType.SHERPA_ONNX,
-            -> SpeechServiceType.SHERPA_NCNN
-            else -> selectedType
-        }
-        return createSpeechService(context, effectiveType, profile.httpConfig)
-    }
-
-    fun createSpeechService(
-        context: Context,
-        type: SpeechServiceType,
-    ): SpeechService {
-        val profiles = SpeechServiceProfilesPreferences(context)
-        val config = runBlocking { profiles.getCurrentSttProfile().httpConfig }
-        return createSpeechService(context, type, config)
-    }
+    // 唤醒始终用本地 NCNN，无需读取听写配置。
+    fun createWakeSpeechService(context: Context): SpeechService =
+        acquireLocalSpeechService(context, SpeechServiceType.SHERPA_NCNN)
 
     fun createSpeechService(
         context: Context,
@@ -71,32 +39,24 @@ object SpeechServiceFactory {
         return when (type) {
             SpeechServiceType.SHERPA_ONNX -> OnnxSpeechProvider(context.applicationContext, localModelId)
             SpeechServiceType.SHERPA_NCNN -> acquireLocalSpeechService(context, type)
-            SpeechServiceType.OPENAI_STT -> {
-                runBlocking {
-                    OpenAISttProvider(
-                        context = context,
-                        endpointUrl = httpConfig.endpointUrl,
-                        apiKey = httpConfig.apiKey,
-                        model = httpConfig.modelName,
-                    )
-                }
-            }
+            SpeechServiceType.OPENAI_STT -> OpenAISttProvider(
+                context = context,
+                endpointUrl = httpConfig.endpointUrl,
+                apiKey = httpConfig.apiKey,
+                model = httpConfig.modelName,
+            )
             SpeechServiceType.MIMO_STT -> MimoSttProvider(
                 context = context,
                 endpointUrl = httpConfig.endpointUrl,
                 apiKey = httpConfig.apiKey,
                 model = httpConfig.modelName,
             )
-            SpeechServiceType.DEEPGRAM_STT -> {
-                runBlocking {
-                    DeepgramSttProvider(
-                        context = context,
-                        endpointUrl = httpConfig.endpointUrl,
-                        apiKey = httpConfig.apiKey,
-                        model = httpConfig.modelName,
-                    )
-                }
-            }
+            SpeechServiceType.DEEPGRAM_STT -> DeepgramSttProvider(
+                context = context,
+                endpointUrl = httpConfig.endpointUrl,
+                apiKey = httpConfig.apiKey,
+                model = httpConfig.modelName,
+            )
         }
     }
 
@@ -184,71 +144,50 @@ object SpeechServiceFactory {
             toShutdown = entry.service
         }
 
-        try {
-            toShutdown?.shutdown()
-        } catch (e: Exception) {
-            AppLogger.w(TAG, "Failed to shutdown local SpeechService", e)
-        } finally {
-            synchronized(localLock) { closingLocalEngines-- }
+        // The last lease may be released by onDispose/onDestroy. Detach it immediately,
+        // but wait for the recorder and the model file lock outside the UI and its scope.
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                toShutdown?.shutdown()
+            } catch (e: Exception) {
+                AppLogger.w(TAG, "Failed to shutdown local SpeechService", e)
+            } finally {
+                synchronized(localLock) { closingLocalEngines-- }
+            }
         }
     }
 
     // 单例实例缓存
+    private val instanceMutex = Mutex()
     private var instance: SpeechService? = null
     private var currentProfile: SpeechServiceProfilesPreferences.SttProfile? = null
 
-    /**
-     * 获取语音识别服务单例实例
-     *
-     * @param context 应用上下文
-     * @return 语音识别服务实例
-     */
-    @Synchronized
-    fun getInstance(
-        context: Context,
-    ): SpeechService {
-        val profiles = SpeechServiceProfilesPreferences(context)
-        val profile = runBlocking { profiles.getCurrentSttProfile() }
-        val selectedProfileId = profile.id
-
-        val needNewInstance = instance == null || profile != currentProfile
-        
-        if (needNewInstance) {
-            try {
-                instance?.shutdown()
-            } catch (_: Exception) {
-            }
-            instance = null
-            currentProfile = null
-
-            val created =
-                try {
-                    createSpeechService(context, profile.serviceType, profile.httpConfig, profile.localModelId)
-                } catch (e: IllegalStateException) {
-                    AppLogger.w(TAG, "Failed to create SpeechService for profile=$selectedProfileId, keeping previous instance", e)
-                    null
-                }
-
-            if (created != null) {
-                instance = created
-                currentProfile = profile
-            }
-        }
-
-        val value = instance
-        if (value != null) return value
-
-        val fallbackEntry = synchronized(localLock) { localEntry }
-        if (fallbackEntry != null) {
-            return acquireLocalSpeechService(context, fallbackEntry.type)
-        }
-
-        return createSpeechService(context, SpeechServiceType.SHERPA_NCNN)
+    /** Warm DataStore without acquiring a recognizer or replacing one in a live session. */
+    suspend fun preloadProfile(context: Context) = withContext(Dispatchers.IO) {
+        SpeechServiceProfilesPreferences(context.applicationContext).getCurrentSttProfile()
+        Unit
     }
 
-    /** 重置单例实例 在需要更改语音识别服务类型或释放资源时调用 */
-    @Synchronized
-    fun resetInstance() {
+    /** 仅在录音会话开始时按最新配置替换引擎。 */
+    suspend fun getInstance(context: Context): SpeechService = withContext(Dispatchers.IO) {
+        instanceMutex.withLock {
+            val app = context.applicationContext
+            val profile = SpeechServiceProfilesPreferences(app).getCurrentSttProfile()
+            instance?.takeIf { profile == currentProfile }?.let { return@withLock it }
+            clearInstance()
+            try {
+                val created = createSpeechService(app, profile.serviceType, profile.httpConfig, profile.localModelId)
+                currentProfile = profile
+                instance = created
+                created
+            } catch (e: IllegalStateException) {
+                AppLogger.w(TAG, "Failed to create SpeechService for profile=${profile.id}, using NCNN", e)
+                acquireLocalSpeechService(app, SpeechServiceType.SHERPA_NCNN).also { instance = it }
+            }
+        }
+    }
+
+    private fun clearInstance() {
         try {
             instance?.shutdown()
         } catch (_: Exception) {
