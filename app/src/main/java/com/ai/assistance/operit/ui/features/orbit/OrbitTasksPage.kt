@@ -1570,7 +1570,7 @@ internal fun watchSuffix(task: OrbitTaskEntity): String =
 
 /** "Orbit told you: a deadline is coming", or why it left a draft out. */
 @Composable
-private fun proactiveVerdictText(item: OrbitDeliveryEntity, name: String): String {
+internal fun proactiveVerdictText(item: OrbitDeliveryEntity, name: String): String {
     val reason = stringResource(when {
         item.verdictNote == OrbitDeliveryEntity.EXPIRED -> R.string.orbit_item_reason_expired
         item.verdict == OrbitDeliveryEntity.UNREGISTERED -> R.string.orbit_item_reason_unregistered
