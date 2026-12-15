@@ -108,4 +108,83 @@ class OrbitBrowserControlTest {
         assertEquals("look again", error.message)
         assertTrue(OrbitBrowserControl.idle())
     }
+
+    @Test fun `a call that stops waiting for the user stops the others and the hand back wakes the AI once`() {
+        val wait = OrbitBrowserControl.userWaitMs
+        OrbitBrowserControl.userWaitMs = 200
+        try {
+            assertTrue(OrbitBrowserControl.takeOver("watch:slow"))
+            val first = assertThrows(IllegalStateException::class.java) {
+                OrbitBrowserControl.callForTask("slow") { fail("Must not act while the user holds the page") }
+            }
+            assertTrue(first.message!!.contains("You will be told"))
+            // Later calls in the same take-over stop at once instead of waiting again.
+            val started = System.currentTimeMillis()
+            assertThrows(IllegalStateException::class.java) {
+                OrbitBrowserControl.callForTask("slow") { fail("Must not act on the page the user changed") }
+            }
+            assertTrue(System.currentTimeMillis() - started < 150)
+            // A call for no Orbit chat is not promised a wake.
+            val other = assertThrows(IllegalStateException::class.java) { OrbitBrowserControl.callForTask(null) { } }
+            assertFalse(other.message!!.contains("You will be told"))
+            // Handing back asks for a wake after the turn; a call of that turn hears it first instead.
+            val wake = OrbitBrowserControl.handBack("watch:slow", "slow", "look again")
+            assertTrue(wake != 0L)
+            assertTrue(OrbitBrowserControl.wakePending("slow", wake))
+            assertEquals("look again", assertThrows(IllegalStateException::class.java) {
+                OrbitBrowserControl.callForTask("slow") { }
+            }.message)
+            assertFalse(OrbitBrowserControl.takeWake("slow", wake))
+            OrbitBrowserControl.callForTask("slow") { }
+            assertTrue(OrbitBrowserControl.takeOver("watch:slow"))
+            assertEquals(0L, OrbitBrowserControl.handBack("watch:slow", "slow", null))
+        } finally {
+            OrbitBrowserControl.userWaitMs = wait
+            OrbitBrowserControl.handBack("watch:slow", "slow", null)
+        }
+        assertTrue(OrbitBrowserControl.idle())
+    }
+
+    @Test fun `calls that waited together all stop once one gives up, even after the hand back`() {
+        val wait = OrbitBrowserControl.userWaitMs
+        OrbitBrowserControl.userWaitMs = 300
+        val acted = java.util.concurrent.atomic.AtomicInteger()
+        val failed = java.util.concurrent.atomic.AtomicInteger()
+        try {
+            assertTrue(OrbitBrowserControl.takeOver("watch:pair"))
+            fun call() = Thread {
+                runCatching { OrbitBrowserControl.callForTask("pair") { acted.incrementAndGet() } }
+                    .onFailure { failed.incrementAndGet() }
+            }.apply { start() }
+            val first = call()
+            Thread.sleep(150)
+            val second = call()
+            first.join(5_000)
+            // The user hands back right after the first gave up, before the second may look again.
+            assertTrue(OrbitBrowserControl.handBack("watch:pair", "pair", null) != 0L)
+            second.join(5_000)
+            assertEquals(0, acted.get())
+            assertEquals(2, failed.get())
+            // Woken at once (no turn running), an earlier pending wake is dropped.
+            assertEquals(0, acted.get())
+        } finally {
+            OrbitBrowserControl.userWaitMs = wait
+            OrbitBrowserControl.handBack("watch:pair", "pair", null)
+        }
+    }
+
+    @Test fun `a later hand back takes over the wake, with the newest page`() {
+        assertTrue(OrbitBrowserControl.takeOver("watch:again"))
+        val first = OrbitBrowserControl.handBack("watch:again", "again", "look again", asked = true)
+        assertTrue(OrbitBrowserControl.wakePending("again", first))
+        // Taken and handed back again while the turn still runs: the wake goes on, as the newer one.
+        assertTrue(OrbitBrowserControl.takeOver("watch:again"))
+        val second = OrbitBrowserControl.handBack("watch:again", "again", "look at the new page")
+        assertTrue(second != 0L && second != first)
+        assertFalse(OrbitBrowserControl.takeWake("again", first))
+        // Handed back once more after the turn ended: woken at once, the waiting wake is dropped.
+        assertTrue(OrbitBrowserControl.takeOver("watch:again"))
+        assertTrue(OrbitBrowserControl.handBack("watch:again", "again", null) != 0L)
+        assertFalse(OrbitBrowserControl.takeWake("again", second))
+    }
 }

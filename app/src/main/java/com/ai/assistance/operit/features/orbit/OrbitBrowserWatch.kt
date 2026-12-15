@@ -840,11 +840,13 @@ internal object OrbitBrowserWatch {
         val url = work.sessionId?.let(StandardBrowserSessionTools.sessions::get)?.currentUrl ?: work.url
         val english = LocaleUtils.usesEnglishPrompt(app)
         val busy = runCatching { running(work) }.getOrDefault(false)
-        // After asking, the AI ended its turn; if it is still saying its last words, the news waits
-        // for that turn to end and then wakes it, so it is told exactly once.
-        val asked = work.askAt != null
-        // An agent still at work hears it on its next browser call; one that already stopped gets a turn.
-        OrbitBrowserControl.handBack(ownerId(talkChatId), talkChatId, if (busy && !asked) OrbitBrowserNotice.callNote(english, url) else null)
+        // An agent still at work hears it on its next browser call; one that already stopped gets a
+        // turn. After asking, or after its call stopped waiting for the user, the AI ends its turn:
+        // if it is still saying its last words, it is woken once that turn is over, unless a browser
+        // call of that turn hears it first, so it is told exactly once.
+        val wakeNumber = OrbitBrowserControl.handBack(ownerId(talkChatId), talkChatId,
+            if (busy) OrbitBrowserNotice.callNote(english, url) else null, asked = work.askAt != null)
+        val asked = wakeNumber != 0L
         change(talkChatId) { it.copy(control = Control.NONE, lastActionAt = System.currentTimeMillis()) }
         settleAsk(work)
         if (!busy || asked) {
@@ -852,12 +854,13 @@ internal object OrbitBrowserWatch {
             scope.launch {
                 if (busy) {
                     val until = System.currentTimeMillis() + 10 * 60_000L
-                    while (runCatching { running(work) }.getOrDefault(false) && System.currentTimeMillis() < until) delay(500)
+                    while (runCatching { running(work) }.getOrDefault(false) && System.currentTimeMillis() < until &&
+                        OrbitBrowserControl.wakePending(work.executorChatId, wakeNumber)) delay(500)
                     // Not if the user stopped or closed the task, it was started anew, or they took over again
-                    // (that hand-back tells it then).
+                    // (that hand-back tells it then); and only once, if nothing told it meanwhile.
                     val current = _works.value[work.executorChatId]
                     if (current == null || current.stopping || current.startedAt != work.startedAt ||
-                        current.control != Control.NONE) return@launch
+                        current.control != Control.NONE || !OrbitBrowserControl.takeWake(work.executorChatId, wakeNumber)) return@launch
                 }
                 val coordinator = CollaborationCoordinator.getInstance(app)
                 val agent = coordinator.agentIndex(work.executorChatId)
