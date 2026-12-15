@@ -773,6 +773,14 @@ interface OrbitTaskDao {
         "EXISTS (SELECT 1 FROM orbit_deliveries d WHERE d.runId=r.id AND d.state='SENT'))")
     suspend fun newerHandledRun(taskId: String, startedAt: Long): Int
 
+    /** When the newest run that read its source and was handled (its result told, or nothing to tell) started. */
+    @Query("SELECT r.startedAt FROM orbit_runs r WHERE r.taskId=:taskId " +
+        "AND r.state='COMPLETED' AND r.error='' AND r.hasSource=1 AND " +
+        "(NOT EXISTS (SELECT 1 FROM orbit_deliveries d WHERE d.runId=r.id) OR " +
+        "EXISTS (SELECT 1 FROM orbit_deliveries d WHERE d.runId=r.id AND d.state='SENT')) " +
+        "ORDER BY r.startedAt DESC LIMIT 1")
+    suspend fun lastHandledSourceStart(taskId: String): Long?
+
     /**
      * Orbit's reply to the reports failed (the model was down), so the user heard none of them: the ones
      * it had not decided on, or had chosen to tell, wait to be told again. A call to leave one out stands.
@@ -903,7 +911,8 @@ interface OrbitTaskDao {
      * edit made from an older read must not bring a task that just finished back to life.
      */
     @Transaction
-    suspend fun replaceDefinition(updated: OrbitTaskEntity, expectedVersion: Long, expectedState: String? = null): Boolean {
+    suspend fun replaceDefinition(updated: OrbitTaskEntity, expectedVersion: Long, expectedState: String? = null,
+        keepBaseline: Boolean = true): Boolean {
         val current = task(updated.id) ?: return false
         if (current.version != expectedVersion) return false
         if (expectedState != null && current.state != expectedState) return false
@@ -921,7 +930,11 @@ interface OrbitTaskDao {
         markUnreceiptedUnknown(current.id, updated.updatedAt)
         // The chat is moved only by updateChat and moveTaskChat; an edit made from an older read
         // must not move it back.
-        updateTask(updated.copy(version = current.version + 1, chatId = current.chatId))
+        // Finishing a run moves the baseline without raising the version, so an edit or pause made from an
+        // older read keeps the current one; [keepBaseline] false (a new source) starts it over.
+        updateTask(updated.copy(version = current.version + 1, chatId = current.chatId,
+            lastFingerprint = if (keepBaseline) current.lastFingerprint else "",
+            lastObservation = if (updated.source == current.source) current.lastObservation else updated.lastObservation))
         cancelRuns(current.id, updated.updatedAt)
         cancelDeliveries(current.id)
         deleteTaskEvents(current.id)

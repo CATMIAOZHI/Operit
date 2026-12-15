@@ -56,12 +56,15 @@ internal object OrbitDeviceTools {
             listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)),
         Command("notifications.search", "Search the phone's notification history, newest first. It holds what other apps " +
             "posted while notification reading was on, for the last ${OrbitNotificationHistory.KEEP_DAYS} days, even after the user cleared them.",
-            "hours back from now 1-${OrbitNotificationHistory.MAX_HOURS} (default 24; 168 = a week, 720 = a month), " +
-                "app (optional: app name or package, see notifications.apps), query (optional: words in the title or text), " +
-                "limit 1-50 (default 20), before (optional: next_before from the last result, for older ones)",
+            "time: hours back from now 1-${OrbitNotificationHistory.MAX_HOURS} (default 24; 168 = a week, 720 = a month), " +
+                "or from and to (local time yyyy-MM-dd HH:mm or yyyy-MM-dd; to is optional, a date alone ends at that day's end), " +
+                "app (optional: app names or packages, comma-separated, see notifications.apps), " +
+                "query (optional: words in the title, text or app name; spaces mean all of them, | means either, " +
+                "e.g. \"快递|取件码\" or \"张三 发票\"), exclude (optional: words to leave out, e.g. \"广告|推广\"), " +
+                "limit 1-50 (default 20), before (optional: next_before from the last result, for older ones; keep the other params)",
             emptyList(), OrbitPermissionCards.NOTIFICATION_READ),
         Command("notifications.apps", "Which apps posted notifications in a time window, with counts; use it to pick the app for notifications.search.",
-            "hours back from now 1-${OrbitNotificationHistory.MAX_HOURS} (default 24)",
+            "hours back from now 1-${OrbitNotificationHistory.MAX_HOURS} (default 24), or from and to as in notifications.search",
             emptyList(), OrbitPermissionCards.NOTIFICATION_READ),
         Command("notifications.read", "Read one notification from the history in full; use it when notifications.search marked one as cut.",
             "id (required, from notifications.search)",
@@ -82,7 +85,7 @@ internal object OrbitDeviceTools {
   - describe 的 permissions 列出每项权限现在开没开（名字和 orbit_permission_card 的一样），由 App 自己读，不需要 ADB、Shizuku 或终端；想知道自己有什么权限就看它，不要用终端命令去查。
   - 结果是这一刻从手机上实时读的。用户拒绝授权时不要换别的办法绕过去；他之后想开，用 orbit_permission_card 放一张对应的权限卡。
   - 时间使用手机本地时区（结果里有 timezone）；全天日历事件只返回日期，按日历的 UTC 日期解析，end 是不包含在内的结束日期。has_more=true 说明还有没返回的：通讯录和日历请缩小 query 或天数，短信把 next_before 原样放进 params.before 往前翻。短信的 direction 区分 received/sent/draft/outbox/failed/queued/unknown，草稿和待发不代表已经收到或发送。短信标了 cut=true 时用 sms.read 加它的 id 读全文；一次最多20000字，next_start_char 不为空时放进 params.start_char 接着读。
-  - 通知历史要开着「读取通知」（notification_read）才会记录：开启时通知栏里还在的和之后收到的，保留 ${OrbitNotificationHistory.KEEP_DAYS} 天；常驻通知（音乐、下载、正在运行）不记。用户问「刚才谁找我」「今天快递到了没」「最近一周银行发了什么」时用 notifications.search；按应用筛就填 app（应用名或包名，不确定先 notifications.apps 看有哪些应用）。翻页同短信（next_before 原样放进 params.before）；cut=true 时用 notifications.read 读全文，每条最多存 4000 字，stored_cut=true 说明原文更长、后面没存下来。没查到不代表没收到：应用可能没发通知，或只显示了部分内容。
+  - 通知历史要开着「读取通知」（notification_read）才会记录：开启时通知栏里还在的和之后收到的，保留 ${OrbitNotificationHistory.KEEP_DAYS} 天；常驻通知（音乐、下载、正在运行）不记。用户问「刚才谁找我」「今天快递到了没」「最近一周银行发了什么」「昨天下午微信说了什么」时用 notifications.search：按应用筛填 app（可逗号分隔多个，应用名或包名，不确定先 notifications.apps 看有哪些应用）；query 里空格表示都要有、| 表示任一个，如 {"query":"快递|取件码"}；exclude 去掉广告之类；具体时段用 from/to（如 {"from":"2026-12-14 13:00","to":"2026-12-14 18:00"}），否则用 hours。翻页把 next_before 原样放进 params.before，其他参数照旧；cut=true 时用 notifications.read 读全文，每条最多存 4000 字，stored_cut=true 说明原文更长、后面没存下来。没查到不代表没收到：应用可能没发通知，或只显示了部分内容。
   - 读到的号码、地址、消息只用在当前任务里，不要写进记忆，除非用户让你记。
 """,
     )
@@ -365,20 +368,51 @@ internal object OrbitDeviceTools {
 
     private const val PAGE_TEXT_BUDGET = 20_000
 
+    /** A local time "yyyy-MM-dd HH:mm" or a date; a date alone is its start, or its end when [end]. */
+    private fun localTime(name: String, raw: String, end: Boolean): Long {
+        val text = raw.trim()
+        val zone = java.time.ZoneId.systemDefault()
+        runCatching {
+            return java.time.LocalDateTime.parse(text.replace(' ', 'T')).atZone(zone).toInstant().toEpochMilli()
+        }
+        runCatching {
+            val day = java.time.LocalDate.parse(text)
+            return if (end) day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
+                else day.atStartOfDay(zone).toInstant().toEpochMilli()
+        }
+        error("$name must look like 2026-12-14 13:00 or 2026-12-14; got \"$raw\"")
+    }
+
+    /** The window asked for: from/to when given, otherwise the last [hours]. */
+    private fun window(params: JSONObject): Pair<Long, Long?> {
+        val from = params.optString("from").trim().takeIf { it.isNotEmpty() && it != "null" }
+        val to = params.optString("to").trim().takeIf { it.isNotEmpty() && it != "null" }
+        val until = to?.let { localTime("to", it, end = true) }
+        val since = from?.let { localTime("from", it, end = false) }
+            ?: if (until != null) until - hours(params) * 3_600_000L else System.currentTimeMillis() - hours(params) * 3_600_000L
+        require(until == null || until >= since) { "to must be after from" }
+        return since to until
+    }
+
     private fun notificationSearch(context: Context, params: JSONObject): String {
-        val app = params.optString("app").trim()
-        val query = params.optString("query").trim()
-        require(app.length <= 120) { "app is at most 120 characters" }
-        require(query.length <= 80) { "query is at most 80 characters" }
+        val filter = OrbitNotificationHistory.Filter(
+            apps = params.optString("app").split(',', '，').map { it.trim() }.filter { it.isNotEmpty() },
+            query = params.optString("query").trim(),
+            exclude = params.optString("exclude").trim(),
+        )
+        filter.check()
         val limit = params.optInt("limit", 20).coerceIn(1, 50)
-        // The cursor is "since:time:id": the window's start stays where the first page put it.
+        // The cursor is "since:time:id": the window's start stays where the first page put it, and its
+        // end is already behind the last item shown.
         val cursor = params.optString("before").trim().takeIf { it.isNotEmpty() }?.let { raw ->
             val parts = raw.split(':').map { it.toLongOrNull() }
             require(parts.size == 3 && parts.all { it != null }) { "before must be the next_before value from the last notifications.search" }
             Triple(parts[0]!!, parts[1]!!, parts[2]!!)
         }
-        val since = cursor?.first ?: (System.currentTimeMillis() - hours(params) * 3_600_000L)
-        val page = OrbitNotificationHistory.search(context, since, app, query, limit, cursor?.let { it.second to it.third })
+        val (asked, until) = window(params)
+        val since = cursor?.first ?: asked
+        val page = OrbitNotificationHistory.search(context, since, filter, limit, cursor?.let { it.second to it.third },
+            until = if (cursor == null) until else null)
         val list = JSONArray()
         var used = 0
         var more = page.more
@@ -395,6 +429,7 @@ internal object OrbitDeviceTools {
         }
         val (recording, note) = recordingNote(context)
         return JSONObject().put("source", "history").put("timezone", zone()).put("from", time(since))
+            .apply { if (until != null && cursor == null) put("to", time(until)) }
             .put("recording", recording)
             .apply { if (note != null) put("recording_note", note) }
             .put("returned", list.length()).put("has_more", more)
@@ -403,16 +438,17 @@ internal object OrbitDeviceTools {
                 if (list.length() == 0) put("note", "Nothing matches. Kept are the notifications still in the tray when notification " +
                     "reading was turned on and those that arrived after, for ${OrbitNotificationHistory.KEEP_DAYS} days (oldest kept: " +
                     "${OrbitNotificationHistory.oldest(context)?.let { time(it) } ?: "none yet"}), and an app may not post one at all. " +
-                    "Try more hours, fewer words, or notifications.apps for the app names.")
+                    "Try a longer time, fewer words or | for alternatives, or notifications.apps for the app names.")
             }
             .put("notifications", list).toString()
     }
 
     private fun notificationApps(context: Context, params: JSONObject): String {
-        val since = System.currentTimeMillis() - hours(params) * 3_600_000L
-        val found = OrbitNotificationHistory.apps(context, since, 51)
+        val (since, until) = window(params)
+        val found = OrbitNotificationHistory.apps(context, since, 51, until)
         val apps = found.take(50)
         return JSONObject().put("source", "history").put("timezone", zone()).put("from", time(since))
+            .apply { if (until != null) put("to", time(until)) }
             .put("returned", apps.size).put("has_more", found.size > 50)
             .apply { if (found.size > 50) put("note", "Only the 50 apps with the most notifications are listed; others posted too. Use fewer hours to narrow it.") }
             .put("apps", JSONArray(apps.map {

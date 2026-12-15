@@ -9849,8 +9849,11 @@
     <string name="orbit_file_view_source">View source</string>
     <string name="orbit_file_reload_page">Reload</string>
     <string name="orbit_task_decision">Why: %1$s</string>
-    <string name="orbit_watch_notifications">Watches notifications on the phone</string>
-    <string name="orbit_watch_notifications_apps">Watches notifications from: %1$s</string>
+    <string name="orbit_watch_notifications">Watches new notifications</string>
+    <string name="orbit_watch_notifications_apps">Watches new notifications from: %1$s</string>
+    <string name="orbit_watch_notifications_match">, only those with \"%1$s\"</string>
+    <string name="orbit_watch_notifications_skip">, not those with any of \"%1$s\"</string>
+    <string name="orbit_decision_no_new_notifications">No new notifications</string>
     <string name="orbit_watch_sms">Watches received text messages</string>
     <string name="orbit_watch_sms_from">Watches text messages from %1$s</string>
     <string name="orbit_watch_calendar">Watches the calendar for the next %1$d days</string>

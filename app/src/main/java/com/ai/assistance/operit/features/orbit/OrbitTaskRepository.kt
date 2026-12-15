@@ -403,6 +403,9 @@ class OrbitTaskRepository(
             "INTERVAL" -> if (protected) minOf(maxOf(task.nextRunAt, now), now + intervalMinutes * 60_000L) else now
             else -> now
         }
+        // A notification watch given other apps or words goes on from where it reached.
+        val keepBaseline = source == task.source || task.kind == OrbitWatchSources.KIND &&
+            OrbitNotificationWatch.isNotifications(source) && OrbitNotificationWatch.isNotifications(task.source)
         val changed = OrbitExecutionGate.serialized {
             // Only a new book is checked: a new number of chapters keeps the book it had.
             if (task.kind == OrbitWatchSources.KIND && OrbitReadingWatch.isReading(source) &&
@@ -415,9 +418,9 @@ class OrbitTaskRepository(
                 intervalMinutes = intervalMinutes, notifyPolicy = notifyPolicy, nextRunAt = nextRun,
                 dailyMinute = dailyMinute, calendarRule = rule, timeoutMinutes = timeoutMinutes,
                 useSubagent = useSubagent, scheduleMode = scheduleMode, modelRole = modelRole,
-                lastFingerprint = if (source == task.source) task.lastFingerprint else "",
+                lastFingerprint = if (keepBaseline) task.lastFingerprint else "",
                 lastObservation = if (source == task.source) task.lastObservation else "",
-                updatedAt = now), task.version, expectedState = task.state)
+                updatedAt = now), task.version, expectedState = task.state, keepBaseline = keepBaseline)
         }
         if (changed) {
             onTaskSaved(task.id, title)

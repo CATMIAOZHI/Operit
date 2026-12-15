@@ -251,27 +251,73 @@ internal object OrbitNotificationHistory {
 
     private val PACKAGE = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
 
-    /** A package name matches exactly (using the package index); anything else matches words in the app's name. */
-    private fun appClause(app: String, args: MutableList<String>): String {
-        if (PACKAGE.matches(app)) {
-            args += app
-            return "pkg = ?"
+    /**
+     * Which notifications to keep, shared by Orbit's search and notification watches.
+     *
+     * - [apps]: any of these; a package name matches exactly, anything else matches words in the app's name.
+     * - [query]: alternatives split by `|`, each a set of words that must all appear in the title, text or
+     *   app name; `快递|取件码` is either, `张三 发票` is both.
+     * - [exclude]: words split by `|` or spaces; a notification whose title or text has any of them is left out.
+     */
+    data class Filter(val apps: List<String> = emptyList(), val query: String = "", val exclude: String = "",
+                      /** [apps] are package names only (a watch), matched exactly and not limited in number. */
+                      val exactApps: Boolean = false) {
+        val alternatives: List<List<String>> get() = query.split('|').map { it.trim().split(WORDS).filter(String::isNotEmpty) }
+            .filter { it.isNotEmpty() }
+        val excluded: List<String> get() = exclude.split('|').flatMap { it.trim().split(WORDS) }.filter(String::isNotEmpty).distinct()
+
+        /** Throws with a message the model can act on. */
+        fun check() {
+            require((exactApps || apps.size <= MAX_APPS) && apps.all { it.isNotBlank() && it.length <= 120 }) {
+                "Give at most $MAX_APPS apps, each at most 120 characters"
+            }
+            require(query.length <= 200 && alternatives.sumOf { it.size } <= MAX_WORDS) { "query is at most 200 characters and $MAX_WORDS words" }
+            require(exclude.length <= 200 && excluded.size <= MAX_WORDS) { "exclude is at most 200 characters and $MAX_WORDS words" }
         }
-        args += like(app)
-        return "app LIKE ? ESCAPE '\\'"
+
+        val empty get() = apps.isEmpty() && alternatives.isEmpty() && excluded.isEmpty()
     }
 
-    /** Newest first, from [since]; [before] is the (time, id) of the last item already shown. */
-    fun search(context: Context, since: Long, app: String?, query: String?, limit: Int, before: Pair<Long, Long>?): Page {
+    const val MAX_APPS = 10
+    const val MAX_WORDS = 10
+    private val WORDS = Regex("\\s+")
+
+    /** SQL for [filter], appending its arguments to [args]; null when it filters nothing. */
+    internal fun filterClause(filter: Filter, args: MutableList<String>): String? {
+        val clauses = mutableListOf<String>()
+        if (filter.apps.isNotEmpty()) clauses += filter.apps.joinToString(" OR ", "(", ")") { app ->
+            if (filter.exactApps || PACKAGE.matches(app.trim())) { args += app.trim(); "pkg = ?" }
+            else { args += like(app.trim()); "app LIKE ? ESCAPE '\\'" }
+        }
+        val alternatives = filter.alternatives
+        if (alternatives.isNotEmpty()) clauses += alternatives.joinToString(" OR ", "(", ")") { words ->
+            words.joinToString(" AND ", "(", ")") { word ->
+                val pattern = like(word)
+                args += pattern; args += pattern; args += pattern
+                "(title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\' OR app LIKE ? ESCAPE '\\')"
+            }
+        }
+        filter.excluded.forEach { word ->
+            val pattern = like(word)
+            args += pattern; args += pattern
+            clauses += "NOT (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')"
+        }
+        return clauses.takeIf { it.isNotEmpty() }?.joinToString(" AND ")
+    }
+
+    /**
+     * Newest first, from [since] up to [until] (inclusive); [before] is the (time, id) of the last item
+     * already shown.
+     */
+    fun search(context: Context, since: Long, filter: Filter, limit: Int, before: Pair<Long, Long>?, until: Long? = null): Page {
         maintain(context)
         val clauses = mutableListOf("time >= ?")
         val args = mutableListOf(maxOf(since, cutoff()).toString())
-        if (!app.isNullOrBlank()) clauses += appClause(app, args)
-        if (!query.isNullOrBlank()) {
-            val pattern = like(query)
-            clauses += "(title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\' OR app LIKE ? ESCAPE '\\')"
-            args += pattern; args += pattern; args += pattern
+        if (until != null) {
+            clauses += "time <= ?"
+            args += until.toString()
         }
+        filterClause(filter, args)?.let { clauses += it }
         if (before != null) {
             clauses += "(time < ? OR (time = ? AND id < ?))"
             args += before.first.toString(); args += before.first.toString(); args += before.second.toString()
@@ -290,19 +336,59 @@ internal object OrbitNotificationHistory {
         return Page(items, more)
     }
 
+    /** The newest row's number, 0 while nothing is kept. Rows are numbered in the order they were kept. */
+    fun latestId(context: Context): Long =
+        db(context).rawQuery("SELECT MAX(id) FROM $TABLE", null).use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else 0L
+        }
+
+    /** How many kept after row [after] up to row [through], posted from [since] on, match [filter], per app. */
+    fun countAfter(context: Context, after: Long, through: Long, filter: Filter, since: Long = 0): List<AppCount> {
+        val args = mutableListOf(after.toString(), through.toString(), maxOf(since, cutoff()).toString())
+        val where = listOfNotNull("id > ? AND id <= ? AND time >= ?", filterClause(filter, args)).joinToString(" AND ")
+        val out = mutableListOf<AppCount>()
+        db(context).rawQuery("SELECT pkg, MAX(app), COUNT(*), MAX(time) FROM $TABLE WHERE $where GROUP BY pkg " +
+            "ORDER BY COUNT(*) DESC, MAX(time) DESC", args.toTypedArray()).use { cursor ->
+            while (cursor.moveToNext()) out += AppCount(cursor.getString(0), cursor.getString(1), cursor.getInt(2), cursor.getLong(3))
+        }
+        return out
+    }
+
+    /** The [limit] newest kept after row [after] up to row [through], posted from [since] on, that match [filter]. */
+    fun newestAfter(context: Context, after: Long, through: Long, filter: Filter, limit: Int, since: Long = 0): List<Item> {
+        val args = mutableListOf(after.toString(), through.toString(), maxOf(since, cutoff()).toString())
+        val where = listOfNotNull("id > ? AND id <= ? AND time >= ?", filterClause(filter, args)).joinToString(" AND ")
+        val items = mutableListOf<Item>()
+        db(context).query(TABLE, COLUMNS, where, args.toTypedArray(), null, null, "id DESC", limit.toString()).use { cursor ->
+            while (cursor.moveToNext()) items += item(cursor)
+        }
+        return items
+    }
+
+    /** Keeps a row as the listener would, without the checks around it; for tests only. */
+    @androidx.annotation.VisibleForTesting
+    internal fun insertForTest(context: Context, time: Long, pkg: String, app: String, title: String, body: String): Long =
+        db(context).insert(TABLE, null, ContentValues().apply {
+            put("time", time); put("pkg", pkg); put("app", app); put("title", title); put("body", body)
+            put("chars", body.length); put("nkey", "$pkg:$time:$title")
+        })
+
     private val COLUMNS = arrayOf("id", "time", "pkg", "app", "title", "body", "chars")
 
     private fun item(cursor: android.database.Cursor) = Item(cursor.getLong(0), cursor.getLong(1), cursor.getString(2),
         cursor.getString(3), cursor.getString(4), cursor.getString(5), cursor.getInt(6))
 
-    /** Apps that posted since [since], most notifications first. */
-    fun apps(context: Context, since: Long, limit: Int): List<AppCount> {
+    /** Apps that posted from [since] up to [until], most notifications first. */
+    fun apps(context: Context, since: Long, limit: Int, until: Long? = null): List<AppCount> {
         maintain(context)
         val out = mutableListOf<AppCount>()
+        val args = mutableListOf(maxOf(since, cutoff()).toString())
+        if (until != null) args += until.toString()
         db(context).rawQuery(
-            "SELECT pkg, MAX(app), COUNT(*), MAX(time) FROM $TABLE WHERE time >= ? GROUP BY pkg " +
+            "SELECT pkg, MAX(app), COUNT(*), MAX(time) FROM $TABLE WHERE time >= ?" +
+                (if (until != null) " AND time <= ?" else "") + " GROUP BY pkg " +
                 "ORDER BY COUNT(*) DESC, MAX(time) DESC LIMIT ?",
-            arrayOf(maxOf(since, cutoff()).toString(), limit.toString()),
+            (args + limit.toString()).toTypedArray(),
         ).use { cursor ->
             while (cursor.moveToNext()) out += AppCount(cursor.getString(0), cursor.getString(1), cursor.getInt(2), cursor.getLong(3))
         }
