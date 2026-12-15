@@ -1643,6 +1643,9 @@ class ClaudeProvider(
                         var isInToolCall = false
                         var isInThinkingBlock = false
                         var emittedAny = false
+                        var toolUseStarted = false
+                        // Text or thinking the user has actually seen; an empty block's tags do not count.
+                        var wroteContent = false
                         val nonSseJsonLinesBuffer = StringBuilder()
 
                         while (true) {
@@ -1713,6 +1716,14 @@ class ClaudeProvider(
                                                 if (enableToolCall) {
                                                     val toolName = modelToolName(contentBlock.optProviderToolName() ?: "")
                                                     if (toolName.isNotEmpty()) {
+                                                        // Mailbox boundary: commentary or thinking is written and
+                                                        // no tool markup has been emitted for this reply yet.
+                                                        if (!toolUseStarted) {
+                                                            toolUseStarted = true
+                                                            if (wroteContent) {
+                                                                kotlin.coroutines.coroutineContext[com.ai.assistance.operit.core.chat.SamplingInterrupt]?.checkpoint()
+                                                            }
+                                                        }
                                                         val toolTagName = ChatMarkupRegex.generateRandomToolTagName()
                                                         currentToolTagName = toolTagName
                                                         val toolStartTag = "\n<$toolTagName name=\"$toolName\">"
@@ -1752,6 +1763,7 @@ class ClaudeProvider(
 
                                                 val initialThinking = contentBlock.optString("thinking", "")
                                                 if (initialThinking.isNotEmpty()) {
+                                                    if (initialThinking.isNotBlank()) wroteContent = true
                                                     tokenCacheManager.addOutputTokens(ChatUtils.estimateTokenCount(initialThinking))
                                                     onTokensUpdated(
                                                         tokenCacheManager.totalInputTokenCount,
@@ -1777,6 +1789,7 @@ class ClaudeProvider(
                                             val content = delta.optString("text", "")
                                             if (content.isNotEmpty()) {
                                                 emittedAny = true
+                                                if (content.isNotBlank()) wroteContent = true
                                                 tokenCacheManager.addOutputTokens(ChatUtils.estimateTokenCount(content))
                                                 onTokensUpdated(
                                                     tokenCacheManager.totalInputTokenCount,
@@ -1790,6 +1803,7 @@ class ClaudeProvider(
                                             val thinking = delta.optString("thinking", "")
                                             if (thinking.isNotEmpty()) {
                                                 emittedAny = true
+                                                if (thinking.isNotBlank()) wroteContent = true
                                                 tokenCacheManager.addOutputTokens(ChatUtils.estimateTokenCount(thinking))
                                                 onTokensUpdated(
                                                     tokenCacheManager.totalInputTokenCount,
@@ -1850,7 +1864,11 @@ class ClaudeProvider(
                                         emit(thinkingEndTag)
                                         receivedContent.append(thinkingEndTag)
                                         isInThinkingBlock = false
-                                        kotlin.coroutines.coroutineContext[com.ai.assistance.operit.core.chat.SamplingInterrupt]?.checkpoint()
+                                        // Mail waits for the tool results once a tool has started, and an
+                                        // empty thinking block alone does not restart the reply.
+                                        if (!toolUseStarted && wroteContent) {
+                                            kotlin.coroutines.coroutineContext[com.ai.assistance.operit.core.chat.SamplingInterrupt]?.checkpoint()
+                                        }
                                     }
                                 }
                                 "message_delta" -> {
