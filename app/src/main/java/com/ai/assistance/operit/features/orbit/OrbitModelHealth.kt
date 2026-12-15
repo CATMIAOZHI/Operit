@@ -12,7 +12,13 @@ import com.ai.assistance.operit.data.preferences.OrbitModelRef
 import com.ai.assistance.operit.data.preferences.OrbitModelSettings
 import com.ai.assistance.operit.data.preferences.OrbitPreferences
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.withContext
 
 /**
@@ -68,6 +74,45 @@ internal object OrbitModelHealth {
     suspend fun broken(context: Context, settings: OrbitModelSettings, summaries: List<ModelConfigSummary>): List<String> {
         val configs = ModelConfigManager(context)
         return broken(settings, summaries) { seesImages(configs, it) }
+    }
+
+    /**
+     * What stops an Orbit's models from working: the main or assistant model never chosen
+     * ([missing]), and the roles whose model is gone ([broken]). The multimodal model left unchosen
+     * is not counted: it is only needed for pictures, and many never choose one.
+     */
+    data class Status(val missing: List<String> = emptyList(), val broken: List<String> = emptyList()) {
+        val ok get() = missing.isEmpty() && broken.isEmpty()
+    }
+
+    fun missing(settings: OrbitModelSettings): List<String> =
+        listOfNotNull(MAIN.takeIf { settings.main == null }, ASSISTANT.takeIf { settings.assistant == null })
+
+    // The last status read per Orbit, so a page shown again starts from it instead of an empty
+    // status and does not move its content when the read comes in.
+    private val lastKnown = java.util.concurrent.ConcurrentHashMap<String, Status>()
+
+    fun lastKnown(orbitId: String): Status = lastKnown[orbitId] ?: Status()
+
+    /**
+     * [Status] of [orbitId]'s models as they change. Nothing is reported before the Orbit's models
+     * are first set up (they are copied on first use), nor when they cannot be read: the models
+     * page is where that shows.
+     */
+    fun observe(context: Context, orbitId: String): Flow<Status> {
+        val app = context.applicationContext
+        val configs = ModelConfigManager(app)
+        return combine(OrbitModelPreferences(app).observe(orbitId), configs.configSummariesFlow) { settings, summaries ->
+            if (settings == null) Status()
+            else Status(missing(settings), broken(settings, summaries) { seesImages(configs, it) })
+        }.onEach { lastKnown[orbitId] = it }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
+            .catch { e ->
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                com.ai.assistance.operit.util.AppLogger.w("OrbitModelHealth", "Could not check the models: ${e.message}")
+                emit(Status())
+            }
     }
 
     data class Use(val orbitName: String, val roles: List<String>)

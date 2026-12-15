@@ -9342,6 +9342,9 @@
     <string name="orbit_model_not_set">Choose a model</string>
     <string name="orbit_model_invalid">%1$s · Unavailable; choose again</string>
     <string name="orbit_model_broken_mark">Unavailable</string>
+    <string name="orbit_model_warning_broken">Unavailable: %1$s. Tap to choose again</string>
+    <string name="orbit_model_warning_missing">Not chosen: %1$s. Tap to choose</string>
+    <string name="orbit_model_warning_both">Not chosen: %1$s. Unavailable: %2$s. Tap to fix</string>
     <string name="orbit_model_choose_again">%1$s · Tap to choose again</string>
     <string name="orbit_model_role_separator">", "</string>
     <string name="orbit_model_user_separator">"; "</string>

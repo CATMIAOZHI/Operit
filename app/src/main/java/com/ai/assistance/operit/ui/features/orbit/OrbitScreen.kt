@@ -110,8 +110,6 @@ import androidx.compose.ui.graphics.drawscope.draw
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.Brush
@@ -602,6 +600,10 @@ private fun OrbitChatPage(
             openDeepSeekKeys = { openDeepSeekKeys(context) },
         )
     }
+    // Models not chosen or deleted: a warning under the chat's header leads to the models page.
+    val modelStatus by remember(orbit.id) {
+        com.ai.assistance.operit.features.orbit.OrbitModelHealth.observe(context, orbit.id)
+    }.collectAsState(initial = com.ai.assistance.operit.features.orbit.OrbitModelHealth.lastKnown(orbit.id))
     // Answers the user gave while Orbit could not hear them (the app closed while it was busy).
     LaunchedEffect(orbit.id) {
         runCatching { com.ai.assistance.operit.features.orbit.OrbitApprovals.deliverPending(context.applicationContext, orbit) }
@@ -1480,6 +1482,7 @@ private fun OrbitChatPage(
                                     onOpenProfile = { showProfile = true }, onOpenMenu = { openMenu() },
                                     onOpenSearch = { chatSearchOpen = true },
                                 )
+                                OrbitModelWarning(modelStatus, onOpenModels = { openOver(OrbitSubPage.MODELS) })
                                 currentSide?.forkOrigin?.takeIf { it.chatId in orbit.talkChatIds }?.let { origin ->
                                     val parent = orbit.sideChats.firstOrNull { it.chatId == origin.chatId }
                                     OrbitForkReference(origin, parent?.title, onOpenSource = {
@@ -2460,20 +2463,8 @@ private fun OrbitSettingsPage(
     val fullAccess by toolPermissions.orbitFullAccessFlow.collectAsState(initial = null)
     // Model choices whose configuration or model was deleted: the models row says so in red.
     val brokenModels by remember(orbit.id) {
-        val configs = com.ai.assistance.operit.data.preferences.ModelConfigManager(context)
-        kotlinx.coroutines.flow.combine(
-            com.ai.assistance.operit.data.preferences.OrbitModelPreferences(context).observe(orbit.id),
-            configs.configSummariesFlow,
-        ) { models, summaries ->
-            models?.let { com.ai.assistance.operit.features.orbit.OrbitModelHealth.broken(context, it, summaries) }.orEmpty()
-        }.flowOn(kotlinx.coroutines.Dispatchers.Default)
-            // An unreadable setting is the models page's to report; this row just shows nothing.
-            .catch { e ->
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                com.ai.assistance.operit.util.AppLogger.w("OrbitSettings", "Could not check the models: ${e.message}")
-                emit(emptyList())
-            }
-    }.collectAsState(initial = emptyList())
+        com.ai.assistance.operit.features.orbit.OrbitModelHealth.observe(context, orbit.id).map { it.broken }
+    }.collectAsState(initial = com.ai.assistance.operit.features.orbit.OrbitModelHealth.lastKnown(orbit.id).broken)
     // A search over this page's rows, as in the app's settings; Back first clears it.
     var query by rememberSaveable { mutableStateOf("") }
     val searching = query.isNotBlank()
