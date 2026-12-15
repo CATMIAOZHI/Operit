@@ -9317,6 +9317,15 @@
     <string name="orbit_model_follow">使用辅助模型（看图按多模态设置）</string>
     <string name="orbit_model_not_set">请选择模型</string>
     <string name="orbit_model_invalid">%1$s · 已失效，请重新选择</string>
+    <string name="orbit_model_broken_mark">已失效</string>
+    <string name="orbit_model_choose_again">%1$s · 点这里重新选择</string>
+    <string name="orbit_model_role_separator">、</string>
+    <string name="orbit_model_user_separator">；</string>
+    <string name="orbit_model_user">%1$s 的%2$s</string>
+    <string name="delete_config_in_use">%1$s正在用这个配置。删除后会失效，需要到 Orbit 设置 → 模型 重新选择。</string>
+    <string name="delete_config_checking">正在检查有没有 Orbit 在用…</string>
+    <string name="delete_config_check_failed">没能查到有没有 Orbit 在用这个配置。删除前请先到 Orbit 设置 → 模型 看一下。</string>
+    <string name="model_removed_in_use">删掉的模型有人在用：%1$s已失效，请到 Orbit 设置 → 模型 重新选择。</string>
     <string name="orbit_model_unavailable">所选模型未配置或已失效。请打开 %1$s 的设置 → 模型，重新选择。</string>
     <string name="orbit_model_image_unavailable">所选模型不支持图片。请打开 %1$s 的设置 → 模型，选择支持图片的模型。</string>
     <string name="orbit_task_model">指定模型</string>

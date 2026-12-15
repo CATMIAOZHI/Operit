@@ -110,6 +110,8 @@ import androidx.compose.ui.graphics.drawscope.draw
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.Brush
@@ -2456,6 +2458,22 @@ private fun OrbitSettingsPage(
     val cardColor = settingsCardColor(hasBackgroundImage)
     val toolPermissions = remember { com.ai.assistance.operit.ui.permissions.ToolPermissionSystem.getInstance(context) }
     val fullAccess by toolPermissions.orbitFullAccessFlow.collectAsState(initial = null)
+    // Model choices whose configuration or model was deleted: the models row says so in red.
+    val brokenModels by remember(orbit.id) {
+        val configs = com.ai.assistance.operit.data.preferences.ModelConfigManager(context)
+        kotlinx.coroutines.flow.combine(
+            com.ai.assistance.operit.data.preferences.OrbitModelPreferences(context).observe(orbit.id),
+            configs.configSummariesFlow,
+        ) { models, summaries ->
+            models?.let { com.ai.assistance.operit.features.orbit.OrbitModelHealth.broken(context, it, summaries) }.orEmpty()
+        }.flowOn(kotlinx.coroutines.Dispatchers.Default)
+            // An unreadable setting is the models page's to report; this row just shows nothing.
+            .catch { e ->
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                com.ai.assistance.operit.util.AppLogger.w("OrbitSettings", "Could not check the models: ${e.message}")
+                emit(emptyList())
+            }
+    }.collectAsState(initial = emptyList())
     // A search over this page's rows, as in the app's settings; Back first clears it.
     var query by rememberSaveable { mutableStateOf("") }
     val searching = query.isNotBlank()
@@ -2531,9 +2549,11 @@ private fun OrbitSettingsPage(
                 onClick: () -> Unit,
                 modifier: Modifier = Modifier,
                 trailing: (@Composable () -> Unit)? = null,
+                subtitle: String? = null,
             ) = SettingsNavRow(
                 modifier = modifier,
                 title = stringResource(title),
+                subtitle = subtitle,
                 icon = lucide(icon),
                 searchable = false,
                 onClick = onClick,
@@ -2550,7 +2570,17 @@ private fun OrbitSettingsPage(
             // Every page row. "Frequently used" at the top repeats up to five of them; each row also
             // stays in its own group below, so it is where the user knows it.
             val links = listOf(
-                OrbitSettingsLink("models", R.string.orbit_models_title, "brain", onOpenModels),
+                OrbitSettingsLink("models", R.string.orbit_models_title, "brain", onOpenModels,
+                    trailing = brokenModels.takeIf { it.isNotEmpty() }?.let { _ -> {
+                        Text(
+                            text = stringResource(R.string.orbit_model_broken_mark),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            maxLines = 1,
+                        )
+                    } },
+                    subtitle = brokenModels.takeIf { it.isNotEmpty() }
+                        ?.let { com.ai.assistance.operit.features.orbit.OrbitModelHealth.roles(context, it) }),
                 OrbitSettingsLink("context", R.string.orbit_context_title, "archive", onOpenContext),
                 OrbitSettingsLink("speech", R.string.orbit_speech_card_title, "audio-lines", onOpenSpeech),
                 OrbitSettingsLink("notifications", R.string.orbit_notification_settings, "bell", onOpenNotificationSettings),
@@ -2589,7 +2619,7 @@ private fun OrbitSettingsPage(
             fun Rows(rows: List<OrbitSettingsLink>, dividerFirst: Boolean = false) {
                 rows.forEachIndexed { index, link ->
                     if (index > 0 || dividerFirst) SettingsRowDivider(inset = false)
-                    Nav(link.title, link.icon, link.onClick, trailing = link.trailing)
+                    Nav(link.title, link.icon, link.onClick, trailing = link.trailing, subtitle = link.subtitle)
                 }
             }
             @Composable
