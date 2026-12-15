@@ -254,8 +254,9 @@ object OrbitTaskRunner {
         // newer definition waits for the next look, which reads that definition (claim checks it too).
         val event = dao.enqueueDue(task.id, now)?.takeIf { e -> e.dueAt <= now && e.taskVersion == task.version }
             ?: return null
-        if (dao.eventRun(event.id)?.let { run -> OrbitWake.isWatching(run.handoffTurnId) } == true) return null
-        if (!task.useSubagent && dao.eventRun(event.id) == null) {
+        val earlier = dao.eventRun(event.id)
+        if (earlier?.let { run -> OrbitWake.isWatching(run.handoffTurnId) } == true) return null
+        if (!task.useSubagent && earlier == null) {
             // Waking Orbit makes it talk, so it follows the notification settings like a report.
             val allowed = OrbitDelivery.wakeAllowedAt(context, task, event, now)
             if (allowed > now) {
@@ -265,12 +266,14 @@ object OrbitTaskRunner {
         }
         // A review killed mid-turn starts that turn over; it keeps its reading position and notes.
         val resumable = task.source == OrbitRoutines.ALIGNMENT_SOURCE && task.useSubagent
+        // A run of this event cut off earlier ends here: its own start tells an on-time run from an early one.
+        val startedAt = earlier?.startedAt ?: now
         return dao.claim(event, UUID.randomUUID().toString(), boot, now, SystemClock.elapsedRealtime(), LEASE_MS,
             context.getString(com.ai.assistance.operit.R.string.orbit_run_interrupted),
             resumable = resumable,
-            resumeNextRunAt = if (resumable) OrbitTaskRepository.nextAt(task, now) else 0,
+            resumeNextRunAt = if (resumable) OrbitTaskRepository.nextAt(task, now, startedAt) else 0,
             // The app was closed or restarted while this ran: a repeating task just goes on.
-            continueNextRunAt = goesOnAt(task, now),
+            continueNextRunAt = goesOnAt(task, now, startedAt),
             continuedMessage = context.getString(com.ai.assistance.operit.R.string.orbit_run_interrupted_skipped),
             continues = repeats(task),
             requireNoPendingResult = OrbitTaskRepository.prechecked(task))
@@ -484,7 +487,7 @@ object OrbitTaskRunner {
                         continuedMessage = context.getString(com.ai.assistance.operit.R.string.orbit_run_timed_out_skipped))
                     else dao.interrupt(token, now,
                         context.getString(com.ai.assistance.operit.R.string.orbit_run_wake_timed_out_paused),
-                        goesOnAt(task, now),
+                        goesOnAt(task, now, token.startedAt),
                         context.getString(com.ai.assistance.operit.R.string.orbit_run_wake_timed_out_skipped),
                         repeats(task))
                 }
@@ -498,7 +501,7 @@ object OrbitTaskRunner {
             if (e is OrbitPaused) {
                 val now = System.currentTimeMillis()
                 dao.interrupt(token, now, context.getString(com.ai.assistance.operit.R.string.orbit_run_interrupted),
-                    goesOnAt(task, now), context.getString(com.ai.assistance.operit.R.string.orbit_run_interrupted_skipped),
+                    goesOnAt(task, now, token.startedAt), context.getString(com.ai.assistance.operit.R.string.orbit_run_interrupted_skipped),
                     repeats(task))
             } else if (!stopForQuota(context, state) && !continueReview(context, state) && !skipForModelFailure(context, state, e) &&
                 !failThisRun(context, state, e)) {
@@ -542,7 +545,7 @@ object OrbitTaskRunner {
                     // Stopped from outside (the app or Orbit closing); a pause or an edit is not ours to undo.
                     val now = System.currentTimeMillis()
                     dao.interrupt(token, now, context.getString(com.ai.assistance.operit.R.string.orbit_run_interrupted),
-                        goesOnAt(task, now),
+                        goesOnAt(task, now, token.startedAt),
                         context.getString(com.ai.assistance.operit.R.string.orbit_run_interrupted_skipped),
                         repeats(task))
                 }
@@ -595,7 +598,7 @@ object OrbitTaskRunner {
     private suspend fun stopForQuota(context: Context, state: ActiveRun): Boolean = try {
         val now = System.currentTimeMillis()
         OrbitQuota.paused(context) && AppDatabase.getDatabase(context).orbitTaskDao().stopForQuota(
-            state.token, now + QUOTA_RETRY_MS, OrbitTaskRepository.nextAt(state.task, now), now,
+            state.token, now + QUOTA_RETRY_MS, OrbitTaskRepository.nextAt(state.task, now, state.token.startedAt), now,
             context.getString(com.ai.assistance.operit.R.string.orbit_run_quota_paused))
     } catch (e: CancellationException) {
         throw e
@@ -654,8 +657,8 @@ object OrbitTaskRunner {
     private fun repeats(task: OrbitTaskEntity): Boolean = task.kind != "ONCE" && task.scheduleMode != "ONCE"
 
     /** When a repeating task goes on (0 for a place task, which waits for its next crossing). */
-    private fun goesOnAt(task: OrbitTaskEntity, now: Long): Long =
-        if (repeats(task)) OrbitTaskRepository.nextAt(task, now) else 0
+    private fun goesOnAt(task: OrbitTaskEntity, now: Long, startedAt: Long = now): Long =
+        if (repeats(task)) OrbitTaskRepository.nextAt(task, now, startedAt) else 0
 
     private fun reasonOf(e: Exception): String =
         (e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName).replace(Regex("\\s+"), " ").take(300)
@@ -701,7 +704,7 @@ object OrbitTaskRunner {
         return try {
             val now = System.currentTimeMillis()
             AppDatabase.getDatabase(context).orbitTaskDao().stopForQuota(
-                state.token, now + QUOTA_RETRY_MS, OrbitTaskRepository.nextAt(state.task, now), now, message)
+                state.token, now + QUOTA_RETRY_MS, OrbitTaskRepository.nextAt(state.task, now, state.token.startedAt), now, message)
         } catch (c: CancellationException) {
             throw c
         } catch (x: Exception) {
@@ -736,7 +739,7 @@ object OrbitTaskRunner {
         return complete(context, state,
             observation ?: context.getString(com.ai.assistance.operit.R.string.orbit_review_continues_observation, read),
             "", "", decision ?: context.getString(com.ai.assistance.operit.R.string.orbit_decision_review_continues, read),
-            nextAt = OrbitTaskRepository.nextAt(state.task, now))
+            nextAt = OrbitTaskRepository.nextAt(state.task, now, state.token.startedAt))
     }
 
     /** The alignment review's own reader (see [OrbitReviewReader]); only its run can call it. */
@@ -787,16 +790,16 @@ object OrbitTaskRunner {
                     // Only a task that really goes on is told so; one paused or waiting for a check says just what happened.
                     val reason = context.getString(com.ai.assistance.operit.R.string.orbit_decision_chat_cancelled)
                     val goesOn = context.getString(com.ai.assistance.operit.R.string.orbit_decision_chat_cancelled_goes_on)
-                    if (dao.interrupt(state.token, now, reason, goesOnAt(task, now), goesOn, repeats(task)))
+                    if (dao.interrupt(state.token, now, reason, goesOnAt(task, now, state.token.startedAt), goesOn, repeats(task)))
                         runCatching { dao.pruneRuns(task.id) }
                     return
                 }
                 val reason = context.getString(com.ai.assistance.operit.R.string.orbit_decision_chat_failed, orbit.name)
                 val saved = if (failed) {
                     // The model's failure is told on its own (see tellModelFailure); a repeating task goes on.
-                    dao.interrupt(state.token, now, reason, goesOnAt(task, now), reason, repeats(task))
+                    dao.interrupt(state.token, now, reason, goesOnAt(task, now, state.token.startedAt), reason, repeats(task))
                 } else dao.finishChatHandoff(state.token, decision.turnId, observation,
-                    OrbitTaskRepository.nextAt(task, now), state.boot, now, SystemClock.elapsedRealtime())
+                    OrbitTaskRepository.nextAt(task, now, state.token.startedAt), state.boot, now, SystemClock.elapsedRealtime())
                 if (!saved) return
                 if (!failed) {
                     dao.recordChatDecision(state.token.id, state.token.generation, state.token.owner,
@@ -1104,7 +1107,7 @@ object OrbitTaskRunner {
         val deliveredMessage = if (error.isEmpty()) message else context.getString(
             com.ai.assistance.operit.R.string.orbit_task_failed_message, state.task.title)
         val result = AppDatabase.getDatabase(context).orbitTaskDao().complete(state.token, observation,
-            deliveredMessage, error, nextAt ?: OrbitTaskRepository.nextAt(state.task, now), state.boot, now, SystemClock.elapsedRealtime(),
+            deliveredMessage, error, nextAt ?: OrbitTaskRepository.nextAt(state.task, now, state.token.startedAt), state.boot, now, SystemClock.elapsedRealtime(),
             decision, draft.key, draft.expiresAt, draft.priority, draft.evidence, triggerFollowers)
         // Handed to Orbit in the chat: that turn is the record, and Orbit decides there whether it speaks.
         // The wake records the outcome once Orbit has answered (see [wakeOrbit]).
