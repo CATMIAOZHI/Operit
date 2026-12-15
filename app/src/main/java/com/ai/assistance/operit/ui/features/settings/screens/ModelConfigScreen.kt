@@ -1002,6 +1002,19 @@ private fun ModelConfigContent(
         // 删除配置确认对话框
         if (showDeleteConfirmDialog) {
             val configName = selectedConfig.value?.name ?: ""
+            // Which Orbits use it, so deleting does not quietly break their models. Null while checking;
+            // a failed check is said, never taken for "nobody uses it".
+            val users by produceState<Result<String?>?>(null, selectedConfigId) {
+                value = try {
+                    Result.success(com.ai.assistance.operit.features.orbit.OrbitModelHealth.users(context, selectedConfigId)
+                        .takeIf { it.isNotEmpty() }
+                        ?.let { com.ai.assistance.operit.features.orbit.OrbitModelHealth.describe(context, it) })
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+            }
             AlertDialog(
                 onDismissRequest = { showDeleteConfirmDialog = false },
                 title = {
@@ -1012,13 +1025,36 @@ private fun ModelConfigContent(
                     )
                 },
                 text = {
-                    Text(
-                        stringResource(R.string.delete_config_confirm_message, configName),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            stringResource(R.string.delete_config_confirm_message, configName),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        val checked = users
+                        when {
+                            checked == null -> Text(
+                                stringResource(R.string.delete_config_checking),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            checked.isFailure -> Text(
+                                stringResource(R.string.delete_config_check_failed),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                            else -> checked.getOrNull()?.let {
+                                Text(
+                                    stringResource(R.string.delete_config_in_use, it),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                    }
                 },
                 confirmButton = {
                     Button(
+                        enabled = users != null,
                         onClick = {
                             scope.launch {
                                 configManager.deleteConfig(selectedConfigId)

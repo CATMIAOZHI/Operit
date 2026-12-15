@@ -39,6 +39,7 @@ internal class OrbitSettingsLink(
     val icon: String,
     val onClick: () -> Unit,
     val trailing: (@Composable () -> Unit)? = null,
+    val subtitle: String? = null,
 )
 
 /** The "Frequently used" group title, with its edit button. */

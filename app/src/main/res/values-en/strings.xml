@@ -9341,6 +9341,15 @@
     <string name="orbit_model_follow">Use assistant (image tasks follow multimodal settings)</string>
     <string name="orbit_model_not_set">Choose a model</string>
     <string name="orbit_model_invalid">%1$s · Unavailable; choose again</string>
+    <string name="orbit_model_broken_mark">Unavailable</string>
+    <string name="orbit_model_choose_again">%1$s · Tap to choose again</string>
+    <string name="orbit_model_role_separator">", "</string>
+    <string name="orbit_model_user_separator">"; "</string>
+    <string name="orbit_model_user">%1$s: %2$s</string>
+    <string name="delete_config_in_use">In use by %1$s. Deleting it makes them unavailable; choose again in Orbit settings → Models.</string>
+    <string name="delete_config_checking">Checking whether an Orbit uses it…</string>
+    <string name="delete_config_check_failed">Couldn\'t check whether an Orbit uses this configuration. Look in Orbit settings → Models before deleting.</string>
+    <string name="model_removed_in_use">A removed model was in use. Now unavailable: %1$s. Choose again in Orbit settings → Models.</string>
     <string name="orbit_model_unavailable">The selected model is missing or unavailable. Open %1$s’s settings → Models and choose again.</string>
     <string name="orbit_model_image_unavailable">The selected model cannot read images. Open %1$s’s settings → Models and choose an image-capable model.</string>
     <string name="orbit_task_model">Model choice</string>
