@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -40,6 +41,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.produceState
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -104,6 +106,7 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -174,9 +177,41 @@ internal fun OrbitProfilePage(
     }.collectAsState(initial = emptyList())
     var tabIndex by rememberSaveable(orbit.id) { mutableIntStateOf(0) }
     val tab = OrbitProfileTab.entries[tabIndex]
-    // A failed read shows an empty list; the profile stays usable.
-    val activity by remember(orbit.id) { dao.observeActivity(orbit.id).catch { emit(emptyList()) } }
-        .collectAsState(initial = null)
+    val listState = rememberLazyListState()
+    // Work done while chatting. Read when the profile comes into view, then now and then while open.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val showingActivity = visible && tab == OrbitProfileTab.ACTIVITY
+    // How many pages of past work the activity list reads; "Show earlier" asks for one more. Each
+    // ask is new (attempt), so the same page can be asked for again after a failed read.
+    val historyRequest = remember(orbit.id) { kotlinx.coroutines.flow.MutableStateFlow(HistoryRequest(1)) }
+    val request by historyRequest.collectAsState()
+    // The ask each source last finished reading, and whether that read failed. A failed read keeps
+    // what is shown; the list then ends with a retry of the same ask.
+    var runsDone by remember(orbit.id) { mutableStateOf(ReadDone(-1, false)) }
+    var chatDone by remember(orbit.id) { mutableStateOf(ReadDone(-1, false)) }
+    // Background runs, read only while the activity list is shown; what was read stays meanwhile.
+    val activity by produceState<ActivityPage?>(null, orbit.id, showingActivity, lifecycle) {
+        if (value?.orbitId != orbit.id) value = null
+        if (!showingActivity) return@produceState
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+            val pages = historyRequest.flatMapLatest { asked ->
+                // One row past the page tells whether older runs exist.
+                dao.observeActivity(orbit.id, asked.pages * ACTIVITY_PAGE + 1)
+                    .map { asked to it }
+                    .catch { e ->
+                        com.ai.assistance.operit.util.AppLogger.w("OrbitProfile", "Could not read activity: ${e.message}")
+                        // What is shown stays; a first read that failed shows an empty list.
+                        if (value == null) value = ActivityPage(orbit.id, asked.pages, emptyList())
+                        runsDone = ReadDone(asked.attempt, true)
+                    }
+            }
+            pages.collect { (asked, rows) ->
+                value = ActivityPage(orbit.id, asked.pages, rows)
+                runsDone = ReadDone(asked.attempt, false)
+            }
+        }
+    }
     val approvals by remember(orbit.id) {
         com.ai.assistance.operit.features.orbit.OrbitApprovals.observe(context, orbit.id).catch { emit(emptyList()) }
     }.collectAsState(initial = null)
@@ -186,22 +221,25 @@ internal fun OrbitProfilePage(
     }.collectAsState(initial = emptyList())
     val tasks by remember(orbit.id) { dao.observeTasks(orbit.id).catch { emit(emptyList()) } }
         .collectAsState(initial = null)
-    // Work done while chatting. Read when the profile comes into view, then now and then while open.
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    val showingActivity = visible && tab == OrbitProfileTab.ACTIVITY
     // Counts replies that just ended, so the list of finished turns is read again at once.
     var liveEnded by remember(orbit.id) { mutableIntStateOf(0) }
-    val chatTurns by produceState<OrbitChatTurns?>(null, orbit.talkChatIds, showingActivity, lifecycle, liveEnded) {
+    // The pages the chat turns were read with, and the turns.
+    val chatRead by produceState<Pair<Int, OrbitChatTurns>?>(null, orbit.talkChatIds, showingActivity, lifecycle, liveEnded, request) {
         if (!showingActivity) return@produceState
+        val asked = request
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
         while (showingActivity) {
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                OrbitWork.chatTurns(context, orbit.talkChatIds)
+            val read = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                OrbitWork.chatTurns(context, orbit.talkChatIds, asked.pages * OrbitWork.TURNS_PER_CHAT)
             }
+            // A chat that could not be read must not take away the turns already shown.
+            if (!read.failed || value == null) value = asked.pages to read
+            chatDone = ReadDone(asked.attempt, read.failed)
             kotlinx.coroutines.delay(15_000)
         }
         }
     }
+    val chatTurns = chatRead?.second
     // Replies Orbit is writing right now, in any of its chats; read every few seconds while shown.
     val liveTurns by produceState(emptyList<OrbitProcess.LiveTurn>(), orbit.talkChatIds, showingActivity, lifecycle) {
         if (!showingActivity) return@produceState
@@ -229,20 +267,32 @@ internal fun OrbitProfilePage(
     val todayStart = rememberOrbitChatToday(context)
     val zone = remember(OrbitChatDay.formatEpoch) { ZoneId.systemDefault() }
     val today = remember(todayStart, zone) { Instant.ofEpochMilli(todayStart).atZone(zone).toLocalDate() }
-    val history = if (tab == OrbitProfileTab.ACTIVITY) {
-        remember(activity, chatTurns, liveTurns, liveAgents, orbit.talkChatIds, zone) {
-            activity?.let { orbitActivityHistory(it, chatTurns, liveTurns, liveAgents, orbit.talkChatIds, zone) }
+    // Sorting and grouping a long history runs off the main thread; the shown list stays meanwhile.
+    val history by produceState<OrbitActivityHistory?>(
+        null, tab == OrbitProfileTab.ACTIVITY, activity, chatRead, liveTurns, liveAgents, orbit.talkChatIds, zone,
+    ) {
+        if (tab != OrbitProfileTab.ACTIVITY) return@produceState
+        val page = activity ?: run { value = null; return@produceState }
+        val pages = minOf(page.pages, chatRead?.first ?: page.pages)
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            orbitActivityHistory(page.runs, chatTurns, liveTurns, liveAgents, orbit.talkChatIds, zone, pages * ACTIVITY_PAGE)
         }
-    } else null
+    }
+    // "Show earlier" was tapped and a source has not finished that read yet.
+    val loadingEarlier = request.attempt > 0 &&
+        (runsDone.attempt != request.attempt || chatDone.attempt != request.attempt)
+    val readFailed = !loadingEarlier &&
+        ((runsDone.attempt == request.attempt && runsDone.failed) || (chatDone.attempt == request.attempt && chatDone.failed))
     val routineIds = remember(orbit.id) { OrbitRoutines.routineIds(orbit.id) }
     val schedules = remember(tasks, routineIds) { orbitUserSchedules(tasks.orEmpty(), routineIds) }
     val upcoming = if (tab == OrbitProfileTab.ACTIVITY) remember(schedules) {
-        schedules.sortedBy { if (it.state == "ACTIVE") it.nextRunAt else Long.MAX_VALUE }
+        orbitUpcomingSchedules(schedules)
     } else emptyList()
 
     // Back is the screen's: it lowers this page with the swipe.
     CompositionLocalProvider(LocalProfileVisible provides visible) {
     LazyColumn(
+        state = listState,
         modifier =
             // Always opaque: the chat stays underneath this page.
             Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding(),
@@ -298,7 +348,22 @@ internal fun OrbitProfilePage(
                         onClick = onOpenRawChat,
                     )
                 }
-                activitySection(who, history, chatTurns, today, tasks, upcoming, activityExpansion, onOpenTask, onOpenProcess)
+                activitySection(
+                    who, history, chatTurns, today, tasks, upcoming, activityExpansion, onOpenTask, onOpenProcess,
+                    // The Schedules tab opens at its top, not where the activity list was scrolled.
+                    onShowSchedules = {
+                        tabIndex = OrbitProfileTab.SCHEDULES.ordinal
+                        scope.launch { listState.scrollToItem(0) }
+                    },
+                    loadingEarlier = loadingEarlier,
+                    readFailed = readFailed,
+                    onShowEarlier = {
+                        // A failed read asks for the same pages again; otherwise one page more.
+                        val pages = if (readFailed) request.pages
+                            else minOf(activity?.pages ?: 1, chatRead?.first ?: 1) + 1
+                        historyRequest.value = HistoryRequest(pages, request.attempt + 1)
+                    },
+                )
             }
             OrbitProfileTab.APPROVALS -> approvalsSection(tasks, approvals, vaultUsage, onOpenKeyUse, onOpenApprovalRecords,
                 onOpenTask) { openApproval = it }
@@ -995,18 +1060,24 @@ internal data class OrbitActivityHistory(
     val waitingTurns: List<OrbitChatTurn>,
     val loneAgents: List<OrbitProcess.Subagent>,
     val days: Map<LocalDate, List<OrbitWorkRow>>,
+    /** Older rows exist past what was read; the list ends with "Show earlier". */
+    val hasEarlier: Boolean = false,
 ) {
     val running = runningRuns.isNotEmpty() || live.isNotEmpty() || waitingTurns.isNotEmpty() || loneAgents.isNotEmpty()
 }
 
 internal fun orbitActivityHistory(
-    runs: List<OrbitActivityRow>,
+    /** Newest first; one row past [limit] means older runs exist. */
+    readRuns: List<OrbitActivityRow>,
     chat: OrbitChatTurns?,
     live: List<OrbitProcess.LiveTurn>,
     agents: List<OrbitSubagents.LiveOwner>,
     talkChatIds: Collection<String>,
     zone: ZoneId,
+    limit: Int = ACTIVITY_PAGE,
 ): OrbitActivityHistory {
+    val moreRuns = readRuns.size > limit
+    val runs = if (moreRuns) readRuns.take(limit) else readRuns
     // What Orbit is doing right now goes first: background runs still going, replies being
     // written, and finished work whose subagents are still at it.
     fun runHasAgents(run: OrbitActivityRow): Boolean {
@@ -1019,11 +1090,11 @@ internal fun orbitActivityHistory(
     val turnStarts: Map<String, List<Long>> = if (agents.isEmpty()) emptyMap() else
         (chat?.turns.orEmpty().mapNotNull { t -> t.process.timestamps.minOrNull()?.let { t.process.chatId to it } } +
             live.map { it.chatId to it.since })
-            .groupBy({ it.first }, { it.second }).mapValues { it.value.sorted() }
+            .groupBy({ it.first }, { it.second }).mapValues { it.value.distinct().sorted() }
     fun turnHasAgents(turn: OrbitChatTurn): Boolean {
         if (agents.isEmpty()) return false
         val from = turn.process.timestamps.minOrNull() ?: return false
-        val until = turnStarts[turn.process.chatId].orEmpty().firstOrNull { it > from } ?: Long.MAX_VALUE
+        val until = OrbitWork.nextAfter(turnStarts[turn.process.chatId].orEmpty(), from) ?: Long.MAX_VALUE
         return agents.any { it.chatId == turn.process.chatId && it.startedAt >= from && it.startedAt < until }
     }
     val runningRuns = runs.filter { it.state == "RUNNING" || runHasAgents(it) }
@@ -1037,7 +1108,7 @@ internal fun orbitActivityHistory(
             runningRuns.any { OrbitProcess.TaskRun(it.id, it.generation, it.taskId, "", 0L).chatId == owner.chatId } ||
             waitingTurns.any { turn ->
                 val from = turn.process.timestamps.minOrNull() ?: return@any false
-                val until = turnStarts[turn.process.chatId].orEmpty().firstOrNull { it > from } ?: Long.MAX_VALUE
+                val until = OrbitWork.nextAfter(turnStarts[turn.process.chatId].orEmpty(), from) ?: Long.MAX_VALUE
                 turn.process.chatId == owner.chatId && owner.startedAt >= from && owner.startedAt < until
             }
     }.toSet()
@@ -1045,14 +1116,20 @@ internal fun orbitActivityHistory(
         .mapNotNull { it.agent }.distinctBy { it.chatId }
     val runningIds = runningRuns.map { it.id }.toSet()
     val waitingKeys = waitingTurns.map { it.process.chatId to it.process.time }.toSet()
-    val days = (runs.filter { it.id !in runningIds }.map { OrbitWorkRow.Run(it) } +
+    val past = (runs.filter { it.id !in runningIds }.map { OrbitWorkRow.Run(it) } +
         chat?.turns.orEmpty().filter { (it.process.chatId to it.process.time) !in waitingKeys }.map { OrbitWorkRow.Turn(it) })
         .distinctBy { it.key }
+    // Below the oldest run read, or the oldest turn of a chat cut short, some rows may be missing;
+    // the list stops there, so no gap shows, and "Show earlier" reads on.
+    val coveredFrom = listOfNotNull(runs.lastOrNull()?.startedAt?.takeIf { moreRuns }, chat?.coveredFrom).maxOrNull()
+    val complete = if (coveredFrom == null) past else past.filter { it.time >= coveredFrom }
+    val days = complete
         .sortedByDescending { it.time }
-        .take(200)
+        .take(limit)
         .groupBy { Instant.ofEpochMilli(it.time).atZone(zone).toLocalDate() }
         .mapValues { groupTalk(it.value) }
-    return OrbitActivityHistory(live, runningRuns, waitingTurns, loneAgents, days)
+    val hasEarlier = coveredFrom != null || complete.size > limit
+    return OrbitActivityHistory(live, runningRuns, waitingTurns, loneAgents, days, hasEarlier)
 }
 
 private fun LazyListScope.activitySection(
@@ -1065,6 +1142,10 @@ private fun LazyListScope.activitySection(
     expansion: MutableState<Map<String, Boolean>>,
     onOpenTask: (String) -> Unit,
     onOpenProcess: (OrbitProcess) -> Unit,
+    onShowSchedules: () -> Unit,
+    loadingEarlier: Boolean,
+    readFailed: Boolean,
+    onShowEarlier: () -> Unit,
 ) {
     if (history == null) return loading()
     if (history.running && activityHeader("running-title", expansion, initiallyOpen = true) {
@@ -1110,11 +1191,15 @@ private fun LazyListScope.activitySection(
             }
         }
     }
-    if (schedules.isNotEmpty() && activityHeader("scheduled-title", expansion, initiallyOpen = true) {
+    // Folded at first: only the next few runs here, every schedule on the Schedules tab.
+    if (schedules.isNotEmpty() && activityHeader("scheduled-title", expansion, initiallyOpen = false) {
             pluralStringResource(R.plurals.orbit_activity_scheduled, schedules.size, schedules.size)
         }) {
-        items(schedules, key = { "upcoming-${it.id}" }) { task ->
+        items(schedules.take(LATEST_SHOWN), key = { "upcoming-${it.id}" }) { task ->
             Box(Modifier.animateItem()) { ScheduleRow(task, tasks.orEmpty(), onOpenTask) }
+        }
+        item(key = "upcoming-all") {
+            CenteredAction(stringResource(R.string.orbit_activity_scheduled_all), Modifier.animateItem(), onClick = onShowSchedules)
         }
     }
     // Background runs show at once; the chat turns, read from every chat, join them when ready.
@@ -1122,7 +1207,9 @@ private fun LazyListScope.activitySection(
     if (chat?.failed == true) {
         item(key = "turns-failed") { EmptyHint(stringResource(R.string.orbit_activity_load_failed)) }
     }
-    if (chat?.failed == false && tasks != null && history.days.isEmpty() && !history.running && schedules.isEmpty()) {
+    if (chat?.failed == false && tasks != null && !readFailed && !loadingEarlier &&
+        history.days.isEmpty() && !history.running && schedules.isEmpty()
+    ) {
         item(key = "empty") { EmptyHint(stringResource(R.string.orbit_profile_activity_empty)) }
     }
     history.days.forEach { (day, dayRows) ->
@@ -1172,7 +1259,68 @@ private fun LazyListScope.activitySection(
             }
         }
     }
+    if (history.hasEarlier || readFailed || loadingEarlier) {
+        item(key = "show-earlier") {
+            CenteredAction(
+                stringResource(if (readFailed) R.string.orbit_activity_earlier_retry else R.string.orbit_activity_show_earlier),
+                Modifier.animateItem(),
+                loading = loadingEarlier,
+                onClick = onShowEarlier,
+            )
+        }
+    }
 }
+
+/** A quiet centered text action closing a list, like Muse's "View all scheduled tasks". */
+@Composable
+private fun CenteredAction(
+    text: String,
+    modifier: Modifier = Modifier,
+    loading: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Box(modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+        // While reading, a small spinner takes the label's place and taps do nothing.
+        TextButton(onClick = onClick, enabled = !loading) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.graphicsLayer { alpha = if (loading) 0f else 1f },
+                )
+                if (loading) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                }
+            }
+        }
+    }
+}
+
+/** What the activity list asks to read: [pages] of past work; [attempt] makes each ask new. */
+private data class HistoryRequest(val pages: Int, val attempt: Int = 0)
+
+/** Background runs read for [pages] pages. */
+private data class ActivityPage(val orbitId: String, val pages: Int, val runs: List<OrbitActivityRow>)
+
+/** The ask (its attempt) a source last finished reading, and whether that read failed. */
+private data class ReadDone(val attempt: Int, val failed: Boolean)
+
+/**
+ * The schedules the activity list previews, soonest first. Only active timed tasks have a real
+ * next run; place triggers and event tasks have none, and paused ones come last.
+ */
+internal fun orbitUpcomingSchedules(schedules: List<OrbitTaskEntity>): List<OrbitTaskEntity> {
+    fun timed(task: OrbitTaskEntity) = task.state == "ACTIVE" &&
+        task.kind != com.ai.assistance.operit.features.orbit.OrbitGeofence.KIND && task.scheduleMode != "EVENT"
+    return schedules.sortedWith(
+        compareBy<OrbitTaskEntity> { if (timed(it)) 0 else if (it.state == "ACTIVE") 1 else 2 }
+            .thenBy { if (timed(it)) it.nextRunAt else 0L }
+    )
+}
+
+/** Rows the activity list reads at first, and how many more each "Show earlier" adds. */
+private const val ACTIVITY_PAGE = 200
 
 /** One background run in the activity list. */
 @Composable

@@ -85,11 +85,20 @@ internal data class OrbitChatTurn(
     val usedTools: Boolean = false,
 )
 
-/** Chat turns with work behind them; [failed] when some chat could not be read. */
-internal data class OrbitChatTurns(val turns: List<OrbitChatTurn>, val failed: Boolean)
+/**
+ * Chat turns with work behind them; [failed] when some chat could not be read. [coveredFrom] is
+ * set when some chat has older turns than were read: the newest time from which every chat is
+ * complete, so a list mixing chats and runs never shows a gap above it.
+ */
+internal data class OrbitChatTurns(
+    val turns: List<OrbitChatTurn>,
+    val failed: Boolean,
+    val coveredFrom: Long? = null,
+)
 
 internal object OrbitWork {
-    private const val TURNS_PER_CHAT = 60
+    /** Turns read from each chat at first; the activity list asks for more a page at a time. */
+    const val TURNS_PER_CHAT = 60
     /** How far back from the end of a chat the turn going on now is looked for. */
     private const val LIVE_ROWS = 300
     private const val TITLE_LENGTH = 60
@@ -127,7 +136,7 @@ internal object OrbitWork {
      * called tools, and turns it answered in several steps. A plain answer is already all there is
      * to see in the chat.
      */
-    suspend fun chatTurns(context: Context, chatIds: List<String>): OrbitChatTurns {
+    suspend fun chatTurns(context: Context, chatIds: List<String>, perChat: Int = TURNS_PER_CHAT): OrbitChatTurns {
         val manager = ChatHistoryManager.getInstance(context)
         val attachmentOnly = context.getString(com.ai.assistance.operit.R.string.orbit_user_sent_attachment)
         val reactionTitle = context.getString(com.ai.assistance.operit.R.string.orbit_work_reaction_title)
@@ -141,17 +150,20 @@ internal object OrbitWork {
         val ids = chatIds.distinct()
         // Only the chats asked for now stay cached: an Orbit deleted or switched away is dropped.
         turnsCache.keys.retainAll(ids.toSet())
+        var coveredFrom: Long? = null
         val turns = ids.flatMap { chatId ->
             try {
                 val writingNow = chatId in streaming
                 // While no message or variant was saved anywhere since the last read, every chat
                 // gives the same turns; the activity list reads every 15 seconds, and a long chat is
                 // costly to go through. Any saved change reads them all again, as before.
-                val stamp = listOf(writes, writingNow, attachmentOnly, reactionTitle, scheduledTitle, cardOnly)
+                val stamp = listOf(writes, writingNow, perChat, attachmentOnly, reactionTitle, scheduledTitle, cardOnly)
                     .joinToString("\u0000")
-                turnsCache[chatId]?.takeIf { it.first == stamp }?.second
-                    ?: turnsOf(manager, chatId, attachmentOnly, reactionTitle, scheduledTitle, cardOnly, writingNow)
+                val read = turnsCache[chatId]?.takeIf { it.first == stamp }?.second
+                    ?: turnsOf(manager, chatId, attachmentOnly, reactionTitle, scheduledTitle, cardOnly, writingNow, perChat)
                         .also { turnsCache[chatId] = stamp to it }
+                read.coveredFrom?.let { from -> coveredFrom = maxOf(coveredFrom ?: from, from) }
+                read.turns
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -160,11 +172,14 @@ internal object OrbitWork {
                 emptyList()
             }
         }.sortedByDescending { it.process.time }
-        return OrbitChatTurns(turns, failed)
+        return OrbitChatTurns(turns, failed, coveredFrom)
     }
 
+    /** One chat's newest turns; [coveredFrom] is the oldest of them when older ones were left out. */
+    private class ChatRead(val turns: List<OrbitChatTurn>, val coveredFrom: Long?)
+
     /** Each chat's turns from its last read, with the change stamp they were read at. */
-    private val turnsCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, List<OrbitChatTurn>>>()
+    private val turnsCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, ChatRead>>()
 
     /** Chats in which a reply is being written right now. */
     fun streamingChats(context: Context): Set<String> =
@@ -388,9 +403,10 @@ internal object OrbitWork {
         scheduledTitle: String,
         cardOnly: String,
         writingNow: Boolean,
-    ): List<OrbitChatTurn> {
+        perChat: Int,
+    ): ChatRead {
         val rows = manager.loadChatMessageProcessMetadata(chatId)
-        if (rows.isEmpty()) return emptyList()
+        if (rows.isEmpty()) return ChatRead(emptyList(), null)
         val indexOf = HashMap<Long, Int>(rows.size).apply { rows.forEachIndexed { i, row -> put(row.timestamp, i) } }
         val structure = TranscriptStructure(rows)
         // Most turns are one reply holding its thinking and tool calls; a turn the user spoke into
@@ -408,10 +424,11 @@ internal object OrbitWork {
         // into stay marked unfinished for good.
         val writing = rows.lastOrNull { it.sender == "ai" }
             ?.takeIf { !isFinalStep(it) || (writingNow && it === rows.last()) }?.timestamp
-        val turns = (structure.turns.map { Found(it.key, it.finalTimestamp, it.memberTimestamps) } + single)
+        val candidates = (structure.turns.map { Found(it.key, it.finalTimestamp, it.memberTimestamps) } + single)
             .filter { writing == null || writing !in it.members }
             .sortedBy { it.key }
-            .takeLast(TURNS_PER_CHAT)
+        val turns = candidates.takeLast(perChat)
+        val coveredFrom = if (candidates.size > turns.size) turns.firstOrNull()?.key else null
         // The user's message that started each turn: the last one right before its first step.
         // A tapback the user put on Orbit's message, or a task coming due, starts a turn too,
         // through a hidden notice.
@@ -436,86 +453,97 @@ internal object OrbitWork {
             }
             turn.key to asked
         }
-        // Rows that may hold a tool call; only those inside a listed turn are read to make sure.
-        val toolRows = manager.loadToolReplyTimestamps(chatId, turns.flatMap { it.members })
-        val wanted = turns.map { it.finalTimestamp } + askedBy.values.filterNotNull() + hiddenBefore.values + toolRows
-        val bodies = manager.loadChatMessagesByTimestamps(chatId, wanted).associateBy { it.timestamp }
-        val usedTools = toolRows.filterTo(hashSetOf()) { timestamp ->
-            bodies[timestamp]?.let {
-                com.ai.assistance.operit.ui.features.chat.viewmodel.messageHasExecutableToolCall("ai", it.content)
+        // Full message texts are read one batch of turns at a time and dropped once each turn is
+        // summed up, so reading many pages back never holds every long tool output at once.
+        val found = turns.chunked(TURNS_PER_CHAT).flatMap { batch ->
+            kotlinx.coroutines.yield()
+            // Rows that may hold a tool call; only those inside a listed turn are read to make sure.
+            val toolRows = manager.loadToolReplyTimestamps(chatId, batch.flatMap { it.members })
+            val wanted = batch.flatMap { turn -> listOfNotNull(turn.finalTimestamp, askedBy[turn.key], hiddenBefore[turn.key]) } + toolRows
+            val bodies = manager.loadChatMessagesByTimestamps(chatId, wanted).associateBy { it.timestamp }
+            val usedTools = toolRows.filterTo(hashSetOf()) { timestamp ->
+                bodies[timestamp]?.let {
+                    com.ai.assistance.operit.ui.features.chat.viewmodel.messageHasExecutableToolCall("ai", it.content)
+                } == true
+            }
+            fun quiet(turn: Found) = bodies[turn.finalTimestamp]?.content?.let { content ->
+                content.contains("name=\"${com.ai.assistance.operit.features.orbit.OrbitReactionNotice.NOTHING_TO_DO}\"") &&
+                    OrbitSpeech.of(content).isBlank()
             } == true
-        }
-        fun quiet(turn: Found) = bodies[turn.finalTimestamp]?.content?.let { content ->
-            content.contains("name=\"${com.ai.assistance.operit.features.orbit.OrbitReactionNotice.NOTHING_TO_DO}\"") &&
-                OrbitSpeech.of(content).isBlank()
-        } == true
-        // The text search also matches a reply that only quotes markup; keep real work only.
-        val listed = turns.filter { turn ->
-            !turn.byMarkup || bodies[turn.finalTimestamp]?.let { hasWork(it.content) } == true
-        }.mapNotNull { turn ->
-            // The hidden notice that started it, named for the list: "you reacted 👍" or "scheduled: …".
-            val reaction = hiddenBefore[turn.key]?.let { ts ->
-                bodies[ts]?.content?.let { content -> noticeTitle(content, reactionTitle, scheduledTitle) }?.let { ts to it }
-            }
-            // The nearest of the two started the turn: a tapback after the user's last message wins.
-            val asked = if (reaction != null && (askedBy[turn.key] ?: Long.MIN_VALUE) < reaction.first) reaction.first
-                else askedBy[turn.key]
-            val byUser = asked != null && asked != reaction?.first
-            // Orbit stayed quiet after a tapback or a notice: nothing happened worth listing. A turn
-            // the user started stays, even when it ended quietly (a subagent's note woke Orbit
-            // after its answer, say): it holds what they asked and the agents it started.
-            val quiet = quiet(turn)
-            if (quiet && !byUser) return@mapNotNull null
-            Triple(turn, asked, reaction to quiet)
-        }
-        // A quiet ending says nothing; such a turn shows the last thing Orbit said before it.
-        val earlier = listed.filter { it.third.second }.flatMap { it.first.members }.filter { it !in bodies }
-            .takeIf { it.isNotEmpty() }
-            ?.let { manager.loadChatMessagesByTimestamps(chatId, it).associateBy { message -> message.timestamp } }
-            .orEmpty()
-        return listed.map { (turn, asked, startAndQuiet) ->
-            val (reaction, quiet) = startAndQuiet
-            val title = if (reaction != null && asked == reaction.first) reaction.second
-                else asked?.let { bodies[it] }?.let { userLine(it.content, attachmentOnly) }.orEmpty()
-            // A reply sent as several messages (message breaks) is saved as rows right after the
-            // first one, a millisecond or so apart; they are all part of this turn's answer.
-            val parts = mutableListOf<Long>()
-            var at = indexOf[turn.finalTimestamp]
-            if (at != null) {
-                var previous = rows[at].timestamp
-                while (++at < rows.size && rows[at].sender == "ai" && rows[at].timestamp - previous in 1..BREAK_GAP_MS) {
-                    previous = rows[at].timestamp
-                    parts += previous
+            // The text search also matches a reply that only quotes markup; keep real work only.
+            val listed = batch.filter { turn ->
+                !turn.byMarkup || bodies[turn.finalTimestamp]?.let { hasWork(it.content) } == true
+            }.mapNotNull { turn ->
+                // The hidden notice that started it, named for the list: "you reacted 👍" or "scheduled: …".
+                val reaction = hiddenBefore[turn.key]?.let { ts ->
+                    bodies[ts]?.content?.let { content -> noticeTitle(content, reactionTitle, scheduledTitle) }?.let { ts to it }
                 }
+                // The nearest of the two started the turn: a tapback after the user's last message wins.
+                val asked = if (reaction != null && (askedBy[turn.key] ?: Long.MIN_VALUE) < reaction.first) reaction.first
+                    else askedBy[turn.key]
+                val byUser = asked != null && asked != reaction?.first
+                // Orbit stayed quiet after a tapback or a notice: nothing happened worth listing. A turn
+                // the user started stays, even when it ended quietly (a subagent's note woke Orbit
+                // after its answer, say): it holds what they asked and the agents it started.
+                val quiet = quiet(turn)
+                if (quiet && !byUser) return@mapNotNull null
+                Triple(turn, asked, reaction to quiet)
             }
-            OrbitChatTurn(
-                process = OrbitProcess.ChatTurn(
-                    chatId = chatId,
-                    // A hidden notice (a tapback, a task coming due) names the turn; its wording
-                    // shows in the details only for developers (see [messages]).
-                    timestamps = (listOfNotNull(asked, hiddenBefore[turn.key]) + turn.members + parts).distinct().sorted(),
-                    title = title,
-                    time = turn.key,
-                ),
-                reply = if (quiet) {
-                    turn.members.sortedDescending().firstNotNullOfOrNull { ts ->
-                        (bodies[ts] ?: earlier[ts])?.takeIf { it.sender == "ai" && !it.displayMode.isCollaborationEvent }
-                            ?.let { listLine(OrbitSpeech.words(it.content, cardOnly)) }?.takeIf { it.isNotBlank() }
-                    }.orEmpty()
-                } else bodies[turn.finalTimestamp]?.let {
-                    listLine(OrbitSpeech.words(it.content, cardOnly))
-                }.orEmpty(),
-                usedTools = turn.members.any { it in usedTools },
-            )
-        }.let { found ->
-            // Each turn learns where the next listed one begins, so its record bounds its agents
-            // the way the activity list does.
-            val starts = found.mapNotNull { it.process.timestamps.minOrNull() }.distinct().sorted()
-            found.map { turn ->
-                val from = turn.process.timestamps.minOrNull() ?: return@map turn
-                turn.copy(process = turn.process.copy(nextTurnAt = starts.firstOrNull { it > from }))
+            // A quiet ending says nothing; such a turn shows the last thing Orbit said before it.
+            val earlier = listed.filter { it.third.second }.flatMap { it.first.members }.filter { it !in bodies }
+                .takeIf { it.isNotEmpty() }
+                ?.let { manager.loadChatMessagesByTimestamps(chatId, it).associateBy { message -> message.timestamp } }
+                .orEmpty()
+            listed.map { (turn, asked, startAndQuiet) ->
+                val (reaction, quiet) = startAndQuiet
+                val title = if (reaction != null && asked == reaction.first) reaction.second
+                    else asked?.let { bodies[it] }?.let { userLine(it.content, attachmentOnly) }.orEmpty()
+                // A reply sent as several messages (message breaks) is saved as rows right after the
+                // first one, a millisecond or so apart; they are all part of this turn's answer.
+                val parts = mutableListOf<Long>()
+                var at = indexOf[turn.finalTimestamp]
+                if (at != null) {
+                    var previous = rows[at].timestamp
+                    while (++at < rows.size && rows[at].sender == "ai" && rows[at].timestamp - previous in 1..BREAK_GAP_MS) {
+                        previous = rows[at].timestamp
+                        parts += previous
+                    }
+                }
+                OrbitChatTurn(
+                    process = OrbitProcess.ChatTurn(
+                        chatId = chatId,
+                        // A hidden notice (a tapback, a task coming due) names the turn; its wording
+                        // shows in the details only for developers (see [messages]).
+                        timestamps = (listOfNotNull(asked, hiddenBefore[turn.key]) + turn.members + parts).distinct().sorted(),
+                        title = title,
+                        time = turn.key,
+                    ),
+                    reply = if (quiet) {
+                        turn.members.sortedDescending().firstNotNullOfOrNull { ts ->
+                            (bodies[ts] ?: earlier[ts])?.takeIf { it.sender == "ai" && !it.displayMode.isCollaborationEvent }
+                                ?.let { listLine(OrbitSpeech.words(it.content, cardOnly)) }?.takeIf { it.isNotBlank() }
+                        }.orEmpty()
+                    } else bodies[turn.finalTimestamp]?.let {
+                        listLine(OrbitSpeech.words(it.content, cardOnly))
+                    }.orEmpty(),
+                    usedTools = turn.members.any { it in usedTools },
+                )
             }
         }
+        // Each turn learns where the next listed one begins, so its record bounds its agents the
+        // way the activity list does.
+        val starts = found.mapNotNull { it.process.timestamps.minOrNull() }.distinct().sorted()
+        return ChatRead(found.map { turn ->
+            val from = turn.process.timestamps.minOrNull() ?: return@map turn
+            turn.copy(process = turn.process.copy(nextTurnAt = nextAfter(starts, from)))
+        }, coveredFrom)
+    }
+
+    /** The first of [sorted] (ascending, distinct) later than [from], found by halving. */
+    internal fun nextAfter(sorted: List<Long>, from: Long): Long? {
+        val at = sorted.binarySearch(from)
+        val next = if (at >= 0) at + 1 else -at - 1
+        return sorted.getOrNull(next)
     }
 
     /**
