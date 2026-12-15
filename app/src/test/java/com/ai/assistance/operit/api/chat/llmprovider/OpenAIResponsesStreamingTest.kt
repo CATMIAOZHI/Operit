@@ -557,7 +557,7 @@ class OpenAIResponsesStreamingTest {
         }
     }
 
-    private suspend fun collectResponse(provider: OpenAIProvider, context: Context): String {
+    private suspend fun collectResponse(provider: AIService, context: Context): String {
         val output = StringBuilder()
         provider
             .sendMessage(
@@ -573,6 +573,246 @@ class OpenAIResponsesStreamingTest {
                 enableRetry = false,
             ).collect { output.append(it) }
         return output.toString()
+    }
+
+    /** Codex parity: a mailbox message lands after written commentary, before any tool is emitted. */
+    @Test
+    fun agentMailboxYieldsBeforeFirstToolAfterCommentary() = runBlocking {
+        val responsesBody =
+            listOf(
+                """data: {"type":"response.output_text.delta","delta":"我先看看日志。"}""",
+                """data: {"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","name":"use_package","call_id":"call_1"}}""",
+                """data: {"type":"response.function_call_arguments.delta","output_index":1,"delta":"{\"package_name\":\"super_admin\"}"}""",
+                """data: {"type":"response.function_call_arguments.done","output_index":1}""",
+                """data: {"type":"response.completed","response":{"output":[],"usage":{}}}""",
+            ).joinToString(separator = "\n\n", postfix = "\n\n")
+        val chatBody =
+            listOf(
+                """{"choices":[{"index":0,"delta":{"content":"我先看看日志。"}}]}""",
+                """{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"use_package","arguments":"{\"package_name\":\"super_admin\"}"}}]}}]}""",
+                """{"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}""",
+                "[DONE]",
+            ).joinToString("") { "data: $it\n\n" }
+        val providers =
+            listOf(
+                OpenAIResponsesProvider(
+                    responsesApiEndpoint = "https://example.test/v1/responses",
+                    apiKeyProvider = SingleApiKeyProvider("test-key"),
+                    modelName = "test-model",
+                    client = clientForSse(responsesBody),
+                    enableToolCall = true,
+                ),
+                OpenAIProvider(
+                    apiEndpoint = "https://example.test/v1/chat/completions",
+                    apiKeyProvider = SingleApiKeyProvider("test-key"),
+                    modelName = "test-model",
+                    client = clientForSse(chatBody),
+                    enableToolCall = true,
+                ),
+            )
+        for (provider in providers) {
+            val inbox = com.ai.assistance.operit.core.chat.TurnInputInbox()
+            inbox.offer(
+                com.ai.assistance.operit.core.chat.TurnInputInbox.Input("先停一下", agentPath = "/root/worker")
+            )
+            val output = StringBuilder()
+            val interrupted =
+                com.ai.assistance.operit.core.chat.runSteerableSampling(inbox) {
+                    withoutAndroidLogging {
+                        provider.sendMessage(
+                            context = Mockito.mock(Context::class.java),
+                            chatHistory = listOf(PromptTurn(PromptTurnKind.USER, "hello")),
+                            modelParameters = emptyList(),
+                            enableThinking = false,
+                            stream = true,
+                            availableTools = null,
+                            preserveThinkInHistory = false,
+                            onTokensUpdated = { _, _, _ -> },
+                            onNonFatalError = {},
+                            enableRetry = false,
+                        ).collect { output.append(it) }
+                    }
+                }
+            assertTrue(provider.javaClass.simpleName, interrupted)
+            assertEquals("我先看看日志。", output.toString())
+        }
+    }
+
+    @Test
+    fun agentMailboxDoesNotRestartAReplyThatOpensWithATool() = runBlocking {
+        val sseBody =
+            listOf(
+                """data: {"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","name":"use_package","call_id":"call_1"}}""",
+                """data: {"type":"response.function_call_arguments.delta","output_index":0,"delta":"{\"package_name\":\"super_admin\"}"}""",
+                """data: {"type":"response.function_call_arguments.done","output_index":0}""",
+                """data: {"type":"response.completed","response":{"output":[],"usage":{}}}""",
+            ).joinToString(separator = "\n\n", postfix = "\n\n")
+        val provider = OpenAIResponsesProvider(
+            responsesApiEndpoint = "https://example.test/v1/responses",
+            apiKeyProvider = SingleApiKeyProvider("test-key"),
+            modelName = "test-model",
+            client = clientForSse(sseBody),
+            enableToolCall = true,
+        )
+        val inbox = com.ai.assistance.operit.core.chat.TurnInputInbox()
+        inbox.offer(com.ai.assistance.operit.core.chat.TurnInputInbox.Input("先停一下", agentPath = "/root/worker"))
+        var output = ""
+        val interrupted =
+            com.ai.assistance.operit.core.chat.runSteerableSampling(inbox) {
+                withoutAndroidLogging { output = collectResponse(provider, Mockito.mock(Context::class.java)) }
+            }
+        assertFalse(interrupted)
+        assertSingleStructuredTool(output, "use_package", "super_admin")
+    }
+
+    @Test
+    fun agentMailboxWaitsWhileAReasoningItemIsStillOpen() = runBlocking {
+        val sseBody =
+            listOf(
+                """data: {"type":"response.output_item.added","output_index":0,"item":{"type":"reasoning"}}""",
+                """data: {"type":"response.reasoning_summary_text.delta","output_index":0,"delta":"想一想"}""",
+                """data: {"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","name":"use_package","call_id":"call_1"}}""",
+                """data: {"type":"response.output_item.done","output_index":0,"item":{"type":"reasoning","encrypted_content":"sig"}}""",
+                """data: {"type":"response.function_call_arguments.delta","output_index":1,"delta":"{\"package_name\":\"super_admin\"}"}""",
+                """data: {"type":"response.function_call_arguments.done","output_index":1}""",
+                """data: {"type":"response.completed","response":{"output":[],"usage":{}}}""",
+            ).joinToString(separator = "\n\n", postfix = "\n\n")
+        val provider = OpenAIResponsesProvider(
+            responsesApiEndpoint = "https://example.test/v1/responses",
+            apiKeyProvider = SingleApiKeyProvider("test-key"),
+            modelName = "test-model",
+            client = clientForSse(sseBody),
+            enableToolCall = true,
+        )
+        val inbox = com.ai.assistance.operit.core.chat.TurnInputInbox()
+        inbox.offer(com.ai.assistance.operit.core.chat.TurnInputInbox.Input("先停一下", agentPath = "/root/worker"))
+        var output = ""
+        val interrupted =
+            com.ai.assistance.operit.core.chat.runSteerableSampling(inbox) {
+                withoutAndroidLogging { output = collectResponse(provider, Mockito.mock(Context::class.java)) }
+            }
+        assertFalse(interrupted)
+        assertSingleStructuredTool(output, "use_package", "super_admin")
+    }
+
+    @Test
+    fun claudeAgentMailboxYieldsOnlyAfterWrittenText() = runBlocking {
+        val tool = """data: {"type":"content_block_start","content_block":{"type":"tool_use","name":"visit_web","input":{"url":"https://safe.example"}}}"""
+        val tail = listOf("""data: {"type":"content_block_stop"}""", """data: {"type":"message_stop"}""")
+        val withText = listOf(
+            """data: {"type":"content_block_start","content_block":{"type":"text","text":""}}""",
+            """data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"我先看看。"}}""",
+            """data: {"type":"content_block_stop"}""",
+            tool,
+        ) + tail
+        val toolOnly = listOf(tool) + tail
+        // An empty thinking block or a lone newline before the tool is not written commentary.
+        val emptyThinking = listOf(
+            """data: {"type":"content_block_start","content_block":{"type":"thinking","thinking":""}}""",
+            """data: {"type":"content_block_stop"}""",
+            """data: {"type":"content_block_start","content_block":{"type":"text","text":""}}""",
+            """data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"\n"}}""",
+            """data: {"type":"content_block_stop"}""",
+            tool,
+        ) + tail
+        for ((events, expectInterrupt) in listOf(withText to true, toolOnly to false, emptyThinking to false)) {
+            val provider = ClaudeProvider(
+                apiEndpoint = "https://example.test/v1/messages",
+                apiKeyProvider = SingleApiKeyProvider("test-key"),
+                modelName = "test-model",
+                client = clientForSse(events.joinToString(separator = "\n\n", postfix = "\n\n")),
+                enableToolCall = true,
+            )
+            val inbox = com.ai.assistance.operit.core.chat.TurnInputInbox()
+            inbox.offer(com.ai.assistance.operit.core.chat.TurnInputInbox.Input("先停一下", agentPath = "/root/worker"))
+            var output = ""
+            val interrupted =
+                com.ai.assistance.operit.core.chat.runSteerableSampling(inbox) {
+                    withoutAndroidLogging { output = collectResponse(provider, Mockito.mock(Context::class.java)) }
+                }
+            assertEquals(expectInterrupt, interrupted)
+            if (expectInterrupt) assertFalse(output, output.contains("visit_web"))
+            else assertSingleStructuredTool(output, "visit_web", "https://safe.example")
+        }
+    }
+
+    @Test
+    fun agentMailboxIgnoresABlankLineBeforeTheFirstTool() = runBlocking {
+        val responsesBody =
+            listOf(
+                """data: {"type":"response.output_text.delta","delta":"\n"}""",
+                """data: {"type":"response.output_item.added","output_index":0,"item":{"type":"reasoning"}}""",
+                """data: {"type":"response.output_item.done","output_index":0,"item":{"type":"reasoning"}}""",
+                """data: {"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","name":"use_package","call_id":"call_1"}}""",
+                """data: {"type":"response.function_call_arguments.delta","output_index":1,"delta":"{\"package_name\":\"super_admin\"}"}""",
+                """data: {"type":"response.function_call_arguments.done","output_index":1}""",
+                """data: {"type":"response.completed","response":{"output":[],"usage":{}}}""",
+            ).joinToString(separator = "\n\n", postfix = "\n\n")
+        val chatBody =
+            listOf(
+                """{"choices":[{"index":0,"delta":{"content":"\n"}}]}""",
+                """{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"use_package","arguments":"{\"package_name\":\"super_admin\"}"}}]}}]}""",
+                """{"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}""",
+                "[DONE]",
+            ).joinToString("") { "data: $it\n\n" }
+        val providers =
+            listOf(
+                OpenAIResponsesProvider(
+                    responsesApiEndpoint = "https://example.test/v1/responses",
+                    apiKeyProvider = SingleApiKeyProvider("test-key"),
+                    modelName = "test-model",
+                    client = clientForSse(responsesBody),
+                    enableToolCall = true,
+                ),
+                OpenAIProvider(
+                    apiEndpoint = "https://example.test/v1/chat/completions",
+                    apiKeyProvider = SingleApiKeyProvider("test-key"),
+                    modelName = "test-model",
+                    client = clientForSse(chatBody),
+                    enableToolCall = true,
+                ),
+            )
+        for (provider in providers) {
+            val inbox = com.ai.assistance.operit.core.chat.TurnInputInbox()
+            inbox.offer(com.ai.assistance.operit.core.chat.TurnInputInbox.Input("先停一下", agentPath = "/root/worker"))
+            var output = ""
+            val interrupted =
+                com.ai.assistance.operit.core.chat.runSteerableSampling(inbox) {
+                    withoutAndroidLogging { output = collectResponse(provider, Mockito.mock(Context::class.java)) }
+                }
+            assertFalse(provider.javaClass.simpleName, interrupted)
+            assertSingleStructuredTool(output, "use_package", "super_admin")
+        }
+    }
+
+    @Test
+    fun agentMailboxCountsReasoningThatArrivesOnlyWhenItsItemIsDone() = runBlocking {
+        val sseBody =
+            listOf(
+                """data: {"type":"response.output_text.delta","delta":"\n"}""",
+                """data: {"type":"response.output_item.added","output_index":0,"item":{"type":"reasoning"}}""",
+                """data: {"type":"response.output_item.done","output_index":0,"item":{"type":"reasoning","summary":[{"type":"summary_text","text":"想一想"}]}}""",
+                """data: {"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","name":"use_package","call_id":"call_1"}}""",
+                """data: {"type":"response.function_call_arguments.delta","output_index":1,"delta":"{\"package_name\":\"super_admin\"}"}""",
+                """data: {"type":"response.function_call_arguments.done","output_index":1}""",
+                """data: {"type":"response.completed","response":{"output":[],"usage":{}}}""",
+            ).joinToString(separator = "\n\n", postfix = "\n\n")
+        val provider = OpenAIResponsesProvider(
+            responsesApiEndpoint = "https://example.test/v1/responses",
+            apiKeyProvider = SingleApiKeyProvider("test-key"),
+            modelName = "test-model",
+            client = clientForSse(sseBody),
+            enableToolCall = true,
+        )
+        val inbox = com.ai.assistance.operit.core.chat.TurnInputInbox()
+        inbox.offer(com.ai.assistance.operit.core.chat.TurnInputInbox.Input("先停一下", agentPath = "/root/worker"))
+        var output = ""
+        val interrupted =
+            com.ai.assistance.operit.core.chat.runSteerableSampling(inbox) {
+                withoutAndroidLogging { output = collectResponse(provider, Mockito.mock(Context::class.java)) }
+            }
+        assertTrue(interrupted)
+        assertFalse(output, output.contains("use_package"))
     }
 
     @Test

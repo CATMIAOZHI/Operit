@@ -33,7 +33,10 @@ internal class SamplingInterrupt(private val inbox: TurnInputInbox) :
         if (interrupted) throw SamplingInterrupted()
     }
 
-    /** Called by a provider only after a complete reasoning item, including replay metadata. */
+    /**
+     * Called by a provider at a safe boundary: after a complete reasoning item (with its replay
+     * metadata), or after written commentary right before the reply's first tool call is emitted.
+     */
     fun checkpoint() {
         if (inbox.hasPending()) {
             interrupt()
