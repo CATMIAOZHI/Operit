@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -424,19 +425,29 @@ private fun BrowserTaskCardBody(
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    // Drawn on the main thread, small, and only while the card is on screen and the app in front.
+    // Drawn on the main thread at the card's size, only while the card is on screen and the app in front.
     // The last picture stays while paused, so the card does not blink when the chat shows again.
     var preview by remember(work.sessionId) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(work.sessionId, lifecycle, visible, work.finished) {
-        if (!visible) return@LaunchedEffect
-        // A stopped page no longer changes: one picture is enough, so it is not redrawn every 2 seconds.
-        if (work.finished) {
-            if (preview == null) OrbitBrowserWatch.preview(work.sessionId)?.let { preview = it.asImageBitmap() }
-            return@LaunchedEffect
-        }
+    // Drawn at the picture's own width in pixels, so it is sharp; known once laid out.
+    var previewWidth by remember { mutableStateOf(0) }
+    // The width the stopped page was last pictured at: once is enough, at each width, each time it stops.
+    var finalWidth by remember(work.sessionId, work.finished) { mutableStateOf(0) }
+    LaunchedEffect(work.sessionId, lifecycle, visible, work.finished, previewWidth) {
+        if (!visible || previewWidth <= 0) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            // A stopped page no longer changes: one last picture of how it ended is enough, so it
+            // is not redrawn every 2 seconds. Without one (the tab is gone), the picture before stays.
+            if (work.finished) {
+                if (finalWidth != previewWidth) {
+                    OrbitBrowserWatch.preview(work.sessionId, previewWidth)?.let {
+                        preview = it.asImageBitmap()
+                        finalWidth = previewWidth
+                    }
+                }
+                return@repeatOnLifecycle
+            }
             while (true) {
-                OrbitBrowserWatch.preview(work.sessionId)?.let { preview = it.asImageBitmap() }
+                OrbitBrowserWatch.preview(work.sessionId, previewWidth)?.let { preview = it.asImageBitmap() }
                 delay(PREVIEW_MS)
             }
         }
@@ -475,7 +486,8 @@ private fun BrowserTaskCardBody(
             Spacer(Modifier.height(12.dp))
             Box(
                 Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(14.dp))
-                    .background(colors.surface.copy(alpha = 0.6f)),
+                    .background(colors.surface.copy(alpha = 0.6f))
+                    .onSizeChanged { previewWidth = it.width },
             ) {
                 preview?.let {
                     Image(it, null, Modifier.fillMaxSize(), alignment = Alignment.TopCenter, contentScale = ContentScale.Crop)

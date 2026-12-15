@@ -72,7 +72,7 @@ class OfficialModelCapabilitiesCatalog private constructor(
         val routedModelId = normalizedQuery.substringAfterLast('/')
         uniqueOrCandidates(modelsByShortId[routedModelId])?.let { return it }
 
-        OfficialModelAliases.resolve(normalizedQuery)?.let { officialId ->
+        OfficialModelAliases.resolve(normalizedQuery).forEach { officialId ->
             uniqueOrCandidates(modelsById[normalize(officialId)])?.let { return it }
         }
 
