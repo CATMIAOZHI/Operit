@@ -1095,6 +1095,7 @@ private fun OrbitChatPage(
             OrbitSubPage.SETTINGS -> OrbitSettingsPage(
                 orbit = orbit,
                 settings = settings,
+                modelStatus = modelStatus,
                 hasBackgroundImage = false,
                 onBack = back,
                 onOpenPrompts = { push(OrbitSubPage.PROMPTS) },
@@ -1149,7 +1150,7 @@ private fun OrbitChatPage(
             })
             OrbitSubPage.APPEARANCE -> OrbitAppearancePage(orbit, onBack = back)
             OrbitSubPage.PET -> OrbitPetSettingsPage(onBack = back)
-            OrbitSubPage.MODELS -> OrbitModelsPage(orbit, onBack = back,
+            OrbitSubPage.MODELS -> OrbitModelsPage(orbit, modelStatus, onBack = back,
                 onOpenModelConfig = { push(OrbitSubPage.MODEL_CONFIG) })
             OrbitSubPage.CONTEXT -> OrbitContextPage(orbit, onBack = back)
             OrbitSubPage.MODEL_CONFIG -> OrbitModelConfigPage(onBack = back)
@@ -2423,6 +2424,8 @@ internal fun OrbitAvatar(
 private fun OrbitSettingsPage(
     orbit: OrbitProfile,
     settings: OrbitSettings,
+    /** The chat page's check of the models, so it is not run again here. */
+    modelStatus: com.ai.assistance.operit.features.orbit.OrbitModelHealth.Status,
     hasBackgroundImage: Boolean,
     onBack: () -> Unit,
     onOpenPrompts: () -> Unit,
@@ -2461,10 +2464,15 @@ private fun OrbitSettingsPage(
     val cardColor = settingsCardColor(hasBackgroundImage)
     val toolPermissions = remember { com.ai.assistance.operit.ui.permissions.ToolPermissionSystem.getInstance(context) }
     val fullAccess by toolPermissions.orbitFullAccessFlow.collectAsState(initial = null)
-    // Model choices whose configuration or model was deleted: the models row says so in red.
-    val brokenModels by remember(orbit.id) {
-        com.ai.assistance.operit.features.orbit.OrbitModelHealth.observe(context, orbit.id).map { it.broken }
-    }.collectAsState(initial = com.ai.assistance.operit.features.orbit.OrbitModelHealth.lastKnown(orbit.id).broken)
+    // Model choices deleted, or no longer able to see the images they are for: the models row says
+    // so in red, and which is which under its title.
+    val modelProblems = listOf(
+        R.string.orbit_model_warning_broken to modelStatus.broken,
+        R.string.orbit_model_warning_blind to modelStatus.blind,
+    ).filter { it.second.isNotEmpty() }
+        .map { (format, roles) -> stringResource(format, com.ai.assistance.operit.features.orbit.OrbitModelHealth.roles(context, roles)) }
+        .takeIf { it.isNotEmpty() }
+        ?.joinToString(stringResource(R.string.orbit_model_warning_separator))
     // A search over this page's rows, as in the app's settings; Back first clears it.
     var query by rememberSaveable { mutableStateOf("") }
     val searching = query.isNotBlank()
@@ -2562,16 +2570,16 @@ private fun OrbitSettingsPage(
             // stays in its own group below, so it is where the user knows it.
             val links = listOf(
                 OrbitSettingsLink("models", R.string.orbit_models_title, "brain", onOpenModels,
-                    trailing = brokenModels.takeIf { it.isNotEmpty() }?.let { _ -> {
+                    trailing = modelProblems?.let { _ -> {
                         Text(
-                            text = stringResource(R.string.orbit_model_broken_mark),
+                            text = stringResource(if (modelStatus.broken.isNotEmpty()) R.string.orbit_model_broken_mark
+                                else R.string.orbit_model_blind_mark),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.error,
                             maxLines = 1,
                         )
                     } },
-                    subtitle = brokenModels.takeIf { it.isNotEmpty() }
-                        ?.let { com.ai.assistance.operit.features.orbit.OrbitModelHealth.roles(context, it) }),
+                    subtitle = modelProblems),
                 OrbitSettingsLink("context", R.string.orbit_context_title, "archive", onOpenContext),
                 OrbitSettingsLink("speech", R.string.orbit_speech_card_title, "audio-lines", onOpenSpeech),
                 OrbitSettingsLink("notifications", R.string.orbit_notification_settings, "bell", onOpenNotificationSettings),

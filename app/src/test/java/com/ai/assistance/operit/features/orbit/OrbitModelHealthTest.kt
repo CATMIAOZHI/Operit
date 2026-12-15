@@ -38,4 +38,21 @@ class OrbitModelHealthTest {
             "IMAGE_RECOGNITION" to OrbitModelRef("ds", "flash"), "UI_CONTROLLER" to OrbitModelRef("ds", "pro")))
         assertEquals(emptyList<String>(), OrbitModelHealth.broken(explicit, summaries, sees))
     }
+
+    @Test fun aModelThatCanNoLongerSeeImagesIsReportedOnlyWhereImagesAreAskedOfIt() = runBlocking {
+        // "pro" is still there but cannot see images.
+        val blindMultimodal = OrbitModelSettings(main = OrbitModelRef("ds", "pro"),
+            assistant = OrbitModelRef("ds", "flash"), multimodal = OrbitModelRef("ds", "pro"))
+        assertEquals(listOf(OrbitModelHealth.MULTIMODAL), OrbitModelHealth.blind(blindMultimodal, summaries, sees))
+        // Not turned to while the assistant sees images.
+        assertEquals(emptyList<String>(),
+            OrbitModelHealth.blind(blindMultimodal.copy(assistant = OrbitModelRef("ds", "vl")), summaries, sees))
+        // Image work chosen explicitly in advanced mode is refused itself, and the multimodal model is
+        // then not turned to; a gone model is broken, not blind.
+        val explicit = blindMultimodal.copy(advanced = true, overrides = mapOf(
+            "IMAGE_RECOGNITION" to OrbitModelRef("ds", "flash"), "UI_CONTROLLER" to OrbitModelRef("gone", "x")))
+        assertEquals(listOf("IMAGE_RECOGNITION"), OrbitModelHealth.blind(explicit, summaries, sees))
+        // The same overrides count only while advanced is on.
+        assertEquals(listOf(OrbitModelHealth.MULTIMODAL), OrbitModelHealth.blind(explicit.copy(advanced = false), summaries, sees))
+    }
 }

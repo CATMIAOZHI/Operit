@@ -9318,9 +9318,13 @@
     <string name="orbit_model_not_set">请选择模型</string>
     <string name="orbit_model_invalid">%1$s · 已失效，请重新选择</string>
     <string name="orbit_model_broken_mark">已失效</string>
-    <string name="orbit_model_warning_broken">%1$s已失效，点这里重新选择</string>
-    <string name="orbit_model_warning_missing">还没选%1$s，点这里选择</string>
-    <string name="orbit_model_warning_both">还没选%1$s，%2$s已失效，点这里设置</string>
+    <string name="orbit_model_warning_missing">还没选%1$s</string>
+    <string name="orbit_model_warning_broken">%1$s已失效</string>
+    <string name="orbit_model_warning_blind">%1$s不能看图</string>
+    <string name="orbit_model_warning_fix">点这里重新选择</string>
+    <string name="orbit_model_warning_choose">点这里选择</string>
+    <string name="orbit_model_warning_separator">，</string>
+    <string name="orbit_model_blind_mark">不能看图</string>
     <string name="orbit_model_choose_again">%1$s · 点这里重新选择</string>
     <string name="orbit_model_role_separator">、</string>
     <string name="orbit_model_user_separator">；</string>

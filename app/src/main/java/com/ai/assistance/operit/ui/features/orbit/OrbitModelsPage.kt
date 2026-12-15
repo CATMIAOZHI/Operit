@@ -39,7 +39,13 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
-internal fun OrbitModelsPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenModelConfig: () -> Unit) {
+internal fun OrbitModelsPage(
+    orbit: OrbitProfile,
+    /** The chat page's check of the models: which rows can no longer see the images they are for. */
+    health: com.ai.assistance.operit.features.orbit.OrbitModelHealth.Status,
+    onBack: () -> Unit,
+    onOpenModelConfig: () -> Unit,
+) {
     OrbitPageBack(onBack = onBack)
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -113,7 +119,8 @@ internal fun OrbitModelsPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenMode
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (assistant != null && supportsImages == false) {
                 SettingsCard(backgroundColor = settingsCardColor(false)) {
-                    ModelRow(stringResource(R.string.orbit_model_multimodal), current.multimodal, loadedSummaries) {
+                    ModelRow(stringResource(R.string.orbit_model_multimodal), current.multimodal, loadedSummaries,
+                        blind = com.ai.assistance.operit.features.orbit.OrbitModelHealth.MULTIMODAL in health.blind) {
                         if (!busy) picker = "multimodal"
                     }
                 }
@@ -127,7 +134,8 @@ internal fun OrbitModelsPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenMode
                 SettingsCard(backgroundColor = settingsCardColor(false)) {
                     primary.forEachIndexed { index, function ->
                         if (index > 0) SettingsRowDivider(inset = false)
-                        ModelRow(modelFunctionTitle(function), current.overrides[function.name], loadedSummaries, follow = true) {
+                        ModelRow(modelFunctionTitle(function), current.overrides[function.name], loadedSummaries, follow = true,
+                            blind = function.name in health.blind) {
                             if (!busy) picker = function.name
                         }
                     }
@@ -137,7 +145,8 @@ internal fun OrbitModelsPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenMode
                     if (more) listOf(FunctionType.SUMMARY, FunctionType.UI_CONTROLLER, FunctionType.TRANSLATION,
                         FunctionType.AUDIO_RECOGNITION, FunctionType.VIDEO_RECOGNITION).forEach { function ->
                         SettingsRowDivider(inset = false)
-                        ModelRow(modelFunctionTitle(function), current.overrides[function.name], loadedSummaries, follow = true) {
+                        ModelRow(modelFunctionTitle(function), current.overrides[function.name], loadedSummaries, follow = true,
+                            blind = function.name in health.blind) {
                             if (!busy) picker = function.name
                         }
                     }
@@ -179,15 +188,16 @@ internal fun OrbitModelsPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenMode
 
 @Composable
 private fun ModelRow(title: String, ref: OrbitModelRef?, summaries: List<ModelConfigSummary>?,
-    follow: Boolean = false, onClick: () -> Unit) {
+    follow: Boolean = false, blind: Boolean = false, onClick: () -> Unit) {
     val summary = summaries?.firstOrNull { it.id == ref?.configId }
     val valid = summaries == null || com.ai.assistance.operit.features.orbit.OrbitModelHealth.valid(ref, summaries)
     val modelName = ref?.modelName?.ifEmpty { stringResource(R.string.orbit_model_plugin_default) }.orEmpty()
-    if (ref != null && !valid) {
-        // A model that is gone stands out, so it is not mistaken for one still set.
+    if (ref != null && (!valid || blind)) {
+        // A model that is gone, or can no longer see images it is for, stands out, so it is not
+        // mistaken for one that works.
         SettingsNavRow(title, onClick, searchable = false, subtitle = stringResource(R.string.orbit_model_choose_again, modelName),
             trailing = {
-            Text(stringResource(R.string.orbit_model_broken_mark),
+            Text(stringResource(if (!valid) R.string.orbit_model_broken_mark else R.string.orbit_model_blind_mark),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, maxLines = 1)
         })
         return
