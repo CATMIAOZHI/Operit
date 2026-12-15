@@ -1,12 +1,12 @@
 package com.ai.assistance.operit.data.pricing
 
 import com.ai.assistance.operit.data.collects.ModelPricingDefaults
-import com.ai.assistance.operit.data.model.OfficialModelAliases
 import java.security.MessageDigest
 import java.time.Instant
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
@@ -67,13 +67,13 @@ class OfficialPricingIndex(entries: List<PricingCatalogEntry>) {
         byId[query]?.let(::own)?.let { return it }
         val short = query.substringAfterLast('/')
         byShortId[short]?.let(::own)?.let { return it }
-        OfficialModelAliases.resolve(query)?.let { officialId ->
-            byId[normalize(officialId)]?.let(::own)?.let { return it }
-        }
+        // An API name the catalog gives a release ("deepseek-flash"). Only the catalog says which:
+        // a name it gives no release has no price, rather than the release last known here.
+        (byAlias[query] ?: byAlias[short])?.let(::own)?.let { return it }
         val routed = routes.filterKeys { short == it || short.endsWith("-$it") }
             .values.flatten()
         own(routed)?.let { return it }
-        return byAlias[query]?.let(::own)
+        return null
     }
 
     /**
@@ -95,6 +95,17 @@ class OfficialPricingIndex(entries: List<PricingCatalogEntry>) {
 
     private fun unique(entries: List<PricingCatalogEntry>): ModelPricingDefaults? =
         entries.distinctBy { normalize(it.model) }.singleOrNull()?.let(PricingCatalogJson::entryToDefaults)
+
+    /**
+     * The official model an API name stands for, as the catalog says ("deepseek-flash" for the
+     * DeepSeek release it serves now); null when it names none or several.
+     */
+    fun officialIdFor(name: String): String? {
+        val query = normalize(name)
+        // Any route in front ("proxy/deepseek-flash") names the same API name.
+        return (byAlias[query] ?: byAlias[query.substringAfterLast('/')]).orEmpty()
+            .map { it.model }.distinctBy(::normalize).singleOrNull()
+    }
 
     companion object {
         fun normalize(value: String): String = value.trim().lowercase().replace('_', '-')
@@ -119,6 +130,8 @@ object ModelsDevPricingCatalog {
         pricesJson: String,
         sourcesJson: String,
         generatedAt: String = Instant.now().toString(),
+        /** The prices in use, whose releases the official API no longer lists keep their price. */
+        previous: List<PricingCatalogEntry> = emptyList(),
     ): PricingCatalogDocument {
         val models = Json.parseToJsonElement(modelsJson).jsonObject
         val providers = Json.parseToJsonElement(pricesJson).jsonObject
@@ -129,26 +142,66 @@ object ModelsDevPricingCatalog {
         }.toMap()
         val nameCounts = names.values.groupingBy(OfficialPricingIndex::normalize).eachCount()
         val modelIds = models.keys.map(OfficialPricingIndex::normalize).toSet()
-        val entries = models.mapNotNull { (officialId, _) ->
+        val shortIds = models.keys.map { OfficialPricingIndex.normalize(it.substringAfterLast('/')) }.toSet()
+        // Official models the API still lists, priced or not: only the others are kept from before.
+        val listed = HashSet<String>()
+        // API names the official API gives a release (even one the model list does not have yet):
+        // older releases kept from before never take them back.
+        val claimed = sources.values.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.toSet()
+            .flatMap { source -> ((providers[source] as? JsonObject)?.get("models") as? JsonObject).orEmpty().entries }
+            .mapNotNull { (key, element) ->
+                val row = element as? JsonObject ?: return@mapNotNull null
+                if ((row["canonical_model_id"] as? JsonPrimitive)?.isString != true) return@mapNotNull null
+                val id = (row["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: key
+                OfficialPricingIndex.normalize(id.substringAfterLast('/'))
+            }.toSet()
+        // Releases the API serves under another name are official ones even before the model list
+        // has them, so they are priced (and never taken for dropped ones) all the same.
+        val served = sources.values.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.toSet()
+            .flatMap { source -> ((providers[source] as? JsonObject)?.get("models") as? JsonObject).orEmpty().values }
+            .mapNotNull { row -> ((row as? JsonObject)?.get("canonical_model_id") as? JsonPrimitive)?.takeIf { it.isString }?.content }
+            .filter { it.contains('/') && OfficialPricingIndex.normalize(it) !in modelIds }
+            .distinctBy(OfficialPricingIndex::normalize)
+        val entries = (models.keys + served).mapNotNull { officialId ->
             val owner = officialId.substringBefore('/')
             val source = sources[owner]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
             val rows = (providers[source] as? JsonObject)?.get("models") as? JsonObject
                 ?: return@mapNotNull null
             val short = OfficialPricingIndex.normalize(officialId.substringAfterLast('/'))
-            val matchNames = setOf(short) +
-                OfficialModelAliases.shortAliasesOf(officialId).map(OfficialPricingIndex::normalize)
-            val candidates = rows.mapNotNull candidate@{ (key, element) ->
-                val row = element as? JsonObject ?: return@candidate null
-                val id = row["id"]?.jsonPrimitive?.contentOrNull ?: key
-                if (listOf(key, id, id.substringAfterLast('/')).none {
-                        OfficialPricingIndex.normalize(it) in matchNames
-                    }) return@candidate null
-                row
+            val all = rows.mapNotNull { (key, element) -> (element as? JsonObject)?.let { key to it } }
+            fun text(row: JsonObject, field: String) = (row[field] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            fun idOf(key: String, row: JsonObject) = text(row, "id") ?: key
+            val named = all.filter { (key, row) ->
+                val id = idOf(key, row)
+                listOf(key, id, id.substringAfterLast('/')).any { OfficialPricingIndex.normalize(it) == short }
             }
-            val row = candidates.singleOrNull() ?: return@mapNotNull null
+            // Without a row of its own name, the rows that name it as theirs answer for it (API
+            // names such as "deepseek-flash" that move to each new release), when they agree on the price.
+            val serving = all.filter { (_, row) ->
+                text(row, "canonical_model_id")?.let(OfficialPricingIndex::normalize) == OfficialPricingIndex.normalize(officialId)
+            }
+            if (named.isNotEmpty() || serving.isNotEmpty()) listed += OfficialPricingIndex.normalize(officialId)
+            val row = when {
+                named.isNotEmpty() -> named.singleOrNull()?.second
+                serving.map { it.second["cost"] }.distinct().size == 1 -> serving.first().second
+                else -> null
+            } ?: return@mapNotNull null
             val cost = row["cost"] as? JsonObject ?: return@mapNotNull null
             val input = price(cost, "input") ?: return@mapNotNull null
             val output = price(cost, "output") ?: return@mapNotNull null
+            val displayName = names[officialId]?.takeIf {
+                val normalized = OfficialPricingIndex.normalize(it)
+                nameCounts[normalized] == 1 && normalized !in modelIds && normalized != short
+            }
+            // The API names it is served under, when no official model has that name itself.
+            // Only names sold at its price: one with a price of its own is left unpriced.
+            val apiNames = serving.filter { it.second["cost"] == row["cost"] }
+                .map { (key, servingRow) -> idOf(key, servingRow).substringAfterLast('/') }
+                .filter {
+                    val normalized = OfficialPricingIndex.normalize(it)
+                    normalized != short && normalized !in shortIds && normalized !in modelIds &&
+                        displayName?.let(OfficialPricingIndex::normalize) != normalized
+                }.distinctBy(OfficialPricingIndex::normalize)
             PricingCatalogEntry(
                 provider = owner,
                 model = officialId,
@@ -159,23 +212,52 @@ object ModelsDevPricingCatalog {
                 cacheWrite = price(cost, "cache_write"),
                 output = output,
                 perRequest = null,
-                aliases = listOfNotNull(names[officialId]?.takeIf {
-                    val normalized = OfficialPricingIndex.normalize(it)
-                    nameCounts[normalized] == 1 && normalized !in modelIds && normalized != short
-                }),
+                aliases = listOfNotNull(displayName) + apiNames,
                 sourceUrl = PRICES_URL,
                 verifiedAt = null,
                 contextTiers = tiers(cost),
             )
-        }.sortedBy { it.model }
+        }
         require(entries.isNotEmpty()) { "models.dev contains no matching official prices" }
+        // An API name two official models would both claim names neither.
+        val shared = entries.flatMap { entry -> entry.aliases.map { OfficialPricingIndex.normalize(it) to entry.model } }
+            .groupBy({ it.first }, { it.second }).filterValues { it.distinct().size > 1 }.keys
+        val current = entries.map { entry ->
+            entry.copy(aliases = entry.aliases.filter { OfficialPricingIndex.normalize(it) !in shared })
+        }
+        val all = (current + retired(current, previous, sources.keys, listed, claimed)).sortedBy { it.model }
         // A content revision stays stable across downloads of unchanged prices.
-        val canonical = PricingCatalogJson.strict.encodeToString(entries)
+        val canonical = PricingCatalogJson.strict.encodeToString(all)
         val digest = MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray())
             .joinToString("") { "%02x".format(it) }.take(16)
         return PricingCatalogJson.validate(
-            PricingCatalogDocument(1, "official-$digest", generatedAt, entries)
+            PricingCatalogDocument(1, "$REVISION_PREFIX$digest", generatedAt, all)
         )
+    }
+
+    /**
+     * Marks catalogs built the way this version builds them (API names follow the official API,
+     * releases it drops keep their price). Older ones saved on the phone are not used.
+     */
+    const val REVISION_PREFIX = "official2-"
+
+    /**
+     * Releases the official API no longer lists keep their last official price, so past use of
+     * them is still priced. Their aliases give way to current ones, and to kept ones before them.
+     */
+    private fun retired(entries: List<PricingCatalogEntry>, previous: List<PricingCatalogEntry>,
+        owners: Set<String>, listed: Set<String>, claimed: Set<String>): List<PricingCatalogEntry> {
+        val current = entries.map { OfficialPricingIndex.normalize(it.model) }.toSet()
+        val taken = (current + claimed + entries.flatMap { it.aliases }.map(OfficialPricingIndex::normalize)).toMutableSet()
+        // A kept release never shares a short name with a current model, which would make that
+        // name ambiguous and leave it unpriced.
+        val shortNames = entries.map { OfficialPricingIndex.normalize(it.model.substringAfterLast('/')) }.toSet()
+        return previous.filter { entry ->
+            val model = OfficialPricingIndex.normalize(entry.model)
+            model !in current && model !in listed && entry.provider in owners &&
+                OfficialPricingIndex.normalize(entry.model.substringAfterLast('/')) !in shortNames
+        }.distinctBy { OfficialPricingIndex.normalize(it.model) }
+            .map { entry -> entry.copy(aliases = entry.aliases.filter { taken.add(OfficialPricingIndex.normalize(it)) }) }
     }
 
     private fun price(cost: JsonObject, key: String): Double? =

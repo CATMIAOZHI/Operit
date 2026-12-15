@@ -69,7 +69,7 @@ class PricingCatalogRepositoryTest {
                 .protocol(Protocol.HTTP_1_1)
                 .code(200)
                 .message("OK")
-                .body(validDocument.toResponseBody("application/json".toMediaType()))
+                .body(document("official2-remote-1", 4.0).toResponseBody("application/json".toMediaType()))
                 .build()
         }.build()
         val repository = PricingCatalogRepository(
@@ -102,41 +102,57 @@ class PricingCatalogRepositoryTest {
     fun `downloaded official cache is pending and startup does not download`() = withFixture { fixture ->
         writeTestCache(
             File(fixture.directory, "operit/pricing/official_model_pricing_v1.json"),
-            document("old-cache", 4.0).toByteArray(),
+            document("official2-old-cache", 4.0).toByteArray(),
         )
         val repository = fixture.repository()
         assertEquals(0, fixture.requests.get())
-        assertEquals("test", repository.snapshot.revision)
-        assertEquals("old-cache", repository.state.value.downloadedRevision)
+        assertEquals("official2-test", repository.snapshot.revision)
+        assertEquals("official2-old-cache", repository.state.value.downloadedRevision)
         assertTrue(repository.state.value.canApply)
+    }
+
+    @Test
+    fun `prices saved the old way are left after an update and an old download is not taken`() = withFixture { fixture ->
+        writeTestCache(File(fixture.directory, "operit/pricing/applied_official_model_pricing_v1.json"),
+            document("official-applied", 4.0).replace("2026-08-24", "2026-09-24").toByteArray())
+        writeTestCache(File(fixture.directory, "operit/pricing/official_model_pricing_v1.json"),
+            document("official-cache", 8.0).replace("2026-08-24", "2026-09-24").toByteArray())
+        val repository = fixture.repository()
+        assertEquals("official2-test", repository.snapshot.revision)
+        assertEquals(1.0, currentInput(), 0.0)
+        assertNull(repository.state.value.downloadedRevision)
+        fixture.remote = document("official-remote", 8.0).replace("2026-08-24", "2026-09-24")
+        repository.refresh(fixture.scope).join()
+        assertNull(repository.state.value.downloadedRevision)
+        assertEquals(PricingCheckOutcome.UP_TO_DATE, repository.state.value.lastOutcome)
     }
 
     @Test
     fun `download and application remain separate across restarts and later downloads`() = withFixture { fixture ->
         val repository = fixture.repository()
         repository.refresh(fixture.scope).join()
-        assertEquals("test", repository.snapshot.revision)
+        assertEquals("official2-test", repository.snapshot.revision)
         assertEquals(1.0, currentInput(), 0.0)
-        assertEquals("remote-1", repository.state.value.downloadedRevision)
+        assertEquals("official2-remote-1", repository.state.value.downloadedRevision)
 
         val restarted = fixture.repository()
-        assertEquals("test", restarted.snapshot.revision)
+        assertEquals("official2-test", restarted.snapshot.revision)
         restarted.applyDownloaded(fixture.scope).join()
         assertEquals(4.0, currentInput(), 0.0)
         assertFalse(restarted.state.value.canApply)
         assertNull(restarted.state.value.lastError)
 
-        fixture.remote = document("remote-2", 8.0)
+        fixture.remote = document("official2-remote-2", 8.0)
         restarted.refresh(fixture.scope).join()
-        assertEquals("remote-1", restarted.snapshot.revision)
+        assertEquals("official2-remote-1", restarted.snapshot.revision)
         assertEquals(4.0, currentInput(), 0.0)
         val restartedAgain = fixture.repository()
-        assertEquals("remote-1", restartedAgain.snapshot.revision)
-        assertEquals("remote-2", restartedAgain.state.value.downloadedRevision)
+        assertEquals("official2-remote-1", restartedAgain.snapshot.revision)
+        assertEquals("official2-remote-2", restartedAgain.state.value.downloadedRevision)
         assertTrue(restartedAgain.state.value.canApply)
         restartedAgain.applyDownloaded(fixture.scope).join()
         assertEquals(8.0, currentInput(), 0.0)
-        assertEquals("remote-2", fixture.repository().snapshot.revision)
+        assertEquals("official2-remote-2", fixture.repository().snapshot.revision)
     }
 
     @Test
@@ -144,14 +160,14 @@ class PricingCatalogRepositoryTest {
         val repository = fixture.repository()
         repository.refresh(fixture.scope).join()
         repository.applyDownloaded(fixture.scope).join()
-        fixture.remote = document("remote-2", 8.0)
+        fixture.remote = document("official2-remote-2", 8.0)
         repository.refresh(fixture.scope).join()
         fixture.remote = "invalid json"
         repository.refresh(fixture.scope).join()
         assertTrue(repository.state.value.lastError != null)
-        assertEquals("remote-1", repository.snapshot.revision)
-        assertEquals("remote-2", repository.state.value.downloadedRevision)
-        assertEquals("remote-1", fixture.repository().snapshot.revision)
+        assertEquals("official2-remote-1", repository.snapshot.revision)
+        assertEquals("official2-remote-2", repository.state.value.downloadedRevision)
+        assertEquals("official2-remote-1", fixture.repository().snapshot.revision)
     }
 
     @Test
@@ -163,11 +179,11 @@ class PricingCatalogRepositoryTest {
         assertEquals("disk full", repository.state.value.lastError)
         assertTrue(repository.state.value.canApply)
         assertEquals(1.0, currentInput(), 0.0)
-        assertEquals("test", fixture.repository().snapshot.revision)
+        assertEquals("official2-test", fixture.repository().snapshot.revision)
         fixture.failApplication = false
         repository.applyDownloaded(fixture.scope).join()
         assertEquals(4.0, currentInput(), 0.0)
-        assertEquals("remote-1", fixture.repository().snapshot.revision)
+        assertEquals("official2-remote-1", fixture.repository().snapshot.revision)
     }
 
     @Test
@@ -209,9 +225,9 @@ class PricingCatalogRepositoryTest {
         val repository = fixture.repository()
         assertTrue(repository.autoUpdate.value)
         repository.refresh(fixture.scope).join()
-        assertEquals("remote-1", repository.snapshot.revision)
+        assertEquals("official2-remote-1", repository.snapshot.revision)
         assertEquals(4.0, currentInput(), 0.0)
-        assertEquals("remote-1", fixture.repository().snapshot.revision)
+        assertEquals("official2-remote-1", fixture.repository().snapshot.revision)
     }
 
     @Test
@@ -268,7 +284,7 @@ class PricingCatalogRepositoryTest {
         automatic.join()
         manual.join()
         assertEquals(1, fixture.requests.get())
-        assertEquals("remote-1", repository.snapshot.revision)
+        assertEquals("official2-remote-1", repository.snapshot.revision)
     }
 
     @Test
@@ -278,8 +294,8 @@ class PricingCatalogRepositoryTest {
         repository.refresh(fixture.scope).join()
         assertNull(repository.state.value.lastError)
         assertEquals(0, fixture.requests.get())
-        assertTrue(repository.state.value.downloadedRevision!!.startsWith("official-"))
-        assertEquals("test", repository.snapshot.revision)
+        assertTrue(repository.state.value.downloadedRevision!!.startsWith(ModelsDevPricingCatalog.REVISION_PREFIX))
+        assertEquals("official2-test", repository.snapshot.revision)
         repository.applyDownloaded(fixture.scope).join()
         assertEquals(9.0, currentInput(), 0.0)
     }
@@ -291,11 +307,11 @@ class PricingCatalogRepositoryTest {
             fixture.failApplication = true
             val repository = fixture.repository()
             repository.autoUpdateIfDue(fixture.scope)!!.join()
-            assertEquals("test", repository.snapshot.revision)
+            assertEquals("official2-test", repository.snapshot.revision)
             assertTrue(repository.state.value.canApply)
             fixture.failApplication = false
             repository.autoUpdateIfDue(fixture.scope)!!.join()
-            assertEquals("remote-1", repository.snapshot.revision)
+            assertEquals("official2-remote-1", repository.snapshot.revision)
             assertEquals(1, fixture.requests.get())
         }
 
@@ -310,7 +326,7 @@ class PricingCatalogRepositoryTest {
         repository.setAutoUpdate(false, fixture.scope)
         gate.countDown()
         job.join()
-        assertEquals("test", repository.snapshot.revision)
+        assertEquals("official2-test", repository.snapshot.revision)
         assertTrue(repository.state.value.canApply)
         assertEquals(PricingCheckOutcome.DOWNLOADED, repository.state.value.lastOutcome)
     }
@@ -323,13 +339,13 @@ class PricingCatalogRepositoryTest {
         repository.refresh(fixture.scope).join()
         assertNull(repository.state.value.lastError)
         assertEquals(1, fixture.requests.get())
-        assertEquals("remote-1", repository.state.value.downloadedRevision)
+        assertEquals("official2-remote-1", repository.state.value.downloadedRevision)
         repository.applyDownloaded(fixture.scope).join()
         assertEquals(4.0, currentInput(), 0.0)
     }
 
     private fun document(revision: String, input: Double) =
-        validDocument.replace("\"test\"", "\"$revision\"").replace("\"input\": 1.0", "\"input\": $input")
+        validDocument.replace("\"official2-test\"", "\"$revision\"").replace("\"input\": 1.0", "\"input\": $input")
 
     private fun writeTestCache(file: File, bytes: ByteArray) {
         file.parentFile?.mkdirs()
@@ -351,7 +367,7 @@ class PricingCatalogRepositoryTest {
         val directory = Files.createTempDirectory("pricing-apply-test").toFile()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val requests = AtomicInteger()
-        var remote = document("remote-1", 4.0)
+        var remote = document("official2-remote-1", 4.0)
         var failApplication = false
         var live = false
         var timeoutPrices = false
@@ -416,7 +432,7 @@ class PricingCatalogRepositoryTest {
     private val validDocument = """
         {
           "schemaVersion": 1,
-          "revision": "test",
+          "revision": "official2-test",
           "generatedAt": "2026-08-24T00:00:00Z",
           "entries": [
             {

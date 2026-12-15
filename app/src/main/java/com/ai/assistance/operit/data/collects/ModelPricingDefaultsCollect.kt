@@ -72,6 +72,9 @@ object DefaultModelPricingCollect {
         catalog = com.ai.assistance.operit.data.pricing.OfficialPricingIndex(document.entries)
     }
 
+    /** The official model an API name stands for in the prices in use, if they name one. */
+    fun officialIdFor(name: String): String? = catalog.officialIdFor(name)
+
     fun getDefaultPricing(providerModel: String): ModelPricingDefaults {
         val provider = providerModel.substringBefore(':', "")
         val model = providerModel.substringAfter(':', providerModel)

@@ -53,8 +53,7 @@ data class PricingCatalogState(
 
     /** A download differs from the prices in use, whatever is running now. */
     val hasNewDownload: Boolean
-        get() = downloadedRevision != null &&
-            (source != PricingCatalogSource.APPLIED_REMOTE || downloadedRevision != revision)
+        get() = downloadedRevision != null && downloadedRevision != revision
 }
 
 typealias ModelPricingCatalogStatus = PricingCatalogState
@@ -261,6 +260,15 @@ class PricingCatalogRepository(
             try {
                 val document = fetchRemote()
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                // A snapshot made the old way or older than the prices in use (the repository
+                // fallback, not yet updated) is nothing new: it would bring back older prices.
+                if (!document.usableOver(snapshotMutable)) {
+                    val checkedAt = nowMillis()
+                    lastSuccessAt = checkedAt
+                    stateMutable.value = current.copy(lastCheckedAt = checkedAt, refreshing = true, lastError = null,
+                        lastOutcome = PricingCheckOutcome.UP_TO_DATE)
+                    return@withLock true
+                }
                 writeCache(cacheFile(), document)
                 downloadedDocument = document
                 val checkedAt = nowMillis()
@@ -329,7 +337,8 @@ class PricingCatalogRepository(
             val sources = context.assets.open(ModelsDevPricingCatalog.SOURCES_ASSET).use {
                 it.readBytes().toString(Charsets.UTF_8)
             }
-            ModelsDevPricingCatalog.build(models, prices, sources)
+            // Releases dropped from the official API keep the price they have now.
+            ModelsDevPricingCatalog.build(models, prices, sources, previous = snapshotMutable.entries + loadBundled().entries)
         } catch (error: InterruptedIOException) {
             // Timeout of either live source falls back to one complete repository snapshot.
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -365,9 +374,11 @@ class PricingCatalogRepository(
     private fun loadInitial(): PricingCatalogState {
         val bundled = loadBundled()
         // Only the official-price files can enter this index; old channel prices stay separate.
-        downloadedDocument = runCatching { readCache(cacheFile()) }.getOrNull()
-        val applied = runCatching { readCache(appliedFile()) }.getOrNull()
+        // Prices saved by an older version of the app, or older than those it came with, give way.
+        val applied = runCatching { readCache(appliedFile()) }.getOrNull()?.takeIf { it.usableOver(bundled) }
         val selected = applied ?: bundled
+        // A download that is the prices in use still tells when prices were last checked.
+        downloadedDocument = runCatching { readCache(cacheFile()) }.getOrNull()?.takeIf { it.usableOver(selected) }
         currentDocument = selected
         return PricingCatalogState(
             source = if (applied != null) PricingCatalogSource.APPLIED_REMOTE else PricingCatalogSource.BUNDLED,
@@ -382,6 +393,11 @@ class PricingCatalogRepository(
     }
 
     private lateinit var currentDocument: PricingCatalogDocument
+
+    /** Made the way this version makes catalogs, and not older than [other]. */
+    private fun PricingCatalogDocument.usableOver(other: PricingCatalogDocument): Boolean =
+        revision.startsWith(ModelsDevPricingCatalog.REVISION_PREFIX) &&
+            !java.time.Instant.parse(generatedAt).isBefore(java.time.Instant.parse(other.generatedAt))
 
     private fun loadBundled(): PricingCatalogDocument = context.assets.open(BUNDLED_PATH).use {
         PricingCatalogJson.parse(it.readBytes().toString(Charsets.UTF_8))
