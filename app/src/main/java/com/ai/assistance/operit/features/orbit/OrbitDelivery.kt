@@ -38,13 +38,14 @@ object OrbitDelivery {
     }
 
     /**
-     * When Orbit may be woken for a due task, by the same rules its reports follow (interval,
-     * digest time). "Run now" is the user asking, so it goes at once.
+     * When Orbit may be woken for a due task. "Run now" is the user asking, so it goes at once. A
+     * task the user scheduled keeps its own times: only Orbit's own routines keep the reports'
+     * spacing, so they never crowd the chat. A digest still waits for its morning.
      */
     internal suspend fun wakeAllowedAt(context: Context, task: com.ai.assistance.operit.data.model.OrbitTaskEntity,
         event: com.ai.assistance.operit.data.model.OrbitEventEntity, now: Long): Long {
         if (event.id.contains(":manual:")) return now
-        val policy = policyOf(context, task.orbitId)
+        val policy = policyOf(context, task.orbitId).let { if (OrbitRoutines.isRoutine(task)) it else it.copy(intervalMinutes = 0) }
         return OrbitDeliveryPolicy.nextAllowed(policy, event.createdAt, task.notifyPolicy == "DIGEST", now,
             graceMs = DIGEST_WAKE_GRACE_MS)
     }

@@ -454,7 +454,8 @@ private fun RunResult(run: OrbitRunEntity, delivery: OrbitDeliveryEntity?, deliv
                 )
                 run.state == "CANCELLED" -> Text(stringResource(R.string.orbit_run_cancelled),
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                run.state == "INTERRUPTED" -> Text(stringResource(R.string.orbit_process_interrupted),
+                // A run that stopped and went on keeps why in its observation ("skipped, next time as planned").
+                run.state == "INTERRUPTED" -> Text(run.observation.ifBlank { stringResource(R.string.orbit_process_interrupted) },
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 run.decision == OrbitRunEntity.SKIPPED -> Text(stringResource(R.string.orbit_process_skipped),
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
@@ -483,10 +484,11 @@ private fun RunResult(run: OrbitRunEntity, delivery: OrbitDeliveryEntity?, deliv
                 decision.isBlank() || decision.startsWith("@") -> null
                 else -> decision
             }
-            conclusion?.takeIf { run.state != "RUNNING" }?.let {
+            // A stopped run's hand-off never finished, so it says nothing of what Orbit decided.
+            conclusion?.takeIf { run.state != "RUNNING" && run.state != "INTERRUPTED" }?.let {
                 OrbitExpandableMarkdown(it, key = "conclusion-${run.id}", collapsedLines = 4, style = MaterialTheme.typography.bodyLarge)
             }
-            run.observation.takeIf { it.isNotBlank() && it != conclusion && freshRun(run) }?.let {
+            run.observation.takeIf { it.isNotBlank() && it != conclusion && freshRun(run) && run.state != "INTERRUPTED" }?.let {
                 OrbitExpandableMarkdown(it, key = "outcome-${run.id}", collapsedLines = 4,
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             }

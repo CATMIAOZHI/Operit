@@ -332,7 +332,9 @@ object OrbitWake {
                 // Withdrawn between the check above and now: nothing was sent.
                 try { onSending() } catch (e: Withdrawn) { return@withContext Told.DROPPED }
                 val sent = withContext(Dispatchers.Main.immediate) {
-                        core.trySendUserMessageToExistingChat(
+                        // Checked again right where it is sent: a summary queued for this chat since the
+                        // check above would be cancelled by this turn.
+                        holder.isQuiet(chatId) && core.trySendUserMessageToExistingChat(
                             chatId = chatId,
                             messageText = text,
                             // Hidden in the chat but kept in the conversation. It is not typed by the user,

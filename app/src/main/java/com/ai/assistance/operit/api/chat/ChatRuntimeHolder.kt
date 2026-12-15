@@ -61,7 +61,10 @@ class ChatRuntimeHolder private constructor(context: Context) {
         floatingCore.flatMapLatest { core -> core?.let(select) ?: flowOf(empty) }
 
     fun isQuiet(chatId: String): Boolean {
-        fun quiet(core: ChatServiceCore) = chatId !in core.activeStreamingChatIds.value && !core.isSummarizingChat(chatId)
+        // Also not while a summary of it waits for its turn: a new turn would cancel that summary and
+        // the reply meant to go on after it. Those waits end on their own (a timeout or the summary).
+        fun quiet(core: ChatServiceCore) = chatId !in core.activeStreamingChatIds.value &&
+            !core.isSummarizingChat(chatId) && !core.hasQueuedSummaryWork(chatId)
         return quiet(mainCore) && floatingCore.value?.let(::quiet) != false
     }
 
