@@ -9824,8 +9824,11 @@
     <string name="orbit_file_view_source">查看源码</string>
     <string name="orbit_file_reload_page">刷新</string>
     <string name="orbit_task_decision">为什么：%1$s</string>
-    <string name="orbit_watch_notifications">看手机上的通知</string>
-    <string name="orbit_watch_notifications_apps">看这些应用的通知：%1$s</string>
+    <string name="orbit_watch_notifications">看新来的通知</string>
+    <string name="orbit_watch_notifications_apps">看这些应用新来的通知：%1$s</string>
+    <string name="orbit_watch_notifications_match">，只看含「%1$s」的</string>
+    <string name="orbit_watch_notifications_skip">，含「%1$s」任一个的不看</string>
+    <string name="orbit_decision_no_new_notifications">没有新通知</string>
     <string name="orbit_watch_sms">看收到的短信</string>
     <string name="orbit_watch_sms_from">看 %1$s 发来的短信</string>
     <string name="orbit_watch_calendar">看未来 %1$d 天的日程</string>

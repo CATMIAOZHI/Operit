@@ -371,7 +371,7 @@ private fun runOutcome(run: OrbitRunEntity, task: OrbitTaskEntity): String {
         run.error.isNotBlank() -> com.ai.assistance.operit.features.orbit.OrbitWatchLegacyErrors.shown(context, run.error)
         run.state == "FAILED" -> stringResource(R.string.orbit_run_failed_unknown)
         run.decision == OrbitRunEntity.SKIPPED -> OrbitRoutines.skippedReason(context, task, run.observation)
-        run.decision == OrbitRunEntity.UNCHANGED -> stringResource(R.string.orbit_decision_unchanged)
+        run.decision == OrbitRunEntity.UNCHANGED -> unchangedLabel(task)
         // Stopped partway and going on: why it stopped, not the hand-over it started as.
         run.state == "INTERRUPTED" && run.observation.isNotBlank() -> run.observation
         OrbitChatDecision.isChat(run.decision) -> OrbitChatDecision.describe(context, run.decision, rememberOrbitName(task.orbitId))
@@ -1015,7 +1015,7 @@ private fun TaskDetail(
                             if (chatRunEndedWell(run)) OrbitChatDecision.reason(decision)
                             else OrbitChatDecision.describe(context, decision, rememberOrbitName(orbitId))
                         else when (decision) {
-                        OrbitRunEntity.UNCHANGED -> stringResource(R.string.orbit_decision_unchanged)
+                        OrbitRunEntity.UNCHANGED -> unchangedLabel(task)
                         OrbitRunEntity.IN_CHAT -> stringResource(R.string.orbit_decision_in_chat, rememberOrbitName(orbitId))
                         else -> decision
                     })), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1477,11 +1477,23 @@ internal fun watchLabel(task: OrbitTaskEntity): String {
         val ahead = target?.ahead ?: com.ai.assistance.operit.features.orbit.OrbitReadingWatch.DEFAULT_AHEAD
         return stringResource(if (target?.book != null) R.string.orbit_watch_reading_book else R.string.orbit_watch_reading, ahead)
     }
+    if (com.ai.assistance.operit.features.orbit.OrbitNotificationWatch.isNotifications(task.source)) {
+        val spec = remember(task.source) {
+            runCatching { com.ai.assistance.operit.features.orbit.OrbitNotificationWatch.parse(task.source) }.getOrNull()
+        }
+        val apps = spec?.apps.orEmpty().joinToString(",")
+        val base = if (apps.isEmpty()) stringResource(R.string.orbit_watch_notifications)
+            else stringResource(R.string.orbit_watch_notifications_apps, appNames(apps))
+        val match = spec?.match.orEmpty().takeIf { it.isNotEmpty() }
+            ?.let { stringResource(R.string.orbit_watch_notifications_match, it.replace("|", " / ")) }.orEmpty()
+        val skip = spec?.skip.orEmpty().takeIf { it.isNotEmpty() }
+            ?.let { words -> stringResource(R.string.orbit_watch_notifications_skip,
+                words.split('|', ' ', '\t').filter { it.isNotBlank() }.joinToString(" / ")) }.orEmpty()
+        return base + match + skip
+    }
     val type = task.source.substringBefore(':')
     val arg = task.source.substringAfter(':', "").trim()
     return when (type) {
-        "notifications" -> if (arg.isEmpty()) stringResource(R.string.orbit_watch_notifications)
-            else stringResource(R.string.orbit_watch_notifications_apps, appNames(arg))
         "sms" -> if (arg.isEmpty()) stringResource(R.string.orbit_watch_sms) else stringResource(R.string.orbit_watch_sms_from, arg)
         "calendar" -> stringResource(R.string.orbit_watch_calendar, arg.toIntOrNull() ?: 7)
         else -> stringResource(R.string.orbit_watch_script,
@@ -1489,6 +1501,14 @@ internal fun watchLabel(task: OrbitTaskEntity): String {
                 ?.substringAfterLast('/')?.replace(SCRIPT_SUFFIX, "") ?: task.source)
     }
 }
+
+/** A check that found nothing new: for a notification watch, said as that. */
+@Composable
+private fun unchangedLabel(task: OrbitTaskEntity): String =
+    if (task.kind == com.ai.assistance.operit.features.orbit.OrbitWatchSources.KIND &&
+        com.ai.assistance.operit.features.orbit.OrbitNotificationWatch.isNotifications(task.source))
+        stringResource(R.string.orbit_decision_no_new_notifications)
+    else stringResource(R.string.orbit_decision_unchanged)
 
 @Composable
 internal fun geofenceSchedule(task: OrbitTaskEntity): String {

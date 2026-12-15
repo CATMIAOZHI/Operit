@@ -335,6 +335,8 @@ object OrbitTaskRunner {
                 }
                 var checkpoint = checkNotNull(dao.run(token.id))
                 if (!checkpoint.hasSource) {
+                    // A notification watch notes where it reached instead of a digest of what it read.
+                    var reached: String? = null
                     val source = try {
                         when (task.kind) {
                             "URL_CHANGE" -> readUrl(task.source)
@@ -360,6 +362,24 @@ object OrbitTaskRunner {
                                     return@withTimeout
                                 }
                                 ahead.observation
+                            } else if (OrbitNotificationWatch.isNotifications(task.source)) {
+                                // Without a place reached yet it starts when the task was made; a watch from
+                                // before reading the history goes on from its last check that was handled.
+                                val news = OrbitNotificationWatch.check(context, task) {
+                                    if (task.lastFingerprint.isEmpty()) task.createdAt
+                                    else dao.lastHandledSourceStart(task.id) ?: task.createdAt
+                                }
+                                if (!news.wake) {
+                                    // Nothing new for Orbit: the place reached is kept. UNCHANGED as a same-snapshot
+                                    // check was, so a skip that follows is not taken for a stuck listener.
+                                    check(dao.checkpoint(token, news.observation, news.fingerprint, boot,
+                                        System.currentTimeMillis(), SystemClock.elapsedRealtime()))
+                                    // What Orbit noted last time stays its last note.
+                                    complete(context, state, task.lastObservation, "", "", OrbitRunEntity.UNCHANGED)
+                                    return@withTimeout
+                                }
+                                reached = news.fingerprint
+                                news.observation
                             } else OrbitWatchSources.read(context, task.orbitId, task.source)
                             OrbitGeofence.KIND -> {
                                 val place = OrbitGeofenceDefinition.parse(task.source)
@@ -416,7 +436,7 @@ object OrbitTaskRunner {
                         complete(context, state, task.lastObservation, "", "", OrbitRunEntity.SKIPPED)
                         return@withTimeout
                     }
-                    val fingerprint = sha(source)
+                    val fingerprint = reached ?: sha(source)
                     check(dao.checkpoint(token, source.take(20_000), fingerprint, boot,
                         System.currentTimeMillis(), SystemClock.elapsedRealtime()))
                     checkpoint = checkNotNull(dao.run(token.id))

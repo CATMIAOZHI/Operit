@@ -6,6 +6,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.ai.assistance.operit.core.tools.NotificationData
 import com.ai.assistance.operit.features.orbit.OrbitNotificationHistory
+import com.ai.assistance.operit.util.AppLogger
 
 object OperitNotificationStore {
     private data class Entry(
@@ -23,27 +24,39 @@ object OperitNotificationStore {
     @Volatile
     var connected = false
 
-    fun upsert(sbn: StatusBarNotification) {
-        val key = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            sbn.key
-        } else {
-            "${sbn.packageName}:${sbn.id}:${sbn.tag ?: ""}"
-        }
+    private fun keyOf(sbn: StatusBarNotification) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+        sbn.key
+    } else {
+        "${sbn.packageName}:${sbn.id}:${sbn.tag ?: ""}"
+    }
 
+    private fun entryOf(sbn: StatusBarNotification): Entry {
         val notification = sbn.notification
-        val text = extractText(notification)
-        val isOngoing = sbn.isOngoing || (notification.flags and Notification.FLAG_ONGOING_EVENT) != 0
-
-        val entry = Entry(
-            key = key,
+        return Entry(
+            key = keyOf(sbn),
             packageName = sbn.packageName ?: "",
-            text = text,
+            text = extractText(notification),
             timestamp = sbn.postTime,
-            isOngoing = isOngoing
+            isOngoing = sbn.isOngoing || (notification.flags and Notification.FLAG_ONGOING_EVENT) != 0
         )
+    }
 
+    /**
+     * The tray as the system has it now, in place of what was kept: removals while the listener was
+     * away were never told, so those entries would otherwise stay.
+     */
+    fun replaceAll(active: List<StatusBarNotification>) {
+        val fresh = active.sortedBy { it.postTime }.takeLast(200).map(::entryOf)
         synchronized(lock) {
-            entries[key] = entry
+            entries.clear()
+            fresh.forEach { entries[it.key] = it }
+        }
+    }
+
+    fun upsert(sbn: StatusBarNotification) {
+        val entry = entryOf(sbn)
+        synchronized(lock) {
+            entries[entry.key] = entry
             if (entries.size > 200) {
                 val toRemove = entries.entries.iterator().next().key
                 entries.remove(toRemove)
@@ -52,12 +65,7 @@ object OperitNotificationStore {
     }
 
     fun remove(sbn: StatusBarNotification) {
-        val key = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            sbn.key
-        } else {
-            "${sbn.packageName}:${sbn.id}:${sbn.tag ?: ""}"
-        }
-
+        val key = keyOf(sbn)
         synchronized(lock) {
             entries.remove(key)
         }
@@ -112,17 +120,17 @@ object OperitNotificationStore {
 
 class OperitNotificationListenerService : NotificationListenerService() {
     override fun onListenerConnected() {
-        OperitNotificationStore.connected = true
         OrbitNotificationHistory.listenerConnected()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            try {
-                activeNotifications?.forEach {
-                    OperitNotificationStore.upsert(it)
-                    OrbitNotificationHistory.record(this, it)
-                }
-            } catch (_: Exception) {
-            }
+        val active = try {
+            activeNotifications?.toList().orEmpty()
+        } catch (e: Exception) {
+            AppLogger.w("OperitNotificationListener", "Could not read the notifications in the tray: ${e.message}")
+            emptyList()
         }
+        // The tray is complete before anyone reads it as connected.
+        OperitNotificationStore.replaceAll(active)
+        OperitNotificationStore.connected = true
+        active.forEach { OrbitNotificationHistory.record(this, it) }
     }
 
     override fun onListenerDisconnected() {

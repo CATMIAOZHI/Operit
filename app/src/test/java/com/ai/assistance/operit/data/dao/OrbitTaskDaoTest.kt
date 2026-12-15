@@ -453,6 +453,28 @@ class OrbitTaskDaoTest {
         assertTrue(dao.pendingDeliveries("orbit").isEmpty())
     }
 
+    @Test fun `edit from an older read keeps the baseline a finished run set`() = runBlocking {
+        dao.insertTask(definition())
+        val read = checkNotNull(dao.task("task"))
+        // A run finished after the edit was read: its baseline moved without a new version.
+        dao.updateTask(read.copy(lastFingerprint = "notifications-after:9", lastObservation = "noted"))
+        assertTrue(dao.replaceDefinition(read.copy(instruction = "changed"), 1))
+        assertEquals("notifications-after:9", dao.task("task")?.lastFingerprint)
+        assertEquals("noted", dao.task("task")?.lastObservation)
+        // Read before the first check (no baseline yet), saved with new words for the same watch after it.
+        val beforeFirst = checkNotNull(dao.task("task"))
+        dao.updateTask(beforeFirst.copy(lastFingerprint = "notifications-after:12"))
+        assertTrue(dao.replaceDefinition(beforeFirst.copy(source = "https://example.com/words", lastFingerprint = ""),
+            beforeFirst.version, keepBaseline = true))
+        assertEquals("notifications-after:12", dao.task("task")?.lastFingerprint)
+        // A new source the caller starts over clears it.
+        val now = checkNotNull(dao.task("task"))
+        assertTrue(dao.replaceDefinition(now.copy(source = "https://example.org", lastFingerprint = "", lastObservation = ""), now.version,
+            keepBaseline = false))
+        assertEquals("", dao.task("task")?.lastFingerprint)
+        assertEquals("", dao.task("task")?.lastObservation)
+    }
+
     @Test fun `edit invalidates result awaiting delivery`() = runBlocking {
         dao.insertTask(definition())
         val token = checkNotNull(claim())

@@ -28,7 +28,8 @@ import org.json.JSONObject
  * What a WATCH task looks at. Phone sources wake Orbit when they change; scripts explicitly
  * choose silent or wake. Quiet checks cost no model tokens.
  *
- * - `notifications` or `notifications:<package>,<package>`: notifications now on the phone
+ * - `notifications` or `notifications:<package>,<package>`, optionally with `?match=…&skip=…`: notifications
+ *   that arrived since the last check, read from the history (see [OrbitNotificationWatch])
  * - `sms` or `sms:<sender>`: the latest received text messages
  * - `calendar` or `calendar:<days>`: calendar events in the next days (1 to 30, default 7)
  * - `reading` or `reading:<chapters>`: the book open in Legado; keeps Orbit's comments ready that many
@@ -51,7 +52,6 @@ object OrbitWatchSources {
 
     /** The source is not ready yet (the notification listener is still binding); skip this check quietly. */
     class NotReady(message: String) : IllegalStateException(message)
-    private val PACKAGE = Regex("[A-Za-z0-9_.]{1,120}")
     val SCRIPT = Regex("script:(files/hooks/[^/@?&]{1,80}\\.(sh|py))@([0-9a-f]{16})" +
         "(?:\\?proxy=([A-Za-z0-9,-]{1,400}))?(?:[?&]env=([A-Za-z0-9,-]{1,400}))?")
     fun isScript(source: String) = SCRIPT.matches(source)
@@ -100,11 +100,12 @@ object OrbitWatchSources {
             OrbitReadingWatch.parse(source)
             return
         }
+        if (OrbitNotificationWatch.isNotifications(source)) {
+            OrbitNotificationWatch.parse(source)
+            return
+        }
         val (type, arg) = split(source)
         when (type) {
-            "notifications" -> require(arg.isEmpty() || arg.split(',').all { PACKAGE.matches(it.trim()) }) {
-                "notifications:<package>,<package> takes app package names"
-            }
             "sms" -> require(arg.length <= 40) { "sms:<sender> takes a phone number or sender name" }
             "calendar" -> require(arg.isEmpty() || arg.toIntOrNull() in 1..30) { "calendar:<days> takes 1 to 30" }
             "script" -> require(SCRIPT.matches(source)) { "Create script watches with watch=script and the script text" }
@@ -122,10 +123,9 @@ object OrbitWatchSources {
         validate(source)
         val (type, arg) = split(source)
         val text = when (type) {
-            "notifications" -> notifications(context, arg)
             "sms" -> sms(context, arg)
             "calendar" -> calendar(context, arg.toIntOrNull() ?: 7)
-            else -> error("Scripts are read with readScript and reading with OrbitReadingWatch")
+            else -> error("Scripts are read with readScript, reading with OrbitReadingWatch and notifications with OrbitNotificationWatch")
         }
         if (text.length <= MAX_TEXT) return text
         // Only the head is shown, but the full-text digest rides along so a change past the cut
@@ -136,7 +136,8 @@ object OrbitWatchSources {
 
     private fun time(millis: Long) = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).format(Date(millis))
 
-    private suspend fun notifications(context: Context, packages: String): String {
+    /** Notification access is on and the listener is bound, so notifications are being kept right now. */
+    suspend fun ensureNotificationsReadable(context: Context) {
         check(context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)) {
             context.getString(R.string.orbit_watch_needs_notifications)
         }
@@ -144,12 +145,6 @@ object OrbitWatchSources {
         // If it cannot be brought back, skip this check quietly instead of reporting an empty tray as a
         // change or the task as failed.
         if (!awaitNotificationListener(context)) throw NotReady(context.getString(R.string.orbit_watch_notifications_starting))
-        val wanted = packages.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-        return OperitNotificationStore.snapshot(200, includeOngoing = false)
-            .filter { it.packageName != context.packageName && (wanted.isEmpty() || it.packageName in wanted) }
-            .take(50)
-            .joinToString("\n") { "[${time(it.timestamp)}] ${it.packageName}: ${it.text.replace('\n', ' ').take(500)}" }
-            .ifEmpty { "(no notifications)" }
     }
 
     private fun granted(context: Context, permission: String) =
