@@ -283,7 +283,7 @@ internal fun Flow<OrbitRunStatus?>.holdOrbitStatuses(): Flow<OrbitRunStatus?> =
 internal fun orbitToolStatus(names: List<String>): OrbitRunStatus {
     val tools = names.map { it.trim().substringAfterLast(':').lowercase() }
     if (tools.all { it == "wait_agent" || it == "task" }) return OrbitRunStatus(R.string.orbit_run_wait_agents)
-    val first = tools.firstNotNullOfOrNull(::toolNameResource)
+    val first = tools.firstNotNullOfOrNull(::orbitToolNameRes)
     return when {
         first == null && tools.size == 1 -> OrbitRunStatus(R.string.orbit_activity_tool)
         first == null -> OrbitRunStatus(R.string.orbit_run_calling_count, count = tools.size)
@@ -294,9 +294,13 @@ internal fun orbitToolStatus(names: List<String>): OrbitRunStatus {
 
 // ExecutingTool supplies resolved names, not localized titles. Never show a package or tool id.
 @StringRes
-private fun toolNameResource(name: String): Int? = when {
+internal fun orbitToolNameRes(name: String): Int? = when {
     CollaborationTools.isCollaborationTool(name) -> R.string.orbit_dev_chats_subagents
     name == "visit_web" || name == "fetch_page" -> R.string.toolreg_visit_web_desc
+    name == "orbit_read_web" -> R.string.toolreg_visit_web_desc
+    name == "orbit_write_artifact" -> R.string.orbit_run_write_file
+    name == "orbit_wait_for_user" -> R.string.orbit_step_wait_user
+    name == "orbit_review_read" -> R.string.orbit_step_review_read
     "browser" in name || "web_session" in name -> R.string.orbit_browser_card_title
     name == "search_weather" -> R.string.tool_weather
     name == "search_chat_history" || name == "orbit_chat" -> R.string.chat_records_label
@@ -316,6 +320,10 @@ private fun toolNameResource(name: String): Int? = when {
     name == "get_time" || name == "get_current_date" -> R.string.workflow_time_label
     name == "device_info" || name == "orbit_device" -> R.string.device_info
     name == "orbit_task" -> R.string.orbit_profile_tab_activity
+    name == "orbit_goal" || name == "orbit_goals" -> R.string.orbit_tab_goals
+    name == "orbit_feed" -> R.string.orbit_tab_feed
+    name == "orbit_idea" -> R.string.orbit_tab_ideas
+    name == "orbit_tracking" -> R.string.orbit_tracking_section
     name == "orbit_voice" -> R.string.orbit_find_voice
     name == "orbit_models" -> R.string.orbit_models_title
     name.startsWith("orbit_calendar") -> R.string.orbit_phone_calendar

@@ -29,6 +29,8 @@ internal data class OrbitSubagentRecord(
      * the activity list counts it. Null elsewhere, where any listed agent still running counts.
      */
     val workingHere: Boolean? = null,
+    /** The first line of the task it was handed; empty before it was read. */
+    val task: String = "",
 ) {
     val name: String get() = path.substringAfterLast('/').ifBlank { run.title }
     /** Who started a nested agent, like browse_github for /root/browse_github/read_issue; empty for /root's own. */
@@ -190,18 +192,20 @@ internal object OrbitSubagents {
             val steps: List<OrbitSubagentStep> = emptyList(),
             val stepCount: Int = 0,
             val result: String = "",
+            val task: String = "",
         ) {
             fun append(reply: ChatMessage): Summary {
                 val executions = parsePersistedToolExecutions(reply.content).toSortedMap()
                 val latest = executions.values.asSequence()
                     .drop((executions.size - SHOWN_STEPS).coerceAtLeast(0))
-                    .map { OrbitSubagentStep(it.toolName.ifBlank { "tool" }, it.success, line(it.resultText)) }
+                    .map { OrbitSubagentStep(it.toolName.ifBlank { "tool" }, it.success, stepLine(it.resultText)) }
                     .toList()
                 val said = OrbitSpeech.words(reply.content, "")
                 return Summary(
                     (steps + latest).takeLast(SHOWN_STEPS),
                     stepCount + executions.size,
                     if (said.isNotBlank()) line(said) else result,
+                    task,
                 )
             }
         }
@@ -229,6 +233,12 @@ internal object OrbitSubagents {
                     run.childChatId, after, MESSAGE_BATCH_SIZE, throwOnError = true,
                 )
                 for (reply in messages) {
+                    // The first message is the task it was handed.
+                    if (reply.sender == "user" && summary.task.isEmpty()) {
+                        summary = summary.copy(task = line(payload(reply.content)).ifBlank { "…" })
+                        beforeLastReply = beforeLastReply.copy(task = summary.task)
+                        continue
+                    }
                     if (reply.sender != "ai") continue
                     beforeLastReply = summary
                     summary = summary.append(reply)
@@ -237,10 +247,42 @@ internal object OrbitSubagents {
                 if (messages.isNotEmpty()) after = messages.last().timestamp
                 if (messages.size < MESSAGE_BATCH_SIZE) break
             }
-            val record = OrbitSubagentRecord(run, pathOf(run), summary.steps, summary.stepCount, summary.result)
+            val record = OrbitSubagentRecord(run, pathOf(run), summary.steps, summary.stepCount, summary.result,
+                task = summary.task)
             entries[run.id] = Entry(record, beforeLastReply, lastReplyTimestamp, after)
             return record
         }
+    }
+
+    /**
+     * Every tool a piece of work called, oldest first, as lines a person can read; the background
+     * run's own "save the result" call is left out, its result is shown on its own.
+     * [cache] keeps each message's steps, so a record read again while it runs parses only what changed.
+     */
+    suspend fun workSteps(messages: List<ChatMessage>, cache: StepCache = StepCache()): List<OrbitSubagentStep> =
+        withContext(Dispatchers.Default) {
+            val seen = HashSet<String>()
+            val steps = messages.withIndex().filter { it.value.sender == "ai" }.flatMap { (index, message) ->
+                val key = "${message.timestamp}:$index"
+                seen += key
+                val hash = message.content.hashCode()
+                cache.byMessage[key]?.takeIf { it.first == hash }?.second
+                    ?: parsePersistedToolExecutions(message.content).toSortedMap().values
+                        .filter { it.toolName.substringAfterLast(':') != com.ai.assistance.operit.features.orbit.OrbitTaskRunner.FINISH }
+                        .map { OrbitSubagentStep(it.toolName.ifBlank { "tool" }, it.success, stepLine(it.resultText)) }
+                        .also { cache.byMessage[key] = hash to it }
+            }
+            cache.byMessage.keys.retainAll(seen)
+            steps
+        }
+
+    /** Each message's steps by its place in the record, with the hash of the text they came from. */
+    class StepCache { internal val byMessage = HashMap<String, Pair<Int, List<OrbitSubagentStep>>>() }
+
+    /** The first line of what a tool returned; data (JSON) is left to the full record, where it can be read whole. */
+    private fun stepLine(result: String): String {
+        val start = result.trimStart().take(1)
+        return if (start == "{" || start == "[") "" else line(result)
     }
 
     private fun isWorker(run: SubagentRunEntity) = run.externalOwnerType in OWNERS &&
@@ -313,5 +355,8 @@ internal object OrbitSubagents {
         envelope.find(content)?.let { content.substring(it.range.last + 1) } ?: content
 
     private fun line(text: String): String =
-        OrbitWork.listLine(text).let { if (it.length > LINE_LENGTH) it.take(LINE_LENGTH).trimEnd() + "…" else it }
+        // Only the start of a long text can make the line; the rest is not cleaned up for nothing.
+        OrbitWork.listLine(text.take(LINE_SOURCE)).let { if (it.length > LINE_LENGTH) it.take(LINE_LENGTH).trimEnd() + "…" else it }
+
+    private const val LINE_SOURCE = 2_000
 }
