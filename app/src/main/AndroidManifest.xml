@@ -620,6 +620,10 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".features.orbit.OrbitTaskAlarmReceiver"
+            android:exported="false" />
+
         <!-- Voice Interaction Service for system default assistant -->
         <service
             android:name=".services.assistant.OperitVoiceInteractionService"

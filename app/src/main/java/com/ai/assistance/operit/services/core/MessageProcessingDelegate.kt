@@ -1153,6 +1153,17 @@ class MessageProcessingDelegate(
         sendJob.invokeOnCompletion {
             turnOptions.replacedUserMessage?.stored?.complete(false)
             perfStart.reportIfUnused(it)
+            // A stop landing while the reply is being saved skips the turn's own end signal; whoever
+            // waits on this turn (an Orbit task) must still hear it ended. A turn already ended is left alone.
+            turnOptions.turnId?.let { turnId ->
+                onTurnTerminated(
+                    if (it == null || it is kotlinx.coroutines.CancellationException) {
+                        ChatTurnTerminalSignal.Cancelled(turnId = turnId, chatId = chatId)
+                    } else {
+                        ChatTurnTerminalSignal.Failed(turnId = turnId, chatId = chatId, error = it.message ?: it.javaClass.simpleName)
+                    }
+                )
+            }
         }
         synchronized(chatRuntime) {
             chatRuntime.sendJob = sendJob

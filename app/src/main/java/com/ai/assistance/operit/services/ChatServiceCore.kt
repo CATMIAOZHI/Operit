@@ -559,6 +559,9 @@ class ChatServiceCore(
             messageCoordinationDelegate.isPreparingModel(chatId) ||
             isSummarizingChat(chatId)
 
+    /** A summary of [chatId] waits behind another chat's, or its reply waits to go on after one. */
+    fun hasQueuedSummaryWork(chatId: String): Boolean = messageCoordinationDelegate.hasQueuedSummaryWork(chatId)
+
     /** A send to [chatId] is still choosing and loading its model; its user row is not in yet. */
     fun isPreparingModel(chatId: String): Boolean = messageCoordinationDelegate.isPreparingModel(chatId)
 

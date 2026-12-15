@@ -296,6 +296,13 @@ class MessageCoordinationDelegate(
     /** A send to [chatId] is still choosing and loading its model; another send is refused until then. */
     fun isPreparingModel(chatId: String): Boolean = pendingModelPreparationByChatId.containsKey(chatId)
 
+    /**
+     * A summary of [chatId] still waits behind another chat's, or its reply waits to go on after one.
+     * A new turn would cancel both, so the chat is not free for one yet.
+     */
+    fun hasQueuedSummaryWork(chatId: String): Boolean =
+        queuedSummaries.containsKey(chatId) || pendingAutoContinuationByChatId.containsKey(chatId)
+
     init {
         ensureNonFatalErrorCollectorStarted()
     }
