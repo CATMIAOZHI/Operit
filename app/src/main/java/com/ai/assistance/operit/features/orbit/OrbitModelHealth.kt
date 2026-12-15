@@ -71,18 +71,35 @@ internal object OrbitModelHealth {
         seesImages: suspend (OrbitModelRef) -> Boolean): List<String> =
         choices(settings, summaries, seesImages).filter { (_, ref) -> !valid(ref, summaries) }.map { it.first }.distinct()
 
-    suspend fun broken(context: Context, settings: OrbitModelSettings, summaries: List<ModelConfigSummary>): List<String> {
-        val configs = ModelConfigManager(context)
-        return broken(settings, summaries) { seesImages(configs, it) }
+    /**
+     * Roles that must see images but whose model, still there, cannot (its image ability turned
+     * off after it was chosen), where [OrbitModels.mappingForOrbit] then refuses: an image function
+     * chosen in advanced mode, and the multimodal model while it is turned to.
+     */
+    suspend fun blind(settings: OrbitModelSettings, summaries: List<ModelConfigSummary>,
+        seesImages: suspend (OrbitModelRef) -> Boolean): List<String> {
+        val explicit = if (!settings.advanced) emptyList() else
+            listOf(FunctionType.IMAGE_RECOGNITION, FunctionType.UI_CONTROLLER).mapNotNull { function ->
+                settings.overrides[function.name]?.takeIf { valid(it, summaries) && !seesImages(it) }?.let { function.name }
+            }
+        val multimodal = settings.multimodal?.takeIf {
+            valid(it, summaries) && needsMultimodal(settings, summaries, seesImages) && !seesImages(it)
+        }?.let { MULTIMODAL }
+        return explicit + listOfNotNull(multimodal)
     }
 
     /**
      * What stops an Orbit's models from working: the main or assistant model never chosen
-     * ([missing]), and the roles whose model is gone ([broken]). The multimodal model left unchosen
-     * is not counted: it is only needed for pictures, and many never choose one.
+     * ([missing]), the roles whose model is gone ([broken]), and those whose model can no longer
+     * see the images they are for ([blind]). The multimodal model left unchosen is not counted: it
+     * is only needed for pictures, and many never choose one.
      */
-    data class Status(val missing: List<String> = emptyList(), val broken: List<String> = emptyList()) {
-        val ok get() = missing.isEmpty() && broken.isEmpty()
+    data class Status(
+        val missing: List<String> = emptyList(),
+        val broken: List<String> = emptyList(),
+        val blind: List<String> = emptyList(),
+    ) {
+        val ok get() = missing.isEmpty() && broken.isEmpty() && blind.isEmpty()
     }
 
     fun missing(settings: OrbitModelSettings): List<String> =
@@ -104,7 +121,12 @@ internal object OrbitModelHealth {
         val configs = ModelConfigManager(app)
         return combine(OrbitModelPreferences(app).observe(orbitId), configs.configSummariesFlow) { settings, summaries ->
             if (settings == null) Status()
-            else Status(missing(settings), broken(settings, summaries) { seesImages(configs, it) })
+            else {
+                // Each model's configuration is read once per check.
+                val seen = HashMap<OrbitModelRef, Boolean>()
+                val sees: suspend (OrbitModelRef) -> Boolean = { ref -> seen[ref] ?: seesImages(configs, ref).also { seen[ref] = it } }
+                Status(missing(settings), broken(settings, summaries, sees), blind(settings, summaries, sees))
+            }
         }.onEach { lastKnown[orbitId] = it }
             .distinctUntilChanged()
             .flowOn(Dispatchers.Default)

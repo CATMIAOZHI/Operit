@@ -33,13 +33,18 @@ import com.ai.assistance.operit.features.orbit.OrbitModelHealth
 internal fun OrbitModelWarning(status: OrbitModelHealth.Status, onOpenModels: () -> Unit) {
     if (status.ok) return
     val context = LocalContext.current
-    val missing = OrbitModelHealth.roles(context, status.missing)
-    val broken = OrbitModelHealth.roles(context, status.broken)
-    val text = when {
-        status.missing.isEmpty() -> stringResource(R.string.orbit_model_warning_broken, broken)
-        status.broken.isEmpty() -> stringResource(R.string.orbit_model_warning_missing, missing)
-        else -> stringResource(R.string.orbit_model_warning_both, missing, broken)
-    }
+    // "还没选主模型，辅助模型已失效，多模态模型不能看图，点这里重新选择": only the parts that apply.
+    val parts = listOf(
+        R.string.orbit_model_warning_missing to status.missing,
+        R.string.orbit_model_warning_broken to status.broken,
+        R.string.orbit_model_warning_blind to status.blind,
+    ).filter { it.second.isNotEmpty() }
+        .map { (format, roles) -> stringResource(format, OrbitModelHealth.roles(context, roles)) }
+    // Only never chosen: chosen for the first time, not again.
+    val fix = if (status.broken.isEmpty() && status.blind.isEmpty()) R.string.orbit_model_warning_choose
+        else R.string.orbit_model_warning_fix
+    val text = (parts + stringResource(fix))
+        .joinToString(stringResource(R.string.orbit_model_warning_separator))
     // The header's working line draws into its 22dp bottom margin; with large text it runs past
     // it, so the warning starts below one such line whether Orbit works or not, and never moves.
     val workingLine = with(LocalDensity.current) { MaterialTheme.typography.labelSmall.lineHeight.toDp() }
