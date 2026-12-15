@@ -452,7 +452,9 @@ object OrbitTaskRunner {
                     val left = timeoutMinutes * 60_000L - (SystemClock.elapsedRealtime() - runStart)
                     if (wakeOrbit(context, orbit, state, task, checkpoint, left) == OrbitWake.Told.BUSY) {
                         // The user is talking with Orbit; it hears about the task once the chat is quiet.
-                        dao.defer(token, System.currentTimeMillis() + BUSY_RETRY_MS, boot,
+                        val retryAt = System.currentTimeMillis() + BUSY_RETRY_MS
+                        OrbitTaskScheduler.markBusyRetry(token.eventId, retryAt)
+                        dao.defer(token, retryAt, boot,
                             System.currentTimeMillis(), SystemClock.elapsedRealtime())
                         deferred = true
                     }

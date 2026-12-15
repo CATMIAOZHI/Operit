@@ -53,6 +53,8 @@
     <string name="orbit_phone_location_note">Get your current location. Arrival and departure reminders also require precise and background location access when used.</string>
     <string name="orbit_phone_battery">Battery optimization</string>
     <string name="orbit_phone_battery_note">Allow the app to run without battery optimization to help background tasks continue</string>
+    <string name="orbit_phone_alarm">On-time wake-up</string>
+    <string name="orbit_phone_alarm_note">Lets scheduled tasks start on time while the phone is locked and asleep. Usually allowed once battery optimization is off</string>
     <string name="orbit_phone_keep_alive">Background keep-alive</string>
     <string name="orbit_phone_keep_alive_note">Enable the Orbit foreground service to keep background tasks running</string>
     <string name="orbit_phone_checking">Checking</string>
