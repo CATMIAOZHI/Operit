@@ -139,7 +139,7 @@ class OrbitTaskDaoTest {
         assertEquals(1, dao.recordChatDecision(token.id, token.generation, token.owner, decision))
         assertEquals(decision, dao.run(token.id)?.decision)
         assertEquals(0, dao.recordChatDecision(token.id, token.generation, token.owner, "overwritten"))
-        assertTrue(dao.observeActivity("orbit").first().isEmpty())
+        assertTrue(dao.observeActivity("orbit", 200).first().isEmpty())
     }
 
     @Test fun `a silent hook cannot wake a model through its follow-on tasks`() = runBlocking {
