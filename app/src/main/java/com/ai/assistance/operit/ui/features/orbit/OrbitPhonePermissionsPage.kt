@@ -61,6 +61,8 @@ private enum class PhonePermission(
     LOCATION(R.string.orbit_phone_location, R.string.orbit_phone_location_note, "map-pin",
         listOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)),
     BATTERY(R.string.orbit_phone_battery, R.string.orbit_phone_battery_note, "battery"),
+    /** Exact alarms wake the phone for a task's time; leaving battery optimization usually allows them too. */
+    ALARM(R.string.orbit_phone_alarm, R.string.orbit_phone_alarm_note, "alarm-clock"),
     OVERLAY(R.string.orbit_permission_name_overlay, R.string.orbit_overlay_card_note, "layers"),
     ACCESSIBILITY(R.string.orbit_permission_name_accessibility, R.string.orbit_accessibility_card_note, "accessibility"),
 }
@@ -68,7 +70,9 @@ private enum class PhonePermission(
 @Composable
 internal fun OrbitPhonePermissionsPage(onBack: () -> Unit, onOpenDeviceAccess: (() -> Unit)? = null) {
     PhonePermissionsPage(
-        entries = PhonePermission.entries.filter { it != PhonePermission.NOTIFY },
+        entries = PhonePermission.entries.filter {
+            it != PhonePermission.NOTIFY && (it != PhonePermission.ALARM || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+        },
         title = R.string.orbit_phone_permissions,
         help = R.string.orbit_phone_permissions_note,
         includeKeepAlive = true,
@@ -224,6 +228,9 @@ private fun PhonePermissionsPage(
             PhonePermission.NOTIFY -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName)
             PhonePermission.NOTIFICATION_READ -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
             PhonePermission.BATTERY -> Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+            PhonePermission.ALARM -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${app.packageName}"))
+            } else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))
             PhonePermission.OVERLAY -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${app.packageName}"))
             PhonePermission.ACCESSIBILITY -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
             else -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))
@@ -374,6 +381,8 @@ private fun PhonePermission.granted(context: Context): Boolean = when (this) {
     PhonePermission.NOTIFY -> NotificationManagerCompat.from(context).areNotificationsEnabled()
     PhonePermission.NOTIFICATION_READ -> context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
     PhonePermission.BATTERY -> context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+    PhonePermission.ALARM -> Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+        context.getSystemService(android.app.AlarmManager::class.java).canScheduleExactAlarms()
     PhonePermission.OVERLAY -> Settings.canDrawOverlays(context)
     PhonePermission.ACCESSIBILITY -> OrbitPermissionCards.accessibilityState(context).ready
     PhonePermission.LOCATION -> permissions.any { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }

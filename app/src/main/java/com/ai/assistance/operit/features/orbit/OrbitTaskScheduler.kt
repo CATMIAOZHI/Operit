@@ -33,8 +33,18 @@ object OrbitTaskScheduler {
     private var retryAt = 0L
     private const val BUSY_LANE_SAFETY_WAKE_MS = 30 * 60_000L
     private const val ALARM_REQUEST = 0x0B17
-    /** A wake-up this close is left to WorkManager alone; the exact alarm is for the ones a sleeping phone would put off. */
-    private const val ALARM_MIN_DELAY_MS = 60_000L
+    /**
+     * Events put back a minute for a busy chat, with the time they were put back to. The phone is in
+     * use then, and an exact alarm each minute would only use up the ones the next task needs; any
+     * other put-off (a digest morning, a failed read) keeps its alarm. Kept in memory: after a
+     * restart such an event simply gets an alarm again.
+     */
+    private val busyRetries = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private const val BUSY_MARK_KEEP_MS = 10 * 60_000L
+
+    fun markBusyRetry(eventId: String, dueAt: Long) {
+        busyRetries[eventId] = dueAt
+    }
     /**
      * One reschedule at a time: each reads the tasks and then sets or cancels the single wake-up, so
      * an older read finishing last could cancel or postpone a wake-up a newer task needs.
@@ -67,6 +77,9 @@ object OrbitTaskScheduler {
         val tasks = repo.dao.activeTasks(active.id)
         val now = System.currentTimeMillis()
         var due: Long? = null
+        // A task's own time (or the time its event was put back to): the exact alarm wakes the phone
+        // for that. Retries, reports and safety checks only use WorkManager.
+        var taskDue: Long? = null
         for (task in tasks) {
             if (task.goalId.isNotEmpty() && repo.dao.goalState(task.goalId) != "ACTIVE") continue
             if (OrbitTaskRepository.prechecked(task) && repo.dao.hasPendingResult(task.id)) continue
@@ -90,7 +103,11 @@ object OrbitTaskScheduler {
                 continue
             }
             due = minOf(due ?: retryAt, retryAt)
+            if (run == null && (event == null || busyRetries[event.id] != event.dueAt)) taskDue = minOf(taskDue ?: retryAt, retryAt)
         }
+        // A mark whose time is long past is done with; one written meanwhile is newer and stays,
+        // as only the value read is removed.
+        for ((id, at) in busyRetries) if (at < now - BUSY_MARK_KEEP_MS) busyRetries.remove(id, at)
         // A waiting task's request an older build let Orbit leave out asks again; it is then posted
         // as a message, so this happens once.
         repo.dao.reopenUntoldWaitingRequestsIfAny(active.id)
@@ -114,7 +131,8 @@ object OrbitTaskScheduler {
             .build()
         manager.enqueueUniqueWork(WAKE,
             if (restore && !zoneChanged) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE, request)
-        setExactAlarm(context, if (delay >= ALARM_MIN_DELAY_MS) now + delay else null)
+        // Not sooner than WorkManager's own wake-up; one due right now is started by that at once.
+        setExactAlarm(context, taskDue?.let { maxOf(it, now + if (fromWorker) 15_000 else 0) }?.takeIf { it > now })
     }
 
     /** Nothing is waiting: an old retry or alarm would only start the service for nothing. */
@@ -131,9 +149,10 @@ object OrbitTaskScheduler {
         PendingIntent.FLAG_IMMUTABLE or if (create) PendingIntent.FLAG_UPDATE_CURRENT else PendingIntent.FLAG_NO_CREATE)
 
     /**
-     * WorkManager's wake-up may come much later while the phone sleeps. When the user allows exact
-     * alarms, one also goes off at [at] (null: none); both only call [wake], which is safe to repeat.
-     * Without that permission the WorkManager wake-up stands alone, as before.
+     * WorkManager's wake-up may come much later while the phone sleeps: nothing in the process,
+     * kept alive or not, runs while the CPU sleeps. An exact alarm at [at] (null: none) wakes it for
+     * the next task. Orbit asks to be left out of battery optimization, which also allows exact alarms;
+     * without either, the WorkManager wake-up stands alone. Both only call [wake], safe to repeat.
      */
     private fun setExactAlarm(context: Context, at: Long?) {
         val alarms = context.getSystemService(AlarmManager::class.java) ?: return
@@ -205,8 +224,34 @@ class OrbitTimeZoneReceiver : BroadcastReceiver() {
 
 class OrbitTimeZoneWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
+        // Woken by a broadcast before the app's data migration has finished: the data is not open yet.
+        if (!com.ai.assistance.operit.core.application.OperitApplication.isMainDataAccessAllowed(applicationContext)) {
+            return Result.retry()
+        }
         OrbitTaskScheduler.reschedule(applicationContext)
         return Result.success()
+    }
+}
+
+/**
+ * The exact alarm is gone after a restart or an update, and a changed clock moves when it should go
+ * off; once exact alarms are allowed it can be set at all. Each sets the next wake-up again without
+ * the user opening the app.
+ */
+class OrbitScheduleRestoreReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action !in ACTIONS) return
+        WorkManager.getInstance(context).enqueueUniqueWork("orbit_schedule_restore", ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<OrbitTimeZoneWorker>().build())
+    }
+
+    private companion object {
+        val ACTIONS = setOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIME_CHANGED,
+            AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED,
+        )
     }
 }
 

@@ -53,6 +53,8 @@
     <string name="orbit_phone_location_note">获取当前位置。到达或离开地点的提醒，还需在使用时授权精确位置和后台位置。</string>
     <string name="orbit_phone_battery">电池优化</string>
     <string name="orbit_phone_battery_note">允许应用不受电池优化限制，帮助后台任务持续运行</string>
+    <string name="orbit_phone_alarm">准点唤醒</string>
+    <string name="orbit_phone_alarm_note">手机锁屏休眠时，定时任务也能按时开始。关闭电池优化后通常会自动允许</string>
     <string name="orbit_phone_keep_alive">后台保活</string>
     <string name="orbit_phone_keep_alive_note">启用 Orbit 的前台服务，维持后台任务运行</string>
     <string name="orbit_phone_checking">检查中</string>
