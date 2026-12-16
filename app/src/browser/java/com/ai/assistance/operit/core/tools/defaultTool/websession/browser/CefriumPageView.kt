@@ -49,6 +49,10 @@ internal class CefriumPageView(context: Context, private val page: CefriumBrowse
     /** A tiny copy of this tab's own last picture bridges the asynchronous repaint after resume. */
     private class Preview(val width: Int, val height: Int, val pixels: IntArray)
     private var preview: Preview? = null
+    /** Asks again for a real frame while the page is on screen but only its tiny copy is drawn. */
+    private var frameRetries = 0
+    private var frameRetryPending = false
+    private val frameRetry = Runnable { retryFrame() }
 
     private var editable = false
     private var fieldType = ""
@@ -88,7 +92,12 @@ internal class CefriumPageView(context: Context, private val page: CefriumBrowse
         val seen = isSeen()
         if (seen == wasSeen) return
         wasSeen = seen
-        if (seen) page.devTools.requestFrame() else if (!capturing) parkFrames()
+        stopFrameRetry()
+        if (seen) {
+            page.devTools.requestFrame()
+            // Shown again by a parent's alpha, the view may not redraw: the retry starts here too.
+            if (frame == null) scheduleFrameRetry()
+        } else if (!capturing) parkFrames()
     }
 
     fun requestVisibleFrame() {
@@ -140,6 +149,7 @@ internal class CefriumPageView(context: Context, private val page: CefriumBrowse
         if (seen) {
             frameWasVisible = true
             preview = null
+            if (frameRetryPending || frameRetries != 0) stopFrameRetry()
         }
         signalFrameReady()
         invalidate()
@@ -194,6 +204,9 @@ internal class CefriumPageView(context: Context, private val page: CefriumBrowse
         super.onDraw(canvas)
         val bitmap = frame
         if (bitmap == null) {
+            // On screen with no frame of its own: a frame asked for on the way may never have
+            // come (the page was still asleep, or not yet seen), so it is asked for again.
+            if (frameRetries == 0 && isSeen()) scheduleFrameRetry()
             val last = preview ?: return
             val save = canvas.save()
             canvas.scale(width.toFloat() / last.width, height.toFloat() / last.height)
@@ -219,6 +232,31 @@ internal class CefriumPageView(context: Context, private val page: CefriumBrowse
             )
             canvas.drawBitmap(popup, null, dst, framePaint)
         }
+    }
+
+    /** Queues one retry unless one is already waiting; redraws never push it back. */
+    private fun scheduleFrameRetry() {
+        if (frameRetryPending) return
+        frameRetryPending = true
+        postDelayed(frameRetry, FRAME_RETRY_MS)
+    }
+
+    private fun stopFrameRetry() {
+        if (frameRetryPending) removeCallbacks(frameRetry)
+        frameRetryPending = false
+        frameRetries = 0
+    }
+
+    private fun retryFrame() {
+        frameRetryPending = false
+        if (page.isClosed || frame != null || !isSeen()) {
+            frameRetries = 0
+            return
+        }
+        if (++frameRetries > FRAME_RETRY_LIMIT) return
+        page.wakeForScreen()
+        page.devTools.requestFrame()
+        scheduleFrameRetry()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -249,6 +287,7 @@ internal class CefriumPageView(context: Context, private val page: CefriumBrowse
         page.setDialogActivity(null)
         super.onDetachedFromWindow()
         wasSeen = false
+        stopFrameRetry()
         if (!capturing) parkFrames()
     }
 
@@ -267,6 +306,7 @@ internal class CefriumPageView(context: Context, private val page: CefriumBrowse
     }
 
     fun release() {
+        stopFrameRetry()
         dismissQuickMenu()
         hideKeyboard()
         captureReady?.countDown()
@@ -571,6 +611,9 @@ internal class CefriumPageView(context: Context, private val page: CefriumBrowse
 
     private companion object {
         val FRAME_AVAILABLE = CountDownLatch(0)
+        const val FRAME_RETRY_MS = 400L
+        /** About eight seconds: past that the page is not drawing at all, and a reload is up to the user. */
+        const val FRAME_RETRY_LIMIT = 20
         const val TOUCH_DOWN = 0
         const val TOUCH_UP = 1
         const val TOUCH_MOVE = 2
