@@ -2446,7 +2446,7 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
             onProfileRefused: () -> Unit,
             configure: (WebView) -> WebView
     ): WebView {
-        return WebView(context).apply {
+        return com.ai.assistance.operit.features.orbit.proxy.OrbitWebView(context).apply {
             // The caller's own logins, set before anything loads. A WebView that cannot keep an
             // Orbit's logins apart loads nothing rather than fall back to the main app's.
             val profileApplied =

@@ -500,6 +500,7 @@ internal object VoicePlayback {
                     rememberDuration(url, length)
                 }
                 state.value = VoiceNow(url, next.playWhenReady, next.isPlaying, length)
+                com.ai.assistance.operit.api.voice.SpeechLevel.mediaPlaying(next.isPlaying)
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -523,6 +524,7 @@ internal object VoicePlayback {
 
     fun stop() {
         player?.let { runCatching { it.stop(); it.release() } }
+        com.ai.assistance.operit.api.voice.SpeechLevel.mediaPlaying(false)
         player = null
         owner = null
         pendingSeek = null

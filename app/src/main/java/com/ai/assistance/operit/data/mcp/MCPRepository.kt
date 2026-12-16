@@ -652,7 +652,7 @@ class MCPRepository private constructor(private val context: Context) {
         AppLogger.d(TAG, "从 GitHub API 获取仓库信息: $apiUrl")
         try {
             val url = URL(apiUrl)
-            val connection = url.openConnection() as HttpURLConnection
+            val connection = com.ai.assistance.operit.features.orbit.proxy.OrbitNet.openConnection(url) as HttpURLConnection
             connection.requestMethod = "GET"
             connection.setRequestProperty("Accept", "application/vnd.github.v3+json")
             connection.connectTimeout = CONNECT_TIMEOUT
@@ -694,7 +694,7 @@ class MCPRepository private constructor(private val context: Context) {
         
         try {
             val url = URL(zipUrl)
-            val connection = url.openConnection() as HttpURLConnection
+            val connection = com.ai.assistance.operit.features.orbit.proxy.OrbitNet.openConnection(url) as HttpURLConnection
             connection.connectTimeout = CONNECT_TIMEOUT
             connection.readTimeout = READ_TIMEOUT
             connection.doInput = true

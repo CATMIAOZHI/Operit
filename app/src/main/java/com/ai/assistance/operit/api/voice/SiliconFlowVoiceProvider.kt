@@ -289,7 +289,7 @@ class SiliconFlowVoiceProvider(
 
             // 发送HTTP请求
             val url = URL(API_URL)
-            val connection = url.openConnection() as HttpURLConnection
+            val connection = com.ai.assistance.operit.features.orbit.proxy.OrbitNet.openConnection(url) as HttpURLConnection
             connection.requestMethod = "POST"
             connection.setRequestProperty("Authorization", "Bearer $apiKey")
             connection.setRequestProperty("Content-Type", "application/json")

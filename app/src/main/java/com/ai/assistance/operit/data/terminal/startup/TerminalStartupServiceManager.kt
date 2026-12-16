@@ -1184,7 +1184,15 @@ class TerminalStartupServiceManager private constructor(context: Context) {
             // The shared endpoint probe always gets its full work budget. Individual startup and
             // monitor callers only bound how long they wait for that same Future.
             val deadline = SystemClock.elapsedRealtime() + TCP_CONNECT_TIMEOUT_MS
-            InetAddress.getAllByName(host).any { address ->
+            // With Orbit Proxy on, a health check only knocks on this phone itself, at addresses
+            // made here: anything else, or any name lookup, would go out directly.
+            val addresses =
+                if (com.ai.assistance.operit.features.orbit.proxy.OrbitNet.active) {
+                    loopbackAddresses(host) ?: return@runBlockingProbeWithTimeout false
+                } else {
+                    InetAddress.getAllByName(host).toList()
+                }
+            addresses.any { address ->
                 val remainingMs = deadline - SystemClock.elapsedRealtime()
                 if (remainingMs <= 0L) {
                     false
@@ -1201,6 +1209,24 @@ class TerminalStartupServiceManager private constructor(context: Context) {
                 }
             }
         } ?: false
+
+    /** [host] as loopback addresses, without a lookup; null when it is not this phone itself. */
+    private fun loopbackAddresses(host: String): List<InetAddress>? {
+        val target = host.trim().removePrefix("[").removeSuffix("]")
+        val v4 = byteArrayOf(127, 0, 0, 1)
+        val v6 = ByteArray(16).also { it[15] = 1 }
+        if (target.equals("localhost", ignoreCase = true)) {
+            return listOf(InetAddress.getByAddress("localhost", v4), InetAddress.getByAddress("localhost", v6))
+        }
+        if (target == "::1" || target == "0:0:0:0:0:0:0:1") return listOf(InetAddress.getByAddress(v6))
+        val parts = target.split('.')
+        if (parts.size != 4 || parts[0] != "127") return null
+        val bytes = parts.map { part ->
+            if (part.isEmpty() || part.length > 3 || part.any { !it.isDigit() }) return null
+            part.toInt().takeIf { it in 0..255 }?.toByte() ?: return null
+        }
+        return listOf(InetAddress.getByAddress(bytes.toByteArray()))
+    }
 
     private fun shellQuote(value: String): String = "'${value.replace("'", "'\"'\"'")}'"
 

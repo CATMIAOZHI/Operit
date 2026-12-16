@@ -110,7 +110,7 @@ class GithubReleaseUtil(private val context: Context) {
             return try {
                 var conn: HttpURLConnection? = null
                 try {
-                    conn = URL(url).openConnection() as HttpURLConnection
+                    conn = com.ai.assistance.operit.features.orbit.proxy.OrbitNet.openConnection(URL(url)) as HttpURLConnection
                     conn.instanceFollowRedirects = true
                     conn.connectTimeout = timeoutMs
                     conn.readTimeout = timeoutMs

@@ -432,7 +432,7 @@ private suspend fun saveImageFromUrl(context: Context, imageUrl: String): Boolea
                     uri?.let { imageUri ->
                         context.contentResolver.openOutputStream(imageUri)?.use { outputStream ->
                             // 下载图片
-                            val connection = java.net.URL(imageUrl).openConnection()
+                            val connection = com.ai.assistance.operit.features.orbit.proxy.OrbitNet.openConnection(java.net.URL(imageUrl))
                             connection.connect()
                             connection.getInputStream().use { input -> input.copyTo(outputStream) }
                             return@withContext true
@@ -449,7 +449,7 @@ private suspend fun saveImageFromUrl(context: Context, imageUrl: String): Boolea
                     val imageFile = File(markdownDir, fileName)
                     FileOutputStream(imageFile).use { outputStream ->
                         // 下载图片
-                        val connection = java.net.URL(imageUrl).openConnection()
+                        val connection = com.ai.assistance.operit.features.orbit.proxy.OrbitNet.openConnection(java.net.URL(imageUrl))
                         connection.connect()
                         connection.getInputStream().use { input -> input.copyTo(outputStream) }
                         return@withContext true

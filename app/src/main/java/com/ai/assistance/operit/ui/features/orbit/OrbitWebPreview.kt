@@ -90,7 +90,7 @@ internal object OrbitWebPreview {
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { viewContext ->
-                            WebView(viewContext).apply {
+                            com.ai.assistance.operit.features.orbit.proxy.OrbitWebView(viewContext).apply {
                                 setBackgroundColor(android.graphics.Color.WHITE)
                                 settings.apply {
                                     javaScriptEnabled = true

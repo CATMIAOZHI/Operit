@@ -2054,6 +2054,10 @@ private constructor(private val context: Context, private val aiToolHandler: AIT
             packageLoadErrors[key] = error
         }
     ): ToolPkgLoadResult? {
+        if (com.ai.assistance.operit.features.orbit.modules.NativeModuleVerifier.isModule(file)) {
+            reportPackageLoadError(file.name, "A native module is not a script package")
+            return null
+        }
         val startMs = System.currentTimeMillis()
         return try {
             withToolPkgRegistrationEngine { registrationEngine ->
@@ -2558,6 +2562,17 @@ private constructor(private val context: Context, private val aiToolHandler: AIT
             }
 
             val lowerPath = filePath.lowercase()
+            // Native modules (signed native code, e.g. the proxy core) are checked and installed on
+            // their own path, never parsed or run as a script package.
+            val isNativeModule = lowerPath.endsWith(com.ai.assistance.operit.features.orbit.modules.NativeModuleVerifier.EXTENSION) ||
+                (lowerPath.endsWith(TOOLPKG_EXTENSION) &&
+                    com.ai.assistance.operit.features.orbit.modules.NativeModuleVerifier.isModule(file))
+            if (isNativeModule) {
+                return com.ai.assistance.operit.features.orbit.modules.NativeModuleStore.get(context).install(file).fold(
+                    onSuccess = { "Successfully installed native module: ${it.id} ${it.version}" },
+                    onFailure = { "Native module not installed: ${it.message}" },
+                )
+            }
             val isToolPkg = lowerPath.endsWith(TOOLPKG_EXTENSION)
             val isJsLike = lowerPath.endsWith(".js") || lowerPath.endsWith(".ts")
             val isHjson = lowerPath.endsWith(".hjson")
