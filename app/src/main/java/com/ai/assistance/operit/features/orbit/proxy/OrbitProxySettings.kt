@@ -116,6 +116,17 @@ class OrbitProxySettings private constructor(context: Context) {
     /** A pick was begun and neither confirmed nor taken back. */
     val selectionPending: Boolean get() = prefs.getBoolean(SELECTION_PENDING, false)
 
+    /** The SSH files Orbit put into Ubuntu, by path, with the SHA-256 of each version written. */
+    val sshFiles: Map<String, List<String>>
+        get() = prefs.getString(SSH_FILES, null).orEmpty().split('\n').filter { '=' in it }.associate { line ->
+            line.substringBefore('=') to line.substringAfter('=').split(',').filter { it.isNotEmpty() }
+        }
+
+    fun saveSshFiles(value: Map<String, List<String>>): Boolean = commitOrRestore(SSH_FILES) {
+        if (value.isEmpty()) it.remove(SSH_FILES)
+        else it.putString(SSH_FILES, value.entries.joinToString("\n") { (path, hashes) -> "$path=${hashes.joinToString(",")}" })
+    }
+
     /** The proxy's login port; the browsers' door is the next one. Kept, so a restart uses the same. */
     val port: Int
         @Synchronized get() {
@@ -160,6 +171,11 @@ class OrbitProxySettings private constructor(context: Context) {
     companion object {
         const val SOURCE = "source.yaml"
         private const val PREFS = "orbit_proxy"
+        private const val SSH_FILES = "ssh_files"
+
+        /** Whether Orbit's SSH files may still be in Ubuntu, read without setting anything up. */
+        fun hasSshFiles(context: Context): Boolean =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).contains(SSH_FILES)
         private const val SELECTION_BEFORE = "selection_before"
         private const val SELECTION_PENDING = "selection_pending"
 
