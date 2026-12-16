@@ -432,6 +432,7 @@ private fun EditableOrbitAvatar(orbit: OrbitProfile, onDraft: (String) -> Unit, 
     var showSheet by rememberSaveable(orbit.id) { mutableStateOf(false) }
     // A picked photo waits here while the user frames it; the crop window then hands it to the chat.
     var cropSource by rememberSaveable(orbit.id) { mutableStateOf<Uri?>(null) }
+    var showVideoSheet by rememberSaveable(orbit.id) { mutableStateOf(false) }
     val context = LocalContext.current
     val resources = LocalResources.current
     val shared = LocalOrbitSharedAvatar.current
@@ -451,7 +452,7 @@ private fun EditableOrbitAvatar(orbit: OrbitProfile, onDraft: (String) -> Unit, 
             orbit = orbit,
             size = ORBIT_PROFILE_AVATAR_DP,
             animatePet = true,
-            petVisible = LocalProfileVisible.current && !showSheet && cropSource == null,
+            petVisible = LocalProfileVisible.current && !showSheet && cropSource == null && !showVideoSheet,
             onClickLabel = stringResource(R.string.orbit_change_avatar),
             onClick = { showSheet = true },
         )
@@ -476,8 +477,12 @@ private fun EditableOrbitAvatar(orbit: OrbitProfile, onDraft: (String) -> Unit, 
             orbitName(orbit),
             onDraft = onDraft,
             onPickedImage = { cropSource = it },
+            onPickVideo = { showVideoSheet = true },
             onDismiss = { showSheet = false },
         )
+    }
+    if (showVideoSheet && !showSheet) {
+        OrbitVideoAvatarSheet(orbit, onDraft = onDraft, onDismiss = { showVideoSheet = false })
     }
     cropSource?.takeUnless { showSheet }?.let { source ->
         OrbitAvatarCropWindow(
@@ -528,6 +533,7 @@ private fun OrbitAvatarSheet(
     who: String,
     onDraft: (String) -> Unit,
     onPickedImage: (Uri) -> Unit,
+    onPickVideo: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -638,8 +644,26 @@ private fun OrbitAvatarSheet(
                         onClick = { ask { resources.getString(R.string.orbit_rename_draft) } },
                         modifier = Modifier.weight(1f),
                     )
-                    // Keeps the last tile the same width as the others above it.
-                    Spacer(Modifier.weight(1f))
+                    // Animated WebP, which the video avatar plays, needs Android 9.
+                    if (com.ai.assistance.operit.features.orbit.OrbitVideoAvatar.supported) AvatarSourceTile(
+                        icon = orbitIcon("clapperboard"),
+                        label = stringResource(R.string.orbit_avatar_video),
+                        enabled = !busy,
+                        onClick = {
+                            if (busy) return@AvatarSourceTile
+                            busy = true
+                            scope.launch {
+                                try {
+                                    sheetState.hide()
+                                } finally {
+                                    busy = false
+                                    onPickVideo()
+                                    onDismiss()
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) else Spacer(Modifier.weight(1f))
                 }
             }
             if (pickRoleCard) {

@@ -2352,6 +2352,9 @@ internal fun OrbitAvatar(
     var lastPetActivity by remember(orbit?.id, petId) { mutableStateOf(com.ai.assistance.operit.pet.PetActivity.IDLE) }
     val petActivity = if (animatePet && petVisible) LocalOrbitActivity.current.value.pet else lastPetActivity
     androidx.compose.runtime.SideEffect { if (petVisible) lastPetActivity = petActivity }
+    val videoSet = orbit?.let { rememberOrbitVideoAvatar(it.id, it.avatarVideoId) }
+    // A see-through video avatar shows whole, like a pet; a plain video fills the circle like a photo.
+    val fitsWhole = petId != null || videoSet?.transparent == true
     Box(
         modifier =
             modifier.size(size.dp)
@@ -2378,7 +2381,7 @@ internal fun OrbitAvatar(
                     painter = rememberAsyncImagePainter(model = Uri.parse(uri)),
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = if (petId != null) ContentScale.Fit else ContentScale.Crop,
+                    contentScale = if (fitsWhole) ContentScale.Fit else ContentScale.Crop,
                 )
             } else if (orbit != null) {
                 // An Orbit without a picture shows its own logo, which moves with what it is doing.
@@ -2398,7 +2401,15 @@ internal fun OrbitAvatar(
                 )
             }
         }
-        if (pet != null && animatePet) {
+        if (videoSet != null && animatePet) {
+            OrbitVideoAvatarMotion(
+                set = videoSet,
+                activity = petActivity,
+                playing = petVisible,
+                modifier = Modifier.fillMaxSize().padding(if (videoSet.transparent) 4.dp else 0.dp),
+                placeholder = still,
+            )
+        } else if (pet != null && animatePet) {
             // Reuse the pet's own atlas rows / state artwork, with no floating-pet controls.
             com.ai.assistance.operit.pet.PetSprite(
                 activity = petActivity,
@@ -2409,7 +2420,7 @@ internal fun OrbitAvatar(
                 placeholder = still,
             )
         } else {
-            Box(Modifier.fillMaxSize().padding(if (petId != null) 4.dp else 0.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().padding(if (fitsWhole) 4.dp else 0.dp), contentAlignment = Alignment.Center) {
                 still()
             }
         }

@@ -77,6 +77,8 @@ data class OrbitProfile(
     val browserLoginSplitNotice: Boolean = false,
     /** Live pet avatar; avatarUri remains its still fallback if the pet is removed. */
     val avatarPetId: String? = null,
+    /** Video avatar set in the Orbit's folder (see OrbitVideoAvatar); avatarUri is its still picture. */
+    val avatarVideoId: String? = null,
     val appearance: OrbitAppearance = OrbitAppearance(),
 ) {
     /** The main chat and every side chat: the chats where the user talks to this Orbit. */
@@ -407,6 +409,7 @@ class OrbitPreferences private constructor(context: Context) {
         }) { "Could not remove the Orbit's folder" }
         OrbitModelPreferences(appContext).remove(orbitId)
         withContext(Dispatchers.IO) { deleteOwnedAvatar(avatarUri) }
+        withContext(Dispatchers.IO) { com.ai.assistance.operit.features.orbit.OrbitVideoAvatar.deletePending(appContext, orbitId) }
         // Its tabs close and its own browser logins go with it. A phone whose browser cannot do this
         // must not keep the Orbit half deleted for ever, so this one step only logs.
         try {
@@ -549,19 +552,35 @@ class OrbitPreferences private constructor(context: Context) {
         }
     }
 
-    suspend fun setAvatar(orbitId: String, avatarUri: String?, petId: String? = null) {
+    /** Saves the avatar; false when the Orbit is gone or being deleted, and nothing changed. */
+    suspend fun setAvatar(orbitId: String, avatarUri: String?, petId: String? = null, videoId: String? = null): Boolean {
         var previous: String? = null
+        var previousVideo: String? = null
+        var saved = false
         updateOrbits { orbits ->
             orbits.map {
-                if (it.id == orbitId) {
+                if (it.id == orbitId && !it.deleting) {
+                    saved = true
                     previous = it.avatarUri
-                    it.copy(avatarUri = avatarUri, avatarPetId = petId)
+                    previousVideo = it.avatarVideoId
+                    it.copy(avatarUri = avatarUri, avatarPetId = petId, avatarVideoId = videoId)
                 } else {
                     it
                 }
             }
         }
-        if (previous != avatarUri) withContext(Dispatchers.IO) { deleteOwnedAvatar(previous) }
+        if (!saved) return false
+        // The new avatar is saved: tidying the old files may not fail or be cancelled into
+        // looking like the change itself failed.
+        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+            runCatching {
+                if (previous != avatarUri) deleteOwnedAvatar(previous)
+                previousVideo?.takeIf { it != videoId }?.let { old ->
+                    com.ai.assistance.operit.features.orbit.OrbitVideoAvatar.delete(appContext, orbitId, old)
+                }
+            }.onFailure { com.ai.assistance.operit.util.AppLogger.w("OrbitPreferences", "Could not remove the old avatar: ${it.message}") }
+        }
+        return true
     }
 
     suspend fun updateAppearance(orbitId: String, transform: (OrbitAppearance) -> OrbitAppearance) {
@@ -697,6 +716,7 @@ class OrbitPreferences private constructor(context: Context) {
                         name = item.optString("name"),
                         avatarUri = item.optString("avatarUri").takeIf { it.isNotBlank() },
                         avatarPetId = item.optString("avatarPetId").takeIf { it.isNotBlank() },
+                        avatarVideoId = item.optString("avatarVideoId").takeIf { it.isNotBlank() },
                         appearance = OrbitAppearance.fromJson(item.optJSONObject("appearance")),
                         createdAt = item.optLong("createdAt"),
                         memorySpaceId = item.optString("memorySpaceId").takeIf { it.isNotBlank() },
@@ -744,6 +764,7 @@ class OrbitPreferences private constructor(context: Context) {
                             put("name", orbit.name)
                             orbit.avatarUri?.let { put("avatarUri", it) }
                             orbit.avatarPetId?.let { put("avatarPetId", it) }
+                            orbit.avatarVideoId?.let { put("avatarVideoId", it) }
                             put("appearance", orbit.appearance.toJson())
                             put("createdAt", orbit.createdAt)
                             orbit.memorySpaceId?.let { put("memorySpaceId", it) }
