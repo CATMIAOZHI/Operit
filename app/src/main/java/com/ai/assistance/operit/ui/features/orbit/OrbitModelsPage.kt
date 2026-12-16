@@ -39,14 +39,22 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
-internal fun OrbitModelsPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenModelConfig: () -> Unit) {
+internal fun OrbitModelsPage(
+    orbit: OrbitProfile,
+    /** The chat page's check of the models: which rows can no longer see the images they are for. */
+    health: com.ai.assistance.operit.features.orbit.OrbitModelHealth.Status,
+    onBack: () -> Unit,
+    onOpenModelConfig: () -> Unit,
+) {
     OrbitPageBack(onBack = onBack)
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val preferences = remember(context) { OrbitModelPreferences(context) }
     val configs = remember(context) { ModelConfigManager(context) }
-    val summaries by configs.configSummariesFlow.collectAsState(emptyList())
+    // Null until read, so a choice is not shown as gone before the configurations are there.
+    val loadedSummaries by configs.configSummariesFlow.collectAsState(null)
+    val summaries = loadedSummaries.orEmpty()
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var picker by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
@@ -99,9 +107,9 @@ internal fun OrbitModelsPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenMode
                     enabled = !busy, searchable = false)
             }
             SettingsCard(backgroundColor = settingsCardColor(false)) {
-                ModelRow(stringResource(R.string.orbit_model_main), current.main, summaries) { if (!busy) picker = "main" }
+                ModelRow(stringResource(R.string.orbit_model_main), current.main, loadedSummaries) { if (!busy) picker = "main" }
                 SettingsRowDivider(inset = false)
-                ModelRow(stringResource(R.string.orbit_model_assistant), current.assistant, summaries) { if (!busy) picker = "assistant" }
+                ModelRow(stringResource(R.string.orbit_model_assistant), current.assistant, loadedSummaries) { if (!busy) picker = "assistant" }
                 SettingsRowDivider(inset = false)
                 AssistantReasoning(current.assistantThinkingLevel, enabled = !busy) { level ->
                     update { it.copy(assistantThinkingLevel = level) }
@@ -111,7 +119,8 @@ internal fun OrbitModelsPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenMode
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (assistant != null && supportsImages == false) {
                 SettingsCard(backgroundColor = settingsCardColor(false)) {
-                    ModelRow(stringResource(R.string.orbit_model_multimodal), current.multimodal, summaries) {
+                    ModelRow(stringResource(R.string.orbit_model_multimodal), current.multimodal, loadedSummaries,
+                        blind = com.ai.assistance.operit.features.orbit.OrbitModelHealth.MULTIMODAL in health.blind) {
                         if (!busy) picker = "multimodal"
                     }
                 }
@@ -125,7 +134,8 @@ internal fun OrbitModelsPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenMode
                 SettingsCard(backgroundColor = settingsCardColor(false)) {
                     primary.forEachIndexed { index, function ->
                         if (index > 0) SettingsRowDivider(inset = false)
-                        ModelRow(modelFunctionTitle(function), current.overrides[function.name], summaries, follow = true) {
+                        ModelRow(modelFunctionTitle(function), current.overrides[function.name], loadedSummaries, follow = true,
+                            blind = function.name in health.blind) {
                             if (!busy) picker = function.name
                         }
                     }
@@ -135,7 +145,8 @@ internal fun OrbitModelsPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenMode
                     if (more) listOf(FunctionType.SUMMARY, FunctionType.UI_CONTROLLER, FunctionType.TRANSLATION,
                         FunctionType.AUDIO_RECOGNITION, FunctionType.VIDEO_RECOGNITION).forEach { function ->
                         SettingsRowDivider(inset = false)
-                        ModelRow(modelFunctionTitle(function), current.overrides[function.name], summaries, follow = true) {
+                        ModelRow(modelFunctionTitle(function), current.overrides[function.name], loadedSummaries, follow = true,
+                            blind = function.name in health.blind) {
                             if (!busy) picker = function.name
                         }
                     }
@@ -176,17 +187,24 @@ internal fun OrbitModelsPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenMode
 }
 
 @Composable
-private fun ModelRow(title: String, ref: OrbitModelRef?, summaries: List<ModelConfigSummary>,
-    follow: Boolean = false, onClick: () -> Unit) {
-    val summary = summaries.firstOrNull { it.id == ref?.configId }
-    val valid = ref != null && summary != null && !ApiProviderType.isRetiredId(summary.apiProviderTypeId) &&
-        ref.resolveIndex(summary.modelName, summary.apiProviderTypeId) >= 0
+private fun ModelRow(title: String, ref: OrbitModelRef?, summaries: List<ModelConfigSummary>?,
+    follow: Boolean = false, blind: Boolean = false, onClick: () -> Unit) {
+    val summary = summaries?.firstOrNull { it.id == ref?.configId }
+    val valid = summaries == null || com.ai.assistance.operit.features.orbit.OrbitModelHealth.valid(ref, summaries)
     val modelName = ref?.modelName?.ifEmpty { stringResource(R.string.orbit_model_plugin_default) }.orEmpty()
-    SettingsNavRow(title, onClick, searchable = false, subtitle = when {
-        ref == null -> stringResource(if (follow) R.string.orbit_model_follow else R.string.orbit_model_not_set)
-        valid -> "${summary?.name} / $modelName"
-        else -> stringResource(R.string.orbit_model_invalid, modelName)
-    })
+    if (ref != null && (!valid || blind)) {
+        // A model that is gone, or can no longer see images it is for, stands out, so it is not
+        // mistaken for one that works.
+        SettingsNavRow(title, onClick, searchable = false, subtitle = stringResource(R.string.orbit_model_choose_again, modelName),
+            trailing = {
+            Text(stringResource(if (!valid) R.string.orbit_model_broken_mark else R.string.orbit_model_blind_mark),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, maxLines = 1)
+        })
+        return
+    }
+    SettingsNavRow(title, onClick, searchable = false, subtitle = if (ref == null)
+        stringResource(if (follow) R.string.orbit_model_follow else R.string.orbit_model_not_set)
+        else listOfNotNull(summary?.name, modelName).joinToString(" / "))
 }
 
 /** Background reasoning for the assistant model, in the main app's five steps. */
@@ -311,19 +329,8 @@ private fun PickerRow(title: String, subtitle: String?, selected: Boolean, trail
 }
 
 @Composable
-private fun modelFunctionTitle(function: FunctionType): String = stringResource(when (function) {
-    FunctionType.PERMISSION_REVIEWER -> R.string.function_type_permission_reviewer
-    FunctionType.PERMISSION_RISK_SCORER -> R.string.function_type_permission_risk_scorer
-    FunctionType.TITLE_GENERATION -> R.string.function_type_title_generation
-    FunctionType.MEMORY -> R.string.function_type_memory
-    FunctionType.IMAGE_RECOGNITION -> R.string.function_type_image_recognition
-    FunctionType.SUMMARY -> R.string.function_type_summary
-    FunctionType.UI_CONTROLLER -> R.string.function_type_ui_controller
-    FunctionType.TRANSLATION -> R.string.function_type_translation
-    FunctionType.AUDIO_RECOGNITION -> R.string.function_type_audio_recognition
-    FunctionType.VIDEO_RECOGNITION -> R.string.function_type_video_recognition
-    else -> R.string.orbit_model_assistant
-})
+private fun modelFunctionTitle(function: FunctionType): String =
+    stringResource(com.ai.assistance.operit.features.orbit.OrbitModelHealth.functionTitle(function))
 
 /** Task changes stay conversational, just like pause/resume in the task details. */
 @Composable

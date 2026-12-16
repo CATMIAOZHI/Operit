@@ -71,7 +71,7 @@ internal object OrbitDataExport {
         val dao = OrbitTaskRepository(context).dao
         val tasks = dao.tasks(orbit.id)
         val goals = dao.goals(orbit.id)
-        val activity = dao.observeActivity(orbit.id).first()
+        val activity = dao.observeActivity(orbit.id, 200).first()
         val history = ChatHistoryManager.getInstance(context)
         val root = OrbitPreferences.getInstance(context).orbitDir(orbit.id)
         kotlinx.coroutines.currentCoroutineContext().ensureActive()

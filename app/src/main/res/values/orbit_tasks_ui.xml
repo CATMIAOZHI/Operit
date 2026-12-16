@@ -39,6 +39,9 @@
     <plurals name="orbit_activity_scheduled">
         <item quantity="other">%d 项预定任务</item>
     </plurals>
+    <string name="orbit_activity_scheduled_all">查看所有预定任务</string>
+    <string name="orbit_activity_show_earlier">显示更早</string>
+    <string name="orbit_activity_earlier_retry">没读到，点这里重试</string>
     <plurals name="orbit_tasks_system_waiting">
         <item quantity="other">%d 个需要你处理</item>
     </plurals>

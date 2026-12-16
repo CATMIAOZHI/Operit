@@ -14,6 +14,7 @@ import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.Browse
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserProfiles
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserSignInCatch
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserTaskScope
+import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.EngineBrowserPage
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.closeSession
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.createSessionTabOnMain
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.ensureOverlayOnMain
@@ -37,9 +38,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.concurrent.TimeUnit
 
 /**
  * Orbit's browser work as the user sees it: while an Orbit (or a subagent it sent) uses the
@@ -497,21 +500,60 @@ internal object OrbitBrowserWatch {
         } }
     }
 
-    /** A small picture of the page [sessionId] shows, for the chat card. Main thread only. */
-    fun preview(sessionId: String?, width: Int = 320): Bitmap? {
-        val webView = sessionId?.let(StandardBrowserSessionTools.sessions::get)?.page?.view ?: return null
-        if (webView.width <= 0 || webView.height <= 0) return null
-        return runCatching {
-            val scale = width.toFloat() / webView.width
-            val height = (webView.height * scale).toInt().coerceIn(1, width * 2)
-            Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565).also { bitmap ->
-                val canvas = Canvas(bitmap)
-                canvas.drawColor(android.graphics.Color.WHITE)
-                canvas.scale(scale, scale)
-                webView.draw(canvas)
+    /**
+     * A picture of the top of the page [sessionId] shows, [width] pixels wide (the card's own
+     * width, so it is shown sharp, not stretched), in the card's 16:10 at most. Call on the main
+     * thread; it waits off it.
+     *
+     * A page on the built-in engine keeps only a 160-pixel thumbnail while the browser is out of
+     * sight, so for each picture it is asked for one real frame, as a screenshot does, and lets
+     * it go again afterwards; without one in time there is no picture, and the card keeps the one
+     * it has. A page too big for that is drawn from what it has.
+     */
+    suspend fun preview(sessionId: String?, width: Int): Bitmap? {
+        if (sessionId == null || width <= 0) return null
+        val session = StandardBrowserSessionTools.sessions[sessionId] ?: return null
+        val page = session.page ?: return null
+        val view = page.view
+        if (view.width <= 0 || view.height <= 0) return null
+        val engine = (page as? EngineBrowserPage)
+            ?.takeIf { view.width.toLong() * view.height <= PREVIEW_FRAME_MAX_PIXELS }
+        var shown = false
+        var pinned = false
+        try {
+            if (engine != null) {
+                val ready = runCatching {
+                    engine.beginScreenshot()
+                    shown = true
+                    engine.beginFrameCapture().also { pinned = true }
+                }.getOrNull() ?: return null
+                if (ready.count != 0L &&
+                    !runInterruptible(Dispatchers.IO) { ready.await(2, TimeUnit.SECONDS) }
+                ) return null
             }
-        }.getOrNull()
+            if (StandardBrowserSessionTools.sessions[sessionId] !== session) return null
+            if (view.width <= 0 || view.height <= 0) return null
+            return runCatching {
+                // Drawn straight at the card's size: the engine's frame is shrunk smoothly, and a
+                // WebView draws its text at that size.
+                val target = width.coerceAtMost(view.width)
+                val scale = target.toFloat() / view.width
+                val height = (minOf(view.height, view.width * 10 / 16) * scale).toInt().coerceAtLeast(1)
+                Bitmap.createBitmap(target, height, Bitmap.Config.ARGB_8888).also { bitmap ->
+                    val canvas = Canvas(bitmap)
+                    canvas.drawColor(android.graphics.Color.WHITE)
+                    canvas.scale(scale, scale)
+                    view.draw(canvas)
+                }
+            }.getOrNull()
+        } finally {
+            if (pinned) runCatching { engine?.endFrameCapture() }
+            if (shown) runCatching { engine?.endScreenshot() }
+        }
     }
+
+    /** A page bigger than this (about 32 MB of pixels) is not asked for a frame of its own for the card. */
+    private const val PREVIEW_FRAME_MAX_PIXELS = 8L * 1024 * 1024
 
     /** Waits for the overlay permission after the user was sent to allow it; one at a time. */
     @Volatile
@@ -798,11 +840,13 @@ internal object OrbitBrowserWatch {
         val url = work.sessionId?.let(StandardBrowserSessionTools.sessions::get)?.currentUrl ?: work.url
         val english = LocaleUtils.usesEnglishPrompt(app)
         val busy = runCatching { running(work) }.getOrDefault(false)
-        // After asking, the AI ended its turn; if it is still saying its last words, the news waits
-        // for that turn to end and then wakes it, so it is told exactly once.
-        val asked = work.askAt != null
-        // An agent still at work hears it on its next browser call; one that already stopped gets a turn.
-        OrbitBrowserControl.handBack(ownerId(talkChatId), talkChatId, if (busy && !asked) OrbitBrowserNotice.callNote(english, url) else null)
+        // An agent still at work hears it on its next browser call; one that already stopped gets a
+        // turn. After asking, or after its call stopped waiting for the user, the AI ends its turn:
+        // if it is still saying its last words, it is woken once that turn is over, unless a browser
+        // call of that turn hears it first, so it is told exactly once.
+        val wakeNumber = OrbitBrowserControl.handBack(ownerId(talkChatId), talkChatId,
+            if (busy) OrbitBrowserNotice.callNote(english, url) else null, asked = work.askAt != null)
+        val asked = wakeNumber != 0L
         change(talkChatId) { it.copy(control = Control.NONE, lastActionAt = System.currentTimeMillis()) }
         settleAsk(work)
         if (!busy || asked) {
@@ -810,12 +854,13 @@ internal object OrbitBrowserWatch {
             scope.launch {
                 if (busy) {
                     val until = System.currentTimeMillis() + 10 * 60_000L
-                    while (runCatching { running(work) }.getOrDefault(false) && System.currentTimeMillis() < until) delay(500)
+                    while (runCatching { running(work) }.getOrDefault(false) && System.currentTimeMillis() < until &&
+                        OrbitBrowserControl.wakePending(work.executorChatId, wakeNumber)) delay(500)
                     // Not if the user stopped or closed the task, it was started anew, or they took over again
-                    // (that hand-back tells it then).
+                    // (that hand-back tells it then); and only once, if nothing told it meanwhile.
                     val current = _works.value[work.executorChatId]
                     if (current == null || current.stopping || current.startedAt != work.startedAt ||
-                        current.control != Control.NONE) return@launch
+                        current.control != Control.NONE || !OrbitBrowserControl.takeWake(work.executorChatId, wakeNumber)) return@launch
                 }
                 val coordinator = CollaborationCoordinator.getInstance(app)
                 val agent = coordinator.agentIndex(work.executorChatId)

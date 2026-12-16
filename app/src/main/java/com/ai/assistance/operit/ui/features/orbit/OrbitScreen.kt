@@ -600,6 +600,10 @@ private fun OrbitChatPage(
             openDeepSeekKeys = { openDeepSeekKeys(context) },
         )
     }
+    // Models not chosen or deleted: a warning under the chat's header leads to the models page.
+    val modelStatus by remember(orbit.id) {
+        com.ai.assistance.operit.features.orbit.OrbitModelHealth.observe(context, orbit.id)
+    }.collectAsState(initial = com.ai.assistance.operit.features.orbit.OrbitModelHealth.lastKnown(orbit.id))
     // Answers the user gave while Orbit could not hear them (the app closed while it was busy).
     LaunchedEffect(orbit.id) {
         runCatching { com.ai.assistance.operit.features.orbit.OrbitApprovals.deliverPending(context.applicationContext, orbit) }
@@ -1091,6 +1095,7 @@ private fun OrbitChatPage(
             OrbitSubPage.SETTINGS -> OrbitSettingsPage(
                 orbit = orbit,
                 settings = settings,
+                modelStatus = modelStatus,
                 hasBackgroundImage = false,
                 onBack = back,
                 onOpenPrompts = { push(OrbitSubPage.PROMPTS) },
@@ -1145,7 +1150,7 @@ private fun OrbitChatPage(
             })
             OrbitSubPage.APPEARANCE -> OrbitAppearancePage(orbit, onBack = back)
             OrbitSubPage.PET -> OrbitPetSettingsPage(onBack = back)
-            OrbitSubPage.MODELS -> OrbitModelsPage(orbit, onBack = back,
+            OrbitSubPage.MODELS -> OrbitModelsPage(orbit, modelStatus, onBack = back,
                 onOpenModelConfig = { push(OrbitSubPage.MODEL_CONFIG) })
             OrbitSubPage.CONTEXT -> OrbitContextPage(orbit, onBack = back)
             OrbitSubPage.MODEL_CONFIG -> OrbitModelConfigPage(onBack = back)
@@ -1478,6 +1483,7 @@ private fun OrbitChatPage(
                                     onOpenProfile = { showProfile = true }, onOpenMenu = { openMenu() },
                                     onOpenSearch = { chatSearchOpen = true },
                                 )
+                                OrbitModelWarning(modelStatus, onOpenModels = { openOver(OrbitSubPage.MODELS) })
                                 currentSide?.forkOrigin?.takeIf { it.chatId in orbit.talkChatIds }?.let { origin ->
                                     val parent = orbit.sideChats.firstOrNull { it.chatId == origin.chatId }
                                     OrbitForkReference(origin, parent?.title, onOpenSource = {
@@ -2418,6 +2424,8 @@ internal fun OrbitAvatar(
 private fun OrbitSettingsPage(
     orbit: OrbitProfile,
     settings: OrbitSettings,
+    /** The chat page's check of the models, so it is not run again here. */
+    modelStatus: com.ai.assistance.operit.features.orbit.OrbitModelHealth.Status,
     hasBackgroundImage: Boolean,
     onBack: () -> Unit,
     onOpenPrompts: () -> Unit,
@@ -2456,6 +2464,15 @@ private fun OrbitSettingsPage(
     val cardColor = settingsCardColor(hasBackgroundImage)
     val toolPermissions = remember { com.ai.assistance.operit.ui.permissions.ToolPermissionSystem.getInstance(context) }
     val fullAccess by toolPermissions.orbitFullAccessFlow.collectAsState(initial = null)
+    // Model choices deleted, or no longer able to see the images they are for: the models row says
+    // so in red, and which is which under its title.
+    val modelProblems = listOf(
+        R.string.orbit_model_warning_broken to modelStatus.broken,
+        R.string.orbit_model_warning_blind to modelStatus.blind,
+    ).filter { it.second.isNotEmpty() }
+        .map { (format, roles) -> stringResource(format, com.ai.assistance.operit.features.orbit.OrbitModelHealth.roles(context, roles)) }
+        .takeIf { it.isNotEmpty() }
+        ?.joinToString(stringResource(R.string.orbit_model_warning_separator))
     // A search over this page's rows, as in the app's settings; Back first clears it.
     var query by rememberSaveable { mutableStateOf("") }
     val searching = query.isNotBlank()
@@ -2531,9 +2548,11 @@ private fun OrbitSettingsPage(
                 onClick: () -> Unit,
                 modifier: Modifier = Modifier,
                 trailing: (@Composable () -> Unit)? = null,
+                subtitle: String? = null,
             ) = SettingsNavRow(
                 modifier = modifier,
                 title = stringResource(title),
+                subtitle = subtitle,
                 icon = lucide(icon),
                 searchable = false,
                 onClick = onClick,
@@ -2550,7 +2569,17 @@ private fun OrbitSettingsPage(
             // Every page row. "Frequently used" at the top repeats up to five of them; each row also
             // stays in its own group below, so it is where the user knows it.
             val links = listOf(
-                OrbitSettingsLink("models", R.string.orbit_models_title, "brain", onOpenModels),
+                OrbitSettingsLink("models", R.string.orbit_models_title, "brain", onOpenModels,
+                    trailing = modelProblems?.let { _ -> {
+                        Text(
+                            text = stringResource(if (modelStatus.broken.isNotEmpty()) R.string.orbit_model_broken_mark
+                                else R.string.orbit_model_blind_mark),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            maxLines = 1,
+                        )
+                    } },
+                    subtitle = modelProblems),
                 OrbitSettingsLink("context", R.string.orbit_context_title, "archive", onOpenContext),
                 OrbitSettingsLink("speech", R.string.orbit_speech_card_title, "audio-lines", onOpenSpeech),
                 OrbitSettingsLink("notifications", R.string.orbit_notification_settings, "bell", onOpenNotificationSettings),
@@ -2589,7 +2618,7 @@ private fun OrbitSettingsPage(
             fun Rows(rows: List<OrbitSettingsLink>, dividerFirst: Boolean = false) {
                 rows.forEachIndexed { index, link ->
                     if (index > 0 || dividerFirst) SettingsRowDivider(inset = false)
-                    Nav(link.title, link.icon, link.onClick, trailing = link.trailing)
+                    Nav(link.title, link.icon, link.onClick, trailing = link.trailing, subtitle = link.subtitle)
                 }
             }
             @Composable

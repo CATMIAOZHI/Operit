@@ -19,8 +19,13 @@ internal object OrbitBrowserControl {
 
     /** How long an AI call waits for another AI's browser action before giving up. */
     private const val QUEUE_WAIT_SECONDS = 90L
-    /** How long an AI call waits while the user drives the browser from Orbit's watch screen. */
-    private const val USER_WAIT_MS = 30 * 60_000L
+    /**
+     * How long an AI call waits while the user drives the browser from Orbit's watch screen: a
+     * quick step (a code, a tap) is waited for; for longer the AI ends its turn and is woken when
+     * the browser comes back, so the user can talk to it meanwhile.
+     */
+    @Volatile internal var userWaitMs = 2 * 60_000L
+        @androidx.annotation.VisibleForTesting set
     /** How long the "the user changed the page" note waits for the AI's next browser call. */
     private const val NOTICE_MS = 10 * 60_000L
     /** Owners that start with this are a user who took the browser from Orbit's watch screen. */
@@ -33,6 +38,19 @@ internal object OrbitBrowserControl {
     private val activeCalls = mutableMapOf<Long, Call>()
     private val taskEpochs = mutableMapOf<String, Long>()
     private val waitingCounts = mutableMapOf<String, Int>()
+    /**
+     * One take-over from the watch screen. Once a call of its task stops waiting for the user, its
+     * other calls stop too, even those that see the hand-back first, so none acts on the page the
+     * user changed; and handing back wakes the AI after its turn.
+     */
+    private class Hold { var gaveUp = false }
+    private var hold: Hold? = null
+    /**
+     * Chats to be woken once their turn is over, by the hand-back that asked for it (each has its
+     * own number); a browser call that hears the hand-back first takes it.
+     */
+    private val wakes = mutableMapOf<String, Long>()
+    private var wakeSeed = 0L
     private val _waitingForUser = MutableStateFlow<Set<String>>(emptySet())
     /** Tasks whose AI call is held until the user hands the browser back; the status shows it waits for them. */
     val waitingForUser: StateFlow<Set<String>> = _waitingForUser.asStateFlow()
@@ -71,6 +89,7 @@ internal object OrbitBrowserControl {
         if (owner != null && owner != id) return false
         if (owner != id) {
             owner = id
+            hold = Hold()
             val task = id.removePrefix(WATCH)
             taskEpochs[task] = (taskEpochs[task] ?: 0) + 1
         }
@@ -84,17 +103,44 @@ internal object OrbitBrowserControl {
     /**
      * Ends [takeOver]. [note] reaches the next AI browser call made for [talkChatId] in the next few
      * minutes instead of its result, so the AI looks at the page again before acting on it.
+     * Returns the number of the wake that is to tell the AI once its turn is over (see [takeWake]),
+     * or 0 for none: when it [asked] the user, one of its calls stopped waiting for them, or an
+     * earlier hand-back still waits to wake it (this one, newer, wakes it instead).
      */
-    @Synchronized fun handBack(id: String, talkChatId: String, note: String?) {
-        if (owner != id) return
+    @Synchronized fun handBack(id: String, talkChatId: String, note: String?, asked: Boolean = false): Long {
+        if (owner != id) return if (asked) ++wakeSeed else 0L
+        val wakeAfterTurn = hold?.gaveUp == true || asked || talkChatId in wakes
         owner = null
+        hold = null
         taskEpochs[talkChatId] = (taskEpochs[talkChatId] ?: 0) + 1
-        note?.let { notices[talkChatId] = Notice(talkChatId, it, System.currentTimeMillis() + NOTICE_MS) }
+        // Without a note (the AI is not at work and is woken now) an earlier one is told by that wake.
+        if (note != null) notices[talkChatId] = Notice(talkChatId, note, System.currentTimeMillis() + NOTICE_MS)
+        else notices.remove(talkChatId)
+        val wake = if (wakeAfterTurn) ++wakeSeed else 0L
+        // A wake for an earlier hand-back is replaced by this one's.
+        if (wake != 0L && note != null) wakes[talkChatId] = wake else wakes -= talkChatId
         (this as Object).notifyAll()
+        return wake
     }
 
+    /**
+     * The AI's turn is over after the hand-back that gave [wake]: true when that wake still has to
+     * tell it, once. False when a browser call of that turn already heard the hand-back, or a later
+     * hand-back took over the wake.
+     */
+    @Synchronized fun takeWake(talkChatId: String, wake: Long): Boolean {
+        if (wakes[talkChatId] != wake) return false
+        wakes -= talkChatId
+        notices.remove(talkChatId)
+        return true
+    }
+
+    /** Whether [wake] still waits for the turn of [talkChatId] to end. */
+    @Synchronized fun wakePending(talkChatId: String, wake: Long): Boolean = wakes[talkChatId] == wake
+
     @Synchronized fun cancelTask(task: String, note: String) {
-        if (owner == WATCH + task) owner = null
+        if (owner == WATCH + task) { owner = null; hold = null }
+        wakes -= task
         taskEpochs[task] = (taskEpochs[task] ?: 0) + 1
         notices[task] = Notice(task, note, System.currentTimeMillis() + NOTICE_MS)
         (this as Object).notifyAll()
@@ -108,7 +154,7 @@ internal object OrbitBrowserControl {
             try {
                 if (idle(task)) {
                     block()
-                    synchronized(this) { taskEpochs.remove(task) }
+                    synchronized(this) { taskEpochs.remove(task); wakes.remove(task) }
                 }
             } finally { queue.lock.unlock() }
         } finally { releaseQueue(task, queue) }
@@ -120,16 +166,28 @@ internal object OrbitBrowserControl {
     /** While the user drives the browser from the watch screen, AI calls wait for it back. */
     @Synchronized private fun awaitUser(task: String?) {
         if (!watching(task)) return
-        val until = System.currentTimeMillis() + USER_WAIT_MS
+        // Only the task's own take-over is given up on; a call for no Orbit chat just stops.
+        val mine = hold.takeIf { task != null && owner == WATCH + task }
+        val until = System.currentTimeMillis() + userWaitMs
         task?.let { waitingCounts[it] = (waitingCounts[it] ?: 0) + 1; _waitingForUser.value = waitingCounts.keys.toSet() }
         try {
-            while (watching(task)) {
+            // A new take-over (handed back and taken again meanwhile) is waited for afresh by the caller.
+            while (watching(task) && (mine == null || hold === mine)) {
+                // Another call of this task already stopped waiting: this one stops too.
+                if (mine?.gaveUp == true) throw IllegalStateException(stillUsing(wakes = true))
                 val left = until - System.currentTimeMillis()
-                check(left > 0) {
-                    "The user is still using the browser. Stop browsing for now and tell them you will continue when they hand it back."
+                if (left <= 0) {
+                    if (mine != null) {
+                        mine.gaveUp = true
+                        (this as Object).notifyAll()
+                    }
+                    throw IllegalStateException(stillUsing(wakes = mine != null))
                 }
                 (this as Object).wait(left)
             }
+            // Handed back after the take-over was given up on: the AI was told to stop, and is
+            // woken to look at the page again.
+            if (mine?.gaveUp == true) throw IllegalStateException(stillUsing(wakes = true))
         } finally {
             task?.let {
                 val left = (waitingCounts[it] ?: 1) - 1
@@ -139,12 +197,23 @@ internal object OrbitBrowserControl {
         }
     }
 
+    /** Only a task's AI is woken when the browser comes back; any other is told to try again later. */
+    private fun stillUsing(wakes: Boolean) = if (wakes) {
+        "The user is still using the browser. Stop browsing and end your turn now: tell them you will go on " +
+            "when they hand it back. You will be told when they do."
+    } else {
+        "The user is still using the browser. Stop browsing for now and ask them to tell you once they hand it back, " +
+            "so you can continue."
+    }
+
     @Synchronized fun beginAi(talkChatId: String? = null): Long {
         check(owner == null || (owner!!.startsWith(WATCH) && !watching(talkChatId))) {
             "The browser is being controlled by the user. Try again after they finish."
         }
         notices.entries.removeAll { System.currentTimeMillis() > it.value.until }
         notices.remove(talkChatId)?.let {
+            // This turn hears the hand-back now; it is not woken for it again afterwards.
+            talkChatId?.let(wakes::remove)
             throw IllegalStateException(it.text)
         }
         calls++

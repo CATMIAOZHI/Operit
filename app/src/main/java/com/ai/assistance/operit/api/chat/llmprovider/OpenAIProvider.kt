@@ -2459,6 +2459,14 @@ open class OpenAIProvider(
         val queuedToolIndices: MutableSet<Int> = mutableSetOf(),
         val completedToolIndices: MutableSet<Int> = mutableSetOf(),
         val emittedResponsesToolIndices: MutableSet<Int> = mutableSetOf(),
+        /** Set once this reply has started any tool call; later calls are no longer a mailbox boundary. */
+        var toolCallStarted: Boolean = false,
+        /** Responses reasoning items added but not yet done; their replay metadata is still coming. */
+        val openReasoningItems: MutableSet<Int> = mutableSetOf(),
+        /** Non-blank text or thinking the user can see: only then may mail cut in before a tool. */
+        var wroteVisible: Boolean = false,
+        /** Hidden replay metadata of a finished reasoning item was written; enough to end there. */
+        var wroteReplayMeta: Boolean = false,
         /** Fixed per attempt from the request that was sent, not re-read while the reply streams. */
         var reasoningScope: String? = null,
     )
@@ -2478,6 +2486,21 @@ open class OpenAIProvider(
         if (state.queuedToolIndices.add(index)) {
             state.deferredOutput.addLast(DeferredOutputSegment.Tool(index))
         }
+    }
+
+    /**
+     * Mailbox boundary before the first tool call of a reply, after the model has already written
+     * reasoning or commentary. Nothing of the tool has been emitted yet, so an interrupt keeps the
+     * written text, drops the unexecuted tool calls and lets the next request see the new message.
+     */
+    private suspend fun checkpointBeforeFirstToolCall(state: StreamingState) {
+        if (state.toolCallStarted) return
+        state.toolCallStarted = true
+        // Only text the user has seen counts; a reply that opens with a tool is left alone.
+        if (!state.wroteVisible) return
+        // An unfinished reasoning item would lose its replay metadata.
+        if (state.openReasoningItems.isNotEmpty()) return
+        kotlin.coroutines.coroutineContext[com.ai.assistance.operit.core.chat.SamplingInterrupt]?.checkpoint()
     }
 
     /**
@@ -2578,7 +2601,9 @@ open class OpenAIProvider(
     ) {
         // Structured tool markup must never be emitted inside provider-controlled reasoning.
         val reasoningEnded = closeReasoningBlockIfOpen(state, emitter)
-        if (reasoningEnded && !useResponsesApi && !hasOpenToolCalls(state)) {
+        if (reasoningEnded && !useResponsesApi && !hasOpenToolCalls(state) && !state.toolCallStarted &&
+            state.wroteVisible
+        ) {
             kotlin.coroutines.coroutineContext[com.ai.assistance.operit.core.chat.SamplingInterrupt]?.checkpoint()
         }
 
@@ -2586,6 +2611,7 @@ open class OpenAIProvider(
             val deltaCall = toolCallsDeltas.getJSONObject(i)
             val index = deltaCall.optInt("index", -1)
             if (index < 0) continue
+            checkpointBeforeFirstToolCall(state)
 
             // Chat Completions 的 tool_calls.arguments 为增量片段。
             processToolCallChunk(index, deltaCall, state, emitter)
@@ -2795,6 +2821,8 @@ open class OpenAIProvider(
 
                 if (item.optString("type", "") == "reasoning") {
                     state.reasoningObserved = true
+                    if (eventType == "response.output_item.added") state.openReasoningItems.add(outputIndex)
+                    else state.openReasoningItems.remove(outputIndex)
                     val itemReasoningText =
                         if (eventType == "response.output_item.done") {
                             extractResponsesReasoningTextFromItem(item)
@@ -2809,8 +2837,15 @@ open class OpenAIProvider(
                         if (!hasOpenToolCalls(state)) {
                             OpenAIResponsesPayloadAdapter.createReasoningMetadataTag(item, state.reasoningScope)?.let { metadataTag ->
                                 emitter.emitTag(metadataTag)
+                                state.wroteReplayMeta = true
                             }
-                            kotlin.coroutines.coroutineContext[com.ai.assistance.operit.core.chat.SamplingInterrupt]?.checkpoint()
+                            // Once this reply has started a tool, mail waits for the tool results.
+                            // Another reasoning item still open would lose its replay metadata.
+                            if (!state.toolCallStarted && (state.wroteVisible || state.wroteReplayMeta) &&
+                                state.openReasoningItems.isEmpty()
+                            ) {
+                                kotlin.coroutines.coroutineContext[com.ai.assistance.operit.core.chat.SamplingInterrupt]?.checkpoint()
+                            }
                         } else {
                             AppLogger.d(
                                 "AIService",
@@ -2849,6 +2884,7 @@ open class OpenAIProvider(
                 }
 
                 closeReasoningBlockIfOpen(state, emitter)
+                if (outputIndex !in state.emittedResponsesToolIndices) checkpointBeforeFirstToolCall(state)
 
                 val functionObj = JSONObject().apply {
                     val name = item.optProviderToolName() ?: ""
@@ -2881,6 +2917,7 @@ open class OpenAIProvider(
                 if (outputIndex < 0) return
 
                 closeReasoningBlockIfOpen(state, emitter)
+                if (outputIndex !in state.emittedResponsesToolIndices) checkpointBeforeFirstToolCall(state)
 
                 val deltaCall = JSONObject().apply {
                     put("index", outputIndex)
@@ -3024,6 +3061,7 @@ open class OpenAIProvider(
         // 处理思考内容
         if (hasReasoning && !state.hasEmittedRegularContent) {
             state.streamedReasoningContentLength += reasoningContent.length
+            if (reasoningContent.isNotBlank()) state.wroteVisible = true
             if (!state.isInReasoningMode) {
                 state.isInReasoningMode = true
                 if (!state.hasEmittedThinkStart) {
@@ -3037,12 +3075,13 @@ open class OpenAIProvider(
         if (hasRegular) {
             // 如果之前在思考模式，现在切换到了常规内容，需要关闭思考标签
             val reasoningEnded = closeReasoningBlockIfOpen(state, emitter)
-            if (reasoningEnded && !useResponsesApi) {
+            if (reasoningEnded && !useResponsesApi && !state.toolCallStarted && state.wroteVisible) {
                 kotlin.coroutines.coroutineContext[com.ai.assistance.operit.core.chat.SamplingInterrupt]?.checkpoint()
             }
 
             // 硬切策略：正文一旦开始输出，后续到达的推理内容全部忽略
             state.hasEmittedRegularContent = true
+            if (regularContent.isNotBlank()) state.wroteVisible = true
 
             // 当收到第一个有效内容时，标记不再是首次响应
             if (state.isFirstResponse) {
@@ -3067,6 +3106,7 @@ open class OpenAIProvider(
         if (state.hasEmittedRegularContent) {
             emitter.emitThinkContent(reasoningText)
             state.streamedReasoningContentLength += reasoningText.length
+            if (reasoningText.isNotBlank()) state.wroteVisible = true
         } else {
             processContentDelta(reasoningText, "", state, emitter)
         }

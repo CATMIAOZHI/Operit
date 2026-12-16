@@ -573,6 +573,8 @@ fun ModelApiSettingsSection(
             withContext(NonCancellable) {
             try {
             var changed = true
+            // Models this save took out of what was stored, so a removal made elsewhere is not told again.
+            var removed = emptySet<String>()
             val saved = withContext(Dispatchers.IO) {
                 val catalogs = ModelAutoConfig.loadCatalogs(context)
                 configManager.updateApiSettingsFull(
@@ -615,12 +617,35 @@ fun ModelApiSettingsSection(
                         val fields = ModelAutoFields.of(stored)
                             .withEdits(page.autoFields.only(getModelList(state.modelName)), state.autoFields)
                         with(ModelAutoConfig) { merged.withAutoFields(fields).filled(catalogs) }
-                            .also { changed = it != stored }
+                            .also {
+                                changed = it != stored
+                                removed = getModelList(stored.modelName).toSet() - getModelList(it.modelName).toSet()
+                            }
                     },
                 )
             }
             // Taken in before the services restart, so a failing restart cannot lose it.
             adoptSaved(ApiAutoSaveState.of(saved), state)
+            // A model just removed that an Orbit uses: said at once, as a toast since the page may close.
+            if (removed.isNotEmpty()) {
+                val appContext = context.applicationContext
+                val configId = config.id
+                val gone = removed
+                modelReadaptScope.launch {
+                    val uses = try {
+                        com.ai.assistance.operit.features.orbit.OrbitModelHealth.users(appContext, configId, gone)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        AppLogger.w(TAG, "Checking which Orbits used the removed models failed: ${e.message}")
+                        emptyList()
+                    }
+                    if (uses.isNotEmpty()) android.widget.Toast.makeText(appContext, appContext.getString(
+                        R.string.model_removed_in_use,
+                        com.ai.assistance.operit.features.orbit.OrbitModelHealth.describe(appContext, uses)),
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
             // Models just added that the local catalogs do not know: fetch the newest ones and
             // match those models in the background; the page shows the result as it is stored.
             val added = getModelList(saved.modelName) - getModelList(page.modelName).toSet()

@@ -403,6 +403,9 @@ class OrbitTaskRepository(
             "INTERVAL" -> if (protected) minOf(maxOf(task.nextRunAt, now), now + intervalMinutes * 60_000L) else now
             else -> now
         }
+        // A notification watch given other apps or words goes on from where it reached.
+        val keepBaseline = source == task.source || task.kind == OrbitWatchSources.KIND &&
+            OrbitNotificationWatch.isNotifications(source) && OrbitNotificationWatch.isNotifications(task.source)
         val changed = OrbitExecutionGate.serialized {
             // Only a new book is checked: a new number of chapters keeps the book it had.
             if (task.kind == OrbitWatchSources.KIND && OrbitReadingWatch.isReading(source) &&
@@ -415,9 +418,9 @@ class OrbitTaskRepository(
                 intervalMinutes = intervalMinutes, notifyPolicy = notifyPolicy, nextRunAt = nextRun,
                 dailyMinute = dailyMinute, calendarRule = rule, timeoutMinutes = timeoutMinutes,
                 useSubagent = useSubagent, scheduleMode = scheduleMode, modelRole = modelRole,
-                lastFingerprint = if (source == task.source) task.lastFingerprint else "",
+                lastFingerprint = if (keepBaseline) task.lastFingerprint else "",
                 lastObservation = if (source == task.source) task.lastObservation else "",
-                updatedAt = now), task.version, expectedState = task.state)
+                updatedAt = now), task.version, expectedState = task.state, keepBaseline = keepBaseline)
         }
         if (changed) {
             onTaskSaved(task.id, title)
@@ -590,12 +593,24 @@ class OrbitTaskRepository(
             }
         }
 
-        fun nextAt(task: OrbitTaskEntity, now: Long): Long =
+        /** [startedAt] is when the run that just ended began; it tells a run on time from one started early by hand. */
+        fun nextAt(task: OrbitTaskEntity, now: Long, startedAt: Long = now): Long =
             if (task.kind == OrbitGeofence.KIND) 0L
             else if (task.kind == "DAILY" || task.scheduleMode == "DAILY") now + OrbitCompanion.delayUntilNextCheckIn(now, task.dailyMinute)
             else if (task.scheduleMode in OrbitCalendarSchedule.modes)
                 OrbitCalendarSchedule.next(task.scheduleMode, task.calendarRule, task.dailyMinute, now)
             else if (task.scheduleMode == "ONCE") maxOf(task.nextRunAt, now)
+            else if (task.scheduleMode == "INTERVAL")
+                intervalNext(task.nextRunAt, task.intervalMinutes.coerceAtLeast(15) * 60_000L, now, startedAt)
             else now + task.intervalMinutes.coerceAtLeast(15) * 60_000L
+
+        /**
+         * An interval task keeps its beat: after a run that began at or after its due time, the next
+         * turn is that time plus whole intervals, so a run's own length does not push every later turn
+         * back. Turns missed while it ran are skipped. A run begun before its time (by hand) starts a
+         * fresh beat from [now], however long it took.
+         */
+        internal fun intervalNext(dueAt: Long, step: Long, now: Long, startedAt: Long = now): Long =
+            if (dueAt in 1..minOf(startedAt, now)) dueAt + ((now - dueAt) / step + 1) * step else now + step
     }
 }

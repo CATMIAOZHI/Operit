@@ -1,9 +1,10 @@
 package com.ai.assistance.operit.data.model
 
 /**
- * Official API names that models.dev only lists as a provider alias of another official model.
- * The pricing generator keeps the same table in
- * `tools/pricing/generate_official_model_pricing_catalog.py`; change both together.
+ * Official API names that stand for an official model ("deepseek-flash" for the DeepSeek release
+ * it serves now), for finding what a model can do. The prices in use say which, as they follow the
+ * official API. The table below is the release last known here, tried after it, for a model
+ * catalog downloaded before the new release; prices never use it.
  */
 object OfficialModelAliases {
     private val byId = mapOf(
@@ -15,16 +16,13 @@ object OfficialModelAliases {
         .mapNotNull { (short, targets) -> targets.distinct().singleOrNull()?.let { short to it } }
         .toMap()
 
-    /** The official model ID behind [model], or null when it is not a known alias. */
-    fun resolve(model: String): String? {
+    /** The official model IDs [model] may stand for, the most current first; empty when none. */
+    fun resolve(model: String): List<String> {
         val query = normalize(model)
-        return byId[query] ?: byShortId[query.substringAfterLast('/')]
-    }
-
-    /** Provider model names that are aliases of [officialId], without the owner prefix. */
-    fun shortAliasesOf(officialId: String): List<String> {
-        val target = normalize(officialId)
-        return byId.filterValues { it == target }.keys.map { it.substringAfterLast('/') }
+        return listOfNotNull(
+            com.ai.assistance.operit.data.collects.DefaultModelPricingCollect.officialIdFor(query),
+            byId[query] ?: byShortId[query.substringAfterLast('/')],
+        ).distinctBy(::normalize)
     }
 
     private fun normalize(value: String): String = value.trim().lowercase().replace('_', '-')

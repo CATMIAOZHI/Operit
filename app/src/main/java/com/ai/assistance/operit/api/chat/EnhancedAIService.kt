@@ -2521,9 +2521,16 @@ class EnhancedAIService private constructor(
                 ) + context.samplingReplayMetadata
                 // Replace only this unfinished sampling round. Earlier tool results and reasoning
                 // stay intact; discarded arguments must not reappear as executable history.
-                if (retained != original ||
-                    context.emittedReplayCharCount.get() - context.samplingReplayStart != retained.length
-                ) {
+                val emitted = context.emittedReplayCharCount.get() - context.samplingReplayStart
+                if (retained != original && retained.startsWith(original) && emitted == original.length) {
+                    // Only closing tags or replay metadata were added: append them, so text already
+                    // shown (or read aloud) is not sent a second time.
+                    val suffix = retained.substring(original.length)
+                    context.streamBuffer.append(suffix)
+                    context.roundManager.appendChunk(suffix)
+                    collector.emit(suffix)
+                    context.emittedReplayCharCount.addAndGet(suffix.length)
+                } else if (retained != original || emitted != retained.length) {
                     context.eventChannel.emit(TextStreamEvent(TextStreamEventType.ROLLBACK, context.samplingSavepoint))
                     context.streamBuffer.clear()
                     context.streamBuffer.append(retained)
@@ -3341,6 +3348,15 @@ class EnhancedAIService private constructor(
             }
 
             val displayToolNames = if (toolNames.isNotBlank()) toolNames else "warning"
+            // New input alone (no tool ran) continues like an ordinary reply, not as a tool result.
+            fun transitionState(): InputProcessingState =
+                if (inputOnly) {
+                    InputProcessingState.Processing(
+                        this@EnhancedAIService.context.getString(R.string.enhanced_processing_message)
+                    )
+                } else {
+                    InputProcessingState.ProcessingToolResult(displayToolNames)
+                }
             if (results.isNotEmpty()) {
                 AppLogger.d(TAG, "开始处理工具结果: $toolNames, 成功: ${results.all { it.success }}")
             } else {
@@ -3350,7 +3366,7 @@ class EnhancedAIService private constructor(
             // Add transition state
             if (context.reportChatActivity) {
                 withContext(Dispatchers.Main) {
-                    _inputProcessingState.value = InputProcessingState.ProcessingToolResult(displayToolNames)
+                    _inputProcessingState.value = transitionState()
                 }
             }
 
@@ -3453,7 +3469,7 @@ class EnhancedAIService private constructor(
             // Clearly show we're preparing to send tool result to AI
             if (!isSubTask) {
             withContext(Dispatchers.Main) {
-                _inputProcessingState.value = InputProcessingState.ProcessingToolResult(displayToolNames)
+                _inputProcessingState.value = transitionState()
                 }
             }
 
@@ -3619,7 +3635,11 @@ class EnhancedAIService private constructor(
                     if (context.reportChatActivity) {
                         withContext(Dispatchers.Main) {
                             _inputProcessingState.value = InputProcessingState.Receiving(
-                                this@EnhancedAIService.context.getString(R.string.enhanced_receiving_tool_result), context.samplingSavepoint,
+                                this@EnhancedAIService.context.getString(
+                                    if (inputOnly) R.string.enhanced_receiving_response
+                                    else R.string.enhanced_receiving_tool_result
+                                ),
+                                context.samplingSavepoint,
                             )
                         }
                     }

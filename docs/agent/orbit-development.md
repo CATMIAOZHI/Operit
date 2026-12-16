@@ -86,7 +86,8 @@ or failed model turn is surfaced as interrupted even if it did not submit a fina
 
 Chat messages and delivery receipts commit atomically, so delivery retries do not duplicate
 messages. Notification IDs are stable, but system notifications are not a database transaction.
-Delivery spacing (fixed at 15 minutes between proactive reports) and per-task digests delay both messages and automatic task wakes; "run now" wakes at once. There are no quiet hours.
+Delivery spacing (fixed at 15 minutes between proactive reports) delays messages and the automatic wakes of Orbit's own routines; a task the user scheduled wakes at its own time. Per-task digests delay both messages and task wakes; "run now" wakes at once. There are no quiet hours.
+Task wake-ups use WorkManager for everything due, plus one exact alarm for the next task time, so a sleeping phone does not put tasks off (keep-alive keeps the process, not the CPU, awake). Leaving battery optimization, which Orbit asks for, also allows exact alarms; the phone permissions page shows it. A restart, an update, a clock change or a granted permission sets the alarm again.
 
 ## Goals, artifacts and identity
 

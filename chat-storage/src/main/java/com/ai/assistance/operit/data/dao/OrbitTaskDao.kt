@@ -102,8 +102,8 @@ interface OrbitTaskDao {
     // Nor is a watch's quiet script check (one every few minutes): told apart by the run's own decision, so changing
     // a task's source never moves its past runs. A check still running (seconds), one that woke Orbit (a real finding)
     // and a failed one still show; all stay in that task's own runs.
-    @Query("SELECT r.id AS id, r.taskId AS taskId, t.title AS title, t.kind AS kind, r.state AS state, SUBSTR(r.observation,1,400) AS observation, SUBSTR(r.error,1,400) AS error, r.startedAt AS startedAt, r.finishedAt AS finishedAt, r.generation AS generation FROM orbit_runs r INNER JOIN orbit_tasks t ON t.id = r.taskId WHERE t.orbitId = :orbitId AND r.decision NOT IN ('" + OrbitRunEntity.UNCHANGED + "', '" + OrbitRunEntity.SKIPPED + "', '" + OrbitRunEntity.IN_CHAT + "') AND r.decision NOT LIKE '@in_chat:%' AND NOT (r.state = 'INTERRUPTED' AND r.error = '') AND NOT (t.kind = 'WATCH' AND (r.decision LIKE '" + OrbitRunEntity.HOOK_QUIET_ZH + "%' OR r.decision LIKE '" + OrbitRunEntity.HOOK_QUIET_EN + "%')) ORDER BY r.startedAt DESC LIMIT 200")
-    fun observeActivity(orbitId: String): Flow<List<OrbitActivityRow>>
+    @Query("SELECT r.id AS id, r.taskId AS taskId, t.title AS title, t.kind AS kind, r.state AS state, SUBSTR(r.observation,1,400) AS observation, SUBSTR(r.error,1,400) AS error, r.startedAt AS startedAt, r.finishedAt AS finishedAt, r.generation AS generation FROM orbit_runs r INNER JOIN orbit_tasks t ON t.id = r.taskId WHERE t.orbitId = :orbitId AND r.decision NOT IN ('" + OrbitRunEntity.UNCHANGED + "', '" + OrbitRunEntity.SKIPPED + "', '" + OrbitRunEntity.IN_CHAT + "') AND r.decision NOT LIKE '@in_chat:%' AND NOT (r.state = 'INTERRUPTED' AND r.error = '') AND NOT (t.kind = 'WATCH' AND (r.decision LIKE '" + OrbitRunEntity.HOOK_QUIET_ZH + "%' OR r.decision LIKE '" + OrbitRunEntity.HOOK_QUIET_EN + "%')) ORDER BY r.startedAt DESC LIMIT :limit")
+    fun observeActivity(orbitId: String, limit: Int): Flow<List<OrbitActivityRow>>
     /** The latest runs of [orbitId]'s tasks, unchanged, skipped and in-chat ones included. */
     @Query("SELECT r.id AS id, r.taskId AS taskId, t.title AS title, r.state AS state, r.decision AS decision, SUBSTR(r.observation,1,400) AS observation, SUBSTR(r.error,1,800) AS error, r.startedAt AS startedAt, r.finishedAt AS finishedAt, r.generation AS generation FROM orbit_runs r INNER JOIN orbit_tasks t ON t.id = r.taskId WHERE t.orbitId = :orbitId ORDER BY r.startedAt DESC LIMIT :limit")
     suspend fun devRuns(orbitId: String, limit: Int): List<OrbitDevRunRow>
@@ -773,6 +773,14 @@ interface OrbitTaskDao {
         "EXISTS (SELECT 1 FROM orbit_deliveries d WHERE d.runId=r.id AND d.state='SENT'))")
     suspend fun newerHandledRun(taskId: String, startedAt: Long): Int
 
+    /** When the newest run that read its source and was handled (its result told, or nothing to tell) started. */
+    @Query("SELECT r.startedAt FROM orbit_runs r WHERE r.taskId=:taskId " +
+        "AND r.state='COMPLETED' AND r.error='' AND r.hasSource=1 AND " +
+        "(NOT EXISTS (SELECT 1 FROM orbit_deliveries d WHERE d.runId=r.id) OR " +
+        "EXISTS (SELECT 1 FROM orbit_deliveries d WHERE d.runId=r.id AND d.state='SENT')) " +
+        "ORDER BY r.startedAt DESC LIMIT 1")
+    suspend fun lastHandledSourceStart(taskId: String): Long?
+
     /**
      * Orbit's reply to the reports failed (the model was down), so the user heard none of them: the ones
      * it had not decided on, or had chosen to tell, wait to be told again. A call to leave one out stands.
@@ -903,7 +911,8 @@ interface OrbitTaskDao {
      * edit made from an older read must not bring a task that just finished back to life.
      */
     @Transaction
-    suspend fun replaceDefinition(updated: OrbitTaskEntity, expectedVersion: Long, expectedState: String? = null): Boolean {
+    suspend fun replaceDefinition(updated: OrbitTaskEntity, expectedVersion: Long, expectedState: String? = null,
+        keepBaseline: Boolean = true): Boolean {
         val current = task(updated.id) ?: return false
         if (current.version != expectedVersion) return false
         if (expectedState != null && current.state != expectedState) return false
@@ -921,7 +930,11 @@ interface OrbitTaskDao {
         markUnreceiptedUnknown(current.id, updated.updatedAt)
         // The chat is moved only by updateChat and moveTaskChat; an edit made from an older read
         // must not move it back.
-        updateTask(updated.copy(version = current.version + 1, chatId = current.chatId))
+        // Finishing a run moves the baseline without raising the version, so an edit or pause made from an
+        // older read keeps the current one; [keepBaseline] false (a new source) starts it over.
+        updateTask(updated.copy(version = current.version + 1, chatId = current.chatId,
+            lastFingerprint = if (keepBaseline) current.lastFingerprint else "",
+            lastObservation = if (updated.source == current.source) current.lastObservation else updated.lastObservation))
         cancelRuns(current.id, updated.updatedAt)
         cancelDeliveries(current.id)
         deleteTaskEvents(current.id)

@@ -40,6 +40,9 @@
         <item quantity="one">%d scheduled task</item>
         <item quantity="other">%d scheduled tasks</item>
     </plurals>
+    <string name="orbit_activity_scheduled_all">View all scheduled tasks</string>
+    <string name="orbit_activity_show_earlier">Show earlier</string>
+    <string name="orbit_activity_earlier_retry">Couldn\'t load. Tap to try again</string>
     <plurals name="orbit_tasks_system_waiting">
         <item quantity="one">%d needs you</item>
         <item quantity="other">%d need you</item>

@@ -28,7 +28,54 @@ class OrbitActivityHistoryTest {
         val empty = history()
         assertTrue(empty.days.isEmpty())
         assertFalse(empty.running)
+        assertFalse(empty.hasEarlier)
         assertTrue(orbitUserSchedules(emptyList(), emptySet()).isEmpty())
+    }
+
+    @Test
+    fun showEarlierAppearsOnlyWhenRowsArePastTheLimit() {
+        val turns = (0 until 5).map { turn("2026-12-0${it + 1}T03:00:00Z") }
+        val chat = OrbitChatTurns(turns, false)
+        fun read(limit: Int) =
+            orbitActivityHistory(emptyList(), chat, emptyList(), emptyList(), listOf("chat"), ZoneId.of("UTC"), limit)
+        val short = read(3)
+        assertTrue(short.hasEarlier)
+        assertEquals(3, short.days.values.flatten().size)
+        assertEquals(LocalDate.of(2026, 12, 3), short.days.keys.last())
+        assertFalse(read(5).hasEarlier)
+        val time = Instant.parse("2026-12-01T03:00:00Z").toEpochMilli()
+        val run = OrbitActivityRow("r", "task", "Title", "ASSIST", "COMPLETED", "", "", time, time, 1)
+        // Exactly a full page is not "earlier": only the probe row past the page is.
+        val fullPage = orbitActivityHistory(listOf(run), null, emptyList(), emptyList(), listOf("chat"), ZoneId.of("UTC"), 1)
+        assertFalse(fullPage.hasEarlier)
+        val older = run.copy(id = "older", startedAt = time - 60_000, finishedAt = time - 60_000)
+        val probed = orbitActivityHistory(listOf(run, older), null, emptyList(), emptyList(), listOf("chat"), ZoneId.of("UTC"), 1)
+        assertTrue(probed.hasEarlier)
+        assertEquals(listOf<OrbitWorkRow>(OrbitWorkRow.Run(run)), probed.days.values.flatten())
+    }
+
+    @Test
+    fun aChatCutShortHidesRowsOlderThanItsOldestReadTurn() {
+        val newest = turn("2026-12-05T03:00:00Z")
+        val oldestRead = turn("2026-12-04T03:00:00Z")
+        val runTime = Instant.parse("2026-12-01T03:00:00Z").toEpochMilli()
+        // An old run would otherwise show below a gap in the chat's turns.
+        val oldRun = OrbitActivityRow("old", "task", "Title", "ASSIST", "COMPLETED", "", "", runTime, runTime, 1)
+        val chat = OrbitChatTurns(listOf(newest, oldestRead), false, coveredFrom = oldestRead.process.time)
+        val result =
+            orbitActivityHistory(listOf(oldRun), chat, emptyList(), emptyList(), listOf("chat"), ZoneId.of("UTC"), 200)
+        assertTrue(result.hasEarlier)
+        assertFalse(result.days.values.flatten().any { it is OrbitWorkRow.Run })
+    }
+
+    @Test
+    fun nextAfterFindsTheFirstLaterStart() {
+        val starts = listOf(10L, 20L, 30L)
+        assertEquals(10L, OrbitWork.nextAfter(starts, 5))
+        assertEquals(30L, OrbitWork.nextAfter(starts, 20))
+        assertEquals(30L, OrbitWork.nextAfter(starts, 25))
+        assertEquals(null, OrbitWork.nextAfter(starts, 30))
+        assertEquals(null, OrbitWork.nextAfter(emptyList(), 1))
     }
 
     @Test
