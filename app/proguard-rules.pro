@@ -23,6 +23,10 @@
 # 保留 Shizuku 相关类
 -keep class rikka.shizuku.** { *; }
 
+# Orbit 可选原生模块：模块里的 .so 按名字回调这些类和方法
+-keep class com.ai.assistance.operit.features.orbit.proxy.ConcordNative { *; }
+-keep class com.ai.assistance.operit.features.orbit.live2d.Live2DNative { *; }
+
 # 保留 Shower 相关 Binder IPC 类型，确保与 shower-server.jar 的类名保持一致
 -keep class com.ai.assistance.shower.ShowerBinderContainer { *; }
 -keep class com.ai.assistance.shower.IShowerService { *; }

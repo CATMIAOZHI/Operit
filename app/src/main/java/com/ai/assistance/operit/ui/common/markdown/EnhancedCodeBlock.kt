@@ -586,7 +586,7 @@ fun MermaidRenderer(code: String, modifier: Modifier = Modifier) {
 
     // 记住WebView实例以便重用
     val webView = remember {
-        WebView(context).apply {
+        com.ai.assistance.operit.features.orbit.proxy.OrbitWebView(context).apply {
             // 基本设置
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true // 允许DOM存储
@@ -679,7 +679,7 @@ fun HtmlPreviewRenderer(code: String, modifier: Modifier = Modifier) {
     val htmlContent = remember(code) { code.trim() }
 
     val webView = remember {
-        WebView(context).apply {
+        com.ai.assistance.operit.features.orbit.proxy.OrbitWebView(context).apply {
             settings.javaScriptEnabled = false
             settings.domStorageEnabled = false
             settings.allowFileAccess = false

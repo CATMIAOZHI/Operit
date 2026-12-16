@@ -1263,7 +1263,7 @@ class CustomXmlRenderer(
             }
 
             val webView = remember(context) {
-                WebView(context).apply {
+                com.ai.assistance.operit.features.orbit.proxy.OrbitWebView(context).apply {
                     settings.apply {
                         javaScriptEnabled = true
                         javaScriptCanOpenWindowsAutomatically = true

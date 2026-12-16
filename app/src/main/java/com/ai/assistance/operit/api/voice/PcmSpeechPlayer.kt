@@ -63,6 +63,7 @@ internal class PcmSpeechPlayer(private val sampleRate: Int,
                 Thread.sleep(10)
                 continue
             }
+            SpeechLevel.pcmPlayed(bytes, offset, written)
             stalledMs = 0
             offset += written
             bytesWritten += written
@@ -100,7 +101,7 @@ internal class PcmSpeechPlayer(private val sampleRate: Int,
     }
     fun pause(): Boolean = synchronized(trackLock) {
         if (stopped.get()) return@synchronized false
-        paused = true; track.pause(); state(false); true
+        paused = true; track.pause(); state(false); SpeechLevel.pcmStopped(); true
     }
     fun resume(): Boolean = synchronized(trackLock) {
         if (stopped.get()) return@synchronized false
@@ -112,6 +113,7 @@ internal class PcmSpeechPlayer(private val sampleRate: Int,
             runCatching { track.pause() }
             runCatching { track.flush() }
             runCatching { track.release() }
+            SpeechLevel.pcmStopped()
             state(false)
         }
     }

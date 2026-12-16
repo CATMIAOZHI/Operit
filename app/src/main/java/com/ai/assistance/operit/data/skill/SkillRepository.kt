@@ -385,7 +385,7 @@ class SkillRepository private constructor(private val context: Context, private 
 
     private suspend fun downloadFromUrl(zipUrl: String, outFile: File): Boolean {
         val url = URL(zipUrl)
-        val connection = (url.openConnection() as HttpURLConnection).apply {
+        val connection = (com.ai.assistance.operit.features.orbit.proxy.OrbitNet.openConnection(url) as HttpURLConnection).apply {
             connectTimeout = CONNECT_TIMEOUT
             readTimeout = READ_TIMEOUT
             doInput = true
@@ -425,7 +425,7 @@ class SkillRepository private constructor(private val context: Context, private 
         val apiUrl = "https://api.github.com/repos/$owner/$repoName"
         return try {
             val url = URL(apiUrl)
-            val connection = (url.openConnection() as HttpURLConnection).apply {
+            val connection = (com.ai.assistance.operit.features.orbit.proxy.OrbitNet.openConnection(url) as HttpURLConnection).apply {
                 requestMethod = "GET"
                 setRequestProperty("Accept", "application/vnd.github.v3+json")
                 connectTimeout = CONNECT_TIMEOUT

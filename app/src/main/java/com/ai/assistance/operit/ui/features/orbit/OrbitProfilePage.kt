@@ -51,8 +51,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -433,9 +436,17 @@ private fun EditableOrbitAvatar(orbit: OrbitProfile, onDraft: (String) -> Unit, 
     // A picked photo waits here while the user frames it; the crop window then hands it to the chat.
     var cropSource by rememberSaveable(orbit.id) { mutableStateOf<Uri?>(null) }
     var showVideoSheet by rememberSaveable(orbit.id) { mutableStateOf(false) }
+    var showLive2DSheet by rememberSaveable(orbit.id) { mutableStateOf(false) }
     val context = LocalContext.current
     val resources = LocalResources.current
     val shared = LocalOrbitSharedAvatar.current
+    if (shared != null) {
+        // A sheet over the picture (the Live2D one shows its own preview) pauses it.
+        val covered = showSheet || cropSource != null || showVideoSheet || showLive2DSheet
+        SideEffect { shared.profileCovered = covered }
+        // Scrolled out of the list, the picture's place is gone: nothing of it is in view.
+        DisposableEffect(shared) { onDispose { shared.profileCovered = false; shared.profileInView = false } }
+    }
     LaunchedEffect(Unit) {
         // A restored crop already has its photo; do not reopen the picker sheet over it.
         if (cropSource != null) showSheet = false
@@ -447,12 +458,16 @@ private fun EditableOrbitAvatar(orbit: OrbitProfile, onDraft: (String) -> Unit, 
             size = ORBIT_PROFILE_AVATAR_DP,
             onClickLabel = stringResource(R.string.orbit_change_avatar),
             onClick = { showSheet = true },
-            report = { shared.profileAvatar = it },
+            report = {
+                shared.profileAvatar = it
+                // Plays only while some of its place shows, not merely while the header item does.
+                shared.profileInView = it.isAttached && !it.boundsInWindow().isEmpty
+            },
         ) else OrbitAvatar(
             orbit = orbit,
             size = ORBIT_PROFILE_AVATAR_DP,
             animatePet = true,
-            petVisible = LocalProfileVisible.current && !showSheet && cropSource == null && !showVideoSheet,
+            petVisible = LocalProfileVisible.current && !showSheet && cropSource == null && !showVideoSheet && !showLive2DSheet,
             onClickLabel = stringResource(R.string.orbit_change_avatar),
             onClick = { showSheet = true },
         )
@@ -478,11 +493,15 @@ private fun EditableOrbitAvatar(orbit: OrbitProfile, onDraft: (String) -> Unit, 
             onDraft = onDraft,
             onPickedImage = { cropSource = it },
             onPickVideo = { showVideoSheet = true },
+            onPickLive2D = { showLive2DSheet = true },
             onDismiss = { showSheet = false },
         )
     }
     if (showVideoSheet && !showSheet) {
         OrbitVideoAvatarSheet(orbit, onDraft = onDraft, onDismiss = { showVideoSheet = false })
+    }
+    if (showLive2DSheet && !showSheet) {
+        OrbitLive2DSheet(orbit, onDraft = onDraft, onDismiss = { showLive2DSheet = false })
     }
     cropSource?.takeUnless { showSheet }?.let { source ->
         OrbitAvatarCropWindow(
@@ -534,6 +553,7 @@ private fun OrbitAvatarSheet(
     onDraft: (String) -> Unit,
     onPickedImage: (Uri) -> Unit,
     onPickVideo: () -> Unit,
+    onPickLive2D: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -664,6 +684,28 @@ private fun OrbitAvatarSheet(
                         },
                         modifier = Modifier.weight(1f),
                     ) else Spacer(Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    AvatarSourceTile(
+                        icon = orbitIcon("person-standing"),
+                        label = stringResource(R.string.orbit_live2d_title),
+                        enabled = !busy,
+                        onClick = {
+                            if (busy) return@AvatarSourceTile
+                            busy = true
+                            scope.launch {
+                                try {
+                                    sheetState.hide()
+                                } finally {
+                                    busy = false
+                                    onPickLive2D()
+                                    onDismiss()
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.weight(1f))
                 }
             }
             if (pickRoleCard) {

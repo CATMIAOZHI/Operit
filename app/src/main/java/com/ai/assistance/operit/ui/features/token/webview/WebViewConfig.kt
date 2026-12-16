@@ -19,7 +19,7 @@ object WebViewConfig {
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     fun createWebView(context: Context): WebView {
         // Initialize the WebView
-        return WebView(context).apply {
+        return com.ai.assistance.operit.features.orbit.proxy.OrbitWebView(context).apply {
             // Configure WebView settings
             settings.apply {
                 javaScriptEnabled = true
@@ -113,7 +113,7 @@ object WebViewConfig {
                             isUserGesture: Boolean,
                             resultMsg: android.os.Message?
                         ): Boolean {
-                            val newWebView = WebView(view?.context ?: return false)
+                            val newWebView = com.ai.assistance.operit.features.orbit.proxy.OrbitWebView(view?.context ?: return false)
                             newWebView.webViewClient = object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(
                                     w: WebView?,

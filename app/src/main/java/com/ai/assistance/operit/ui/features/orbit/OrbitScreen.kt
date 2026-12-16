@@ -1122,6 +1122,8 @@ private fun OrbitChatPage(
                 onOpenStorage = { push(OrbitSubPage.STORAGE) },
                 onOpenComponents = { push(OrbitSubPage.COMPONENTS) },
                 onOpenMcp = { push(OrbitSubPage.MCP_CONFIG) },
+                onOpenModules = { push(OrbitSubPage.MODULES) },
+                onOpenProxy = { push(OrbitSubPage.PROXY) },
                 onOpenHelp = { push(OrbitSubPage.HELP) },
                 onOpenAgreement = { push(OrbitSubPage.AGREEMENT) },
                 onPause = back,
@@ -1166,6 +1168,8 @@ private fun OrbitChatPage(
             OrbitSubPage.STORAGE -> OrbitStoragePage(onBack = back,
                 onOpenComponents = { push(OrbitSubPage.COMPONENTS) }, onOpenBackup = { push(OrbitSubPage.BACKUP) })
             OrbitSubPage.COMPONENTS -> OrbitComponentsPage(onBack = back)
+            OrbitSubPage.MODULES -> OrbitModulesPage(onBack = back, onOpenProxy = { push(OrbitSubPage.PROXY) })
+            OrbitSubPage.PROXY -> OrbitProxyPage(onBack = back, onOpenModules = { push(OrbitSubPage.MODULES) })
             OrbitSubPage.MCP_CONFIG -> OrbitMcpConfigPage(onBack = back,
                 onOpenStartupServices = { push(OrbitSubPage.TERMINAL_STARTUP) })
             OrbitSubPage.TERMINAL_STARTUP -> OrbitTerminalStartupPage(onBack = back)
@@ -1704,9 +1708,13 @@ private fun OrbitChatPage(
         val headerAvatar = orbit.appearance.avatarSize != com.ai.assistance.operit.data.preferences.OrbitAvatarSize.HIDDEN
         // The profile stays in view until its closing motion ends; the picture keeps playing so far.
         val profileOnScreen by remember(sharedAvatar) { androidx.compose.runtime.derivedStateOf { sharedAvatar.profile.value < 1f } }
+        // On the profile it plays while moving there, or while its place is in view and uncovered.
+        val profileSlotShown = sharedAvatar.isMoving.value ||
+            (sharedAvatar.profileInView && !sharedAvatar.profileCovered)
         OrbitSharedAvatarLayer(
             orbit, sharedAvatar,
-            playing = (headerAvatar && chatOnScreen) || ((profileShown || profileOnScreen) && subPage == null) ||
+            playing = (headerAvatar && chatOnScreen) ||
+                ((profileShown || profileOnScreen) && subPage == null && profileSlotShown) ||
                 (headerAvatar && tab != OrbitTab.CHAT && !showProfile && !showChats && stackNames.isEmpty() &&
                     editingFile == null && !showImport &&
                     lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)),
@@ -1886,7 +1894,7 @@ private fun OrbitChatPage(
     }
 }
 
-private enum class OrbitSubPage { SETTINGS, TASK, PROCESS, SOUL, MEMORY, MEMORY_LIBRARY, IDENTITY, USER, PROMPTS, PROMPT, ALIGNMENT, FILES, PACKAGES, TOOL_PERMISSIONS, TOOL_ACCESS, VAULT, VAULT_ENTRY, USAGE, USAGE_TRENDS, APPEARANCE, PET, MODELS, CONTEXT, MODEL_CONFIG, PHONE_PERMISSIONS, DEVICE_ACCESS, NOTIFICATION_SETTINGS, SPEECH_SETTINGS, CHANNELS, CONNECTORS, WEIXIN, TEXT_SETTINGS, AUTOMATION_SETTINGS, BACKUP, ABOUT, UPDATE_HISTORY, LANGUAGE, STORAGE, COMPONENTS, MCP_CONFIG, TERMINAL_STARTUP, HELP, AGREEMENT, APP_COSTS, APP_PRICING, APP_GROUPS, ROLE_CARDS, LESSONS, KEY_USE, APPROVAL_RECORDS }
+private enum class OrbitSubPage { SETTINGS, TASK, PROCESS, SOUL, MEMORY, MEMORY_LIBRARY, IDENTITY, USER, PROMPTS, PROMPT, ALIGNMENT, FILES, PACKAGES, TOOL_PERMISSIONS, TOOL_ACCESS, VAULT, VAULT_ENTRY, USAGE, USAGE_TRENDS, APPEARANCE, PET, MODELS, CONTEXT, MODEL_CONFIG, PHONE_PERMISSIONS, DEVICE_ACCESS, NOTIFICATION_SETTINGS, SPEECH_SETTINGS, CHANNELS, CONNECTORS, WEIXIN, TEXT_SETTINGS, AUTOMATION_SETTINGS, BACKUP, ABOUT, UPDATE_HISTORY, LANGUAGE, STORAGE, COMPONENTS, MCP_CONFIG, TERMINAL_STARTUP, HELP, AGREEMENT, APP_COSTS, APP_PRICING, APP_GROUPS, ROLE_CARDS, LESSONS, KEY_USE, APPROVAL_RECORDS, MODULES, PROXY }
 
 /** iOS-like timing: a quick start that settles softly (UIKit's default presentation curve). */
 internal object OrbitMotion {
@@ -2353,8 +2361,10 @@ internal fun OrbitAvatar(
     val petActivity = if (animatePet && petVisible) LocalOrbitActivity.current.value.pet else lastPetActivity
     androidx.compose.runtime.SideEffect { if (petVisible) lastPetActivity = petActivity }
     val videoSet = orbit?.let { rememberOrbitVideoAvatar(it.id, it.avatarVideoId) }
+    val live2dId = orbit?.avatarLive2dId
+    val live2dUsable = live2dId != null && rememberLive2DUsable()
     // A see-through video avatar shows whole, like a pet; a plain video fills the circle like a photo.
-    val fitsWhole = petId != null || videoSet?.transparent == true
+    val fitsWhole = petId != null || videoSet?.transparent == true || live2dUsable
     Box(
         modifier =
             modifier.size(size.dp)
@@ -2401,7 +2411,16 @@ internal fun OrbitAvatar(
                 )
             }
         }
-        if (videoSet != null && animatePet) {
+        if (live2dId != null && live2dUsable && animatePet) {
+            val speaking by com.ai.assistance.operit.api.voice.SpeechLevel.speaking.collectAsState()
+            OrbitLive2DAvatar(
+                modelId = live2dId,
+                state = live2dState(LocalOrbitActivity.current.value.copy(pet = petActivity), speaking),
+                playing = petVisible,
+                modifier = Modifier.fillMaxSize(),
+                placeholder = still,
+            )
+        } else if (videoSet != null && animatePet) {
             OrbitVideoAvatarMotion(
                 set = videoSet,
                 activity = petActivity,
@@ -2463,6 +2482,8 @@ private fun OrbitSettingsPage(
     onOpenStorage: () -> Unit,
     onOpenComponents: () -> Unit,
     onOpenMcp: () -> Unit,
+    onOpenModules: () -> Unit,
+    onOpenProxy: () -> Unit,
     onOpenHelp: () -> Unit,
     onOpenAgreement: () -> Unit,
     onPause: () -> Unit,
@@ -2513,6 +2534,7 @@ private fun OrbitSettingsPage(
         onOpenToolPermissions = onOpenToolPermissions, onOpenAbout = onOpenAbout,
         onOpenLanguage = onOpenLanguage, onOpenStorage = onOpenStorage, onOpenComponents = onOpenComponents,
         onOpenMcp = onOpenMcp, onOpenHelp = onOpenHelp, onOpenAgreement = onOpenAgreement,
+        onOpenModules = onOpenModules, onOpenProxy = onOpenProxy,
     )
     // Kept while searching, so clearing the search returns to the same place on the page.
     val pageScroll = rememberScrollState()
@@ -2609,6 +2631,8 @@ private fun OrbitSettingsPage(
                 OrbitSettingsLink("phone_permissions", R.string.orbit_phone_permissions, "hand", onOpenPhonePermissions),
                 OrbitSettingsLink("automation", R.string.orbit_automation_settings_title, "scan-line", onOpenAutomation),
                 OrbitSettingsLink("components", R.string.components_title, "boxes", onOpenComponents),
+                OrbitSettingsLink("modules", R.string.orbit_modules_title, "puzzle", onOpenModules),
+                OrbitSettingsLink("proxy", R.string.orbit_proxy_title, "globe-lock", onOpenProxy),
                 OrbitSettingsLink("appearance", R.string.orbit_appearance_title, "paintbrush", onOpenAppearance),
                 OrbitSettingsLink("pet", R.string.pet_title, "paw-print", onOpenPet),
                 OrbitSettingsLink("text", R.string.orbit_text_settings_title, "type", onOpenText),
@@ -2667,7 +2691,7 @@ private fun OrbitSettingsPage(
             // What Orbit can use and reach.
             LinkGroup(R.string.orbit_section_tools, "package", rowsOf("access", "packages", "channels", "connectors"))
 
-            LinkGroup(R.string.orbit_section_device, "smartphone", rowsOf("phone_permissions", "automation", "components"))
+            LinkGroup(R.string.orbit_section_device, "smartphone", rowsOf("phone_permissions", "automation", "components", "modules", "proxy"))
 
             // How Orbit looks and reads.
             LinkGroup(R.string.orbit_section_display, "paintbrush", rowsOf("appearance", "pet", "text", "language"))
@@ -2882,6 +2906,8 @@ private fun orbitSettingsEntries(
     onOpenMcp: () -> Unit,
     onOpenHelp: () -> Unit,
     onOpenAgreement: () -> Unit,
+    onOpenModules: () -> Unit = {},
+    onOpenProxy: () -> Unit = {},
 ): List<OrbitSettingsEntry> {
     val models = stringResource(R.string.orbit_section_models)
     val messages = stringResource(R.string.orbit_section_messages)
@@ -2911,6 +2937,8 @@ private fun orbitSettingsEntries(
         add(entry(R.string.orbit_phone_permissions, R.string.orbit_phone_permissions_row, "hand", device, onOpenPhonePermissions))
         add(entry(R.string.orbit_automation_settings_title, R.string.orbit_automation_settings_row, "scan-line", device, onOpenAutomation))
         add(entry(R.string.components_title, R.string.orbit_components_row, "boxes", device, onOpenComponents))
+        add(entry(R.string.orbit_modules_title, R.string.orbit_modules_row, "puzzle", device, onOpenModules))
+        add(entry(R.string.orbit_proxy_title, R.string.orbit_proxy_row, "globe-lock", device, onOpenProxy))
         add(entry(R.string.orbit_access_title, R.string.orbit_access_row_desc, "shield", tools, onOpenToolAccess))
         add(entry(R.string.orbit_packages_title, R.string.orbit_packages_row_desc, "package", tools, onOpenPackages))
         add(entry(R.string.orbit_mcp_config_title, R.string.orbit_mcp_config_row, "server-cog", tools, onOpenMcp))

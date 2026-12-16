@@ -64,6 +64,10 @@ internal class OrbitSharedAvatar(
     internal var profileAvatar: LayoutCoordinates? = null
     internal var profilePage: LayoutCoordinates? = null
     internal var overlay: LayoutCoordinates? = null
+    /** Set by the profile page: its picture is scrolled into view. */
+    internal var profileInView: Boolean by mutableStateOf(true)
+    /** Set by the profile page: a sheet of its own (avatar, Live2D, video) covers the picture. */
+    internal var profileCovered: Boolean by mutableStateOf(false)
     /** The drawn picture, and its side in pixels; places redraw when either changes. */
     internal var picture: GraphicsLayer? by mutableStateOf(null)
     internal var pictureSide: Float by mutableFloatStateOf(0f)
@@ -168,7 +172,14 @@ internal fun OrbitSharedAvatarLayer(orbit: OrbitProfile, shared: OrbitSharedAvat
                 .graphicsLayer {
                     val from = shared.headerRect()
                     val to = shared.profileRect()
-                    if (!shared.moving() || from == null || to == null) return@graphicsLayer
+                    if (!shared.moving() || from == null || to == null) {
+                        // Only recorded then, never shown: clipped to nothing, so a picture made of a
+                        // view (Live2D, a video) takes no taps from the buttons over this corner.
+                        clip = true
+                        shape = NothingShape
+                        return@graphicsLayer
+                    }
+                    clip = false
                     val t = shared.profile.value
                     transformOrigin = TransformOrigin(0f, 0f)
                     translationX = lerp(to.left, from.left, t)
@@ -189,3 +200,12 @@ internal fun OrbitSharedAvatarLayer(orbit: OrbitProfile, shared: OrbitSharedAvat
 }
 
 internal const val ORBIT_PROFILE_AVATAR_DP = 120
+
+/** A shape with no area: what is clipped to it shows nothing and is never hit. */
+private object NothingShape : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density,
+    ) = androidx.compose.ui.graphics.Outline.Rectangle(androidx.compose.ui.geometry.Rect.Zero)
+}

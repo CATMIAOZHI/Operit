@@ -67,7 +67,7 @@ internal fun StandardBrowserSessionTools.createSessionOnMain(
     }
     check(enginePopup == null) { "The engine's window could not get a tab" }
     BrowserCdp.enableDebuggingOnMain()
-    val webView = WebView(resolveWebViewContext(appContext))
+    val webView = com.ai.assistance.operit.features.orbit.proxy.OrbitWebView(resolveWebViewContext(appContext))
     try {
         BrowserProfiles.applyTo(webView, profileName)
     } catch (e: Throwable) {

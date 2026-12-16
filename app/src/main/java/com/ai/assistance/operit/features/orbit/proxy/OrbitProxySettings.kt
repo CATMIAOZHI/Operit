@@ -1,0 +1,178 @@
+package com.ai.assistance.operit.features.orbit.proxy
+
+import android.content.Context
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import java.io.File
+import java.security.SecureRandom
+
+/** The user's proxy choices and the proxy's own secrets (its ports and a password per part of Orbit). */
+class OrbitProxySettings private constructor(context: Context) {
+    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val json by lazy { OrbitProxyEngine.json }
+    private val mapSerializer by lazy { MapSerializer(String.serializer(), String.serializer()) }
+
+    val enabled: Boolean
+        get() = prefs.getBoolean("enabled", false)
+
+    /** Saves the switch to disk; false when it could not be written (nothing changed then). */
+    fun saveEnabled(value: Boolean): Boolean = commitOrRestore("enabled") { it.putBoolean("enabled", value) }
+
+    /**
+     * Writes [key] and waits for the disk. A failed write already changed the value in memory
+     * (and the next write of anything would carry it to disk), so the value before, exactly as
+     * it was, or its absence, is put back.
+     */
+    private fun commitOrRestore(vararg keys: String, write: (android.content.SharedPreferences.Editor) -> Unit): Boolean {
+        val all = prefs.all
+        val before = keys.associateWith { all[it] }
+        val editor = prefs.edit()
+        write(editor)
+        if (editor.commit()) return true
+        prefs.edit().apply {
+            before.forEach { (key, value) ->
+                when (value) {
+                    null -> remove(key)
+                    is Boolean -> putBoolean(key, value)
+                    is String -> putString(key, value)
+                    is Int -> putInt(key, value)
+                    is Long -> putLong(key, value)
+                    is Float -> putFloat(key, value)
+                    else -> remove(key)
+                }
+            }
+        }.commit()
+        return false
+    }
+
+    var subscriptionUrl: String
+        get() = prefs.getString("subscription_url", "").orEmpty()
+        set(value) { prefs.edit().putString("subscription_url", value).apply() }
+
+    var sourceUpdatedAt: Long
+        get() = prefs.getLong("source_updated_at", 0L)
+        set(value) { prefs.edit().putLong("source_updated_at", value).apply() }
+
+    var plan: OrbitProxyPlan
+        get() = prefs.getString("plan", null)?.let { runCatching { json.decodeFromString(OrbitProxyPlan.serializer(), it) }.getOrNull() }
+            ?: OrbitProxyPlan()
+        set(value) { prefs.edit().putString("plan", json.encodeToString(OrbitProxyPlan.serializer(), value)).apply() }
+
+    /** False when saved rules exist but cannot be read; the proxy then stays closed rather than run without them. */
+    val planReadable: Boolean
+        get() = prefs.getString("plan", null)?.let { saved ->
+            runCatching { json.decodeFromString(OrbitProxyPlan.serializer(), saved) }.isSuccess
+        } ?: true
+
+    /**
+     * False when picked nodes were saved but cannot be read. The proxy then stays closed: each
+     * group would fall back to its first entry, which may be DIRECT.
+     */
+    val selectionReadable: Boolean
+        get() = prefs.getString("selection", null)?.let { saved ->
+            runCatching { json.decodeFromString(mapSerializer, saved) }.isSuccess
+        } ?: true
+
+    /** The node picked in each selectable group, kept across restarts. */
+    val selection: Map<String, String>
+        get() = prefs.getString("selection", null)?.let { runCatching { json.decodeFromString(mapSerializer, it) }.getOrNull() }
+            ?: emptyMap()
+
+    /** Saves the picked nodes to disk; false when they could not be written. */
+    fun saveSelection(value: Map<String, String>): Boolean =
+        commitOrRestore("selection", SELECTION_BEFORE, SELECTION_PENDING) {
+            it.putString("selection", json.encodeToString(mapSerializer, value))
+                .remove(SELECTION_BEFORE).remove(SELECTION_PENDING)
+        }
+
+    /**
+     * A pick being tried: until [confirmSelection], the choice before it (exactly as saved, or
+     * none) is kept beside it, on disk, in the same write. A start that finds one pending goes
+     * back to that choice first ([rollbackSelection]); a pick is never trusted just because the
+     * app stopped before it was confirmed.
+     */
+    fun beginSelection(value: Map<String, String>): Boolean {
+        val before = prefs.getString("selection", null)
+        return commitOrRestore("selection", SELECTION_BEFORE, SELECTION_PENDING) {
+            it.putString("selection", json.encodeToString(mapSerializer, value)).putBoolean(SELECTION_PENDING, true)
+            if (before == null) it.remove(SELECTION_BEFORE) else it.putString(SELECTION_BEFORE, before)
+        }
+    }
+
+    /** The pick in [beginSelection] runs: it is the choice now. */
+    fun confirmSelection(): Boolean =
+        commitOrRestore(SELECTION_BEFORE, SELECTION_PENDING) { it.remove(SELECTION_BEFORE).remove(SELECTION_PENDING) }
+
+    /** Puts back the choice from before a pick that was not confirmed. */
+    fun rollbackSelection(): Boolean {
+        val before = prefs.getString(SELECTION_BEFORE, null)
+        return commitOrRestore("selection", SELECTION_BEFORE, SELECTION_PENDING) {
+            if (before == null) it.remove("selection") else it.putString("selection", before)
+            it.remove(SELECTION_BEFORE).remove(SELECTION_PENDING)
+        }
+    }
+
+    /** A pick was begun and neither confirmed nor taken back. */
+    val selectionPending: Boolean get() = prefs.getBoolean(SELECTION_PENDING, false)
+
+    /** The proxy's login port; the browsers' door is the next one. Kept, so a restart uses the same. */
+    val port: Int
+        @Synchronized get() {
+            val saved = prefs.getInt("port", 0)
+            if (saved in 1024..65534) return saved
+            return newPort()
+        }
+
+    @Synchronized
+    fun newPort(): Int {
+        val port = 20_000 + SecureRandom().nextInt(20_000) * 2
+        prefs.edit().putInt("port", port).commit()
+        return port
+    }
+
+    /** One random password for each login, made once. */
+    val users: Map<String, String>
+        @Synchronized get() {
+            val saved = prefs.getString("users", null)?.let { runCatching { json.decodeFromString(mapSerializer, it) }.getOrNull() }.orEmpty()
+            val names = OrbitNet.Feature.entries.map { it.user } + OrbitProxyProfile.PROBE_USER
+            if (names.all { saved[it]?.length == 32 }) return saved.filterKeys { it in names }
+            val random = SecureRandom()
+            val alphabet = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+            val made = names.associateWith { saved[it]?.takeIf { p -> p.length == 32 } ?: String(CharArray(32) { alphabet[random.nextInt(alphabet.length)] }) }
+            prefs.edit().putString("users", json.encodeToString(mapSerializer, made)).commit()
+            return made
+        }
+
+    /** The subscription or profile as last downloaded or imported, in the proxy's home. */
+    val source: File get() = File(OrbitProxyEngine.home(appContext), SOURCE)
+
+    /** A subscription is there, or a new one waiting for the next start. */
+    val hasSource: Boolean
+        get() = (source.isFile && source.length() > 0) || File(source.parentFile, OrbitProxyEngine.NEXT).isFile
+
+    /** Keeps [bytes] as the subscription to use from the next start (the old one stays if it fails). */
+    fun saveSource(bytes: ByteArray) {
+        OrbitProxyEngine.saveNext(appContext, bytes)
+        sourceUpdatedAt = System.currentTimeMillis()
+    }
+
+    companion object {
+        const val SOURCE = "source.yaml"
+        private const val PREFS = "orbit_proxy"
+        private const val SELECTION_BEFORE = "selection_before"
+        private const val SELECTION_PENDING = "selection_pending"
+
+        /**
+         * Whether the proxy is on, read without setting anything up; [context] may be an
+         * Application still being attached (it has no application context yet).
+         */
+        fun isEnabled(context: Context): Boolean =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("enabled", false)
+
+        @Volatile private var instance: OrbitProxySettings? = null
+
+        fun get(context: Context): OrbitProxySettings =
+            instance ?: synchronized(this) { instance ?: OrbitProxySettings(context.applicationContext).also { instance = it } }
+    }
+}

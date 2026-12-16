@@ -377,6 +377,12 @@
             android:process=":crash"
             android:theme="@style/Theme.Operit" />
 
+        <!-- Orbit Proxy: runs the optional proxy module's core in its own process; only this app binds it. -->
+        <service
+            android:name=".features.orbit.proxy.OrbitProxyService"
+            android:exported="false"
+            android:process=":proxy" />
+
         <activity
             android:name=".ui.recovery.DataRecoveryActivity"
             android:exported="true"

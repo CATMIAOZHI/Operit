@@ -1214,7 +1214,7 @@ private fun fetchComposeDslRewrittenResource(
     rewrittenHeaders: Map<String, String>
 ): WebResourceResponse? {
     return runCatching {
-        val connection = URL(rewrittenUrl).openConnection() as? HttpURLConnection ?: return null
+        val connection = com.ai.assistance.operit.features.orbit.proxy.OrbitNet.openConnection(URL(rewrittenUrl)) as? HttpURLConnection ?: return null
         connection.instanceFollowRedirects = true
         connection.connectTimeout = 10_000
         connection.readTimeout = 10_000

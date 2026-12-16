@@ -207,7 +207,7 @@ private fun downloadArtifactProjectVersionToTempFile(
     }
 
     val targetFile = File(downloadDir, version.assetName.ifBlank { "${version.runtimePackageId}.bin" })
-    val connection = URL(downloadUrl).openConnection() as HttpURLConnection
+    val connection = com.ai.assistance.operit.features.orbit.proxy.OrbitNet.openConnection(URL(downloadUrl)) as HttpURLConnection
     connection.instanceFollowRedirects = true
     connection.connectTimeout = 30_000
     connection.readTimeout = 60_000

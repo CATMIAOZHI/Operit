@@ -220,6 +220,14 @@ private object SharedHttpClient {
             // Explicitly enable HTTP/2, which is the default but good to have declared.
             // OkHttp will use HTTP/2 if the server supports it, falling back to HTTP/1.1.
             .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+            // With Orbit Proxy on, model requests use its "model" login, so rules can route them.
+            .let {
+                if (com.ai.assistance.operit.features.orbit.proxy.OrbitNet.active) {
+                    com.ai.assistance.operit.features.orbit.proxy.OrbitNet.attach(
+                        it, com.ai.assistance.operit.features.orbit.proxy.OrbitNet.Feature.MODEL
+                    )
+                } else it
+            }
             .build()
     }
 }

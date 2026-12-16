@@ -116,8 +116,12 @@ class StandardHttpTools(private val context: Context) {
             builder.cookieJar(cookieJar)
         }
 
-        // 配置代理
-        if (!proxyHost.isNullOrBlank() && proxyPort > 0) {
+        // 配置代理。Orbit 代理开启时一律走它，工具自己指定的代理会绕开它，不用。
+        if (com.ai.assistance.operit.features.orbit.proxy.OrbitNet.active) {
+            com.ai.assistance.operit.features.orbit.proxy.OrbitNet.attach(
+                builder, com.ai.assistance.operit.features.orbit.proxy.OrbitNet.Feature.TOOL
+            )
+        } else if (!proxyHost.isNullOrBlank() && proxyPort > 0) {
             val proxy = Proxy(Proxy.Type.HTTP, InetSocketAddress(proxyHost, proxyPort))
             builder.proxy(proxy)
         }

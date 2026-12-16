@@ -403,7 +403,7 @@ object HttpMultiPartDownloader {
         var hopHeaders = headers
         var hops = 0
         while (true) {
-            val conn = (address.openConnection() as HttpURLConnection).apply {
+            val conn = (com.ai.assistance.operit.features.orbit.proxy.OrbitNet.openConnection(address) as HttpURLConnection).apply {
                 applyHeaders(this, hopHeaders)
                 configure()
                 instanceFollowRedirects = redirectHeaders == null
