@@ -3,6 +3,23 @@
     <!-- Prompts a button puts in Orbit's chat box; the user finishes them and decides to send. -->
     <string name="orbit_avatar_draft_image">帮我把头像换成这张图片。</string>
     <string name="orbit_avatar_draft_pet">帮我把头像换成我的宠物「%1$s」（宠物编号：%2$s）。</string>
+    <string name="orbit_avatar_draft_video">帮我把头像换成我选好的视频头像（视频头像编号：%1$s）。</string>
+    <string name="orbit_avatar_video">视频头像</string>
+    <string name="orbit_avatar_video_note">给 %1$s 的不同状态各选一段短视频。视频只用前 %2$d 秒，动图 WebP 不能超过 %2$d 秒。透明的 WebM、动图 WebP 和 GIF 会保留透明背景。</string>
+    <string name="orbit_avatar_video_idle">待机</string>
+    <string name="orbit_avatar_video_thinking">思考</string>
+    <string name="orbit_avatar_video_tool">用工具</string>
+    <string name="orbit_avatar_video_idle_hint">必选，没选视频的状态也用它</string>
+    <string name="orbit_avatar_video_optional">可不选，会用待机的视频</string>
+    <string name="orbit_avatar_video_pick">选择</string>
+    <string name="orbit_avatar_video_change">更换</string>
+    <string name="orbit_avatar_video_remove">移除</string>
+    <string name="orbit_avatar_video_submit">交给 %1$s 更换</string>
+    <string name="orbit_avatar_video_working">正在处理视频…</string>
+    <string name="orbit_avatar_video_too_large">视频太大了，换一段小一点的吧</string>
+    <string name="orbit_avatar_video_too_long">动图太长了，换一段 10 秒以内的吧</string>
+    <string name="orbit_avatar_video_unreadable">读不到这个文件，换一个试试</string>
+    <string name="orbit_avatar_video_failed">这段视频处理不了，换一段试试</string>
     <string name="orbit_avatar_draft_role_card">帮我把头像换成角色卡「%1$s」的头像（角色卡 id：%2$s）。</string>
     <string name="orbit_avatar_draft_default">帮我把头像换回 Orbit 默认的 logo。</string>
     <string name="orbit_avatar_default">默认头像</string>

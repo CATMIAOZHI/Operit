@@ -2,6 +2,23 @@
 <resources>
     <string name="orbit_avatar_draft_image">Please use this picture as your avatar.</string>
     <string name="orbit_avatar_draft_pet">Please use my pet "%1$s" as your avatar (pet id: %2$s).</string>
+    <string name="orbit_avatar_draft_video">Please use the video avatar I picked (video avatar id: %1$s).</string>
+    <string name="orbit_avatar_video">Video avatar</string>
+    <string name="orbit_avatar_video_note">Pick a short clip for each of %1$s\'s states. Only the first %2$d seconds of a video are used; an animated WebP may be at most %2$d seconds. Transparent WebM, animated WebP and GIF keep their see-through background.</string>
+    <string name="orbit_avatar_video_idle">Resting</string>
+    <string name="orbit_avatar_video_thinking">Thinking</string>
+    <string name="orbit_avatar_video_tool">Using tools</string>
+    <string name="orbit_avatar_video_idle_hint">Required; also used for states without a clip</string>
+    <string name="orbit_avatar_video_optional">Optional; the resting clip is used</string>
+    <string name="orbit_avatar_video_pick">Choose</string>
+    <string name="orbit_avatar_video_change">Change</string>
+    <string name="orbit_avatar_video_remove">Remove</string>
+    <string name="orbit_avatar_video_submit">Ask %1$s to use it</string>
+    <string name="orbit_avatar_video_working">Preparing the clips…</string>
+    <string name="orbit_avatar_video_too_large">This video is too large; try a smaller one</string>
+    <string name="orbit_avatar_video_too_long">This animation is too long; pick one of 10 seconds or less</string>
+    <string name="orbit_avatar_video_unreadable">This file cannot be read; try another</string>
+    <string name="orbit_avatar_video_failed">This video cannot be used; try another</string>
     <string name="orbit_avatar_draft_role_card">Please use the picture of the role card "%1$s" as your avatar (role card id: %2$s).</string>
     <string name="orbit_avatar_draft_default">Please switch your avatar back to the default Orbit logo.</string>
     <string name="orbit_avatar_default">Default</string>

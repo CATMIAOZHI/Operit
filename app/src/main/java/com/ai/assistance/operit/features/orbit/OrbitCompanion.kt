@@ -427,7 +427,12 @@ object OrbitCompanion {
         val uri = if (cardExists) roleAvatarCopy(context, cardId) ?: builtIn else builtIn
         // A card without a picture changes nothing rather than clearing the current one.
         checkNotNull(uri) { "That role card has no picture; the avatar was not changed" }
-        preferences.setAvatar(orbitId, uri)
+        if (!preferences.setAvatar(orbitId, uri)) {
+            // Only a copy made for this call (a picture file of ours) is removed.
+            Uri.parse(uri).takeIf { it.scheme == "file" }?.path?.let { java.io.File(it) }
+                ?.takeIf { it.parentFile == context.filesDir && it.name.startsWith("orbit_avatar") }?.delete()
+            error("This Orbit is being deleted")
+        }
     }
 
     /** Makes the Orbit's chat again when the user deleted it; everything else stays. */
