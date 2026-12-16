@@ -39,7 +39,7 @@
     <string name="orbit_proxy_ready">Working</string>
     <string name="orbit_proxy_failed_state">Not connected: %1$s. Orbit is offline and goes on by itself once it works again.</string>
     <string name="orbit_proxy_turn_on_title">Turn the proxy on?</string>
-    <string name="orbit_proxy_turn_on_text">Orbit restarts, and a conversation in progress stops.\n\nOnce on, Orbit\'s models, tools, browser and mail go online only through the proxy; if the proxy fails, Orbit goes offline instead of connecting directly.\n\nException: a rare terminal program that ignores proxy settings may connect directly.</string>
+    <string name="orbit_proxy_turn_on_text">Orbit restarts, and a conversation in progress stops.\n\nOnce on, Orbit\'s models, tools, browser, mail, terminal and SSH go online only through the proxy; if the proxy fails, Orbit goes offline instead of connecting directly.\n\nException: a rare terminal program that ignores proxy settings may connect directly.</string>
     <string name="orbit_proxy_turn_off_title">Turn the proxy off?</string>
     <string name="orbit_proxy_turn_off_text">Orbit restarts, and a conversation in progress stops. Orbit then connects directly.</string>
     <string name="orbit_proxy_restart">Restart Orbit</string>

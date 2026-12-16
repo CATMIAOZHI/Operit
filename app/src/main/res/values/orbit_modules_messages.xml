@@ -35,6 +35,12 @@
 
     <string name="orbit_proxy_msg_save_failed">没能保存这个设置，什么都没改。请再试一次。</string>
 
+    <string name="orbit_proxy_msg_ssh_unavailable">Orbit 代理现在不可用，SSH 没有连接（不会改成直连）。等代理恢复后，新开一个终端再试。</string>
+    <string name="orbit_proxy_msg_ssh_refused">Orbit 代理没有接通这次 SSH 连接，可能是代理线路连不上这个地址。代理的回复：</string>
+    <string name="orbit_proxy_msg_ssh_no_client">还没有安装 %1$s。在终端里运行 apt install openssh-client 就能装上。</string>
+    <string name="orbit_proxy_msg_ssh_file_conflict">Ubuntu 里已经有一个同名文件 %1$s，Orbit 没有动它，所以这个终端没有打开（SSH 没法确保走代理）。可以先关掉 Orbit 代理再打开终端，或者把这个文件移走。</string>
+    <string name="orbit_proxy_msg_ssh_write_failed">Orbit 代理的 SSH 设置没能写好，所以这个终端没有打开（避免 SSH 直连）。请再打开一次终端试试。</string>
+
     <!-- Orbit Proxy: profile -->
     <string name="orbit_proxy_msg_no_nodes">订阅里没有节点</string>
     <string name="orbit_proxy_msg_group_gone">%1$s：分组「%2$s」已经不在了，先拦下这些连接</string>

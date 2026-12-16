@@ -41,7 +41,7 @@
     <string name="orbit_proxy_ready">正常工作中</string>
     <string name="orbit_proxy_failed_state">没连上：%1$s。Orbit 已暂停联网，恢复后会自动继续。</string>
     <string name="orbit_proxy_turn_on_title">打开代理？</string>
-    <string name="orbit_proxy_turn_on_text">需要重启 Orbit，正在进行的对话会中断。\n\n打开后，Orbit 的模型、工具、浏览器、邮件只通过代理联网；代理出问题时直接断网，不会改成直连。\n\n例外：终端里极少数不认代理设置的程序可能直接联网。</string>
+    <string name="orbit_proxy_turn_on_text">需要重启 Orbit，正在进行的对话会中断。\n\n打开后，Orbit 的模型、工具、浏览器、邮件、终端和 SSH 只通过代理联网；代理出问题时直接断网，不会改成直连。\n\n例外：终端里极少数不认代理设置的程序可能直接联网。</string>
     <string name="orbit_proxy_turn_off_title">关闭代理？</string>
     <string name="orbit_proxy_turn_off_text">需要重启 Orbit，正在进行的对话会中断。关闭后 Orbit 直接联网。</string>
     <string name="orbit_proxy_restart">重启 Orbit</string>

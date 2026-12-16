@@ -85,7 +85,16 @@ object OrbitProxyManager {
     fun init(context: Context, mainProcess: Boolean) {
         this.context = context.applicationContext
         OrbitModuleText.bind(context)
-        if (!OrbitProxySettings.isEnabled(context)) return
+        if (!OrbitProxySettings.isEnabled(context)) {
+            // SSH files left from when it was on go before the next shell starts.
+            if (mainProcess && OrbitProxySettings.hasSshFiles(context)) {
+                com.ai.assistance.operit.terminal.TerminalManager.setExtraEnvironmentProvider {
+                    removeSshProxySetup()
+                    emptyMap()
+                }
+            }
+            return
+        }
         OrbitNet.guard()
         if (!mainProcess) {
             // The other processes (crash and repair screens) never get the proxy: they show no web pages.
@@ -95,6 +104,12 @@ object OrbitProxyManager {
         // Every shell the terminal starts gets the proxy's open door; while the proxy is not
         // ready, a closed one, so programs that follow it fail instead of going direct.
         com.ai.assistance.operit.terminal.TerminalManager.setExtraEnvironmentProvider(::terminalEnvironment)
+        // Orbit's own SSH connections (the SSH terminal, its files) go through the same door;
+        // only one to this device itself does not, as in the shells (no_proxy).
+        com.ai.assistance.operit.terminal.TerminalManager.setSshProxyProvider { host ->
+            if (host.trim().lowercase().removeSurrounding("[", "]") in LOCAL_HOSTS) null
+            else "127.0.0.1" to ((OrbitNet.mode as? OrbitNet.Mode.Ready)?.webPort ?: OrbitNet.CLOSED_PORT)
+        }
         // Pages wait until the WebViews are pinned to the ready proxy (OrbitWebView); where they
         // cannot be pinned, no page opens and each says why.
         if (!webViewCanFollow()) {
@@ -110,13 +125,179 @@ object OrbitProxyManager {
         watchNetwork()
     }
 
-    /** The proxy variables of a shell started now. */
+    /** The proxy variables of a shell started now (on a background thread, as it starts). */
     private fun terminalEnvironment(): Map<String, String> {
         val port = (OrbitNet.mode as? OrbitNet.Mode.Ready)?.webPort ?: OrbitNet.CLOSED_PORT
         val url = "http://127.0.0.1:$port"
         val local = "localhost,127.0.0.1,::1"
+        // ssh reads no proxy variable: its own files send it through this one. Written before the
+        // shell starts; if they cannot be, the shell does not start.
+        writeSshProxySetup()
         return listOf("http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")
-            .associateWith { url } + mapOf("no_proxy" to local, "NO_PROXY" to local)
+            .associateWith { url } + mapOf("no_proxy" to local, "NO_PROXY" to local, SSH_PROXY_VARIABLE to "127.0.0.1:$port")
+    }
+
+    private const val SSH_PROXY_VARIABLE = "ORBIT_SSH_PROXY"
+    /** This device itself: reached directly by SSH, as the shells' no_proxy says. */
+    private val LOCAL_HOSTS = setOf("localhost", "127.0.0.1", "::1")
+    private const val UBUNTU = "usr/var/lib/proot-distro/installed-rootfs/ubuntu"
+    /** Orbit's own folder in Ubuntu: nothing of the user's is in it or replaced by it. */
+    private const val SSH_DIR = "usr/local/lib/orbit-proxy"
+
+    /**
+     * The files that send ssh through the proxy in Ubuntu; they exist only while the proxy is on.
+     * - The helper connects only through the proxy: [SSH_PROXY_VARIABLE] of the shell, or this
+     *   proxy's port when something cleared it; never directly.
+     * - Orbit's ssh, scp and sftp, first on PATH in login shells, put the helper first on the
+     *   command line, above any ssh setting of the user's.
+     * - ssh's system setting sends a real ssh started any other way through the helper too.
+     * If the helper cannot run, ssh fails; it never falls back to a direct connection.
+     */
+    private fun sshProxyFiles(webPort: Int): List<Triple<String, String, Boolean>> {
+        // Each goes into the scripts in single quotes.
+        fun quoted(id: Int, vararg args: Any) = OrbitModuleText.get(id, *args).replace("'", "'\\''")
+        val unavailable = quoted(R.string.orbit_proxy_msg_ssh_unavailable)
+        val refused = quoted(R.string.orbit_proxy_msg_ssh_refused)
+        val helperPath = "/$SSH_DIR/orbit-ssh-proxy"
+        val helper = """
+            |#!/bin/bash
+            |# Written by Orbit while Orbit Proxy is on; removed when it is turned off.
+            |# Connects ssh to host $1, port $2 through Orbit Proxy only.
+            |# This device itself (localhost) is reached directly, as with no_proxy; nothing else is.
+            |host="${'$'}1"; port="${'$'}2"
+            |case "${'$'}host" in *:*) target="[${'$'}host]:${'$'}port" ;; *) target="${'$'}host:${'$'}port" ;; esac
+            |case "${'$'}host" in
+            |  localhost|127.0.0.1|::1) exec 3<>"/dev/tcp/${'$'}host/${'$'}port" || exit 1 ;;
+            |  *)
+            |    proxy="${'$'}{$SSH_PROXY_VARIABLE:-127.0.0.1:$webPort}"
+            |    # Braces: only this one error is silenced, not all after it.
+            |    { exec 3<>"/dev/tcp/${'$'}{proxy%:*}/${'$'}{proxy##*:}"; } 2>/dev/null || { echo '$unavailable' >&2; exit 1; }
+            |    printf 'CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n' "${'$'}target" "${'$'}target" >&3
+            |    IFS= read -r status <&3
+            |    case "${'$'}status" in
+            |      "HTTP/1."?" 200"*) ;;
+            |      *) echo '$refused' "${'$'}{status%${'$'}'\r'}" >&2; exit 1 ;;
+            |    esac
+            |    while IFS= read -r line <&3; do [ -z "${'$'}{line%${'$'}'\r'}" ] && break; done ;;
+            |esac
+            |# A job in the background reads nothing unless given ssh's input by another handle.
+            |exec 4<&0
+            |cat <&4 >&3 &
+            |exec cat <&3 4<&-
+            |""".trimMargin()
+        val config = """
+            |# Written by Orbit while Orbit Proxy is on; removed when it is turned off.
+            |Host *
+            |    ProxyCommand $helperPath %h %p
+            |""".trimMargin()
+        val path = """
+            |# Written by Orbit while Orbit Proxy is on; removed when it is turned off.
+            |case ":${'$'}PATH:" in
+            |  *":/$SSH_DIR/bin:"*) ;;
+            |  *) PATH="/$SSH_DIR/bin:${'$'}PATH"; export PATH ;;
+            |esac
+            |""".trimMargin()
+        fun front(tool: String) = """
+            |#!/bin/bash
+            |# Written by Orbit while Orbit Proxy is on; removed when it is turned off.
+            |real=/usr/bin/$tool
+            |[ -x "${'$'}real" ] || { echo '${quoted(R.string.orbit_proxy_msg_ssh_no_client, tool)}' >&2; exit 127; }
+            |exec "${'$'}real" -o "ProxyCommand=$helperPath %h %p" "${'$'}@"
+            |""".trimMargin()
+        return listOf(
+            Triple("$SSH_DIR/orbit-ssh-proxy", helper, true),
+            Triple("etc/ssh/ssh_config.d/orbit-proxy.conf", config, false),
+            Triple("etc/profile.d/orbit-proxy.sh", path, false),
+        ) + listOf("ssh", "scp", "sftp").map { Triple("$SSH_DIR/bin/$it", front(it), true) }
+    }
+
+    private fun sha256(bytes: ByteArray): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    /**
+     * Writes [sshProxyFiles] into Ubuntu before a shell starts; a failure keeps the shell from
+     * starting. What is written is recorded first, so turning the proxy off removes exactly that.
+     * A file at one of these places that Orbit did not write is the user's and is left alone.
+     */
+    /** One at a time: a local and an SSH terminal may start together. */
+    private val sshFilesLock = Any()
+
+    private fun writeSshProxySetup() = synchronized(sshFilesLock) {
+        val rootfs = java.io.File(context.filesDir, UBUNTU)
+        // No Ubuntu yet means no ssh yet either; the next shell after it is set up writes these.
+        if (!java.io.File(rootfs, "etc").isDirectory) return@synchronized
+        val failed = OrbitModuleText.get(R.string.orbit_proxy_msg_ssh_write_failed)
+        try {
+            writeSshFiles(rootfs, failed)
+        } catch (e: java.io.IOException) {
+            // The reason, in the log; the user is told in words of the app's language.
+            AppLogger.w(TAG, "SSH proxy files not written: ${e.message}")
+            throw IllegalStateException(failed, e)
+        }
+    }
+
+    private fun isLink(file: java.io.File) = java.nio.file.Files.isSymbolicLink(file.toPath())
+
+    private fun writeSshFiles(rootfs: java.io.File, failed: String) {
+        val settings = OrbitProxySettings.get(context)
+        val files = sshProxyFiles(settings.port + 1)
+        val recorded = settings.sshFiles
+        val pending = files.filter { (path, text, executable) ->
+            val file = java.io.File(rootfs, path)
+            // A link is never Orbit's (it writes none), whatever it points to.
+            isLink(file) || !(file.isFile && file.readText() == text && (!executable || file.canExecute()))
+        }
+        if (pending.isEmpty()) return
+        pending.forEach { (path, _, _) ->
+            val file = java.io.File(rootfs, path)
+            if (isLink(file) || file.exists()) {
+                val ours = !isLink(file) && file.isFile && sha256(file.readBytes()) in recorded[path].orEmpty()
+                check(ours) { OrbitModuleText.get(R.string.orbit_proxy_msg_ssh_file_conflict, "/$path") }
+            }
+        }
+        val record = recorded.toMutableMap()
+        pending.forEach { (path, text, _) ->
+            val hash = sha256(text.toByteArray())
+            if (hash !in record[path].orEmpty()) record[path] = record[path].orEmpty() + hash
+        }
+        // Recorded before written: whatever of it reaches the disk can be removed again.
+        if (record != recorded) check(settings.saveSshFiles(record)) { failed }
+        pending.forEach { (path, text, executable) ->
+            val file = java.io.File(rootfs, path)
+            val dir = file.parentFile!!
+            check(dir.isDirectory || dir.mkdirs()) { failed }
+            // A new file of its own (created only if no file has the name), then put in place.
+            val tmp = java.io.File.createTempFile(".${file.name}.", ".orbit.tmp", dir)
+            try {
+                tmp.writeText(text)
+                if (executable) check(tmp.setExecutable(true, false)) { failed }
+                check(tmp.renameTo(file)) { failed }
+            } finally {
+                tmp.delete()
+            }
+        }
+    }
+
+    /**
+     * With the proxy off: removes the SSH files Orbit wrote, those still exactly as written, so
+     * ssh is again as it was. Runs before the next shell starts; nothing at all when none were.
+     */
+    private fun removeSshProxySetup() = synchronized(sshFilesLock) {
+        val settings = OrbitProxySettings.get(context)
+        val recorded = settings.sshFiles
+        if (recorded.isEmpty()) return@synchronized
+        val rootfs = java.io.File(context.filesDir, UBUNTU)
+        runCatching {
+            // Kept: those still as Orbit wrote them that could not be removed, to try again next time.
+            val left = recorded.filter { (path, hashes) ->
+                val file = java.io.File(rootfs, path)
+                val ours = !isLink(file) && file.isFile && sha256(file.readBytes()) in hashes
+                ours && !file.delete()
+            }
+            // Its folders stay: empty, and nothing in them is run once these files are gone.
+            settings.saveSshFiles(left)
+            if (left.isNotEmpty()) AppLogger.w(TAG, "SSH proxy files not removed yet: ${left.keys}")
+        }.onFailure { AppLogger.w(TAG, "SSH proxy files not removed: ${it.message}") }
     }
 
     private val mainHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
