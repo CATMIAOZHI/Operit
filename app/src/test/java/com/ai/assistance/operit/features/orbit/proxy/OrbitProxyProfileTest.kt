@@ -33,7 +33,8 @@ class OrbitProxyProfileTest {
     @Test
     fun unmatchedAddressesGoToTheDefaultGroupAndEmptyGroupsRefuse() {
         val built = OrbitProxyProfile.build(subscription, OrbitProxyPlan(), 20000, 20001, users)
-        assertEquals("MATCH,Auto", rules(built.profile).last())
+        // The default group takes what no rule matched; what every rule passes over is refused at the end.
+        assertEquals(listOf("MATCH,Auto", OrbitProxyProfile.FINAL_RULE), rules(built.profile).takeLast(2))
         built.profile["proxy-groups"]!!.jsonArray.forEach {
             assertEquals("REJECT", it.jsonObject["empty-fallback"]!!.jsonPrimitive.content)
         }
@@ -48,17 +49,22 @@ class OrbitProxyProfileTest {
         assertEquals("false", overlay["tun"]!!.jsonObject["enable"]!!.jsonPrimitive.content)
         assertEquals("", overlay["external-controller"]!!.jsonPrimitive.content)
         val listeners = overlay["listeners"]!!.jsonArray
-        assertEquals(1, listeners.size)
-        assertEquals("127.0.0.1", listeners[0].jsonObject["listen"]!!.jsonPrimitive.content)
+        assertEquals(2, listeners.size)
+        listeners.forEach { assertEquals("127.0.0.1", it.jsonObject["listen"]!!.jsonPrimitive.content) }
         assertEquals(20001, listeners[0].jsonObject["port"]!!.jsonPrimitive.content.toInt())
+        // The health check's door refuses everything and is the only one the probe login opens.
+        val probe = listeners[1].jsonObject
+        assertEquals(OrbitProxyProfile.PROBE_LISTENER, probe["name"]!!.jsonPrimitive.content)
+        assertEquals(20002, probe["port"]!!.jsonPrimitive.content.toInt())
+        assertEquals("REJECT", probe["proxy"]!!.jsonPrimitive.content)
         // Carried over from the subscription: only what is about resolving, not about doors.
         assertTrue(overlay.containsKey("dns"))
         listOf("port", "socks-port", "redir-port", "tproxy-port").forEach {
             assertEquals(0, overlay[it]!!.jsonPrimitive.content.toInt())
         }
-        // Every login has a password; the probe login is refused at once, never sent anywhere.
-        assertEquals(users.size, (overlay["authentication"] as JsonArray).size)
-        assertEquals("IN-USER,probe,REJECT", rules(overlay).first())
+        // Every other login has a password on the shared doors; the probe login has none there.
+        val logins = (overlay["authentication"] as JsonArray).map { it.jsonPrimitive.content.substringBefore(':') }
+        assertEquals(users.keys - OrbitProxyProfile.PROBE_USER, logins.toSet())
     }
 
     @Test
@@ -87,9 +93,11 @@ class OrbitProxyProfileTest {
     fun aSubscriptionWithoutGroupsGetsOne() {
         val bare = config("""{"proxies":[{"name":"a","type":"ss"}]}""")
         val built = OrbitProxyProfile.build(bare, OrbitProxyPlan(lanDirect = false), 20000, 20001, users)
-        val group = built.profile["proxy-groups"]!!.jsonArray.single().jsonObject
+        val groups = built.profile["proxy-groups"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(listOf("Orbit", "GLOBAL"), groups.map { it["name"]!!.jsonPrimitive.content })
+        val group = groups.first()
         assertEquals(JsonPrimitive("Orbit"), group["name"])
-        assertEquals("MATCH,Orbit", rules(built.profile).last())
+        assertEquals(listOf("MATCH,Orbit", OrbitProxyProfile.FINAL_RULE), rules(built.profile).takeLast(2))
     }
 
     @Test(expected = OrbitProxyProfile.Invalid::class)
