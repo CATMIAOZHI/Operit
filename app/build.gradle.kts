@@ -404,15 +404,16 @@ tasks.withType<Test>().configureEach {
     // Read where Gradle keeps it, so the 150 MB jar is never copied.
     doFirst { systemProperty("robolectric.dependency.dir", androidAll.singleFile.parentFile.absolutePath) }
 }
+// Robolectric's native SQLite loads every file system on the classpath; the terminal's SFTP one
+// cannot start inside its sandbox, so any test opening a database failed. No unit test uses SFTP.
+configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
+    exclude(group = "org.apache.sshd", module = "sshd-sftp")
+}
 
 if (readmeShots == null) {
     // Ordinary test runs leave the picture classes out entirely.
     tasks.withType<Test>().configureEach { exclude("com/ai/assistance/operit/readme/**") }
 } else {
-    // Robolectric loads every file system on the classpath; the terminal's SFTP one cannot start there.
-    configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
-        exclude(group = "org.apache.sshd", module = "sshd-sftp")
-    }
     // DataStore 1.0 cannot save a settings file a second time on Windows (it renames over the old
     // copy); 1.1 replaces it. Only the picture run uses the newer one; the app keeps its own.
     configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
