@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -329,7 +330,9 @@ internal fun OrbitLive2DSheet(orbit: OrbitProfile, onDraft: (String) -> Unit, on
             if (!usable) {
                 Text(stringResource(R.string.orbit_live2d_needs_module), style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(bottom = 12.dp))
-                OrbitDialogAction(enabled = !moduleBusy, onClick = importModule) {
+                ModuleDownloadAction(NativeModuleTrust.LIVE2D, module, enabled = !moduleBusy, onMessage = { moduleMessage = it })
+                Spacer(Modifier.height(8.dp))
+                OrbitDialogAction(enabled = !moduleBusy, onClick = importModule, secondary = true, modifier = Modifier.fillMaxWidth()) {
                     if (moduleBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     else Text(stringResource(R.string.orbit_modules_import))
                 }

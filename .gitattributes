@@ -7,6 +7,9 @@
 gradlew text eol=lf
 *.sh text eol=lf
 
+# Patches keep the whitespace of the source they change (a context line starts with a space).
+*.patch -whitespace
+
 # Binary files: never converted.
 *.png -text
 *.jpg -text

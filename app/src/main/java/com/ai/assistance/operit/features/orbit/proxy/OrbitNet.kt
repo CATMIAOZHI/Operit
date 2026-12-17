@@ -44,6 +44,8 @@ object OrbitNet {
         VOICE("voice"),
         UPDATE("update"),
         SUBSCRIPTION("subscription"),
+        /** Everything the terminal's Ubuntu sends (its PRoot relays it, see TerminalManager.NetworkGuard). */
+        TERMINAL("terminal"),
         OTHER("other"),
     }
 
@@ -101,7 +103,11 @@ object OrbitNet {
             if (next !is Mode.Ready && active) webOpen = false
             _mode.value = next
         }
+        modeListener?.invoke(next)
     }
+
+    /** Told of every change of [mode], on the thread that made it, before anything else is. */
+    @Volatile var modeListener: ((Mode) -> Unit)? = null
 
     /**
      * Web pages wait for this: with the proxy on, until it is ready and the app's WebViews are

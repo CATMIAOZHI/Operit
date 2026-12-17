@@ -1,0 +1,1306 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
+package com.ai.assistance.operit.ui.features.orbit
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.os.SystemClock
+import android.text.format.DateUtils
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.EaseInCubic
+import androidx.compose.animation.core.EaseOutBack
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.ai.assistance.operit.R
+import com.ai.assistance.operit.features.orbit.modules.NativeModuleStore
+import com.ai.assistance.operit.features.orbit.modules.NativeModuleTrust
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
+import com.ai.assistance.operit.features.orbit.proxy.OrbitProxyManager
+import com.ai.assistance.operit.features.orbit.proxy.OrbitProxyPlan
+import com.ai.assistance.operit.features.orbit.proxy.OrbitProxyProfile
+import com.ai.assistance.operit.features.orbit.proxy.OrbitProxyRule
+import com.ai.assistance.operit.features.orbit.proxy.OrbitProxySettings
+import com.ai.assistance.operit.ui.features.settings.components.SettingsDialogStyle
+import com.ai.assistance.operit.ui.features.settings.components.SettingsDialogs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
+
+private tailrec fun Context.proxyActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.proxyActivity()
+    else -> null
+}
+
+/** A proxy group as the page shows it. */
+private data class ProxyGroup(val name: String, val type: String, val now: String?, val all: List<String>, val hidden: Boolean) {
+    val selectable: Boolean get() = type.equals("Selector", ignoreCase = true) || type.equals("select", ignoreCase = true)
+}
+
+private fun parseGroups(result: JsonElement): List<ProxyGroup> {
+    val groups = ((result as? JsonObject)?.get("groups") as? JsonArray).orEmpty()
+    return groups.mapNotNull { element ->
+        val o = element as? JsonObject ?: return@mapNotNull null
+        fun s(key: String) = (o[key] as? JsonPrimitive)?.contentOrNull
+        ProxyGroup(
+            name = s("name") ?: return@mapNotNull null,
+            type = s("type").orEmpty(),
+            now = s("now"),
+            all = (o["all"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
+            hidden = (o["hidden"] as? JsonPrimitive)?.booleanOrNull == true,
+        )
+    }.distinctBy { it.name } // nodes are picked by group name, and the list keys on it
+}
+
+private fun JsonArray?.orEmpty(): List<JsonElement> = this ?: emptyList()
+
+/** The parts of Orbit a route can be set for, by their login at the proxy, with their icons. */
+private val routeFeatures = listOf(
+    Triple(OrbitNet.Feature.MODEL.user, R.string.orbit_proxy_feature_model, "sparkles"),
+    Triple(OrbitNet.Feature.TOOL.user, R.string.orbit_proxy_feature_tool, "wrench"),
+    Triple(OrbitNet.Feature.TERMINAL.user, R.string.orbit_proxy_feature_terminal, "terminal"),
+    Triple(OrbitNet.BROWSER, R.string.orbit_proxy_feature_other, "globe"),
+)
+
+private val ruleTypeLabels = listOf(
+    "DOMAIN-SUFFIX" to R.string.orbit_proxy_rule_suffix,
+    "DOMAIN" to R.string.orbit_proxy_rule_domain,
+    "DOMAIN-KEYWORD" to R.string.orbit_proxy_rule_keyword,
+    "IP-CIDR" to R.string.orbit_proxy_rule_ip,
+)
+
+/** FlClash's three outbound modes and their glyphs. */
+private val proxyModes = listOf(
+    Triple("rule", R.string.orbit_proxy_mode_rule_short, "list-tree"),
+    Triple("global", R.string.orbit_proxy_mode_global_short, "globe"),
+    Triple("direct", R.string.orbit_proxy_mode_direct_short, "target"),
+)
+
+@Composable
+private fun targetLabel(target: String): String = when (target) {
+    "DIRECT" -> stringResource(R.string.orbit_proxy_target_direct)
+    "REJECT" -> stringResource(R.string.orbit_proxy_target_reject)
+    "REJECT-DROP" -> stringResource(R.string.orbit_proxy_target_reject_drop)
+    "" -> stringResource(R.string.orbit_proxy_target_follow)
+    else -> target
+}
+
+/** FlClash's phone pages, in its order: the dashboard, proxies, profiles; Orbit's rules last. */
+private enum class ProxyTab(val icon: String, val label: Int) {
+    OVERVIEW("layout-dashboard", R.string.orbit_proxy_tab_overview),
+    NODES("globe", R.string.orbit_proxy_tab_nodes),
+    PROFILE("file-text", R.string.orbit_proxy_tab_profile),
+    RULES("route", R.string.orbit_proxy_tab_rules),
+}
+
+/** Bytes per second now, and since the proxy started.  */
+private data class Speed(val up: Long, val down: Long, val totalUp: Long, val totalDown: Long)
+
+/** Where Orbit is seen from: the address and its two-letter country code. */
+private data class ExitIp(val ip: String, val country: String?)
+
+/** Asked through the proxy, the first that answers wins (as FlClash does). */
+private val exitIpSources = listOf(
+    "https://www.cloudflare.com/cdn-cgi/trace",
+    "https://api.ip.sb/geoip",
+    "https://ipinfo.io/json",
+    "https://ipwho.is",
+)
+
+private fun parseExitIp(url: String, body: String): ExitIp? = runCatching {
+    if ("cloudflare" in url) {
+        val fields = body.lineSequence().mapNotNull { line ->
+            line.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0].trim() to it[1].trim() }
+        }.toMap()
+        ExitIp(fields["ip"] ?: return null, fields["loc"])
+    } else {
+        val o = Json.parseToJsonElement(body) as? JsonObject ?: return null
+        fun s(key: String) = (o[key] as? JsonPrimitive)?.contentOrNull
+        ExitIp(s("ip") ?: return null, s("country_code") ?: s("country")?.takeIf { it.length == 2 })
+    }
+}.getOrNull()
+
+/** "Japan" for "JP", in the phone's language. */
+private fun countryName(code: String?): String? {
+    val c = code?.uppercase(Locale.ROOT)?.takeIf { it.length == 2 && it.all { ch -> ch in 'A'..'Z' } } ?: return null
+    return runCatching { Locale.Builder().setRegion(c).build().displayCountry }.getOrNull().orEmpty().ifBlank { c }
+}
+
+/** What the subscription's `subscription-userinfo` header says: bytes used, bytes in all, expiry (seconds). */
+private data class SubInfo(val used: Long, val total: Long, val expire: Long)
+
+private fun parseSubInfo(raw: String): SubInfo? {
+    if (raw.isBlank()) return null
+    val fields = raw.split(';').mapNotNull { part ->
+        val pair = part.split('=', limit = 2).takeIf { it.size == 2 } ?: return@mapNotNull null
+        val value = pair[1].trim().toDoubleOrNull()?.toLong() ?: return@mapNotNull null
+        pair[0].trim().lowercase(Locale.ROOT) to value
+    }.toMap()
+    val total = fields["total"] ?: 0L
+    val expire = fields["expire"] ?: 0L
+    if (total <= 0 && expire <= 0) return null
+    return SubInfo((fields["upload"] ?: 0L) + (fields["download"] ?: 0L), total, expire)
+}
+
+private fun subscriptionHost(url: String): String =
+    runCatching { java.net.URI(url).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: url
+
+private fun daysLeft(expireSeconds: Long): Int =
+    ((expireSeconds * 1000 - System.currentTimeMillis()) / DateUtils.DAY_IN_MILLIS).toInt().coerceAtLeast(0)
+
+private fun runTime(millis: Long): String {
+    val s = (millis / 1000).coerceAtLeast(0)
+    return String.format(Locale.ROOT, "%02d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+}
+
+/** A tonal pill button inside a card. */
+@Composable
+private fun DashPill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = false, enabled: Boolean = true) {
+    val c = MaterialTheme.colorScheme
+    val d = dashColors()
+    Box(
+        modifier.height(44.dp).clip(CircleShape)
+            .background(if (primary) c.primary else d.tone)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 18.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val ink = if (primary) d.onAccent else c.onSurface
+        Text(text, style = DashText.style(15, FontWeight.SemiBold, if (enabled) ink else ink.copy(alpha = 0.38f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** The gap FlClash leaves between dashboard cards on a phone. */
+private val CardGap = 12.dp
+
+private fun LazyListScope.card(key: String, content: @Composable () -> Unit) {
+    item(key) { Box(Modifier.padding(bottom = CardGap)) { content() } }
+}
+
+/**
+ * Orbit Proxy, drawn as FlClash's phone app: a dashboard of cards (status with the start button,
+ * network speed, outbound mode, profile, proxy groups), the proxies page, the profiles page, and
+ * Orbit's own routing rules, under a floating dock. With it on, Orbit goes online only through it.
+ */
+@Composable
+internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
+    OrbitPageBack(onBack = onBack)
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+    val settings = remember { OrbitProxySettings.get(context) }
+    val status by OrbitProxyManager.status.collectAsState()
+    val store = remember { NativeModuleStore.get(context) }
+    val changes by store.changes.collectAsState()
+    // Installed, and whether it is turned on; null while it is being read.
+    val module by androidx.compose.runtime.produceState<NativeModuleStore.Installed?>(null, changes) {
+        value = withContext(Dispatchers.IO) { store.installed(NativeModuleTrust.PROXY) }
+    }
+    val moduleReady = module?.enabled == true
+    // Fixed for this run of Orbit: the switch takes effect on a restart.
+    val enabled = remember { settings.enabled }
+    var tab by rememberSaveable { mutableStateOf(ProxyTab.OVERVIEW) }
+    var plan by remember { mutableStateOf(settings.plan) }
+    var url by remember { mutableStateOf(settings.subscriptionUrl) }
+    var updatedAt by remember { mutableStateOf(settings.sourceUpdatedAt) }
+    var subInfo by remember { mutableStateOf(parseSubInfo(settings.subscriptionInfo)) }
+    var hasSource by remember { mutableStateOf(settings.hasSource) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var confirmSwitch by remember { mutableStateOf(false) }
+    var editingUrl by remember { mutableStateOf(false) }
+    var addMenu by remember { mutableStateOf(false) }
+    var emptyAddMenu by remember { mutableStateOf(false) }
+    var profileMenu by remember { mutableStateOf(false) }
+    // The rule being edited: its index, -1 for a new one, null when the form is shut.
+    var editingRule by remember { mutableStateOf<Int?>(null) }
+    // Counts each opening of a form, so a new one never reuses the last one's fields.
+    var formSession by remember { mutableIntStateOf(0) }
+    var showPresets by remember { mutableStateOf(false) }
+    var ruleQuery by remember { mutableStateOf<String?>(null) }
+    var selectedRules by remember { mutableStateOf(setOf<Int>()) }
+    var confirmDeleteRules by remember { mutableStateOf(false) }
+    var dragFrom by remember { mutableIntStateOf(-1) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    var pickingRoute by remember { mutableStateOf<String?>(null) }
+    var groups by remember { mutableStateOf<List<ProxyGroup>>(emptyList()) }
+    var unfolded by remember { mutableStateOf(setOf<String>()) }
+    var folded by remember { mutableStateOf(setOf<String>()) }
+    var delays by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var testing by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var groupsError by remember { mutableStateOf<String?>(null) }
+    var speed by remember { mutableStateOf<Speed?>(null) }
+    var history by remember { mutableStateOf<List<Speed>>(emptyList()) }
+    var exitIp by remember { mutableStateOf<ExitIp?>(null) }
+    var exitChecking by remember { mutableStateOf(false) }
+    var exitRefresh by remember { mutableIntStateOf(0) }
+    var clock by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    val ready = enabled && status.state == OrbitProxyManager.State.READY
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val visible = lifecycle.isAtLeast(Lifecycle.State.STARTED)
+    val listStates = ProxyTab.entries.associateWith { rememberLazyListState() }
+
+    suspend fun loadGroups() {
+        OrbitProxyManager.call("proxy.groups")
+            .onSuccess { groups = parseGroups(it); groupsError = null }
+            .onFailure { groupsError = it.message.orEmpty() }
+    }
+    LaunchedEffect(status.state) {
+        if (status.state == OrbitProxyManager.State.READY) loadGroups()
+    }
+    fun savePlan(next: OrbitProxyPlan) {
+        plan = next
+        OrbitProxyManager.updatePlan(next)
+    }
+
+    val byName = remember(groups) { groups.associateBy { it.name } }
+    val shownGroups = remember(groups, plan.mode) { groups.filter { !it.hidden && (it.name != "GLOBAL" || plan.mode == "global") } }
+    // The group most of Orbit goes through: GLOBAL when all goes through the proxy, else the
+    // subscription's first group one picks a node in.
+    val mainGroup = remember(groups, plan.mode) {
+        if (plan.mode == "global") byName["GLOBAL"]
+        else shownGroups.firstOrNull { it.selectable && it.name != "GLOBAL" } ?: shownGroups.firstOrNull { it.name != "GLOBAL" }
+    }
+    // The node a group ends at, through the groups it picks.
+    fun resolve(group: ProxyGroup?): String? {
+        var node = group?.now
+        var hops = 0
+        while (node != null && hops < 8) {
+            node = byName[node]?.now ?: break
+            hops++
+        }
+        return node
+    }
+    val mainNode = remember(mainGroup, byName) { resolve(mainGroup) }
+    val nodeCount = remember(groups) {
+        groups.flatMap { it.all }.filter { it !in byName && it != "DIRECT" && it != "REJECT" && it != "REJECT-DROP" && it != "PASS" }.distinct().size
+    }
+
+    fun testDelays(group: String, nodes: List<String>) {
+        if (group in testing || nodes.isEmpty()) return
+        testing = testing + group
+        scope.launch {
+            val gate = Semaphore(6)
+            val results = nodes.map { node ->
+                async {
+                    gate.withPermit {
+                        node to (OrbitProxyManager.call("delay.test", JsonObject(mapOf(
+                            "proxy" to JsonPrimitive(node), "timeout" to JsonPrimitive(5000),
+                        )), 10_000).getOrNull() as? JsonObject)?.get("value")?.let { (it as? JsonPrimitive)?.intOrNull }
+                    }
+                }
+            }.awaitAll()
+            delays = delays + results.associate { (node, value) -> node to (value ?: -2) }
+            testing = testing - group
+        }
+    }
+    fun pick(group: ProxyGroup, node: String) {
+        if (group.now == node) return
+        scope.launch {
+            OrbitProxyManager.select(group.name, node)
+                .onFailure { message = resources.getString(R.string.orbit_proxy_failed, it.message.orEmpty()) }
+            loadGroups()
+        }
+    }
+    suspend fun checkExit() {
+        val through = if (plan.mode == "direct") "DIRECT" else mainGroup?.name ?: return
+        exitChecking = true
+        val answer = OrbitProxyManager.call("probe.outboundIp", JsonObject(mapOf(
+            "proxy" to JsonPrimitive(through),
+            "urls" to JsonArray(exitIpSources.map { JsonPrimitive(it) }),
+            "timeout" to JsonPrimitive(6000),
+        )), 15_000).getOrNull() as? JsonObject
+        fun s(key: String) = (answer?.get(key) as? JsonPrimitive)?.contentOrNull
+        exitIp = s("url")?.let { found -> s("body")?.let { parseExitIp(found, it) } }
+        exitChecking = false
+    }
+    // Again whenever the way out changes, or on a tap; a newer check cancels an older one.
+    LaunchedEffect(ready, mainGroup?.name, mainNode, plan.mode, status.since, exitRefresh) {
+        exitIp = null
+        exitChecking = false
+        if (ready) checkExit()
+    }
+    // The run time, once a second while it runs.
+    LaunchedEffect(ready, visible) {
+        while (ready && visible) {
+            clock = SystemClock.elapsedRealtime()
+            delay(1000)
+        }
+    }
+    // The speed, while the dashboard shows it: the core's counters once a second, the last
+    // SPEED_HISTORY kept for the curves. Not while Orbit is in the background.
+    LaunchedEffect(ready, tab, visible) {
+        if (!ready) {
+            speed = null
+            history = emptyList()
+            return@LaunchedEffect
+        }
+        if (tab != ProxyTab.OVERVIEW || !visible) return@LaunchedEffect
+        var last: Pair<Long, Speed>? = null
+        while (true) {
+            val answer = OrbitProxyManager.call("traffic.watch", JsonObject(emptyMap()), 5_000).getOrNull() as? JsonObject
+            val sample = (answer?.get("snapshot") as? JsonObject) ?: answer
+            if (sample != null) {
+                fun n(key: String) = (sample[key] as? JsonPrimitive)?.longOrNull ?: 0L
+                val at = SystemClock.elapsedRealtime()
+                val totalUp = n("totalUp")
+                val totalDown = n("totalDown")
+                val before = last
+                val now = if (before != null && at > before.first && totalUp >= before.second.totalUp && totalDown >= before.second.totalDown) {
+                    val seconds = (at - before.first) / 1000.0
+                    Speed(((totalUp - before.second.totalUp) / seconds).toLong(), ((totalDown - before.second.totalDown) / seconds).toLong(), totalUp, totalDown)
+                } else {
+                    Speed(n("up"), n("down"), totalUp, totalDown)
+                }
+                last = at to now
+                speed = now
+                history = (history + now).takeLast(SPEED_HISTORY)
+            }
+            delay(1000)
+        }
+    }
+
+    val targets = remember(groups, plan) {
+        (groups.filter { !it.hidden && it.name != "GLOBAL" }.map { it.name } +
+            plan.rules.map { it.target } + plan.featureRoutes.values)
+            .filter { it.isNotEmpty() && it !in OrbitProxyProfile.builtinTargets }.distinct() + OrbitProxyProfile.builtinTargets
+    }
+    fun sourceSaved() {
+        url = settings.subscriptionUrl
+        hasSource = true
+        updatedAt = settings.sourceUpdatedAt
+        subInfo = parseSubInfo(settings.subscriptionInfo)
+        message = resources.getString(if (enabled) R.string.orbit_proxy_source_saved_applying else R.string.orbit_proxy_source_saved)
+    }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null || busy) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            val result = OrbitProxyManager.importProfile(uri)
+            busy = false
+            result.onSuccess { sourceSaved() }
+                .onFailure { message = resources.getString(R.string.orbit_proxy_failed, it.message.orEmpty()) }
+        }
+    }
+    fun updateFrom(address: String) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            val result = OrbitProxyManager.updateSubscription(address)
+            busy = false
+            result.onSuccess { sourceSaved() }
+                .onFailure { message = resources.getString(R.string.orbit_proxy_failed, it.message.orEmpty()) }
+        }
+    }
+
+    val c = MaterialTheme.colorScheme
+    val d = dashColors()
+    // The start button and the cookie behind it move together.
+    val lit by animateFloatAsState(
+        if (enabled) 1f else 0f,
+        tween(450, easing = if (enabled) EaseOutBack else EaseInCubic),
+        label = "backdrop",
+    )
+    val canSwitch = enabled || (moduleReady && hasSource)
+    val stateHint = when {
+        !enabled && module == null -> stringResource(R.string.orbit_proxy_needs_module)
+        !enabled && !moduleReady -> stringResource(R.string.orbit_proxy_module_off)
+        !enabled && !hasSource -> stringResource(R.string.orbit_proxy_needs_source)
+        !enabled -> stringResource(R.string.orbit_proxy_off_note)
+        status.state == OrbitProxyManager.State.READY -> stringResource(R.string.orbit_proxy_on_note)
+        status.state == OrbitProxyManager.State.FAILED -> stringResource(R.string.orbit_proxy_failed_state, status.message.orEmpty())
+        else -> stringResource(R.string.orbit_proxy_starting)
+    }
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val closes = LocalOrbitModalRoot.current
+    val haptics = LocalHapticFeedback.current
+    val clipboard = LocalClipboardManager.current
+    val ruleStride = with(LocalDensity.current) { (RuleRowHeight + ItemGap).toPx() }
+    val selectingRules = tab == ProxyTab.RULES && selectedRules.isNotEmpty()
+    val searchingRules = tab == ProxyTab.RULES && ruleQuery != null
+    // As FlClash: back first leaves picking, then searching, before it leaves the page.
+    BackHandler(enabled = selectingRules || searchingRules) {
+        if (selectingRules) selectedRules = emptySet() else ruleQuery = null
+    }
+    LaunchedEffect(tab) {
+        selectedRules = emptySet()
+        ruleQuery = null
+    }
+    fun openRule(index: Int) {
+        formSession++
+        editingRule = index
+    }
+    fun openUrl() {
+        formSession++
+        editingUrl = true
+    }
+    // The rules the list shows (all, or those the search finds), by their place in the plan.
+    val ruleSearch = ruleQuery.orEmpty().trim()
+    val shownRules = plan.rules.withIndex().filter { (_, rule) ->
+        ruleSearch.isEmpty() || listOf(rule.type, rule.value, rule.target).any { it.contains(ruleSearch, ignoreCase = true) }
+    }
+    fun moveRule(from: Int, to: Int) {
+        val rules = plan.rules.toMutableList()
+        val picked = rules.indices.map { it in selectedRules }.toMutableList()
+        rules.add(to, rules.removeAt(from))
+        picked.add(to, picked.removeAt(from))
+        selectedRules = picked.indices.filter { picked[it] }.toSet()
+        savePlan(plan.copy(rules = rules))
+    }
+
+    SettingsDialogs(SettingsDialogStyle.ORBIT) {
+        Box(Modifier.fillMaxSize().background(d.page)) {
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                // FlClash's app bar: the page's title and actions; a search field while searching;
+                // the count and what to do with them while rules are picked.
+                Row(
+                    Modifier.fillMaxWidth().height(68.dp).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    when {
+                        selectingRules -> {
+                            DashHeaderButton("x", stringResource(R.string.close), { selectedRules = emptySet() })
+                            Text(stringResource(R.string.orbit_proxy_selected_count, selectedRules.size), style = DashText.style(22, FontWeight.Bold),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 6.dp))
+                            DashHeaderButton("trash-2", stringResource(R.string.orbit_proxy_rule_delete), { confirmDeleteRules = true })
+                            DashHeaderButton("list-checks", stringResource(R.string.orbit_proxy_select_all), {
+                                // As FlClash: all of those the list shows, not those a search hid.
+                                val all = shownRules.map { it.index }.toSet()
+                                selectedRules = if (selectedRules.containsAll(all)) emptySet() else all
+                            })
+                        }
+                        searchingRules -> {
+                            DashHeaderButton("arrow-left", stringResource(R.string.back), { ruleQuery = null })
+                            val focus = remember { FocusRequester() }
+                            LaunchedEffect(Unit) { focus.requestFocus() }
+                            BasicTextField(
+                                value = ruleQuery.orEmpty(),
+                                onValueChange = { ruleQuery = it.replace("\n", "") },
+                                singleLine = true,
+                                textStyle = DashText.style(16, color = c.onSurface),
+                                cursorBrush = SolidColor(c.primary),
+                                modifier = Modifier.weight(1f).height(48.dp).focusRequester(focus),
+                                decorationBox = { inner ->
+                                    Row(
+                                        Modifier.fillMaxSize().clip(CircleShape).background(d.card).padding(horizontal = 16.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(orbitIcon("search"), null, Modifier.size(18.dp), tint = c.onSurfaceVariant)
+                                        Spacer(Modifier.width(10.dp))
+                                        Box(Modifier.weight(1f)) {
+                                            if (ruleQuery.isNullOrEmpty()) Text(stringResource(R.string.orbit_proxy_search), style = DashText.style(16, color = c.onSurfaceVariant))
+                                            inner()
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                        else -> {
+                            OrbitCircleButton(
+                                orbitIcon(if (closes) "x" else "chevron-left"),
+                                stringResource(if (closes) R.string.close else R.string.back),
+                                onBack,
+                            )
+                            Text(stringResource(tab.label), style = DashText.style(28, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(start = 6.dp))
+                            when (tab) {
+                                ProxyTab.RULES -> {
+                                    DashHeaderButton("search", stringResource(R.string.orbit_proxy_search), { ruleQuery = "" })
+                                    DashHeaderButton("wand-sparkles", stringResource(R.string.orbit_proxy_rule_quick), { showPresets = true })
+                                    DashHeaderButton("circle-plus", stringResource(R.string.orbit_proxy_rule_add), { openRule(-1) })
+                                }
+                                ProxyTab.PROFILE -> if (url.isNotEmpty()) {
+                                    DashHeaderButton("refresh-cw", stringResource(R.string.orbit_proxy_profile_sync), { updateFrom(url) }, enabled = !busy)
+                                }
+                                ProxyTab.NODES -> if (ready && shownGroups.isNotEmpty()) {
+                                    DashHeaderButton("zap", stringResource(R.string.orbit_proxy_test_delay), {
+                                        shownGroups.forEach { g -> testDelays(g.name, g.all) }
+                                    })
+                                }
+                                else -> Unit
+                            }
+                        }
+                    }
+                }
+                LazyColumn(
+                    Modifier.weight(1f).fillMaxWidth(),
+                    state = listStates.getValue(tab),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = navBottom + 104.dp),
+                ) {
+                    when (tab) {
+                        ProxyTab.OVERVIEW -> {
+                            card("status") {
+                                DashSurface {
+                                    Row(
+                                        Modifier.fillMaxWidth().dashCookieBackdrop({ lit }, d.tone, c.primary.copy(alpha = 0.10f).compositeOver(d.card)),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(Modifier.weight(1f).padding(start = 20.dp, top = 18.dp, bottom = 18.dp)) {
+                                            DashCardHeader("activity", stringResource(R.string.orbit_proxy_dash_status), leading = {
+                                                when {
+                                                    !enabled -> DashChip(stringResource(R.string.orbit_proxy_dash_stopped))
+                                                    status.state == OrbitProxyManager.State.READY -> DashChip(stringResource(R.string.orbit_proxy_dash_running), DashTone.OK, dot = true)
+                                                    status.state == OrbitProxyManager.State.FAILED -> DashChip(stringResource(R.string.orbit_proxy_dash_error), DashTone.ERROR, dot = true)
+                                                    else -> DashChip(stringResource(R.string.orbit_proxy_dash_starting), DashTone.WARN, dot = true)
+                                                }
+                                            })
+                                            Spacer(Modifier.height(12.dp))
+                                            if (ready) {
+                                                val ip = exitIp
+                                                DashExitRow(
+                                                    flag = flagEmoji(ip?.country),
+                                                    badgeIcon = "globe",
+                                                    headline = ip?.ip,
+                                                    headlineIsAddress = true,
+                                                    failedText = if (ip == null && !exitChecking) stringResource(R.string.orbit_proxy_dash_exit_failed) else null,
+                                                    checking = exitChecking,
+                                                    active = true,
+                                                    refreshDescription = stringResource(R.string.orbit_proxy_exit_refresh),
+                                                    onRefresh = { exitRefresh++ },
+                                                ) {
+                                                    when {
+                                                        ip != null -> {
+                                                            countryName(ip.country)?.let { DashChip(it) }
+                                                            DashChip(stringResource(proxyModes.firstOrNull { it.first == plan.mode }?.second ?: R.string.orbit_proxy_mode_rule_short))
+                                                        }
+                                                        !exitChecking -> Text(stringResource(R.string.orbit_proxy_dash_retry), style = DashText.label(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                        else -> DashSkeleton(48.dp, 24.dp)
+                                                    }
+                                                }
+                                            } else {
+                                                DashExitRow(
+                                                    flag = null,
+                                                    badgeIcon = if (status.state == OrbitProxyManager.State.FAILED && enabled) "triangle-alert" else "wifi-off",
+                                                    headline = stringResource(when {
+                                                        !enabled -> R.string.orbit_proxy_state_off
+                                                        status.state == OrbitProxyManager.State.FAILED -> R.string.orbit_proxy_state_failed
+                                                        else -> R.string.orbit_proxy_state_starting
+                                                    }),
+                                                    headlineIsAddress = false,
+                                                    failedText = null,
+                                                    checking = enabled && status.state != OrbitProxyManager.State.FAILED,
+                                                    active = false,
+                                                    refreshDescription = "",
+                                                    onRefresh = null,
+                                                ) {
+                                                    Text(stateHint, style = DashText.label(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                }
+                                            }
+                                            Spacer(Modifier.height(16.dp))
+                                            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                                                DashCell(stringResource(R.string.orbit_proxy_dash_run_time), if (ready && status.since > 0) runTime(clock - status.since) else "—")
+                                                DashCell(
+                                                    stringResource(R.string.orbit_proxy_current_node),
+                                                    when {
+                                                        !ready -> "—"
+                                                        plan.mode == "direct" -> stringResource(R.string.orbit_proxy_target_direct)
+                                                        else -> mainNode ?: mainGroup?.name ?: "—"
+                                                    },
+                                                    Modifier.weight(1f),
+                                                )
+                                            }
+                                        }
+                                        Box(Modifier.padding(start = 10.dp, end = 16.dp).width(88.dp), contentAlignment = Alignment.Center) {
+                                            DashStartToggle(
+                                                running = enabled,
+                                                enabled = canSwitch,
+                                                busy = enabled && status.state == OrbitProxyManager.State.STARTING,
+                                                failed = enabled && status.state == OrbitProxyManager.State.FAILED,
+                                                description = stringResource(R.string.orbit_proxy_switch),
+                                                onClick = { confirmSwitch = true },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            val needsModule = !moduleReady
+                            val needsSource = moduleReady && !hasSource
+                            val unreadable = enabled && status.selectionUnreadable
+                            val warnings = status.warnings.takeIf { enabled }.orEmpty()
+                            val failure = enabled && status.state == OrbitProxyManager.State.FAILED
+                            val badGroups = ready && groupsError != null
+                            if (needsModule || needsSource || unreadable || warnings.isNotEmpty() || failure || badGroups) {
+                                card("attention") {
+                                    DashCard {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            if (failure) {
+                                                Text(stateHint, style = DashText.style(13, color = c.error))
+                                            }
+                                            if (needsModule) {
+                                                DashNavRow("blocks", stringResource(R.string.orbit_modules_title),
+                                                    stringResource(if (module == null) R.string.orbit_proxy_install_module else R.string.orbit_proxy_module_off), onOpenModules)
+                                            }
+                                            if (needsSource) {
+                                                DashNavRow("rss", stringResource(R.string.orbit_proxy_go_subscription), stringResource(R.string.orbit_proxy_needs_source), { tab = ProxyTab.PROFILE })
+                                            }
+                                            if (unreadable) {
+                                                DashNavRow("rotate-ccw", stringResource(R.string.orbit_proxy_clear_selection), stringResource(R.string.orbit_proxy_clear_selection_note), {
+                                                    if (!OrbitProxyManager.clearSelection()) {
+                                                        android.widget.Toast.makeText(context, R.string.orbit_proxy_msg_save_failed, android.widget.Toast.LENGTH_LONG).show()
+                                                    }
+                                                })
+                                            }
+                                            if (badGroups) {
+                                                DashNavRow("triangle-alert", stringResource(R.string.orbit_proxy_groups_failed), groupsError, { scope.launch { loadGroups() } })
+                                            }
+                                            if (warnings.isNotEmpty()) {
+                                                Text(warnings.joinToString("\n"), style = DashText.label())
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            card("speed") {
+                                DashCard {
+                                    DashCardHeader("gauge", stringResource(R.string.orbit_proxy_dash_speed))
+                                    Spacer(Modifier.height(12.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        DashSpeedTile(
+                                            "arrow-up", stringResource(R.string.orbit_proxy_upload), c.onSurfaceVariant, d.series2,
+                                            speed?.up ?: 0L, stringResource(R.string.orbit_proxy_dash_total, trafficText(speed?.totalUp ?: 0L)),
+                                            history.map { it.up }, Modifier.weight(1f),
+                                        )
+                                        DashSpeedTile(
+                                            "arrow-down", stringResource(R.string.orbit_proxy_download_speed), c.primary, c.primary,
+                                            speed?.down ?: 0L, stringResource(R.string.orbit_proxy_dash_total, trafficText(speed?.totalDown ?: 0L)),
+                                            history.map { it.down }, Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                            }
+                            card("mode") {
+                                DashCard {
+                                    DashCardHeader("split", stringResource(R.string.orbit_proxy_dash_outbound))
+                                    Spacer(Modifier.height(12.dp))
+                                    DashConnectedButtons(
+                                        proxyModes.map { (mode, label, icon) -> Triple(mode, icon, stringResource(label)) },
+                                        plan.mode,
+                                    ) { mode -> if (mode != plan.mode) savePlan(plan.copy(mode = mode)) }
+                                }
+                            }
+                            card("profile") {
+                                ProfileCard(
+                                    url = url, hasSource = hasSource, updatedAt = updatedAt, subInfo = subInfo, busy = busy,
+                                    groupCount = if (ready) shownGroups.count { it.name != "GLOBAL" } else null,
+                                    nodeCount = if (ready) nodeCount else null,
+                                    ruleCount = plan.rules.size,
+                                    onSync = { updateFrom(url) },
+                                    onClick = { tab = ProxyTab.PROFILE },
+                                )
+                            }
+                            card("groups") {
+                                val list = shownGroups.filter { it.name != "GLOBAL" }
+                                val timeouts = list.count { g -> resolve(g)?.let { delays[it] }?.let { it <= 0 } == true }
+                                DashCard(onClick = if (ready && list.isNotEmpty()) ({ tab = ProxyTab.NODES }) else null) {
+                                    DashCardHeader(
+                                        "layers", stringResource(R.string.orbit_proxy_dash_groups),
+                                        chevron = ready && list.isNotEmpty(),
+                                        leading = { if (timeouts > 0) DashChip(stringResource(R.string.orbit_proxy_dash_timeouts, timeouts), DashTone.WARN) },
+                                    )
+                                    Spacer(Modifier.height(12.dp))
+                                    if (!ready || list.isEmpty()) {
+                                        DashEmpty(
+                                            "layers",
+                                            stringResource(if (ready) R.string.orbit_proxy_dash_groups_none else R.string.orbit_proxy_dash_core_off),
+                                            if (ready) null else stringResource(R.string.orbit_proxy_dash_groups_after),
+                                        )
+                                    } else {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            DashFigure("${list.size}", stringResource(R.string.orbit_proxy_dash_groups_unit), 34, 15, Modifier.weight(1f))
+                                            DashIconStack(list.map { it.name })
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        ProxyTab.NODES -> {
+                            if (!ready) {
+                                card("nodes_off") {
+                                    DashCard { DashEmpty("globe", stringResource(R.string.orbit_proxy_dash_core_off), stringResource(R.string.orbit_proxy_nodes_off)) }
+                                }
+                            } else {
+                                groupsError?.let { error ->
+                                    card("groups_failed") {
+                                        DashCard { DashNavRow("triangle-alert", stringResource(R.string.orbit_proxy_groups_failed), error, { scope.launch { loadGroups() } }) }
+                                    }
+                                }
+                                if (shownGroups.isEmpty() && groupsError == null) {
+                                    card("groups_none") { DashCard { DashEmpty("layers", stringResource(R.string.orbit_proxy_dash_groups_none), null) } }
+                                }
+                                shownGroups.forEach { group ->
+                                    val expanded = group.name in unfolded || (group.name == mainGroup?.name && group.name !in folded)
+                                    item("head_${group.name}") {
+                                        Box(Modifier.padding(bottom = if (expanded) 0.dp else CardGap)) {
+                                            DashGroupHeader(
+                                                name = group.name,
+                                                picked = group.now?.let { now -> resolve(group)?.takeIf { it != now }?.let { "$now · $it" } ?: now },
+                                                typeText = group.type,
+                                                expanded = expanded,
+                                                testing = group.name in testing,
+                                                testDescription = stringResource(R.string.orbit_proxy_test_delay),
+                                                onToggle = {
+                                                    if (expanded) { folded = folded + group.name; unfolded = unfolded - group.name }
+                                                    else { unfolded = unfolded + group.name; folded = folded - group.name }
+                                                },
+                                                onTest = { testDelays(group.name, group.all) },
+                                            )
+                                        }
+                                    }
+                                    if (expanded) {
+                                        val rows = group.all.chunked(2)
+                                        rows.forEachIndexed { index, row ->
+                                            item("nodes_${group.name}_$index") {
+                                                val last = index == rows.lastIndex
+                                                Box(Modifier.padding(bottom = if (last) CardGap else 0.dp)) {
+                                                    DashGroupPiece(last) {
+                                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                            row.forEach { node ->
+                                                                DashProxyCard(
+                                                                    name = node,
+                                                                    selected = group.now == node,
+                                                                    delay = delays[node],
+                                                                    testing = group.name in testing || node in testing,
+                                                                    failedText = stringResource(R.string.orbit_proxy_delay_failed),
+                                                                    testDescription = stringResource(R.string.orbit_proxy_test_delay),
+                                                                    onClick = if (group.selectable) ({ pick(group, node) }) else null,
+                                                                    onTest = { testDelays(node, listOf(node)) },
+                                                                    modifier = Modifier.weight(1f),
+                                                                )
+                                                            }
+                                                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if (rows.isEmpty()) {
+                                            item("nodes_${group.name}_empty") {
+                                                Box(Modifier.padding(bottom = CardGap)) { DashGroupPiece(true) { Spacer(Modifier.height(1.dp)) } }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        ProxyTab.PROFILE -> {
+                            if (!hasSource) {
+                                item("profiles_none") {
+                                    DashNullStatus("file-text", stringResource(R.string.orbit_proxy_profiles_none)) {
+                                        Box {
+                                            DashPill(stringResource(R.string.orbit_proxy_dash_add_profile), { emptyAddMenu = true }, primary = true, enabled = !busy)
+                                            AddProfileMenu(emptyAddMenu, { emptyAddMenu = false }, onLink = { openUrl() }, onFile = { filePicker.launch(arrayOf("*/*")) })
+                                        }
+                                    }
+                                }
+                            } else {
+                                item("profile") {
+                                    Box {
+                                        ProfileItem(
+                                            url = url, updatedAt = updatedAt, subInfo = subInfo, busy = busy,
+                                            onLongClick = { if (!busy) profileMenu = true },
+                                        )
+                                        OrbitDropdownMenu(expanded = profileMenu, onDismissRequest = { profileMenu = false }, offset = androidx.compose.ui.unit.DpOffset(16.dp, 0.dp)) {
+                                            fun close(action: () -> Unit) = { profileMenu = false; action() }
+                                            if (url.isNotEmpty()) {
+                                                MenuRow("pencil", stringResource(R.string.orbit_proxy_profile_edit), close { openUrl() })
+                                                MenuRow("refresh-cw", stringResource(R.string.orbit_proxy_profile_sync), close { updateFrom(url) })
+                                                MenuRow("copy", stringResource(R.string.orbit_proxy_profile_copy_link), close {
+                                                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(url))
+                                                    android.widget.Toast.makeText(context, R.string.orbit_proxy_copied, android.widget.Toast.LENGTH_SHORT).show()
+                                                })
+                                            } else {
+                                                MenuRow("pencil", stringResource(R.string.orbit_proxy_profile_edit), close { filePicker.launch(arrayOf("*/*")) })
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            item("subscription_hint") {
+                                Text(stringResource(R.string.orbit_proxy_subscription_hint), style = DashText.label(),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp))
+                            }
+                        }
+
+                        ProxyTab.RULES -> {
+                            val query = ruleSearch
+                            val shown = shownRules
+                            // Hidden only while searching, so picking rules does not shift the list.
+                            if (ruleQuery == null) {
+                                item("routing_title") { DashSection(stringResource(R.string.orbit_proxy_dash_routing)) }
+                                item("lan") {
+                                    DashSwitchItem(ItemPos.FIRST, stringResource(R.string.orbit_proxy_lan), stringResource(R.string.orbit_proxy_lan_note), plan.lanDirect) {
+                                        savePlan(plan.copy(lanDirect = it))
+                                    }
+                                }
+                                routeFeatures.forEachIndexed { i, (feature, label, _) ->
+                                    item("route_$feature") {
+                                        DashOptionItem(
+                                            if (i == routeFeatures.lastIndex) ItemPos.LAST else ItemPos.MIDDLE,
+                                            stringResource(label), targetLabel(plan.featureRoutes[feature].orEmpty()), { pickingRoute = feature },
+                                            modifier = Modifier.padding(top = ItemGap),
+                                        )
+                                    }
+                                }
+                            }
+                            item("rules_title") { DashSection(stringResource(R.string.orbit_proxy_rules_added), Modifier.padding(top = 12.dp)) }
+                            if (shown.isEmpty()) {
+                                item("rules_none") { DashNullStatus("list-tree", stringResource(R.string.orbit_proxy_rules_none)) }
+                            }
+                            val reorder = query.isEmpty() && ruleQuery == null
+                            val dragTo = if (dragFrom !in plan.rules.indices) -1 else (dragFrom + (dragOffset / ruleStride).roundToInt()).coerceIn(0, plan.rules.lastIndex)
+                            shown.forEachIndexed { at, (index, rule) ->
+                                item("rule_$index") {
+                                    val interaction = remember { MutableInteractionSource() }
+                                    val dragged = dragFrom == index
+                                    val target = when {
+                                        dragFrom < 0 || dragged -> 0f
+                                        index in (dragFrom + 1)..dragTo -> -ruleStride
+                                        index in dragTo until dragFrom -> ruleStride
+                                        else -> 0f
+                                    }
+                                    val shift by animateFloatAsState(target, if (dragFrom < 0) snap() else tween(180), label = "ruleShift")
+                                    val pos = ItemPos.of(at, shown.size)
+                                    val scope0 = routeFeatures.firstOrNull { it.first == rule.feature }?.second
+                                    Box(
+                                        Modifier.padding(top = if (at == 0) 0.dp else ItemGap)
+                                            .zIndex(if (dragged) 1f else 0f)
+                                            .graphicsLayer {
+                                                translationY = if (dragged) dragOffset else shift
+                                                if (dragged) {
+                                                    shadowElevation = 12.dp.toPx()
+                                                    shape = pos.shape
+                                                    clip = true
+                                                }
+                                            },
+                                    ) {
+                                        DashRuleItem(
+                                            pos, rule, targetLabel(rule.target), scope0?.let { stringResource(it) },
+                                            selecting = selectedRules.isNotEmpty(), selected = index in selectedRules,
+                                            modifier = Modifier.clip(pos.shape).tapHoldDrag(
+                                                key = index,
+                                                interaction = interaction,
+                                                dragEnabled = reorder,
+                                                onTap = {
+                                                    if (selectedRules.isNotEmpty()) selectedRules = selectedRules.toggle(index)
+                                                    else openRule(index)
+                                                },
+                                                onHoldStart = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                                                onHold = { selectedRules = selectedRules.toggle(index) },
+                                                onDragStart = { dragFrom = index; dragOffset = 0f },
+                                                onDrag = { dragOffset += it },
+                                                onDragEnd = {
+                                                    val from = dragFrom
+                                                    dragFrom = -1
+                                                    val moved = dragOffset
+                                                    dragOffset = 0f
+                                                    if (from in plan.rules.indices) {
+                                                        val to = (from + (moved / ruleStride).roundToInt()).coerceIn(0, plan.rules.lastIndex)
+                                                        if (to != from) moveRule(from, to)
+                                                    }
+                                                },
+                                                onDragCancel = { dragFrom = -1; dragOffset = 0f },
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+                            if (reorder && selectedRules.isEmpty()) {
+                                item("rules_note") {
+                                    Text(stringResource(R.string.orbit_proxy_note), style = DashText.label(),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 16.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (tab == ProxyTab.PROFILE && !busy) {
+                Box(Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = navBottom + 96.dp)) {
+                    DashFab("plus", stringResource(R.string.orbit_proxy_dash_add_profile), { addMenu = true })
+                    AddProfileMenu(addMenu, { addMenu = false }, onLink = { openUrl() }, onFile = { filePicker.launch(arrayOf("*/*")) })
+                }
+            }
+            DashDock(
+                ProxyTab.entries.map { it.icon to stringResource(it.label) },
+                tab.ordinal,
+                { tab = ProxyTab.entries[it] },
+                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+            )
+            // FlClash's form sheets, over the whole page.
+            AnimatedVisibility(
+                editingRule != null,
+                enter = slideInVertically { it / 3 } + fadeIn(),
+                exit = slideOutVertically { it / 3 } + fadeOut(),
+            ) {
+                // The rule and opening shown; kept while the form slides away, so it stays the same form.
+                var shownForm by remember { mutableStateOf((editingRule ?: -1) to formSession) }
+                editingRule?.let { if (shownForm != (it to formSession)) shownForm = it to formSession }
+                val (index, session) = shownForm
+                androidx.compose.runtime.key(session) {
+                    DashRuleForm(
+                        initial = plan.rules.getOrNull(index),
+                        targets = targets,
+                        targetLabel = { targetLabel(it) },
+                        scopes = listOf("" to stringResource(R.string.orbit_proxy_rule_for_all)) +
+                            routeFeatures.map { it.first to stringResource(it.second) },
+                        onClose = { if (formSession == session) editingRule = null },
+                        onSave = save@{ rule ->
+                            // A form already closed, or replaced by a newer one, saves nothing.
+                            if (editingRule == null || formSession != session) return@save
+                            editingRule = null
+                            val rules = plan.rules
+                            savePlan(plan.copy(rules = if (index in rules.indices) rules.toMutableList().also { it[index] = rule } else rules + rule))
+                        },
+                    )
+                }
+            }
+            AnimatedVisibility(
+                editingUrl,
+                enter = slideInVertically { it / 3 } + fadeIn(),
+                exit = slideOutVertically { it / 3 } + fadeOut(),
+            ) {
+                var session by remember { mutableIntStateOf(formSession) }
+                if (editingUrl && session != formSession) session = formSession
+                androidx.compose.runtime.key(session) {
+                    val opened = session
+                    DashUrlForm(
+                        stringResource(if (url.isEmpty()) R.string.orbit_proxy_dash_add_profile else R.string.orbit_proxy_edit_profile),
+                        url,
+                        onClose = { if (formSession == opened) editingUrl = false },
+                        onSave = save@{
+                            if (!editingUrl || formSession != opened) return@save
+                            editingUrl = false
+                            updateFrom(it)
+                        },
+                    )
+                }
+            }
+        }
+
+        if (confirmSwitch) {
+            OrbitDialog(
+                onDismissRequest = { confirmSwitch = false },
+                title = stringResource(if (enabled) R.string.orbit_proxy_turn_off_title else R.string.orbit_proxy_turn_on_title),
+                text = { Text(stringResource(if (enabled) R.string.orbit_proxy_turn_off_text else R.string.orbit_proxy_turn_on_text)) },
+                confirmButton = {
+                    OrbitDialogAction(onClick = {
+                        confirmSwitch = false
+                        val activity = context.proxyActivity()
+                        if (activity != null && !OrbitProxyManager.setEnabledAndRestart(activity, !enabled)) {
+                            android.widget.Toast.makeText(context, R.string.orbit_proxy_msg_save_failed, android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }) { Text(stringResource(R.string.orbit_proxy_restart)) }
+                },
+                dismissButton = {
+                    OrbitDialogAction(secondary = true, onClick = { confirmSwitch = false }) { Text(stringResource(android.R.string.cancel)) }
+                },
+            )
+        }
+        pickingRoute?.let { feature ->
+            DashSelectionSheet(
+                stringResource(routeFeatures.first { it.first == feature }.second),
+                listOf("") + targets,
+                plan.featureRoutes[feature].orEmpty(),
+                { targetLabel(it) },
+                onDismiss = { pickingRoute = null },
+                onPick = { target ->
+                    pickingRoute = null
+                    savePlan(plan.copy(featureRoutes = if (target.isEmpty()) plan.featureRoutes - feature else plan.featureRoutes + (feature to target)))
+                },
+            )
+        }
+        if (showPresets) {
+            DashPresetSheet(onDismiss = { showPresets = false }) { rules ->
+                showPresets = false
+                val added = rules.filter { it !in plan.rules }
+                if (added.isNotEmpty()) savePlan(plan.copy(rules = plan.rules + added))
+            }
+        }
+        if (confirmDeleteRules) {
+            OrbitDialog(
+                onDismissRequest = { confirmDeleteRules = false },
+                title = stringResource(R.string.orbit_proxy_rule_delete),
+                text = { Text(stringResource(R.string.orbit_proxy_rule_delete_selected)) },
+                confirmButton = {
+                    OrbitDialogAction(destructive = true, onClick = {
+                        confirmDeleteRules = false
+                        // As FlClash: only the picked rules the list shows.
+                        val gone = shownRules.map { it.index }.filter { it in selectedRules }.toSet()
+                        selectedRules = emptySet()
+                        savePlan(plan.copy(rules = plan.rules.filterIndexed { i, _ -> i !in gone }))
+                    }) { Text(stringResource(R.string.orbit_proxy_rule_delete)) }
+                },
+                dismissButton = {
+                    OrbitDialogAction(secondary = true, onClick = { confirmDeleteRules = false }) { Text(stringResource(android.R.string.cancel)) }
+                },
+            )
+        }
+        message?.let { text ->
+            OrbitDialog(
+                onDismissRequest = { message = null },
+                title = stringResource(R.string.orbit_proxy_title),
+                text = { Text(text) },
+                confirmButton = { OrbitDialogAction(onClick = { message = null }) { Text(stringResource(android.R.string.ok)) } },
+            )
+        }
+    }
+}
+
+/** The name of what the proxy uses, as the profile cards title it. */
+@Composable
+private fun profileName(url: String, hasSource: Boolean): String = when {
+    url.isNotEmpty() -> subscriptionHost(url)
+    hasSource -> stringResource(R.string.orbit_proxy_dash_local_profile)
+    else -> stringResource(R.string.orbit_proxy_dash_add_profile)
+}
+
+@Composable
+private fun updatedText(updatedAt: Long): String? = updatedAt.takeIf { it > 0 }?.let {
+    stringResource(R.string.orbit_proxy_dash_updated,
+        DateUtils.getRelativeTimeSpanString(it, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString())
+}
+
+/** FlClash's `_UsageMeter`: the share used big, the bytes at the end, the wavy bar under. */
+@Composable
+private fun UsageMeter(info: SubInfo) {
+    val c = MaterialTheme.colorScheme
+    val d = dashColors()
+    val share = (info.used.toDouble() / info.total).toFloat().coerceIn(0f, 1f)
+    Column {
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            DashFigure("${(share * 100).toInt()}%", stringResource(R.string.orbit_proxy_dash_used), 20, 13)
+            Text(
+                "${trafficText(info.used)} / ${trafficText(info.total)}",
+                style = DashText.style(13, color = c.onSurfaceVariant, tabular = true),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                modifier = Modifier.weight(1f).padding(bottom = 2.dp),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        DashWavyProgress(share, if (share >= 0.9f) d.warn else c.primary, d.tone2)
+    }
+}
+
+/** FlClash's dashboard `ProfilesCard`. */
+@Composable
+private fun ProfileCard(
+    url: String,
+    hasSource: Boolean,
+    updatedAt: Long,
+    subInfo: SubInfo?,
+    busy: Boolean,
+    groupCount: Int?,
+    nodeCount: Int?,
+    ruleCount: Int,
+    onSync: () -> Unit,
+    onClick: () -> Unit,
+) {
+    val d = dashColors()
+    DashCard(onClick = onClick) {
+        DashCardHeader("file-text", stringResource(R.string.orbit_proxy_dash_profile), chevron = true, trailing = {
+            if (url.isNotEmpty()) DashIconButton("refresh-cw", stringResource(R.string.orbit_proxy_update_now), onSync, busy = busy)
+        })
+        Spacer(Modifier.height(12.dp))
+        Text(profileName(url, hasSource), style = DashText.style(17, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (hasSource) {
+            val info = subInfo?.takeIf { url.isNotEmpty() }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(updatedText(updatedAt).orEmpty(), style = DashText.label(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (info != null && info.expire > 0) {
+                    val left = daysLeft(info.expire)
+                    Text(stringResource(R.string.orbit_proxy_dash_days_left, left), style = DashText.label(if (left <= 7) d.warn else MaterialTheme.colorScheme.onSurfaceVariant), maxLines = 1)
+                } else {
+                    Text(stringResource(if (url.isNotEmpty()) R.string.orbit_proxy_dash_remote else R.string.orbit_proxy_dash_local), style = DashText.label(), maxLines = 1)
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            if (info != null && info.total > 0) {
+                UsageMeter(info)
+            } else {
+                // FlClash's `_ConfigStats`: groups, proxies, rules.
+                Row(Modifier.fillMaxWidth()) {
+                    listOf(
+                        groupCount to R.string.orbit_proxy_dash_groups,
+                        nodeCount to R.string.orbit_proxy_dash_proxies,
+                        ruleCount to R.string.orbit_proxy_dash_my_rules,
+                    ).forEachIndexed { index, (value, label) ->
+                        Column(
+                            Modifier.weight(1f),
+                            horizontalAlignment = when (index) {
+                                0 -> Alignment.Start
+                                1 -> Alignment.CenterHorizontally
+                                else -> Alignment.End
+                            },
+                        ) {
+                            Text(value?.toString() ?: "—", style = DashText.figure(20, tight = false), maxLines = 1)
+                            Text(stringResource(label), style = DashText.label(), maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Adds the item when it is not there, takes it out when it is. */
+private fun <T> Set<T>.toggle(item: T): Set<T> = if (item in this) this - item else this + item
+
+/**
+ * FlClash's profiles page `ProfileItem`: the profile's name, its usage or kind, when it was last
+ * updated (a spinner while it updates) and the check of the one in use; held, it offers its actions.
+ */
+@Composable
+private fun ProfileItem(url: String, updatedAt: Long, subInfo: SubInfo?, busy: Boolean, onLongClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val d = dashColors()
+    val info = subInfo?.takeIf { url.isNotEmpty() }
+    DashSurface {
+        Row(
+            Modifier.fillMaxWidth()
+                .background(c.primary.copy(alpha = if (d.dark) 0.14f else 0.06f).compositeOver(d.card))
+                .combinedClickable(onClick = onLongClick, onLongClick = onLongClick)
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(profileName(url, true), style = DashText.style(17, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    if (info != null && info.total > 0) "${trafficText(info.used)} / ${trafficText(info.total)}"
+                    else stringResource(if (url.isNotEmpty()) R.string.orbit_proxy_dash_remote else R.string.orbit_proxy_dash_local),
+                    style = DashText.label(), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                if (info != null && info.expire > 0) {
+                    val left = daysLeft(info.expire)
+                    Text(
+                        stringResource(R.string.orbit_proxy_sub_expire, DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(info.expire * 1000))) +
+                            " · " + stringResource(R.string.orbit_proxy_dash_days_left, left),
+                        style = DashText.label(if (left <= 7) d.warn else c.onSurfaceVariant), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (busy) {
+                androidx.compose.material3.CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
+            } else {
+                updatedText(updatedAt)?.let { Text(it, style = DashText.label(), maxLines = 1) }
+            }
+            SelectionCheck(true)
+        }
+    }
+}
+
+/** FlClash's add-profile choices: from a link, or from a file. */
+@Composable
+private fun AddProfileMenu(expanded: Boolean, onDismiss: () -> Unit, onLink: () -> Unit, onFile: () -> Unit) {
+    OrbitDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        MenuRow("link", stringResource(R.string.orbit_proxy_add_link)) { onDismiss(); onLink() }
+        MenuRow("file-text", stringResource(R.string.orbit_proxy_add_file)) { onDismiss(); onFile() }
+    }
+}
+
+@Composable
+private fun MenuRow(icon: String, label: String, onClick: () -> Unit) {
+    androidx.compose.material3.DropdownMenuItem(
+        text = { Text(label) },
+        leadingIcon = { Icon(orbitIcon(icon), null, Modifier.size(18.dp)) },
+        onClick = onClick,
+    )
+}

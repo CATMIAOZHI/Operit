@@ -54,6 +54,11 @@ class OrbitProxySettings private constructor(context: Context) {
         get() = prefs.getLong("source_updated_at", 0L)
         set(value) { prefs.edit().putLong("source_updated_at", value).apply() }
 
+    /** The subscription's `subscription-userinfo` header (traffic used and left, expiry); empty when unknown. */
+    var subscriptionInfo: String
+        get() = prefs.getString("subscription_info", "").orEmpty()
+        set(value) { prefs.edit().putString("subscription_info", value).apply() }
+
     var plan: OrbitProxyPlan
         get() = prefs.getString("plan", null)?.let { runCatching { json.decodeFromString(OrbitProxyPlan.serializer(), it) }.getOrNull() }
             ?: OrbitProxyPlan()

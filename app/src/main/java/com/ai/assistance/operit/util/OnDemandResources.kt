@@ -311,6 +311,7 @@ object OnDemandResources {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val groupLocks = ConcurrentHashMap<String, Mutex>()
     private val groups = ConcurrentHashMap<String, DownloadGroup>()
+    private val retryJobs = ConcurrentHashMap<String, () -> Unit>()
     private val running = ConcurrentHashMap<String, Deferred<Unit>>()
     private val runs = ConcurrentHashMap<String, DownloadRun>()
     private val approvals = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
@@ -475,6 +476,14 @@ object OnDemandResources {
 
     /** Explicit user retry from the progress card; the tap itself is the approval. */
     fun retry(context: Context, id: String) {
+        // A download that is one step of a larger job (a module: download, then install) is
+        // retried as that whole job, or the file would come and nothing would use it.
+        retryJobs[id]?.let { job ->
+            declinedAt.remove(id)
+            mutableDownloads.update { it - id }
+            job()
+            return
+        }
         val group = groups[id] ?: return
         declinedAt.remove(id)
         mutableDownloads.update { it - id }
@@ -486,6 +495,28 @@ object OnDemandResources {
             } catch (_: Throwable) {
                 // The progress card already carries the localized reason.
             }
+        }
+    }
+
+    /**
+     * A file the user just tapped "download" for, such as an Orbit module: the tap is the approval,
+     * so no dialog asks again. Progress and failures show on the usual download card.
+     * [retryJob] is what the card's "retry" runs: the whole job this download is part of.
+     */
+    internal suspend fun downloadNow(context: Context, group: DownloadGroup, retryJob: () -> Unit) {
+        groups[group.id] = group
+        retryJobs[group.id] = retryJob
+        declinedAt.remove(group.id)
+        if (missingItems(group).isEmpty()) {
+            discardLeftoverParts(group)
+            return
+        }
+        groupLocks.getOrPut(group.id) { Mutex() }.withLock {
+            if (missingItems(group).isEmpty()) {
+                discardLeftoverParts(group)
+                return
+            }
+            startDownload(context.applicationContext, group).await()
         }
     }
 

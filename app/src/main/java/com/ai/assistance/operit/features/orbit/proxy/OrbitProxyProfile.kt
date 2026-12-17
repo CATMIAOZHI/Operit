@@ -12,9 +12,18 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
-/** A rule the user adds: where an address goes, optionally only for one part of Orbit. */
+/**
+ * A rule the user adds: where an address goes, optionally only for one part of Orbit. IP rules
+ * skip resolving host names unless [resolve] is set, as they always did.
+ */
 @Serializable
-data class OrbitProxyRule(val type: String, val value: String, val target: String, val feature: String? = null)
+data class OrbitProxyRule(
+    val type: String,
+    val value: String,
+    val target: String,
+    val feature: String? = null,
+    val resolve: Boolean = false,
+)
 
 /** What the user chose, turned into Concord's profile by [OrbitProxyProfile.build]. */
 @Serializable
@@ -37,7 +46,107 @@ data class OrbitProxyPlan(
  */
 object OrbitProxyProfile {
     const val PROBE_USER = "probe"
-    val ruleTypes = listOf("DOMAIN-SUFFIX", "DOMAIN", "DOMAIN-KEYWORD", "IP-CIDR")
+
+    /**
+     * The rule types one can add, in FlClash's order, without those that need data Orbit does not
+     * ship (GEOIP, GEOSITE, ASN), a process (Orbit is one), or Orbit's own doors (IN-*, SRC-*).
+     */
+    val ruleTypes = listOf(
+        "DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "DOMAIN-REGEX", "DOMAIN-WILDCARD",
+        "IP-CIDR", "IP-CIDR6", "IP-SUFFIX", "DST-PORT", "NETWORK", "AND", "OR", "NOT",
+    )
+
+    /** Types that match an IP, so may skip resolving names (FlClash's `hasParams`). */
+    val ipTypes = setOf("IP-CIDR", "IP-CIDR6", "IP-SUFFIX")
+
+    /** Where an added rule may send things, besides the profile's groups and nodes. */
+    val builtinTargets = listOf("DIRECT", "REJECT", "REJECT-DROP")
+
+    enum class RuleIssue { EMPTY, TYPE, PAYLOAD }
+
+    /** What is wrong with a rule's [type] and [value], or null when Concord will take it. */
+    fun ruleIssue(type: String, value: String): RuleIssue? {
+        val t = type.uppercase()
+        if (value.isEmpty()) return RuleIssue.EMPTY
+        if (t !in ruleTypes) return RuleIssue.TYPE
+        return if (payloadOk(t, value, 0)) null else RuleIssue.PAYLOAD
+    }
+
+    // As Rust's `Ipv4Addr` parses: no octet with a leading zero.
+    private val ipv4 = Regex("""^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$""")
+    private val port = Regex("""^\d{1,5}(-\d{1,5})?(/\d{1,5}(-\d{1,5})?)*$""")
+    private val bitsText = Regex("""^(0|[1-9]\d{0,2})$""")
+
+    /** Concord's `parse_prefix`: `addr/bits`, the bits decimal without a leading zero. */
+    private fun prefix(value: String, max: Int): String? {
+        val parts = value.split('/')
+        if (parts.size != 2 || !bitsText.matches(parts[1])) return null
+        val bits = parts[1].toIntOrNull() ?: return null
+        return parts[0].takeIf { bits in 0..max }
+    }
+
+    private fun ipv6(text: String): Boolean =
+        ':' in text && text.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' } &&
+            runCatching { java.net.InetAddress.getByName(text) is java.net.Inet6Address }.getOrDefault(false)
+
+    private fun payloadOk(type: String, value: String, depth: Int): Boolean {
+        if (value.isEmpty() || value.any { it.isWhitespace() }) return false
+        val plain = value.none { it == ',' || it == '(' || it == ')' }
+        return when (type) {
+            "DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "DOMAIN-WILDCARD" -> plain
+            // Concord keeps a regex's commas (`^a{1,3}\.com$`). Its brackets must pair, even escaped
+            // ones: Concord counts them when the rule sits inside AND, as a rule for one part does.
+            "DOMAIN-REGEX" -> balanced(value) && runCatching { Regex(value) }.isSuccess
+            "IP-CIDR" -> plain && prefix(value, 32)?.let { ipv4.matches(it) } == true
+            "IP-CIDR6" -> plain && prefix(value, 128)?.let(::ipv6) == true
+            "IP-SUFFIX" -> plain && (prefix(value, 32)?.let { ipv4.matches(it) } == true || prefix(value, 128)?.let(::ipv6) == true)
+            // At most 28 ranges, as Concord's `parse_unsigned_ranges`.
+            "DST-PORT" -> port.matches(value) && value.split('/').size <= 28 &&
+                value.split('/', '-').all { (it.toIntOrNull() ?: -1) in 0..65535 }
+            "NETWORK" -> value.equals("tcp", true) || value.equals("udp", true)
+            "AND", "OR", "NOT" -> depth < 4 && logicOk(type, value, depth)
+            else -> false
+        }
+    }
+
+    private fun balanced(value: String): Boolean {
+        var open = 0
+        for (c in value) {
+            if (c == '(') open++
+            if (c == ')' && --open < 0) return false
+        }
+        return open == 0
+    }
+
+    /** `((TYPE,value),(TYPE,value))`, each part a rule one could add on its own. */
+    private fun logicOk(type: String, value: String, depth: Int): Boolean {
+        if (value.length < 4 || !value.startsWith("(") || !value.endsWith(")") || !balanced(value)) return false
+        val inner = value.substring(1, value.length - 1)
+        val parts = ArrayList<String>()
+        var open = 0
+        var start = 0
+        inner.forEachIndexed { i, c ->
+            when (c) {
+                '(' -> open++
+                ')' -> open--
+                ',' -> if (open == 0) { parts += inner.substring(start, i); start = i + 1 }
+            }
+        }
+        parts += inner.substring(start)
+        if (parts.isEmpty() || (type == "NOT" && parts.size != 1) || (type != "NOT" && parts.size < 2)) return false
+        return parts.all { part ->
+            if (!part.startsWith("(") || !part.endsWith(")")) return@all false
+            val rule = part.substring(1, part.length - 1)
+            val comma = rule.indexOf(',')
+            if (comma <= 0) return@all false
+            val t = rule.substring(0, comma).uppercase()
+            // An IP part may carry its own `no-resolve`, as Concord reads it.
+            val payload = rule.substring(comma + 1).let { p ->
+                if (t in ipTypes && p.endsWith(",no-resolve")) p.dropLast(",no-resolve".length) else p
+            }
+            t in ruleTypes && payloadOk(t, payload, depth + 1)
+        }
+    }
 
     class Built(val profile: JsonObject, val overlay: JsonObject, val warnings: List<String>, val defaultGroup: String)
 
@@ -82,7 +191,7 @@ object OrbitProxyProfile {
         groups = groups.map { group -> JsonObject(group + ("empty-fallback" to JsonPrimitive("REJECT"))) }
         val groupNames = groups.mapNotNull { it.string("name") }
         val defaultGroup = groupNames.first()
-        val targets = groupNames.toSet() + proxyNames + setOf("DIRECT", "REJECT")
+        val targets = groupNames.toSet() + proxyNames + builtinTargets
 
         val profileRules = (config["rules"] as? JsonArray).orEmpty().mapNotNull { it.jsonPrimitive.contentOrNull }
         val hasMatch = profileRules.any { it.trim().startsWith("MATCH,", ignoreCase = true) }
@@ -110,15 +219,17 @@ object OrbitProxyProfile {
         plan.rules.forEach { rule ->
             val type = rule.type.uppercase()
             val value = rule.value.trim()
-            if (type !in ruleTypes || value.isEmpty() || value.any { it == ',' || it == '(' || it == ')' || it.isWhitespace() }) {
+            if (ruleIssue(type, value) != null) {
                 warnings += OrbitModuleText.get(R.string.orbit_proxy_msg_bad_rule, rule.value)
                 return@forEach
             }
             val to = target(rule.target, OrbitModuleText.get(R.string.orbit_proxy_msg_rule, value))
             val who = rule.feature?.let(::inbound)
+            val noResolve = type in ipTypes && !rule.resolve
+            val cond = if (noResolve) "$type,$value,no-resolve" else "$type,$value"
             ourRules += when {
-                who != null -> "AND,(($who),($type,$value)),$to"
-                type == "IP-CIDR" -> "$type,$value,$to,no-resolve"
+                who != null -> "AND,(($who),($cond)),$to"
+                noResolve -> "$type,$value,$to,no-resolve"
                 else -> "$type,$value,$to"
             }
         }
