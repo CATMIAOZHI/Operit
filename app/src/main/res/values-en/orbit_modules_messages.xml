@@ -47,6 +47,12 @@
     <!-- Orbit Proxy: proxy process -->
     <string name="orbit_proxy_msg_source_switch">The new subscription couldn\'t be put in place</string>
     <string name="orbit_proxy_msg_source_kept">The new subscription can\'t be used (%1$s); the previous one stays</string>
+    <string name="orbit_proxy_msg_pick_replaced">%2$s, picked in %1$s, is not in the new subscription; %3$s is used instead</string>
+    <string name="orbit_proxy_msg_pick_gone">%2$s, picked in %1$s, is gone and no other node can take its place. The group refuses connections until you pick one</string>
+    <string name="orbit_proxy_msg_global_direct">Some connections would have gone direct; they go through %1$s instead</string>
+    <string name="orbit_proxy_msg_global_no_node">No proxy node can be used. Rather than go direct, the network stays closed. Try another subscription, or pick a node on the proxies page</string>
+    <string name="orbit_proxy_msg_provider_file">%1$s in the subscription reads a file on the phone, which Orbit does not support; it is skipped</string>
+    <string name="orbit_proxy_msg_pick_unsafe">Picking %1$s would send connections direct, so it was not picked. To go direct, pick DIRECT itself</string>
     <string name="orbit_proxy_msg_source_large">The subscription is too large</string>
     <string name="orbit_proxy_msg_source_empty">The subscription is empty</string>
     <string name="orbit_proxy_msg_source_not_saved">The subscription couldn\'t be saved</string>

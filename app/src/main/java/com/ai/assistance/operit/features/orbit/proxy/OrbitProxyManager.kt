@@ -78,6 +78,15 @@ object OrbitProxyManager {
     private var watcher: Job? = null
     private var generation = 0L
     private var failures = 0
+    /**
+     * What the proxy was given when a start last failed for a reason trying again cannot fix
+     * (no module, a broken profile), and when: the health check leaves it until that changes, or
+     * for [STUCK_RETRY_MS], instead of starting the process again and again for nothing.
+     */
+    @Volatile private var stuck: Pair<String, Long>? = null
+    private const val STUCK_RETRY_MS = 10 * 60_000L
+    /** The group Orbit's own last rule sends unmatched traffic to (the profile had no MATCH); null if none. */
+    @Volatile private var fallbackGroup: String? = null
     private var webViewTouched = false
 
     /**
@@ -281,12 +290,12 @@ object OrbitProxyManager {
             }
             // With the proxy off this client goes direct; with it on, only through it.
             val request = okhttp3.Request.Builder().url(address).header("User-Agent", OrbitProxyEngine.USER_AGENT).build()
-            OrbitNet.client(OrbitNet.Feature.SUBSCRIPTION).newCall(request).execute().use { response ->
+            val (bytes, info) = OrbitNet.client(OrbitNet.Feature.SUBSCRIPTION).newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw IllegalStateException(OrbitModuleText.get(R.string.orbit_proxy_msg_sub_http, response.code))
-                settings.saveSource(response.body!!.byteStream().use(OrbitProxyEngine::readLimited))
-                settings.subscriptionInfo = response.header("subscription-userinfo").orEmpty().take(512)
+                response.body!!.byteStream().use(OrbitProxyEngine::readLimited) to response.header("subscription-userinfo").orEmpty().take(512)
             }
-            settings.subscriptionUrl = address
+            // Not while a start reads the waiting one: it would take this one unchecked, or drop it.
+            lock.withLock { settings.saveSource(bytes, address, info) }
             restart()
         }
     }
@@ -297,9 +306,7 @@ object OrbitProxyManager {
             val bytes = context.contentResolver.openInputStream(uri)?.use(OrbitProxyEngine::readLimited)
                 ?: throw IllegalStateException(OrbitModuleText.get(R.string.orbit_proxy_msg_open_file))
             val settings = OrbitProxySettings.get(context)
-            settings.saveSource(bytes)
-            settings.subscriptionUrl = ""
-            settings.subscriptionInfo = ""
+            lock.withLock { settings.saveSource(bytes, "", "") }
             restart()
         }
     }
@@ -326,6 +333,10 @@ object OrbitProxyManager {
             return@withLock Result.failure(IllegalStateException(OrbitModuleText.get(R.string.orbit_proxy_msg_selection_unreadable)))
         }
         val before = settings.selection
+        // In global mode, a pick that would send everything direct (a group that defaults to
+        // DIRECT) is made safe or refused before it takes effect.
+        val running = service ?: return@withLock Result.failure(IllegalStateException(OrbitModuleText.get(R.string.orbit_proxy_msg_not_running)))
+        checkPick(running, settings, group, node).onFailure { return@withLock Result.failure(it) }
         if (settings.selectionPending || !settings.beginSelection(before + (group to node))) {
             return@withLock Result.failure(IllegalStateException(OrbitModuleText.get(R.string.orbit_proxy_msg_save_failed)))
         }
@@ -374,6 +385,8 @@ object OrbitProxyManager {
     private suspend fun startLocked() {
         val settings = OrbitProxySettings.get(context)
         if (!settings.enabled) return
+        val given = inputs(settings)
+        stuck = null
         OrbitNet.setMode(OrbitNet.Mode.Blocked(OrbitModuleText.get(R.string.orbit_net_starting)))
         _status.value = _status.value.copy(state = State.STARTING, message = null, selectionUnreadable = false)
         val problem = when {
@@ -389,6 +402,7 @@ object OrbitProxyManager {
         // A core still running from before must not carry on with the old settings.
         if (problem != null) {
             fail(problem, endProcess = true)
+            stuck = given to android.os.SystemClock.elapsedRealtime()
             if (!settings.selectionReadable || settings.selectionPending) _status.value = _status.value.copy(selectionUnreadable = true)
             return
         }
@@ -400,10 +414,25 @@ object OrbitProxyManager {
             port = settings.newPort()
             answer = startWith(proxy, settings, port)
         }
-        if (answer?.get("ok")?.bool() != true) {
-            return fail(answer?.get("error")?.text() ?: OrbitModuleText.get(R.string.orbit_proxy_msg_no_answer), endProcess = true)
+        if (answer == null) return fail(OrbitModuleText.get(R.string.orbit_proxy_msg_no_answer), endProcess = true)
+        if (answer["ok"]?.bool() != true) {
+            // The core said why (the profile, the module): the same again would fail the same way.
+            fail(answer["error"]?.text() ?: OrbitModuleText.get(R.string.orbit_proxy_msg_no_answer), endProcess = true)
+            stuck = given to android.os.SystemClock.elapsedRealtime()
+            return
         }
-        val warnings = (answer["warnings"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+        when (answer["source"]?.text()) {
+            "new" -> settings.sourceTaken()
+            "kept" -> settings.sourceKept()
+        }
+        fallbackGroup = answer["fallback"]?.text()
+        val fixed = runCatching { guardPicks(proxy, settings) }.getOrElse {
+            fail(it.message ?: OrbitModuleText.get(R.string.orbit_proxy_msg_failed), endProcess = true)
+            // The profile leaves no safe way: the same again would end the same.
+            if (it is Unsafe) stuck = given to android.os.SystemClock.elapsedRealtime()
+            return
+        }
+        val warnings = (answer["warnings"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty() + fixed
         val ready = OrbitNet.Mode.Ready(port, port + 1, settings.users)
         if (!probe(ready)) return fail(OrbitModuleText.get(R.string.orbit_proxy_msg_probe_failed), endProcess = true)
         failures = 0
@@ -412,12 +441,218 @@ object OrbitProxyManager {
         AppLogger.i(TAG, "Proxy ready on $port")
     }
 
+    /** What a start is given, as a string that changes whenever any of it does. */
+    private fun inputs(settings: OrbitProxySettings): String {
+        val home = OrbitProxyEngine.home(context)
+        val source = java.io.File(home, OrbitProxySettings.SOURCE)
+        val next = java.io.File(home, OrbitProxyEngine.NEXT)
+        val module = runCatching { NativeModuleStore.get(context).installed(NativeModuleTrust.PROXY) }.getOrNull()
+        return listOf(
+            source.lastModified(), source.length(), next.lastModified(), next.length(),
+            module?.manifest?.versionCode, module?.enabled,
+            settings.planReadable, settings.plan, settings.selectionReadable, settings.selection, settings.selectionPending,
+            OrbitNet.urlConnectionsUnpinned,
+        ).joinToString("|")
+    }
+
+    /** The profile leaves no way out but direct ones the user did not pick. */
+    private class Unsafe(message: String) : Exception(message)
+
+    private class PickGroup(val name: String, val selectable: Boolean, var now: String?, val members: List<String>)
+
+    /**
+     * The groups of the running core as one reading of `proxy.groups`, with what it takes to keep
+     * them from going direct where the user did not choose it. [saved] are the user's picks.
+     */
+    private class Picks(private val proxy: IOrbitProxy, val saved: Map<String, String>) {
+        val groups: List<PickGroup>
+        val byName: Map<String, PickGroup>
+        /** Each node's type as Concord tells it ("Direct", "Reject", "Vless"...): any name may be a direct one. */
+        val kinds: Map<String, String>
+        /** The picks made here, for the user to be told. */
+        val made = ArrayList<String>()
+
+        init {
+            val answer = ask("proxy.groups", null) as? JsonObject
+            groups = (answer?.get("groups") as? JsonArray).orEmpty()
+                .filterIsInstance<JsonObject>().mapNotNull { group ->
+                    val type = group["type"]?.text().orEmpty()
+                    PickGroup(
+                        name = group["name"]?.text() ?: return@mapNotNull null,
+                        selectable = type.equals("Selector", ignoreCase = true) || type.equals("select", ignoreCase = true),
+                        now = group["now"]?.text(),
+                        members = (group["all"] as? JsonArray).orEmpty().mapNotNull { it.text() },
+                    )
+                }
+            byName = groups.associateBy { it.name }
+            kinds = (answer?.get("nodes") as? JsonArray).orEmpty().filterIsInstance<JsonObject>().mapNotNull { node ->
+                (node["name"]?.text() ?: return@mapNotNull null) to node["type"]?.text().orEmpty()
+            }.toMap()
+        }
+
+        private fun ask(method: String, params: JsonElement?): JsonElement {
+            val answer = Json.parseToJsonElement(proxy.call(method, params?.toString(), 15_000)).jsonObject
+            if (answer["ok"]?.bool() != true) throw IllegalStateException(answer["error"]?.text() ?: OrbitModuleText.get(R.string.orbit_proxy_msg_failed))
+            return answer["result"] ?: JsonObject(emptyMap())
+        }
+
+        /** A way out that is not a proxy: Concord's own DIRECT, or a node of a direct kind by any name. */
+        fun direct(member: String): Boolean =
+            kinds[member]?.let { it in DIRECT_KINDS } ?: (member.uppercase() in BUILTIN_TARGETS && member.uppercase() !in REFUSING)
+
+        /**
+         * The user picked going direct in [group]: Concord's own DIRECT, which no profile can
+         * redefine. A pick is remembered by name only, and a node of that name may since have
+         * become a direct one; so another direct node never counts as chosen.
+         */
+        fun userDirect(group: PickGroup, now: String): Boolean =
+            now == "DIRECT" && saved[group.name] == now
+
+        fun refusing(member: String): Boolean =
+            kinds[member]?.let { it in REFUSING_KINDS } ?: (member.uppercase() in REFUSING)
+
+        /**
+         * Whether sending to [member] never goes direct unless the user picked DIRECT on the way:
+         * a node, a refusal, a picking group whose pick is safe, or a group that picks by itself
+         * (url-test, fallback, load-balance) whose every member is, since it may take any of them.
+         */
+        fun safe(member: String, depth: Int = 0): Boolean {
+            if (depth > 10) return false
+            val group = byName[member]
+            if (group == null) {
+                if (refusing(member)) return true
+                // A name Concord does not list as a node or group is refused by it.
+                return !direct(member)
+            }
+            if (!group.selectable) return group.members.all { safe(it, depth + 1) }
+            val now = group.now ?: return false
+            // The user picked this direct way here: theirs to choose.
+            if (byName[now] == null && direct(now)) return userDirect(group, now)
+            return safe(now, depth + 1)
+        }
+
+        /** A member that is a real, safe way out: a proxy node, or a group that safely ends at one. */
+        fun usable(group: PickGroup): String? = group.members.firstOrNull { member ->
+            if (byName[member] != null) safe(member) else kinds[member]?.let { it !in DIRECT_KINDS && it !in REFUSING_KINDS } == true
+        }
+
+        fun select(group: PickGroup, member: String) {
+            ask("proxy.select", kotlinx.serialization.json.buildJsonObject {
+                put("group", JsonPrimitive(group.name)); put("proxy", JsonPrimitive(member))
+            })
+            group.now = member
+        }
+
+        /** The group refuses (REJECT); false when it has no such member. */
+        fun refuse(group: PickGroup): Boolean {
+            if (group.now?.let { byName[it] == null && refusing(it) } == true) return true
+            val reject = group.members.firstOrNull { byName[it] == null && refusing(it) } ?: return false
+            select(group, reject)
+            return true
+        }
+
+        /**
+         * Makes [member] safe by picking in the picking groups on its way (for now, not
+         * remembered): a pick the user made is kept when what is under it can be made safe, else
+         * the group takes its first safe member, else refuses. False when that cannot be done.
+         */
+        fun secure(member: String, depth: Int = 0): Boolean {
+            if (safe(member)) return true
+            val group = byName[member] ?: return false
+            if (!group.selectable || depth > 10) return false
+            val now = group.now ?: return false
+            if (saved[group.name] != null && byName[now] != null && secure(now, depth + 1)) return true
+            val instead = usable(group)
+            if (instead != null) {
+                select(group, instead)
+                made += instead
+                return true
+            }
+            return refuse(group)
+        }
+    }
+
+    /**
+     * Makes sure no group goes direct unless the user chose it, before the network opens and at
+     * every health check:
+     * - A node picked in a group that the subscription no longer has: Concord would take the
+     *   group's first entry, which may be DIRECT. Its first safe node is picked and remembered;
+     *   with none, the group refuses (REJECT) until the user picks again.
+     * - Global mode: GLOBAL, through the picks on its way, must be [Picks.safe]; else picks are
+     *   made so it is ([Picks.secure]). Rule mode: the same for the group Orbit's own last rule
+     *   sends unmatched traffic to ([fallbackGroup]); the subscription's own rules are its choice.
+     * Returns what to tell the user; throws when it cannot be made safe, so the network stays closed.
+     */
+    private fun guardPicks(proxy: IOrbitProxy, settings: OrbitProxySettings): List<String> {
+        val saved = settings.selection
+        val guarded = guardedGroup(settings)
+        if (saved.isEmpty() && guarded == null) return emptyList()
+        val picks = Picks(proxy, saved)
+        val next = saved.toMutableMap()
+        val warnings = ArrayList<String>()
+        picks.groups.filter { it.selectable }.forEach { group ->
+            val wanted = saved[group.name] ?: return@forEach
+            // Still there, and still what was picked: a proxy, or DIRECT itself.
+            if (wanted in group.members && (wanted == "DIRECT" || picks.byName[wanted] != null || !picks.direct(wanted))) return@forEach
+            val instead = picks.usable(group)
+            if (instead != null) {
+                picks.select(group, instead)
+                next[group.name] = instead
+                warnings += OrbitModuleText.get(R.string.orbit_proxy_msg_pick_replaced, group.name, wanted, instead)
+            } else {
+                // Remembered as it was: the group refuses until the user picks or the node comes back.
+                val why = OrbitModuleText.get(R.string.orbit_proxy_msg_pick_gone, group.name, wanted)
+                if (group.now?.let(picks::refusing) != true) warnings += why
+                if (!picks.refuse(group)) throw Unsafe(why)
+            }
+        }
+        if (next != saved && !settings.saveSelection(next)) throw IllegalStateException(OrbitModuleText.get(R.string.orbit_proxy_msg_save_failed))
+        if (guarded != null) {
+            if (picks.byName[guarded] == null || !picks.secure(guarded)) throw Unsafe(OrbitModuleText.get(R.string.orbit_proxy_msg_global_no_node))
+            picks.made.forEach { warnings += OrbitModuleText.get(R.string.orbit_proxy_msg_global_direct, it) }
+        }
+        return warnings
+    }
+
+    /** The group everything goes to that the user did not route themselves: GLOBAL, or Orbit's fallback. */
+    private fun guardedGroup(settings: OrbitProxySettings): String? = when (settings.plan.mode) {
+        "global" -> "GLOBAL"
+        "direct" -> null
+        else -> fallbackGroup
+    }
+
+    /**
+     * Before [node] is picked in [group]: what GLOBAL (global mode) or Orbit's fallback (rule
+     * mode) would then reach is made safe under [node] (its own picks, not the user's), or the
+     * pick is refused.
+     */
+    private fun checkPick(proxy: IOrbitProxy, settings: OrbitProxySettings, group: String, node: String): Result<Unit> = runCatching {
+        val picks = Picks(proxy, settings.selection + (group to node))
+        // Going direct is picked as DIRECT itself: a direct node of another name would not count
+        // as the user's choice later and be taken back.
+        if (node != "DIRECT" && picks.byName[node] == null && picks.direct(node)) {
+            throw Unsafe(OrbitModuleText.get(R.string.orbit_proxy_msg_pick_unsafe, node))
+        }
+        val guarded = guardedGroup(settings) ?: return@runCatching
+        picks.byName[group]?.now = node
+        if (picks.safe(guarded)) return@runCatching
+        if (!picks.secure(node) || !picks.safe(guarded)) throw Unsafe(OrbitModuleText.get(R.string.orbit_proxy_msg_pick_unsafe, node))
+    }
+
+    private val BUILTIN_TARGETS = setOf("DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE")
+    private val REFUSING = setOf("REJECT", "REJECT-DROP")
+    private val DIRECT_KINDS = setOf("Direct", "Pass", "PassRule", "Compatible", "Dns", "Rematch")
+    private val REFUSING_KINDS = setOf("Reject", "RejectDrop")
+
+    private fun JsonArray?.orEmpty(): List<JsonElement> = this ?: emptyList()
+
     private fun startWith(proxy: IOrbitProxy, settings: OrbitProxySettings, port: Int): JsonObject? {
         val start = OrbitProxyStart(
             source = OrbitProxySettings.SOURCE,
             plan = settings.plan,
             port = port,
             webPort = port + 1,
+            probePort = port + 2,
             users = settings.users,
             selection = settings.selection,
             generation = generation,
@@ -458,39 +693,59 @@ object OrbitProxyManager {
 
     /** Checks the running proxy; anything wrong closes the network and starts it again. */
     private suspend fun check() {
-        if (!OrbitProxySettings.get(context).enabled) return
+        val settings = OrbitProxySettings.get(context)
+        if (!settings.enabled) return
         // A start in progress is not checked: it opens the network itself once it passes.
         if (_status.value.state == State.STARTING) return
+        // Failed for a reason a new try cannot fix: not again until what it is given changes.
+        stuck?.let { (given, at) ->
+            if (given == inputs(settings) && android.os.SystemClock.elapsedRealtime() - at < STUCK_RETRY_MS) return
+        }
+        val checked = generation
         val healthy = lock.withLock {
             val ready = OrbitNet.mode as? OrbitNet.Mode.Ready ?: return@withLock false
-            val status = runCatching { service?.status()?.let { Json.parseToJsonElement(it).jsonObject } }.getOrNull()
-            status?.get("running")?.bool() == true &&
+            val proxy = service ?: return@withLock false
+            val status = runCatching { Json.parseToJsonElement(proxy.status()).jsonObject }.getOrNull()
+            val running = status?.get("running")?.bool() == true &&
                 (status["port"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() == ready.port &&
                 probe(ready)
+            // No group goes direct that the user did not pick, whatever changed while it ran.
+            running && runCatching { guardPicks(proxy, settings) }
+                .onSuccess { news -> if (news.isNotEmpty()) _status.value = _status.value.copy(warnings = (_status.value.warnings + news).distinct()) }
+                .onFailure { AppLogger.w(TAG, "Picks not safe: ${it.message}") }
+                .isSuccess
         }
         if (healthy) return
-        failures++
-        AppLogger.w(TAG, "Proxy check failed ($failures)")
-        lock.withLock {
+        val stopped = lock.withLock {
+            // A start since this check began (new settings, after a crash) runs another process,
+            // checked on its own: this check is not about it.
+            if (generation != checked || _status.value.state == State.STARTING || !settings.enabled) return@withLock false
+            failures++
+            AppLogger.w(TAG, "Proxy check failed ($failures)")
             OrbitNet.setMode(OrbitNet.Mode.Blocked(OrbitModuleText.get(R.string.orbit_proxy_msg_recovering)))
             // A core that failed its check is ended at once, with every connection it still holds
             // (the terminal's too); the next start makes a new process.
             stopProcess()
+            // The page says so at once, and no other check stops anything while this one waits.
+            _status.value = _status.value.copy(state = State.STARTING, message = null)
+            true
         }
+        if (!stopped) return
         delay(minOf(30_000L, 1_000L shl minOf(failures, 5)))
-        lock.withLock { startLocked() }
+        lock.withLock { if (generation == checked) startLocked() }
     }
 
     /**
-     * The proxy answers its own probe login on loopback without reaching out (its rule refuses
-     * it there), and the browsers' door takes connections.
+     * The proxy asks for a login at its door, refuses the probe at the probe's own door (before
+     * any mode or rule, so without reaching out, in every mode), and the browsers' door takes
+     * connections.
      */
     private fun probe(ready: OrbitNet.Mode.Ready): Boolean = runCatching {
         val login = Base64.getEncoder().encodeToString(
             "${OrbitProxyProfile.PROBE_USER}:${ready.users[OrbitProxyProfile.PROBE_USER]}".toByteArray()
         )
-        fun ask(auth: String?): Int? = Socket().use { socket ->
-            socket.connect(InetSocketAddress("127.0.0.1", ready.port), 3_000)
+        fun ask(port: Int, auth: String?): Int? = Socket().use { socket ->
+            socket.connect(InetSocketAddress("127.0.0.1", port), 3_000)
             socket.soTimeout = 5_000
             socket.getOutputStream().write(
                 ("GET http://orbit-probe.invalid/ HTTP/1.1\r\nHost: orbit-probe.invalid\r\n" +
@@ -499,9 +754,9 @@ object OrbitProxyManager {
             val line = socket.getInputStream().bufferedReader().readLine().orEmpty()
             if (line.startsWith("HTTP/1.")) line.split(' ').getOrNull(1)?.toIntOrNull() else null
         }
-        // Without a password the proxy must ask for one; the probe login must be refused by its rule.
-        val anonymous = ask(null)
-        val refused = ask(login)
+        // Without a password the proxy must ask for one; the probe's door must refuse it.
+        val anonymous = ask(ready.port, null)
+        val refused = ask(ready.port + 2, login)
         if (anonymous != 407 || refused != 502) AppLogger.w(TAG, "Probe answered $anonymous / $refused")
         val web = Socket().use { it.connect(InetSocketAddress("127.0.0.1", ready.webPort), 3_000); true }
         anonymous == 407 && refused == 502 && web

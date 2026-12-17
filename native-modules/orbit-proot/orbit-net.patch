@@ -934,10 +934,10 @@ index 0000000..c055e19
 +}
 diff --git a/src/extension/orbit_net/orbit_net.c b/src/extension/orbit_net/orbit_net.c
 new file mode 100644
-index 0000000..86ce007
+index 0000000..0254829
 --- /dev/null
 +++ b/src/extension/orbit_net/orbit_net.c
-@@ -0,0 +1,1603 @@
+@@ -0,0 +1,1609 @@
 +/* -*- c-set-style: "K&R"; c-basic-offset: 8 -*-
 + *
 + * Orbit network guard for PRoot: the tracer's side, see orbit_net.h.
@@ -1118,6 +1118,12 @@ index 0000000..86ce007
 +	if (bad || !ready || !parsed.ready || !port || !user || !pass)
 +		return;
 +	upstream_cache = parsed;
++}
++
++/* The status file, for the relay's watcher to wait on.  */
++const char *on_status_path(void)
++{
++	return status_path;
 +}
 +
 +/**
@@ -2543,10 +2549,10 @@ index 0000000..86ce007
 +}
 diff --git a/src/extension/orbit_net/orbit_net.h b/src/extension/orbit_net/orbit_net.h
 new file mode 100644
-index 0000000..983609d
+index 0000000..22b6fde
 --- /dev/null
 +++ b/src/extension/orbit_net/orbit_net.h
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,109 @@
 +/* -*- c-set-style: "K&R"; c-basic-offset: 8 -*-
 + *
 + * Orbit network guard for PRoot.
@@ -2614,6 +2620,8 @@ index 0000000..983609d
 +} OnUpstream;
 +
 +extern bool on_upstream(OnUpstream *upstream);
++/* The status file Orbit writes, as given with --orbit-net.  */
++extern const char *on_status_path(void);
 +
 +/* relay.c */
 +extern int on_relay_start(void);
@@ -2656,10 +2664,10 @@ index 0000000..983609d
 +#endif /* ORBIT_NET_H */
 diff --git a/src/extension/orbit_net/relay.c b/src/extension/orbit_net/relay.c
 new file mode 100644
-index 0000000..44fb094
+index 0000000..e80c1aa
 --- /dev/null
 +++ b/src/extension/orbit_net/relay.c
-@@ -0,0 +1,1413 @@
+@@ -0,0 +1,1488 @@
 +/* -*- c-set-style: "K&R"; c-basic-offset: 8 -*-
 + *
 + * Orbit network guard for PRoot: the relay to Orbit Proxy.
@@ -2702,6 +2710,8 @@ index 0000000..44fb094
 +#include <string.h>
 +#include <sys/socket.h>
 +#include <sys/time.h>
++#include <sys/inotify.h>
++#include <limits.h>
 +#include <time.h>
 +#include <unistd.h>
 +
@@ -2719,6 +2729,7 @@ index 0000000..44fb094
 +#define HANDSHAKE_TIMEOUT 20
 +#define DATAGRAM	65536
 +#define WATCH_PERIOD_US	250000
++#define WATCH_SAFETY_MS	30000	/* looked at even when nothing was told */
 +
 +static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 +
@@ -4040,10 +4051,79 @@ index 0000000..44fb094
 +	return a->port == b->port && strcmp(a->user, b->user) == 0 && strcmp(a->pass, b->pass) == 0;
 +}
 +
++/**
++ * A watch on the folder of the status file: Orbit replaces the file by
++ * a rename, or removes it, and either wakes the watcher at once.  -1
++ * when there is none; the file is then looked at every
++ * WATCH_PERIOD_US instead.
++ */
++static int watch_status(void)
++{
++	const char *path = on_status_path();
++	const char *slash = strrchr(path, '/');
++	char dir[PATH_MAX];
++	size_t length;
++	int fd;
++
++	if (slash == NULL)
++		return -1;
++	length = slash == path ? 1 : (size_t) (slash - path);
++	if (length >= sizeof(dir))
++		return -1;
++	memcpy(dir, path, length);
++	dir[length] = '\0';
++	fd = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
++	if (fd < 0)
++		return -1;
++	if (inotify_add_watch(fd, dir, IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO
++			      | IN_CLOSE_WRITE | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF) < 0) {
++		close(fd);
++		return -1;
++	}
++	return fd;
++}
++
++/**
++ * Wait until the status file may have changed: told by @watch, or
++ * WATCH_SAFETY_MS at most.  Returns @watch, or -1 once it stopped
++ * working (its folder went), so the caller polls from then on.
++ */
++static int wait_status(int watch)
++{
++	char events[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
++	struct pollfd poll_fd = { .fd = watch, .events = POLLIN };
++	bool lost = false;
++	ssize_t got;
++	int n;
++
++	n = poll(&poll_fd, 1, WATCH_SAFETY_MS);
++	if (n < 0 && errno != EINTR)
++		lost = true;
++	if (n > 0) {
++		while ((got = read(watch, events, sizeof(events))) > 0) {
++			for (char *at = events; at < events + got;) {
++				const struct inotify_event *event = (const struct inotify_event *) at;
++				if (event->mask & (IN_IGNORED | IN_DELETE_SELF | IN_MOVE_SELF | IN_UNMOUNT))
++					lost = true;
++				at += sizeof(*event) + event->len;
++			}
++		}
++		if (got < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
++			lost = true;
++	}
++	if (!lost)
++		return watch;
++	close(watch);
++	on_log("status watch lost: polling");
++	return -1;
++}
++
 +static void *run_watcher(void *argument)
 +{
 +	OnUpstream last, current;
 +	bool had = false;
++	/* Made before the first look, so no change after it goes untold.  */
++	int watch = watch_status();
 +
 +	(void) argument;
 +	for (;;) {
@@ -4058,7 +4138,10 @@ index 0000000..44fb094
 +		had = ready;
 +		if (ready)
 +			last = current;
-+		usleep(WATCH_PERIOD_US);
++		if (watch >= 0)
++			watch = wait_status(watch);
++		else
++			usleep(WATCH_PERIOD_US);
 +	}
 +	return NULL;
 +}

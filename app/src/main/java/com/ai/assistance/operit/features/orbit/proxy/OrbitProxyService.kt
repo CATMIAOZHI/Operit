@@ -30,6 +30,8 @@ data class OrbitProxyStart(
     val plan: OrbitProxyPlan,
     val port: Int,
     val webPort: Int,
+    /** The health check's door ([OrbitProxyProfile.PROBE_LISTENER]); 0 for the one after [webPort]. */
+    val probePort: Int = 0,
     val users: Map<String, String>,
     val selection: Map<String, String> = emptyMap(),
     val generation: Long,
@@ -67,14 +69,16 @@ object OrbitProxyEngine {
     fun start(context: Context, start: OrbitProxyStart): JsonObject {
         running = false
         return try {
-            val warnings = apply(context, start)
+            val (applied, source) = apply(context, start)
             port = start.port
             generation = start.generation
             running = true
             lastError = null
             buildJsonObject {
                 put("ok", true)
-                put("warnings", JsonArray(warnings.map(::JsonPrimitive)))
+                put("warnings", JsonArray(applied.warnings.map(::JsonPrimitive)))
+                source?.let { put("source", it) }
+                applied.fallback?.let { put("fallback", it) }
             }
         } catch (e: Throwable) {
             Log.e(TAG, "start failed", e)
@@ -86,7 +90,12 @@ object OrbitProxyEngine {
         }
     }
 
-    private fun apply(context: Context, start: OrbitProxyStart): List<String> {
+    /**
+     * Applies the profile; with a new subscription waiting, that one first. It replaces the one
+     * before only once Concord runs it: one it cannot read or apply is dropped and the one before
+     * runs on. The second value says which ran: "new", "kept" (the new one failed), or null.
+     */
+    private fun apply(context: Context, start: OrbitProxyStart): Pair<Applied, String?> {
         val client = client(context, start.appVersion)
         val home = home(context)
         if (!initialized) {
@@ -96,21 +105,31 @@ object OrbitProxyEngine {
             })
             initialized = true
         }
-        val warnings = mutableListOf<String>()
         val next = File(home, NEXT)
         val source = File(home, start.source)
-        val config = next.takeIf { it.isFile }?.let {
-            runCatching { readSource(client, next) }
-                .onSuccess { check(next.renameTo(source)) { OrbitModuleText.get(R.string.orbit_proxy_msg_source_switch) } }
-                .onFailure { e ->
-                    // With nothing before it, a broken new subscription stops the start and says why.
-                    if (!source.isFile) throw e
-                    warnings += OrbitModuleText.get(R.string.orbit_proxy_msg_source_kept, e.message.orEmpty())
-                    next.delete()
-                }
-                .getOrNull()
-        } ?: readSource(client, source)
-        val built = OrbitProxyProfile.build(config, start.plan, start.port, start.webPort, start.users)
+        if (!next.isFile) return applySource(client, home, source, start) to null
+        return try {
+            val applied = applySource(client, home, next, start)
+            check(next.renameTo(source)) { OrbitModuleText.get(R.string.orbit_proxy_msg_source_switch) }
+            applied to "new"
+        } catch (e: Throwable) {
+            // With nothing before it, a broken new subscription stops the start and says why.
+            if (!source.isFile) throw e
+            Log.w(TAG, "new subscription not used", e)
+            next.delete()
+            val kept = OrbitModuleText.get(R.string.orbit_proxy_msg_source_kept, e.message.orEmpty())
+            val applied = applySource(client, home, source, start)
+            Applied(listOf(kept) + applied.warnings, applied.fallback) to "kept"
+        }
+    }
+
+    /** What applying a profile tells the app: [OrbitProxyProfile.Built.fallback] and what to say. */
+    private class Applied(val warnings: List<String>, val fallback: String?)
+
+    private fun applySource(client: ConcordClient, home: File, file: File, start: OrbitProxyStart): Applied {
+        val config = readSource(client, file)
+        val probePort = start.probePort.takeIf { it > 0 } ?: (start.webPort + 1)
+        val built = OrbitProxyProfile.build(config, start.plan, start.port, start.webPort, start.users, probePort)
         val profile = File(home, PROFILE)
         profile.writeText(built.profile.toString())
         val applied = client.call("config.apply", buildJsonObject {
@@ -123,8 +142,13 @@ object OrbitProxyEngine {
         if (!engineRunning(state)) client.call("engine.start", buildJsonObject {}, 60_000)
         val applyWarnings = ((applied as? JsonObject)?.get("warnings") as? JsonArray).orEmpty()
             .mapNotNull { ((it as? JsonObject)?.get("message") as? JsonPrimitive)?.contentOrNull }
-        return warnings + built.warnings + applyWarnings
+            // About Orbit's last rule (OrbitProxyProfile.FINAL_RULE), which is reached when the
+            // rules before pass something over: not the user's to fix.
+            .filterNot { DEAD_AFTER_MATCH.matches(it) }
+        return Applied(built.warnings + applyWarnings, built.fallback)
     }
+
+    private val DEAD_AFTER_MATCH = Regex("""\d+ rules after MATCH are never reached""")
 
     /** What subscriptions are asked with, so they answer with a Clash profile. */
     const val USER_AGENT = "clash.meta FlClash/v0.9.6 Orbit"

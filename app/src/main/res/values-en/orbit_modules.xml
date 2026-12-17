@@ -193,6 +193,13 @@
     <string name="orbit_proxy_edit_profile">Edit profile</string>
     <string name="orbit_proxy_profile_url">URL</string>
     <string name="orbit_proxy_url_bad">The link must start with http:// or https://</string>
+    <string name="orbit_proxy_more">More</string>
+    <string name="orbit_proxy_locate">Go to the current node</string>
+    <string name="orbit_proxy_sort_by">Sort: %1$s</string>
+    <string name="orbit_proxy_sort_none">Default</string>
+    <string name="orbit_proxy_sort_delay">Delay</string>
+    <string name="orbit_proxy_sort_name">Name</string>
+    <string name="orbit_proxy_nodes_none_found">No node found</string>
 
     <string name="orbit_live2d_title">Live2D avatar</string>
     <string name="orbit_live2d_note">Import a Live2D model (zip or folder), frame it in the avatar, then send it to %1$s, who puts it on.</string>
