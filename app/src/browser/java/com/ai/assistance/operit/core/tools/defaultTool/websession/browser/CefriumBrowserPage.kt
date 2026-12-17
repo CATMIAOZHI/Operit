@@ -659,6 +659,11 @@ internal class CefriumBrowserPage private constructor(
         if (wasPaused) view.requestVisibleFrame()
     }
 
+    /** The page is on screen: one left asleep (paused for the background) wakes, as being shown should have done. */
+    internal fun wakeForScreen() {
+        if (!closed && paused) onResume()
+    }
+
     override fun destroy() {
         if (closed) return
         closed = true

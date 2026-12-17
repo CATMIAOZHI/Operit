@@ -1280,7 +1280,7 @@ private fun MessageItem(
         // While picking messages the whole row is one choice; its cards and links do not take
         // screen-reader actions underneath it.
         // Nothing else changes: the round mark and "select to here" float on the side the bubble
-        // leaves empty (a bubble is at most 80% wide), so picking never narrows, rewraps or
+        // leaves empty (a bubble is at most 90% wide), so picking never narrows, rewraps or
         // stretches a message and the list stays where it was.
         Column(
             if (orbitMessageHost != null && isMultiSelectMode && isActionable && !isHiddenUserMessage && !pickByPiece) {
@@ -1397,8 +1397,8 @@ private fun MessageItem(
                 }
                 // Like QQ: an unpicked row offers "select to here", which picks every message between.
                 // It sits under the mark, on the side the bubble leaves empty.
-                val rangeHere: @Composable () -> Unit = { onSelectRangeHere?.let { OrbitSelectRangePill(it) } }
-                // A reply holding a card may use the whole row (cards are not held to 80%, as words
+                val rangeHere: @Composable (Boolean) -> Unit = { compact -> onSelectRangeHere?.let { OrbitSelectRangePill(it, compact) } }
+                // A reply holding a card may use the whole row (cards are not held to 90%, as words
                 // are), so it leaves no empty side: there only the mark shows, in the top corner,
                 // over as little of the card as it can.
                 // The same test the bubble uses to give it the whole row.
@@ -1406,20 +1406,20 @@ private fun MessageItem(
                     com.ai.assistance.operit.ui.features.chat.components.style.bubble.OrbitCardFence.containsMatchIn(message.content)
                 }
                 androidx.compose.foundation.layout.BoxWithConstraints(Modifier.matchParentSize()) {
-                    // Words and a picture alone take at most 80% of the row: the rest is the empty side.
-                    val side = minOf(maxWidth * 0.2f, ORBIT_PICK_SIDE)
+                    // Words and a picture alone take at most 90% of the row: the rest is the empty side.
+                    val side = orbitPickSide(maxWidth)
                     when {
                         holdsCard -> Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) { mark() }
                         // "Select to here" goes under the mark only where both fit inside the row, so
                         // nothing ever lies on the message or on the row next to it.
-                        side >= 64.dp && maxHeight >= 52.dp -> Column(
+                        side >= ORBIT_PICK_RANGE_SIDE && maxHeight >= 52.dp -> Column(
                             Modifier.align(if (message.sender == "user") Alignment.CenterStart else Alignment.CenterEnd)
                                 .requiredWidth(side),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             mark()
-                            Box(Modifier.height(26.dp), contentAlignment = Alignment.Center) { rangeHere() }
+                            Box(Modifier.height(26.dp), contentAlignment = Alignment.Center) { rangeHere(side < ORBIT_PICK_WORDS_SIDE) }
                         }
                         else -> Box(
                             Modifier.align(if (message.sender == "user") Alignment.CenterStart else Alignment.CenterEnd)

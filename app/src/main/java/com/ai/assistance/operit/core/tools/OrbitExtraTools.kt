@@ -42,6 +42,7 @@ internal object OrbitExtraTools {
             Spec(OrbitApprovalTools.prompt, false, OrbitApprovalTools::execute),
             Spec(OrbitPackageTools.prompt, false, OrbitPackageTools::execute),
             Spec(OrbitModelTools.prompt, false, OrbitModelTools::execute),
+            Spec(OrbitNetworkTools.prompt, false, OrbitNetworkTools::execute),
             Spec(OrbitComponentTools.prompt, false, OrbitComponentTools::execute),
             Spec(OrbitTerminalSourceTools.prompt, true, OrbitTerminalSourceTools::execute),
             Spec(OrbitMcpTools.prompt, true, OrbitMcpTools::execute, OrbitMcpTools::run),

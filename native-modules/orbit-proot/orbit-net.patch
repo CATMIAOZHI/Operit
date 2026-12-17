@@ -1,0 +1,4320 @@
+diff --git a/src/cli/proot.c b/src/cli/proot.c
+index 9e91e7c..32d62cc 100644
+--- a/src/cli/proot.c
++++ b/src/cli/proot.c
+@@ -29,6 +29,7 @@
+ #include "cli/note.h"
+ #include "extension/extension.h"
+ #include "extension/sysvipc/sysvipc.h"
++#include "extension/orbit_net/orbit_net.h"
+ #include "path/binding.h"
+ #include "attribute.h"
+ 
+@@ -319,6 +320,12 @@ static int handle_option_sysvipc(Tracee *tracee, const Cli *cli UNUSED, const ch
+ 	return 0;
+ }
+ 
++/* Without its guard, the guest must not start: it would go out directly.  */
++static int handle_option_orbit_net(Tracee *tracee, const Cli *cli UNUSED, const char *value)
++{
++	return orbit_net_initialize(tracee, value) < 0 ? -1 : 0;
++}
++
+ static int handle_option_L(Tracee *tracee, const Cli *cli UNUSED, const char *value UNUSED)
+ {
+         (void) initialize_extension(tracee, fix_symlink_size_callback, NULL);
+diff --git a/src/cli/proot.h b/src/cli/proot.h
+index d7abd43..d420150 100644
+--- a/src/cli/proot.h
++++ b/src/cli/proot.h
+@@ -65,6 +65,7 @@ static int handle_option_link2symlink(Tracee *tracee, const Cli *cli, const char
+ static int handle_option_ashmem_memfd(Tracee *tracee, const Cli *cli, const char *value);
+ #endif /* defined(__ANDROID__) || defined(__BIONIC__) */
+ static int handle_option_sysvipc(Tracee *tracee, const Cli *cli, const char *value);
++static int handle_option_orbit_net(Tracee *tracee, const Cli *cli, const char *value);
+ static int handle_option_kill_on_exit(Tracee *tracee, const Cli *cli, const char *value);
+ static int handle_option_L(Tracee *tracee, const Cli *cli, const char *value);
+ static int handle_option_H(Tracee *tracee, const Cli *cli, const char *value);
+@@ -254,6 +255,16 @@ Copyright (C) 2015 STMicroelectronics, licensed under GPL v2 or later.",
+ \tsyscalls inside proot. IPC is handled inside proot and launching 2 proot instances\n\
+ \twill lead to 2 different IPC Namespaces",
+ 	},
++	{ .class = "Extension options",
++	  .arguments = {
++		{ .name = "--orbit-net", .separator = '=', .value = "path" },
++		{ .name = NULL, .separator = '\0', .value = NULL } },
++	  .handler = handle_option_orbit_net,
++	  .description = "Send the guest's network traffic through Orbit Proxy only",
++	  .detail = "\tTCP connections and UDP datagrams to other machines go through\n\
++\tthe SOCKS5 proxy described in *path* (ready=, port=, user=, pass=);\n\
++\twhile it is not ready they fail.  Loopback is reached directly.",
++	},
+ #if defined(__ANDROID__) || defined(__BIONIC__)
+ 	{ .class = "Extension options",
+ 	  .arguments = {
+diff --git a/src/extension/orbit_net/dns.c b/src/extension/orbit_net/dns.c
+new file mode 100644
+index 0000000..db0be87
+--- /dev/null
++++ b/src/extension/orbit_net/dns.c
+@@ -0,0 +1,261 @@
++/* -*- c-set-style: "K&R"; c-basic-offset: 8 -*-
++ *
++ * Orbit network guard for PRoot: DNS answered with fake addresses.
++ *
++ * Copyright (C) 2026 Orbit contributors
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License as
++ * published by the Free Software Foundation; either version 2 of the
++ * License, or (at your option) any later version.
++ *
++ * A question for the IPv4 address of a name is answered with an
++ * address of 198.18.0.0/15 kept for this name; a connection to it goes
++ * to the proxy with the name, which the proxy resolves (its rules by
++ * domain apply, and no DNS leaves the device directly).  Questions for
++ * IPv6 addresses get no answer, so programs use the IPv4 one; other
++ * questions are left to the relay (asked through the proxy).
++ */
++
++#include <ctype.h>
++#include <pthread.h>
++#include <stdlib.h>
++#include <string.h>
++
++#include "extension/orbit_net/orbit_net.h"
++
++#define FAKE_BASE	0xC6120000u	/* 198.18.0.0 */
++#define FAKE_COUNT	131072u		/* /15 */
++#define BUCKETS		65536u
++#define TTL		10
++
++static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
++static char **names;		/* by index, from 1 */
++static uint32_t *next_in_bucket;
++static uint32_t buckets[BUCKETS];
++static uint32_t next_index = 1;
++
++static uint32_t hash(const char *name)
++{
++	uint32_t h = 2166136261u;
++	while (*name != '\0')
++		h = (h ^ (uint8_t) *name++) * 16777619u;
++	return h % BUCKETS;
++}
++
++static bool ready(void)
++{
++	if (names != NULL)
++		return true;
++	names = calloc(FAKE_COUNT, sizeof(*names));
++	next_in_bucket = calloc(FAKE_COUNT, sizeof(*next_in_bucket));
++	if (names == NULL || next_in_bucket == NULL) {
++		free(names);
++		free(next_in_bucket);
++		names = NULL;
++		next_in_bucket = NULL;
++		return false;
++	}
++	return true;
++}
++
++static void unlink_index(uint32_t index)
++{
++	uint32_t *link = &buckets[hash(names[index])];
++	while (*link != 0) {
++		if (*link == index) {
++			*link = next_in_bucket[index];
++			return;
++		}
++		link = &next_in_bucket[*link];
++	}
++}
++
++/* The fake address of @name, as an index in the range (0 if none).  */
++static uint32_t index_of(const char *name)
++{
++	uint32_t index;
++
++	if (!ready())
++		return 0;
++	for (index = buckets[hash(name)]; index != 0; index = next_in_bucket[index])
++		if (strcmp(names[index], name) == 0)
++			return index;
++
++	/* Neither .0 nor the broadcast-looking last one.  */
++	index = next_index;
++	next_index = next_index + 1 >= FAKE_COUNT - 1 ? 1 : next_index + 1;
++	if (names[index] != NULL) {
++		unlink_index(index);
++		free(names[index]);
++	}
++	names[index] = strdup(name);
++	if (names[index] == NULL)
++		return 0;
++	uint32_t bucket = hash(name);
++	next_in_bucket[index] = buckets[bucket];
++	buckets[bucket] = index;
++	return index;
++}
++
++bool on_dns_is_fake(const OnAddress *address)
++{
++	OnAddress a = *address;
++	on_unmap(&a);
++	if (a.family != AF_INET)
++		return false;
++	uint32_t ip = ((uint32_t) a.addr[0] << 24) | (a.addr[1] << 16) | (a.addr[2] << 8) | a.addr[3];
++	return (ip & 0xFFFE0000u) == FAKE_BASE;
++}
++
++bool on_dns_name_of(const OnAddress *address, char *name, size_t size)
++{
++	OnAddress a = *address;
++	bool found = false;
++
++	if (!on_dns_is_fake(&a))
++		return false;
++	on_unmap(&a);
++	uint32_t index = (((uint32_t) a.addr[0] << 24) | (a.addr[1] << 16) | (a.addr[2] << 8) | a.addr[3]) - FAKE_BASE;
++	pthread_mutex_lock(&lock);
++	if (names != NULL && index < FAKE_COUNT && names[index] != NULL && strlen(names[index]) < size) {
++		strcpy(name, names[index]);
++		found = true;
++	}
++	pthread_mutex_unlock(&lock);
++	return found;
++}
++
++/* The fake address kept for @name (made now if there is none).  */
++bool on_dns_fake_for(const char *name, OnAddress *address)
++{
++	char lower[256];
++	size_t i, length = strlen(name);
++
++	if (length == 0 || length >= sizeof(lower))
++		return false;
++	for (i = 0; i <= length; i++)
++		lower[i] = (char) tolower((unsigned char) name[i]);
++	if (lower[length - 1] == '.')
++		lower[length - 1] = '\0';
++	pthread_mutex_lock(&lock);
++	uint32_t index = index_of(lower);
++	pthread_mutex_unlock(&lock);
++	if (index == 0)
++		return false;
++	uint32_t fake = FAKE_BASE + index;
++	memset(address->addr, 0, sizeof(address->addr));
++	address->family = AF_INET;
++	address->addr[0] = fake >> 24;
++	address->addr[1] = fake >> 16;
++	address->addr[2] = fake >> 8;
++	address->addr[3] = fake;
++	return true;
++}
++
++/**
++ * Read the single question of the DNS message @query (@length bytes):
++ * its name, lowercased and dotted, in @name, and its type and class.
++ * Returns the length of the question, or 0 if it can't be answered here.
++ */
++static size_t read_question(const uint8_t *query, size_t length, char *name, size_t size,
++			    uint16_t *type, uint16_t *class)
++{
++	size_t at = 12, out = 0;
++
++	if (length < 12 + 5)
++		return 0;
++	while (at < length) {
++		uint8_t label = query[at++];
++		if (label == 0)
++			break;
++		if (label > 63 || at + label > length || out + label + 2 > size || out + label > 253)
++			return 0;	/* Compression or too long: not ours.  */
++		if (out > 0)
++			name[out++] = '.';
++		for (uint8_t i = 0; i < label; i++) {
++			char c = (char) query[at + i];
++			if (c == '\0' || c == '.')
++				return 0;
++			name[out++] = (char) tolower((unsigned char) c);
++		}
++		at += label;
++	}
++	if (at + 4 > length || out == 0)
++		return 0;
++	name[out] = '\0';
++	*type = (uint16_t) ((query[at] << 8) | query[at + 1]);
++	*class = (uint16_t) ((query[at + 2] << 8) | query[at + 3]);
++	return at + 4 - 12;
++}
++
++/**
++ * Answer the DNS message @query in @answer (@size bytes); return the
++ * length of the answer, or 0 to ask the real server through the proxy.
++ */
++size_t on_dns_answer(const uint8_t *query, size_t length, uint8_t *answer, size_t size)
++{
++	char name[256];
++	uint16_t type, class, flags;
++	size_t question;
++	uint8_t ip[4];
++	bool give_address;
++
++	if (length < 12)
++		return 0;
++	flags = (uint16_t) ((query[2] << 8) | query[3]);
++	/* A standard query (QR=0, opcode 0) with one question.  */
++	if ((flags & 0xF800) != 0 || query[4] != 0 || query[5] != 1)
++		return 0;
++	question = read_question(query, length, name, sizeof(name), &type, &class);
++	if (question == 0 || class != 1)
++		return 0;
++
++	switch (type) {
++	case 1:		/* A */
++		give_address = true;
++		break;
++	case 28:	/* AAAA: none, so the IPv4 one is used.  */
++	case 64:	/* SVCB */
++	case 65:	/* HTTPS: they would carry real addresses.  */
++		give_address = false;
++		break;
++	default:
++		return 0;
++	}
++
++	if (strcmp(name, "localhost") == 0 || (strlen(name) > 10 && strcmp(name + strlen(name) - 10, ".localhost") == 0)) {
++		ip[0] = 127; ip[1] = 0; ip[2] = 0; ip[3] = 1;
++	}
++	else if (give_address) {
++		pthread_mutex_lock(&lock);
++		uint32_t index = index_of(name);
++		pthread_mutex_unlock(&lock);
++		if (index == 0)
++			return 0;
++		uint32_t fake = FAKE_BASE + index;
++		ip[0] = fake >> 24; ip[1] = fake >> 16; ip[2] = fake >> 8; ip[3] = fake;
++	}
++
++	if (size < 12 + question + 16)
++		return 0;
++	memcpy(answer, query, 12 + question);
++	/* QR, the query's opcode and RD, RA; no error.  */
++	answer[2] = 0x80 | (query[2] & 0x01);
++	answer[3] = 0x80;
++	answer[6] = 0;
++	answer[7] = give_address ? 1 : 0;
++	answer[8] = answer[9] = answer[10] = answer[11] = 0;
++	size_t at = 12 + question;
++	if (give_address) {
++		const uint8_t record[] = {
++			0xC0, 0x0C,		/* the question's name */
++			0x00, 0x01, 0x00, 0x01,	/* A, IN */
++			0x00, 0x00, 0x00, TTL,
++			0x00, 0x04, ip[0], ip[1], ip[2], ip[3],
++		};
++		memcpy(answer + at, record, sizeof(record));
++		at += sizeof(record);
++	}
++	return at;
++}
+diff --git a/src/extension/orbit_net/lan.c b/src/extension/orbit_net/lan.c
+new file mode 100644
+index 0000000..c055e19
+--- /dev/null
++++ b/src/extension/orbit_net/lan.c
+@@ -0,0 +1,607 @@
++/* -*- c-set-style: "K&R"; c-basic-offset: 8 -*-
++ *
++ * Orbit network guard for PRoot: the local network reaches the guest's
++ * servers.
++ *
++ * Copyright (C) 2026 Orbit contributors
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License as
++ * published by the Free Software Foundation; either version 2 of the
++ * License, or (at your option) any later version.
++ *
++ * Every socket of the guest is held to loopback by the kernel
++ * (SO_BINDTODEVICE "lo", which it can't undo), so a server of the guest
++ * that asked for all addresses listens on loopback.  For it, PRoot
++ * listens on the same port of each local network interface (Wi-Fi,
++ * hotspot, USB, Ethernet: a private IPv4 address, no mobile data nor
++ * VPN) and passes what comes from a machine of that network to it.
++ * Nothing goes out this way: it only answers who connected.
++ */
++
++#include <dirent.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <ifaddrs.h>
++#include <net/if.h>
++#include <netinet/in.h>
++#include <netinet/tcp.h>
++#include <poll.h>
++#include <pthread.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/socket.h>
++#include <sys/stat.h>
++#include <sys/syscall.h>
++#include <time.h>
++#include <unistd.h>
++
++#include "extension/orbit_net/orbit_net.h"
++
++#define MAX_SERVED	64
++#define MAX_IFS		8
++/* Sockets listening together on a port (SO_REUSEPORT workers).  */
++#define MAX_SOCKS	8
++#define REFRESH_MS	3000
++
++#ifndef __NR_pidfd_open
++#define __NR_pidfd_open 434
++#endif
++#ifndef __NR_pidfd_getfd
++#define __NR_pidfd_getfd 438
++#endif
++
++typedef struct {
++	bool used;
++	OnAddress local;		/* where the guest's server listens */
++	ino_t inos[MAX_SOCKS];		/* its sockets */
++	dev_t devs[MAX_SOCKS];
++	int socks;
++	int oldest;			/* replaced by a new one when full */
++	int fds[MAX_IFS];		/* PRoot's listeners, one per interface */
++	char ifs[MAX_IFS][IFNAMSIZ];
++} Served;
++
++static pthread_mutex_t lan_lock = PTHREAD_MUTEX_INITIALIZER;
++static Served served[MAX_SERVED];
++static bool lan_started;
++static int lan_wake[2] = { -1, -1 };
++
++/* An interface of a local network: not mobile data, not a VPN.  */
++static bool is_lan_interface(const char *name)
++{
++	static const char *const not_lan[] = {
++		"lo", "tun", "ppp", "rmnet", "ccmni", "v4-", "dummy", "ipsec", "clat",
++		"wg", "seth", "pdp", "rev_", "ip6tnl", "sit", "gre", "ifb", NULL,
++	};
++	for (int i = 0; not_lan[i] != NULL; i++)
++		if (strncmp(name, not_lan[i], strlen(not_lan[i])) == 0)
++			return false;
++	return true;
++}
++
++static bool is_private_v4(const uint8_t *a)
++{
++	return a[0] == 10 || (a[0] == 172 && (a[1] & 0xF0) == 16)
++		|| (a[0] == 192 && a[1] == 168) || (a[0] == 169 && a[1] == 254);
++}
++
++/* The local network interfaces now, up to MAX_IFS.  */
++static int lan_interfaces(char names[MAX_IFS][IFNAMSIZ])
++{
++	struct ifaddrs *list, *i;
++	int count = 0;
++
++	if (getifaddrs(&list) < 0)
++		return 0;
++	for (i = list; i != NULL && count < MAX_IFS; i = i->ifa_next) {
++		if (i->ifa_addr == NULL || i->ifa_addr->sa_family != AF_INET
++		    || (i->ifa_flags & IFF_UP) == 0 || (i->ifa_flags & IFF_LOOPBACK) != 0
++		    || !is_lan_interface(i->ifa_name)
++		    || !is_private_v4((const uint8_t *) &((struct sockaddr_in *) i->ifa_addr)->sin_addr))
++			continue;
++		bool seen = false;
++		for (int k = 0; k < count && !seen; k++)
++			seen = strcmp(names[k], i->ifa_name) == 0;
++		if (!seen) {
++			snprintf(names[count], IFNAMSIZ, "%s", i->ifa_name);
++			count++;
++		}
++	}
++	freeifaddrs(list);
++	return count;
++}
++
++/* The inode of the socket the descriptor link @target names, or 0.  */
++static ino_t socket_inode(const char *target)
++{
++	if (strncmp(target, "socket:[", 8) != 0)
++		return 0;
++	return (ino_t) strtoull(target + 8, NULL, 10);
++}
++
++/**
++ * Go through the descriptors of the processes of this user but PRoot:
++ * @found is called with each socket's inode, the process and the
++ * descriptor, until it returns true.  No lock is held: it takes a
++ * while.  False when they couldn't all be seen.
++ */
++static bool each_socket(bool (*found)(ino_t ino, pid_t pid, int fd, void *data), void *data)
++{
++	char path[64], link[96], target[64];
++	struct dirent *p, *f;
++	pid_t self = getpid();
++	bool done = false, seen = true;
++	DIR *procs, *fds;
++
++	procs = opendir("/proc");
++	if (procs == NULL)
++		return false;
++	for (;;) {
++		if (done)
++			break;
++		errno = 0;
++		p = readdir(procs);
++		if (p == NULL) {
++			if (errno != 0)
++				seen = false;
++			break;
++		}
++		if (p->d_name[0] < '0' || p->d_name[0] > '9')
++			continue;
++		pid_t pid = (pid_t) atoi(p->d_name);
++		if (pid == self)
++			continue;
++		snprintf(path, sizeof(path), "/proc/%d/fd", pid);
++		fds = opendir(path);
++		if (fds == NULL) {
++			/* Another user's (EACCES), or gone: fine.  */
++			if (errno == EMFILE || errno == ENFILE || errno == ENOMEM)
++				seen = false;
++			continue;
++		}
++		for (;;) {
++			ssize_t n;
++			if (done)
++				break;
++			errno = 0;
++			f = readdir(fds);
++			if (f == NULL) {
++				/* A process gone meanwhile is fine.  */
++				if (errno != 0 && errno != ENOENT && errno != ESRCH)
++					seen = false;
++				break;
++			}
++			if (f->d_name[0] == '.')
++				continue;
++			snprintf(link, sizeof(link), "%s/%s", path, f->d_name);
++			n = readlink(link, target, sizeof(target) - 1);
++			if (n <= 0) {
++				if (n < 0 && (errno == ENOMEM || errno == EMFILE || errno == ENFILE))
++					seen = false;
++				continue;
++			}
++			target[n] = '\0';
++			ino_t ino = socket_inode(target);
++			if (ino != 0)
++				done = found(ino, pid, atoi(f->d_name), data);
++		}
++		closedir(fds);
++	}
++	closedir(procs);
++	return seen || done;
++}
++
++typedef struct {
++	const ino_t *inos;
++	bool *alive;
++	int count;
++} Alive;
++
++static bool mark_alive(ino_t ino, pid_t pid, int fd, void *data)
++{
++	Alive *a = data;
++	(void) pid;
++	(void) fd;
++	for (int i = 0; i < a->count; i++)
++		if (a->inos[i] == ino)
++			a->alive[i] = true;
++	return false;
++}
++
++/* Which of the @count sockets @inos a process of this user still holds
++ * (the guest's servers, as no one else gets them), in one pass; false
++ * when that can't be told now.  */
++static bool sockets_alive(const ino_t *inos, bool *alive, int count)
++{
++	Alive a = { inos, alive, count };
++	for (int i = 0; i < count; i++)
++		alive[i] = false;
++	return count == 0 || each_socket(mark_alive, &a);
++}
++
++typedef struct {
++	ino_t ino;
++	pid_t pid;
++	int fd;
++} Holder;
++
++static bool is_holder(ino_t ino, pid_t pid, int fd, void *data)
++{
++	Holder *h = data;
++	if (ino != h->ino)
++		return false;
++	h->pid = pid;
++	h->fd = fd;
++	return true;
++}
++
++/**
++ * A copy of the guest's server socket @ino/@dev, still listening, or
++ * -1.  While PRoot holds it, its port stays its own: no one else may
++ * listen there.
++ */
++static int hold_server(ino_t ino, dev_t dev)
++{
++	Holder h = { ino, 0, -1 };
++	struct stat info;
++	int pidfd, copy, listening = 0;
++	socklen_t length = sizeof(listening);
++
++	each_socket(is_holder, &h);
++	if (h.fd < 0)
++		return -1;
++	pidfd = syscall(__NR_pidfd_open, h.pid, 0);
++	if (pidfd < 0)
++		return -1;
++	copy = syscall(__NR_pidfd_getfd, pidfd, h.fd, 0);
++	close(pidfd);
++	if (copy < 0)
++		return -1;
++	if (fstat(copy, &info) < 0 || info.st_ino != ino || info.st_dev != dev
++	    || getsockopt(copy, SOL_SOCKET, SO_ACCEPTCONN, &listening, &length) < 0 || !listening) {
++		close(copy);
++		return -1;
++	}
++	return copy;
++}
++
++/* Any of the guest's @count server sockets @inos/@devs, see
++ * hold_server().  */
++static int hold_any_server(const ino_t *inos, const dev_t *devs, int count)
++{
++	for (int i = 0; i < count; i++) {
++		int copy = hold_server(inos[i], devs[i]);
++		if (copy >= 0)
++			return copy;
++	}
++	return -1;
++}
++
++static int open_lan_listener(const char *name, uint16_t port)
++{
++	struct sockaddr_in address = { .sin_family = AF_INET, .sin_port = htons(port) };
++	int fd, one = 1;
++
++	fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
++	if (fd < 0)
++		return -1;
++	setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
++	if (setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, name, strlen(name) + 1) < 0
++	    || bind(fd, (struct sockaddr *) &address, sizeof(address)) < 0
++	    || listen(fd, 64) < 0) {
++		on_log("lan: can't listen on %s port %u: %s", name, port, strerror(errno));
++		close(fd);
++		return -1;
++	}
++	on_log("lan: %s port %u reaches the guest", name, port);
++	return fd;
++}
++
++static void close_listeners(Served *s)
++{
++	for (int k = 0; k < MAX_IFS; k++)
++		if (s->fds[k] >= 0) {
++			close(s->fds[k]);
++			s->fds[k] = -1;
++			s->ifs[k][0] = '\0';
++		}
++}
++
++/* With the lock held, in run_lan() only: listeners for @names; the
++ * servers of @inos (slots @slots) that are gone, as @alive says, are
++ * forgotten.  */
++static void refresh(char names[MAX_IFS][IFNAMSIZ], int count,
++		    const int *slots, const ino_t *inos, const bool *alive, int checked)
++{
++	for (int c = 0; c < checked; c++) {
++		Served *s = &served[slots[c]];
++		if (!s->used || alive[c])
++			continue;
++		for (int k = 0; k < s->socks; k++)
++			if (s->inos[k] == inos[c]) {
++				s->socks--;
++				s->inos[k] = s->inos[s->socks];
++				s->devs[k] = s->devs[s->socks];
++				break;
++			}
++		if (s->socks == 0) {
++			on_log("lan: the guest's server on port %u is gone", s->local.port);
++			close_listeners(s);
++			s->used = false;
++		}
++	}
++	for (int i = 0; i < MAX_SERVED; i++) {
++		Served *s = &served[i];
++		if (!s->used)
++			continue;
++		/* Gone interfaces.  */
++		for (int k = 0; k < MAX_IFS; k++) {
++			bool still = false;
++			for (int n = 0; n < count && !still; n++)
++				still = strcmp(s->ifs[k], names[n]) == 0;
++			if (s->fds[k] >= 0 && !still) {
++				close(s->fds[k]);
++				s->fds[k] = -1;
++				s->ifs[k][0] = '\0';
++			}
++		}
++		/* New ones.  */
++		for (int n = 0; n < count; n++) {
++			int free_k = -1;
++			bool has = false;
++			for (int k = 0; k < MAX_IFS && !has; k++) {
++				has = s->fds[k] >= 0 && strcmp(s->ifs[k], names[n]) == 0;
++				if (s->fds[k] < 0 && free_k < 0)
++					free_k = k;
++			}
++			if (has || free_k < 0)
++				continue;
++			s->fds[free_k] = open_lan_listener(names[n], s->local.port);
++			if (s->fds[free_k] >= 0)
++				snprintf(s->ifs[free_k], IFNAMSIZ, "%s", names[n]);
++		}
++	}
++}
++
++typedef struct {
++	int fd;
++	OnAddress local;
++	ino_t inos[MAX_SOCKS];
++	dev_t devs[MAX_SOCKS];
++	int socks;
++} Visit;
++
++/* Visits under way: each one is a thread and two sockets.  */
++#define MAX_VISITS	32
++#define CONNECT_MS	5000
++static int visits;
++
++/* Connect @fd to @address within CONNECT_MS.  */
++static bool connect_soon(int fd, const struct sockaddr *address, socklen_t length)
++{
++	int flags = fcntl(fd, F_GETFL), error = 0;
++	socklen_t size = sizeof(error);
++	struct pollfd p = { .fd = fd, .events = POLLOUT };
++
++	if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0)
++		return false;
++	if (connect(fd, address, length) < 0) {
++		if (errno != EINPROGRESS || poll(&p, 1, CONNECT_MS) != 1
++		    || getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &size) < 0 || error != 0)
++			return false;
++	}
++	return fcntl(fd, F_SETFL, flags) == 0;
++}
++
++static void *run_visit(void *argument)
++{
++	Visit v = *(Visit *) argument;
++	struct sockaddr_storage address;
++	socklen_t length;
++	int fd = -1, server, one = 1;
++
++	free(argument);
++	/* The guest's server, held while connecting to it: its port
++	 * can't go to another's meanwhile.  */
++	server = hold_any_server(v.inos, v.devs, v.socks);
++	if (server < 0)
++		goto end;
++	memset(&address, 0, sizeof(address));
++	if (v.local.family == AF_INET) {
++		struct sockaddr_in *in = (struct sockaddr_in *) &address;
++		in->sin_family = AF_INET;
++		in->sin_port = htons(v.local.port);
++		memcpy(&in->sin_addr, v.local.addr, 4);
++		length = sizeof(*in);
++	}
++	else {
++		struct sockaddr_in6 *in6 = (struct sockaddr_in6 *) &address;
++		in6->sin6_family = AF_INET6;
++		in6->sin6_port = htons(v.local.port);
++		memcpy(&in6->sin6_addr, v.local.addr, 16);
++		length = sizeof(*in6);
++	}
++	fd = socket(v.local.family, SOCK_STREAM | SOCK_CLOEXEC, 0);
++	bool connected = fd >= 0 && connect_soon(fd, (struct sockaddr *) &address, length);
++	close(server);
++	if (!connected)
++		goto end;
++	setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
++	setsockopt(v.fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
++	on_pump(v.fd, fd);
++end:
++	if (fd >= 0)
++		close(fd);
++	close(v.fd);
++	__atomic_sub_fetch(&visits, 1, __ATOMIC_SEQ_CST);
++	return NULL;
++}
++
++static void *run_lan(void *argument)
++{
++	char names[MAX_IFS][IFNAMSIZ];
++	struct pollfd p[1 + MAX_SERVED * MAX_IFS];
++	Served *owner[1 + MAX_SERVED * MAX_IFS];
++	int slots[MAX_SERVED * MAX_SOCKS];
++	ino_t inos[MAX_SERVED * MAX_SOCKS];
++	bool alive[MAX_SERVED * MAX_SOCKS];
++
++	(void) argument;
++	struct timespec last = { 0, 0 };
++	bool woken = true;
++	for (;;) {
++		struct timespec t;
++		int n = 1;
++
++		clock_gettime(CLOCK_MONOTONIC, &t);
++		bool due = woken || (t.tv_sec - last.tv_sec) * 1000 + (t.tv_nsec - last.tv_nsec) / 1000000 >= REFRESH_MS;
++		if (due) {
++			/* The slow part, /proc and the interfaces, without
++			 * the lock.  */
++			int checked = 0;
++			pthread_mutex_lock(&lan_lock);
++			for (int i = 0; i < MAX_SERVED; i++)
++				for (int k = 0; served[i].used && k < served[i].socks; k++) {
++					slots[checked] = i;
++					inos[checked] = served[i].inos[k];
++					checked++;
++				}
++			pthread_mutex_unlock(&lan_lock);
++			/* Not seen is not gone: nothing is dropped then.  */
++			if (!sockets_alive(inos, alive, checked))
++				checked = 0;
++			int count = lan_interfaces(names);
++			pthread_mutex_lock(&lan_lock);
++			refresh(names, count, slots, inos, alive, checked);
++			pthread_mutex_unlock(&lan_lock);
++			last = t;
++			woken = false;
++		}
++		pthread_mutex_lock(&lan_lock);
++		p[0].fd = lan_wake[0];
++		p[0].events = POLLIN;
++		for (int i = 0; i < MAX_SERVED; i++)
++			for (int k = 0; served[i].used && k < MAX_IFS; k++)
++				if (served[i].fds[k] >= 0) {
++					p[n].fd = served[i].fds[k];
++					p[n].events = POLLIN;
++					owner[n] = &served[i];
++					n++;
++				}
++		pthread_mutex_unlock(&lan_lock);
++
++		if (poll(p, n, REFRESH_MS) <= 0)
++			continue;
++		if (p[0].revents & POLLIN) {
++			char junk[64];
++			while (read(lan_wake[0], junk, sizeof(junk)) > 0)
++				;
++			woken = true;
++		}
++		for (int i = 1; i < n; i++) {
++			if ((p[i].revents & POLLIN) == 0)
++				continue;
++			for (;;) {
++				struct sockaddr_in peer;
++				socklen_t length = sizeof(peer);
++				int fd = accept4(p[i].fd, (struct sockaddr *) &peer, &length, SOCK_CLOEXEC);
++				if (fd < 0)
++					break;
++				/* A machine of that network only, and not
++				 * more at once than PRoot can take.  */
++				if (peer.sin_family != AF_INET
++				    || !is_private_v4((const uint8_t *) &peer.sin_addr)
++				    || __atomic_add_fetch(&visits, 1, __ATOMIC_SEQ_CST) > MAX_VISITS) {
++					if (peer.sin_family == AF_INET
++					    && is_private_v4((const uint8_t *) &peer.sin_addr))
++						__atomic_sub_fetch(&visits, 1, __ATOMIC_SEQ_CST);
++					close(fd);
++					continue;
++				}
++				Visit *v = malloc(sizeof(*v));
++				if (v == NULL) {
++					__atomic_sub_fetch(&visits, 1, __ATOMIC_SEQ_CST);
++					close(fd);
++					continue;
++				}
++				pthread_mutex_lock(&lan_lock);
++				v->fd = fd;
++				v->local = owner[i]->local;
++				v->socks = owner[i]->socks;
++				memcpy(v->inos, owner[i]->inos, sizeof(v->inos));
++				memcpy(v->devs, owner[i]->devs, sizeof(v->devs));
++				pthread_mutex_unlock(&lan_lock);
++				if (on_spawn(run_visit, v) < 0) {
++					__atomic_sub_fetch(&visits, 1, __ATOMIC_SEQ_CST);
++					free(v);
++					close(fd);
++				}
++			}
++		}
++	}
++	return NULL;
++}
++void on_lan_serve(const OnAddress *local, ino_t ino, dev_t dev)
++{
++	Served *slot = NULL;
++
++	pthread_mutex_lock(&lan_lock);
++	if (!lan_started) {
++		if (pipe2(lan_wake, O_CLOEXEC | O_NONBLOCK) < 0)
++			goto end;
++		for (int i = 0; i < MAX_SERVED; i++)
++			for (int k = 0; k < MAX_IFS; k++)
++				served[i].fds[k] = -1;
++		if (on_spawn(run_lan, NULL) < 0) {
++			close(lan_wake[0]);
++			close(lan_wake[1]);
++			lan_wake[0] = lan_wake[1] = -1;
++			goto end;
++		}
++		lan_started = true;
++	}
++	for (int i = 0; i < MAX_SERVED && slot == NULL; i++)
++		if (served[i].used && served[i].local.port == local->port)
++			slot = &served[i];
++	if (slot != NULL && slot->local.family == local->family
++	    && memcmp(slot->local.addr, local->addr, sizeof(local->addr)) == 0) {
++		/* Another worker on the same address (SO_REUSEPORT).  */
++		for (int k = 0; k < slot->socks; k++)
++			if (slot->inos[k] == ino && slot->devs[k] == dev)
++				goto end;
++		/* Full: workers restarted one by one may not all have
++		 * been seen gone yet; the new one, listening, takes the
++		 * place of the oldest.  */
++		int k = slot->socks;
++		if (k == MAX_SOCKS) {
++			k = slot->oldest;
++			slot->oldest = (slot->oldest + 1) % MAX_SOCKS;
++		}
++		else
++			slot->socks++;
++		slot->inos[k] = ino;
++		slot->devs[k] = dev;
++		goto end;
++	}
++	for (int i = 0; i < MAX_SERVED && slot == NULL; i++)
++		if (!served[i].used)
++			slot = &served[i];
++	if (slot == NULL)
++		goto end;
++	/* run_lan() opens the listeners; a new server on a port served
++	 * already takes its place.  */
++	slot->used = true;
++	slot->local = *local;
++	slot->inos[0] = ino;
++	slot->devs[0] = dev;
++	slot->socks = 1;
++	slot->oldest = 0;
++	{
++		ssize_t n = write(lan_wake[1], "w", 1);
++		(void) n;
++	}
++end:
++	pthread_mutex_unlock(&lan_lock);
++}
+diff --git a/src/extension/orbit_net/orbit_net.c b/src/extension/orbit_net/orbit_net.c
+new file mode 100644
+index 0000000..0254829
+--- /dev/null
++++ b/src/extension/orbit_net/orbit_net.c
+@@ -0,0 +1,1609 @@
++/* -*- c-set-style: "K&R"; c-basic-offset: 8 -*-
++ *
++ * Orbit network guard for PRoot: the tracer's side, see orbit_net.h.
++ *
++ * Copyright (C) 2026 Orbit contributors
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License as
++ * published by the Free Software Foundation; either version 2 of the
++ * License, or (at your option) any later version.
++ */
++
++#include <errno.h>
++#include <fcntl.h>
++#include <limits.h>
++#include <linux/audit.h>
++#include <linux/filter.h>
++#include <linux/net.h>
++#include <linux/seccomp.h>
++#include <net/if.h>
++#include <pthread.h>
++#include <sched.h>
++#include <stdarg.h>
++#include <stddef.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/prctl.h>
++#include <sys/socket.h>
++#include <sys/stat.h>
++#include <sys/syscall.h>
++#include <sys/xattr.h>
++#include <unistd.h>
++
++#include <talloc.h>
++
++#include "extension/orbit_net/orbit_net.h"
++#include "syscall/sysnum.h"
++#include "tracee/reg.h"
++#include "tracee/mem.h"
++#include "tracee/abi.h"
++#include "cli/note.h"
++
++#ifndef __NR_pidfd_open
++#define __NR_pidfd_open 434
++#endif
++#ifndef __NR_pidfd_getfd
++#define __NR_pidfd_getfd 438
++#endif
++#ifndef MSG_FASTOPEN
++#define MSG_FASTOPEN 0x20000000
++#endif
++#ifndef CLONE_UNTRACED
++#define CLONE_UNTRACED 0x00800000
++#endif
++#ifndef AUDIT_ARCH_AARCH64
++#define AUDIT_ARCH_AARCH64 0xc00000b7
++#endif
++#ifndef AUDIT_ARCH_ARM
++#define AUDIT_ARCH_ARM 0x40000028
++#endif
++
++/* What orbit_net_exit() checks, see Tracee.orbit_net_pending.  */
++enum { PENDING_NONE, PENDING_LAN_BIND, PENDING_LAN_LISTEN, PENDING_RIGHTS };
++
++bool orbit_net_enabled = false;
++static char status_path[PATH_MAX];
++
++void on_log(const char *format, ...)
++{
++	static bool verbose = false, checked = false;
++	va_list args;
++
++	if (!checked) {
++		verbose = getenv("ORBIT_NET_DEBUG") != NULL;
++		checked = true;
++	}
++	if (!verbose)
++		return;
++	va_start(args, format);
++	fprintf(stderr, "orbit-net: ");
++	vfprintf(stderr, format, args);
++	fprintf(stderr, "\n");
++	va_end(args);
++}
++
++int orbit_net_initialize(Tracee *tracee, const char *path)
++{
++	if (path == NULL || path[0] != '/' || strlen(path) >= sizeof(status_path)) {
++		note(tracee, ERROR, USER, "--orbit-net needs the absolute path of Orbit's status file");
++		return -1;
++	}
++	strcpy(status_path, path);
++	orbit_net_enabled = true;
++	return 0;
++}
++
++/**********************************************************************
++ * Where the proxy is, as Orbit writes it, one "key=value" per line:
++ * ready=1, port=<mixed port>, user=<login>, pass=<password>.
++ */
++
++static pthread_mutex_t upstream_lock = PTHREAD_MUTEX_INITIALIZER;
++static OnUpstream upstream_cache;
++static struct timespec upstream_mtime;
++static off_t upstream_size = -1;
++static ino_t upstream_ino;
++
++/* Copy @value at @out (@size bytes); false if it is empty or too long.  */
++static bool copy_value(char *out, size_t size, const char *value)
++{
++	size_t length = strlen(value);
++	if (length == 0 || length >= size)
++		return false;
++	memcpy(out, value, length + 1);
++	return true;
++}
++
++/* All four lines, each once and well formed, or the proxy is not ready.  */
++static void parse_upstream(void)
++{
++	OnUpstream parsed;
++	bool ready = false, port = false, user = false, pass = false, bad = false;
++	char line[512];
++	FILE *file;
++
++	memset(&upstream_cache, 0, sizeof(upstream_cache));
++	memset(&parsed, 0, sizeof(parsed));
++	file = fopen(status_path, "re");
++	if (file == NULL)
++		return;
++	while (!bad && fgets(line, sizeof(line), file) != NULL) {
++		size_t length = strlen(line);
++		char *value;
++
++		/* A line longer than that is not Orbit's.  */
++		if (length > 0 && line[length - 1] != '\n' && !feof(file)) {
++			bad = true;
++			break;
++		}
++		line[strcspn(line, "\r\n")] = '\0';
++		if (line[0] == '\0')
++			continue;
++		value = strchr(line, '=');
++		if (value == NULL) {
++			bad = true;
++			break;
++		}
++		*value++ = '\0';
++		if (strcmp(line, "ready") == 0) {
++			bad = ready || (strcmp(value, "1") != 0 && strcmp(value, "0") != 0);
++			parsed.ready = strcmp(value, "1") == 0;
++			ready = true;
++		}
++		else if (strcmp(line, "port") == 0) {
++			char *end;
++			long number;
++
++			errno = 0;
++			number = strtol(value, &end, 10);
++			bad = port || errno != 0 || end == value || *end != '\0'
++				|| number <= 0 || number > 65535;
++			parsed.port = (int) number;
++			port = true;
++		}
++		else if (strcmp(line, "user") == 0) {
++			bad = user || !copy_value(parsed.user, sizeof(parsed.user), value);
++			user = true;
++		}
++		else if (strcmp(line, "pass") == 0) {
++			bad = pass || !copy_value(parsed.pass, sizeof(parsed.pass), value);
++			pass = true;
++		}
++	}
++	if (ferror(file))
++		bad = true;
++	fclose(file);
++	if (bad || !ready || !parsed.ready || !port || !user || !pass)
++		return;
++	upstream_cache = parsed;
++}
++
++/* The status file, for the relay's watcher to wait on.  */
++const char *on_status_path(void)
++{
++	return status_path;
++}
++
++/**
++ * Copy what Orbit last wrote in *@upstream and return whether the
++ * proxy is ready.  Anything unexpected (no file, a bad line) means it
++ * is not.
++ */
++bool on_upstream(OnUpstream *upstream)
++{
++	struct stat info;
++
++	pthread_mutex_lock(&upstream_lock);
++	if (stat(status_path, &info) < 0) {
++		memset(&upstream_cache, 0, sizeof(upstream_cache));
++		upstream_size = -1;
++	}
++	else if (info.st_size != upstream_size || info.st_ino != upstream_ino
++		 || info.st_mtim.tv_sec != upstream_mtime.tv_sec
++		 || info.st_mtim.tv_nsec != upstream_mtime.tv_nsec) {
++		upstream_size = info.st_size;
++		upstream_ino = info.st_ino;
++		upstream_mtime = info.st_mtim;
++		parse_upstream();
++	}
++	if (upstream != NULL)
++		*upstream = upstream_cache;
++	bool ready = upstream_cache.ready;
++	pthread_mutex_unlock(&upstream_lock);
++	return ready;
++}
++
++/**********************************************************************
++ * Addresses.
++ */
++
++static const uint8_t v4_mapped_prefix[12] = { 0,0,0,0, 0,0,0,0, 0,0,0xff,0xff };
++
++bool on_is_loopback(const OnAddress *a)
++{
++	static const uint8_t any6[16] = { 0 };
++	static const uint8_t lo6[16] = { 0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,1 };
++
++	if (a->family == AF_INET)
++		return a->addr[0] == 127 || memcmp(a->addr, any6, 4) == 0;
++	if (memcmp(a->addr, lo6, 16) == 0 || memcmp(a->addr, any6, 16) == 0)
++		return true;
++	if (memcmp(a->addr, v4_mapped_prefix, 12) == 0)
++		return a->addr[12] == 127 || memcmp(a->addr + 12, any6, 4) == 0;
++	return false;
++}
++
++/* An IPv4 address written as IPv6 (::ffff:a.b.c.d) becomes IPv4.  */
++void on_unmap(OnAddress *a)
++{
++	if (a->family == AF_INET6 && memcmp(a->addr, v4_mapped_prefix, 12) == 0) {
++		memmove(a->addr, a->addr + 12, 4);
++		memset(a->addr + 4, 0, 12);
++		a->family = AF_INET;
++	}
++}
++
++/* How an address is written in the guest's memory.  */
++typedef enum { FORM_NONE, FORM_V4, FORM_V4_MAPPED, FORM_V6 } Form;
++
++/**
++ * Parse the @length bytes of the sockaddr at @raw into *@address
++ * (IPv4 written as IPv6 is made IPv4) and return how it is written.
++ */
++static Form parse_sockaddr(const uint8_t *raw, size_t length, OnAddress *address)
++{
++	sa_family_t family;
++
++	if (length < sizeof(family))
++		return FORM_NONE;
++	memcpy(&family, raw, sizeof(family));
++	memset(address, 0, sizeof(*address));
++	if (family == AF_INET && length >= sizeof(struct sockaddr_in)) {
++		struct sockaddr_in in;
++		memcpy(&in, raw, sizeof(in));
++		address->family = AF_INET;
++		memcpy(address->addr, &in.sin_addr, 4);
++		address->port = ntohs(in.sin_port);
++		return FORM_V4;
++	}
++	/* The kernel takes the IPv6 addresses of RFC 2133 (24 bytes).  */
++	if (family == AF_INET6 && length >= 24) {
++		struct sockaddr_in6 in6;
++		memset(&in6, 0, sizeof(in6));
++		memcpy(&in6, raw, length < sizeof(in6) ? length : sizeof(in6));
++		address->family = AF_INET6;
++		memcpy(address->addr, &in6.sin6_addr, 16);
++		address->port = ntohs(in6.sin6_port);
++		if (memcmp(address->addr, v4_mapped_prefix, 12) == 0) {
++			on_unmap(address);
++			return FORM_V4_MAPPED;
++		}
++		return FORM_V6;
++	}
++	return FORM_NONE;
++}
++
++/* Write @address as @form at @raw, returning its length.  */
++static size_t format_sockaddr(const OnAddress *address, Form form, uint8_t *raw)
++{
++	if (form == FORM_V4) {
++		struct sockaddr_in in = { .sin_family = AF_INET, .sin_port = htons(address->port) };
++		memcpy(&in.sin_addr, address->addr, 4);
++		memcpy(raw, &in, sizeof(in));
++		return sizeof(in);
++	}
++	struct sockaddr_in6 in6 = { .sin6_family = AF_INET6, .sin6_port = htons(address->port) };
++	if (address->family == AF_INET) {
++		memcpy(&in6.sin6_addr, v4_mapped_prefix, 12);
++		memcpy((uint8_t *) &in6.sin6_addr + 12, address->addr, 4);
++	}
++	else
++		memcpy(&in6.sin6_addr, address->addr, 16);
++	memcpy(raw, &in6, sizeof(in6));
++	return sizeof(in6);
++}
++
++/**********************************************************************
++ * The guest's sockets.
++ */
++
++typedef enum { SOCK_OTHER, SOCK_TCP, SOCK_UDP, SOCK_IP_OTHER, SOCK_NOT_IP } SockKind;
++
++/**
++ * What the socket @fd of @tracee is, as the kernel names its protocol
++ * ("TCP", "UDPv6", "UNIX", ...).
++ */
++static SockKind sock_kind(const Tracee *tracee, int fd, bool *v6)
++{
++	char link[64];
++	char name[32];
++	ssize_t length;
++
++	*v6 = false;
++	snprintf(link, sizeof(link), "/proc/%d/fd/%d", tracee->pid, fd);
++	length = getxattr(link, "system.sockprotoname", name, sizeof(name) - 1);
++	if (length <= 0) {
++		struct stat info;
++		/* A socket whose protocol can't be told: taken as an IP
++		 * one, guard_socket() checks what it is.  */
++		if (stat(link, &info) == 0 && S_ISSOCK(info.st_mode))
++			return SOCK_IP_OTHER;
++		return SOCK_OTHER;
++	}
++	name[length] = '\0';
++	/* The kernel counts the terminating null.  */
++	length = strlen(name);
++	*v6 = length > 2 && strcmp(name + length - 2, "v6") == 0;
++	if (strcmp(name, "TCP") == 0 || strcmp(name, "TCPv6") == 0)
++		return SOCK_TCP;
++	if (strcmp(name, "UDP") == 0 || strcmp(name, "UDPv6") == 0)
++		return SOCK_UDP;
++	if (strncmp(name, "UNIX", 4) == 0 || strcmp(name, "NETLINK") == 0)
++		return SOCK_NOT_IP;
++	return SOCK_IP_OTHER;
++}
++
++static pid_t thread_group_of(pid_t tid)
++{
++	char path[64];
++	char line[128];
++	pid_t tgid = -1;
++	FILE *file;
++
++	snprintf(path, sizeof(path), "/proc/%d/status", tid);
++	file = fopen(path, "re");
++	if (file == NULL)
++		return -1;
++	while (fgets(line, sizeof(line), file) != NULL) {
++		if (strncmp(line, "Tgid:", 5) == 0) {
++			tgid = atoi(line + 5);
++			break;
++		}
++	}
++	fclose(file);
++	return tgid;
++}
++
++/**
++ * Return a copy of the socket @fd of @tracee in PRoot (the same
++ * socket, not a new one), or -errno.
++ */
++static int take_socket(const Tracee *tracee, int fd)
++{
++	struct stat theirs, ours;
++	char link[64];
++	pid_t tgid;
++	int pidfd, copy, saved;
++
++	tgid = thread_group_of(tracee->pid);
++	if (tgid <= 0)
++		return -ESRCH;
++	pidfd = syscall(__NR_pidfd_open, tgid, 0);
++	if (pidfd < 0)
++		return -errno;
++	copy = syscall(__NR_pidfd_getfd, pidfd, fd, 0);
++	saved = errno;
++	close(pidfd);
++	if (copy < 0)
++		return -saved;
++
++	/* A thread with a descriptor table of its own (unshare) would
++	 * name another socket by the same number.  */
++	snprintf(link, sizeof(link), "/proc/%d/fd/%d", tracee->pid, fd);
++	if (stat(link, &theirs) < 0 || fstat(copy, &ours) < 0
++	    || theirs.st_ino != ours.st_ino || theirs.st_dev != ours.st_dev) {
++		close(copy);
++		return -EPERM;
++	}
++	return copy;
++}
++
++/**********************************************************************
++ * Every IP socket of the guest is bound to loopback before it may
++ * send, connect or listen: the kernel then lets it reach no other
++ * machine, whatever its destination becomes after it was checked (by
++ * another thread of the guest, in memory it shares).  Only the relay,
++ * in PRoot, reaches the proxy for it.
++ */
++
++/* A local address a guest socket may be bound to: loopback only.  */
++static bool is_loopback_local(const OnAddress *local)
++{
++	static const uint8_t lo6[16] = { 0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,1 };
++
++	if (local->family == AF_INET)
++		return local->addr[0] == 127;
++	return memcmp(local->addr, lo6, 16) == 0;
++}
++
++static bool is_any(const OnAddress *a)
++{
++	static const uint8_t any[16] = { 0 };
++	return memcmp(a->addr, any, a->family == AF_INET ? 4 : 16) == 0;
++}
++
++static bool is_v6only(int copy)
++{
++	int value = 0;
++	socklen_t length = sizeof(value);
++	return getsockopt(copy, IPPROTO_IPV6, IPV6_V6ONLY, &value, &length) == 0 && value != 0;
++}
++
++/* The loopback a socket is bound to when it does not say which: IPv4
++ * (written as IPv6 on an IPv6 socket that takes both), or ::1 when
++ * @want_v6 or the socket takes IPv6 only.  */
++static void default_loopback(int copy, bool socket_v6, bool want_v6, OnAddress *local, Form *form)
++{
++	memset(local, 0, sizeof(*local));
++	if (socket_v6 && (want_v6 || is_v6only(copy))) {
++		local->family = AF_INET6;
++		local->addr[15] = 1;
++		*form = FORM_V6;
++		return;
++	}
++	local->family = AF_INET;
++	local->addr[0] = 127;
++	local->addr[3] = 1;
++	*form = socket_v6 ? FORM_V4_MAPPED : FORM_V4;
++}
++
++static bool local_address(int copy, OnAddress *local)
++{
++	struct sockaddr_storage address;
++	socklen_t length = sizeof(address);
++
++	if (getsockname(copy, (struct sockaddr *) &address, &length) < 0)
++		return false;
++	return parse_sockaddr((const uint8_t *) &address, length, local) != FORM_NONE;
++}
++
++/* Sockets known bound to loopback, by inode (the tracer is single
++ * threaded: no lock).  */
++#define KNOWN_BOUND 4096
++static struct { ino_t ino; dev_t dev; OnAddress local; } known_bound[KNOWN_BOUND];
++static size_t known_bound_next;
++
++/**
++ * Make sure the IP socket @fd of @tracee is bound to loopback -- bind
++ * it there when it is not bound yet (to ::1 when @want_v6) -- and put
++ * that address (IPv4 written as IPv6 is IPv4) in *@bound.  This
++ * function returns -errno when the socket may not be used, 1 when it
++ * is not an IP socket after all.
++ */
++static int guard_socket(const Tracee *tracee, int fd, bool socket_v6, bool want_v6,
++			OnAddress *bound)
++{
++	struct stat info;
++	OnAddress local;
++	char link[64];
++	size_t i;
++	int copy, status = 0;
++
++	snprintf(link, sizeof(link), "/proc/%d/fd/%d", tracee->pid, fd);
++	if (stat(link, &info) < 0)
++		return -EBADF;
++	for (i = 0; i < KNOWN_BOUND; i++) {
++		if (known_bound[i].local.port != 0 && known_bound[i].ino == info.st_ino
++		    && known_bound[i].dev == info.st_dev) {
++			*bound = known_bound[i].local;
++			return 0;
++		}
++	}
++
++	copy = take_socket(tracee, fd);
++	if (copy < 0) {
++		on_log("%d: cannot reach socket %d: %s", tracee->pid, fd, strerror(-copy));
++		return -ENETUNREACH;
++	}
++	{
++		struct sockaddr_storage address;
++		socklen_t length = sizeof(address);
++
++		if (getsockname(copy, (struct sockaddr *) &address, &length) < 0) {
++			status = -ENETUNREACH;
++			goto end;
++		}
++		if (address.ss_family != AF_INET && address.ss_family != AF_INET6) {
++			status = 1;
++			goto end;
++		}
++		if (parse_sockaddr((const uint8_t *) &address, length, &local) == FORM_NONE) {
++			status = -ENETUNREACH;
++			goto end;
++		}
++	}
++	if (local.port == 0) {
++		uint8_t raw[sizeof(struct sockaddr_in6)];
++		Form form;
++
++		default_loopback(copy, socket_v6, want_v6, &local, &form);
++		if (bind(copy, (struct sockaddr *) raw, format_sockaddr(&local, form, raw)) < 0
++		    || !local_address(copy, &local)) {
++			on_log("%d: can't bind socket %d to loopback: %s", tracee->pid, fd, strerror(errno));
++			status = -ENETUNREACH;
++			goto end;
++		}
++	}
++	if (local.port == 0 || !is_loopback_local(&local)) {
++		on_log("%d: socket %d is bound off loopback", tracee->pid, fd);
++		status = -ENETUNREACH;
++		goto end;
++	}
++	if (fstat(copy, &info) == 0) {
++		known_bound[known_bound_next].ino = info.st_ino;
++		known_bound[known_bound_next].dev = info.st_dev;
++		known_bound[known_bound_next].local = local;
++		known_bound_next = (known_bound_next + 1) % KNOWN_BOUND;
++	}
++	*bound = local;
++end:
++	close(copy);
++	return status;
++}
++
++static bool is_ip_socket(SockKind kind)
++{
++	return kind == SOCK_TCP || kind == SOCK_UDP || kind == SOCK_IP_OTHER;
++}
++
++/**********************************************************************
++ * Destinations.
++ */
++
++typedef enum { DEST_CONNECT, DEST_SEND } DestUse;
++
++/**
++ * Decide where the destination of the socket @fd -- the @length bytes
++ * of the sockaddr at @raw, in the @tracee memory -- goes.  When it has
++ * to go through the relay, the new sockaddr is put at @raw and its
++ * length in *@new_length, and 1 is returned; 2 when the destination
++ * has to be dropped (a TCP socket ignores it); 0 when it is left as is;
++ * -errno when the syscall has to fail.
++ */
++static int route_destination(Tracee *tracee, int fd, uint8_t *raw, size_t length,
++			     DestUse use, int flags, size_t *new_length)
++{
++	OnAddress target, relay;
++	sa_family_t family = AF_UNSPEC;
++	SockKind kind;
++	bool socket_v6, parsed;
++	Form form = FORM_NONE;
++	OnAddress local;
++	int status;
++
++	if (length >= sizeof(family))
++		memcpy(&family, raw, sizeof(family));
++	parsed = (family == AF_INET || family == AF_INET6)
++		&& (form = parse_sockaddr(raw, length, &target)) != FORM_NONE;
++
++	kind = sock_kind(tracee, fd, &socket_v6);
++	if (!is_ip_socket(kind)) {
++		/* A Unix socket and the like: the kernel refuses an IP
++		 * address there.  */
++		if (!parsed || on_is_loopback(&target))
++			return 0;
++		on_log("%d: refused a non-IP socket to another machine", tracee->pid);
++		return -ENETUNREACH;
++	}
++	if (kind == SOCK_TCP && use == DEST_SEND && (flags & MSG_FASTOPEN) == 0)
++		return 2;	/* Connected already, or refused by the kernel.  */
++
++	/* Bound to loopback first, whatever the address says now: it
++	 * may say something else when the kernel reads it.  */
++	status = guard_socket(tracee, fd, socket_v6,
++			      parsed && form == FORM_V6 && on_is_loopback(&target),
++			      &local);
++	if (status < 0)
++		return status;
++	if (status > 0)
++		return 0;	/* Not an IP socket after all.  */
++
++	/* An IPv4 UDP socket sends to an AF_UNSPEC address as to an
++	 * IPv4 one; nothing else sends to it.  A disconnect is fine.  */
++	if (family == AF_UNSPEC && length >= sizeof(family))
++		return use == DEST_CONNECT ? 0 : -EAFNOSUPPORT;
++	if (!parsed || on_is_loopback(&target))
++		return 0;	/* The kernel refuses it, or keeps it here.  */
++
++	if (kind != SOCK_TCP && kind != SOCK_UDP) {
++		on_log("%d: refused a non-TCP/UDP socket to another machine", tracee->pid);
++		return -ENETUNREACH;
++	}
++	if (!on_upstream(NULL)) {
++		on_log("%d: proxy not ready", tracee->pid);
++		return -ENETUNREACH;
++	}
++	/* An IPv4 socket talks to IPv4 only; the kernel says so.  */
++	if (form == FORM_V4 && local.family != AF_INET)
++		return -ENETUNREACH;
++
++	status = kind == SOCK_TCP ? on_relay_tcp(&target, local.family, &local, &relay)
++				  : on_relay_udp(&target, local.family, &local, &relay);
++	if (status < 0) {
++		on_log("%d: relay refused: %s", tracee->pid, strerror(-status));
++		return status;
++	}
++	on_log("%d: socket %d (port %u) to the relay", tracee->pid, fd, local.port);
++
++	*new_length = format_sockaddr(&relay, form, raw);
++	return 1;
++}
++
++static int push(Tracee *tracee, const void *data, size_t size, word_t *address)
++{
++	*address = alloc_mem(tracee, size);
++	if (*address == 0)
++		return -EFAULT;
++	return write_data(tracee, *address, data, size);
++}
++
++static void keep_until_exit(Tracee *tracee)
++{
++	tracee->sysexit_pending = true;
++	tracee->restart_how = PTRACE_SYSCALL;
++}
++
++#define MAX_SOCKADDR 128
++
++/**
++ * A message of @tracee is about to be sent on its socket @fd with
++ * @flags, wherever to: an IP socket that may send to an address is
++ * bound to loopback first.  Returns -errno to refuse it.
++ */
++static int guard_sender(Tracee *tracee, int fd, int flags)
++{
++	SockKind kind;
++	OnAddress bound;
++	int status;
++	bool v6;
++
++	kind = sock_kind(tracee, fd, &v6);
++	if (kind != SOCK_UDP && kind != SOCK_IP_OTHER
++	    && !(kind == SOCK_TCP && (flags & MSG_FASTOPEN) != 0))
++		return 0;
++	status = guard_socket(tracee, fd, v6, false, &bound);
++	return status < 0 ? status : 0;
++}
++
++/* TCP servers bound to loopback when they asked for more, by inode:
++ * the local network reaches them once they listen (lan.c).  */
++#define WANTS_LAN 256
++static struct { ino_t ino; dev_t dev; bool used; } wants_lan[WANTS_LAN];
++static size_t wants_lan_next;
++
++static void want_lan(ino_t ino, dev_t dev)
++{
++	wants_lan[wants_lan_next].ino = ino;
++	wants_lan[wants_lan_next].dev = dev;
++	wants_lan[wants_lan_next].used = true;
++	wants_lan_next = (wants_lan_next + 1) % WANTS_LAN;
++}
++
++static int wanting_lan(ino_t ino, dev_t dev)
++{
++	for (int i = 0; i < WANTS_LAN; i++)
++		if (wants_lan[i].used && wants_lan[i].ino == ino && wants_lan[i].dev == dev)
++			return i;
++	return -1;
++}
++
++/**
++ * listen(2): on loopback, as every socket of the guest.  A TCP server
++ * that asked for all addresses is reached from the local network too,
++ * through PRoot (lan.c), once the kernel says it listens, see
++ * lan_listening().
++ */
++static int guard_listen(Tracee *tracee, int fd)
++{
++	OnAddress bound;
++	SockKind kind;
++	struct stat info;
++	char link[64];
++	int status;
++	bool v6;
++
++	kind = sock_kind(tracee, fd, &v6);
++	if (!is_ip_socket(kind))
++		return 0;
++	status = guard_socket(tracee, fd, v6, false, &bound);
++	if (status < 0)
++		return -EADDRNOTAVAIL;
++	if (status > 0 || kind != SOCK_TCP)
++		return 0;
++	snprintf(link, sizeof(link), "/proc/%d/fd/%d", tracee->pid, fd);
++	if (stat(link, &info) < 0)
++		return 0;
++	if (wanting_lan(info.st_ino, info.st_dev) < 0)
++		return 0;
++	tracee->orbit_net_pending = PENDING_LAN_LISTEN;
++	tracee->orbit_net_ino = info.st_ino;
++	tracee->orbit_net_dev = info.st_dev;
++	keep_until_exit(tracee);
++	return 0;
++}
++
++/* bind(2) went well: the server asked for more than loopback.  */
++static void lan_bound(Tracee *tracee)
++{
++	want_lan(tracee->orbit_net_ino, tracee->orbit_net_dev);
++}
++
++/* listen(2) went well: the same socket -- not another one another
++ * thread put at that number -- listens on loopback.  */
++static void lan_listening(Tracee *tracee, int fd)
++{
++	struct stat info;
++	OnAddress bound;
++	int listening = 0, slot;
++	socklen_t length = sizeof(listening);
++	int copy = take_socket(tracee, fd);
++
++	if (copy < 0)
++		return;
++	if (fstat(copy, &info) == 0
++	    && info.st_ino == tracee->orbit_net_ino && info.st_dev == tracee->orbit_net_dev
++	    && getsockopt(copy, SOL_SOCKET, SO_ACCEPTCONN, &listening, &length) == 0 && listening
++	    && local_address(copy, &bound) && bound.port != 0 && is_loopback_local(&bound)
++	    && (slot = wanting_lan(info.st_ino, info.st_dev)) >= 0) {
++		wants_lan[slot].used = false;
++		on_lan_serve(&bound, info.st_ino, info.st_dev);
++	}
++	close(copy);
++}
++
++/**
++ * bind(2) of an IP socket: to loopback only.  To all addresses gets
++ * loopback (IPv4, which a dual-stack socket takes as IPv6 too; ::1
++ * when it takes IPv6 only).  A TCP server (a port of its own) asking
++ * for all addresses or another address of this device gets the same,
++ * and the local network reaches it once it listens; for anything else
++ * another address is refused.  The kernel reads PRoot's copy.
++ */
++static int route_bind(Tracee *tracee, int fd)
++{
++	uint8_t raw[MAX_SOCKADDR];
++	word_t address = peek_reg(tracee, CURRENT, SYSARG_2);
++	word_t length = peek_reg(tracee, CURRENT, SYSARG_3);
++	size_t new_length;
++	OnAddress local;
++	sa_family_t family;
++	SockKind kind;
++	Form form;
++	bool v6;
++	int status;
++
++	kind = sock_kind(tracee, fd, &v6);
++	if (!is_ip_socket(kind))
++		return 0;
++	if (address == 0 || (int) length < (int) sizeof(family))
++		return 0;	/* The kernel refuses it.  */
++	if (length > sizeof(raw))
++		length = sizeof(raw);
++	if (read_data(tracee, raw, address, length) < 0)
++		return -EFAULT;
++	new_length = length;
++	memcpy(&family, raw, sizeof(family));
++
++	/* An IPv4 socket binds AF_UNSPEC as all addresses.  */
++	if (family == AF_UNSPEC)
++		return -EAFNOSUPPORT;
++	form = family == AF_INET || family == AF_INET6 ? parse_sockaddr(raw, length, &local) : FORM_NONE;
++	bool server = form != FORM_NONE && kind == SOCK_TCP && local.port != 0;
++	if (form != FORM_NONE && (is_any(&local) || (server && !is_loopback_local(&local)))) {
++		uint16_t port = local.port;
++		int copy = take_socket(tracee, fd);
++		struct stat info;
++		if (copy < 0)
++			return -EADDRNOTAVAIL;
++		default_loopback(copy, v6, false, &local, &form);
++		/* For the local network once bound, see lan_bound().  */
++		if (server && fstat(copy, &info) == 0) {
++			tracee->orbit_net_pending = PENDING_LAN_BIND;
++			tracee->orbit_net_ino = info.st_ino;
++			tracee->orbit_net_dev = info.st_dev;
++		}
++		close(copy);
++		local.port = port;
++		new_length = format_sockaddr(&local, form, raw);
++		on_log("%d: socket %d bound to loopback instead of all addresses", tracee->pid, fd);
++	}
++	else if (form != FORM_NONE && !is_loopback_local(&local)) {
++		on_log("%d: refused to bind socket %d off loopback", tracee->pid, fd);
++		return -EADDRNOTAVAIL;
++	}
++
++	status = push(tracee, raw, new_length, &address);
++	if (status < 0)
++		return status;
++	poke_reg(tracee, SYSARG_2, address);
++	poke_reg(tracee, SYSARG_3, new_length);
++	keep_until_exit(tracee);
++	return 0;
++}
++
++/* connect(2) and sendto(2): the address is in registers @addr_reg, @len_reg.  */
++static int route_registers(Tracee *tracee, int fd, Reg addr_reg, Reg len_reg, DestUse use, int flags)
++{
++	uint8_t raw[MAX_SOCKADDR];
++	word_t address = peek_reg(tracee, CURRENT, addr_reg);
++	word_t length = peek_reg(tracee, CURRENT, len_reg);
++	size_t new_length = 0;
++	int status;
++
++	if (address == 0 || (int) length <= 0)
++		return 0;
++	if (length > sizeof(raw))
++		length = sizeof(raw);
++	if (read_data(tracee, raw, address, length) < 0)
++		return -EFAULT;
++
++	status = route_destination(tracee, fd, raw, length, use, flags, &new_length);
++	if (status <= 0)
++		return status;
++	if (status == 2) {
++		poke_reg(tracee, addr_reg, 0);
++		poke_reg(tracee, len_reg, 0);
++		return 0;
++	}
++	status = push(tracee, raw, new_length, &address);
++	if (status < 0)
++		return status;
++	poke_reg(tracee, addr_reg, address);
++	poke_reg(tracee, len_reg, new_length);
++	keep_until_exit(tracee);
++	return 0;
++}
++
++/* A struct msghdr is seven words long, msg_name being the first one
++ * and msg_namelen (32 bits) the second one, on all ABIs.  */
++static word_t get_word(const Tracee *tracee, const uint8_t *data)
++{
++	if (sizeof_word(tracee) == 4) {
++		uint32_t value;
++		memcpy(&value, data, 4);
++		return value;
++	}
++	word_t value;
++	memcpy(&value, data, sizeof(value));
++	return value;
++}
++
++static void set_word(const Tracee *tracee, uint8_t *data, word_t value)
++{
++	if (sizeof_word(tracee) == 4) {
++		uint32_t value32 = value;
++		memcpy(data, &value32, 4);
++	}
++	else
++		memcpy(data, &value, sizeof(value));
++}
++
++/**
++ * Route the destination of the msghdr copied at @msghdr; 1 if the
++ * copy was changed, 0 if not, -errno.
++ */
++static int route_msghdr(Tracee *tracee, int fd, uint8_t *msghdr, int flags)
++{
++	uint8_t raw[MAX_SOCKADDR];
++	word_t name = get_word(tracee, msghdr);
++	uint32_t namelen;
++	size_t new_length = 0;
++	int status;
++
++	memcpy(&namelen, msghdr + sizeof_word(tracee), sizeof(namelen));
++	if (name == 0 || (int32_t) namelen <= 0)
++		return 0;
++	if (namelen > sizeof(raw))
++		namelen = sizeof(raw);
++	if (read_data(tracee, raw, name, namelen) < 0)
++		return -EFAULT;
++
++	status = route_destination(tracee, fd, raw, namelen, DEST_SEND, flags, &new_length);
++	if (status <= 0)
++		return status;
++	if (status == 2) {
++		name = 0;
++		namelen = 0;
++	}
++	else {
++		status = push(tracee, raw, new_length, &name);
++		if (status < 0)
++			return status;
++		namelen = new_length;
++	}
++	set_word(tracee, msghdr, name);
++	memcpy(msghdr + sizeof_word(tracee), &namelen, sizeof(namelen));
++	return 1;
++}
++
++static int route_sendmsg(Tracee *tracee, int fd)
++{
++	uint8_t msghdr[7 * sizeof(word_t)];
++	const size_t size = 7 * sizeof_word(tracee);
++	word_t address = peek_reg(tracee, CURRENT, SYSARG_2);
++	int flags = (int) peek_reg(tracee, CURRENT, SYSARG_3);
++	int status;
++
++	if (address == 0)
++		return 0;
++	if (read_data(tracee, msghdr, address, size) < 0)
++		return -EFAULT;
++	status = route_msghdr(tracee, fd, msghdr, flags);
++	if (status >= 0) {
++		/* The name the kernel reads may not be the one read.  */
++		int guarded = guard_sender(tracee, fd, flags);
++		if (guarded < 0)
++			return guarded;
++	}
++	if (status <= 0)
++		return status;
++	status = push(tracee, msghdr, size, &address);
++	if (status < 0)
++		return status;
++	poke_reg(tracee, SYSARG_2, address);
++	keep_until_exit(tracee);
++	return 0;
++}
++
++/* The kernel reports the length sent for each message in the copy of
++ * the vector: PRoot's exit stage of sendmmsg(2) copies it back.  */
++static int route_sendmmsg(Tracee *tracee, int fd)
++{
++	const size_t size = 8 * sizeof_word(tracee);
++	word_t address = peek_reg(tracee, CURRENT, SYSARG_2);
++	word_t count = (unsigned int) peek_reg(tracee, CURRENT, SYSARG_3);
++	int flags = (int) peek_reg(tracee, CURRENT, SYSARG_4);
++	bool changed = false;
++	uint8_t *vector;
++	word_t i;
++	int status = 0;
++
++	if (address == 0 || count == 0)
++		return 0;
++	if (count > 1024)
++		count = 1024;	/* UIO_MAXIOV: the kernel sends no more.  */
++	vector = malloc(count * size);
++	if (vector == NULL)
++		return -ENOMEM;
++	if (read_data(tracee, vector, address, count * size) < 0) {
++		free(vector);
++		return -EFAULT;
++	}
++	for (i = 0; i < count; i++) {
++		status = route_msghdr(tracee, fd, vector + i * size, flags);
++		if (status < 0)
++			break;
++		if (status > 0)
++			changed = true;
++	}
++	if (status < 0 && i == 0) {
++		free(vector);
++		return status;
++	}
++	{
++		int guarded = guard_sender(tracee, fd, flags);
++		if (guarded < 0) {
++			free(vector);
++			return guarded;
++		}
++	}
++	if (status < 0) {
++		/* Like the kernel: those before the first that can't go.  */
++		count = i;
++		poke_reg(tracee, SYSARG_3, count);
++	}
++	if (changed) {
++		status = push(tracee, vector, count * size, &address);
++		if (status >= 0) {
++			poke_reg(tracee, SYSARG_2, address);
++			keep_until_exit(tracee);
++		}
++	}
++	else
++		status = 0;
++	free(vector);
++	return status < 0 ? status : 0;
++}
++
++/* socketcall(2), 32-bit x86 only: no relay, only this device.  */
++static int route_socketcall(Tracee *tracee)
++{
++	const size_t w = sizeof_word(tracee);
++	word_t call = peek_reg(tracee, CURRENT, SYSARG_1);
++	word_t args_address = peek_reg(tracee, CURRENT, SYSARG_2);
++	uint8_t args[6 * sizeof(word_t)];
++	uint8_t raw[MAX_SOCKADDR];
++	word_t address, length;
++	OnAddress target;
++	sa_family_t family;
++	bool v6;
++
++	if (call != SYS_CONNECT && call != SYS_SENDTO && call != SYS_SENDMSG && call != SYS_SENDMMSG)
++		return 0;
++	if (read_data(tracee, args, args_address, 6 * w) < 0)
++		return -EFAULT;
++	if (call == SYS_SENDMSG || call == SYS_SENDMMSG) {
++		SockKind kind = sock_kind(tracee, (int) get_word(tracee, args), &v6);
++		return kind == SOCK_NOT_IP ? 0 : -ENETUNREACH;
++	}
++	address = get_word(tracee, args + (call == SYS_CONNECT ? 1 : 4) * w);
++	length = get_word(tracee, args + (call == SYS_CONNECT ? 2 : 5) * w);
++	if (address == 0 || (int) length < (int) sizeof(family))
++		return 0;
++	if (length > sizeof(raw))
++		length = sizeof(raw);
++	if (read_data(tracee, raw, address, length) < 0)
++		return -EFAULT;
++	memcpy(&family, raw, sizeof(family));
++	if (family == AF_UNSPEC)
++		return call == SYS_CONNECT ? 0 : -EAFNOSUPPORT;
++	if (parse_sockaddr(raw, length, &target) == FORM_NONE)
++		return 0;
++	return on_is_loopback(&target) ? 0 : -ENETUNREACH;
++}
++
++/* Remember the @count sizes of the buffers where the kernel reports
++ * the sources of messages, the most orbit_net_exit() may write.  */
++static int remember_sizes(Tracee *tracee, const uint32_t *sizes, size_t count)
++{
++	tracee->orbit_net_name_sizes = talloc_memdup(tracee, sizes, count * sizeof(uint32_t));
++	if (tracee->orbit_net_name_sizes == NULL)
++		return -ENOMEM;
++	keep_until_exit(tracee);
++	return 0;
++}
++
++static int prepare_recvfrom(Tracee *tracee, int fd)
++{
++	word_t address = peek_reg(tracee, CURRENT, SYSARG_5);
++	word_t size_address = peek_reg(tracee, CURRENT, SYSARG_6);
++	uint32_t size;
++	bool v6;
++
++	if (address == 0 || size_address == 0 || sock_kind(tracee, fd, &v6) != SOCK_UDP)
++		return 0;
++	if (read_data(tracee, &size, size_address, sizeof(size)) < 0)
++		return 0;	/* The kernel reports it.  */
++	return remember_sizes(tracee, &size, 1);
++}
++
++static int prepare_recvmsg(Tracee *tracee, int fd)
++{
++	uint8_t msghdr[7 * sizeof(word_t)];
++	word_t address = peek_reg(tracee, CURRENT, SYSARG_2);
++	uint32_t size;
++	SockKind kind;
++	bool v6;
++
++	if (address == 0)
++		return 0;
++	kind = sock_kind(tracee, fd, &v6);
++	if (kind == SOCK_NOT_IP) {
++		/* Descriptors it may bring, see hold_received().  */
++		if (read_data(tracee, msghdr, address, 6 * sizeof_word(tracee)) == 0
++		    && get_word(tracee, msghdr + 4 * sizeof_word(tracee)) != 0
++		    && get_word(tracee, msghdr + 5 * sizeof_word(tracee)) != 0) {
++			tracee->orbit_net_pending = PENDING_RIGHTS;
++			keep_until_exit(tracee);
++		}
++		return 0;
++	}
++	if (kind != SOCK_UDP)
++		return 0;
++	if (read_data(tracee, msghdr, address, 2 * sizeof_word(tracee)) < 0)
++		return 0;
++	if (get_word(tracee, msghdr) == 0)
++		return 0;
++	memcpy(&size, msghdr + sizeof_word(tracee), sizeof(size));
++	return remember_sizes(tracee, &size, 1);
++}
++
++static int prepare_recvmmsg(Tracee *tracee, int fd)
++{
++	const size_t size = 8 * sizeof_word(tracee);
++	word_t address = peek_reg(tracee, CURRENT, SYSARG_2);
++	word_t count = (unsigned int) peek_reg(tracee, CURRENT, SYSARG_3);
++	uint32_t sizes[1024];
++	uint8_t *vector;
++	bool named = false, v6;
++	word_t i;
++	int status = 0;
++	SockKind kind;
++
++	if (address == 0 || count == 0)
++		return 0;
++	kind = sock_kind(tracee, fd, &v6);
++	if (kind == SOCK_NOT_IP) {
++		/* Descriptors they may bring, see hold_received().  */
++		tracee->orbit_net_pending = PENDING_RIGHTS;
++		keep_until_exit(tracee);
++		return 0;
++	}
++	if (kind != SOCK_UDP)
++		return 0;
++	if (count > 1024)
++		count = 1024;	/* UIO_MAXIOV: the kernel receives no more.  */
++	vector = malloc(count * size);
++	if (vector == NULL)
++		return -ENOMEM;
++	if (read_data(tracee, vector, address, count * size) < 0)
++		goto end;
++	for (i = 0; i < count; i++) {
++		if (get_word(tracee, vector + i * size) != 0)
++			named = true;
++		memcpy(&sizes[i], vector + i * size + sizeof_word(tracee), sizeof(uint32_t));
++	}
++	if (named)
++		status = remember_sizes(tracee, sizes, count);
++end:
++	free(vector);
++	return status;
++}
++
++/**
++ * Called first when @tracee enters a syscall; returns -errno to make
++ * it fail.
++ */
++int orbit_net_enter(Tracee *tracee)
++{
++	Sysnum sysnum = get_sysnum(tracee, ORIGINAL);
++	int fd = (int) peek_reg(tracee, CURRENT, SYSARG_1);
++
++	TALLOC_FREE(tracee->orbit_net_name_sizes);
++	tracee->orbit_net_pending = PENDING_NONE;
++
++	switch (sysnum) {
++	/* A child the kernel wouldn't attach to PRoot would go out
++	 * directly, and survive it.  */
++	case PR_clone: {
++		word_t flags = peek_reg(tracee, CURRENT, SYSARG_1);
++		if ((flags & CLONE_UNTRACED) != 0)
++			poke_reg(tracee, SYSARG_1, flags & ~(word_t) CLONE_UNTRACED);
++		return 0;
++	}
++
++	/* Its flags are in memory another thread could change after
++	 * they were checked; the C library falls back to clone(2).  */
++	case PR_clone3:
++		return -ENOSYS;
++
++	case PR_bind:
++		return route_bind(tracee, fd);
++
++	case PR_listen:
++		return guard_listen(tracee, fd);
++
++	/* Held to loopback by the kernel as soon as it exists, see
++	 * lock_socket().  The kernel reads an int.  */
++	case PR_socket: {
++		int domain = (int) peek_reg(tracee, CURRENT, SYSARG_1);
++		if (domain == AF_INET || domain == AF_INET6)
++			keep_until_exit(tracee);
++		return 0;
++	}
++
++	case PR_connect:
++		return route_registers(tracee, fd, SYSARG_2, SYSARG_3, DEST_CONNECT, 0);
++
++	case PR_sendto:
++		return route_registers(tracee, fd, SYSARG_5, SYSARG_6, DEST_SEND,
++				       (int) peek_reg(tracee, CURRENT, SYSARG_4));
++
++	case PR_sendmsg:
++		return route_sendmsg(tracee, fd);
++
++	case PR_sendmmsg:
++		return route_sendmmsg(tracee, fd);
++
++	case PR_socketcall:
++		return route_socketcall(tracee);
++
++	case PR_recvfrom:
++		/* Datagrams from the relay are reported as from where the
++		 * guest sent its own, see orbit_net_exit().  */
++		return prepare_recvfrom(tracee, fd);
++
++	case PR_recvmsg:
++		return prepare_recvmsg(tracee, fd);
++
++	case PR_recvmmsg:
++	case PR_recvmmsg_time64:
++		return prepare_recvmmsg(tracee, fd);
++
++	default:
++		return 0;
++	}
++}
++
++/**********************************************************************
++ * Exit stage: the relay's addresses the kernel reports become the
++ * addresses the guest talks to.
++ */
++
++/**
++ * Hold PRoot's copy @copy of an IP socket of the guest to the loopback
++ * interface (SO_BINDTODEVICE "lo"), which only privileged programs may
++ * change: whatever happens to it later -- another thread swapping
++ * descriptors or rewriting an address PRoot checked -- the kernel
++ * sends nothing from it to another machine.  A socket that can't be
++ * held so is shut down and bound to loopback (when it is not bound
++ * yet), and false is returned.
++ */
++static bool hold_to_loopback(int copy, bool v6)
++{
++	char device[IFNAMSIZ] = "";
++	socklen_t length = sizeof(device);
++	uint8_t raw[sizeof(struct sockaddr_in6)];
++	OnAddress local;
++	Form form;
++
++	/* Held already (one of the guest's own, passed around): the
++	 * kernel refuses to set it again.  */
++	if (getsockopt(copy, SOL_SOCKET, SO_BINDTODEVICE, device, &length) == 0
++	    && strcmp(device, "lo") == 0)
++		return true;
++	length = sizeof(device);
++	if (setsockopt(copy, SOL_SOCKET, SO_BINDTODEVICE, "lo", 3) == 0
++	    && getsockopt(copy, SOL_SOCKET, SO_BINDTODEVICE, device, &length) == 0
++	    && strcmp(device, "lo") == 0)
++		return true;
++	(void) shutdown(copy, SHUT_RDWR);
++	default_loopback(copy, v6, false, &local, &form);
++	(void) bind(copy, (struct sockaddr *) raw, format_sockaddr(&local, form, raw));
++	return false;
++}
++
++/**
++ * The new IP socket @fd of @tracee is held to loopback, see
++ * hold_to_loopback(); the guest is refused one that can't be.  Before
++ * that, another thread of the guest may already use it, but whatever
++ * may then say where it goes (connect, sendto, sendmsg, listen) binds
++ * it to loopback first (guard_socket()), which the kernel keeps.
++ */
++static void lock_socket(Tracee *tracee, int fd, bool v6)
++{
++	int copy = take_socket(tracee, fd);
++
++	if (copy >= 0) {
++		int domain = 0;
++		socklen_t length = sizeof(domain);
++		if (getsockopt(copy, SOL_SOCKET, SO_DOMAIN, &domain, &length) == 0)
++			v6 = domain == AF_INET6;
++		bool held = hold_to_loopback(copy, v6);
++		close(copy);
++		if (held)
++			return;
++	}
++	note(tracee, WARNING, SYSTEM, "orbit-net: a socket could not be held to loopback");
++	poke_reg(tracee, SYSARG_RESULT, (word_t) -EACCES);
++}
++
++/* The descriptor @fd @tracee was just given: an IP socket from
++ * elsewhere (SCM_RIGHTS) is held to loopback as its own are.  */
++static void hold_received(Tracee *tracee, int fd)
++{
++	int domain = 0;
++	socklen_t length = sizeof(domain);
++	int copy = take_socket(tracee, fd);
++
++	if (copy < 0)
++		return;
++	if (getsockopt(copy, SOL_SOCKET, SO_DOMAIN, &domain, &length) == 0
++	    && (domain == AF_INET || domain == AF_INET6)
++	    && !hold_to_loopback(copy, domain == AF_INET6))
++		note(tracee, WARNING, SYSTEM, "orbit-net: a socket received could not be held to loopback");
++	close(copy);
++}
++
++/* The descriptors the message at @msghdr_address brought.  */
++static void hold_rights(Tracee *tracee, word_t msghdr_address)
++{
++	const size_t word = sizeof_word(tracee);
++	const size_t header = (word + 2 * sizeof(int) + word - 1) & ~(word - 1);
++	uint8_t msghdr[7 * sizeof(word_t)];
++	uint8_t *control;
++	word_t address, length;
++	size_t offset = 0;
++
++	if (read_data(tracee, msghdr, msghdr_address, 6 * word) < 0)
++		return;
++	address = get_word(tracee, msghdr + 4 * word);
++	length = get_word(tracee, msghdr + 5 * word);
++	if (address == 0 || length < header)
++		return;
++	if (length > 65536)
++		length = 65536;
++	control = malloc(length);
++	if (control == NULL)
++		return;
++	if (read_data(tracee, control, address, length) < 0)
++		goto end;
++	while (offset + header <= length) {
++		word_t size = get_word(tracee, control + offset);
++		int level, type;
++
++		if (size < header || size > length - offset)
++			break;
++		memcpy(&level, control + offset + word, sizeof(int));
++		memcpy(&type, control + offset + word + sizeof(int), sizeof(int));
++		if (level == SOL_SOCKET && type == SCM_RIGHTS) {
++			for (size_t at = header; at + sizeof(int) <= size; at += sizeof(int)) {
++				int fd;
++				memcpy(&fd, control + offset + at, sizeof(int));
++				hold_received(tracee, fd);
++			}
++		}
++		offset += (size + word - 1) & ~(word - 1);
++	}
++end:
++	free(control);
++}
++
++/* Fix the sockaddr at @address, which the kernel says is @length bytes
++ * long, in a buffer of @capacity bytes, for the socket @fd.  Like the
++ * kernel, write no more than the buffer holds.  */
++static void unrelay_sockaddr(Tracee *tracee, int fd, word_t address, uint32_t length, uint32_t capacity)
++{
++	uint8_t raw[sizeof(struct sockaddr_in6)];
++	OnAddress relay, target, local;
++	bool need_local;
++	Form form;
++
++	if (length > capacity)
++		length = capacity;
++	if (address == 0 || length < sizeof(struct sockaddr_in))
++		return;
++	if (length > sizeof(raw))
++		length = sizeof(raw);
++	if (read_data(tracee, raw, address, length) < 0)
++		return;
++	form = parse_sockaddr(raw, length, &relay);
++	if (form == FORM_NONE || !on_is_loopback(&relay))
++		return;
++
++	need_local = on_relay_is_tcp_port(relay.family, relay.port);
++	if (!need_local && !on_relay_is_udp_port(relay.family, relay.port))
++		return;
++	memset(&local, 0, sizeof(local));
++	if (need_local) {
++		int copy = take_socket(tracee, fd);
++		if (copy < 0)
++			return;
++		bool known = local_address(copy, &local);
++		close(copy);
++		if (!known)
++			return;
++	}
++	if (!on_relay_target(&relay, &local, need_local, &target))
++		return;
++	/* IPv6 written the guest's way.  */
++	if (form == FORM_V4 && target.family != AF_INET)
++		return;
++	size_t written = format_sockaddr(&target, form, raw);
++	if (written > capacity)
++		written = capacity;
++	(void) write_data(tracee, address, raw, written);
++}
++
++static void unrelay_msghdr(Tracee *tracee, int fd, word_t msghdr_address, uint32_t capacity)
++{
++	uint8_t msghdr[7 * sizeof(word_t)];
++	uint32_t namelen;
++
++	if (read_data(tracee, msghdr, msghdr_address, 2 * sizeof_word(tracee)) < 0)
++		return;
++	memcpy(&namelen, msghdr + sizeof_word(tracee), sizeof(namelen));
++	unrelay_sockaddr(tracee, fd, get_word(tracee, msghdr), namelen, capacity);
++}
++
++void orbit_net_exit(Tracee *tracee)
++{
++	Sysnum sysnum = get_sysnum(tracee, ORIGINAL);
++	int fd = (int) peek_reg(tracee, ORIGINAL, SYSARG_1);
++	word_t result = peek_reg(tracee, CURRENT, SYSARG_RESULT);
++	uint32_t *sizes = tracee->orbit_net_name_sizes;
++	uint32_t length;
++	word_t i;
++
++	if ((int) result < 0)
++		goto end;
++
++	switch (sysnum) {
++	case PR_socket: {
++		int domain = (int) peek_reg(tracee, ORIGINAL, SYSARG_1);
++		if (domain == AF_INET || domain == AF_INET6)
++			lock_socket(tracee, (int) result, domain == AF_INET6);
++		goto end;
++	}
++
++	case PR_bind:
++		if (tracee->orbit_net_pending == PENDING_LAN_BIND && result == 0)
++			lan_bound(tracee);
++		goto end;
++
++	case PR_listen:
++		if (tracee->orbit_net_pending == PENDING_LAN_LISTEN && result == 0)
++			lan_listening(tracee, fd);
++		goto end;
++
++	case PR_recvfrom:
++	case PR_getpeername: {
++		Reg addr_reg = sysnum == PR_recvfrom ? SYSARG_5 : SYSARG_2;
++		Reg len_reg = sysnum == PR_recvfrom ? SYSARG_6 : SYSARG_3;
++		word_t address = peek_reg(tracee, ORIGINAL, addr_reg);
++		word_t length_address = peek_reg(tracee, ORIGINAL, len_reg);
++		uint32_t capacity;
++
++		/* getpeername(2): PRoot's enter stage kept the size of
++		 * the buffer in the 6th argument.  */
++		if (sysnum == PR_getpeername)
++			capacity = (uint32_t) peek_reg(tracee, MODIFIED, SYSARG_6);
++		else if (sizes != NULL)
++			capacity = sizes[0];
++		else
++			goto end;
++		if (address == 0 || length_address == 0)
++			goto end;
++		if (read_data(tracee, &length, length_address, sizeof(length)) < 0)
++			goto end;
++		unrelay_sockaddr(tracee, fd, address, length, capacity);
++		goto end;
++	}
++
++	case PR_recvmsg:
++		if (tracee->orbit_net_pending == PENDING_RIGHTS)
++			hold_rights(tracee, peek_reg(tracee, ORIGINAL, SYSARG_2));
++		if (sizes != NULL)
++			unrelay_msghdr(tracee, fd, peek_reg(tracee, ORIGINAL, SYSARG_2), sizes[0]);
++		goto end;
++
++	case PR_recvmmsg:
++	case PR_recvmmsg_time64: {
++		word_t vector = peek_reg(tracee, ORIGINAL, SYSARG_2);
++		if (tracee->orbit_net_pending == PENDING_RIGHTS)
++			for (i = 0; i < result && i < 1024; i++)
++				hold_rights(tracee, vector + i * 8 * sizeof_word(tracee));
++		if (sizes == NULL)
++			goto end;
++		for (i = 0; i < result && i < talloc_array_length(sizes); i++)
++			unrelay_msghdr(tracee, fd, vector + i * 8 * sizeof_word(tracee), sizes[i]);
++		goto end;
++	}
++
++	default:
++		goto end;
++	}
++end:
++	TALLOC_FREE(tracee->orbit_net_name_sizes);
++	tracee->orbit_net_pending = PENDING_NONE;
++}
++
++/**********************************************************************
++ * Processes that aren't the guest's.  PRoot and whatever else of this
++ * user (a shell of the app, say) run outside it: one of them changed
++ * by the guest -- its memory written -- could send for it.  PRoot
++ * makes itself non-dumpable (the kernel then keeps the guest out of
++ * it), and the guest gets nothing of other processes that would let
++ * it in: their memory, files or descriptors.
++ */
++
++/* What of /proc/<pid> opens a way into the process <pid>.  */
++static bool is_way_in(const char *name)
++{
++	static const char *const ways[] = {
++		"mem", "root", "cwd", "fd", "fdinfo", "map_files", "environ", "ns", NULL,
++	};
++	size_t length = strcspn(name, "/");
++
++	for (int i = 0; ways[i] != NULL; i++)
++		if (strlen(ways[i]) == length && strncmp(name, ways[i], length) == 0)
++			return true;
++	return false;
++}
++
++/**
++ * Whether @tracee may use the host path @path; -EACCES for a way into
++ * a process that is not one of the guest's.
++ */
++int orbit_net_check_path(const Tracee *tracee, const char *path)
++{
++	const char *name;
++	char *end;
++	long pid;
++
++	if (tracee == NULL || strncmp(path, "/proc/", 6) != 0
++	    || path[6] < '0' || path[6] > '9')
++		return 0;
++	pid = strtol(path + 6, &end, 10);
++	if (*end != '/')
++		return 0;
++	name = end + 1;
++	if (strncmp(name, "task/", 5) == 0) {
++		name += 5;
++		while (*name >= '0' && *name <= '9')
++			name++;
++		if (*name != '/')
++			return 0;
++		name++;
++	}
++	if (!is_way_in(name))
++		return 0;
++	if (pid > 0 && pid <= INT_MAX && get_tracee(tracee, (pid_t) pid, false) != NULL)
++		return 0;
++	on_log("%d: refused %s", tracee->pid, path);
++	return -EACCES;
++}
++
++/* PRoot, once the guest is started.  */
++void orbit_net_seal_tracer(void)
++{
++	if (prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) < 0)
++		note(NULL, WARNING, SYSTEM, "orbit-net: can't keep the guest out of PRoot");
++}
++
++/* The descriptors the guest starts with: an IP socket is held to
++ * loopback, or closed.  */
++static void hold_inherited(void)
++{
++	int max = (int) sysconf(_SC_OPEN_MAX);
++
++	if (max <= 0 || max > 65536)
++		max = 65536;
++	for (int fd = 0; fd < max; fd++) {
++		int domain = 0;
++		socklen_t length = sizeof(domain);
++		int flags = fcntl(fd, F_GETFD);
++		/* PRoot's own go with execve(2).  */
++		if (flags < 0 || (flags & FD_CLOEXEC) != 0)
++			continue;
++		if (getsockopt(fd, SOL_SOCKET, SO_DOMAIN, &domain, &length) < 0)
++			continue;
++		if ((domain == AF_INET || domain == AF_INET6)
++		    && !hold_to_loopback(fd, domain == AF_INET6))
++			close(fd);
++	}
++}
++
++/**********************************************************************
++ * The guest's own filter, installed before PRoot's: io_uring would
++ * reach the network without the syscalls PRoot follows, and the
++ * memory or descriptors of a process that isn't the guest's could be
++ * taken without the paths PRoot checks.
++ */
++
++int orbit_net_install_child_filter(void)
++{
++	struct sock_filter filter[] = {
++		/* 0 */ BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
++		/* 1 */ BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 425, 13, 0),	/* io_uring_setup */
++		/* 2 */ BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 426, 12, 0),	/* io_uring_enter */
++		/* 3 */ BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 427, 11, 0),	/* io_uring_register */
++		/* 4 */ BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 438, 11, 0),	/* pidfd_getfd */
++		/* 5 */ BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, arch)),
++		/* 6 */ BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_AARCH64, 0, 3),
++		/* 7 */ BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
++		/* 8 */ BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 270, 7, 0),	/* process_vm_readv */
++		/* 9 */ BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 271, 6, 4),	/* process_vm_writev */
++		/* 10 */ BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_ARM, 0, 3),
++		/* 11 */ BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
++		/* 12 */ BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 376, 3, 0),	/* process_vm_readv */
++		/* 13 */ BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 377, 2, 0),	/* process_vm_writev */
++		/* 14 */ BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
++		/* 15 */ BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | ENOSYS),
++		/* 16 */ BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
++	};
++	struct sock_fprog program = { .len = sizeof(filter) / sizeof(filter[0]), .filter = filter };
++
++	hold_inherited();
++	if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) < 0)
++		return -errno;
++#ifdef __NR_seccomp
++	if (syscall(__NR_seccomp, SECCOMP_SET_MODE_FILTER, 0, &program) == 0)
++		return 0;
++#endif
++	if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &program) < 0)
++		return -errno;
++	return 0;
++}
+diff --git a/src/extension/orbit_net/orbit_net.h b/src/extension/orbit_net/orbit_net.h
+new file mode 100644
+index 0000000..22b6fde
+--- /dev/null
++++ b/src/extension/orbit_net/orbit_net.h
+@@ -0,0 +1,109 @@
++/* -*- c-set-style: "K&R"; c-basic-offset: 8 -*-
++ *
++ * Orbit network guard for PRoot.
++ *
++ * Copyright (C) 2026 Orbit contributors
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License as
++ * published by the Free Software Foundation; either version 2 of the
++ * License, or (at your option) any later version.
++ *
++ * With --orbit-net=<status file>, nothing the guest sends leaves this
++ * device except through Orbit Proxy:
++ *
++ *  - A TCP connection or UDP datagram to another machine is sent to a
++ *    relay inside PRoot on loopback instead (the guest keeps its own,
++ *    real socket); the relay passes it on through the proxy (SOCKS5).
++ *  - DNS questions sent over UDP are answered by the relay: a name
++ *    gets an address of a reserved range, turned back into the name
++ *    when the guest connects to it, so the proxy resolves it and its
++ *    rules by domain apply.
++ *  - While the proxy is not ready, such a connection fails at once.
++ *  - Other sockets that could reach another machine (ping, raw) may
++ *    only reach this one, and io_uring is refused.
++ *  - Should PRoot go away, the guest goes with it (PTRACE_O_EXITKILL);
++ *    the syscalls PRoot follows fail anyway without it.
++ *
++ * This device itself (loopback) is reached directly.
++ */
++
++#ifndef ORBIT_NET_H
++#define ORBIT_NET_H
++
++#include <stdbool.h>
++#include <stdint.h>
++#include <sys/types.h>
++#include <sys/socket.h>
++#include <netinet/in.h>
++
++#include "tracee/tracee.h"
++
++extern bool orbit_net_enabled;
++
++/* orbit_net.c: the tracer's side.  */
++extern int orbit_net_initialize(Tracee *tracee, const char *status_file);
++extern int orbit_net_enter(Tracee *tracee);
++extern void orbit_net_exit(Tracee *tracee);
++extern int orbit_net_install_child_filter(void);
++extern int orbit_net_check_path(const Tracee *tracee, const char *path);
++extern void orbit_net_seal_tracer(void);
++
++/* An address the guest talks to: IPv4 or IPv6, port in host order.  */
++typedef struct {
++	int family;		/* AF_INET or AF_INET6.  */
++	uint8_t addr[16];	/* 4 bytes for AF_INET.  */
++	uint16_t port;
++} OnAddress;
++
++/* What Orbit writes in the status file.  */
++typedef struct {
++	bool ready;
++	int port;
++	char user[64];
++	char pass[160];
++} OnUpstream;
++
++extern bool on_upstream(OnUpstream *upstream);
++/* The status file Orbit writes, as given with --orbit-net.  */
++extern const char *on_status_path(void);
++
++/* relay.c */
++extern int on_relay_start(void);
++/* The loopback address the guest's TCP socket connects to instead of
++ * @target, once it is bound to @local (loopback of @relay_family).  */
++extern int on_relay_tcp(const OnAddress *target, int relay_family, const OnAddress *local,
++			OnAddress *relay);
++/* The loopback address a datagram to @target goes to instead, from
++ * the guest socket bound to @local (loopback of @relay_family).  */
++extern int on_relay_udp(const OnAddress *target, int relay_family, const OnAddress *local,
++			OnAddress *relay);
++/* The address the guest talks to through the relay @relay (a loopback
++ * address seen by the guest), for the guest socket bound to
++ * @local; false if @relay is not one of the relay's.  */
++extern bool on_relay_target(const OnAddress *relay, const OnAddress *local, bool need_local,
++			    OnAddress *target);
++extern bool on_relay_is_udp_port(int family, uint16_t port);
++extern bool on_relay_is_tcp_port(int family, uint16_t port);
++/* A thread of PRoot's own, signals blocked; and bytes passed both ways
++ * between two connected sockets until both are done.  */
++extern int on_spawn(void *(*run)(void *), void *argument);
++extern void on_pump(int a, int b);
++
++/* lan.c: the local network reaches the guest's TCP server listening
++ * at @local (its loopback, the only place it may listen), the socket
++ * of inode @ino, for as long as it lasts.  */
++extern void on_lan_serve(const OnAddress *local, ino_t ino, dev_t dev);
++
++/* dns.c: names answered with addresses of 198.18.0.0/15.  */
++extern size_t on_dns_answer(const uint8_t *query, size_t length, uint8_t *answer, size_t size);
++extern bool on_dns_is_fake(const OnAddress *address);
++extern bool on_dns_name_of(const OnAddress *address, char *name, size_t size);
++extern bool on_dns_fake_for(const char *name, OnAddress *address);
++
++/* Helpers.  */
++extern bool on_is_loopback(const OnAddress *address);
++extern void on_unmap(OnAddress *address);
++extern void on_log(const char *format, ...);
++
++#endif /* ORBIT_NET_H */
+diff --git a/src/extension/orbit_net/relay.c b/src/extension/orbit_net/relay.c
+new file mode 100644
+index 0000000..e80c1aa
+--- /dev/null
++++ b/src/extension/orbit_net/relay.c
+@@ -0,0 +1,1488 @@
++/* -*- c-set-style: "K&R"; c-basic-offset: 8 -*-
++ *
++ * Orbit network guard for PRoot: the relay to Orbit Proxy.
++ *
++ * Copyright (C) 2026 Orbit contributors
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License as
++ * published by the Free Software Foundation; either version 2 of the
++ * License, or (at your option) any later version.
++ *
++ * The relay runs in PRoot's process, which the guest's rules don't
++ * apply to, on threads of its own (talloc isn't used here).
++ *
++ *  - TCP: the guest's socket, bound to a loopback port, connects to
++ *    the relay's listener instead of its destination; the tracer told
++ *    the relay which destination that port wants (on_relay_tcp()).
++ *    The relay connects through the proxy (SOCKS5 CONNECT, with the
++ *    name for a fake address) and passes the bytes both ways.
++ *  - UDP: each destination has a loopback socket of the relay (an
++ *    "endpoint"); a datagram the guest sends there goes through a
++ *    SOCKS5 UDP association of the guest's socket, and what comes
++ *    back from the destination is sent to the guest from its endpoint
++ *    (the tracer reports it as from the destination).  DNS questions
++ *    to port 53 are answered here (dns.c) or asked through the proxy
++ *    over TCP.
++ *
++ * Only the guest's sockets (their ports, which the tracer tells) are
++ * served: other programs on the device can't use the relay.
++ */
++
++#include <errno.h>
++#include <fcntl.h>
++#include <netinet/in.h>
++#include <netinet/tcp.h>
++#include <poll.h>
++#include <pthread.h>
++#include <signal.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/socket.h>
++#include <sys/time.h>
++#include <sys/inotify.h>
++#include <limits.h>
++#include <time.h>
++#include <unistd.h>
++
++#include "extension/orbit_net/orbit_net.h"
++
++#define MAX_FLOWS	4096
++#define MAX_ENDPOINTS	1024
++#define MAX_SOURCES	4096
++#define MAX_ASSOCS	256
++#define MAX_QUEUED	64
++#define MAX_DNS_ASKS	32
++#define FLOW_WAIT	120	/* seconds a told port waits for its connection */
++#define IDLE_ENDPOINT	1800
++#define IDLE_ASSOC	180
++#define HANDSHAKE_TIMEOUT 20
++#define DATAGRAM	65536
++#define WATCH_PERIOD_US	250000
++#define WATCH_SAFETY_MS	30000	/* looked at even when nothing was told */
++
++static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
++
++static int start_watcher(void);
++
++static time_t now(void)
++{
++	struct timespec t;
++	clock_gettime(CLOCK_MONOTONIC, &t);
++	return t.tv_sec;
++}
++
++int on_spawn(void *(*run)(void *), void *argument)
++{
++	pthread_attr_t attributes;
++	sigset_t all, old;
++	pthread_t thread;
++	int status;
++
++	pthread_attr_init(&attributes);
++	pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
++	pthread_attr_setstacksize(&attributes, 256 * 1024);
++	/* Signals are PRoot's main thread's business.  */
++	sigfillset(&all);
++	pthread_sigmask(SIG_BLOCK, &all, &old);
++	status = pthread_create(&thread, &attributes, run, argument);
++	pthread_sigmask(SIG_SETMASK, &old, NULL);
++	pthread_attr_destroy(&attributes);
++	return -status;
++}
++
++/**********************************************************************
++ * Addresses.
++ */
++
++static int family_index(int family)
++{
++	return family == AF_INET6 ? 1 : 0;
++}
++
++static OnAddress loopback(int family, uint16_t port)
++{
++	OnAddress a = { .family = family, .port = port };
++	if (family == AF_INET) {
++		a.addr[0] = 127;
++		a.addr[3] = 1;
++	}
++	else
++		a.addr[15] = 1;
++	return a;
++}
++
++static socklen_t to_sockaddr(const OnAddress *a, struct sockaddr_storage *s)
++{
++	memset(s, 0, sizeof(*s));
++	if (a->family == AF_INET) {
++		struct sockaddr_in *in = (struct sockaddr_in *) s;
++		in->sin_family = AF_INET;
++		in->sin_port = htons(a->port);
++		memcpy(&in->sin_addr, a->addr, 4);
++		return sizeof(*in);
++	}
++	struct sockaddr_in6 *in6 = (struct sockaddr_in6 *) s;
++	in6->sin6_family = AF_INET6;
++	in6->sin6_port = htons(a->port);
++	memcpy(&in6->sin6_addr, a->addr, 16);
++	return sizeof(*in6);
++}
++
++static bool from_sockaddr(const struct sockaddr_storage *s, OnAddress *a)
++{
++	memset(a, 0, sizeof(*a));
++	if (s->ss_family == AF_INET) {
++		const struct sockaddr_in *in = (const struct sockaddr_in *) s;
++		a->family = AF_INET;
++		memcpy(a->addr, &in->sin_addr, 4);
++		a->port = ntohs(in->sin_port);
++		return true;
++	}
++	if (s->ss_family == AF_INET6) {
++		const struct sockaddr_in6 *in6 = (const struct sockaddr_in6 *) s;
++		a->family = AF_INET6;
++		memcpy(a->addr, &in6->sin6_addr, 16);
++		a->port = ntohs(in6->sin6_port);
++		on_unmap(a);
++		return true;
++	}
++	return false;
++}
++
++static bool same_address(const OnAddress *a, const OnAddress *b)
++{
++	return a->family == b->family && a->port == b->port
++		&& memcmp(a->addr, b->addr, a->family == AF_INET ? 4 : 16) == 0;
++}
++
++/**********************************************************************
++ * Talking to the proxy (SOCKS5, RFC 1928 and 1929).
++ */
++
++static bool write_all(int fd, const void *data, size_t length)
++{
++	const uint8_t *at = data;
++	while (length > 0) {
++		ssize_t n = send(fd, at, length, MSG_NOSIGNAL);
++		if (n < 0 && errno == EINTR)
++			continue;
++		if (n <= 0)
++			return false;
++		at += n;
++		length -= n;
++	}
++	return true;
++}
++
++static bool read_exact(int fd, void *data, size_t length)
++{
++	uint8_t *at = data;
++	while (length > 0) {
++		ssize_t n = recv(fd, at, length, 0);
++		if (n < 0 && errno == EINTR)
++			continue;
++		if (n <= 0)
++			return false;
++		at += n;
++		length -= n;
++	}
++	return true;
++}
++
++static void set_timeouts(int fd, int seconds)
++{
++	struct timeval t = { .tv_sec = seconds };
++	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof(t));
++	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &t, sizeof(t));
++}
++
++/* Write @target as a SOCKS5 address at @out; its name for a fake one.  */
++static size_t socks_address(const OnAddress *target, uint8_t *out)
++{
++	char name[256];
++	size_t at = 0;
++
++	if (on_dns_is_fake(target)) {
++		if (!on_dns_name_of(target, name, sizeof(name)))
++			return 0;
++		size_t length = strlen(name);
++		out[at++] = 3;
++		out[at++] = (uint8_t) length;
++		memcpy(out + at, name, length);
++		at += length;
++	}
++	else if (target->family == AF_INET) {
++		out[at++] = 1;
++		memcpy(out + at, target->addr, 4);
++		at += 4;
++	}
++	else {
++		out[at++] = 4;
++		memcpy(out + at, target->addr, 16);
++		at += 16;
++	}
++	out[at++] = target->port >> 8;
++	out[at++] = target->port & 0xFF;
++	return at;
++}
++
++/**
++ * Open a SOCKS5 request @command (1 CONNECT, 3 UDP ASSOCIATE) for
++ * @target at the proxy @upstream; put the address it answers in
++ * *@bound.  Returns the connection to the proxy, or -1.
++ */
++static int socks_open(const OnUpstream *upstream, uint8_t command, const OnAddress *target, OnAddress *bound)
++{
++	OnAddress proxy = loopback(AF_INET, upstream->port);
++	struct sockaddr_storage address;
++	uint8_t buffer[600];
++	size_t at, length;
++	int fd;
++
++	fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
++	if (fd < 0)
++		return -1;
++	set_timeouts(fd, HANDSHAKE_TIMEOUT);
++	length = to_sockaddr(&proxy, &address);
++	if (connect(fd, (struct sockaddr *) &address, length) < 0)
++		goto fail;
++
++	/* Username/password only.  */
++	if (!write_all(fd, "\x05\x01\x02", 3) || !read_exact(fd, buffer, 2)
++	    || buffer[0] != 5 || buffer[1] != 2)
++		goto fail;
++	at = 0;
++	buffer[at++] = 1;
++	buffer[at++] = (uint8_t) strlen(upstream->user);
++	memcpy(buffer + at, upstream->user, strlen(upstream->user));
++	at += strlen(upstream->user);
++	buffer[at++] = (uint8_t) strlen(upstream->pass);
++	memcpy(buffer + at, upstream->pass, strlen(upstream->pass));
++	at += strlen(upstream->pass);
++	if (!write_all(fd, buffer, at) || !read_exact(fd, buffer, 2) || buffer[1] != 0)
++		goto fail;
++
++	buffer[0] = 5;
++	buffer[1] = command;
++	buffer[2] = 0;
++	length = socks_address(target, buffer + 3);
++	if (length == 0)
++		goto fail;
++	if (!write_all(fd, buffer, 3 + length))
++		goto fail;
++
++	if (!read_exact(fd, buffer, 4) || buffer[0] != 5 || buffer[1] != 0) {
++		on_log("proxy refused (%d)", buffer[1]);
++		goto fail;
++	}
++	memset(bound, 0, sizeof(*bound));
++	switch (buffer[3]) {
++	case 1:
++		if (!read_exact(fd, buffer, 6))
++			goto fail;
++		bound->family = AF_INET;
++		memcpy(bound->addr, buffer, 4);
++		bound->port = (buffer[4] << 8) | buffer[5];
++		break;
++	case 4:
++		if (!read_exact(fd, buffer, 18))
++			goto fail;
++		bound->family = AF_INET6;
++		memcpy(bound->addr, buffer, 16);
++		bound->port = (buffer[16] << 8) | buffer[17];
++		on_unmap(bound);
++		break;
++	case 3:
++		/* A name: only its port matters, it's the proxy's.  */
++		if (!read_exact(fd, buffer, 1) || !read_exact(fd, buffer + 1, buffer[0] + 2))
++			goto fail;
++		*bound = loopback(AF_INET, (buffer[1 + buffer[0]] << 8) | buffer[2 + buffer[0]]);
++		break;
++	default:
++		goto fail;
++	}
++	return fd;
++
++fail:
++	close(fd);
++	return -1;
++}
++
++/* Close @fd at once (RST): the guest learns the connection failed.  */
++static void reset(int fd)
++{
++	struct linger linger = { .l_onoff = 1, .l_linger = 0 };
++	setsockopt(fd, SOL_SOCKET, SO_LINGER, &linger, sizeof(linger));
++	close(fd);
++}
++
++/**********************************************************************
++ * TCP.
++ */
++
++typedef struct {
++	bool used;
++	bool active;		/* its connection came, and lasts */
++	bool killed;		/* the proxy went away under it */
++	int family;		/* of the relay's listener */
++	OnAddress local;	/* the guest socket's loopback address and port */
++	OnAddress target;
++	time_t since;
++	uint32_t serial;
++	int guest_fd;		/* while active, for the watcher */
++	int upstream_fd;
++} Flow;
++
++static Flow flows[MAX_FLOWS];
++static uint32_t next_serial = 1;
++static int listener[2] = { -1, -1 };
++static uint16_t listener_port[2];
++
++typedef struct {
++	int fd;
++	int family;
++	OnAddress from;
++} Accepted;
++
++/* Copy what comes on @a to @b and back until both are done.  */
++void on_pump(int a, int b)
++{
++	struct {
++		int from, to;
++		size_t length, offset;
++		bool eof, shut;
++		uint8_t buffer[16384];
++	} *d = malloc(2 * sizeof(*d));
++	int k;
++
++	if (d == NULL)
++		return;
++	for (k = 0; k < 2; k++) {
++		d[k].from = k == 0 ? a : b;
++		d[k].to = k == 0 ? b : a;
++		d[k].length = d[k].offset = 0;
++		d[k].eof = d[k].shut = false;
++	}
++
++	for (;;) {
++		struct pollfd p[2] = { { .fd = a }, { .fd = b } };
++
++		if (d[0].eof && d[0].length == 0 && d[1].eof && d[1].length == 0)
++			break;
++		for (k = 0; k < 2; k++) {
++			int from = k, to = 1 - k;	/* index in p */
++			if (!d[k].eof && d[k].length == 0)
++				p[from].events |= POLLIN;
++			if (d[k].length > 0)
++				p[to].events |= POLLOUT;
++		}
++		if (poll(p, 2, -1) < 0) {
++			if (errno == EINTR)
++				continue;
++			break;
++		}
++		if ((p[0].revents | p[1].revents) & POLLNVAL)
++			break;
++		/* Gone both ways with nothing asked of it: done.  */
++		if (((p[0].revents & (POLLERR | POLLHUP)) && p[0].events == 0)
++		    || ((p[1].revents & (POLLERR | POLLHUP)) && p[1].events == 0))
++			break;
++
++		for (k = 0; k < 2; k++) {
++			int from = k, to = 1 - k;
++			if (d[k].length == 0 && !d[k].eof && (p[from].revents & (POLLIN | POLLHUP | POLLERR))) {
++				ssize_t n = recv(d[k].from, d[k].buffer, sizeof(d[k].buffer), MSG_DONTWAIT);
++				if (n > 0) {
++					d[k].length = n;
++					d[k].offset = 0;
++				}
++				else if (n == 0)
++					d[k].eof = true;
++				else if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
++					goto done;
++			}
++			if (d[k].length > 0 && (p[to].revents & (POLLOUT | POLLERR | POLLHUP))) {
++				ssize_t n = send(d[k].to, d[k].buffer + d[k].offset, d[k].length - d[k].offset,
++						 MSG_DONTWAIT | MSG_NOSIGNAL);
++				if (n > 0) {
++					d[k].offset += n;
++					if (d[k].offset == d[k].length)
++						d[k].length = d[k].offset = 0;
++				}
++				else if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
++					goto done;
++			}
++			if (d[k].eof && d[k].length == 0 && !d[k].shut) {
++				shutdown(d[k].to, SHUT_WR);
++				d[k].shut = true;
++			}
++		}
++	}
++done:
++	free(d);
++}
++
++/* With the lock held.  */
++static Flow *flow_of(uint32_t serial)
++{
++	for (size_t i = 0; i < MAX_FLOWS; i++)
++		if (flows[i].used && flows[i].serial == serial)
++			return &flows[i];
++	return NULL;
++}
++
++/* Forget the flow @serial and return whether the watcher cut it.  Its
++ * descriptors are no longer the watcher's: they may be closed.  */
++static bool forget_flow(uint32_t serial)
++{
++	bool killed = false;
++
++	pthread_mutex_lock(&lock);
++	Flow *f = flow_of(serial);
++	if (f != NULL) {
++		killed = f->killed;
++		f->guest_fd = f->upstream_fd = -1;
++		f->used = false;
++	}
++	pthread_mutex_unlock(&lock);
++	return killed;
++}
++
++static void *run_flow(void *argument)
++{
++	Accepted accepted = *(Accepted *) argument;
++	OnAddress target, bound;
++	OnUpstream upstream;
++	uint32_t serial = 0;
++	int tries, upstream_fd;
++
++	free(argument);
++
++	/* The tracer tells the port before the guest connects.  */
++	for (tries = 0; tries < 200 && serial == 0; tries++) {
++		pthread_mutex_lock(&lock);
++		Flow *best = NULL;
++		for (size_t i = 0; i < MAX_FLOWS; i++) {
++			Flow *f = &flows[i];
++			if (f->used && !f->active && f->family == accepted.family && same_address(&f->local, &accepted.from)
++			    && (best == NULL || f->serial > best->serial))
++				best = f;
++		}
++		if (best != NULL) {
++			best->active = true;
++			best->killed = false;
++			best->guest_fd = accepted.fd;
++			best->upstream_fd = -1;
++			target = best->target;
++			serial = best->serial;
++		}
++		pthread_mutex_unlock(&lock);
++		if (serial == 0)
++			usleep(10000);
++	}
++	if (serial == 0) {
++		on_log("connection from unknown port %u", accepted.from.port);
++		reset(accepted.fd);
++		return NULL;
++	}
++
++	if (!on_upstream(&upstream)) {
++		on_log("proxy not ready");
++		forget_flow(serial);
++		reset(accepted.fd);
++		return NULL;
++	}
++	upstream_fd = socks_open(&upstream, 1, &target, &bound);
++	if (upstream_fd < 0) {
++		forget_flow(serial);
++		reset(accepted.fd);
++		return NULL;
++	}
++
++	/* The watcher may have cut it meanwhile.  */
++	pthread_mutex_lock(&lock);
++	Flow *f = flow_of(serial);
++	bool killed = f == NULL || f->killed;
++	if (!killed)
++		f->upstream_fd = upstream_fd;
++	pthread_mutex_unlock(&lock);
++	if (killed) {
++		forget_flow(serial);
++		reset(upstream_fd);
++		reset(accepted.fd);
++		return NULL;
++	}
++
++	set_timeouts(upstream_fd, 0);
++	int one = 1;
++	setsockopt(upstream_fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
++	setsockopt(accepted.fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
++
++	on_pump(accepted.fd, upstream_fd);
++
++	if (forget_flow(serial)) {
++		reset(upstream_fd);
++		reset(accepted.fd);
++	}
++	else {
++		close(upstream_fd);
++		close(accepted.fd);
++	}
++	return NULL;
++}
++
++static void *run_listener(void *argument)
++{
++	int index = (int) (intptr_t) argument;
++	int family = index == 1 ? AF_INET6 : AF_INET;
++
++	for (;;) {
++		struct sockaddr_storage peer;
++		socklen_t length = sizeof(peer);
++		OnAddress from;
++		int fd = accept4(listener[index], (struct sockaddr *) &peer, &length, SOCK_CLOEXEC);
++
++		if (fd < 0) {
++			if (errno != EINTR && errno != ECONNABORTED)
++				usleep(100000);
++			continue;
++		}
++		if (!from_sockaddr(&peer, &from) || !on_is_loopback(&from)) {
++			close(fd);
++			continue;
++		}
++		Accepted *accepted = malloc(sizeof(*accepted));
++		if (accepted == NULL) {
++			close(fd);
++			continue;
++		}
++		accepted->fd = fd;
++		accepted->family = family;
++		accepted->from = from;
++		if (on_spawn(run_flow, accepted) < 0) {
++			free(accepted);
++			reset(fd);
++		}
++	}
++	return NULL;
++}
++
++/* With the lock held.  */
++static int open_listener(int family)
++{
++	int index = family_index(family);
++	struct sockaddr_storage address;
++	OnAddress here = loopback(family, 0);
++	socklen_t length;
++	int fd, one = 1;
++
++	if (listener[index] >= 0)
++		return 0;
++	fd = socket(family, SOCK_STREAM | SOCK_CLOEXEC, 0);
++	if (fd < 0)
++		return -errno;
++	if (family == AF_INET6)
++		setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &one, sizeof(one));
++	length = to_sockaddr(&here, &address);
++	if (bind(fd, (struct sockaddr *) &address, length) < 0 || listen(fd, 1024) < 0)
++		goto fail;
++	length = sizeof(address);
++	if (getsockname(fd, (struct sockaddr *) &address, &length) < 0)
++		goto fail;
++	from_sockaddr(&address, &here);
++	listener[index] = fd;
++	listener_port[index] = here.port;
++	if (on_spawn(run_listener, (void *) (intptr_t) index) < 0) {
++		listener[index] = -1;
++		goto fail;
++	}
++	return 0;
++fail:
++	close(fd);
++	return -ENETUNREACH;
++}
++
++int on_relay_tcp(const OnAddress *target, int relay_family, const OnAddress *local, OnAddress *relay)
++{
++	Flow *slot = NULL;
++	time_t t = now();
++	int status;
++
++	pthread_mutex_lock(&lock);
++	status = start_watcher();
++	if (status < 0)
++		goto end;
++	status = open_listener(relay_family);
++	if (status < 0)
++		goto end;
++	for (size_t i = 0; i < MAX_FLOWS; i++) {
++		Flow *f = &flows[i];
++		if (!f->used || (!f->active && t - f->since > FLOW_WAIT)) {
++			slot = f;
++			break;
++		}
++	}
++	if (slot == NULL) {
++		status = -ENOBUFS;
++		goto end;
++	}
++	slot->used = true;
++	slot->active = false;
++	slot->killed = false;
++	slot->guest_fd = slot->upstream_fd = -1;
++	slot->family = relay_family;
++	slot->local = *local;
++	slot->target = *target;
++	slot->since = t;
++	slot->serial = next_serial++;
++	if (next_serial == 0)
++		next_serial = 1;
++	*relay = loopback(relay_family, listener_port[family_index(relay_family)]);
++end:
++	pthread_mutex_unlock(&lock);
++	return status;
++}
++
++bool on_relay_is_tcp_port(int family, uint16_t port)
++{
++	int index = family_index(family);
++	return listener[index] >= 0 && listener_port[index] == port;
++}
++
++/**********************************************************************
++ * UDP.
++ */
++
++typedef struct {
++	bool used;
++	OnAddress target;
++	int family;		/* of its socket: the guest's loopback */
++	int fd;
++	uint16_t port;
++	time_t at;
++} Endpoint;
++
++typedef struct {
++	bool used;
++	OnAddress addr;		/* a guest socket's loopback address and port */
++	time_t at;
++} Source;
++
++typedef struct {
++	uint8_t *data;
++	size_t length;
++	OnAddress target;
++} Queued;
++
++typedef struct {
++	bool ready;
++	bool closing;
++	int family;			/* of the guest's source, as the relay sees it */
++	OnAddress guest;		/* the guest socket's address */
++	struct sockaddr_storage peer;
++	socklen_t peer_length;
++	int control;			/* the association, for the watcher */
++	int udp;			/* to the proxy's UDP relay */
++	time_t at;
++	Queued queue[MAX_QUEUED];
++	int queued;
++	OnAddress recent[8];		/* where it sent lately */
++	int recent_next;
++} Assoc;
++
++static Endpoint endpoints[MAX_ENDPOINTS];
++static Source sources[MAX_SOURCES];
++static Assoc *assocs[MAX_ASSOCS];
++/* DNS questions asked through the proxy, for the watcher.  */
++static int dns_fds[MAX_DNS_ASKS];
++static bool dns_fds_ready;
++/* Bumped each time the watcher cuts everything.  */
++static uint32_t cut_generation;
++/* Endpoints given up, for run_udp() to close.  */
++static int doomed[MAX_ENDPOINTS];
++static int doomed_count;
++static int wake_pipe[2] = { -1, -1 };
++static bool udp_started;
++static int dns_asks;
++
++static void wake_udp(void)
++{
++	if (wake_pipe[1] >= 0) {
++		ssize_t n = write(wake_pipe[1], "w", 1);
++		(void) n;
++	}
++}
++
++/**
++ * With the lock held: the endpoint of @target for guest sockets bound
++ * to loopback of @family, made if needed.  Endpoints last: a guest
++ * socket connected to one keeps sending there.  Only when there is no
++ * room left does the one idle the longest (if long enough) go.
++ */
++static Endpoint *endpoint_for(const OnAddress *target, int family, bool make)
++{
++	Endpoint *free_slot = NULL, *oldest = NULL;
++	time_t t = now();
++	size_t i;
++
++	for (i = 0; i < MAX_ENDPOINTS; i++) {
++		if (endpoints[i].used && endpoints[i].family == family
++		    && same_address(&endpoints[i].target, target))
++			return &endpoints[i];
++		if (!endpoints[i].used && free_slot == NULL)
++			free_slot = &endpoints[i];
++		if (endpoints[i].used && (oldest == NULL || endpoints[i].at < oldest->at))
++			oldest = &endpoints[i];
++	}
++	if (!make)
++		return NULL;
++	if (free_slot == NULL) {
++		if (oldest == NULL || t - oldest->at <= IDLE_ENDPOINT || doomed_count >= MAX_ENDPOINTS)
++			return NULL;
++		/* run_udp() may be reading it: it closes it itself.  */
++		doomed[doomed_count++] = oldest->fd;
++		oldest->used = false;
++		free_slot = oldest;
++	}
++
++	struct sockaddr_storage address;
++	OnAddress here = loopback(family, 0);
++	socklen_t length;
++	int fd = socket(family, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0), one = 1;
++	if (fd < 0)
++		return NULL;
++	if (family == AF_INET6)
++		setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &one, sizeof(one));
++	length = to_sockaddr(&here, &address);
++	if (bind(fd, (struct sockaddr *) &address, length) < 0) {
++		close(fd);
++		return NULL;
++	}
++	length = sizeof(address);
++	if (getsockname(fd, (struct sockaddr *) &address, &length) < 0) {
++		close(fd);
++		return NULL;
++	}
++	from_sockaddr(&address, &here);
++	free_slot->used = true;
++	free_slot->target = *target;
++	free_slot->family = family;
++	free_slot->fd = fd;
++	free_slot->port = here.port;
++	free_slot->at = t;
++	wake_udp();
++	return free_slot;
++}
++
++/* Send @data to the guest at @peer (on loopback of @family) from the
++ * endpoint of @source.  */
++static void send_to_guest(const OnAddress *source, int family, const uint8_t *data, size_t length,
++			  const struct sockaddr_storage *peer, socklen_t peer_length)
++{
++	pthread_mutex_lock(&lock);
++	Endpoint *e = endpoint_for(source, family, true);
++	if (e != NULL) {
++		e->at = now();
++		if (sendto(e->fd, data, length, MSG_DONTWAIT, (const struct sockaddr *) peer, peer_length) < 0)
++			on_log("udp: can't send to the guest: %s", strerror(errno));
++	}
++	pthread_mutex_unlock(&lock);
++}
++
++static bool source_known(const OnAddress *from)
++{
++	for (size_t i = 0; i < MAX_SOURCES; i++)
++		if (sources[i].used && same_address(&sources[i].addr, from)) {
++			sources[i].at = now();
++			return true;
++		}
++	return false;
++}
++
++static void source_add(const OnAddress *local)
++{
++	Source *oldest = &sources[0];
++	for (size_t i = 0; i < MAX_SOURCES; i++) {
++		if (sources[i].used && same_address(&sources[i].addr, local)) {
++			sources[i].at = now();
++			return;
++		}
++		if (!sources[i].used || sources[i].at < oldest->at)
++			oldest = &sources[i];
++		if (!sources[i].used)
++			break;
++	}
++	oldest->used = true;
++	oldest->addr = *local;
++	oldest->at = now();
++}
++
++/* A SOCKS5 UDP request header plus @data, at @out.  */
++static size_t wrap(const OnAddress *target, const uint8_t *data, size_t length, uint8_t *out)
++{
++	size_t at;
++	out[0] = out[1] = out[2] = 0;
++	at = socks_address(target, out + 3);
++	if (at == 0)
++		return 0;
++	at += 3;
++	memcpy(out + at, data, length);
++	return at + length;
++}
++
++/* With the lock held.  */
++static void assoc_send(Assoc *a, const OnAddress *target, const uint8_t *data, size_t length)
++{
++	static uint8_t packet[DATAGRAM + 300];
++	size_t size = wrap(target, data, length, packet);
++
++	if (size > 0)
++		send(a->udp, packet, size, MSG_DONTWAIT);
++	for (int i = 0; i < 8; i++)
++		if (same_address(&a->recent[i], target))
++			return;
++	a->recent[a->recent_next] = *target;
++	a->recent_next = (a->recent_next + 1) % 8;
++}
++
++static void drop_assoc(Assoc *a)
++{
++	pthread_mutex_lock(&lock);
++	for (int i = 0; i < MAX_ASSOCS; i++)
++		if (assocs[i] == a)
++			assocs[i] = NULL;
++	pthread_mutex_unlock(&lock);
++	for (int i = 0; i < a->queued; i++)
++		free(a->queue[i].data);
++	if (a->udp >= 0)
++		close(a->udp);
++	free(a);
++}
++
++static void *run_assoc(void *argument)
++{
++	Assoc *a = argument;
++	OnAddress any = { .family = AF_INET }, bound;
++	struct sockaddr_storage address;
++	OnUpstream upstream;
++	uint8_t *packet = NULL;
++	int control = -1;
++
++	if (!on_upstream(&upstream))
++		goto end;
++	control = socks_open(&upstream, 3, &any, &bound);
++	if (control < 0)
++		goto end;
++
++	/* The watcher may have cut it meanwhile.  */
++	pthread_mutex_lock(&lock);
++	bool closing = a->closing;
++	if (!closing)
++		a->control = control;
++	pthread_mutex_unlock(&lock);
++	if (closing)
++		goto end;
++
++	set_timeouts(control, 0);
++	if (bound.family == AF_INET ? memcmp(bound.addr, "\0\0\0\0", 4) == 0
++				    : memcmp(bound.addr, "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0", 16) == 0)
++		bound = loopback(bound.family, bound.port);
++	int udp = socket(bound.family, SOCK_DGRAM | SOCK_CLOEXEC, 0);
++	if (udp < 0)
++		goto end;
++	socklen_t length = to_sockaddr(&bound, &address);
++	if (connect(udp, (struct sockaddr *) &address, length) < 0) {
++		close(udp);
++		goto end;
++	}
++	packet = malloc(DATAGRAM + 300);
++	if (packet == NULL) {
++		close(udp);
++		goto end;
++	}
++
++	pthread_mutex_lock(&lock);
++	if (a->closing) {
++		pthread_mutex_unlock(&lock);
++		close(udp);
++		goto end;
++	}
++	a->udp = udp;
++	a->ready = true;
++	for (int i = 0; i < a->queued; i++) {
++		assoc_send(a, &a->queue[i].target, a->queue[i].data, a->queue[i].length);
++		free(a->queue[i].data);
++	}
++	a->queued = 0;
++	a->at = now();
++	pthread_mutex_unlock(&lock);
++
++	for (;;) {
++		struct pollfd p[2] = { { .fd = control, .events = POLLIN }, { .fd = udp, .events = POLLIN } };
++		int n = poll(p, 2, 30000);
++		if (n < 0 && errno != EINTR)
++			break;
++		pthread_mutex_lock(&lock);
++		bool idle = now() - a->at > IDLE_ASSOC || a->closing;
++		pthread_mutex_unlock(&lock);
++		if (idle)
++			break;
++		if (n <= 0)
++			continue;
++		if (p[0].revents != 0) {
++			uint8_t junk[256];
++			ssize_t r = recv(control, junk, sizeof(junk), MSG_DONTWAIT);
++			if (r == 0 || (r < 0 && errno != EAGAIN && errno != EINTR))
++				break;	/* The proxy ended the association.  */
++		}
++		if (p[1].revents & POLLIN) {
++			ssize_t r = recv(udp, packet, DATAGRAM + 300, MSG_DONTWAIT);
++			if (r < 10 || packet[0] != 0 || packet[1] != 0 || packet[2] != 0)
++				continue;	/* Short, or a fragment.  */
++			OnAddress from = { 0 };
++			size_t at;
++			switch (packet[3]) {
++			case 1:
++				from.family = AF_INET;
++				memcpy(from.addr, packet + 4, 4);
++				at = 8;
++				break;
++			case 4:
++				if (r < 22)
++					continue;
++				from.family = AF_INET6;
++				memcpy(from.addr, packet + 4, 16);
++				at = 20;
++				break;
++			case 3: {
++				char name[256];
++				size_t length = packet[4];
++				if ((size_t) r < 5 + length + 2)
++					continue;
++				memcpy(name, packet + 5, length);
++				name[length] = '\0';
++				if (!on_dns_fake_for(name, &from))
++					continue;
++				at = 5 + length;
++				break;
++			}
++			default:
++				continue;
++			}
++			from.port = (packet[at] << 8) | packet[at + 1];
++			at += 2;
++			on_unmap(&from);
++
++			/* A name the guest knows by a fake address may come
++			 * back by its real one: the one it sent to that port.  */
++			pthread_mutex_lock(&lock);
++			if (endpoint_for(&from, a->family, false) == NULL) {
++				for (int i = 0; i < 8; i++)
++					if (a->recent[i].port == from.port && on_dns_is_fake(&a->recent[i])) {
++						from = a->recent[i];
++						break;
++					}
++			}
++			a->at = now();
++			bool cut = a->closing;
++			pthread_mutex_unlock(&lock);
++			if (cut || !on_upstream(NULL))
++				break;
++			send_to_guest(&from, a->family, packet + at, r - at, &a->peer, a->peer_length);
++		}
++	}
++
++end:
++	if (control >= 0) {
++		pthread_mutex_lock(&lock);
++		a->control = -1;
++		pthread_mutex_unlock(&lock);
++		close(control);
++	}
++	free(packet);
++	drop_assoc(a);
++	return NULL;
++}
++
++typedef struct {
++	OnAddress server;
++	int family;		/* of the guest's loopback */
++	uint32_t generation;	/* cut_generation when asked */
++	struct sockaddr_storage peer;
++	socklen_t peer_length;
++	size_t length;
++	uint8_t message[];	/* 2 bytes of length, then the question */
++} DnsAsk;
++
++/* With the lock held: put @fd in the watcher's sight, unless it cut
++ * everything since @generation.  Returns its slot, or -1.  */
++static int dns_fd_register(int fd, uint32_t generation)
++{
++	if (!dns_fds_ready) {
++		for (int i = 0; i < MAX_DNS_ASKS; i++)
++			dns_fds[i] = -1;
++		dns_fds_ready = true;
++	}
++	if (generation != cut_generation)
++		return -1;
++	for (int i = 0; i < MAX_DNS_ASKS; i++)
++		if (dns_fds[i] < 0) {
++			dns_fds[i] = fd;
++			return i;
++		}
++	return -1;
++}
++
++/* A DNS question not answered here, asked through the proxy over TCP.  */
++static void *run_dns_ask(void *argument)
++{
++	DnsAsk *ask = argument;
++	OnUpstream upstream;
++	OnAddress bound;
++	uint8_t length[2];
++	uint8_t *answer = NULL;
++	int fd = -1, slot = -1;
++
++	if (!on_upstream(&upstream))
++		goto end;
++	fd = socks_open(&upstream, 1, &ask->server, &bound);
++	if (fd < 0) {
++		on_log("dns: the proxy refused");
++		goto end;
++	}
++	pthread_mutex_lock(&lock);
++	slot = dns_fd_register(fd, ask->generation);
++	pthread_mutex_unlock(&lock);
++	if (slot < 0)
++		goto end;
++	/* Length and question in one segment: some servers drop a
++	 * connection whose first segment is the length alone.  */
++	if (!write_all(fd, ask->message, ask->length + 2) || !read_exact(fd, length, 2)) {
++		on_log("dns: no answer");
++		goto end;
++	}
++	size_t size = (length[0] << 8) | length[1];
++	answer = malloc(size > 0 ? size : 1);
++	if (answer == NULL || !read_exact(fd, answer, size)) {
++		on_log("dns: no answer");
++		goto end;
++	}
++	on_log("dns: %zu bytes answered", size);
++	pthread_mutex_lock(&lock);
++	bool current = ask->generation == cut_generation;
++	pthread_mutex_unlock(&lock);
++	if (current && on_upstream(NULL))
++		send_to_guest(&ask->server, ask->family, answer, size, &ask->peer, ask->peer_length);
++end:
++	pthread_mutex_lock(&lock);
++	if (slot >= 0)
++		dns_fds[slot] = -1;
++	pthread_mutex_unlock(&lock);
++	if (fd >= 0)
++		close(fd);
++	free(answer);
++	free(ask);
++	pthread_mutex_lock(&lock);
++	dns_asks--;
++	pthread_mutex_unlock(&lock);
++	return NULL;
++}
++
++/* A datagram from the guest at @peer to @target.  */
++static void handle_datagram(const OnAddress *target, int family, const OnAddress *from,
++			    const struct sockaddr_storage *peer, socklen_t peer_length,
++			    const uint8_t *data, size_t length)
++{
++	/* Not even DNS while the proxy is not ready: the guest would
++	 * believe it is online.  */
++	if (!on_upstream(NULL))
++		return;
++
++	if (target->port == 53) {
++		static uint8_t answer[4096];
++		size_t size = on_dns_answer(data, length, answer, sizeof(answer));
++		if (size > 0) {
++			send_to_guest(target, family, answer, size, peer, peer_length);
++			return;
++		}
++		pthread_mutex_lock(&lock);
++		bool room = dns_asks < MAX_DNS_ASKS;
++		if (room)
++			dns_asks++;
++		pthread_mutex_unlock(&lock);
++		if (!room)
++			return;
++		DnsAsk *ask = malloc(sizeof(*ask) + 2 + length);
++		if (ask == NULL)
++			goto undo;
++		ask->server = *target;
++		ask->family = family;
++		ask->peer = *peer;
++		ask->peer_length = peer_length;
++		ask->length = length;
++		ask->message[0] = length >> 8;
++		ask->message[1] = length & 0xFF;
++		memcpy(ask->message + 2, data, length);
++		pthread_mutex_lock(&lock);
++		ask->generation = cut_generation;
++		pthread_mutex_unlock(&lock);
++		if (on_spawn(run_dns_ask, ask) < 0) {
++			free(ask);
++			goto undo;
++		}
++		return;
++undo:
++		pthread_mutex_lock(&lock);
++		dns_asks--;
++		pthread_mutex_unlock(&lock);
++		return;
++	}
++
++	pthread_mutex_lock(&lock);
++	Assoc *a = NULL;
++	int free_index = -1;
++	for (int i = 0; i < MAX_ASSOCS; i++) {
++		if (assocs[i] != NULL && assocs[i]->family == family && same_address(&assocs[i]->guest, from)) {
++			a = assocs[i];
++			break;
++		}
++		if (assocs[i] == NULL && free_index < 0)
++			free_index = i;
++	}
++	if (a == NULL) {
++		if (free_index < 0)
++			goto unlock;
++		a = calloc(1, sizeof(*a));
++		if (a == NULL)
++			goto unlock;
++		a->family = family;
++		a->guest = *from;
++		a->peer = *peer;
++		a->peer_length = peer_length;
++		a->control = -1;
++		a->udp = -1;
++		a->at = now();
++		assocs[free_index] = a;
++		if (on_spawn(run_assoc, a) < 0) {
++			assocs[free_index] = NULL;
++			free(a);
++			goto unlock;
++		}
++	}
++	a->at = now();
++	if (a->closing)
++		goto unlock;	/* Cut: the next datagram gets a new one.  */
++	if (a->ready)
++		assoc_send(a, target, data, length);
++	else if (a->queued < MAX_QUEUED) {
++		Queued *q = &a->queue[a->queued];
++		q->data = malloc(length > 0 ? length : 1);
++		if (q->data != NULL) {
++			memcpy(q->data, data, length);
++			q->length = length;
++			q->target = *target;
++			a->queued++;
++		}
++	}
++unlock:
++	pthread_mutex_unlock(&lock);
++}
++
++static void *run_udp(void *argument)
++{
++	struct pollfd p[1 + MAX_ENDPOINTS];
++	OnAddress targets[MAX_ENDPOINTS];
++	int families[MAX_ENDPOINTS];
++	uint8_t *data = argument;
++
++	for (;;) {
++		int count = 1;
++		p[0].fd = wake_pipe[0];
++		p[0].events = POLLIN;
++		pthread_mutex_lock(&lock);
++		for (int i = 0; i < doomed_count; i++)
++			close(doomed[i]);
++		doomed_count = 0;
++		for (int i = 0; i < MAX_ENDPOINTS; i++) {
++			if (!endpoints[i].used)
++				continue;
++			p[count].fd = endpoints[i].fd;
++			p[count].events = POLLIN;
++			targets[count - 1] = endpoints[i].target;
++			families[count - 1] = endpoints[i].family;
++			count++;
++		}
++		pthread_mutex_unlock(&lock);
++
++		int n = poll(p, count, 30000);
++		if (n < 0 && errno != EINTR) {
++			usleep(100000);
++			continue;
++		}
++		if (n > 0 && (p[0].revents & POLLIN)) {
++			char junk[64];
++			while (read(wake_pipe[0], junk, sizeof(junk)) > 0)
++				;
++		}
++		for (int i = 1; n > 0 && i < count; i++) {
++			if ((p[i].revents & POLLIN) == 0)
++				continue;
++			for (int burst = 0; burst < 64; burst++) {
++				struct sockaddr_storage peer;
++				socklen_t peer_length = sizeof(peer);
++				OnAddress from;
++				ssize_t r = recvfrom(p[i].fd, data, DATAGRAM, MSG_DONTWAIT,
++						     (struct sockaddr *) &peer, &peer_length);
++				if (r < 0)
++					break;
++				if (!from_sockaddr(&peer, &from) || !on_is_loopback(&from))
++					continue;
++				pthread_mutex_lock(&lock);
++				bool known = source_known(&from);
++				Endpoint *e = endpoint_for(&targets[i - 1], families[i - 1], false);
++				if (e != NULL)
++					e->at = now();
++				pthread_mutex_unlock(&lock);
++				if (!known)
++					continue;	/* Not a guest's socket.  */
++				handle_datagram(&targets[i - 1], families[i - 1], &from,
++						&peer, peer_length, data, r);
++			}
++		}
++	}
++	return NULL;
++}
++
++int on_relay_udp(const OnAddress *target, int relay_family, const OnAddress *local, OnAddress *relay)
++{
++	int status = 0;
++
++	pthread_mutex_lock(&lock);
++	status = start_watcher();
++	if (status < 0)
++		goto end;
++	if (!udp_started) {
++		int pipe_fds[2];
++		uint8_t *data = malloc(DATAGRAM);
++
++		if (data == NULL || pipe2(pipe_fds, O_CLOEXEC | O_NONBLOCK) < 0) {
++			free(data);
++			status = -ENETUNREACH;
++			goto end;
++		}
++		wake_pipe[0] = pipe_fds[0];
++		wake_pipe[1] = pipe_fds[1];
++		if (on_spawn(run_udp, data) < 0) {
++			wake_pipe[0] = wake_pipe[1] = -1;
++			close(pipe_fds[0]);
++			close(pipe_fds[1]);
++			free(data);
++			status = -ENETUNREACH;
++			goto end;
++		}
++		udp_started = true;
++	}
++	Endpoint *e = endpoint_for(target, relay_family, true);
++	if (e == NULL) {
++		status = -ENOBUFS;
++		goto end;
++	}
++	e->at = now();
++	source_add(local);
++	*relay = loopback(relay_family, e->port);
++end:
++	pthread_mutex_unlock(&lock);
++	return status;
++}
++
++bool on_relay_is_udp_port(int family, uint16_t port)
++{
++	bool found = false;
++
++	pthread_mutex_lock(&lock);
++	for (int i = 0; i < MAX_ENDPOINTS && !found; i++)
++		found = endpoints[i].used && endpoints[i].family == family && endpoints[i].port == port;
++	pthread_mutex_unlock(&lock);
++	return found;
++}
++
++bool on_relay_target(const OnAddress *relay, const OnAddress *local, bool need_local, OnAddress *target)
++{
++	OnAddress r = *relay;
++	bool found = false;
++
++	on_unmap(&r);
++	pthread_mutex_lock(&lock);
++	if (need_local) {
++		uint32_t best = 0;
++		for (size_t i = 0; i < MAX_FLOWS; i++) {
++			Flow *f = &flows[i];
++			if (f->used && f->family == r.family && same_address(&f->local, local) && f->serial >= best) {
++				*target = f->target;
++				best = f->serial;
++				found = true;
++			}
++		}
++	}
++	else {
++		for (int i = 0; i < MAX_ENDPOINTS && !found; i++)
++			if (endpoints[i].used && endpoints[i].family == r.family && endpoints[i].port == r.port) {
++				*target = endpoints[i].target;
++				found = true;
++			}
++	}
++	pthread_mutex_unlock(&lock);
++	return found;
++}
++
++/**********************************************************************
++ * The watcher: once the proxy is not ready, or is another one, what
++ * went through it is cut at once.  Nothing may then carry on directly
++ * nor through a proxy Orbit no longer stands for.
++ */
++
++static bool watcher_started;
++
++/* With the lock held.  */
++static void cut_all(void)
++{
++	cut_generation++;
++	for (size_t i = 0; i < MAX_FLOWS; i++) {
++		Flow *f = &flows[i];
++		/* One told but not come yet would go through the next proxy.  */
++		if (f->used && !f->active) {
++			f->used = false;
++			continue;
++		}
++		if (!f->used || !f->active || f->killed)
++			continue;
++		f->killed = true;
++		if (f->guest_fd >= 0)
++			shutdown(f->guest_fd, SHUT_RDWR);
++		if (f->upstream_fd >= 0)
++			shutdown(f->upstream_fd, SHUT_RDWR);
++	}
++	for (int i = 0; i < MAX_ASSOCS; i++) {
++		Assoc *a = assocs[i];
++		if (a == NULL || a->closing)
++			continue;
++		a->closing = true;
++		if (a->control >= 0)
++			shutdown(a->control, SHUT_RDWR);
++	}
++	for (int i = 0; dns_fds_ready && i < MAX_DNS_ASKS; i++)
++		if (dns_fds[i] >= 0)
++			shutdown(dns_fds[i], SHUT_RDWR);
++}
++
++static bool same_upstream(const OnUpstream *a, const OnUpstream *b)
++{
++	return a->port == b->port && strcmp(a->user, b->user) == 0 && strcmp(a->pass, b->pass) == 0;
++}
++
++/**
++ * A watch on the folder of the status file: Orbit replaces the file by
++ * a rename, or removes it, and either wakes the watcher at once.  -1
++ * when there is none; the file is then looked at every
++ * WATCH_PERIOD_US instead.
++ */
++static int watch_status(void)
++{
++	const char *path = on_status_path();
++	const char *slash = strrchr(path, '/');
++	char dir[PATH_MAX];
++	size_t length;
++	int fd;
++
++	if (slash == NULL)
++		return -1;
++	length = slash == path ? 1 : (size_t) (slash - path);
++	if (length >= sizeof(dir))
++		return -1;
++	memcpy(dir, path, length);
++	dir[length] = '\0';
++	fd = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
++	if (fd < 0)
++		return -1;
++	if (inotify_add_watch(fd, dir, IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO
++			      | IN_CLOSE_WRITE | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF) < 0) {
++		close(fd);
++		return -1;
++	}
++	return fd;
++}
++
++/**
++ * Wait until the status file may have changed: told by @watch, or
++ * WATCH_SAFETY_MS at most.  Returns @watch, or -1 once it stopped
++ * working (its folder went), so the caller polls from then on.
++ */
++static int wait_status(int watch)
++{
++	char events[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
++	struct pollfd poll_fd = { .fd = watch, .events = POLLIN };
++	bool lost = false;
++	ssize_t got;
++	int n;
++
++	n = poll(&poll_fd, 1, WATCH_SAFETY_MS);
++	if (n < 0 && errno != EINTR)
++		lost = true;
++	if (n > 0) {
++		while ((got = read(watch, events, sizeof(events))) > 0) {
++			for (char *at = events; at < events + got;) {
++				const struct inotify_event *event = (const struct inotify_event *) at;
++				if (event->mask & (IN_IGNORED | IN_DELETE_SELF | IN_MOVE_SELF | IN_UNMOUNT))
++					lost = true;
++				at += sizeof(*event) + event->len;
++			}
++		}
++		if (got < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
++			lost = true;
++	}
++	if (!lost)
++		return watch;
++	close(watch);
++	on_log("status watch lost: polling");
++	return -1;
++}
++
++static void *run_watcher(void *argument)
++{
++	OnUpstream last, current;
++	bool had = false;
++	/* Made before the first look, so no change after it goes untold.  */
++	int watch = watch_status();
++
++	(void) argument;
++	for (;;) {
++		bool ready = on_upstream(&current);
++		if (!ready || (had && !same_upstream(&last, &current))) {
++			pthread_mutex_lock(&lock);
++			cut_all();
++			pthread_mutex_unlock(&lock);
++			if (had)
++				on_log("proxy %s: everything cut", ready ? "changed" : "not ready");
++		}
++		had = ready;
++		if (ready)
++			last = current;
++		if (watch >= 0)
++			watch = wait_status(watch);
++		else
++			usleep(WATCH_PERIOD_US);
++	}
++	return NULL;
++}
++
++/* With the lock held: no relay without it.  */
++static int start_watcher(void)
++{
++	if (watcher_started)
++		return 0;
++	if (on_spawn(run_watcher, NULL) < 0)
++		return -ENETUNREACH;
++	watcher_started = true;
++	return 0;
++}
+diff --git a/src/path/path.c b/src/path/path.c
+index e71a35e..ec2293a 100644
+--- a/src/path/path.c
++++ b/src/path/path.c
+@@ -41,6 +41,7 @@
+ #include "extension/extension.h"
+ #include "cli/note.h"
+ #include "build.h"
++#include "extension/orbit_net/orbit_net.h"
+ 
+ #include "compat.h"
+ 
+@@ -692,6 +693,13 @@ skip:
+ 	if (status < 0)
+ 		return status;
+ 
++	/* Nothing of the processes that aren't the guest's.  */
++	if (orbit_net_enabled) {
++		status = orbit_net_check_path(tracee, result);
++		if (status < 0)
++			return status;
++	}
++
+ 	return 0;
+ }
+ 
+diff --git a/src/syscall/enter.c b/src/syscall/enter.c
+index c46b6bc..be6cb29 100644
+--- a/src/syscall/enter.c
++++ b/src/syscall/enter.c
+@@ -71,6 +71,7 @@
+ #include "ptrace/wait.h"
+ #include "syscall/heap.h"
+ #include "extension/extension.h"
++#include "extension/orbit_net/orbit_net.h"
+ #include "execve/execve.h"
+ #include "tracee/tracee.h"
+ #include "tracee/reg.h"
+@@ -2624,6 +2625,13 @@ int translate_syscall_enter(Tracee *tracee)
+ 
+ 	unlinked_guest[0] = '\0';
+ 
++	/* Before anything else may change the destination.  */
++	if (orbit_net_enabled) {
++		status = orbit_net_enter(tracee);
++		if (status < 0)
++			goto end;
++	}
++
+ 	status = notify_extensions(tracee, SYSCALL_ENTER_START, 0, 0);
+ 	if (status < 0)
+ 		goto end;
+diff --git a/src/syscall/exit.c b/src/syscall/exit.c
+index 3d16457..c72e07b 100644
+--- a/src/syscall/exit.c
++++ b/src/syscall/exit.c
+@@ -50,6 +50,7 @@
+ #include "ptrace/ptrace.h"
+ #include "ptrace/wait.h"
+ #include "extension/extension.h"
++#include "extension/orbit_net/orbit_net.h"
+ #include "arch.h"
+ 
+ /**
+@@ -971,6 +972,9 @@ void translate_syscall_exit(Tracee *tracee)
+ 	poke_reg(tracee, SYSARG_RESULT, (word_t) status);
+ 
+ end:
++	if (orbit_net_enabled)
++		orbit_net_exit(tracee);
++
+ 	status = notify_extensions(tracee, SYSCALL_EXIT_END, 0, 0);
+ 	if (status < 0)
+ 		poke_reg(tracee, SYSARG_RESULT, (word_t) status);
+diff --git a/src/syscall/seccomp.c b/src/syscall/seccomp.c
+index af0279e..125e1d2 100644
+--- a/src/syscall/seccomp.c
++++ b/src/syscall/seccomp.c
+@@ -344,6 +344,7 @@ static FilteredSysnum proot_sysnums[] = {
+ 	{ PR_clone3,		0 },
+ 	{ PR_connect,		0 },
+ 	{ PR_creat,		0 },
++	{ PR_listen,		0 },
+ 	{ PR_recvfrom,		0 },
+ 	{ PR_recvmmsg,		0 },
+ 	{ PR_recvmmsg_time64,	0 },
+diff --git a/src/tracee/event.c b/src/tracee/event.c
+index bdd23a9..9cfc856 100644
+--- a/src/tracee/event.c
++++ b/src/tracee/event.c
+@@ -47,8 +47,13 @@
+ #include "syscall/pipe_shadow.h"
+ #include "ptrace/wait.h"
+ #include "extension/extension.h"
++#include "extension/orbit_net/orbit_net.h"
+ #include "execve/elf.h"
+ 
++#ifndef PTRACE_O_EXITKILL
++#define PTRACE_O_EXITKILL (1 << 20)
++#endif
++
+ #include "attribute.h"
+ #include "compat.h"
+ 
+@@ -135,6 +140,15 @@ int launch_process(Tracee *tracee, char *const argv[])
+ 		 * does the same thing. */
+ 		kill(getpid(), SIGSTOP);
+ 
++		/* Before PRoot's own filter, which follows prctl(2).  */
++		if (orbit_net_enabled) {
++			status = orbit_net_install_child_filter();
++			if (status < 0) {
++				note(tracee, ERROR, SYSTEM, "orbit-net: can't refuse io_uring");
++				_exit(EXIT_FAILURE);
++			}
++		}
++
+ 		/* Improve performance by using seccomp mode 2, unless
+ 		 * this support is explicitly disabled.  */
+ 		if (getenv("PROOT_NO_SECCOMP") == NULL)
+@@ -150,6 +164,8 @@ int launch_process(Tracee *tracee, char *const argv[])
+ 	default: /* parent */
+ 		/* We know the pid of the first tracee now.  */
+ 		tracee->pid = pid;
++		if (orbit_net_enabled)
++			orbit_net_seal_tracer();
+ 		return 0;
+ 	}
+ 
+@@ -533,7 +549,10 @@ int handle_tracee_event(Tracee *tracee, int tracee_status)
+ 			static bool deliver_sigtrap = false;
+ 
+ 		case SIGTRAP: {
++			/* With orbit-net, the guest must not outlive PRoot: it
++			 * would no longer be routed through the proxy.  */
+ 			const unsigned long default_ptrace_options = (
++				(orbit_net_enabled ? PTRACE_O_EXITKILL : 0) |
+ 				PTRACE_O_TRACESYSGOOD	|
+ 				PTRACE_O_TRACEFORK	|
+ 				PTRACE_O_TRACEVFORK	|
+diff --git a/src/tracee/tracee.h b/src/tracee/tracee.h
+index 4892165..3ec0054 100644
+--- a/src/tracee/tracee.h
++++ b/src/tracee/tracee.h
+@@ -164,6 +164,17 @@ typedef struct tracee {
+ 	 * see syscall/socket.c.  */
+ 	uint32_t *recv_name_sizes;
+ 
++	/* Same, for the sources orbit-net turns back from its relay's
++	 * addresses, see extension/orbit_net/orbit_net.c.  */
++	uint32_t *orbit_net_name_sizes;
++
++	/* What orbit-net checks at the exit stage of the syscall: a
++	 * bind(2) or listen(2) for the local network (the socket's inode
++	 * and device), or descriptors a recvmsg(2) may bring.  */
++	int orbit_net_pending;
++	ino_t orbit_net_ino;
++	dev_t orbit_net_dev;
++
+ 	/* Support for ptrace emulation (tracer side).  */
+ 	struct {
+ 		size_t nb_ptracees;

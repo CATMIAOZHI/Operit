@@ -323,6 +323,28 @@ object MediaPoolManager {
         return File(dir, "$id.b64").length().takeIf { it > 0 }
     }
 
+    /**
+     * Writes clip [id] decoded into [outFile] (call off the main thread), streaming from its
+     * payload file so a long video is never held in memory whole. False when the clip is gone.
+     */
+    fun writeDecoded(id: String, outFile: File): Boolean {
+        val dir: File
+        synchronized(this) { dir = cacheDir ?: return false }
+        if (!isSimplePoolCacheId(id)) return false
+        val payload = File(dir, "$id.b64")
+        return runCatching {
+            if (payload.isFile) {
+                Base64InputStream(payload.inputStream().buffered(), Base64.DEFAULT).use { ins ->
+                    FileOutputStream(outFile).use { ins.copyTo(it, 64 * 1024) }
+                }
+            } else {
+                val data = synchronized(this) { mediaPool[id] } ?: return false
+                decodeBase64ToFile(data.base64, outFile)
+            }
+            outFile.length() > 0
+        }.getOrDefault(false)
+    }
+
     private fun loadOneFromDisk(dir: File, id: String): MediaData? {
         if (!isSimplePoolCacheId(id)) {
             return null

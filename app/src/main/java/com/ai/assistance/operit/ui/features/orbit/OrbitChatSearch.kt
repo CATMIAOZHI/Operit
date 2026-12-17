@@ -90,6 +90,7 @@ import com.ai.assistance.operit.util.ChatMarkupRegex
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -132,9 +133,11 @@ internal data class OrbitFound(
     /** A picture the user sent, kept in the app's image pool. */
     val imageId: String? = null,
     val imageSource: String? = null,
-    /** A picture or file Orbit sent, in its own folder. */
+    /** A picture or video file: one Orbit sent, in its own folder, or one the user sent, in uploads. */
     val file: File? = null,
     val video: Boolean = false,
+    /** A video the user sent that is kept in the media pool instead of a file. */
+    val mediaId: String? = null,
     /** For an approval card: which approval, to show its answer. */
     val approvalId: String? = null,
     /** For a kept message: its favorite, so it can be taken off. */
@@ -378,13 +381,15 @@ internal object OrbitChatFind {
             }
             MediaLinkParser.extractMediaLinkTags(content).forEach { tag ->
                 when (tag.type) {
-                    "video" -> add(OrbitFindKind.MEDIA) { OrbitFound(it, chatId, timestamp, video, video = true) }
+                    "video" -> add(OrbitFindKind.MEDIA) { OrbitFound(it, chatId, timestamp, video, video = true, mediaId = tag.id) }
                     "audio" -> add(OrbitFindKind.MUSIC) { OrbitFound(it, chatId, timestamp, audio) }
                     "file" -> add(OrbitFindKind.FILE) { OrbitFound(it, chatId, timestamp, tag.fileName ?: tag.id) }
                 }
             }
             (ChatMarkupRegex.attachmentDataTag.findAll(content) + ChatMarkupRegex.attachmentDataSelfClosingTag.findAll(content))
                 .forEach { m ->
+                    // A file the user sent is kept under the chat's uploads; its id is where it is.
+                    val sent = attachedFile(m.groupValues[1])
                     val name = m.groupValues[2]
                     val type = m.groupValues[3].lowercase()
                     // The screen the user was on and the workspace are context, not something sent.
@@ -393,9 +398,9 @@ internal object OrbitChatFind {
                     val size = m.groupValues[4].toLongOrNull()?.let { android.text.format.Formatter.formatShortFileSize(context, it) }.orEmpty()
                     when {
                         type.startsWith("image/") || ext in OrbitChatCards.imageTypes ->
-                            add(OrbitFindKind.MEDIA) { OrbitFound(it, chatId, timestamp, name) }
+                            add(OrbitFindKind.MEDIA) { OrbitFound(it, chatId, timestamp, name, file = sent) }
                         type.startsWith("video/") || ext in videoTypes ->
-                            add(OrbitFindKind.MEDIA) { OrbitFound(it, chatId, timestamp, name, video = true) }
+                            add(OrbitFindKind.MEDIA) { OrbitFound(it, chatId, timestamp, name, file = sent, video = true) }
                         type.startsWith("audio/") || ext in audioTypes ->
                             add(OrbitFindKind.MUSIC) { OrbitFound(it, chatId, timestamp, name, size) }
                         else -> add(OrbitFindKind.FILE) { OrbitFound(it, chatId, timestamp, name, size) }
@@ -422,7 +427,9 @@ internal object OrbitChatFind {
                 val inWords = "md:$timestamp:$url"
                 when {
                     ext in audioTypes -> add(audioKind(path, voiceDir, inOrbit = false)) { OrbitFound(it, chatId, timestamp, name, pieceKey = inWords) }
-                    ext in videoTypes -> add(OrbitFindKind.MEDIA) { OrbitFound(it, chatId, timestamp, name, video = true, pieceKey = inWords) }
+                    ext in videoTypes -> add(OrbitFindKind.MEDIA) {
+                        OrbitFound(it, chatId, timestamp, name, file = path?.let(::File), video = true, pieceKey = inWords)
+                    }
                     ext in OrbitChatCards.imageTypes ->
                         add(OrbitFindKind.MEDIA) { OrbitFound(it, chatId, timestamp, name, file = path?.let(::File), pieceKey = inWords) }
                     path != null -> add(OrbitFindKind.FILE) { OrbitFound(it, chatId, timestamp, name) }
@@ -442,7 +449,9 @@ internal object OrbitChatFind {
                     val isImage = o.optString("kind") == OrbitChatCards.IMAGE
                     when {
                         isImage -> add(OrbitFindKind.MEDIA) { OrbitFound(it, chatId, timestamp, name, file = files.chatFile(path), pieceKey = piece) }
-                        ext in videoTypes -> add(OrbitFindKind.MEDIA) { OrbitFound(it, chatId, timestamp, name, video = true, pieceKey = piece) }
+                        ext in videoTypes -> add(OrbitFindKind.MEDIA) {
+                            OrbitFound(it, chatId, timestamp, name, file = files.chatFile(path), video = true, pieceKey = piece)
+                        }
                         // A sent copy lives under sent/; "from" keeps where it was sent from.
                         ext in audioTypes -> add(audioKind(o.optString("from").ifBlank { path }, voiceDir, inOrbit = true)) {
                             OrbitFound(it, chatId, timestamp, name, size, pieceKey = piece)
@@ -472,6 +481,12 @@ internal object OrbitChatFind {
 
     private fun links(text: String): List<String> =
         urlPattern.findAll(text).map { it.value.trimEnd('.', ',', ';', ':', '!', '?') }.distinct().toList()
+
+    /** The file an attachment's id names, when it names one on this device. */
+    internal fun attachedFile(id: String): File? {
+        val path = if (id.startsWith("file://")) Uri.parse(id).path else id
+        return path?.takeIf { it.startsWith("/") }?.let(::File)
+    }
 
     private val markdownMedia = Regex("!\\[([^\\]\\n]{0,200})]\\(([^)\\s]{1,2048})\\)")
 }
@@ -873,6 +888,11 @@ private fun approvalState(approval: OrbitApprovals.Approval): Int? = when (appro
 /** Longest side in pixels of a picture decoded for a four-across grid tile. */
 private const val TILE_SIDE = 360
 
+/** Video stills are decoded a couple at a time, so a fast scroll does not start dozens at once. */
+private val videoStills = kotlinx.coroutines.sync.Semaphore(
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) 2 else 1,
+)
+
 @Composable
 private fun MediaTile(item: OrbitFound, onClick: () -> Unit) {
     val context = LocalContext.current
@@ -883,10 +903,50 @@ private fun MediaTile(item: OrbitFound, onClick: () -> Unit) {
             .semantics { contentDescription = item.title },
         contentAlignment = Alignment.Center,
     ) {
+        val placeholder = @Composable {
+            Icon(orbitIcon(if (item.video) "play" else "image"), null, Modifier.size(24.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         when {
-            item.file != null && !item.video -> AsyncImage(
-                model = item.file, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
-            )
+            item.file != null && !item.video -> {
+                // A picture whose file is gone keeps the placeholder rather than an empty tile.
+                var failed by remember(item.file) { mutableStateOf(false) }
+                if (failed) placeholder() else AsyncImage(
+                    model = remember(item.file) {
+                        // FIT keeps a tall screenshot within the tile size too; the tile still crops it.
+                        coil.request.ImageRequest.Builder(context).data(item.file).size(TILE_SIDE)
+                            .scale(coil.size.Scale.FIT).build()
+                    },
+                    contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                    onError = { failed = true },
+                )
+            }
+            item.video && (item.file != null || item.mediaId != null) -> {
+                val file = item.file
+                val mediaId = item.mediaId
+                val key = if (file != null) ChatImageBitmapCache.videoKey(file, TILE_SIDE)
+                    else ChatImageBitmapCache.poolVideoKey(mediaId!!, TILE_SIDE)
+                val frame by produceState(ChatImageBitmapCache.get(key), key) {
+                    if (value == null) value = videoStills.withPermit {
+                        withContext(Dispatchers.IO) {
+                            if (file != null) ChatImageBitmapCache.loadVideoThumbnail(file, TILE_SIDE)
+                            else ChatImageBitmapCache.loadPoolVideoThumbnail(
+                                mediaId!!, File(context.cacheDir, "orbit_find_video_stills"), TILE_SIDE,
+                            )
+                        }
+                    }
+                }
+                frame?.let {
+                    Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    // Still marked as a video over its first frame.
+                    Box(
+                        Modifier.size(28.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(orbitIcon("play"), null, Modifier.size(16.dp), tint = androidx.compose.ui.graphics.Color.White)
+                    }
+                } ?: placeholder()
+            }
             item.imageId != null -> {
                 val id = item.imageId
                 // Tiles are small: decode a small copy, never the full picture.
@@ -897,10 +957,9 @@ private fun MediaTile(item: OrbitFound, onClick: () -> Unit) {
                 }
                 bitmap?.let {
                     Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                } ?: Icon(orbitIcon("image"), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                } ?: placeholder()
             }
-            else -> Icon(orbitIcon(if (item.video) "play" else "image"), null, Modifier.size(24.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            else -> placeholder()
         }
     }
 }
@@ -1019,7 +1078,7 @@ private fun DayPicker(chatId: String, onOpen: (Long) -> Unit) {
     val openDay: (Long) -> Unit = { time ->
         scope.launch { onOpen(runCatching { OrbitChatFind.firstShownOfDay(context, chatId, time) }.getOrDefault(time)) }
     }
-    // Newest month first; each one is added once it is complete, below those already shown.
+    // Found newest month first; each one is added once it is complete, after those already shown.
     val days by produceState<List<OrbitFindMonth>?>(null, chatId) {
         try {
             OrbitChatFind.days(context, chatId).collect { month ->
@@ -1049,7 +1108,13 @@ private fun DayPicker(chatId: String, onOpen: (Long) -> Unit) {
             Calendar.getInstance().apply { set(Calendar.DAY_OF_WEEK, (first - 1 + i) % 7 + 1) }.let { format.format(it.time) }
         }
     }
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+    // Shown oldest at the top, like a calendar, opening at the newest month at the bottom; an
+    // older month found later lands above without moving what is on screen. A short list sits at the top.
+    LazyColumn(
+        Modifier.fillMaxSize().padding(horizontal = 12.dp),
+        reverseLayout = true,
+        verticalArrangement = Arrangement.Top,
+    ) {
         items(months, key = { it.key }) { found ->
             val month = found.key
             val cal = remember(month) {

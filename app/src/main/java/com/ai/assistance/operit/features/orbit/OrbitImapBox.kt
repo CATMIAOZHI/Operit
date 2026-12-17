@@ -260,6 +260,7 @@ internal object OrbitImapBox {
         // plainFactory.createSocket() before connect() and never falls back to untracked sockets.
         put("mail.$proto.socketFactory", sockets.plainFactory)
         put("mail.$proto.socketFactory.fallback", "false")
+        throughOrbitProxy(proto)
         if (!cfg.imapSsl) {
             put("mail.imap.ssl.socketFactory", sockets.sslFactory)
             put("mail.imap.starttls.enable", "true")
@@ -279,12 +280,25 @@ internal object OrbitImapBox {
         put("mail.$proto.ssl.checkserveridentity", "true")
         put("mail.$proto.socketFactory", sockets.plainFactory)
         put("mail.$proto.socketFactory.fallback", "false")
+        throughOrbitProxy(proto)
         if (!cfg.smtpSsl) {
             put("mail.smtp.ssl.socketFactory", sockets.sslFactory)
             put("mail.smtp.starttls.enable", "true")
             put("mail.smtp.starttls.required", "true")
         }
         put("mail.alternates", cfg.email)
+    }
+
+    /** With Orbit Proxy on, mail goes through its open door (an HTTP tunnel), or not at all. */
+    private fun Properties.throughOrbitProxy(proto: String) {
+        val net = com.ai.assistance.operit.features.orbit.proxy.OrbitNet
+        if (!net.active) return
+        val address = net.openProxy()?.address() as? java.net.InetSocketAddress
+        if (net.mode !is com.ai.assistance.operit.features.orbit.proxy.OrbitNet.Mode.Ready || address == null) {
+            throw com.ai.assistance.operit.features.orbit.proxy.OrbitNet.BlockedException(net.blockedMessage())
+        }
+        put("mail.$proto.proxy.host", "127.0.0.1")
+        put("mail.$proto.proxy.port", address.port.toString())
     }
 
     /** Verifies both IMAP inbox access and SMTP login handshake (without sending mail). */

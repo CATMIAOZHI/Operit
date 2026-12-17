@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Orbit Proxy: network guard -->
+    <string name="orbit_net_starting">Starting the proxy</string>
+    <string name="orbit_net_stopped">The proxy has stopped</string>
+    <string name="orbit_net_blocked_reason">Orbit Proxy is not ready, so Orbit is offline: %1$s</string>
+    <string name="orbit_net_blocked">Orbit Proxy is not ready, so Orbit is offline</string>
+    <string name="orbit_net_direct_denied">%1$s can\'t be used while Orbit Proxy is on: it would go around the proxy. Turn the proxy off to use it.</string>
+    <string name="orbit_net_what_system_download">The system downloader</string>
+    <string name="orbit_net_bypass">This request tried to go around Orbit Proxy and was stopped</string>
+    <string name="orbit_net_no_dns">With Orbit Proxy on, names are not looked up directly: %1$s</string>
+    <string name="orbit_net_unsure">This request could not be kept on Orbit Proxy and was stopped</string>
+
+    <string name="orbit_net_web_unsupported">While Orbit Proxy is on, this phone\'s system web component can\'t be kept on the proxy, so web pages stay closed. Update Android System WebView, or turn Orbit Proxy off.</string>
+
+    <!-- Orbit Proxy: manager -->
+    <string name="orbit_proxy_msg_switching_module">Switching to the new proxy module</string>
+    <string name="orbit_proxy_msg_sub_address">The subscription address must start with http:// or https://</string>
+    <string name="orbit_proxy_msg_sub_not_ready">The proxy isn\'t working right now, and the subscription can only be downloaded through it. Import a profile file instead, or turn the proxy off and update.</string>
+    <string name="orbit_proxy_msg_sub_http">The subscription address answered %1$d</string>
+    <string name="orbit_proxy_msg_open_file">Couldn\'t open this file</string>
+    <string name="orbit_proxy_msg_no_module">The proxy module isn\'t installed</string>
+    <string name="orbit_proxy_msg_module_off">The proxy module is turned off</string>
+    <string name="orbit_proxy_msg_no_source">No subscription or profile yet</string>
+    <string name="orbit_proxy_msg_plan_unreadable">The saved rules can\'t be read. Set them again on the proxy page.</string>
+    <string name="orbit_proxy_msg_selection_unreadable">The saved node choices can\'t be read. So nothing goes direct by mistake, the proxy won\'t start. You can clear the node choices on the proxy page.</string>
+    <string name="orbit_proxy_msg_url_unpinned">Orbit can\'t keep the system\'s own connections on the proxy, so it stays offline rather than go direct</string>
+    <string name="orbit_proxy_msg_no_process">The proxy process didn\'t start</string>
+    <string name="orbit_proxy_msg_no_answer">The proxy didn\'t answer</string>
+    <string name="orbit_proxy_msg_probe_failed">The proxy failed its check</string>
+    <string name="orbit_proxy_msg_not_running">The proxy isn\'t running</string>
+    <string name="orbit_proxy_msg_failed">Failed</string>
+    <string name="orbit_proxy_msg_recovering">Something went wrong with the proxy; recovering</string>
+    <string name="orbit_proxy_msg_process_exited">The proxy process ended; recovering</string>
+
+    <string name="orbit_proxy_msg_save_failed">Couldn\'t save this setting, so nothing changed. Try again.</string>
+
+    <string name="orbit_proxy_msg_terminal_chroot">With Orbit Proxy on, all of the terminal\'s network goes through it, but chroot mode would bypass it, so the terminal did not start. Turn off chroot in the terminal settings, or turn off Orbit Proxy.</string>
+    <string name="orbit_proxy_msg_terminal_guard_missing">This build lacks the terminal\'s proxy component, so the terminal did not start (it never goes direct). Update Orbit, or turn off Orbit Proxy.</string>
+
+    <!-- Orbit Proxy: profile -->
+    <string name="orbit_proxy_msg_no_nodes">The subscription has no nodes</string>
+    <string name="orbit_proxy_msg_group_gone">%1$s: the group \"%2$s\" is gone, so these connections are blocked</string>
+    <string name="orbit_proxy_msg_bad_rule">The rule \"%1$s\" isn\'t valid and was skipped</string>
+    <string name="orbit_proxy_msg_rule">Rule \"%1$s\"</string>
+
+    <!-- Orbit Proxy: proxy process -->
+    <string name="orbit_proxy_msg_source_switch">The new subscription couldn\'t be put in place</string>
+    <string name="orbit_proxy_msg_source_kept">The new subscription can\'t be used (%1$s); the previous one stays</string>
+    <string name="orbit_proxy_msg_pick_replaced">%2$s, picked in %1$s, is not in the new subscription; %3$s is used instead</string>
+    <string name="orbit_proxy_msg_pick_gone">%2$s, picked in %1$s, is gone and no other node can take its place. The group refuses connections until you pick one</string>
+    <string name="orbit_proxy_msg_global_direct">Some connections would have gone direct; they go through %1$s instead</string>
+    <string name="orbit_proxy_msg_global_no_node">No proxy node can be used. Rather than go direct, the network stays closed. Try another subscription, or pick a node on the proxies page</string>
+    <string name="orbit_proxy_msg_provider_file">%1$s in the subscription reads a file on the phone, which Orbit does not support; it is skipped</string>
+    <string name="orbit_proxy_msg_pick_unsafe">Picking %1$s would send connections direct, so it was not picked. To go direct, pick DIRECT itself</string>
+    <string name="orbit_proxy_msg_source_large">The subscription is too large</string>
+    <string name="orbit_proxy_msg_source_empty">The subscription is empty</string>
+    <string name="orbit_proxy_msg_source_not_saved">The subscription couldn\'t be saved</string>
+    <string name="orbit_proxy_msg_source_unreadable">The subscription can\'t be read: %1$s</string>
+    <string name="orbit_proxy_msg_source_no_usable">The subscription has no nodes Orbit can use</string>
+    <string name="orbit_proxy_msg_module_load">The proxy module can\'t be loaded. Import the module file again (%1$s)</string>
+    <string name="orbit_proxy_msg_core_start">The proxy core didn\'t start (%1$d). Restart Orbit and try again</string>
+
+    <!-- Live2D -->
+    <string name="orbit_live2d_msg_open_zip">Couldn\'t open the model archive</string>
+    <string name="orbit_live2d_msg_zip_dir">The archive has a broken folder</string>
+    <string name="orbit_live2d_msg_pick_own_dir">Pick a folder that holds only the model</string>
+    <string name="orbit_live2d_msg_no_links">The model folder can\'t contain links</string>
+    <string name="orbit_live2d_msg_unsupported_file">Unsupported model file</string>
+    <string name="orbit_live2d_msg_pick_dir">Pick the model folder</string>
+    <string name="orbit_live2d_msg_read_dir">Couldn\'t read the model folder</string>
+    <string name="orbit_live2d_msg_bad_name">Invalid model file name</string>
+    <string name="orbit_live2d_msg_read_file">Couldn\'t read the model file: %1$s</string>
+    <string name="orbit_live2d_msg_make_dir">Couldn\'t create the model folder</string>
+    <string name="orbit_live2d_msg_no_model_json">No .model3.json file found</string>
+    <string name="orbit_live2d_msg_save">Couldn\'t save the model</string>
+    <string name="orbit_live2d_msg_too_many">The model has more than 4096 files</string>
+    <string name="orbit_live2d_msg_name_clash">Model file names clash</string>
+    <string name="orbit_live2d_msg_dir_clash">Model folders clash</string>
+    <string name="orbit_live2d_msg_duplicate">A model file appears twice</string>
+    <string name="orbit_live2d_msg_one_model">Import one model at a time: the archive may hold only one .model3.json</string>
+    <string name="orbit_live2d_msg_too_large">The model is larger than 200 MB unpacked</string>
+    <string name="orbit_live2d_msg_bad_path">Invalid model file path</string>
+    <string name="orbit_live2d_msg_outside">A file is outside the model folder</string>
+    <string name="orbit_live2d_msg_json_size">A model setting file has a wrong size: %1$s</string>
+    <string name="orbit_live2d_msg_missing_file">A model file is missing or empty: %1$s</string>
+    <string name="orbit_live2d_msg_bad_moc">Invalid moc3 file</string>
+    <string name="orbit_live2d_msg_texture_count">The model has a wrong number of textures</string>
+    <string name="orbit_live2d_msg_model_missing">This model can\'t be found; it may have been deleted</string>
+    <string name="orbit_live2d_msg_need_module">Install and turn on the Orbit Live2D module first</string>
+    <string name="orbit_live2d_msg_module_updated">The Live2D module was updated. Restart the app</string>
+    <string name="orbit_live2d_msg_module_off">The Orbit Live2D module is turned off</string>
+    <string name="orbit_live2d_msg_swap_failed">The Live2D picture couldn\'t be updated</string>
+    <string name="orbit_live2d_msg_load_failed">The Live2D model couldn\'t be loaded</string>
+    <string name="orbit_live2d_msg_texture_size">A model texture is too large or invalid: %1$s</string>
+    <string name="orbit_live2d_msg_texture_read">Couldn\'t read the texture: %1$s</string>
+    <string name="orbit_live2d_msg_texture_load">Couldn\'t load the texture: %1$s</string>
+    <string name="orbit_live2d_msg_init_module">Couldn\'t start the Live2D module</string>
+    <string name="orbit_live2d_msg_init_surface">Couldn\'t start the Live2D picture</string>
+    <string name="orbit_live2d_msg_bad_model">Couldn\'t read the model. Check the moc3 file and the Cubism version</string>
+    <string name="orbit_live2d_msg_bad_physics">The physics settings don\'t match the model</string>
+    <string name="orbit_live2d_msg_bad_pose">Couldn\'t read the model\'s pose settings</string>
+    <string name="orbit_live2d_msg_bad_count">A model setting has a wrong count: %1$s</string>
+    <string name="orbit_live2d_msg_bad_curve_type">Unknown motion curve type</string>
+    <string name="orbit_live2d_msg_bad_curve">A motion curve is incomplete</string>
+    <string name="orbit_live2d_msg_bad_motion">Couldn\'t play the motion: %1$s</string>
+</resources>

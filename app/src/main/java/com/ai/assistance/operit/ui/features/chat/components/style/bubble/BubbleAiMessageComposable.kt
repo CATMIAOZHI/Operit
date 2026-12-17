@@ -366,8 +366,8 @@ fun BubbleAiMessageComposable(
             if (section != ResponseMessageSection.HEADER) Box(modifier = Modifier.fillMaxWidth()) {
                 if (orbitVoiceOnly && inlineContent == null && !sharedCard) {
                     // Through the Markdown media renderer, so the chat search can still land on it.
-                    // At most 80% of the row, as words, so a narrow window still has its empty side.
-                    Box(Modifier.maxWidthFraction(0.8f)) {
+                    // At most as wide as words, so a narrow window still has its empty side.
+                    Box(Modifier.maxWidthFraction(com.ai.assistance.operit.ui.features.chat.components.ORBIT_BUBBLE_SHARE)) {
                         com.ai.assistance.operit.ui.common.markdown.MarkdownImageRenderer(
                             imageMarkdown = message.content.trim(),
                             contentColor = textColor,
@@ -380,7 +380,7 @@ fun BubbleAiMessageComposable(
                         contentDescription = "Image from AI",
                         modifier = Modifier
                             // In Orbit a wide picture leaves the same room on the right as words do.
-                            .then(if (orbitLook) Modifier.maxWidthFraction(0.8f) else Modifier)
+                            .then(if (orbitLook) Modifier.maxWidthFraction(com.ai.assistance.operit.ui.features.chat.components.ORBIT_BUBBLE_SHARE) else Modifier)
                             .heightIn(max = 80.dp)
                             .clip(RoundedCornerShape(16.dp)),
                         contentScale = ContentScale.Fit,
@@ -400,7 +400,7 @@ fun BubbleAiMessageComposable(
                                 if (orbitLook && timelineSlice == null && !sharedCard && inlineContent == null) {
                                     // An Orbit text reply leaves room on the right, like a message
                                     // from a person; replies holding a card keep the full width.
-                                    if (orbitHasCard) Modifier else Modifier.maxWidthFraction(0.8f)
+                                    if (orbitHasCard) Modifier else Modifier.maxWidthFraction(com.ai.assistance.operit.ui.features.chat.components.ORBIT_BUBBLE_SHARE)
                                 } else {
                                     Modifier
                                 }

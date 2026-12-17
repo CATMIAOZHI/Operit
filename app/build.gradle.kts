@@ -213,8 +213,8 @@ android {
         targetSdk = 34
         // Every stable release increments versionCode by one, including a baseline update.
         // Stable and dev must agree; see docs/agent/dev-to-main-promotion.md.
-        versionCode = 100222
-        versionName = "1.12.2-ry.42"
+        versionCode = 100223
+        versionName = "1.12.2-ry.43"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -396,15 +396,16 @@ tasks.withType<Test>().configureEach {
     // Read where Gradle keeps it, so the 150 MB jar is never copied.
     doFirst { systemProperty("robolectric.dependency.dir", androidAll.singleFile.parentFile.absolutePath) }
 }
+// Robolectric's native SQLite loads every file system on the classpath; the terminal's SFTP one
+// cannot start inside its sandbox, so any test opening a database failed. No unit test uses SFTP.
+configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
+    exclude(group = "org.apache.sshd", module = "sshd-sftp")
+}
 
 if (readmeShots == null) {
     // Ordinary test runs leave the picture classes out entirely.
     tasks.withType<Test>().configureEach { exclude("com/ai/assistance/operit/readme/**") }
 } else {
-    // Robolectric loads every file system on the classpath; the terminal's SFTP one cannot start there.
-    configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
-        exclude(group = "org.apache.sshd", module = "sshd-sftp")
-    }
     // DataStore 1.0 cannot save a settings file a second time on Windows (it renames over the old
     // copy); 1.1 replaces it. Only the picture run uses the newer one; the app keeps its own.
     configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {

@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.launch
 
 private const val CEFRIUM_TAG = "CefriumEngine"
 private const val HOT_RANGES_DIR = "cefrium/hot-ranges/"
@@ -192,7 +193,44 @@ internal object CefriumEngine : BrowserEngine {
     }
 
     fun profile(name: String): CefriumProfile =
-        if (name == BrowserProfiles.MAIN) CefriumProfile.getDefault() else CefriumProfile.get(name)
+        (if (name == BrowserProfiles.MAIN) CefriumProfile.getDefault() else CefriumProfile.get(name))
+            .also { followOrbitProxy(name, it) }
+
+    /** The proxy each profile was last given in this process ("" for none). */
+    private val proxyApplied = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val proxyWatched = AtomicBoolean(false)
+
+    /**
+     * With Orbit Proxy on, every profile uses only it (Chromium never falls back to direct from a
+     * fixed proxy), and WebRTC sends nothing outside it. With it off, a profile it was set on is
+     * cleared, since the setting is kept with the profile.
+     */
+    private fun followOrbitProxy(name: String, profile: CefriumProfile) {
+        val net = com.ai.assistance.operit.features.orbit.proxy.OrbitNet
+        val wanted = if (net.active) net.browserProxy().orEmpty() else ""
+        if (proxyApplied[name] == wanted) return
+        try {
+            if (wanted.isEmpty()) {
+                profile.clearProxy()
+            } else {
+                profile.setProxy(com.cefrium.CefriumProxyMode.FIXED, wanted)
+                profile.setWebRtcIpHandlingPolicy(com.cefrium.CefriumWebRtcIpPolicy.DISABLE_NON_PROXIED_UDP)
+            }
+            proxyApplied[name] = wanted
+        } catch (e: Exception) {
+            AppLogger.e(CEFRIUM_TAG, "Proxy not applied to $name", e)
+            // With the proxy on, a profile that could not be pinned to it opens no page.
+            if (wanted.isNotEmpty()) throw IllegalStateException("Orbit 代理开着，但浏览器没能接上代理，已停止打开网页", e)
+        }
+        // Profiles already open follow the proxy when it becomes ready or goes down.
+        if (net.active && proxyWatched.compareAndSet(false, true)) {
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                net.modeFlow.collect {
+                    proxyApplied.keys.toList().forEach { opened -> runCatching { profile(opened) } }
+                }
+            }
+        }
+    }
 
     override fun createPage(context: Context, profileName: String, desktop: Boolean): EngineBrowserPage {
         engineStarting.set(true)

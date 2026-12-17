@@ -377,6 +377,11 @@ class WebViewHandler(private val context: Context) {
                 }
 
                 // 处理常规下载
+                // 系统下载器在别的进程里联网，不走 Orbit 代理；代理开启时不交给它。
+                com.ai.assistance.operit.features.orbit.proxy.OrbitNet.directDenied(com.ai.assistance.operit.features.orbit.modules.OrbitModuleText.get(com.ai.assistance.operit.R.string.orbit_net_what_system_download))?.let { message ->
+                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                    return@DownloadListener
+                }
                 handleRegularDownload(url, userAgent, contentDisposition, mimetype, contentLength)
             } catch (e: Exception) {
                 AppLogger.e("WebViewHandler", "下载失败: ${e.message}", e)

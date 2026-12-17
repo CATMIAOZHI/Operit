@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -609,30 +610,53 @@ fun OrbitPickMark(picked: Boolean, label: String, onClick: () -> Unit) {
 
 /** QQ's "select to here": picks every message between the last one picked and this one. */
 @Composable
-fun OrbitSelectRangePill(onClick: () -> Unit) {
+fun OrbitSelectRangePill(onClick: () -> Unit, compact: Boolean = false) {
+    val text = stringResource(R.string.orbit_selection_range_here)
     // Only its own pill takes the tap; a bigger touch area would reach the mark above.
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.material3.LocalMinimumInteractiveComponentSize provides androidx.compose.ui.unit.Dp.Unspecified,
     ) {
         Surface(
             onClick = onClick,
-            shape = RoundedCornerShape(50),
+            shape = if (compact) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(50),
             color = MaterialTheme.colorScheme.secondaryContainer,
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = if (compact) Modifier.semantics { contentDescription = text } else Modifier,
         ) {
-            Text(
-                stringResource(R.string.orbit_selection_range_here),
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 64.dp).padding(horizontal = 6.dp, vertical = 4.dp),
-            )
+            if (compact) {
+                // The side beside a wide bubble is too narrow for the words: a small round button.
+                androidx.compose.material3.Icon(
+                    Icons.Default.UnfoldMore, null,
+                    Modifier.padding(4.dp).size(16.dp),
+                )
+            } else {
+                Text(
+                    text,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 64.dp).padding(horizontal = 6.dp, vertical = 4.dp),
+                )
+            }
         }
     }
 }
 
+/** The widest an Orbit bubble of words (the user's or Orbit's) gets, as a share of the row. */
+const val ORBIT_BUBBLE_SHARE = 0.9f
+
 /** The widest the empty side next to a picked message or bubble is used for its mark. */
 val ORBIT_PICK_SIDE = 76.dp
+
+/** The side a bubble of words leaves empty, where the mark of a picked message goes. */
+fun orbitPickSide(rowWidth: androidx.compose.ui.unit.Dp): androidx.compose.ui.unit.Dp =
+    minOf(rowWidth * (1f - ORBIT_BUBBLE_SHARE), ORBIT_PICK_SIDE)
+
+/** Below this the side shows "select to here" as a round button instead of words. */
+val ORBIT_PICK_WORDS_SIDE = 64.dp
+
+/** The narrowest side that still holds the mark and "select to here" under it. */
+val ORBIT_PICK_RANGE_SIDE = 28.dp
 
 /**
  * The bubble a jump from the chat search is looking for ([target], a piece key) and where it was
@@ -708,9 +732,10 @@ private fun androidx.compose.foundation.layout.BoxScope.OrbitPiecePickLayer(piec
             },
     )
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.matchParentSize()) {
-        val side = minOf(maxWidth * 0.2f, ORBIT_PICK_SIDE)
+        val side = orbitPickSide(maxWidth)
+        val compact = side < ORBIT_PICK_WORDS_SIDE
         // Words or a voice bar leave the side empty; "select to here" fits under the mark when tall enough.
-        val roomy = piece.summary == null && side >= 64.dp && maxHeight >= 52.dp
+        val roomy = piece.summary == null && side >= ORBIT_PICK_RANGE_SIDE && maxHeight >= 52.dp
         androidx.compose.runtime.SideEffect { if (pick.roomy[index] != roomy) pick.roomy[index] = roomy }
         val range = pick.rangeHere?.takeIf { pick.rangeAt == index }
         when {
@@ -718,15 +743,15 @@ private fun androidx.compose.foundation.layout.BoxScope.OrbitPiecePickLayer(piec
             piece.summary != null -> Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) { OrbitPickMark(picked, label, toggle) }
             // No bubble of the reply has room for both: the pill alone, the bubble still picked by a tap.
             range != null && pick.rangeAlone -> Box(Modifier.align(Alignment.CenterEnd).requiredWidth(side), contentAlignment = Alignment.Center) {
-                OrbitSelectRangePill(range)
+                OrbitSelectRangePill(range, compact)
             }
-            range != null && side >= 64.dp && maxHeight >= 52.dp -> Column(
+            range != null && side >= ORBIT_PICK_RANGE_SIDE && maxHeight >= 52.dp -> Column(
                 Modifier.align(Alignment.CenterEnd).requiredWidth(side),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
             ) {
                 OrbitPickMark(picked, label, toggle)
-                Box(Modifier.height(26.dp), contentAlignment = Alignment.Center) { OrbitSelectRangePill(range) }
+                Box(Modifier.height(26.dp), contentAlignment = Alignment.Center) { OrbitSelectRangePill(range, compact) }
             }
             else -> Box(Modifier.align(Alignment.CenterEnd).requiredWidth(side), contentAlignment = Alignment.Center) {
                 OrbitPickMark(picked, label, toggle)
@@ -865,7 +890,7 @@ object OrbitSpeech {
     val CARD_TOOLS = listOf(
         "orbit_vault", "orbit_file", "orbit_request_approval", "orbit_permission_card", "orbit_packages",
         "orbit_models", "orbit_components", "orbit_settings", "orbit_skills", "orbit_voice",
-        "orbit_channel", "orbit_soul", "orbit_mcp", "orbit_task", "orbit_connectors",
+        "orbit_channel", "orbit_soul", "orbit_mcp", "orbit_task", "orbit_connectors", "orbit_proxy",
     )
     // A tool result's opening tag is read once, up to its first `>`: a card tool's name, then a
     // success; or, for a sending tool stopped for the user's OK, an error carrying the approval card.

@@ -139,7 +139,7 @@ internal class HtmlVisualHost(context: Context) : FrameLayout(context) {
 }
 
 /** No JavascriptInterface is ever attached to generated content. */
-internal class OfflineCardWebView(context: Context) : WebView(context) {
+internal class OfflineCardWebView(context: Context) : com.ai.assistance.operit.features.orbit.proxy.OrbitWebView(context) {
     var document: String? = null
     var onContentHeight: (Int) -> Unit = {}
     var heightToken: String? = null

@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Orbit Proxy: network guard -->
+    <string name="orbit_net_starting">正在启动代理</string>
+    <string name="orbit_net_stopped">代理已停止</string>
+    <string name="orbit_net_blocked_reason">Orbit 代理未就绪，已停止联网：%1$s</string>
+    <string name="orbit_net_blocked">Orbit 代理未就绪，已停止联网</string>
+    <string name="orbit_net_direct_denied">Orbit 代理开启时不能使用%1$s：它会绕过代理直接联网。关闭代理后可用。</string>
+    <string name="orbit_net_what_system_download">系统下载</string>
+    <string name="orbit_net_bypass">Orbit 代理开启时，这个请求想绕过代理，已被拦下</string>
+    <string name="orbit_net_no_dns">Orbit 代理开启时不直接查询域名：%1$s</string>
+    <string name="orbit_net_unsure">Orbit 代理开启时，这个请求无法确保走代理，已被拦下</string>
+
+    <string name="orbit_net_web_unsupported">开着 Orbit 代理时，这台手机的系统网页组件没法只走代理，所以网页先不打开。可以更新「Android System WebView」，或者关掉 Orbit 代理。</string>
+
+    <!-- Orbit Proxy: manager -->
+    <string name="orbit_proxy_msg_switching_module">正在换用新的代理模块</string>
+    <string name="orbit_proxy_msg_sub_address">订阅地址要以 http:// 或 https:// 开头</string>
+    <string name="orbit_proxy_msg_sub_not_ready">代理现在没在正常工作，订阅只能通过代理下载，所以先不下载。可以改用「导入配置文件」，或先关掉代理再更新。</string>
+    <string name="orbit_proxy_msg_sub_http">订阅地址返回 %1$d</string>
+    <string name="orbit_proxy_msg_open_file">打不开这个文件</string>
+    <string name="orbit_proxy_msg_no_module">还没有安装代理模块</string>
+    <string name="orbit_proxy_msg_module_off">代理模块已停用</string>
+    <string name="orbit_proxy_msg_no_source">还没有订阅或配置</string>
+    <string name="orbit_proxy_msg_plan_unreadable">保存的分流规则读不出来，请在网络代理页重新设置</string>
+    <string name="orbit_proxy_msg_selection_unreadable">保存的节点选择读不出来。为了不误走直连，代理先不启动。可以在网络代理页清除节点选择。</string>
+    <string name="orbit_proxy_msg_url_unpinned">Orbit 没法让系统自带的网络连接只走代理，为了不直连，先不联网</string>
+    <string name="orbit_proxy_msg_no_process">代理进程没有启动</string>
+    <string name="orbit_proxy_msg_no_answer">代理没有回应</string>
+    <string name="orbit_proxy_msg_probe_failed">代理没有通过检查</string>
+    <string name="orbit_proxy_msg_not_running">代理没有运行</string>
+    <string name="orbit_proxy_msg_failed">失败</string>
+    <string name="orbit_proxy_msg_recovering">代理出了问题，正在恢复</string>
+    <string name="orbit_proxy_msg_process_exited">代理进程退出了，正在恢复</string>
+
+    <string name="orbit_proxy_msg_save_failed">没能保存这个设置，什么都没改。请再试一次。</string>
+
+    <string name="orbit_proxy_msg_terminal_chroot">Orbit 代理开着时，终端里的所有联网都要走代理，但 chroot 模式绕开了它，所以终端没有启动。请在终端设置里关掉 chroot，或者关掉 Orbit 代理。</string>
+    <string name="orbit_proxy_msg_terminal_guard_missing">这个版本缺少终端的代理组件，终端没有启动（不会改成直连）。请更新 Orbit，或者关掉 Orbit 代理。</string>
+
+    <!-- Orbit Proxy: profile -->
+    <string name="orbit_proxy_msg_no_nodes">订阅里没有节点</string>
+    <string name="orbit_proxy_msg_group_gone">%1$s：分组「%2$s」已经不在了，先拦下这些连接</string>
+    <string name="orbit_proxy_msg_bad_rule">规则「%1$s」写得不对，已跳过</string>
+    <string name="orbit_proxy_msg_rule">规则「%1$s」</string>
+
+    <!-- Orbit Proxy: proxy process -->
+    <string name="orbit_proxy_msg_source_switch">新的订阅没能换上</string>
+    <string name="orbit_proxy_msg_source_kept">新的订阅用不了（%1$s），继续用之前的</string>
+    <string name="orbit_proxy_msg_pick_replaced">「%1$s」里原来选的「%2$s」在新订阅里没有了，已改用「%3$s」</string>
+    <string name="orbit_proxy_msg_pick_gone">「%1$s」里原来选的「%2$s」没有了，也没有别的节点可用。这个组先不联网，请重新选一个</string>
+    <string name="orbit_proxy_msg_global_direct">有些连接原本会直连，已改走「%1$s」</string>
+    <string name="orbit_proxy_msg_global_no_node">没有能用的代理节点。为了不直连，先断网了。可以换个订阅，或在代理页选一个节点</string>
+    <string name="orbit_proxy_msg_provider_file">订阅里的「%1$s」要读手机上的本地文件，Orbit 不支持，已跳过</string>
+    <string name="orbit_proxy_msg_pick_unsafe">选「%1$s」会让连接直连，所以没有选上。要直连的话，直接选 DIRECT</string>
+    <string name="orbit_proxy_msg_source_large">订阅太大了</string>
+    <string name="orbit_proxy_msg_source_empty">订阅是空的</string>
+    <string name="orbit_proxy_msg_source_not_saved">订阅没能保存</string>
+    <string name="orbit_proxy_msg_source_unreadable">订阅读不出来：%1$s</string>
+    <string name="orbit_proxy_msg_source_no_usable">订阅里没有 Orbit 能用的节点</string>
+    <string name="orbit_proxy_msg_module_load">代理模块加载不了，请重新导入模块文件（%1$s）</string>
+    <string name="orbit_proxy_msg_core_start">代理内核没能启动（%1$d），请重启 Orbit 再试</string>
+
+    <!-- Live2D -->
+    <string name="orbit_live2d_msg_open_zip">无法打开模型压缩包</string>
+    <string name="orbit_live2d_msg_zip_dir">压缩包目录异常</string>
+    <string name="orbit_live2d_msg_pick_own_dir">请选择独立的模型目录</string>
+    <string name="orbit_live2d_msg_no_links">模型目录不能包含符号链接</string>
+    <string name="orbit_live2d_msg_unsupported_file">不支持的模型文件</string>
+    <string name="orbit_live2d_msg_pick_dir">请选择模型文件夹</string>
+    <string name="orbit_live2d_msg_read_dir">无法读取模型目录</string>
+    <string name="orbit_live2d_msg_bad_name">模型文件名无效</string>
+    <string name="orbit_live2d_msg_read_file">无法读取模型文件：%1$s</string>
+    <string name="orbit_live2d_msg_make_dir">无法创建模型目录</string>
+    <string name="orbit_live2d_msg_no_model_json">找不到 .model3.json 文件</string>
+    <string name="orbit_live2d_msg_save">无法保存模型</string>
+    <string name="orbit_live2d_msg_too_many">模型文件数量超过 4096</string>
+    <string name="orbit_live2d_msg_name_clash">模型文件名冲突</string>
+    <string name="orbit_live2d_msg_dir_clash">模型目录冲突</string>
+    <string name="orbit_live2d_msg_duplicate">模型文件重复</string>
+    <string name="orbit_live2d_msg_one_model">请一次导入一个模型，压缩包中只能有一个 .model3.json</string>
+    <string name="orbit_live2d_msg_too_large">模型解压后超过 200 MB</string>
+    <string name="orbit_live2d_msg_bad_path">模型文件路径无效</string>
+    <string name="orbit_live2d_msg_outside">文件不在模型目录中</string>
+    <string name="orbit_live2d_msg_json_size">模型配置文件大小异常：%1$s</string>
+    <string name="orbit_live2d_msg_missing_file">模型文件缺失或为空：%1$s</string>
+    <string name="orbit_live2d_msg_bad_moc">无效的 moc3 文件</string>
+    <string name="orbit_live2d_msg_texture_count">模型纹理数量异常</string>
+    <string name="orbit_live2d_msg_model_missing">找不到这个模型，可能已经删除</string>
+    <string name="orbit_live2d_msg_need_module">请先安装并启用 Orbit Live2D 模块</string>
+    <string name="orbit_live2d_msg_module_updated">Live2D 模块已更新，请重启应用</string>
+    <string name="orbit_live2d_msg_module_off">Orbit Live2D 模块已停用</string>
+    <string name="orbit_live2d_msg_swap_failed">Live2D 画面更新失败</string>
+    <string name="orbit_live2d_msg_load_failed">Live2D 模型加载失败</string>
+    <string name="orbit_live2d_msg_texture_size">模型纹理尺寸过大或格式无效：%1$s</string>
+    <string name="orbit_live2d_msg_texture_read">无法读取纹理：%1$s</string>
+    <string name="orbit_live2d_msg_texture_load">无法加载纹理：%1$s</string>
+    <string name="orbit_live2d_msg_init_module">无法初始化 Live2D 模块</string>
+    <string name="orbit_live2d_msg_init_surface">无法初始化 Live2D 画面</string>
+    <string name="orbit_live2d_msg_bad_model">无法读取模型，请检查 moc3 文件和 Cubism 版本</string>
+    <string name="orbit_live2d_msg_bad_physics">物理参数与模型不匹配</string>
+    <string name="orbit_live2d_msg_bad_pose">无法读取模型姿势配置</string>
+    <string name="orbit_live2d_msg_bad_count">模型配置数量异常：%1$s</string>
+    <string name="orbit_live2d_msg_bad_curve_type">未知的动作曲线类型</string>
+    <string name="orbit_live2d_msg_bad_curve">模型动作曲线不完整</string>
+    <string name="orbit_live2d_msg_bad_motion">无法播放动作：%1$s</string>
+</resources>

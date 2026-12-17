@@ -255,8 +255,8 @@ fun BubbleUserMessageComposable(
                 horizontalArrangement = Arrangement.End
             ) {
                 Surface(
-                    // In Orbit no wider than the bubble under it (80%), leaving the same empty side.
-                    modifier = if (orbitLook) Modifier.fillMaxWidth(0.8f) else Modifier.padding(start = 32.dp),
+                    // In Orbit no wider than the bubble under it, leaving the same empty side.
+                    modifier = if (orbitLook) Modifier.fillMaxWidth(com.ai.assistance.operit.ui.features.chat.components.ORBIT_BUBBLE_SHARE) else Modifier.padding(start = 32.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     shape = RoundedCornerShape(8.dp, 8.dp, 2.dp, 8.dp)
                 ) {
@@ -432,7 +432,7 @@ fun BubbleUserMessageComposable(
 
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 // Orbit keeps the user's bubbles from reaching across to the left edge.
-                val maxBubbleWidth = if (orbitLook) maxWidth * 0.8f else maxWidth
+                val maxBubbleWidth = if (orbitLook) maxWidth * com.ai.assistance.operit.ui.features.chat.components.ORBIT_BUBBLE_SHARE else maxWidth
                 val bubbleShape =
                     if (bubbleRoundedCornersEnabled) {
                         RoundedCornerShape(20.dp, 4.dp, 20.dp, 20.dp)

@@ -272,7 +272,7 @@ private fun ReadOnlyHtmlWebView(
 ) {
     AndroidView(
         factory = { androidContext ->
-            WebView(androidContext).apply {
+            com.ai.assistance.operit.features.orbit.proxy.OrbitWebView(androidContext).apply {
                 installDocumentPreviewTouchInterceptor()
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true

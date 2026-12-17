@@ -245,6 +245,9 @@
     <string name="orbit_page_card_mcp_title">MCP settings</string>
     <string name="orbit_page_card_mcp_sub">Add, edit or switch MCP servers on and off</string>
     <string name="orbit_page_card_mcp_open">Open MCP settings</string>
+    <string name="orbit_page_card_proxy_title">Network proxy</string>
+    <string name="orbit_page_card_proxy_sub">Turn the proxy on or off, add subscriptions, DNS and backups</string>
+    <string name="orbit_page_card_proxy_open">Open network proxy</string>
     <string name="orbit_page_card_connectors_title">Connectors</string>
     <string name="orbit_page_card_connectors_sub">Connect mail, calendar and other services</string>
     <string name="orbit_page_card_connectors_open">Connect</string>

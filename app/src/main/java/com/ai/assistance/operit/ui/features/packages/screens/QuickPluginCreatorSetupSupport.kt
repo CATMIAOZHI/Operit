@@ -82,7 +82,7 @@ private fun downloadSandboxPackageDevInstallScript(context: Context): File {
     scriptFile.parentFile?.mkdirs()
 
     val connection =
-        (URL(DistributionConfig.EXECUTABLE_INSTALLER_URL).openConnection() as HttpURLConnection).apply {
+        (com.ai.assistance.operit.features.orbit.proxy.OrbitNet.openConnection(URL(DistributionConfig.EXECUTABLE_INSTALLER_URL)) as HttpURLConnection).apply {
             connectTimeout = 20_000
             readTimeout = 30_000
             doInput = true

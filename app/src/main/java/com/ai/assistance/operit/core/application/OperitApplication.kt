@@ -141,6 +141,10 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
         // The browser engine's page and GPU processes run this class too; the app has nothing to
         // do there, and the page ones are sandboxed and crash on most of it (registerReceiver).
         if (isEngineChildProcess()) return
+        // Orbit Proxy's own process only runs the proxy core; it must reach the network itself.
+        if (currentProcessName()?.endsWith(":proxy") == true) return
+        // With Orbit Proxy on, nothing may go out before it works: decided before anything else runs.
+        com.ai.assistance.operit.features.orbit.proxy.OrbitProxyManager.init(this, isMainAppProcess())
         val startTime = System.currentTimeMillis()
         appStartupTimeMs = startTime
         instance = this
@@ -817,6 +821,14 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
         if (isEngineChildProcess()) {
             super.attachBaseContext(base)
             return
+        }
+        // With Orbit Proxy on, the network is guarded before anything else of the app runs (its
+        // content providers start before onCreate). The proxy's own process is never guarded.
+        if (currentProcessName()?.endsWith(":proxy") != true &&
+            com.ai.assistance.operit.features.orbit.proxy.OrbitProxySettings.isEnabled(base)
+        ) {
+            com.ai.assistance.operit.features.orbit.modules.OrbitModuleText.bind(base)
+            com.ai.assistance.operit.features.orbit.proxy.OrbitNet.guard()
         }
         // Records written while attaching (the language below) would otherwise find no log file and
         // mark the whole run's log as incomplete.

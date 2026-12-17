@@ -682,7 +682,7 @@ fun WorkspaceManager(
                         key(workspacePath, workspaceEnv) {
                             AndroidView(
                                     factory = { androidContext ->
-                                        WebView(androidContext).apply {
+                                        com.ai.assistance.operit.features.orbit.proxy.OrbitWebView(androidContext).apply {
                                             installWorkspaceTouchInterceptor()
                                             webViewHandler.configureWebView(
                                                 this,
@@ -726,7 +726,7 @@ fun WorkspaceManager(
                             key(workspacePath, workspaceEnv, commandPreviewUrl) {
                                 AndroidView(
                                     factory = { androidContext ->
-                                        WebView(androidContext).apply {
+                                        com.ai.assistance.operit.features.orbit.proxy.OrbitWebView(androidContext).apply {
                                             installWorkspaceTouchInterceptor()
                                             commandPreviewHandler.configureWebView(
                                                 this,
@@ -898,7 +898,7 @@ fun WorkspaceManager(
                             fileInfo.isHtml && isPreviewMode -> {
                                 AndroidView(
                                         factory = { context ->
-                                            WebView(context).apply {
+                                            com.ai.assistance.operit.features.orbit.proxy.OrbitWebView(context).apply {
                                                 installWorkspaceTouchInterceptor()
                                                 webViewHandler.configureWebView(this, WebViewHandler.WebViewMode.WORKSPACE, "workspace_file_preview_${fileInfo.path}")
                                             }
