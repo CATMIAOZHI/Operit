@@ -34,7 +34,7 @@ class OrbitProxyProfileTest {
     fun unmatchedAddressesGoToTheDefaultGroupAndEmptyGroupsRefuse() {
         val built = OrbitProxyProfile.build(subscription, OrbitProxyPlan(), 20000, 20001, users)
         // The default group takes what no rule matched; what every rule passes over is refused at the end.
-        assertEquals(listOf("MATCH,Auto", OrbitProxyProfile.FINAL_RULE), rules(built.profile).takeLast(2))
+        assertEquals(listOf("MATCH,Auto", "MATCH,REJECT"), rules(built.profile).takeLast(2))
         built.profile["proxy-groups"]!!.jsonArray.forEach {
             assertEquals("REJECT", it.jsonObject["empty-fallback"]!!.jsonPrimitive.content)
         }
@@ -97,7 +97,7 @@ class OrbitProxyProfileTest {
         assertEquals(listOf("Orbit", "GLOBAL"), groups.map { it["name"]!!.jsonPrimitive.content })
         val group = groups.first()
         assertEquals(JsonPrimitive("Orbit"), group["name"])
-        assertEquals(listOf("MATCH,Orbit", OrbitProxyProfile.FINAL_RULE), rules(built.profile).takeLast(2))
+        assertEquals(listOf("MATCH,Orbit", "MATCH,REJECT"), rules(built.profile).takeLast(2))
     }
 
     @Test(expected = OrbitProxyProfile.Invalid::class)
