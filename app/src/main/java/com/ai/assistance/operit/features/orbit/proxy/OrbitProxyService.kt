@@ -36,6 +36,10 @@ data class OrbitProxyStart(
     val selection: Map<String, String> = emptyMap(),
     val generation: Long,
     val appVersion: String = "",
+    /** What the profile in use adds: its rules, nodes, groups and script. */
+    val extras: OrbitProfileExtras = OrbitProfileExtras(),
+    /** With a new profile waiting: what the one running before it adds, should it run on instead. */
+    val keptExtras: OrbitProfileExtras? = null,
 )
 
 /**
@@ -83,7 +87,7 @@ object OrbitProxyEngine {
                 applied.fallback?.let { put("fallback", it) }
             }
         } catch (e: Throwable) {
-            Log.e(TAG, "start failed", e)
+            Log.e(TAG, "start failed: ${e.javaClass.simpleName}")
             lastError = e.message ?: e.javaClass.simpleName
             buildJsonObject {
                 put("ok", false)
@@ -109,6 +113,8 @@ object OrbitProxyEngine {
             })
             initialized = true
         }
+        appContext = context.applicationContext
+        OrbitProxyFeeds.attach(client, home)
         val next = File(home, NEXT)
         val source = File(home, start.source)
         if (!next.isFile) return applySource(client, home, source, start) to null
@@ -119,10 +125,11 @@ object OrbitProxyEngine {
         } catch (e: Throwable) {
             // With nothing before it, a broken new subscription stops the start and says why.
             if (!source.isFile) throw e
-            Log.w(TAG, "new subscription not used", e)
+            Log.w(TAG, "new subscription not used: ${e.javaClass.simpleName}")
             next.delete()
             val kept = OrbitModuleText.get(R.string.orbit_proxy_msg_source_kept, e.message.orEmpty())
-            val applied = applySource(client, home, source, start)
+            // The one before runs on as it was: with its own rules, nodes and script.
+            val applied = applySource(client, home, source, start.copy(extras = start.keptExtras ?: OrbitProfileExtras()))
             Applied(listOf(kept) + applied.warnings, applied.fallback) to "kept"
         }
     }
@@ -131,16 +138,24 @@ object OrbitProxyEngine {
     private class Applied(val warnings: List<String>, val fallback: String?)
 
     private fun applySource(client: ConcordClient, home: File, file: File, start: OrbitProxyStart): Applied {
-        val config = readSource(client, file)
+        val config = start.extras.script.takeIf { it.isNotBlank() }?.let { runScript(it, readSource(client, file)) }
+            ?: readSource(client, file)
         val probePort = start.probePort.takeIf { it > 0 } ?: (start.webPort + 1)
-        val built = OrbitProxyProfile.build(config, start.plan, start.port, start.webPort, start.users, probePort)
+        val built = OrbitProxyProfile.build(config, start.plan, start.port, start.webPort, start.users, probePort, start.extras)
         val profile = File(home, PROFILE)
         profile.writeText(built.profile.toString())
+        lastOverlay = built.overlay
         val applied = client.call("config.apply", buildJsonObject {
             // Concord opens a caller's path as given: relative ones would be read from "/", not its home.
             put("profile", buildJsonObject { put("path", profile.absolutePath) })
             put("overlay", built.overlay)
             put("selection", JsonObject(start.selection.mapValues { JsonPrimitive(it.value) }))
+            if (start.plan.mitm.enabled && start.plan.mitm.capture) {
+                put("options", buildJsonObject {
+                    put("testUrl", "https://www.gstatic.com/generate_204")
+                    put("mitmCapture", true)
+                })
+            }
         }, 120_000)
         val state = runCatching { client.snapshot("engine.state") }.getOrNull()
         if (!engineRunning(state)) client.call("engine.start", buildJsonObject {}, 60_000)
@@ -177,6 +192,89 @@ object OrbitProxyEngine {
     }
 
     private val GEO_FILES = listOf("GEOIP.metadb", "GEOSITE.dat")
+
+    /** The overlay of the profile running, for the preview (its passwords hidden there). */
+    @Volatile private var lastOverlay: JsonObject? = null
+
+    /**
+     * Runs the profile's script over [config] (FlClash's override script): `main(config)` returns
+     * the config to use. One that fails, takes too long or returns no object stops the start, so
+     * the proxy never runs a profile other than the one asked for.
+     */
+    private fun runScript(script: String, config: JsonObject): JsonObject {
+        val engine = com.ai.assistance.operit.core.tools.javascript.OperitQuickJsEngine()
+        val watchdog = Thread {
+            try { Thread.sleep(SCRIPT_TIMEOUT_MS); engine.interrupt() } catch (_: InterruptedException) {}
+        }.apply { isDaemon = true; start() }
+        try {
+            val program = "(function(){\n$script\n;if (typeof main !== 'function') throw new Error('main(config) is missing');" +
+                "var out = main(JSON.parse(${JsonPrimitive(config.toString())}));" +
+                "if (out === null || typeof out !== 'object' || Array.isArray(out)) throw new Error('main(config) did not return an object');" +
+                "return JSON.stringify(out);})()"
+            val text = engine.evaluate<Any>(program, "orbit-override.js")?.toString()
+                ?: throw OrbitProxyProfile.Invalid(OrbitModuleText.get(R.string.orbit_proxy_msg_script_failed, "null"))
+            return Json.parseToJsonElement(text) as? JsonObject
+                ?: throw OrbitProxyProfile.Invalid(OrbitModuleText.get(R.string.orbit_proxy_msg_script_failed, "not an object"))
+        } catch (e: OrbitProxyProfile.Invalid) {
+            throw e
+        } catch (e: Throwable) {
+            throw OrbitProxyProfile.Invalid(OrbitModuleText.get(R.string.orbit_proxy_msg_script_failed, (e.message ?: e.javaClass.simpleName).take(200)))
+        } finally {
+            watchdog.interrupt()
+            runCatching { engine.close() }
+        }
+    }
+
+    private const val SCRIPT_TIMEOUT_MS = 5_000L
+
+    /** What Orbit gave Concord, as one profile (FlClash's preview), with its passwords hidden. */
+    private fun preview(client: ConcordClient, home: File): JsonObject {
+        val overlay = lastOverlay ?: throw IllegalStateException("The proxy is not running")
+        val hidden = JsonObject(overlay.mapValues { (key, value) ->
+            when (key) {
+                "authentication" -> JsonArray((value as? JsonArray).orEmpty().map { entry ->
+                    JsonPrimitive(((entry as? JsonPrimitive)?.contentOrNull ?: "").substringBefore(':') + ":******")
+                })
+                "listeners" -> JsonArray((value as? JsonArray).orEmpty().map { listener ->
+                    val o = listener as? JsonObject ?: return@map listener
+                    val users = (o["users"] as? JsonArray).orEmpty().map { user ->
+                        (user as? JsonObject)?.let { JsonObject(it + ("password" to JsonPrimitive("******"))) } ?: user
+                    }
+                    JsonObject(o + ("users" to JsonArray(users)))
+                })
+                else -> value
+            }
+        })
+        val built = client.call("profile.build", buildJsonObject {
+            put("profile", buildJsonObject { put("path", File(home, PROFILE).absolutePath) })
+            put("overlay", hidden)
+        }, 60_000) as? JsonObject
+        return buildJsonObject { put("text", maskSecrets((built?.get("text") as? JsonPrimitive)?.contentOrNull.orEmpty())) }
+    }
+
+    /** Keys whose values are secrets in a Clash profile (nodes, groups, providers, listeners). */
+    private val SECRET_KEYS = listOf(
+        "password", "passwd", "uuid", "private-key", "pre-shared-key", "psk", "auth", "auth-str", "auth_str",
+        "auth-password", "obfs-password", "token", "secret", "short-id", "public-key", "key", "private-key-passphrase",
+        "username", "user", "authorization", "proxy-authorization", "cookie", "x-api-key", "api-key",
+    ).joinToString("|") { Regex.escape(it) }
+
+    /** As FlClash's preview never shows: every secret value, a URL's login and its query, as asterisks. */
+    internal fun maskSecrets(text: String): String {
+        var out = text
+        // "key: value" in block style, and "key: value" inside { } flow style.
+        out = Regex("""(?im)^([ \t]*(?:-[ \t]+)?["']?(?:$SECRET_KEYS)["']?[ \t]*:[ \t]*)(?![|>][ \t]*$)(\S.*?)(,?)[ \t]*$""").replace(out) { it.groupValues[1] + "\"******\"" + it.groupValues[3] }
+        out = Regex("""(?i)([{,]\s*["']?(?:$SECRET_KEYS)["']?\s*:\s*)("[^"]*"|'[^']*'|[^,}\s]+)""").replace(out) { it.groupValues[1] + "\"******\"" }
+        // A login in a URL, and what a URL carries after "?" (subscription tokens and the like).
+        out = Regex("""(?i)([a-z][a-z0-9+.-]*://)[^/\s@"']+@""").replace(out) { it.groupValues[1] + "******@" }
+        // Of a URL only its host shows: a subscription's token may be in its path as well as its query.
+        out = Regex("""(?i)(https?://[^/\s"'?#]+)[/?#][^\s"',}]*""").replace(out) { it.groupValues[1] + "/******" }
+        // Headers written inline: "Authorization: Bearer …", and Concord's rewrites
+        // ("header-add Authorization Bearer …", "header-replace Cookie …").
+        out = Regex("""(?i)\b(authorization|proxy-authorization|cookie|set-cookie|x-api-key|api-key)([ \t]*[:=][ \t]*|[ \t]+)[^\n,}"']+""")
+            .replace(out) { it.groupValues[1] + it.groupValues[2] + "******" }
+        return out
+    }
 
     /** What subscriptions are asked with, so they answer with a Clash profile. */
     const val USER_AGENT = "clash.meta FlClash/v0.9.6 Orbit"
@@ -246,9 +344,13 @@ object OrbitProxyEngine {
         val c = client ?: throw IllegalStateException("The proxy is not running")
         buildJsonObject {
             put("ok", true)
-            // The page reads the speed now and then: the stream's first sample, then it ends.
-            put("result", if (method in SNAPSHOTS) c.snapshot(method, params as? JsonObject ?: JsonObject(emptyMap()), timeoutMs)
-                else c.call(method, params, timeoutMs))
+            put("result", when {
+                // Orbit's own: what the proxy process kept of the core's streams.
+                method.startsWith("orbit.") -> local(c, method, params as? JsonObject ?: JsonObject(emptyMap()))
+                // The page reads the speed now and then: the stream's first sample, then it ends.
+                method in SNAPSHOTS -> c.snapshot(method, params as? JsonObject ?: JsonObject(emptyMap()), timeoutMs)
+                else -> c.call(method, params, timeoutMs)
+            })
         }
     } catch (e: Throwable) {
         buildJsonObject {
@@ -256,6 +358,21 @@ object OrbitProxyEngine {
             put("error", e.message ?: e.javaClass.simpleName)
         }
     }
+
+    private fun local(client: ConcordClient, method: String, params: JsonObject): JsonElement {
+        fun after() = (params["after"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0L
+        return when (method) {
+            "orbit.logs" -> OrbitProxyFeeds.logs(after())
+            "orbit.dns" -> OrbitProxyFeeds.dns(after())
+            "orbit.clearLogs" -> { OrbitProxyFeeds.clearLogs(); JsonObject(emptyMap()) }
+            "orbit.clearDns" -> { OrbitProxyFeeds.clearDns(); JsonObject(emptyMap()) }
+            "orbit.usage" -> { OrbitProxyFeeds.collectUsage(); JsonObject(emptyMap()) }
+            "orbit.preview" -> preview(client, home(appContext ?: throw IllegalStateException("The proxy is not running")))
+            else -> throw IllegalArgumentException("Unknown $method")
+        }
+    }
+
+    @Volatile private var appContext: Context? = null
 
     fun status(): JsonObject = buildJsonObject {
         put("running", running && client?.closed == false)
@@ -267,7 +384,7 @@ object OrbitProxyEngine {
     private fun JsonArray?.orEmpty(): List<JsonElement> = this ?: emptyList()
 
     /** Stream methods the page may read once: their first answer, `{"snapshot": ...}`. */
-    private val SNAPSHOTS = setOf("traffic.watch")
+    private val SNAPSHOTS = setOf("traffic.watch", "connection.watch", "engine.state")
 }
 
 /** The `:proxy` process's bound service; only this app can bind it. */

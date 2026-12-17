@@ -19,6 +19,12 @@ class OrbitProxySettings private constructor(context: Context) {
     /** Saves the switch to disk; false when it could not be written (nothing changed then). */
     fun saveEnabled(value: Boolean): Boolean = commitOrRestore("enabled") { it.putBoolean("enabled", value) }
 
+    /** A restore of a backup began and has not finished: the proxy stays closed until it does. */
+    val restorePending: Boolean get() = prefs.getBoolean(RESTORE_PENDING, false)
+
+    fun saveRestorePending(value: Boolean): Boolean =
+        commitOrRestore(RESTORE_PENDING) { if (value) it.putBoolean(RESTORE_PENDING, true) else it.remove(RESTORE_PENDING) }
+
     /**
      * Writes [key] and waits for the disk. A failed write already changed the value in memory
      * (and the next write of anything would carry it to disk), so the value before, exactly as
@@ -67,6 +73,55 @@ class OrbitProxySettings private constructor(context: Context) {
     var profileLabel: String
         get() = prefs.getString("profile_label", "").orEmpty()
         set(value) { prefs.edit().putString("profile_label", value.trim()).commit() }
+
+    /** The library's profile ([OrbitProxyLibrary]) the subscription above is; empty before the library. */
+    val activeProfileId: String
+        get() = prefs.getString(PROFILE_ID, "").orEmpty()
+
+    fun setActiveProfileId(id: String) {
+        prefs.edit().putString(PROFILE_ID, id).commit()
+    }
+
+    /** While a new profile waits to run: the one it replaces (whose file still runs until then). */
+    val previousProfileId: String?
+        get() = if (prefs.contains(PREV_URL)) prefs.getString(PREV_ID, "").orEmpty() else null
+
+    // The page's own choices (FlClash's proxies and dashboard settings); they change nothing the proxy runs.
+    var hideTimeoutNodes: Boolean
+        get() = prefs.getBoolean("ui_hide_timeout", false)
+        set(value) { prefs.edit().putBoolean("ui_hide_timeout", value).apply() }
+    var delayTimeoutMs: Int
+        get() = prefs.getInt("ui_delay_timeout", 5000)
+        set(value) { prefs.edit().putInt("ui_delay_timeout", value.coerceIn(1000, 20000)).apply() }
+    var delayTestUrl: String
+        get() = prefs.getString("ui_delay_url", "").orEmpty()
+        set(value) { prefs.edit().putString("ui_delay_url", value.trim()).apply() }
+    var nodeColumns: Int
+        get() = prefs.getInt("ui_columns", 2)
+        set(value) { prefs.edit().putInt("ui_columns", value.coerceIn(1, 3)).apply() }
+    var compactCards: Boolean
+        get() = prefs.getBoolean("ui_compact", false)
+        set(value) { prefs.edit().putBoolean("ui_compact", value).apply() }
+    /** The dashboard's cards, in order; a missing one is hidden. Empty: FlClash's default set. */
+    var dashboardCards: List<String>
+        get() = prefs.getString("ui_dash_cards", null)?.split(',')?.filter { it.isNotBlank() } ?: emptyList()
+        set(value) { prefs.edit().putString("ui_dash_cards", value.joinToString(",")).apply() }
+    val dashboardCardsSet: Boolean get() = prefs.contains("ui_dash_cards")
+
+    /** Wi-Fi names on which Orbit goes direct (FlClash's on-demand rule, the other way round). */
+    var wifiExceptions: List<String>
+        get() = prefs.getString("wifi_direct", "").orEmpty().split('\n').filter { it.isNotBlank() }
+        set(value) { prefs.edit().putString("wifi_direct", value.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("\n")).commit() }
+
+    var webDavUrl: String
+        get() = prefs.getString("webdav_url", "").orEmpty()
+        set(value) { prefs.edit().putString("webdav_url", value.trim()).apply() }
+    var webDavUser: String
+        get() = prefs.getString("webdav_user", "").orEmpty()
+        set(value) { prefs.edit().putString("webdav_user", value).apply() }
+    var webDavPassword: String
+        get() = prefs.getString("webdav_password", "").orEmpty()
+        set(value) { prefs.edit().putString("webdav_password", value).apply() }
 
     var plan: OrbitProxyPlan
         get() = prefs.getString("plan", null)?.let { runCatching { json.decodeFromString(OrbitProxyPlan.serializer(), it) }.getOrNull() }
@@ -181,19 +236,20 @@ class OrbitProxySettings private constructor(context: Context) {
      * shown with its [url] (empty for a file), [info] and [label]. The address, usage, name and
      * time of the one running are kept aside (once, however many wait after it) for [sourceKept].
      */
-    fun saveSource(bytes: ByteArray, url: String, info: String, label: String) {
+    fun saveSource(bytes: ByteArray, url: String, info: String, label: String, profileId: String = activeProfileId) {
         if (!prefs.contains(PREV_URL)) {
             prefs.edit().putString(PREV_URL, subscriptionUrl).putString(PREV_INFO, subscriptionInfo)
-                .putString(PREV_LABEL, profileLabel).putLong(PREV_AT, sourceUpdatedAt).commit()
+                .putString(PREV_LABEL, profileLabel).putLong(PREV_AT, sourceUpdatedAt).putString(PREV_ID, activeProfileId).commit()
         }
         OrbitProxyEngine.saveNext(appContext, bytes)
         prefs.edit().putString("subscription_url", url).putString("subscription_info", info)
-            .putString("profile_label", label.trim()).putLong("source_updated_at", System.currentTimeMillis()).commit()
+            .putString("profile_label", label.trim()).putLong("source_updated_at", System.currentTimeMillis())
+            .putString(PROFILE_ID, profileId).commit()
     }
 
     /** The waiting subscription runs now: what was kept aside for it goes. */
     fun sourceTaken() {
-        if (prefs.contains(PREV_URL)) prefs.edit().remove(PREV_URL).remove(PREV_INFO).remove(PREV_LABEL).remove(PREV_AT).commit()
+        if (prefs.contains(PREV_URL)) prefs.edit().remove(PREV_URL).remove(PREV_INFO).remove(PREV_LABEL).remove(PREV_AT).remove(PREV_ID).commit()
     }
 
     /** The waiting subscription failed and the one before runs on: its address, usage and name come back. */
@@ -204,18 +260,89 @@ class OrbitProxySettings private constructor(context: Context) {
             .putString("subscription_info", prefs.getString(PREV_INFO, "").orEmpty())
             .putString("profile_label", prefs.getString(PREV_LABEL, "").orEmpty())
             .putLong("source_updated_at", prefs.getLong(PREV_AT, 0L))
-            .remove(PREV_URL).remove(PREV_INFO).remove(PREV_LABEL).remove(PREV_AT)
+            .putString(PROFILE_ID, prefs.getString(PREV_ID, "").orEmpty())
+            .remove(PREV_URL).remove(PREV_INFO).remove(PREV_LABEL).remove(PREV_AT).remove(PREV_ID)
             .commit()
     }
+
+    /**
+     * Puts back saved settings from a backup, by their keys and only of the kind each is stored
+     * as; secrets of this phone (ports, logins, the HTTPS decryption certificate) stay.
+     */
+    fun restoreValues(values: Map<String, kotlinx.serialization.json.JsonElement>) {
+        val editor = prefs.edit()
+        values.forEach { (key, value) ->
+            if (key !in BACKUP_KEYS) return@forEach
+            val p = value as? kotlinx.serialization.json.JsonPrimitive ?: return@forEach
+            when (key) {
+                in BOOLEAN_KEYS -> if (!p.isString && (p.content == "true" || p.content == "false")) editor.putBoolean(key, p.content == "true")
+                in INT_KEYS -> if (!p.isString) p.content.toIntOrNull()?.let { editor.putInt(key, it) }
+                "plan" -> {
+                    if (!p.isString) return@forEach
+                    val incoming = runCatching { json.decodeFromString(OrbitProxyPlan.serializer(), p.content) }.getOrNull() ?: return@forEach
+                    val mine = plan.mitm
+                    editor.putString(key, json.encodeToString(OrbitProxyPlan.serializer(),
+                        incoming.copy(mitm = incoming.mitm.copy(caPem = mine.caPem, caFingerprint = mine.caFingerprint))))
+                }
+                "selection" -> if (p.isString && runCatching { json.decodeFromString(mapSerializer, p.content) }.isSuccess) editor.putString(key, p.content)
+                else -> if (p.isString) editor.putString(key, p.content)
+            }
+        }
+        editor.commit()
+    }
+
+    /** Every setting a backup may change, exactly as stored now (null: not there), to put back. */
+    fun snapshotBackupKeys(): Map<String, Any?> = prefs.all.let { all -> BACKUP_KEYS.associateWith { all[it] } }
+
+    /** Puts [snapshot] back: values as they were, and keys that were not there removed again. */
+    fun putBackSnapshot(snapshot: Map<String, Any?>) {
+        val editor = prefs.edit()
+        snapshot.forEach { (key, value) ->
+            when (value) {
+                is String -> editor.putString(key, value)
+                is Boolean -> editor.putBoolean(key, value)
+                is Int -> editor.putInt(key, value)
+                is Long -> editor.putLong(key, value)
+                is Float -> editor.putFloat(key, value)
+                else -> editor.remove(key)
+            }
+        }
+        editor.commit()
+    }
+
+    /** The settings a backup carries, as they are stored; the decryption certificate left out. */
+    fun backupValues(): Map<String, kotlinx.serialization.json.JsonElement> = prefs.all.filterKeys { it in BACKUP_KEYS }.mapNotNull { (key, value) ->
+        key to when {
+            value is String && key == "plan" -> kotlinx.serialization.json.JsonPrimitive(
+                runCatching { json.decodeFromString(OrbitProxyPlan.serializer(), value) }.getOrNull()
+                    ?.let { json.encodeToString(OrbitProxyPlan.serializer(), it.copy(mitm = it.mitm.copy(caPem = "", caFingerprint = ""))) }
+                    ?: return@mapNotNull null
+            )
+            value is String -> kotlinx.serialization.json.JsonPrimitive(value)
+            value is Boolean -> kotlinx.serialization.json.JsonPrimitive(value)
+            value is Number -> kotlinx.serialization.json.JsonPrimitive(value)
+            else -> return@mapNotNull null
+        }
+    }.toMap()
 
     companion object {
         const val SOURCE = "source.yaml"
         private const val PREFS = "orbit_proxy"
         private const val SSH_FILES = "ssh_files"
+        private const val PROFILE_ID = "profile_id"
         private const val PREV_URL = "subscription_prev_url"
         private const val PREV_INFO = "subscription_prev_info"
         private const val PREV_LABEL = "subscription_prev_label"
         private const val PREV_AT = "subscription_prev_at"
+        private const val PREV_ID = "subscription_prev_id"
+        private const val RESTORE_PENDING = "restore_pending"
+        /** What a backup takes and puts back; never the switch, the ports, the logins or the WebDAV account. */
+        private val BACKUP_KEYS = setOf(
+            "plan", "selection", "ui_hide_timeout", "ui_delay_timeout", "ui_delay_url", "ui_columns", "ui_compact",
+            "ui_dash_cards", "wifi_direct",
+        )
+        private val BOOLEAN_KEYS = setOf("ui_hide_timeout", "ui_compact")
+        private val INT_KEYS = setOf("ui_delay_timeout", "ui_columns")
 
         /** Whether Orbit's SSH files may still be in Ubuntu, read without setting anything up. */
         fun hasSshFiles(context: Context): Boolean =

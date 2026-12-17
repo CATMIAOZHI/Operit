@@ -194,6 +194,7 @@ object OrbitNet {
     fun attach(builder: OkHttpClient.Builder, feature: Feature): OkHttpClient.Builder {
         builder.interceptors().removeAll { it is Gate }
         builder.networkInterceptors().removeAll { it is RouteCheck }
+        caTrust?.let { (factory, manager) -> builder.sslSocketFactory(factory, manager) }
         return builder
             .proxySelector(Selector(feature))
             .proxyAuthenticator(Login(feature))
@@ -202,6 +203,92 @@ object OrbitNet {
             .addNetworkInterceptor(RouteCheck(feature))
     }
 
+    /** Concord's CA and the hosts it may vouch for, while HTTPS decryption is on; null otherwise. */
+    @Volatile private var caOwn: Pair<javax.net.ssl.X509TrustManager, List<String>>? = null
+
+    /** The socket factory [attach]ed clients use once decryption was on: it asks [caOwn] as it is now. */
+    @Volatile private var caTrust: Pair<javax.net.ssl.SSLSocketFactory, javax.net.ssl.X509TrustManager>? = null
+
+    private fun hostListed(host: String?, hosts: List<String>): Boolean {
+        val h = host?.trim()?.lowercase()?.trimEnd('.')?.takeIf { it.isNotEmpty() } ?: return false
+        return hosts.any { pattern ->
+            val p = pattern.trim().lowercase().trimEnd('.')
+            when {
+                p.isEmpty() -> false
+                p.startsWith("*.") -> h.endsWith(p.substring(1)) && h.length > p.length - 1
+                p.startsWith("+.") -> h == p.substring(2) || h.endsWith(p.substring(1))
+                else -> h == p
+            }
+        }
+    }
+
+    /**
+     * Has Orbit's own connections ([attach]ed clients) trust Concord's CA besides the system's,
+     * only for the [hosts] the user chose to decrypt; the system's CAs are always tried first.
+     * [pem] null (or no hosts) takes the trust back at once, for clients made before too.
+     */
+    fun trustCa(pem: String?, hosts: List<String>) {
+        caOwn = pem?.takeIf { it.isNotBlank() && hosts.isNotEmpty() }?.let { text ->
+            runCatching {
+                val cert = java.security.cert.CertificateFactory.getInstance("X.509")
+                    .generateCertificate(text.byteInputStream()) as java.security.cert.X509Certificate
+                trustManagerOf(java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType()).apply {
+                    load(null, null)
+                    setCertificateEntry("orbit-concord-ca", cert)
+                }) to hosts.toList()
+            }.getOrNull()
+        }
+        if (caOwn != null && caTrust == null) caTrust = runCatching { caFactory() }.getOrNull()
+    }
+
+    private fun trustManagerOf(store: java.security.KeyStore?): javax.net.ssl.X509TrustManager =
+        javax.net.ssl.TrustManagerFactory.getInstance(javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm())
+            .apply { init(store) }.trustManagers.filterIsInstance<javax.net.ssl.X509TrustManager>().first()
+
+    private fun caFactory(): Pair<javax.net.ssl.SSLSocketFactory, javax.net.ssl.X509TrustManager> {
+        val system = trustManagerOf(null)
+        val systemExt = system as? javax.net.ssl.X509ExtendedTrustManager
+        val manager = object : javax.net.ssl.X509ExtendedTrustManager() {
+            private fun orOwn(chain: Array<out java.security.cert.X509Certificate>?, authType: String?, host: String?, systemCheck: () -> Unit) {
+                try {
+                    systemCheck()
+                } catch (e: java.security.cert.CertificateException) {
+                    val own = caOwn?.takeIf { hostListed(host, it.second) }?.first ?: throw e
+                    own.checkServerTrusted(chain, authType)
+                }
+            }
+
+            override fun checkServerTrusted(chain: Array<out java.security.cert.X509Certificate>?, authType: String?, socket: java.net.Socket?) {
+                val host = (socket as? javax.net.ssl.SSLSocket)?.handshakeSession?.peerHost
+                orOwn(chain, authType, host) {
+                    if (systemExt != null) systemExt.checkServerTrusted(chain, authType, socket) else system.checkServerTrusted(chain, authType)
+                }
+            }
+
+            override fun checkServerTrusted(chain: Array<out java.security.cert.X509Certificate>?, authType: String?, engine: javax.net.ssl.SSLEngine?) {
+                orOwn(chain, authType, engine?.peerHost) {
+                    if (systemExt != null) systemExt.checkServerTrusted(chain, authType, engine) else system.checkServerTrusted(chain, authType)
+                }
+            }
+
+            // Without the host the CA is never asked.
+            override fun checkServerTrusted(chain: Array<out java.security.cert.X509Certificate>?, authType: String?) =
+                system.checkServerTrusted(chain, authType)
+
+            override fun checkClientTrusted(chain: Array<out java.security.cert.X509Certificate>?, authType: String?, socket: java.net.Socket?) =
+                if (systemExt != null) systemExt.checkClientTrusted(chain, authType, socket) else system.checkClientTrusted(chain, authType)
+
+            override fun checkClientTrusted(chain: Array<out java.security.cert.X509Certificate>?, authType: String?, engine: javax.net.ssl.SSLEngine?) =
+                if (systemExt != null) systemExt.checkClientTrusted(chain, authType, engine) else system.checkClientTrusted(chain, authType)
+
+            override fun checkClientTrusted(chain: Array<out java.security.cert.X509Certificate>?, authType: String?) =
+                system.checkClientTrusted(chain, authType)
+
+            override fun getAcceptedIssuers(): Array<java.security.cert.X509Certificate> = system.acceptedIssuers
+        }
+        val context = javax.net.ssl.SSLContext.getInstance("TLS").apply { init(null, arrayOf(manager), null) }
+        return context.socketFactory to manager
+    }
     /** The login door of the proxy as [java.net.Proxy] (for [attach]ed clients), or null when it is off. */
     fun javaProxy(): Proxy? = when (val m = mode) {
         Mode.Off -> null

@@ -917,12 +917,28 @@ internal fun DashProxyCard(
     onClick: (() -> Unit)?,
     onTest: () -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val c = MaterialTheme.colorScheme
     val d = dashColors()
     val background by animateColorAsState(if (selected) c.primary.copy(alpha = if (d.dark) 0.24f else 0.13f).compositeOver(d.card) else d.tone, label = "proxyCard")
     val interaction = remember { MutableInteractionSource() }
     val scale = elasticScale(interaction, 0.96f)
+    if (compact) {
+        // FlClash's minimal card: the name on one line, the delay at its end.
+        Row(
+            modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+                .clip(RoundedCornerShape(DashCorner.proxyCard)).background(background)
+                .then(if (onClick != null) Modifier.selectable(selected, interactionSource = interaction, indication = androidx.compose.material3.ripple(), role = Role.RadioButton, onClick = onClick) else Modifier)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(name, style = DashText.style(14, if (selected) FontWeight.SemiBold else FontWeight.Normal), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            DashDelay(delay, testing, failedText, testDescription, onTest)
+        }
+        return
+    }
     Column(
         modifier.graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(DashCorner.proxyCard)).background(background)
