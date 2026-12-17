@@ -23,6 +23,8 @@ class ConcordClient private constructor() {
 
     private val ids = AtomicLong()
     private val pending = ConcurrentHashMap<Long, CompletableFuture<JsonElement>>()
+    /** Open streams, by the core's subscription number. */
+    private val watches = ConcurrentHashMap<Long, Watch>()
     @Volatile private var session = 0L
     @Volatile private var token = 0L
     @Volatile var closed = false
@@ -44,6 +46,72 @@ class ConcordClient private constructor() {
         } finally {
             notify("\$/cancel", buildJsonObject { put("id", id) })
         }
+    }
+
+    /**
+     * A stream the core keeps sending (`log.watch`, `dns.watch`): [onEvents] gets each batch
+     * with how many were dropped, on the core's thread; a resync opens it again. Credit is given
+     * back as batches arrive, as FlClash does, so the core never waits on this side.
+     */
+    inner class Watch internal constructor(
+        private val method: String,
+        private val params: JsonObject,
+        private val onEvents: (List<JsonObject>, Int) -> Unit,
+    ) {
+        @Volatile private var requestId = 0L
+        @Volatile private var sub = 0L
+        @Volatile var active = true
+            private set
+        private var owed = 0
+
+        internal fun open() {
+            if (!active || closed) return
+            val (id, future) = begin(method, JsonObject(params + ("credit" to JsonPrimitive(0))))
+            requestId = id
+            val opened = runCatching { await(id, future, method, 15_000) as? JsonObject }.getOrNull()
+            val number = (opened?.get("sub") as? JsonPrimitive)?.longOrNull
+            if (number == null || !active) {
+                notify("\$/cancel", buildJsonObject { put("id", id) })
+                return
+            }
+            sub = number
+            watches[number] = this
+            notify("\$/credit", buildJsonObject { put("sub", number); put("n", INITIAL_CREDIT) })
+        }
+
+        internal fun receive(params: JsonObject) {
+            if (!active) return
+            if ((params["resync"] as? JsonPrimitive)?.content == "true") {
+                watches.remove(sub)
+                sub = 0
+                Thread { open() }.start()
+                return
+            }
+            val events = (params["data"] as? kotlinx.serialization.json.JsonArray).orEmpty().filterIsInstance<JsonObject>()
+            val dropped = (params["dropped"] as? JsonPrimitive)?.longOrNull?.toInt() ?: 0
+            runCatching { onEvents(events, dropped) }
+            synchronized(this) {
+                owed++
+                if (owed >= INITIAL_CREDIT / 2) {
+                    notify("\$/credit", buildJsonObject { put("sub", sub); put("n", owed) })
+                    owed = 0
+                }
+            }
+        }
+
+        fun cancel() {
+            if (!active) return
+            active = false
+            watches.remove(sub)
+            if (requestId != 0L) notify("\$/cancel", buildJsonObject { put("id", requestId) })
+        }
+    }
+
+    /** Opens [method] as a stream; null when the core would not open it. */
+    fun watch(method: String, params: JsonObject = JsonObject(emptyMap()), onEvents: (List<JsonObject>, Int) -> Unit): Watch? {
+        val watch = Watch(method, params, onEvents)
+        watch.open()
+        return watch.takeIf { watches.containsValue(it) }
     }
 
     private fun notify(method: String, params: JsonElement) {
@@ -94,6 +162,12 @@ class ConcordClient private constructor() {
 
     private fun onFrame(bytes: ByteArray) {
         val message = runCatching { json.parseToJsonElement(bytes.decodeToString()).jsonObject }.getOrNull() ?: return
+        if ((message["method"] as? JsonPrimitive)?.content == "\$/event") {
+            val params = message["params"] as? JsonObject ?: return
+            val sub = (params["sub"] as? JsonPrimitive)?.longOrNull ?: return
+            watches[sub]?.receive(params)
+            return
+        }
         val id = (message["id"] as? JsonPrimitive)?.longOrNull ?: return
         val future = pending[id] ?: return
         val error = message["error"]
@@ -112,11 +186,15 @@ class ConcordClient private constructor() {
         ConcordNative.unregister(token)
         pending.values.forEach { it.completeExceptionally(CallException("unavailable", "The proxy core session ended")) }
         pending.clear()
+        watches.clear()
     }
 
     companion object {
         private val json = Json { ignoreUnknownKeys = true }
         const val PROTOCOL = 1
+        private const val INITIAL_CREDIT = 4
+
+        private fun kotlinx.serialization.json.JsonArray?.orEmpty(): List<JsonElement> = this ?: emptyList()
 
         /** Opens a session and greets the core; throws when it does not answer. */
         fun open(clientVersion: String): ConcordClient {

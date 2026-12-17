@@ -35,6 +35,85 @@ data class OrbitProxyPlan(
     val rules: List<OrbitProxyRule> = emptyList(),
     /** Per part of Orbit ([OrbitNet.Feature.user]): the group, node, DIRECT or REJECT it always uses. */
     val featureRoutes: Map<String, String> = emptyMap(),
+    /** Rule sets the user added by link (FlClash's rule providers), each with where it sends. */
+    val ruleSets: List<OrbitRuleSet> = emptyList(),
+    val dns: OrbitDnsPlan = OrbitDnsPlan(),
+    val geo: OrbitGeoPlan = OrbitGeoPlan(),
+    val mitm: OrbitMitmPlan = OrbitMitmPlan(),
+)
+
+/** A rule set by link: its addresses go to [target] (FlClash's `RULE-SET` with a rule provider). */
+@Serializable
+data class OrbitRuleSet(
+    val name: String,
+    val url: String,
+    /** domain, ipcidr or classical. */
+    val behavior: String = "domain",
+    /** yaml, text or mrs. */
+    val format: String = "yaml",
+    val target: String,
+    val intervalHours: Int = 24,
+)
+
+/** The user's own DNS (FlClash's DNS page): replaces the subscription's when [enabled]; [hosts] always apply. */
+@Serializable
+data class OrbitDnsPlan(
+    val enabled: Boolean = false,
+    val nameservers: List<String> = listOf("https://223.5.5.5/dns-query", "https://1.12.12.12/dns-query"),
+    val fallback: List<String> = emptyList(),
+    /** Plain IP servers that resolve the names of the ones above. */
+    val defaultNameservers: List<String> = listOf("223.5.5.5", "119.29.29.29"),
+    val ipv6: Boolean = false,
+    /** A name and the address it always resolves to. */
+    val hosts: Map<String, String> = emptyMap(),
+)
+
+/** Where the geo databases come from and whether Concord updates them by itself (FlClash's resources). */
+@Serializable
+data class OrbitGeoPlan(
+    val autoUpdate: Boolean = false,
+    val intervalHours: Int = 24,
+    val geoipUrl: String = "",
+    val geositeUrl: String = "",
+    val mmdbUrl: String = "",
+    val asnUrl: String = "",
+)
+
+/**
+ * HTTPS decryption (Concord's `mitm`): for [hosts], with Concord's own CA, which Orbit's own
+ * connections then trust ([caPem]); rewrites in Surge's syntax.
+ */
+@Serializable
+data class OrbitMitmPlan(
+    val enabled: Boolean = false,
+    val hosts: List<String> = emptyList(),
+    val capture: Boolean = true,
+    val urlRewrite: List<String> = emptyList(),
+    val headerRewrite: List<String> = emptyList(),
+    val mapLocal: List<String> = emptyList(),
+    val caFingerprint: String = "",
+    val caPem: String = "",
+)
+
+/** A group the user makes in a profile (FlClash's custom groups). */
+@Serializable
+data class OrbitCustomGroup(
+    val name: String,
+    /** select, url-test, fallback or load-balance. */
+    val type: String = "select",
+    val proxies: List<String> = emptyList(),
+    val url: String = "",
+    val interval: Int = 300,
+)
+
+/** What a profile adds to its subscription: its own rules, nodes, groups, and a script over it. */
+@Serializable
+data class OrbitProfileExtras(
+    val rules: List<OrbitProxyRule> = emptyList(),
+    val proxies: List<JsonObject> = emptyList(),
+    val groups: List<OrbitCustomGroup> = emptyList(),
+    /** JavaScript with `main(config)` returning the config to use (FlClash's override script). */
+    val script: String = "",
 )
 
 /**
@@ -180,10 +259,16 @@ object OrbitProxyProfile {
 
     fun build(
         config: JsonObject, plan: OrbitProxyPlan, port: Int, webPort: Int, users: Map<String, String>,
-        probePort: Int = webPort + 1,
+        probePort: Int = webPort + 1, extras: OrbitProfileExtras = OrbitProfileExtras(),
     ): Built {
         val warnings = ArrayList<String>()
-        val proxies = (config["proxies"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+        val subscriptionProxies = (config["proxies"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+        val subscriptionNames = subscriptionProxies.mapNotNull { it.string("name") }.toSet()
+        // The profile's own nodes join its subscription's; one named as a node there stays out.
+        val proxies = subscriptionProxies + extras.proxies.filter { node ->
+            val name = node.string("name")
+            !name.isNullOrBlank() && name !in subscriptionNames && !node.string("type").isNullOrBlank()
+        }.distinctBy { it.string("name") }
         val proxyNames = proxies.mapNotNull { it.string("name") }
         // A provider reading a file on the phone: Concord reloads it whenever the file changes,
         // while it runs, which could drop a picked node unchecked (its group would then take its
@@ -214,6 +299,29 @@ object OrbitProxyProfile {
                 if (proxyNames.isNotEmpty()) put("proxies", JsonArray(proxyNames.map(::JsonPrimitive)))
                 if (providers.isNotEmpty()) put("use", JsonArray(providers.map(::JsonPrimitive)))
             })
+        }
+        // The profile's own groups, after the subscription's: members that are not there go, and
+        // a group left with none refuses.
+        if (extras.groups.isNotEmpty()) {
+            val known = groups.mapNotNull { it.string("name") }.toMutableSet()
+            val extraNames = extras.groups.map { it.name.trim() }.toSet()
+            extras.groups.forEach { custom ->
+                val name = custom.name.trim()
+                if (name.isEmpty() || name in known || name.uppercase() in builtins || name == GLOBAL) return@forEach
+                val members = custom.proxies.filter { it in proxyNames || it in known || it in extraNames || it.uppercase() in builtinTargets }
+                    .filter { it != name }.distinct()
+                val type = custom.type.takeIf { it in setOf("select", "url-test", "fallback", "load-balance") } ?: "select"
+                groups = groups + buildJsonObject {
+                    put("name", JsonPrimitive(name))
+                    put("type", JsonPrimitive(type))
+                    put("proxies", JsonArray((members.ifEmpty { listOf("REJECT") }).map(::JsonPrimitive)))
+                    if (type != "select") {
+                        put("url", JsonPrimitive(custom.url.ifBlank { "https://www.gstatic.com/generate_204" }))
+                        put("interval", JsonPrimitive(custom.interval.coerceIn(30, 86_400)))
+                    }
+                }
+                known += name
+            }
         }
         // Global mode sends everything to GLOBAL. Concord's own one lists DIRECT first and so picks
         // it until one chooses, and the page cannot show it (it is hidden): Orbit's lists the
@@ -252,6 +360,7 @@ object OrbitProxyProfile {
             put("proxy-groups", JsonArray(groups))
             config["sub-rules"]?.let { put("sub-rules", it) }
             put("rules", JsonArray(rules.map(::JsonPrimitive)))
+            if (plan.mitm.enabled) put("mitm", mitmSection(plan.mitm))
         }
 
         // The browsers come in through their own door; every other part by its login.
@@ -266,7 +375,7 @@ object OrbitProxyProfile {
 
         val ourRules = ArrayList<String>()
         if (plan.lanDirect) ourRules += lanRules
-        plan.rules.forEach { rule ->
+        (plan.rules + extras.rules).forEach { rule ->
             val type = rule.type.uppercase()
             val value = rule.value.trim()
             if (ruleIssue(type, value) != null) {
@@ -282,6 +391,29 @@ object OrbitProxyProfile {
                 noResolve -> "$type,$value,$to,no-resolve"
                 else -> "$type,$value,$to"
             }
+        }
+        // Rule sets by link: each a provider of Orbit's own, fetched through the default group.
+        val ourRuleProviders = LinkedHashMap<String, JsonElement>()
+        plan.ruleSets.forEach { set ->
+            val name = set.name.trim()
+            if (!ruleSetName.matches(name) || !(set.url.startsWith("https://") || set.url.startsWith("http://"))) {
+                warnings += OrbitModuleText.get(R.string.orbit_proxy_msg_bad_rule, set.name)
+                return@forEach
+            }
+            val behavior = set.behavior.takeIf { it in setOf("domain", "ipcidr", "classical") } ?: "domain"
+            val format = set.format.takeIf { it in setOf("yaml", "text", "mrs") } ?: "yaml"
+            val provider = "orbit-$name"
+            ourRuleProviders[provider] = buildJsonObject {
+                put("type", JsonPrimitive("http"))
+                put("behavior", JsonPrimitive(behavior))
+                put("format", JsonPrimitive(format))
+                put("url", JsonPrimitive(set.url))
+                put("path", JsonPrimitive("./ruleset/$provider.${if (format == "text") "list" else format}"))
+                put("interval", JsonPrimitive(set.intervalHours.coerceIn(1, 24 * 30) * 3600))
+                put("proxy", JsonPrimitive(defaultGroup))
+            }
+            val to = target(set.target, OrbitModuleText.get(R.string.orbit_proxy_msg_rule, name))
+            ourRules += if (behavior == "ipcidr") "RULE-SET,$provider,$to,no-resolve" else "RULE-SET,$provider,$to"
         }
         plan.featureRoutes.forEach { (feature, route) ->
             val who = inbound(feature)
@@ -303,6 +435,30 @@ object OrbitProxyProfile {
                     })
                     else -> value
                 })
+            }
+            if (ourRuleProviders.isNotEmpty()) {
+                put("rule-providers", JsonObject(((config["rule-providers"] as? JsonObject).orEmpty()) + ourRuleProviders))
+            }
+            if (plan.dns.enabled && plan.dns.nameservers.isNotEmpty()) {
+                put("dns", buildJsonObject {
+                    put("enable", JsonPrimitive(true))
+                    put("ipv6", JsonPrimitive(plan.dns.ipv6))
+                    put("nameserver", JsonArray(plan.dns.nameservers.map(::JsonPrimitive)))
+                    if (plan.dns.fallback.isNotEmpty()) put("fallback", JsonArray(plan.dns.fallback.map(::JsonPrimitive)))
+                    if (plan.dns.defaultNameservers.isNotEmpty()) put("default-nameserver", JsonArray(plan.dns.defaultNameservers.map(::JsonPrimitive)))
+                })
+            }
+            if (plan.dns.hosts.isNotEmpty()) {
+                put("hosts", JsonObject(((config["hosts"] as? JsonObject).orEmpty()) + plan.dns.hosts.mapValues { JsonPrimitive(it.value) }))
+            }
+            if (plan.geo.autoUpdate) {
+                put("geo-auto-update", JsonPrimitive(true))
+                put("geo-update-interval", JsonPrimitive(plan.geo.intervalHours.coerceIn(1, 24 * 30)))
+            }
+            val geoUrls = listOf("geoip" to plan.geo.geoipUrl, "geosite" to plan.geo.geositeUrl, "mmdb" to plan.geo.mmdbUrl, "asn" to plan.geo.asnUrl)
+                .filter { it.second.isNotBlank() }
+            if (geoUrls.isNotEmpty()) {
+                put("geox-url", JsonObject(((config["geox-url"] as? JsonObject).orEmpty()) + geoUrls.associate { it.first to JsonPrimitive(it.second.trim()) }))
             }
             put("mixed-port", JsonPrimitive(port))
             listOf("port", "socks-port", "redir-port", "tproxy-port").forEach { put(it, JsonPrimitive(0)) }
@@ -348,6 +504,20 @@ object OrbitProxyProfile {
 
     /** The last rule of every profile; Concord's note that nothing after a MATCH is reached is about this one. */
     const val FINAL_RULE = "MATCH,REJECT"
+
+    /** Names Orbit's rule sets may have: they go into a provider name and a file name. */
+    val ruleSetName = Regex("""^[A-Za-z0-9_\-]{1,40}$""")
+
+    /** The `mitm` section for [mitm]; TLS is decrypted only with the CA Orbit checked. */
+    private fun mitmSection(mitm: OrbitMitmPlan): JsonObject = buildJsonObject {
+        put("enable", JsonPrimitive(true))
+        put("hostname", JsonArray(mitm.hosts.map { JsonPrimitive(it.trim()) }.filter { it.content.isNotEmpty() }))
+        put("decrypt-tls", JsonPrimitive(mitm.caFingerprint.isNotBlank()))
+        if (mitm.caFingerprint.isNotBlank()) put("ca-fingerprint", JsonPrimitive(mitm.caFingerprint))
+        if (mitm.urlRewrite.isNotEmpty()) put("url-rewrite", JsonArray(mitm.urlRewrite.map(::JsonPrimitive)))
+        if (mitm.headerRewrite.isNotEmpty()) put("header-rewrite", JsonArray(mitm.headerRewrite.map(::JsonPrimitive)))
+        if (mitm.mapLocal.isNotEmpty()) put("map-local", JsonArray(mitm.mapLocal.map(::JsonPrimitive)))
+    }
 
     private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 

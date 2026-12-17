@@ -24,6 +24,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -96,6 +97,10 @@ object OrbitProxyManager {
     fun init(context: Context, mainProcess: Boolean) {
         this.context = context.applicationContext
         OrbitModuleText.bind(context)
+        OrbitProxyLibrary.bind(context)
+        // Subscriptions update on their own whether the proxy is on or off (FlClash's auto update).
+        // Off the main thread: the first run copies the old profile into the library.
+        if (mainProcess) scope.launch { runCatching { OrbitProxyLibrary.ensureAutoUpdate() } }
         if (!OrbitProxySettings.isEnabled(context)) {
             // SSH files left from when it was on go before the next shell starts.
             if (mainProcess && OrbitProxySettings.hasSshFiles(context)) {
@@ -107,6 +112,8 @@ object OrbitProxyManager {
             return
         }
         OrbitNet.guard()
+        // Orbit's own connections trust Concord's CA only while HTTPS decryption is on, and only for its hosts.
+        applyCaTrust(OrbitProxySettings.get(context).plan)
         if (!mainProcess) {
             // The other processes (crash and repair screens) never get the proxy: they show no web pages.
             if (android.os.Build.VERSION.SDK_INT >= 28) runCatching { android.webkit.WebView.disableWebView() }
@@ -157,9 +164,118 @@ object OrbitProxyManager {
                 OrbitNet.modeFlow.collect { mode -> mainHandler.post { applyToWebViews(mode) } }
             }
         }
+        // Known before the first start, so it starts with the right mode.
+        _wifiDirect.value = OrbitProxySettings.get(context).wifiExceptions.let { list -> list.isNotEmpty() && currentSsid()?.let { it in list } == true }
         start()
         watchNetwork()
     }
+
+    private val _wifiDirect = MutableStateFlow(false)
+    /** On a Wi-Fi the user listed, Orbit goes direct (FlClash's on-demand rule, the other way round). */
+    val wifiDirect: StateFlow<Boolean> = _wifiDirect
+
+    /**
+     * The name of the Wi-Fi Orbit goes out through, when Android tells it (location permission and
+     * location on). Null when the default network is not that Wi-Fi (mobile data, a VPN on top,
+     * none): a Wi-Fi still joined but not in use never counts.
+     */
+    @Suppress("DEPRECATION")
+    fun currentSsid(): String? = runCatching {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return null
+        val active = connectivity.activeNetwork ?: return null
+        val caps = connectivity.getNetworkCapabilities(active) ?: return null
+        if (!caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)) return null
+        // Android 12+ tells it with the network itself; before, only the Wi-Fi manager does.
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            (caps.transportInfo as? android.net.wifi.WifiInfo)?.ssid?.removeSurrounding("\"")
+                ?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }?.let { return it }
+        }
+        val wifi = context.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java) ?: return null
+        wifi.connectionInfo?.ssid?.removeSurrounding("\"")?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
+    }.getOrNull()
+
+    /**
+     * Checks the Wi-Fi against the user's list; a change applies at once. Leaving a listed Wi-Fi
+     * (or no longer being sure of it) closes the network first, before the proxy starts again
+     * with the rules: nothing goes out direct meanwhile.
+     */
+    @Synchronized
+    fun checkWifi(restartNow: Boolean = true) {
+        val list = OrbitProxySettings.get(context).wifiExceptions
+        val now = list.isNotEmpty() && currentSsid()?.let { it in list } == true
+        if (now != _wifiDirect.value) {
+            // Every opening started before this one is no longer valid ([openIf]).
+            netEpoch++
+            if (!now && OrbitProxySettings.get(context).enabled) {
+                OrbitNet.setMode(OrbitNet.Mode.Blocked(OrbitModuleText.get(R.string.orbit_proxy_msg_recovering)))
+                _status.value = _status.value.copy(state = State.STARTING, message = null)
+            }
+            _wifiDirect.value = now
+            AppLogger.i(TAG, if (now) "Listed Wi-Fi: going direct" else "Left listed Wi-Fi: rules again")
+            if (restartNow) restart() else restartPending = true
+        }
+    }
+
+    /** The plan the proxy runs: the user's, direct on a listed Wi-Fi. */
+    private fun effectivePlan(settings: OrbitProxySettings): OrbitProxyPlan =
+        settings.plan.let { if (_wifiDirect.value) it.copy(mode = "direct") else it }
+
+    /** Bumped whenever the Wi-Fi exception changes (under this object's lock, as [checkWifi]). */
+    @Volatile private var netEpoch = 0L
+
+    /** Opens the network as [ready] only if the Wi-Fi exception did not change since [epoch]. */
+    @Synchronized
+    private fun openIf(epoch: Long, ready: OrbitNet.Mode.Ready): Boolean {
+        // During a restore only its own start may open the network.
+        if (netEpoch != epoch || (restartsHeld && !restoreStart)) {
+            OrbitNet.setMode(OrbitNet.Mode.Blocked(OrbitModuleText.get(R.string.orbit_proxy_msg_recovering)))
+            return false
+        }
+        OrbitNet.setMode(ready)
+        return true
+    }
+
+    /**
+     * Updates a proxy provider now (FlClash's providers page), then makes sure no group goes
+     * direct that the user did not pick, as after a start: a node gone from it may have been
+     * picked. When that cannot be made sure, the network closes and the proxy starts afresh.
+     */
+    suspend fun updateProvider(name: String): Result<Unit> = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val settings = OrbitProxySettings.get(context)
+            val proxy = service ?: return@withLock Result.failure(IllegalStateException(OrbitModuleText.get(R.string.orbit_proxy_msg_not_running)))
+            // Closed while the nodes change: a group whose picked node went could take DIRECT
+            // before the picks are checked again.
+            val epoch = netEpoch
+            val ready = OrbitNet.mode as? OrbitNet.Mode.Ready
+            OrbitNet.setMode(OrbitNet.Mode.Blocked(OrbitModuleText.get(R.string.orbit_proxy_msg_recovering)))
+            val updated = runCatching {
+                val answer = Json.parseToJsonElement(proxy.call("provider.update", "{\"name\":${JsonPrimitive(name)}}", 120_000)).jsonObject
+                if (answer["ok"]?.bool() != true) throw IllegalStateException(answer["error"]?.text() ?: OrbitModuleText.get(R.string.orbit_proxy_msg_failed))
+            }
+            val guarded = runCatching { guardPicks(proxy, settings) }
+            guarded.onSuccess { news -> if (news.isNotEmpty()) _status.value = _status.value.copy(warnings = (_status.value.warnings + news).distinct()) }
+            if (guarded.isFailure || ready == null || !probe(ready)) {
+                OrbitNet.setMode(OrbitNet.Mode.Blocked(OrbitModuleText.get(R.string.orbit_proxy_msg_recovering)))
+                stopProcess()
+                delay(800)
+                startLocked()
+                return@withLock Result.failure(guarded.exceptionOrNull() ?: IllegalStateException(OrbitModuleText.get(R.string.orbit_proxy_msg_probe_failed)))
+            }
+            // Left the listed Wi-Fi meanwhile: stays closed for the start that follows.
+            openIf(epoch, ready)
+            updated
+        }
+    }
+
+    /** Concord's CA for HTTPS decryption, made first when [generate]: its PEM and fingerprint. */
+    suspend fun mitmCertificate(generate: Boolean): Result<Pair<String, String>?> =
+        call(if (generate) "mitm.generateCertificate" else "mitm.certificate", JsonObject(emptyMap()), 60_000).map { result ->
+            val cert = (result as? JsonObject)?.get("certificate") as? JsonObject ?: return@map null
+            val pem = cert["pem"]?.text() ?: return@map null
+            pem to cert["fingerprint"]?.text().orEmpty()
+        }
 
     /**
      * What the terminal's PRoot reads before each connection: whether the proxy is ready, and its
@@ -235,7 +351,10 @@ object OrbitProxyManager {
      * Turns the proxy on or off. It takes effect on a fresh start of Orbit, which this does at once
      * ([activity] comes back): no connection of the old setting survives into the new one.
      */
+    @Synchronized
     fun setEnabledAndRestart(activity: android.app.Activity, enabled: Boolean): Boolean {
+        // Not in the middle of a restore: Orbit killed then would leave it half done.
+        if (restartsHeld) return false
         // Not written, no restart: a restart would come back with the old setting.
         if (!OrbitProxySettings.get(context).saveEnabled(enabled)) return false
         if (!enabled) stopProcess()
@@ -255,7 +374,48 @@ object OrbitProxyManager {
     /** Applies changed settings (a new subscription, rules): the network waits until they run. */
     fun restart() {
         if (!OrbitProxySettings.get(context).enabled) return
+        // Held while a restore runs: it starts the proxy itself, once, when it is done.
+        if (restartsHeld) {
+            restartPending = true
+            return
+        }
         start()
+    }
+
+    /** Restores running now (guarded by this object): two in a row each keep starts held. */
+    @Volatile private var holds = 0
+    private val restartsHeld: Boolean get() = holds > 0
+    /** A backup is being restored now: the proxy switch waits for it. */
+    val restoring: Boolean get() = restartsHeld
+    @Volatile private var restartPending = false
+    /** Set while the restore's own start runs (under [lock]): the one start that may open then. */
+    @Volatile private var restoreStart = false
+    /** Set while the user's pick after a cut-off restore starts (under [lock]): it may run then. */
+    @Volatile private var pendingStart = false
+
+    /**
+     * Runs [block] (a restore) with the network closed and no other start: only the starts it
+     * makes itself run. A start asked for meanwhile runs once it is done.
+     */
+    suspend fun <T> holdingStarts(block: suspend () -> T): T {
+        // Under the same lock as the proxy switch, which kills Orbit: never both at once.
+        synchronized(this) {
+            if (holds == 0) restartPending = false
+            holds++
+        }
+        if (OrbitProxySettings.get(context).enabled) {
+            OrbitNet.setMode(OrbitNet.Mode.Blocked(OrbitModuleText.get(R.string.orbit_proxy_msg_recovering)))
+        }
+        try {
+            return block()
+        } finally {
+            val last = synchronized(this) { --holds == 0 }
+            // Asked for meanwhile, or the network still closed (the restore stopped before its start).
+            if (last && (restartPending || OrbitNet.mode !is OrbitNet.Mode.Ready)) {
+                restartPending = false
+                restart()
+            }
+        }
     }
 
     /** After the proxy module is updated: a new proxy process loads the new version. */
@@ -277,39 +437,64 @@ object OrbitProxyManager {
     }
 
     /**
-     * Downloads the subscription at [url] and keeps it for the proxy: through the proxy when it is
-     * on (never around it), directly only while the proxy is off.
-     * Its name, as FlClash names a profile: [label] when the user gave one (null keeps the current
-     * one), else the file name the subscription sends (Content-Disposition), else none.
+     * Keeps a profile for the proxy ([write] saves it as the waiting one) and applies it. Not
+     * while a start reads the waiting one: it would take this one unchecked, or drop it.
      */
-    suspend fun updateSubscription(url: String, label: String? = null): Result<Unit> = kotlinx.coroutines.withContext(Dispatchers.IO) {
-        runCatching {
-            val address = url.trim()
-            require(address.startsWith("https://") || address.startsWith("http://")) { OrbitModuleText.get(R.string.orbit_proxy_msg_sub_address) }
+    suspend fun keepSource(strict: Boolean = false, allowPending: Boolean = false, write: () -> Unit): Boolean =
+        // Run by the manager, not the page: a page closed meanwhile never leaves a start half done.
+        scope.async(Dispatchers.IO) {
             val settings = OrbitProxySettings.get(context)
-            if (settings.enabled && OrbitNet.mode !is OrbitNet.Mode.Ready) {
-                throw IllegalStateException(OrbitModuleText.get(R.string.orbit_proxy_msg_sub_not_ready))
+            val ok = lock.withLock {
+                write()
+                // Off: it waits for the next start, and is checked then.
+                if (!settings.enabled) return@withLock true
+                newSourceRejected = false
+                startValidated = false
+                holdOnReject = strict
+                restoreStart = strict && restartsHeld
+                pendingStart = allowPending
+                try {
+                    startLocked()
+                } finally {
+                    holdOnReject = false
+                    restoreStart = false
+                    pendingStart = false
+                }
+                // Passed every check (the network may still wait for a Wi-Fi change's start).
+                val taken = !newSourceRejected && startValidated
+                // It did not come up: the waiting one is not left to run unchecked later, and the
+                // one before is in use again; one already run but failing its checks (when it was
+                // not run back already) gives way to the one before's file from the library.
+                if (!taken) {
+                    val next = java.io.File(OrbitProxyEngine.home(context), OrbitProxyEngine.NEXT)
+                    if (next.isFile) {
+                        if (next.delete()) settings.sourceKept()
+                    } else {
+                        settings.previousProfileId?.takeIf { it.isNotEmpty() }
+                            ?.let { prev -> runCatching { OrbitProxyLibrary.file(prev).takeIf { it.isFile && it.length() > 0 }?.readBytes() }.getOrNull() }
+                            ?.let { bytes -> if (runCatching { OrbitProxyEngine.saveNext(context, bytes) }.isSuccess) settings.sourceKept() }
+                    }
+                }
+                taken
             }
-            // With the proxy off this client goes direct; with it on, only through it.
-            val request = okhttp3.Request.Builder().url(address).header("User-Agent", OrbitProxyEngine.USER_AGENT).build()
-            val (bytes, headers) = OrbitNet.client(OrbitNet.Feature.SUBSCRIPTION).newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw IllegalStateException(OrbitModuleText.get(R.string.orbit_proxy_msg_sub_http, response.code))
-                response.body!!.byteStream().use(OrbitProxyEngine::readLimited) to response.headers
-            }
-            val info = headers["subscription-userinfo"].orEmpty().take(512)
-            // As FlClash, the host is kept as the name when nothing else names it, so a later sync
-            // that starts sending a file name does not rename the profile.
-            val name = (label?.trim() ?: settings.profileLabel)
-                .ifEmpty { dispositionName(headers["content-disposition"]) ?: request.url.host }.take(120)
-            // Not while a start reads the waiting one: it would take this one unchecked, or drop it.
-            lock.withLock { settings.saveSource(bytes, address, info, name) }
-            restart()
-        }
-    }
+            if (settings.enabled) ensureWatcher()
+            ok
+        }.await()
 
-    /** Gives the profile the user's [label]; empty goes back to the subscription's own name or host. */
-    fun renameProfile(label: String) {
-        OrbitProxySettings.get(context).profileLabel = label.take(120)
+    /** Starts the proxy again with what is saved now and waits: whether it came up. */
+    suspend fun applyNow(): Boolean = keepSource {}
+
+    /** Why the last start did not come up, for the user. */
+    val lastFailure: String? get() = _status.value.message
+
+    /**
+     * Updates the profile in use from its subscription, or adds [url] as a new one and puts it in
+     * use. Through the proxy when it is on (never around it), directly only while it is off.
+     */
+    suspend fun updateSubscription(url: String, label: String? = null): Result<Unit> {
+        val current = OrbitProxyLibrary.current()
+        return if (current != null && current.url == url.trim() && label == null) OrbitProxyLibrary.update(current.id).map { }
+        else OrbitProxyLibrary.addSubscription(url, label.orEmpty()).map { }
     }
 
     /**
@@ -380,7 +565,7 @@ object OrbitProxyManager {
         return runCatching { decoder.decode(java.nio.ByteBuffer.wrap(bytes.toByteArray())).toString() }.getOrNull()
     }
 
-    /** Keeps an imported Clash profile file ([uri]) as the subscription, read with the size limit. */
+    /** Keeps an imported Clash profile file ([uri]) as a new profile in use, read with the size limit. */
     suspend fun importProfile(uri: android.net.Uri): Result<Unit> = kotlinx.coroutines.withContext(Dispatchers.IO) {
         runCatching {
             val bytes = context.contentResolver.openInputStream(uri)?.use(OrbitProxyEngine::readLimited)
@@ -391,16 +576,22 @@ object OrbitProxyManager {
                     if (cursor.moveToFirst()) cursor.getString(0) else null
                 }
             }.getOrNull().orEmpty().take(120)
-            val settings = OrbitProxySettings.get(context)
-            lock.withLock { settings.saveSource(bytes, "", "", name) }
-            restart()
+            OrbitProxyLibrary.addFile(bytes, name).getOrThrow()
+            Unit
         }
     }
 
     /** Saves new rules or picked nodes and applies them. */
     fun updatePlan(plan: OrbitProxyPlan) {
         OrbitProxySettings.get(context).plan = plan
+        applyCaTrust(plan)
         restart()
+    }
+
+    /** Concord's CA is trusted only while decryption is on, and only for the hosts listed. */
+    fun applyCaTrust(plan: OrbitProxyPlan) {
+        val mitm = plan.mitm
+        OrbitNet.trustCa(mitm.caPem.takeIf { mitm.enabled && OrbitProxySettings.get(context).enabled }, mitm.hosts)
     }
 
     /** Forgets every picked node (after they could not be read): each group starts at its first again. */
@@ -468,7 +659,19 @@ object OrbitProxyManager {
         }
     }
 
-    private suspend fun startLocked() {
+    /** Set when a start ran the profile before instead of a new one that failed. */
+    @Volatile private var newSourceRejected = false
+
+    /** Set when a start passed every check, whether or not the network opened right then. */
+    @Volatile private var startValidated = false
+
+    /**
+     * While set, a new profile that fails leaves the network closed instead of running the one
+     * before: the caller (a restore) still has to put the settings before back first.
+     */
+    @Volatile private var holdOnReject = false
+
+    private suspend fun startLocked(mayRollBack: Boolean = true) {
         val settings = OrbitProxySettings.get(context)
         if (!settings.enabled) return
         val given = inputs(settings)
@@ -479,6 +682,8 @@ object OrbitProxyManager {
             NativeModuleStore.get(context).installed(NativeModuleTrust.PROXY) == null -> OrbitModuleText.get(R.string.orbit_proxy_msg_no_module)
             !NativeModuleStore.get(context).isUsable(NativeModuleTrust.PROXY) -> OrbitModuleText.get(R.string.orbit_proxy_msg_module_off)
             !settings.hasSource -> OrbitModuleText.get(R.string.orbit_proxy_msg_no_source)
+            // A restore cut off: neither the old nor the new as a whole, so nothing runs.
+            settings.restorePending && !restoreStart && !pendingStart -> OrbitModuleText.get(R.string.orbit_proxy_msg_restore_interrupted)
             !settings.planReadable -> OrbitModuleText.get(R.string.orbit_proxy_msg_plan_unreadable)
             !settings.selectionReadable ||
                 (settings.selectionPending && !settings.rollbackSelection()) -> OrbitModuleText.get(R.string.orbit_proxy_msg_selection_unreadable)
@@ -494,6 +699,8 @@ object OrbitProxyManager {
         }
         val proxy = bind() ?: return fail(OrbitModuleText.get(R.string.orbit_proxy_msg_no_process), endProcess = true)
         generation = System.currentTimeMillis()
+        // Direct on a listed Wi-Fi, else the rules: a change while it starts starts it again.
+        val epoch = netEpoch
         var port = settings.port
         var answer = startWith(proxy, settings, port)
         if (answer?.get("ok")?.bool() != true && answer?.get("error")?.text()?.contains("in use", ignoreCase = true) == true) {
@@ -507,22 +714,48 @@ object OrbitProxyManager {
             stuck = given to android.os.SystemClock.elapsedRealtime()
             return
         }
-        when (answer["source"]?.text()) {
-            "new" -> settings.sourceTaken()
-            "kept" -> settings.sourceKept()
+        // A new profile is kept only once it passed everything below; until then the one before
+        // stays known, to go back to.
+        val tookNew = answer["source"]?.text() == "new"
+        if (answer["source"]?.text() == "kept") {
+            settings.sourceKept()
+            newSourceRejected = true
+            if (holdOnReject) return fail(OrbitModuleText.get(R.string.orbit_proxy_msg_failed), endProcess = true)
+        }
+        /** The new profile ran but failed a check: the one before it runs again, once. */
+        suspend fun rollBack(): Boolean {
+            if (!tookNew || !mayRollBack || holdOnReject) return false
+            val prevId = settings.previousProfileId?.takeIf { it.isNotEmpty() } ?: return false
+            val prevFile = OrbitProxyLibrary.file(prevId).takeIf { it.isFile && it.length() > 0 } ?: return false
+            val bytes = runCatching { prevFile.readBytes() }.getOrNull() ?: return false
+            settings.sourceKept()
+            if (!runCatching { OrbitProxyEngine.saveNext(context, bytes) }.isSuccess) return false
+            newSourceRejected = true
+            AppLogger.w(TAG, "New profile failed its checks; the one before runs again")
+            delay(800)
+            startLocked(mayRollBack = false)
+            return true
         }
         fallbackGroup = answer["fallback"]?.text()
         val fixed = runCatching { guardPicks(proxy, settings) }.getOrElse {
             fail(it.message ?: OrbitModuleText.get(R.string.orbit_proxy_msg_failed), endProcess = true)
+            if (rollBack()) return
             // The profile leaves no safe way: the same again would end the same.
             if (it is Unsafe) stuck = given to android.os.SystemClock.elapsedRealtime()
             return
         }
         val warnings = (answer["warnings"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty() + fixed
         val ready = OrbitNet.Mode.Ready(port, port + 1, settings.users)
-        if (!probe(ready)) return fail(OrbitModuleText.get(R.string.orbit_proxy_msg_probe_failed), endProcess = true)
+        if (!probe(ready)) {
+            fail(OrbitModuleText.get(R.string.orbit_proxy_msg_probe_failed), endProcess = true)
+            rollBack()
+            return
+        }
+        if (tookNew) settings.sourceTaken()
         failures = 0
-        OrbitNet.setMode(ready)
+        startValidated = true
+        // The Wi-Fi exception changed while it started: the network stays closed for the start queued after.
+        if (!openIf(epoch, ready)) return
         _status.value = Status(State.READY, null, warnings, since = android.os.SystemClock.elapsedRealtime())
         AppLogger.i(TAG, "Proxy ready on $port")
     }
@@ -536,7 +769,8 @@ object OrbitProxyManager {
         return listOf(
             source.lastModified(), source.length(), next.lastModified(), next.length(),
             module?.manifest?.versionCode, module?.enabled,
-            settings.planReadable, settings.plan, settings.selectionReadable, settings.selection, settings.selectionPending,
+            settings.planReadable, effectivePlan(settings), settings.selectionReadable, settings.selection, settings.selectionPending,
+            OrbitProxyLibrary.current()?.extras,
             OrbitNet.urlConnectionsUnpinned,
         ).joinToString("|")
     }
@@ -701,7 +935,7 @@ object OrbitProxyManager {
     }
 
     /** The group everything goes to that the user did not route themselves: GLOBAL, or Orbit's fallback. */
-    private fun guardedGroup(settings: OrbitProxySettings): String? = when (settings.plan.mode) {
+    private fun guardedGroup(settings: OrbitProxySettings): String? = when (effectivePlan(settings).mode) {
         "global" -> "GLOBAL"
         "direct" -> null
         else -> fallbackGroup
@@ -733,9 +967,10 @@ object OrbitProxyManager {
     private fun JsonArray?.orEmpty(): List<JsonElement> = this ?: emptyList()
 
     private fun startWith(proxy: IOrbitProxy, settings: OrbitProxySettings, port: Int): JsonObject? {
+        val pending = java.io.File(OrbitProxyEngine.home(context), OrbitProxyEngine.NEXT).isFile
         val start = OrbitProxyStart(
             source = OrbitProxySettings.SOURCE,
-            plan = settings.plan,
+            plan = effectivePlan(settings),
             port = port,
             webPort = port + 1,
             probePort = port + 2,
@@ -743,6 +978,10 @@ object OrbitProxyManager {
             selection = settings.selection,
             generation = generation,
             appVersion = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty(),
+            extras = runCatching { OrbitProxyLibrary.current()?.extras }.getOrNull() ?: OrbitProfileExtras(),
+            keptExtras = if (!pending) null else runCatching {
+                settings.previousProfileId?.takeIf { it.isNotEmpty() }?.let { OrbitProxyLibrary.get(it)?.extras }
+            }.getOrNull() ?: OrbitProfileExtras(),
         )
         return runCatching {
             Json.parseToJsonElement(proxy.start(OrbitProxyEngine.json.encodeToString(OrbitProxyStart.serializer(), start))).jsonObject
@@ -754,7 +993,9 @@ object OrbitProxyManager {
         OrbitNet.setMode(OrbitNet.Mode.Blocked(reason))
         if (endProcess) stopProcess()
         _status.value = _status.value.copy(state = State.FAILED, message = reason)
-        AppLogger.w(TAG, "Proxy not ready: $reason")
+        // A script's own error text may hold anything it read: only that the script failed is logged.
+        val scriptFailed = OrbitModuleText.get(R.string.orbit_proxy_msg_script_failed, "").trim()
+        AppLogger.w(TAG, "Proxy not ready: " + if (scriptFailed.isNotEmpty() && scriptFailed in reason) scriptFailed else OrbitProxyEngine.maskSecrets(reason).take(300))
     }
 
     /** A Concord call for the settings page (groups, picking a node, delay tests). */
@@ -783,6 +1024,8 @@ object OrbitProxyManager {
         if (!settings.enabled) return
         // A start in progress is not checked: it opens the network itself once it passes.
         if (_status.value.state == State.STARTING) return
+        // Closed on purpose while a restore runs: it starts the proxy itself when done.
+        if (restartsHeld) return
         // Failed for a reason a new try cannot fix: not again until what it is given changes.
         stuck?.let { (given, at) ->
             if (given == inputs(settings) && android.os.SystemClock.elapsedRealtime() - at < STUCK_RETRY_MS) return
@@ -919,12 +1162,22 @@ object OrbitProxyManager {
         runCatching {
             connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
+                    scope.launch { checkWifi() }
                     // The first call is the network already there; only a change matters.
                     if (OrbitNet.mode is OrbitNet.Mode.Ready) scope.launch {
                         // Connections of the network before are gone; the core is told and checked.
                         call("network.update", JsonObject(mapOf("interfaceChanged" to JsonPrimitive(true))), 10_000)
                         check()
                     }
+                }
+
+                override fun onCapabilitiesChanged(network: Network, capabilities: android.net.NetworkCapabilities) {
+                    // A Wi-Fi's name may be known only once it is fully up; any other network ends the exception.
+                    scope.launch { checkWifi() }
+                }
+
+                override fun onLost(network: Network) {
+                    scope.launch { checkWifi() }
                 }
             })
         }

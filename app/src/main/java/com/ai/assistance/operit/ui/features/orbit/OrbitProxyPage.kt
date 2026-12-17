@@ -91,11 +91,15 @@ import com.ai.assistance.operit.R
 import com.ai.assistance.operit.features.orbit.modules.NativeModuleStore
 import com.ai.assistance.operit.features.orbit.modules.NativeModuleTrust
 import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
+import com.ai.assistance.operit.features.orbit.proxy.OrbitProfileEntry
+import com.ai.assistance.operit.features.orbit.proxy.OrbitProxyData
+import com.ai.assistance.operit.features.orbit.proxy.OrbitProxyLibrary
 import com.ai.assistance.operit.features.orbit.proxy.OrbitProxyManager
 import com.ai.assistance.operit.features.orbit.proxy.OrbitProxyPlan
 import com.ai.assistance.operit.features.orbit.proxy.OrbitProxyProfile
 import com.ai.assistance.operit.features.orbit.proxy.OrbitProxyRule
 import com.ai.assistance.operit.features.orbit.proxy.OrbitProxySettings
+import com.ai.assistance.operit.features.orbit.proxy.OrbitUsageSummary
 import com.ai.assistance.operit.ui.features.settings.components.SettingsDialogStyle
 import com.ai.assistance.operit.ui.features.settings.components.SettingsDialogs
 import kotlinx.coroutines.Dispatchers
@@ -179,12 +183,13 @@ private fun targetLabel(target: String): String = when (target) {
     else -> target
 }
 
-/** FlClash's phone pages, in its order: the dashboard, proxies, profiles; Orbit's rules last. */
+/** FlClash's phone pages, in its order: the dashboard, proxies, profiles; Orbit's rules; FlClash's tools. */
 private enum class ProxyTab(val icon: String, val label: Int) {
     OVERVIEW("layout-dashboard", R.string.orbit_proxy_tab_overview),
     NODES("globe", R.string.orbit_proxy_tab_nodes),
     PROFILE("file-text", R.string.orbit_proxy_tab_profile),
     RULES("route", R.string.orbit_proxy_tab_rules),
+    TOOLS("wrench", R.string.orbit_px_tools),
 }
 
 /** FlClash's orders for the proxies page. */
@@ -305,20 +310,37 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
     val enabled = remember { settings.enabled }
     var tab by rememberSaveable { mutableStateOf(ProxyTab.OVERVIEW) }
     var plan by remember { mutableStateOf(settings.plan) }
-    var url by remember { mutableStateOf(settings.subscriptionUrl) }
-    var label by remember { mutableStateOf(settings.profileLabel) }
-    var updatedAt by remember { mutableStateOf(settings.sourceUpdatedAt) }
-    var subInfo by remember { mutableStateOf(parseSubInfo(settings.subscriptionInfo)) }
-    var hasSource by remember { mutableStateOf(settings.hasSource) }
+    // FlClash's profiles: every saved one, and the one in use (read again on each change or start).
+    val libraryChanges by OrbitProxyLibrary.changes.collectAsState()
+    val entries = remember(libraryChanges, status) { OrbitProxyLibrary.list() }
+    val currentEntry = remember(libraryChanges, status) { OrbitProxyLibrary.current() }
+    val currentId = currentEntry?.id.orEmpty()
+    val url = currentEntry?.url ?: settings.subscriptionUrl
+    val label = currentEntry?.label ?: settings.profileLabel
+    val updatedAt = currentEntry?.updatedAt ?: settings.sourceUpdatedAt
+    val subInfo = remember(currentEntry) { parseSubInfo(currentEntry?.info ?: settings.subscriptionInfo) }
+    val hasSource = remember(libraryChanges, status) { settings.hasSource }
+    // The profiles being put in use or updated.
+    var using by remember { mutableStateOf(setOf<String>()) }
+    var menuFor by remember { mutableStateOf<OrbitProfileEntry?>(null) }
+    // The pages pushed over this one, the top one shown.
+    var stack by remember { mutableStateOf(listOf<ProxyScreen>()) }
+    var pasteText by remember { mutableStateOf("") }
+    var exporting by remember { mutableStateOf<OrbitProfileEntry?>(null) }
+    // Bumped when a display setting changes, so what reads them reads again.
+    var uiTick by remember { mutableIntStateOf(0) }
+    val cardOrder = remember(uiTick) { dashboardOrder(settings) }
+    val hideTimeouts = remember(uiTick) { settings.hideTimeoutNodes }
+    val columns = remember(uiTick) { settings.nodeColumns.coerceIn(1, 3) }
+    val compactCards = remember(uiTick) { settings.compactCards }
+    var connCount by remember { mutableStateOf<Int?>(null) }
+    var todayUsage by remember { mutableStateOf<OrbitUsageSummary?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var confirmSwitch by remember { mutableStateOf(false) }
     var editingUrl by remember { mutableStateOf(false) }
-    // What the URL form is for: a new subscription, the current one, or the name of a file's profile.
-    var formMode by remember { mutableStateOf(ProfileForm.NEW) }
     var addMenu by remember { mutableStateOf(false) }
     var emptyAddMenu by remember { mutableStateOf(false) }
-    var profileMenu by remember { mutableStateOf(false) }
     // The rule being edited: its index, -1 for a new one, null when the form is shut.
     var editingRule by remember { mutableStateOf<Int?>(null) }
     // Counts each opening of a form, so a new one never reuses the last one's fields.
@@ -369,13 +391,6 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
             loadGroups()
         }
     }
-    // A start may keep the subscription before a new one that failed, with its address and usage.
-    LaunchedEffect(status) {
-        url = settings.subscriptionUrl
-        label = settings.profileLabel
-        updatedAt = settings.sourceUpdatedAt
-        subInfo = parseSubInfo(settings.subscriptionInfo)
-    }
     fun savePlan(next: OrbitProxyPlan) {
         plan = next
         OrbitProxyManager.updatePlan(next)
@@ -414,13 +429,20 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
     fun testDelays(key: String, nodes: List<String>) {
         if (key in testing || nodes.isEmpty()) return
         testing = testing + key
+        // FlClash's test settings: how long to wait, and the address tried.
+        val timeout = settings.delayTimeoutMs
+        val testUrl = settings.delayTestUrl.trim()
         scope.launch {
             nodes.distinct().map { node ->
                 delayJobs[node]?.takeIf { it.isActive } ?: scope.async {
                     val value = delayGate.withPermit {
-                        (OrbitProxyManager.call("delay.test", JsonObject(mapOf(
-                            "proxy" to JsonPrimitive(node), "timeout" to JsonPrimitive(5000),
-                        )), 10_000).getOrNull() as? JsonObject)?.get("value")?.let { (it as? JsonPrimitive)?.intOrNull }
+                        val params = buildMap {
+                            put("proxy", JsonPrimitive(node))
+                            put("timeout", JsonPrimitive(timeout))
+                            if (testUrl.isNotEmpty()) put("url", JsonPrimitive(testUrl))
+                        }
+                        (OrbitProxyManager.call("delay.test", JsonObject(params), timeout + 5_000L).getOrNull() as? JsonObject)
+                            ?.get("value")?.let { (it as? JsonPrimitive)?.intOrNull }
                     }
                     delays = delays + (node to (value ?: -2))
                 }.also { delayJobs[node] = it }
@@ -431,7 +453,9 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
     // The nodes of a group as the page lists them: those the search finds, in the chosen order.
     fun listed(group: ProxyGroup): List<String> {
         val query = nodeQuery.orEmpty().trim()
-        val found = if (query.isEmpty()) group.all else group.all.filter { it.contains(query, ignoreCase = true) }
+        val searched = if (query.isEmpty()) group.all else group.all.filter { it.contains(query, ignoreCase = true) }
+        // FlClash's "hide timeout proxies": those whose last test failed; the picked one stays.
+        val found = if (hideTimeouts) searched.filter { it == group.now || (delays[it] ?: 1) > 0 } else searched
         return when (nodeSort) {
             NodeSort.NONE -> found
             NodeSort.NAME -> found.sortedWith(String.CASE_INSENSITIVE_ORDER)
@@ -455,7 +479,7 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
             androidx.compose.runtime.withFrameNanos { }
             var index = if (groupsError != null) 1 else 0
             for (g in shownGroups) {
-                val rows = listed(g).chunked(2)
+                val rows = listed(g).chunked(columns)
                 if (g.name == group.name) {
                     index += 1 + rows.indexOfFirst { now in it }.coerceAtLeast(0)
                     break
@@ -536,13 +560,10 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
             plan.rules.map { it.target } + plan.featureRoutes.values)
             .filter { it.isNotEmpty() && it !in OrbitProxyProfile.builtinTargets }.distinct() + OrbitProxyProfile.builtinTargets
     }
+    fun toast(text: String) = android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
+    fun fail(error: Throwable) { message = resources.getString(R.string.orbit_proxy_failed, error.message.orEmpty()) }
     fun sourceSaved() {
-        url = settings.subscriptionUrl
-        label = settings.profileLabel
-        hasSource = true
-        updatedAt = settings.sourceUpdatedAt
-        subInfo = parseSubInfo(settings.subscriptionInfo)
-        message = resources.getString(if (enabled) R.string.orbit_proxy_source_saved_applying else R.string.orbit_proxy_source_saved)
+        toast(resources.getString(if (enabled) R.string.orbit_proxy_source_saved_applying else R.string.orbit_proxy_source_saved))
     }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null || busy) return@rememberLauncherForActivityResult
@@ -550,19 +571,89 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
         scope.launch {
             val result = OrbitProxyManager.importProfile(uri)
             busy = false
-            result.onSuccess { sourceSaved() }
-                .onFailure { message = resources.getString(R.string.orbit_proxy_failed, it.message.orEmpty()) }
+            result.onSuccess { sourceSaved() }.onFailure { fail(it) }
         }
     }
-    /** Downloads [address]; [name] is what the user typed for it (null keeps the profile's name). */
-    fun updateFrom(address: String, name: String? = null) {
+    /** Adds the subscription at [address] as a new profile, named [name] (else by its file or host). */
+    fun addLink(address: String, name: String) {
         if (busy) return
         busy = true
         scope.launch {
-            val result = OrbitProxyManager.updateSubscription(address, name)
+            val result = OrbitProxyLibrary.addSubscription(address, name)
             busy = false
-            result.onSuccess { sourceSaved() }
-                .onFailure { message = resources.getString(R.string.orbit_proxy_failed, it.message.orEmpty()) }
+            result.onSuccess { sourceSaved() }.onFailure { fail(it) }
+        }
+    }
+    /** Downloads a profile's subscription again (FlClash's sync). */
+    fun sync(id: String) {
+        if (id.isEmpty() || id in using) return
+        using = using + id
+        scope.launch {
+            val result = OrbitProxyLibrary.update(id)
+            using = using - id
+            result.onSuccess { changed -> toast(resources.getString(if (changed) R.string.orbit_px_updated else R.string.orbit_px_unchanged)) }
+                .onFailure { fail(it) }
+        }
+    }
+    /** Puts a profile in use: the proxy starts again with it, and keeps the last one if it fails. */
+    fun useProfile(id: String) {
+        // After a cut-off restore the one in use may be applied again, to start from it.
+        if ((id == currentId && !settings.restorePending) || id in using) return
+        using = using + id
+        scope.launch {
+            val result = OrbitProxyLibrary.use(id)
+            using = using - id
+            result.onSuccess { sourceSaved() }.onFailure { fail(it) }
+        }
+    }
+    fun open(next: ProxyScreen) { stack = stack + next }
+    // FlClash's scan: a QR code in a photo or screenshot, then the batch add with what it says.
+    val qrPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val text = decodeQr(context, uri)
+            if (text.isNullOrBlank()) toast(resources.getString(R.string.orbit_px_qr_none))
+            else { pasteText = text; open(ProxyScreen.Paste) }
+        }
+    }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-yaml")) { uri ->
+        val entry = exporting
+        exporting = null
+        if (uri == null || entry == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { out -> OrbitProxyLibrary.file(entry.id).inputStream().use { it.copyTo(out) } }
+                        ?: error("no output")
+                }.isSuccess
+            }
+            toast(resources.getString(if (ok) R.string.orbit_px_exported else R.string.orbit_proxy_msg_save_failed))
+        }
+    }
+    fun exportProfile(entry: OrbitProfileEntry) {
+        exporting = entry
+        val name = entry.label.ifBlank { entry.url.let { runCatching { java.net.URI(it).host }.getOrNull() }.orEmpty() }.ifBlank { "profile" }
+        exportLauncher.launch(name.replace(Regex("""[\\/:*?"<>|]"""), "_").removeSuffix(".yaml").removeSuffix(".yml") + ".yaml")
+    }
+    // The dashboard's connections card: how many are open, every two seconds while it shows.
+    LaunchedEffect(ready, tab, visible, cardOrder) {
+        connCount = null
+        if (!ready || tab != ProxyTab.OVERVIEW || !visible || "connections" !in cardOrder) return@LaunchedEffect
+        while (true) {
+            OrbitProxyManager.call("connection.watch", JsonObject(emptyMap()), 8_000).onSuccess { result ->
+                val snapshot = (result as? JsonObject)?.get("snapshot") as? JsonObject ?: result as? JsonObject
+                connCount = (snapshot?.get("connections") as? JsonArray)?.size ?: 0
+            }
+            delay(2_000)
+        }
+    }
+    // The dashboard's traffic card: today's, read again every minute while it shows.
+    LaunchedEffect(ready, tab, visible, cardOrder) {
+        if (tab != ProxyTab.OVERVIEW || !visible || "usage" !in cardOrder) return@LaunchedEffect
+        while (true) {
+            if (ready) OrbitProxyManager.call("orbit.usage", JsonObject(emptyMap()), 20_000)
+            todayUsage = OrbitProxyData.usage(context, 1)
+            delay(60_000)
         }
     }
 
@@ -611,11 +702,25 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
         formSession++
         editingRule = index
     }
-    fun openUrl(mode: ProfileForm) {
+    fun openAddLink() {
         formSession++
-        formMode = mode
         editingUrl = true
     }
+    // What the pushed pages need from this one.
+    val members = remember(groups) { (groups.map { it.name } + groups.flatMap { it.all }).distinct() }
+    val scopes = listOf("" to stringResource(R.string.orbit_proxy_rule_for_all)) + routeFeatures.map { it.first to stringResource(it.second) }
+    val env = ProxyEnv(
+        ready = ready,
+        plan = plan,
+        savePlan = { savePlan(it) },
+        targets = targets,
+        members = members,
+        scopes = scopes,
+        targetLabel = { targetLabel(it) },
+        open = { open(it) },
+        close = { stack = stack.dropLast(1) },
+        toast = { toast(it) },
+    )
     // The rules the list shows (all, or those the search finds), by their place in the plan.
     val ruleSearch = ruleQuery.orEmpty().trim()
     val shownRules = plan.rules.withIndex().filter { (_, rule) ->
@@ -695,8 +800,8 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                                     DashHeaderButton("wand-sparkles", stringResource(R.string.orbit_proxy_rule_quick), { showPresets = true })
                                     DashHeaderButton("circle-plus", stringResource(R.string.orbit_proxy_rule_add), { openRule(-1) })
                                 }
-                                ProxyTab.PROFILE -> if (url.isNotEmpty()) {
-                                    DashHeaderButton("refresh-cw", stringResource(R.string.orbit_proxy_profile_sync), { updateFrom(url) }, enabled = !busy)
+                                ProxyTab.PROFILE -> if (currentEntry?.url?.isNotEmpty() == true) {
+                                    DashHeaderButton("refresh-cw", stringResource(R.string.orbit_proxy_profile_sync), { sync(currentId) }, enabled = currentId !in using)
                                 }
                                 ProxyTab.NODES -> if (ready && shownGroups.isNotEmpty()) {
                                     DashHeaderButton("search", stringResource(R.string.orbit_proxy_search), { nodeQuery = "" })
@@ -715,6 +820,10 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                                                     nodesMenu = false
                                                     nodeSort = sort
                                                 }
+                                            }
+                                            MenuRow("sliders-horizontal", stringResource(R.string.orbit_px_proxy_settings)) {
+                                                nodesMenu = false
+                                                open(ProxyScreen.ProxySettings)
                                             }
                                         }
                                     }
@@ -852,7 +961,9 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                                     }
                                 }
                             }
-                            card("speed") {
+                            // FlClash's editable dashboard: the cards picked, in the order picked.
+                            cardOrder.forEach { key -> when (key) {
+                            "speed" -> card("speed") {
                                 DashCard {
                                     DashCardHeader("gauge", stringResource(R.string.orbit_proxy_dash_speed))
                                     Spacer(Modifier.height(12.dp))
@@ -870,7 +981,7 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                                     }
                                 }
                             }
-                            card("mode") {
+                            "mode" -> card("mode") {
                                 DashCard {
                                     DashCardHeader("split", stringResource(R.string.orbit_proxy_dash_outbound))
                                     Spacer(Modifier.height(12.dp))
@@ -880,17 +991,18 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                                     ) { mode -> if (mode != plan.mode) savePlan(plan.copy(mode = mode)) }
                                 }
                             }
-                            card("profile") {
+                            "profile" -> card("profile") {
                                 ProfileCard(
                                     url = url, label = label, hasSource = hasSource, updatedAt = updatedAt, subInfo = subInfo, busy = busy,
+                                    syncing = currentId in using,
                                     groupCount = if (ready) shownGroups.count { it.name != "GLOBAL" } else null,
                                     nodeCount = if (ready) nodeCount else null,
                                     ruleCount = plan.rules.size,
-                                    onSync = { updateFrom(url) },
+                                    onSync = { sync(currentId) },
                                     onClick = { tab = ProxyTab.PROFILE },
                                 )
                             }
-                            card("groups") {
+                            "groups" -> card("groups") {
                                 val list = shownGroups.filter { it.name != "GLOBAL" }
                                 val timeouts = list.count { g -> resolve(g)?.let { delays[it] }?.let { it <= 0 } == true }
                                 DashCard(onClick = if (ready && list.isNotEmpty()) ({ tab = ProxyTab.NODES }) else null) {
@@ -914,6 +1026,29 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                                     }
                                 }
                             }
+                            "connections" -> card("connections") {
+                                DashCard(onClick = { open(ProxyScreen.Connections) }) {
+                                    DashCardHeader("activity", stringResource(R.string.orbit_px_card_connections), chevron = true)
+                                    Spacer(Modifier.height(12.dp))
+                                    if (!ready) {
+                                        DashEmpty("activity", stringResource(R.string.orbit_proxy_dash_core_off), null)
+                                    } else {
+                                        DashFigure(connCount?.toString() ?: "—", stringResource(R.string.orbit_px_conn_unit), 34, 15)
+                                    }
+                                }
+                            }
+                            "usage" -> card("usage") {
+                                DashCard(onClick = { open(ProxyScreen.Usage) }) {
+                                    DashCardHeader("chart-column", stringResource(R.string.orbit_px_card_usage), chevron = true)
+                                    Spacer(Modifier.height(12.dp))
+                                    val today = todayUsage
+                                    Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                                        DashCell(stringResource(R.string.orbit_proxy_upload), trafficText(today?.up ?: 0L))
+                                        DashCell(stringResource(R.string.orbit_proxy_download_speed), trafficText(today?.down ?: 0L))
+                                    }
+                                }
+                            }
+                            } }
                         }
 
                         ProxyTab.NODES -> {
@@ -954,7 +1089,7 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                                         }
                                     }
                                     if (expanded) {
-                                        val rows = nodes.chunked(2)
+                                        val rows = nodes.chunked(columns)
                                         rows.forEachIndexed { index, row ->
                                             item("nodes_${group.name}_$index") {
                                                 val last = index == rows.lastIndex
@@ -972,9 +1107,10 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                                                                     onClick = if (group.selectable) ({ pick(group, node) }) else null,
                                                                     onTest = { testDelays(node, listOf(node)) },
                                                                     modifier = Modifier.weight(1f),
+                                                                    compact = compactCards,
                                                                 )
                                                             }
-                                                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                                                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                                                         }
                                                     }
                                                 }
@@ -991,45 +1127,32 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                         }
 
                         ProxyTab.PROFILE -> {
-                            if (!hasSource) {
+                            if (entries.isEmpty()) {
                                 item("profiles_none") {
                                     DashNullStatus("file-text", stringResource(R.string.orbit_proxy_profiles_none)) {
                                         Box {
                                             DashPill(stringResource(R.string.orbit_proxy_dash_add_profile), { emptyAddMenu = true }, primary = true, enabled = !busy)
-                                AddProfileMenu(emptyAddMenu, { emptyAddMenu = false }, onLink = { openUrl(ProfileForm.NEW) }, onFile = { filePicker.launch(arrayOf("*/*")) })
+                                            AddProfileMenu(
+                                                emptyAddMenu, { emptyAddMenu = false },
+                                                onLink = { openAddLink() },
+                                                onFile = { filePicker.launch(arrayOf("*/*")) },
+                                                onPaste = { pasteText = ""; open(ProxyScreen.Paste) },
+                                                onQr = { qrPicker.launch("image/*") },
+                                            )
                                         }
                                     }
                                 }
                             } else {
-                                item("profile") {
-                                    Box {
-                                        ProfileItem(
-                                            url = url, label = label, updatedAt = updatedAt, subInfo = subInfo, busy = busy,
-                                            onLongClick = { if (!busy) profileMenu = true },
-                                        )
-                                        OrbitDropdownMenu(expanded = profileMenu, onDismissRequest = { profileMenu = false }, offset = androidx.compose.ui.unit.DpOffset(16.dp, 0.dp)) {
-                                            fun close(action: () -> Unit) = { profileMenu = false; action() }
-                                            if (url.isNotEmpty()) {
-                                                MenuRow("pencil", stringResource(R.string.orbit_proxy_profile_edit), close { openUrl(ProfileForm.EDIT) })
-                                                MenuRow("refresh-cw", stringResource(R.string.orbit_proxy_profile_sync), close { updateFrom(url) })
-                                                MenuRow("copy", stringResource(R.string.orbit_proxy_profile_copy_link), close {
-                                                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(url))
-                                                    android.widget.Toast.makeText(context, R.string.orbit_proxy_copied, android.widget.Toast.LENGTH_SHORT).show()
-                                                })
-                                            } else {
-                                                // As FlClash: a file's profile can be renamed, or its file replaced.
-                                                MenuRow("pencil", stringResource(R.string.orbit_proxy_profile_edit), close { openUrl(ProfileForm.LOCAL) })
-                                                MenuRow("file-text", stringResource(R.string.orbit_proxy_import_file), close { filePicker.launch(arrayOf("*/*")) })
-                                            }
-                                        }
-                                    }
-                                }
+                                // As FlClash: tap one to use it, hold it for what else it can do.
+                                profilesList(entries, currentId, using, onUse = { useProfile(it.id) }, onMenu = { menuFor = it })
                             }
                             item("subscription_hint") {
                                 Text(stringResource(R.string.orbit_proxy_subscription_hint), style = DashText.label(),
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp))
                             }
                         }
+
+                        ProxyTab.TOOLS -> proxyToolsList(env)
 
                         ProxyTab.RULES -> {
                             val query = ruleSearch
@@ -1127,7 +1250,13 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
             if (tab == ProxyTab.PROFILE && !busy) {
                 Box(Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = navBottom + 96.dp)) {
                     DashFab("plus", stringResource(R.string.orbit_proxy_dash_add_profile), { addMenu = true })
-                AddProfileMenu(addMenu, { addMenu = false }, onLink = { openUrl(ProfileForm.NEW) }, onFile = { filePicker.launch(arrayOf("*/*")) })
+                    AddProfileMenu(
+                        addMenu, { addMenu = false },
+                        onLink = { openAddLink() },
+                        onFile = { filePicker.launch(arrayOf("*/*")) },
+                        onPaste = { pasteText = ""; open(ProxyScreen.Paste) },
+                        onQr = { qrPicker.launch("image/*") },
+                    )
                 }
             }
             DashDock(
@@ -1173,37 +1302,46 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                 if (editingUrl && session != formSession) session = formSession
                 androidx.compose.runtime.key(session) {
                     val opened = session
-                    val mode = formMode
                     DashUrlForm(
-                        stringResource(if (mode == ProfileForm.NEW) R.string.orbit_proxy_dash_add_profile else R.string.orbit_proxy_edit_profile),
-                        when (mode) {
-                            ProfileForm.NEW -> ""
-                            ProfileForm.EDIT -> url
-                            ProfileForm.LOCAL -> null
-                        },
-                        // Editing the profile: its name too, as FlClash's form; a new one is named by its subscription.
-                        initialName = if (mode == ProfileForm.NEW) null else label,
-                        namePlaceholder = when (mode) {
-                            ProfileForm.NEW -> ""
-                            ProfileForm.EDIT -> subscriptionHost(url)
-                            ProfileForm.LOCAL -> stringResource(R.string.orbit_proxy_dash_local_profile)
-                        },
+                        stringResource(R.string.orbit_proxy_dash_add_profile),
+                        "",
+                        // A new one is named by its subscription (its file name, else its host).
+                        initialName = null,
+                        namePlaceholder = "",
                         onClose = { if (formSession == opened) editingUrl = false },
                         onSave = save@{ address, name ->
                             if (!editingUrl || formSession != opened) return@save
                             editingUrl = false
-                            if (mode != ProfileForm.NEW && (mode == ProfileForm.LOCAL || address == url) && name != null) {
-                                // Only the name changed: nothing to download.
-                                if (name.trim() != label) {
-                                    OrbitProxyManager.renameProfile(name)
-                                    label = settings.profileLabel
-                                }
-                            } else {
-                                // A new subscription is named afresh (by its file name, else its host).
-                                updateFrom(address, name.orEmpty())
-                            }
+                            addLink(address, name.orEmpty())
                         },
                     )
+                }
+            }
+            // FlClash's pushed pages (a profile's editor, the tools), over everything else.
+            stack.lastOrNull()?.let { top ->
+                androidx.compose.runtime.key(stack.size, top) {
+                    when (top) {
+                        is ProxyScreen.ProfileEdit -> ProfileEditScreen(env, top.id, currentId, onExport = { exportProfile(it) }, onDeleted = { env.close() })
+                        is ProxyScreen.RawEditor -> RawEditorScreen(env, top.id)
+                        ProxyScreen.Preview -> PreviewScreen(env)
+                        is ProxyScreen.ProfileRules -> ProfileRulesScreen(env, top.id)
+                        is ProxyScreen.CustomNodes -> CustomNodesScreen(env, top.id)
+                        is ProxyScreen.CustomGroups -> CustomGroupsScreen(env, top.id)
+                        is ProxyScreen.Script -> ScriptScreen(env, top.id)
+                        ProxyScreen.Paste -> PasteScreen(env, pasteText)
+                        ProxyScreen.Connections -> ConnectionsScreen(env)
+                        ProxyScreen.Logs -> LogsScreen(env)
+                        ProxyScreen.Dns -> DnsScreen(env)
+                        ProxyScreen.Resources -> ResourcesScreen(env)
+                        ProxyScreen.Backup -> BackupScreen(env)
+                        ProxyScreen.Wifi -> WifiScreen(env)
+                        ProxyScreen.Usage -> UsageScreen(env)
+                        ProxyScreen.Providers -> ProvidersScreen(env)
+                        ProxyScreen.RuleSets -> RuleSetsScreen(env)
+                        ProxyScreen.Mitm -> MitmScreen(env)
+                        ProxyScreen.ProxySettings -> ProxySettingsScreen(env) { uiTick++ }
+                        ProxyScreen.DashboardEdit -> DashboardEditScreen(env) { uiTick++ }
+                    }
                 }
             }
         }
@@ -1217,7 +1355,9 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                     OrbitDialogAction(onClick = {
                         confirmSwitch = false
                         val activity = context.proxyActivity()
-                        if (activity != null && !OrbitProxyManager.setEnabledAndRestart(activity, !enabled)) {
+                        if (OrbitProxyManager.restoring) {
+                            android.widget.Toast.makeText(context, R.string.orbit_proxy_msg_restoring_wait, android.widget.Toast.LENGTH_LONG).show()
+                        } else if (activity != null && !OrbitProxyManager.setEnabledAndRestart(activity, !enabled)) {
                             android.widget.Toast.makeText(context, R.string.orbit_proxy_msg_save_failed, android.widget.Toast.LENGTH_LONG).show()
                         }
                     }) { Text(stringResource(R.string.orbit_proxy_restart)) }
@@ -1274,11 +1414,31 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                 confirmButton = { OrbitDialogAction(onClick = { message = null }) { Text(stringResource(android.R.string.ok)) } },
             )
         }
+        // What a held profile can do (FlClash's profile menu).
+        menuFor?.let { entry ->
+            OrbitDialog(
+                onDismissRequest = { menuFor = null },
+                title = profileTitle(entry),
+                text = {
+                    Column {
+                        fun act(action: () -> Unit): () -> Unit = { menuFor = null; action() }
+                        if (entry.id != currentId || settings.restorePending) MenuRow("circle-check", stringResource(R.string.orbit_px_use), act { useProfile(entry.id) })
+                        MenuRow("pencil", stringResource(R.string.orbit_proxy_profile_edit), act { open(ProxyScreen.ProfileEdit(entry.id)) })
+                        if (entry.url.isNotEmpty()) {
+                            MenuRow("refresh-cw", stringResource(R.string.orbit_proxy_profile_sync), act { sync(entry.id) })
+                            MenuRow("copy", stringResource(R.string.orbit_proxy_profile_copy_link), act {
+                                clipboard.setText(androidx.compose.ui.text.AnnotatedString(entry.url))
+                                toast(resources.getString(R.string.orbit_proxy_copied))
+                            })
+                        }
+                        MenuRow("download", stringResource(R.string.orbit_px_export_file), act { exportProfile(entry) })
+                    }
+                },
+                confirmButton = { OrbitDialogAction(secondary = true, onClick = { menuFor = null }) { Text(stringResource(android.R.string.cancel)) } },
+            )
+        }
     }
 }
-
-/** What the profile form opens for: a new subscription, the current one, or a file's profile's name. */
-private enum class ProfileForm { NEW, EDIT, LOCAL }
 
 /** The name of what the proxy uses, as the profile cards title it: FlClash's label, else the host. */
 @Composable
@@ -1326,6 +1486,7 @@ private fun ProfileCard(
     updatedAt: Long,
     subInfo: SubInfo?,
     busy: Boolean,
+    syncing: Boolean,
     groupCount: Int?,
     nodeCount: Int?,
     ruleCount: Int,
@@ -1335,7 +1496,7 @@ private fun ProfileCard(
     val d = dashColors()
     DashCard(onClick = onClick) {
         DashCardHeader("file-text", stringResource(R.string.orbit_proxy_dash_profile), chevron = true, trailing = {
-            if (url.isNotEmpty()) DashIconButton("refresh-cw", stringResource(R.string.orbit_proxy_update_now), onSync, busy = busy)
+            if (url.isNotEmpty()) DashIconButton("refresh-cw", stringResource(R.string.orbit_proxy_update_now), onSync, busy = busy || syncing)
         })
         Spacer(Modifier.height(12.dp))
         Text(profileName(url, label, hasSource), style = DashText.style(17, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1382,56 +1543,14 @@ private fun ProfileCard(
 /** Adds the item when it is not there, takes it out when it is. */
 private fun <T> Set<T>.toggle(item: T): Set<T> = if (item in this) this - item else this + item
 
-/**
- * FlClash's profiles page `ProfileItem`: the profile's name, its usage or kind, when it was last
- * updated (a spinner while it updates) and the check of the one in use; held, it offers its actions.
- */
+/** FlClash's add-profile choices: a link, a file, pasted links, a QR code. */
 @Composable
-private fun ProfileItem(url: String, label: String, updatedAt: Long, subInfo: SubInfo?, busy: Boolean, onLongClick: () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    val d = dashColors()
-    val info = subInfo?.takeIf { url.isNotEmpty() }
-    DashSurface {
-        Row(
-            Modifier.fillMaxWidth()
-                .background(c.primary.copy(alpha = if (d.dark) 0.14f else 0.06f).compositeOver(d.card))
-                .combinedClickable(onClick = onLongClick, onLongClick = onLongClick)
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(profileName(url, label, true), style = DashText.style(17, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    if (info != null && info.total > 0) "${trafficText(info.used)} / ${trafficText(info.total)}"
-                    else stringResource(if (url.isNotEmpty()) R.string.orbit_proxy_dash_remote else R.string.orbit_proxy_dash_local),
-                    style = DashText.label(), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                if (info != null && info.expire > 0) {
-                    val left = daysLeft(info.expire)
-                    Text(
-                        stringResource(R.string.orbit_proxy_sub_expire, DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(info.expire * 1000))) +
-                            " · " + stringResource(R.string.orbit_proxy_dash_days_left, left),
-                        style = DashText.label(if (left <= 7) d.warn else c.onSurfaceVariant), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            if (busy) {
-                androidx.compose.material3.CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
-            } else {
-                updatedText(updatedAt)?.let { Text(it, style = DashText.label(), maxLines = 1) }
-            }
-            SelectionCheck(true)
-        }
-    }
-}
-
-/** FlClash's add-profile choices: from a link, or from a file. */
-@Composable
-private fun AddProfileMenu(expanded: Boolean, onDismiss: () -> Unit, onLink: () -> Unit, onFile: () -> Unit) {
+private fun AddProfileMenu(expanded: Boolean, onDismiss: () -> Unit, onLink: () -> Unit, onFile: () -> Unit, onPaste: () -> Unit, onQr: () -> Unit) {
     OrbitDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         MenuRow("link", stringResource(R.string.orbit_proxy_add_link)) { onDismiss(); onLink() }
         MenuRow("file-text", stringResource(R.string.orbit_proxy_add_file)) { onDismiss(); onFile() }
+        MenuRow("clipboard-paste", stringResource(R.string.orbit_px_add_paste)) { onDismiss(); onPaste() }
+        MenuRow("qr-code", stringResource(R.string.orbit_px_add_qr)) { onDismiss(); onQr() }
     }
 }
 

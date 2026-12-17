@@ -205,6 +205,7 @@ internal fun DashTextFieldItem(
     onValueChange: (String) -> Unit,
     hint: String,
     invalid: Boolean,
+    password: Boolean = false,
     onDone: () -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
@@ -220,6 +221,7 @@ internal fun DashTextFieldItem(
                 cursorBrush = SolidColor(c.primary),
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { onDone() }),
+                visualTransformation = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
                 modifier = Modifier.weight(1f).semantics { contentDescription = title },
                 decorationBox = { inner ->
                     Box(contentAlignment = Alignment.CenterEnd) {
@@ -537,10 +539,10 @@ internal fun DashUrlForm(
     DashFormPage(title, if (attempted && !ok) stringResource(R.string.orbit_proxy_url_bad) else null, onClose, ::save) {
         DashSection(stringResource(R.string.orbit_proxy_rule_basic))
         if (initialName != null) {
-            DashTextFieldItem(if (withUrl) ItemPos.FIRST else ItemPos.ONLY, stringResource(R.string.orbit_proxy_profile_name), name, { name = it.replace("\n", "") }, namePlaceholder, false, ::save)
+            DashTextFieldItem(if (withUrl) ItemPos.FIRST else ItemPos.ONLY, stringResource(R.string.orbit_proxy_profile_name), name, { name = it.replace("\n", "") }, namePlaceholder, false, onDone = ::save)
         }
         if (withUrl) {
-            DashTextFieldItem(if (initialName != null) ItemPos.LAST else ItemPos.ONLY, stringResource(R.string.orbit_proxy_profile_url), url, { url = it.trim() }, "https://", attempted && !ok, ::save)
+            DashTextFieldItem(if (initialName != null) ItemPos.LAST else ItemPos.ONLY, stringResource(R.string.orbit_proxy_profile_url), url, { url = it.trim() }, "https://", attempted && !ok, onDone = ::save)
             Spacer(Modifier.height(12.dp))
             Text(stringResource(R.string.orbit_proxy_subscription_hint), style = DashText.label(), modifier = Modifier.padding(horizontal = 12.dp))
         }
