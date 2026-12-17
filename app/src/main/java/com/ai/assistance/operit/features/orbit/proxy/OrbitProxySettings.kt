@@ -167,16 +167,44 @@ class OrbitProxySettings private constructor(context: Context) {
     val hasSource: Boolean
         get() = (source.isFile && source.length() > 0) || File(source.parentFile, OrbitProxyEngine.NEXT).isFile
 
-    /** Keeps [bytes] as the subscription to use from the next start (the old one stays if it fails). */
-    fun saveSource(bytes: ByteArray) {
+    /**
+     * Keeps [bytes] as the subscription to use from the next start (the old one stays if it fails),
+     * shown with its [url] (empty for a file) and [info]. The address, usage and time of the one
+     * running are kept aside (once, however many wait after it) for [sourceKept].
+     */
+    fun saveSource(bytes: ByteArray, url: String, info: String) {
+        if (!prefs.contains(PREV_URL)) {
+            prefs.edit().putString(PREV_URL, subscriptionUrl).putString(PREV_INFO, subscriptionInfo)
+                .putLong(PREV_AT, sourceUpdatedAt).commit()
+        }
         OrbitProxyEngine.saveNext(appContext, bytes)
-        sourceUpdatedAt = System.currentTimeMillis()
+        prefs.edit().putString("subscription_url", url).putString("subscription_info", info)
+            .putLong("source_updated_at", System.currentTimeMillis()).commit()
+    }
+
+    /** The waiting subscription runs now: what was kept aside for it goes. */
+    fun sourceTaken() {
+        if (prefs.contains(PREV_URL)) prefs.edit().remove(PREV_URL).remove(PREV_INFO).remove(PREV_AT).commit()
+    }
+
+    /** The waiting subscription failed and the one before runs on: its address and usage come back. */
+    fun sourceKept() {
+        if (!prefs.contains(PREV_URL)) return
+        prefs.edit()
+            .putString("subscription_url", prefs.getString(PREV_URL, "").orEmpty())
+            .putString("subscription_info", prefs.getString(PREV_INFO, "").orEmpty())
+            .putLong("source_updated_at", prefs.getLong(PREV_AT, 0L))
+            .remove(PREV_URL).remove(PREV_INFO).remove(PREV_AT)
+            .commit()
     }
 
     companion object {
         const val SOURCE = "source.yaml"
         private const val PREFS = "orbit_proxy"
         private const val SSH_FILES = "ssh_files"
+        private const val PREV_URL = "subscription_prev_url"
+        private const val PREV_INFO = "subscription_prev_info"
+        private const val PREV_AT = "subscription_prev_at"
 
         /** Whether Orbit's SSH files may still be in Ubuntu, read without setting anything up. */
         fun hasSshFiles(context: Context): Boolean =

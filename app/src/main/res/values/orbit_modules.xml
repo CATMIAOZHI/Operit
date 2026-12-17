@@ -195,6 +195,13 @@
     <string name="orbit_proxy_edit_profile">编辑配置</string>
     <string name="orbit_proxy_profile_url">URL</string>
     <string name="orbit_proxy_url_bad">链接要以 http:// 或 https:// 开头</string>
+    <string name="orbit_proxy_more">更多</string>
+    <string name="orbit_proxy_locate">定位到当前节点</string>
+    <string name="orbit_proxy_sort_by">排序：%1$s</string>
+    <string name="orbit_proxy_sort_none">默认</string>
+    <string name="orbit_proxy_sort_delay">延迟</string>
+    <string name="orbit_proxy_sort_name">名称</string>
+    <string name="orbit_proxy_nodes_none_found">没有找到节点</string>
 
     <!-- Live2D avatar -->
     <string name="orbit_live2d_title">Live2D 形象</string>

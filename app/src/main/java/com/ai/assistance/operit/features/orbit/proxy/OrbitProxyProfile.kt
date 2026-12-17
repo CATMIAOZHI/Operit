@@ -40,12 +40,18 @@ data class OrbitProxyPlan(
 /**
  * Builds the profile and overlay Concord runs from a subscription's parsed config. Whatever the
  * subscription says, the result listens only on this phone's loopback, behind a password per part
- * of Orbit, opens no other door (TUN, LAN, controller, extra listeners), and has no hidden way out:
- * an address no rule matches goes to the default group, an empty group refuses rather than going
- * direct, and a rule naming a group that is gone refuses too.
+ * of Orbit, opens no other door (TUN, LAN, controller, DNS server, extra listeners), and has no
+ * hidden way out: an address no rule matches goes to the default group, an empty group refuses
+ * rather than going direct, a rule naming a group that is gone refuses too, and what every rule
+ * passes over (UDP a node cannot carry) is refused at the end instead of going direct.
  */
 object OrbitProxyProfile {
     const val PROBE_USER = "probe"
+    /** The health check's own door: it refuses everything, whatever the mode, without reaching out. */
+    const val PROBE_LISTENER = "orbit-probe"
+    private const val GLOBAL = "GLOBAL"
+    /** Concord's own targets: a group starting with one of them would default to it. */
+    private val builtins = setOf("DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE")
 
     /**
      * The rule types one can add, in FlClash's order, without those that need data Orbit does not
@@ -148,7 +154,8 @@ object OrbitProxyProfile {
         }
     }
 
-    class Built(val profile: JsonObject, val overlay: JsonObject, val warnings: List<String>, val defaultGroup: String)
+    /** [fallback]: the group Orbit's own last rule sends what no rule matched to; null when the subscription has its MATCH. */
+    class Built(val profile: JsonObject, val overlay: JsonObject, val warnings: List<String>, val defaultGroup: String, val fallback: String?)
 
     class Invalid(message: String) : Exception(message)
 
@@ -171,13 +178,35 @@ object OrbitProxyProfile {
         "IP-CIDR6,fe80::/10,DIRECT,no-resolve",
     )
 
-    fun build(config: JsonObject, plan: OrbitProxyPlan, port: Int, webPort: Int, users: Map<String, String>): Built {
+    fun build(
+        config: JsonObject, plan: OrbitProxyPlan, port: Int, webPort: Int, users: Map<String, String>,
+        probePort: Int = webPort + 1,
+    ): Built {
         val warnings = ArrayList<String>()
         val proxies = (config["proxies"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
         val proxyNames = proxies.mapNotNull { it.string("name") }
-        val providers = (config["proxy-providers"] as? JsonObject)?.keys.orEmpty()
+        // A provider reading a file on the phone: Concord reloads it whenever the file changes,
+        // while it runs, which could drop a picked node unchecked (its group would then take its
+        // first entry, maybe DIRECT). A subscription's such file is not on the phone anyway.
+        val providerDefs = (config["proxy-providers"] as? JsonObject).orEmpty()
+        val fileProviders = providerDefs.filterValues { (it as? JsonObject)?.string("type")?.equals("file", ignoreCase = true) == true }.keys
+        fileProviders.forEach { warnings += OrbitModuleText.get(R.string.orbit_proxy_msg_provider_file, it) }
+        val providers = providerDefs.keys - fileProviders
         if (proxyNames.isEmpty() && providers.isEmpty()) throw Invalid(OrbitModuleText.get(R.string.orbit_proxy_msg_no_nodes))
         var groups = (config["proxy-groups"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+        if (fileProviders.isNotEmpty()) {
+            groups = groups.map { group ->
+                val use = group["use"] as? JsonArray ?: return@map group
+                val kept = use.filter { (it as? JsonPrimitive)?.contentOrNull !in fileProviders }
+                when {
+                    kept.isNotEmpty() -> JsonObject(group + ("use" to JsonArray(kept)))
+                    // Nothing left in it: it refuses (a group must list something).
+                    (group["proxies"] as? JsonArray).isNullOrEmpty() && group["include-all"] == null &&
+                        group["include-all-proxies"] == null -> JsonObject(group - "use" + ("proxies" to JsonArray(listOf(JsonPrimitive("REJECT")))))
+                    else -> JsonObject(group - "use")
+                }
+            }
+        }
         if (groups.isEmpty()) {
             groups = listOf(buildJsonObject {
                 put("name", JsonPrimitive("Orbit"))
@@ -185,6 +214,26 @@ object OrbitProxyProfile {
                 if (proxyNames.isNotEmpty()) put("proxies", JsonArray(proxyNames.map(::JsonPrimitive)))
                 if (providers.isNotEmpty()) put("use", JsonArray(providers.map(::JsonPrimitive)))
             })
+        }
+        // Global mode sends everything to GLOBAL. Concord's own one lists DIRECT first and so picks
+        // it until one chooses, and the page cannot show it (it is hidden): Orbit's lists the
+        // groups first, so it starts at the default one. A subscription's own GLOBAL keeps its
+        // members, with the built-in ones moved last for the same reason.
+        val subscriptionGroups = groups.mapNotNull { it.string("name") }
+        groups = if (GLOBAL in subscriptionGroups) {
+            groups.map { group ->
+                val members = group["proxies"] as? JsonArray
+                if (group.string("name") != GLOBAL || members == null) return@map group
+                val (fixed, rest) = members.partition { (it as? JsonPrimitive)?.contentOrNull?.uppercase() in builtins }
+                JsonObject(group + ("proxies" to JsonArray(rest + fixed)))
+            }
+        } else {
+            groups + buildJsonObject {
+                put("name", JsonPrimitive(GLOBAL))
+                put("type", JsonPrimitive("select"))
+                put("proxies", JsonArray((subscriptionGroups + proxyNames + listOf("DIRECT", "REJECT")).map(::JsonPrimitive)))
+                if (providers.isNotEmpty()) put("use", JsonArray(providers.map(::JsonPrimitive)))
+            }
         }
         // An empty group (all its nodes gone or skipped) refuses instead of going direct, whatever
         // the subscription asks for: running out of nodes is a broken proxy, not a choice.
@@ -195,7 +244,9 @@ object OrbitProxyProfile {
 
         val profileRules = (config["rules"] as? JsonArray).orEmpty().mapNotNull { it.jsonPrimitive.contentOrNull }
         val hasMatch = profileRules.any { it.trim().startsWith("MATCH,", ignoreCase = true) }
-        val rules = if (hasMatch) profileRules else profileRules + "MATCH,$defaultGroup"
+        // Concord passes over a rule whose node cannot carry UDP, and past the last rule it goes
+        // direct: this last one refuses instead.
+        val rules = (if (hasMatch) profileRules else profileRules + "MATCH,$defaultGroup") + FINAL_RULE
         val profile = buildJsonObject {
             put("proxies", JsonArray(proxies))
             put("proxy-groups", JsonArray(groups))
@@ -214,7 +265,6 @@ object OrbitProxyProfile {
             if (name in targets) name else "REJECT".also { warnings += OrbitModuleText.get(R.string.orbit_proxy_msg_group_gone, what, name) }
 
         val ourRules = ArrayList<String>()
-        ourRules += "IN-USER,$PROBE_USER,REJECT"
         if (plan.lanDirect) ourRules += lanRules
         plan.rules.forEach { rule ->
             val type = rule.type.uppercase()
@@ -239,20 +289,36 @@ object OrbitProxyProfile {
         }
 
         val overlay = buildJsonObject {
-            config.forEach { (key, value) -> if (key in carried) put(key, value) }
+            config.forEach { (key, value) ->
+                if (key !in carried) return@forEach
+                put(key, when {
+                    // The subscription's DNS settings resolve for the proxy; its DNS server
+                    // (`listen`) would be one more door, open to the network.
+                    key == "dns" && value is JsonObject -> JsonObject(value - "listen")
+                    // Read when the proxy starts, never again while it runs: a refresh dropping the
+                    // node picked in a group would make the group take its first entry, maybe
+                    // DIRECT, before anything could check. A new subscription restarts the proxy.
+                    key == "proxy-providers" && value is JsonObject -> JsonObject(value.filterKeys { it !in fileProviders }.mapValues { (_, provider) ->
+                        if (provider is JsonObject) JsonObject(provider + ("interval" to JsonPrimitive(0))) else provider
+                    })
+                    else -> value
+                })
+            }
             put("mixed-port", JsonPrimitive(port))
             listOf("port", "socks-port", "redir-port", "tproxy-port").forEach { put(it, JsonPrimitive(0)) }
             put("allow-lan", JsonPrimitive(false))
             put("bind-address", JsonPrimitive("127.0.0.1"))
             put("lan-allowed-ips", buildJsonArray { add(JsonPrimitive("127.0.0.1/32")); add(JsonPrimitive("::1/128")) })
-            put("authentication", JsonArray(users.map { (user, password) -> JsonPrimitive("$user:$password") }))
+            put("authentication", JsonArray(users.filterKeys { it != PROBE_USER }.map { (user, password) -> JsonPrimitive("$user:$password") }))
             put("skip-auth-prefixes", JsonArray(emptyList()))
             put("mode", JsonPrimitive(plan.mode.takeIf { it in setOf("rule", "global", "direct") } ?: "rule"))
             put("log-level", JsonPrimitive("warning"))
             put("external-controller", JsonPrimitive(""))
             put("find-process-mode", JsonPrimitive("off"))
             put("tun", buildJsonObject { put("enable", JsonPrimitive(false)) })
-            // The browsers cannot log in to a proxy, so theirs is a door of its own, open on loopback only.
+            // The browsers cannot log in to a proxy, so theirs is a door of its own, open on loopback
+            // only. The health check has one too: it refuses everything there before any mode or
+            // rule is read, so the check never reaches out and means the same in every mode.
             put("listeners", buildJsonArray {
                 add(buildJsonObject {
                     put("name", JsonPrimitive(OrbitNet.WEB_LISTENER))
@@ -261,13 +327,31 @@ object OrbitProxyProfile {
                     put("port", JsonPrimitive(webPort))
                     put("users", JsonArray(emptyList()))
                 })
+                add(buildJsonObject {
+                    put("name", JsonPrimitive(PROBE_LISTENER))
+                    put("type", JsonPrimitive("http"))
+                    put("listen", JsonPrimitive("127.0.0.1"))
+                    put("port", JsonPrimitive(probePort))
+                    put("proxy", JsonPrimitive("REJECT"))
+                    put("users", buildJsonArray {
+                        add(buildJsonObject {
+                            put("username", JsonPrimitive(PROBE_USER))
+                            put("password", JsonPrimitive(users[PROBE_USER].orEmpty()))
+                        })
+                    })
+                })
             })
             put("rules", JsonArray(ourRules.map(::JsonPrimitive)))
         }
-        return Built(profile, overlay, warnings, defaultGroup)
+        return Built(profile, overlay, warnings, defaultGroup, defaultGroup.takeIf { !hasMatch })
     }
 
+    /** The last rule of every profile; Concord's note that nothing after a MATCH is reached is about this one. */
+    const val FINAL_RULE = "MATCH,REJECT"
+
     private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
+
+    private fun JsonObject?.orEmpty(): Map<String, JsonElement> = this ?: emptyMap()
 
     private fun JsonArray?.orEmpty(): List<JsonElement> = this ?: emptyList()
 }

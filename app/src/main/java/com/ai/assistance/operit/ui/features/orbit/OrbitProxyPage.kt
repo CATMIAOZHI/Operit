@@ -187,6 +187,16 @@ private enum class ProxyTab(val icon: String, val label: Int) {
     RULES("route", R.string.orbit_proxy_tab_rules),
 }
 
+/** FlClash's orders for the proxies page. */
+private enum class NodeSort(val label: Int) {
+    NONE(R.string.orbit_proxy_sort_none),
+    DELAY(R.string.orbit_proxy_sort_delay),
+    NAME(R.string.orbit_proxy_sort_name),
+}
+
+private const val GROUPS_REFRESH_MS = 5_000L
+private const val DELAY_TESTS_AT_ONCE = 8
+
 /** Bytes per second now, and since the proxy started.  */
 private data class Speed(val up: Long, val down: Long, val totalUp: Long, val totalDown: Long)
 
@@ -312,6 +322,11 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
     var formSession by remember { mutableIntStateOf(0) }
     var showPresets by remember { mutableStateOf(false) }
     var ruleQuery by remember { mutableStateOf<String?>(null) }
+    // The proxies page's search, as the rules page's; and how its nodes are ordered (FlClash's
+    // sort: as the profile lists them, by delay, by name).
+    var nodeQuery by remember { mutableStateOf<String?>(null) }
+    var nodeSort by rememberSaveable { mutableStateOf(NodeSort.NONE) }
+    var nodesMenu by remember { mutableStateOf(false) }
     var selectedRules by remember { mutableStateOf(setOf<Int>()) }
     var confirmDeleteRules by remember { mutableStateOf(false) }
     var dragFrom by remember { mutableIntStateOf(-1) }
@@ -342,13 +357,31 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
     LaunchedEffect(status.state) {
         if (status.state == OrbitProxyManager.State.READY) loadGroups()
     }
+    // A group that picks by itself (url-test, fallback) or a provider's refresh changes the nodes
+    // shown: read again every few seconds while the dashboard or the proxies page is on screen.
+    LaunchedEffect(ready, visible, tab) {
+        if (!ready || !visible || (tab != ProxyTab.OVERVIEW && tab != ProxyTab.NODES)) return@LaunchedEffect
+        while (true) {
+            delay(GROUPS_REFRESH_MS)
+            loadGroups()
+        }
+    }
+    // A start may keep the subscription before a new one that failed, with its address and usage.
+    LaunchedEffect(status) {
+        url = settings.subscriptionUrl
+        updatedAt = settings.sourceUpdatedAt
+        subInfo = parseSubInfo(settings.subscriptionInfo)
+    }
     fun savePlan(next: OrbitProxyPlan) {
         plan = next
         OrbitProxyManager.updatePlan(next)
     }
 
     val byName = remember(groups) { groups.associateBy { it.name } }
-    val shownGroups = remember(groups, plan.mode) { groups.filter { !it.hidden && (it.name != "GLOBAL" || plan.mode == "global") } }
+    // GLOBAL only in global mode, where it is the one in use: shown then even if marked hidden.
+    val shownGroups = remember(groups, plan.mode) {
+        groups.filter { if (it.name == "GLOBAL") plan.mode == "global" else !it.hidden }
+    }
     // The group most of Orbit goes through: GLOBAL when all goes through the proxy, else the
     // subscription's first group one picks a node in.
     val mainGroup = remember(groups, plan.mode) {
@@ -370,22 +403,62 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
         groups.flatMap { it.all }.filter { it !in byName && it != "DIRECT" && it != "REJECT" && it != "REJECT-DROP" && it != "PASS" }.distinct().size
     }
 
-    fun testDelays(group: String, nodes: List<String>) {
-        if (group in testing || nodes.isEmpty()) return
-        testing = testing + group
+    // One limit for the whole page, and each node tested once at a time however many groups list
+    // it; each result shows as soon as it comes.
+    val delayGate = remember { Semaphore(DELAY_TESTS_AT_ONCE) }
+    val delayJobs = remember { HashMap<String, kotlinx.coroutines.Deferred<Unit>>() }
+    fun testDelays(key: String, nodes: List<String>) {
+        if (key in testing || nodes.isEmpty()) return
+        testing = testing + key
         scope.launch {
-            val gate = Semaphore(6)
-            val results = nodes.map { node ->
-                async {
-                    gate.withPermit {
-                        node to (OrbitProxyManager.call("delay.test", JsonObject(mapOf(
+            nodes.distinct().map { node ->
+                delayJobs[node]?.takeIf { it.isActive } ?: scope.async {
+                    val value = delayGate.withPermit {
+                        (OrbitProxyManager.call("delay.test", JsonObject(mapOf(
                             "proxy" to JsonPrimitive(node), "timeout" to JsonPrimitive(5000),
                         )), 10_000).getOrNull() as? JsonObject)?.get("value")?.let { (it as? JsonPrimitive)?.intOrNull }
                     }
-                }
+                    delays = delays + (node to (value ?: -2))
+                }.also { delayJobs[node] = it }
             }.awaitAll()
-            delays = delays + results.associate { (node, value) -> node to (value ?: -2) }
-            testing = testing - group
+            testing = testing - key
+        }
+    }
+    // The nodes of a group as the page lists them: those the search finds, in the chosen order.
+    fun listed(group: ProxyGroup): List<String> {
+        val query = nodeQuery.orEmpty().trim()
+        val found = if (query.isEmpty()) group.all else group.all.filter { it.contains(query, ignoreCase = true) }
+        return when (nodeSort) {
+            NodeSort.NONE -> found
+            NodeSort.NAME -> found.sortedWith(String.CASE_INSENSITIVE_ORDER)
+            // Measured first, fastest first; then failed ones; then those not tested yet.
+            NodeSort.DELAY -> found.sortedBy { node -> delays[node]?.let { if (it > 0) it else Int.MAX_VALUE - 1 } ?: Int.MAX_VALUE }
+        }
+    }
+    val nodeSearch = nodeQuery.orEmpty().isNotBlank()
+    fun nodesExpanded(group: ProxyGroup) =
+        nodeQuery.orEmpty().isNotBlank() || group.name in unfolded || (group.name == mainGroup?.name && group.name !in folded)
+    // FlClash's "scroll to selected": the group in use opens and its picked node comes into view.
+    fun locateCurrent() {
+        val group = mainGroup?.takeIf { it in shownGroups } ?: shownGroups.firstOrNull { it.now != null } ?: return
+        val now = group.now ?: return
+        nodeQuery = null
+        unfolded = unfolded + group.name
+        folded = folded - group.name
+        scope.launch {
+            // Once the list shows the opened group.
+            androidx.compose.runtime.withFrameNanos { }
+            androidx.compose.runtime.withFrameNanos { }
+            var index = if (groupsError != null) 1 else 0
+            for (g in shownGroups) {
+                val rows = listed(g).chunked(2)
+                if (g.name == group.name) {
+                    index += 1 + rows.indexOfFirst { now in it }.coerceAtLeast(0)
+                    break
+                }
+                index += 1 + if (nodesExpanded(g)) maxOf(rows.size, 1) else 0
+            }
+            listStates.getValue(ProxyTab.NODES).animateScrollToItem(index)
         }
     }
     fun pick(group: ProxyGroup, node: String) {
@@ -512,13 +585,19 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
     val ruleStride = with(LocalDensity.current) { (RuleRowHeight + ItemGap).toPx() }
     val selectingRules = tab == ProxyTab.RULES && selectedRules.isNotEmpty()
     val searchingRules = tab == ProxyTab.RULES && ruleQuery != null
+    val searchingNodes = tab == ProxyTab.NODES && nodeQuery != null
     // As FlClash: back first leaves picking, then searching, before it leaves the page.
-    BackHandler(enabled = selectingRules || searchingRules) {
-        if (selectingRules) selectedRules = emptySet() else ruleQuery = null
+    BackHandler(enabled = selectingRules || searchingRules || searchingNodes) {
+        when {
+            selectingRules -> selectedRules = emptySet()
+            searchingRules -> ruleQuery = null
+            else -> nodeQuery = null
+        }
     }
     LaunchedEffect(tab) {
         selectedRules = emptySet()
         ruleQuery = null
+        nodeQuery = null
     }
     fun openRule(index: Int) {
         formSession++
@@ -564,13 +643,15 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                                 selectedRules = if (selectedRules.containsAll(all)) emptySet() else all
                             })
                         }
-                        searchingRules -> {
-                            DashHeaderButton("arrow-left", stringResource(R.string.back), { ruleQuery = null })
+                        searchingRules || searchingNodes -> {
+                            val query = (if (searchingNodes) nodeQuery else ruleQuery).orEmpty()
+                            fun setQuery(value: String?) { if (searchingNodes) nodeQuery = value else ruleQuery = value }
+                            DashHeaderButton("arrow-left", stringResource(R.string.back), { setQuery(null) })
                             val focus = remember { FocusRequester() }
                             LaunchedEffect(Unit) { focus.requestFocus() }
                             BasicTextField(
-                                value = ruleQuery.orEmpty(),
-                                onValueChange = { ruleQuery = it.replace("\n", "") },
+                                value = query,
+                                onValueChange = { setQuery(it.replace("\n", "")) },
                                 singleLine = true,
                                 textStyle = DashText.style(16, color = c.onSurface),
                                 cursorBrush = SolidColor(c.primary),
@@ -583,7 +664,7 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                                         Icon(orbitIcon("search"), null, Modifier.size(18.dp), tint = c.onSurfaceVariant)
                                         Spacer(Modifier.width(10.dp))
                                         Box(Modifier.weight(1f)) {
-                                            if (ruleQuery.isNullOrEmpty()) Text(stringResource(R.string.orbit_proxy_search), style = DashText.style(16, color = c.onSurfaceVariant))
+                                            if (query.isEmpty()) Text(stringResource(R.string.orbit_proxy_search), style = DashText.style(16, color = c.onSurfaceVariant))
                                             inner()
                                         }
                                     }
@@ -608,9 +689,25 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                                     DashHeaderButton("refresh-cw", stringResource(R.string.orbit_proxy_profile_sync), { updateFrom(url) }, enabled = !busy)
                                 }
                                 ProxyTab.NODES -> if (ready && shownGroups.isNotEmpty()) {
+                                    DashHeaderButton("search", stringResource(R.string.orbit_proxy_search), { nodeQuery = "" })
                                     DashHeaderButton("zap", stringResource(R.string.orbit_proxy_test_delay), {
-                                        shownGroups.forEach { g -> testDelays(g.name, g.all) }
+                                        shownGroups.forEach { g -> testDelays(g.name, listed(g)) }
                                     })
+                                    Box {
+                                        DashHeaderButton("ellipsis-vertical", stringResource(R.string.orbit_proxy_more), { nodesMenu = true })
+                                        OrbitDropdownMenu(expanded = nodesMenu, onDismissRequest = { nodesMenu = false }) {
+                                            MenuRow("locate-fixed", stringResource(R.string.orbit_proxy_locate)) {
+                                                nodesMenu = false
+                                                locateCurrent()
+                                            }
+                                            NodeSort.entries.forEach { sort ->
+                                                MenuRow(if (sort == nodeSort) "check" else "arrow-down-up", stringResource(R.string.orbit_proxy_sort_by, stringResource(sort.label))) {
+                                                    nodesMenu = false
+                                                    nodeSort = sort
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                                 else -> Unit
                             }
@@ -823,8 +920,12 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                                 if (shownGroups.isEmpty() && groupsError == null) {
                                     card("groups_none") { DashCard { DashEmpty("layers", stringResource(R.string.orbit_proxy_dash_groups_none), null) } }
                                 }
-                                shownGroups.forEach { group ->
-                                    val expanded = group.name in unfolded || (group.name == mainGroup?.name && group.name !in folded)
+                                val listedGroups = shownGroups.map { it to listed(it) }.filter { (_, nodes) -> !nodeSearch || nodes.isNotEmpty() }
+                                if (nodeSearch && listedGroups.isEmpty()) {
+                                    card("nodes_none_found") { DashCard { DashEmpty("search", stringResource(R.string.orbit_proxy_nodes_none_found), null) } }
+                                }
+                                listedGroups.forEach { (group, nodes) ->
+                                    val expanded = nodesExpanded(group)
                                     item("head_${group.name}") {
                                         Box(Modifier.padding(bottom = if (expanded) 0.dp else CardGap)) {
                                             DashGroupHeader(
@@ -838,12 +939,12 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                                                     if (expanded) { folded = folded + group.name; unfolded = unfolded - group.name }
                                                     else { unfolded = unfolded + group.name; folded = folded - group.name }
                                                 },
-                                                onTest = { testDelays(group.name, group.all) },
+                                                onTest = { testDelays(group.name, nodes) },
                                             )
                                         }
                                     }
                                     if (expanded) {
-                                        val rows = group.all.chunked(2)
+                                        val rows = nodes.chunked(2)
                                         rows.forEachIndexed { index, row ->
                                             item("nodes_${group.name}_$index") {
                                                 val last = index == rows.lastIndex

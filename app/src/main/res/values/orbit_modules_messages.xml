@@ -47,6 +47,12 @@
     <!-- Orbit Proxy: proxy process -->
     <string name="orbit_proxy_msg_source_switch">新的订阅没能换上</string>
     <string name="orbit_proxy_msg_source_kept">新的订阅用不了（%1$s），继续用之前的</string>
+    <string name="orbit_proxy_msg_pick_replaced">「%1$s」里原来选的「%2$s」在新订阅里没有了，已改用「%3$s」</string>
+    <string name="orbit_proxy_msg_pick_gone">「%1$s」里原来选的「%2$s」没有了，也没有别的节点可用。这个组先不联网，请重新选一个</string>
+    <string name="orbit_proxy_msg_global_direct">有些连接原本会直连，已改走「%1$s」</string>
+    <string name="orbit_proxy_msg_global_no_node">没有能用的代理节点。为了不直连，先断网了。可以换个订阅，或在代理页选一个节点</string>
+    <string name="orbit_proxy_msg_provider_file">订阅里的「%1$s」要读手机上的本地文件，Orbit 不支持，已跳过</string>
+    <string name="orbit_proxy_msg_pick_unsafe">选「%1$s」会让连接直连，所以没有选上。要直连的话，直接选 DIRECT</string>
     <string name="orbit_proxy_msg_source_large">订阅太大了</string>
     <string name="orbit_proxy_msg_source_empty">订阅是空的</string>
     <string name="orbit_proxy_msg_source_not_saved">订阅没能保存</string>
