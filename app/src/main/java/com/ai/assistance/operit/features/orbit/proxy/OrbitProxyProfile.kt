@@ -71,7 +71,7 @@ data class OrbitDnsPlan(
 /** Where the geo databases come from and whether Concord updates them by itself (FlClash's resources). */
 @Serializable
 data class OrbitGeoPlan(
-    val autoUpdate: Boolean = false,
+    val autoUpdate: Boolean = true,
     val intervalHours: Int = 24,
     val geoipUrl: String = "",
     val geositeUrl: String = "",
