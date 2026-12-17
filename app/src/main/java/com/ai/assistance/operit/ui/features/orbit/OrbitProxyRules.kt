@@ -485,9 +485,11 @@ internal fun DashFormPage(
     error: String?,
     onClose: () -> Unit,
     onSave: () -> Unit,
+    /** A pushed page (in the page stack) leaves back to the stack, so it goes with the gesture. */
+    hostedBack: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    BackHandler(onBack = onClose)
+    if (hostedBack) OrbitPageBack(onBack = onClose) else BackHandler(onBack = onClose)
     Column(
         Modifier.fillMaxSize().background(dashColors().page)
             // Covers the page under it: no touch goes through to the rows below.

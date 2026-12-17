@@ -1,6 +1,5 @@
 package com.ai.assistance.operit.ui.features.orbit
 
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -115,9 +114,23 @@ internal class ProxyEnv(
     val open: (ProxyScreen) -> Unit,
     val close: () -> Unit,
     val toast: (String) -> Unit,
-)
+) {
+    /** The same, opening and closing for one pushed page only (see [ProxyStackPage]). */
+    fun withNav(open: (ProxyScreen) -> Unit, close: () -> Unit) =
+        ProxyEnv(ready, plan, savePlan, targets, members, scopes, targetLabel, open, close, toast)
+}
 
-/** A page pushed over the proxy page: a back button, the title, its actions, then its rows. */
+/**
+ * One pushed page. Each push is its own instance, so a page still sliding away (or a save
+ * finishing late) can tell it is no longer on top and close or open nothing.
+ */
+internal class ProxyStackPage(val screen: ProxyScreen)
+
+/**
+ * A page pushed over the proxy page: a back button, the title, its actions, then its rows. Its
+ * back is the proxy page's push host's (sliding it away with the predictive back gesture), which
+ * does what [onBack] does: close the top page.
+ */
 @Composable
 internal fun PxPage(
     title: String,
@@ -125,7 +138,7 @@ internal fun PxPage(
     actions: @Composable RowScope.() -> Unit = {},
     content: LazyListScope.() -> Unit,
 ) {
-    BackHandler(onBack = onBack)
+    OrbitPageBack(onBack = onBack)
     Column(
         Modifier.fillMaxSize().background(dashColors().page)
             // Covers the page under it: no touch goes through to the rows below.
