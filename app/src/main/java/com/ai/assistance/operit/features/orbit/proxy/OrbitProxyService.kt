@@ -193,7 +193,9 @@ object OrbitProxyEngine {
         val c = client ?: throw IllegalStateException("The proxy is not running")
         buildJsonObject {
             put("ok", true)
-            put("result", c.call(method, params, timeoutMs))
+            // The page reads the speed now and then: the stream's first sample, then it ends.
+            put("result", if (method in SNAPSHOTS) c.snapshot(method, params as? JsonObject ?: JsonObject(emptyMap()), timeoutMs)
+                else c.call(method, params, timeoutMs))
         }
     } catch (e: Throwable) {
         buildJsonObject {
@@ -210,6 +212,9 @@ object OrbitProxyEngine {
     }
 
     private fun JsonArray?.orEmpty(): List<JsonElement> = this ?: emptyList()
+
+    /** Stream methods the page may read once: their first answer, `{"snapshot": ...}`. */
+    private val SNAPSHOTS = setOf("traffic.watch")
 }
 
 /** The `:proxy` process's bound service; only this app can bind it. */

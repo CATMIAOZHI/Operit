@@ -35,11 +35,8 @@
 
     <string name="orbit_proxy_msg_save_failed">Couldn\'t save this setting, so nothing changed. Try again.</string>
 
-    <string name="orbit_proxy_msg_ssh_unavailable">Orbit Proxy is not available, so SSH did not connect (it never goes direct). Open a new terminal once the proxy is back.</string>
-    <string name="orbit_proxy_msg_ssh_refused">Orbit Proxy did not open this SSH connection; the proxy may not reach this address. The proxy answered:</string>
-    <string name="orbit_proxy_msg_ssh_no_client">%1$s is not installed yet. Run apt install openssh-client in the terminal to install it.</string>
-    <string name="orbit_proxy_msg_ssh_file_conflict">Ubuntu already has a file at %1$s. Orbit left it alone, so this terminal did not open (SSH could not be kept on the proxy). Turn Orbit Proxy off before opening the terminal, or move that file away.</string>
-    <string name="orbit_proxy_msg_ssh_write_failed">Orbit Proxy could not set up SSH, so this terminal did not open (SSH would otherwise go direct). Try opening the terminal again.</string>
+    <string name="orbit_proxy_msg_terminal_chroot">With Orbit Proxy on, all of the terminal\'s network goes through it, but chroot mode would bypass it, so the terminal did not start. Turn off chroot in the terminal settings, or turn off Orbit Proxy.</string>
+    <string name="orbit_proxy_msg_terminal_guard_missing">This build lacks the terminal\'s proxy component, so the terminal did not start (it never goes direct). Update Orbit, or turn off Orbit Proxy.</string>
 
     <!-- Orbit Proxy: profile -->
     <string name="orbit_proxy_msg_no_nodes">The subscription has no nodes</string>

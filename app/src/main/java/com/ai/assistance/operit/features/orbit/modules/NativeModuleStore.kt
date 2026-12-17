@@ -50,11 +50,21 @@ class NativeModuleStore private constructor(private val context: Context) {
         _changes.value++
     }
 
-    /** Installs [file] (call off the main thread); the message says what happened, for the user. */
+    /**
+     * Installs [file] (call off the main thread); the message says what happened, for the user.
+     * A download names the module and version it asked for: a signed file that is another one
+     * (both modules share the key) is refused instead of installed and turned on.
+     */
     @Synchronized
-    fun install(file: File): Result<NativeModuleManifest> = runCatching {
+    fun install(file: File, expectedId: String? = null, expectedVersionCode: Long? = null): Result<NativeModuleManifest> = runCatching {
         val checked = NativeModuleVerifier.check(file, trust, abis, Build.VERSION.SDK_INT)
         val manifest = checked.manifest
+        if (expectedId != null && manifest.id != expectedId) {
+            throw NativeModuleVerifier.Rejected("This file is ${manifest.id}, not the asked-for $expectedId; Orbit does not know it here")
+        }
+        if (expectedVersionCode != null && manifest.versionCode != expectedVersionCode) {
+            throw NativeModuleVerifier.Rejected("This file is version ${manifest.versionCode}, not the listed $expectedVersionCode; Orbit does not know it here")
+        }
         installed(manifest.id)?.manifest?.let { current ->
             if (manifest.versionCode < current.versionCode) {
                 throw NativeModuleVerifier.Rejected("Version ${manifest.version} is older than the installed ${current.version}")
