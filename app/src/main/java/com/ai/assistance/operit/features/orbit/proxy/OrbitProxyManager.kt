@@ -407,7 +407,8 @@ object OrbitProxyManager {
             OrbitNet.setMode(OrbitNet.Mode.Blocked(OrbitModuleText.get(R.string.orbit_proxy_msg_recovering)))
         }
         try {
-            return block()
+            // No plan change runs alongside: the restore writes the plan too.
+            return planLock.withLock { block() }
         } finally {
             val last = synchronized(this) { --holds == 0 }
             // Asked for meanwhile, or the network still closed (the restore stopped before its start).
@@ -581,12 +582,107 @@ object OrbitProxyManager {
         }
     }
 
-    /** Saves new rules or picked nodes and applies them. */
-    fun updatePlan(plan: OrbitProxyPlan) {
-        OrbitProxySettings.get(context).plan = plan
-        applyCaTrust(plan)
-        restart()
+    /**
+     * Saves new rules or picked nodes and applies them: one plan change at a time ([planLock]),
+     * in the order the page made them (a quick switch back never ends with the older one).
+     */
+    fun updatePlan(plan: OrbitProxyPlan, base: OrbitProxyPlan? = null) {
+        planQueue.trySend(plan to base)
     }
+
+    /**
+     * The page's edit ([base] → [next]) made on the plan as it is now ([latest]): only the parts
+     * the page changed are taken, so a change approved meanwhile (Orbit's tool) is kept. Routes
+     * merge by part; a list both changed (rules, rule sets) keeps the approved one, and the page
+     * shows it again ([planVersion]).
+     */
+    private fun merge(base: OrbitProxyPlan, next: OrbitProxyPlan, latest: OrbitProxyPlan): OrbitProxyPlan {
+        fun <T> list(b: List<T>, n: List<T>, l: List<T>): List<T> = if (n == b || l != b) l else n
+        val routes = latest.featureRoutes.toMutableMap()
+        (base.featureRoutes.keys + next.featureRoutes.keys).forEach { key ->
+            val wanted = next.featureRoutes[key]
+            if (wanted != base.featureRoutes[key]) { if (wanted == null) routes.remove(key) else routes[key] = wanted }
+        }
+        return latest.copy(
+            mode = if (next.mode != base.mode) next.mode else latest.mode,
+            lanDirect = if (next.lanDirect != base.lanDirect) next.lanDirect else latest.lanDirect,
+            rules = list(base.rules, next.rules, latest.rules),
+            featureRoutes = routes,
+            ruleSets = list(base.ruleSets, next.ruleSets, latest.ruleSets),
+            dns = if (next.dns != base.dns) next.dns else latest.dns,
+            geo = if (next.geo != base.geo) next.geo else latest.geo,
+            mitm = if (next.mitm != base.mitm) next.mitm else latest.mitm,
+        )
+    }
+
+    private val planQueue by lazy {
+        kotlinx.coroutines.channels.Channel<Pair<OrbitProxyPlan, OrbitProxyPlan?>>(kotlinx.coroutines.channels.Channel.UNLIMITED).also { queue ->
+            scope.launch {
+                for ((next, base) in queue) planLock.withLock {
+                    val settings = OrbitProxySettings.get(context)
+                    val plan = if (base == null || !settings.planReadable) next else merge(base, next, settings.plan)
+                    settings.plan = plan
+                    _planVersion.value++
+                    applyCaTrust(plan)
+                    restart()
+                }
+            }
+        }
+    }
+
+    private val _planVersion = MutableStateFlow(0)
+    /** Bumped whenever the plan the page shows ([shownPlan]) changes. */
+    val planVersion: StateFlow<Int> = _planVersion
+    /** One change of the plan at a time: the page's, Orbit's approved ones, and a restore's. */
+    private val planLock by lazy { Mutex() }
+    /** While an approved change is tried: the plan before it, the one the page shows and edits. */
+    @Volatile private var planOnTrial: OrbitProxyPlan? = null
+
+    /** The plan as confirmed: never one still being tried, which may yet be undone. */
+    fun shownPlan(): OrbitProxyPlan = planOnTrial ?: OrbitProxySettings.get(context).plan
+
+    /** An approved plan change the proxy did not come up with; [restored]: the plan before runs again. */
+    class PlanRejected(message: String, val restored: Boolean) : IllegalStateException(message)
+
+    /**
+     * Makes [change] of the plan as one step: read, changed, saved and, with the proxy on, started
+     * with it and waited for. When it does not come up (a rule or route the profile cannot run),
+     * the plan before is put back and started again, so a change never leaves Orbit without its
+     * network. Run by the manager (a cancelled caller never stops it halfway). Answers whether
+     * anything changed ([change] returns null for nothing to do). Not while a restore runs, and
+     * not over saved rules that cannot be read.
+     */
+    suspend fun applyPlan(
+        change: suspend (OrbitProxyPlan) -> OrbitProxyPlan?,
+        /** Checked once the proxy runs with it (the profile it runs may have changed meanwhile): false undoes it. */
+        verify: (suspend () -> String?)? = null,
+    ): Result<Boolean> = scope.async {
+        // No profile switch, update or restore between the checks, the start and the verify.
+        planLock.withLock { OrbitProxyLibrary.serialized {
+            if (restartsHeld) return@serialized Result.failure(IllegalStateException(OrbitModuleText.get(R.string.orbit_proxy_msg_restoring_wait)))
+            val settings = OrbitProxySettings.get(context)
+            if (!settings.planReadable) return@serialized Result.failure(IllegalStateException(OrbitModuleText.get(R.string.orbit_proxy_msg_plan_unreadable)))
+            val before = settings.plan
+            val plan = change(before) ?: return@serialized Result.success(false)
+            planOnTrial = before
+            try {
+                settings.plan = plan
+                applyCaTrust(plan)
+                if (!settings.enabled) return@serialized Result.success(true)
+                val started = runCatching { keepSource {} }.getOrDefault(false)
+                val wrong = if (started && verify != null) runCatching { verify() }.getOrElse { it.message ?: "?" } else null
+                if (started && wrong == null) return@serialized Result.success(true)
+                val why = wrong ?: lastFailure ?: OrbitModuleText.get(R.string.orbit_proxy_msg_failed)
+                settings.plan = before
+                applyCaTrust(before)
+                val back = runCatching { keepSource {} }.getOrDefault(false)
+                Result.failure(PlanRejected(why, back))
+            } finally {
+                planOnTrial = null
+                _planVersion.value++
+            }
+        } }
+    }.await()
 
     /** Concord's CA is trusted only while decryption is on, and only for the hosts listed. */
     fun applyCaTrust(plan: OrbitProxyPlan) {
@@ -601,8 +697,18 @@ object OrbitProxyManager {
         return true
     }
 
-    /** Picks [node] in [group] at once and remembers it for the next start. */
-    suspend fun select(group: String, node: String): Result<Unit> = withContext(Dispatchers.IO) { lock.withLock {
+    /** Whether a node of [type] (as `proxy.groups`' nodes say) goes out through a proxy: not direct, not a refusal. */
+    fun proxyKind(type: String?): Boolean = !type.isNullOrEmpty() && type !in DIRECT_KINDS && type !in REFUSING_KINDS
+
+    /** A card's change found things no longer as they were when it was made. */
+    class Outdated : IllegalStateException("outdated")
+
+    /**
+     * Picks [node] in [group] at once and remembers it for the next start. [still], checked with
+     * the pick's lock held, says whether things are still as the asker saw them.
+     */
+    suspend fun select(group: String, node: String, still: (suspend () -> Boolean)? = null): Result<Unit> = withContext(Dispatchers.IO) { lock.withLock {
+        if (still != null && !runCatching { still() }.getOrDefault(false)) return@withLock Result.failure(Outdated())
         // One pick at a time, remembered first: what runs is always what a restart brings back.
         val settings = OrbitProxySettings.get(context)
         // Unreadable saved choices are not written over: the page offers to clear them instead.
