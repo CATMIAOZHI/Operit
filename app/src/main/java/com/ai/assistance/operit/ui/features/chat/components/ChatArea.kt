@@ -531,6 +531,7 @@ fun ChatArea(
         splitMarkdown = !orbitLook && (chatStyle == ChatStyle.CURSOR ||
             (bubbleAiImageStyle == null && !bubbleAiBubbleLiquidGlass && !bubbleAiBubbleWaterGlass)),
         skipMessage = if (orbitLook) OrbitSpeech::hidden else null,
+        selecting = isMultiSelectMode,
         holdRestore = !seedReady,
         onLatest = onShowLatestDisplayWindow,
         loadLocator = loadMessageLocatorEntries,
