@@ -61,6 +61,13 @@ object OrbitProxyLibrary {
 
     /** Runs [block] in the library's own scope: its caller cancelled does not stop it. */
     suspend fun <T> detached(block: suspend () -> T): T = scope.async { block() }.await()
+
+    /**
+     * Runs [block] with no switch, update or edit of a profile alongside ([commit] held): an
+     * approved plan change is checked, started and verified on one profile. The caller runs it in
+     * its own scope; the lock order is plan lock, then this, then the manager's start lock.
+     */
+    suspend fun <T> serialized(block: suspend () -> T): T = commit.withLock { block() }
     private val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
     private var autoJob: Job? = null
     private val lastTry = HashMap<String, Long>()
@@ -195,8 +202,9 @@ object OrbitProxyLibrary {
      * Puts [id] in use and starts the proxy with it, waiting for the answer: one that does not
      * run leaves the one before in use (and says so).
      */
-    suspend fun use(id: String): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching { tx { useLocked(id) } }
+    suspend fun use(id: String, still: (() -> Boolean)? = null): Result<Unit> = withContext(Dispatchers.IO) {
+        // [still]: checked as part of the change, whether things are as the asker saw them.
+        runCatching { tx { if (still != null && !still()) throw OrbitProxyManager.Outdated(); useLocked(id) } }
     }
 
     /** [use], with [commit] held. */
@@ -242,8 +250,11 @@ object OrbitProxyLibrary {
      * The same file again changes only its usage and time. The one in use keeps its file until
      * the new one runs: one that does not is not kept.
      */
-    suspend fun update(id: String): Result<Boolean> = withContext(Dispatchers.IO) {
-        runCatching { tx { updateLocked(id) } }
+    suspend fun update(id: String, still: ((OrbitProfileEntry) -> Boolean)? = null): Result<Boolean> = withContext(Dispatchers.IO) {
+        runCatching { tx {
+            if (still != null && get(id)?.let(still) != true) throw OrbitProxyManager.Outdated()
+            updateLocked(id)
+        } }
     }
 
     /** [update], with [commit] held. */

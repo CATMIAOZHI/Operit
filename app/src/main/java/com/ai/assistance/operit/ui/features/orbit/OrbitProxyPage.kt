@@ -309,9 +309,12 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
     // Fixed for this run of Orbit: the switch takes effect on a restart.
     val enabled = remember { settings.enabled }
     var tab by rememberSaveable { mutableStateOf(ProxyTab.OVERVIEW) }
-    var plan by remember { mutableStateOf(settings.plan) }
+    var plan by remember { mutableStateOf(OrbitProxyManager.shownPlan()) }
     // FlClash's profiles: every saved one, and the one in use (read again on each change or start).
     val libraryChanges by OrbitProxyLibrary.changes.collectAsState()
+    // Rules, routes or mode changed elsewhere (Orbit's tool, a restored backup): shown as saved.
+    val planVersion by OrbitProxyManager.planVersion.collectAsState()
+    LaunchedEffect(planVersion, libraryChanges) { plan = OrbitProxyManager.shownPlan() }
     val entries = remember(libraryChanges, status) { OrbitProxyLibrary.list() }
     val currentEntry = remember(libraryChanges, status) { OrbitProxyLibrary.current() }
     val currentId = currentEntry?.id.orEmpty()
@@ -392,8 +395,9 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
         }
     }
     fun savePlan(next: OrbitProxyPlan) {
+        val base = plan
         plan = next
-        OrbitProxyManager.updatePlan(next)
+        OrbitProxyManager.updatePlan(next, base)
     }
 
     val byName = remember(groups) { groups.associateBy { it.name } }

@@ -543,6 +543,7 @@ private fun OrbitChatPage(
                 OrbitCardPage.MCP_CONFIG -> OrbitSubPage.MCP_CONFIG
                 OrbitCardPage.CONNECTORS -> OrbitSubPage.CONNECTORS
                 OrbitCardPage.ROLE_CARDS -> OrbitSubPage.ROLE_CARDS
+                OrbitCardPage.PROXY -> OrbitSubPage.PROXY
             }
             openOver(sub)
         }

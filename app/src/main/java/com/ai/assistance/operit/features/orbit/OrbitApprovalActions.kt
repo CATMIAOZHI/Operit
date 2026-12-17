@@ -389,6 +389,8 @@ internal object OrbitApprovalActions {
             TOGGLE_PACKAGES -> togglePackages(context, orbit, action, english)
             TOGGLE_MCP -> toggleMcp(context, orbit, action, english)
             USE_MODEL -> OrbitModelSwitch.run(context, orbit, action, english)
+            com.ai.assistance.operit.core.tools.OrbitNetworkTools.ACTION ->
+                com.ai.assistance.operit.core.tools.OrbitNetworkTools.applyApproved(context, orbit, action, english)
             INSTALL_COMPONENTS -> OrbitComponents.start(context, orbit, approval.chatId, action, english)
             CHANGE_SETTINGS -> com.ai.assistance.operit.core.tools.OrbitSettingsTools.applyApproved(context, orbit, action)
             TOGGLE_SKILLS -> toggleSkills(context, orbit, action, english)
