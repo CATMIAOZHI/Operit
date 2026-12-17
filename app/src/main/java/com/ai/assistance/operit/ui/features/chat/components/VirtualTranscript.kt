@@ -98,6 +98,8 @@ internal fun VirtualTranscript(
     footer: @Composable () -> Unit,
     splitMarkdown: Boolean = true,
     skipMessage: ((ChatMessage) -> Boolean)? = null,
+    /** Messages are being picked: the window keeps every row it loads, so it asks for no page itself. */
+    selecting: Boolean = false,
     // True while something drawn at the top of a row (a model switch line) is still being read;
     // returning to a saved place waits for it, so the reply there is not pushed down after.
     holdRestore: Boolean = false,
@@ -533,6 +535,28 @@ internal fun VirtualTranscript(
             if (fillNewer) onNewer?.invoke(hiddenSteps)
             else onOlder?.invoke(following && !hasNewer, hiddenSteps)
         }
+    }
+    // A page whose rows are mostly hidden (an Orbit chat's scheduled runs and tool steps) can leave
+    // a row or two that do not fill the screen. Nothing then scrolls, so nothing asks for the page
+    // before: it is asked for here, once per first row, until the screen is full or none is left.
+    // Only Orbit's look hides rows this way; a page toward newer rows or the latest goes first.
+    var underfillRequest by remember(chatId) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(chatId, listState, skipMessage != null, selecting, emptyOrbitPage, messages.firstOrNull()?.timestamp,
+        hasOlder, hasNewer, following, direction, loadingPage, restoring, orbitCardsReady) {
+        val first = messages.firstOrNull()?.timestamp ?: return@LaunchedEffect
+        // Held only while the same page is shown (so a page that failed is not asked for again);
+        // a window that moved on and came back to this page may ask once more.
+        if (underfillRequest != first) underfillRequest = null
+        if (skipMessage == null || selecting || emptyOrbitPage || !hasOlder || loadingPage || restoring || !orbitCardsReady ||
+            ((following || direction > 0) && hasNewer) || underfillRequest == first) return@LaunchedEffect
+        // Waits for the rows to be laid out: before that the list cannot scroll either way.
+        snapshotFlow {
+            listState.layoutInfo.visibleItemsInfo.isNotEmpty() &&
+                !listState.canScrollBackward && !listState.canScrollForward
+        }.first { it }
+        underfillRequest = first
+        // Merged with the rows shown (never the all-hidden page's backfill, which keeps only the tail).
+        onOlder?.invoke(false, hiddenSteps)
     }
     LaunchedEffect(direction, nearStart, nearEnd, atEnd, loadingPage, hasOlder, hasNewer, pageRetry,
         restoring, orbitCardsReady, messages.firstOrNull()?.timestamp, messages.lastOrNull()?.timestamp) {
