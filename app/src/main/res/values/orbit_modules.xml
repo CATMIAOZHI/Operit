@@ -194,6 +194,7 @@
     <string name="orbit_proxy_profiles_none">暂无配置</string>
     <string name="orbit_proxy_edit_profile">编辑配置</string>
     <string name="orbit_proxy_profile_url">URL</string>
+    <string name="orbit_proxy_profile_name">名称</string>
     <string name="orbit_proxy_url_bad">链接要以 http:// 或 https:// 开头</string>
     <string name="orbit_proxy_more">更多</string>
     <string name="orbit_proxy_locate">定位到当前节点</string>

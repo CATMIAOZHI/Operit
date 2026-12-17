@@ -59,6 +59,15 @@ class OrbitProxySettings private constructor(context: Context) {
         get() = prefs.getString("subscription_info", "").orEmpty()
         set(value) { prefs.edit().putString("subscription_info", value).apply() }
 
+    /**
+     * The profile's name, as FlClash's label: the one the user gave, else the file name the
+     * subscription sent with it (Content-Disposition), else the imported file's; empty when none
+     * (the page then shows the address's host).
+     */
+    var profileLabel: String
+        get() = prefs.getString("profile_label", "").orEmpty()
+        set(value) { prefs.edit().putString("profile_label", value.trim()).commit() }
+
     var plan: OrbitProxyPlan
         get() = prefs.getString("plan", null)?.let { runCatching { json.decodeFromString(OrbitProxyPlan.serializer(), it) }.getOrNull() }
             ?: OrbitProxyPlan()
@@ -169,32 +178,33 @@ class OrbitProxySettings private constructor(context: Context) {
 
     /**
      * Keeps [bytes] as the subscription to use from the next start (the old one stays if it fails),
-     * shown with its [url] (empty for a file) and [info]. The address, usage and time of the one
-     * running are kept aside (once, however many wait after it) for [sourceKept].
+     * shown with its [url] (empty for a file), [info] and [label]. The address, usage, name and
+     * time of the one running are kept aside (once, however many wait after it) for [sourceKept].
      */
-    fun saveSource(bytes: ByteArray, url: String, info: String) {
+    fun saveSource(bytes: ByteArray, url: String, info: String, label: String) {
         if (!prefs.contains(PREV_URL)) {
             prefs.edit().putString(PREV_URL, subscriptionUrl).putString(PREV_INFO, subscriptionInfo)
-                .putLong(PREV_AT, sourceUpdatedAt).commit()
+                .putString(PREV_LABEL, profileLabel).putLong(PREV_AT, sourceUpdatedAt).commit()
         }
         OrbitProxyEngine.saveNext(appContext, bytes)
         prefs.edit().putString("subscription_url", url).putString("subscription_info", info)
-            .putLong("source_updated_at", System.currentTimeMillis()).commit()
+            .putString("profile_label", label.trim()).putLong("source_updated_at", System.currentTimeMillis()).commit()
     }
 
     /** The waiting subscription runs now: what was kept aside for it goes. */
     fun sourceTaken() {
-        if (prefs.contains(PREV_URL)) prefs.edit().remove(PREV_URL).remove(PREV_INFO).remove(PREV_AT).commit()
+        if (prefs.contains(PREV_URL)) prefs.edit().remove(PREV_URL).remove(PREV_INFO).remove(PREV_LABEL).remove(PREV_AT).commit()
     }
 
-    /** The waiting subscription failed and the one before runs on: its address and usage come back. */
+    /** The waiting subscription failed and the one before runs on: its address, usage and name come back. */
     fun sourceKept() {
         if (!prefs.contains(PREV_URL)) return
         prefs.edit()
             .putString("subscription_url", prefs.getString(PREV_URL, "").orEmpty())
             .putString("subscription_info", prefs.getString(PREV_INFO, "").orEmpty())
+            .putString("profile_label", prefs.getString(PREV_LABEL, "").orEmpty())
             .putLong("source_updated_at", prefs.getLong(PREV_AT, 0L))
-            .remove(PREV_URL).remove(PREV_INFO).remove(PREV_AT)
+            .remove(PREV_URL).remove(PREV_INFO).remove(PREV_LABEL).remove(PREV_AT)
             .commit()
     }
 
@@ -204,6 +214,7 @@ class OrbitProxySettings private constructor(context: Context) {
         private const val SSH_FILES = "ssh_files"
         private const val PREV_URL = "subscription_prev_url"
         private const val PREV_INFO = "subscription_prev_info"
+        private const val PREV_LABEL = "subscription_prev_label"
         private const val PREV_AT = "subscription_prev_at"
 
         /** Whether Orbit's SSH files may still be in Ubuntu, read without setting anything up. */

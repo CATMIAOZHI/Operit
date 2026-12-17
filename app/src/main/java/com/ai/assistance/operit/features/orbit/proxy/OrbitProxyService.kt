@@ -53,6 +53,8 @@ object OrbitProxyEngine {
 
     private var coreStarted = false
     private var initialized = false
+    /** The loaded module's folder, for the files it brings besides its libraries. */
+    private var moduleDir: File? = null
     @Volatile private var client: ConcordClient? = null
     @Volatile var port = 0
         private set
@@ -98,6 +100,8 @@ object OrbitProxyEngine {
     private fun apply(context: Context, start: OrbitProxyStart): Pair<Applied, String?> {
         val client = client(context, start.appVersion)
         val home = home(context)
+        // Each start, not only the first: a copy that failed before is tried again.
+        placeGeoData(home)
         if (!initialized) {
             client.call("core.init", buildJsonObject {
                 put("home", home.absolutePath)
@@ -149,6 +153,30 @@ object OrbitProxyEngine {
     }
 
     private val DEAD_AFTER_MATCH = Regex("""\d+ rules after MATCH are never reached""")
+
+    /**
+     * As FlClash: the GeoIP and GeoSite data the module brings go into Concord's home when it has
+     * none, so rules by country work at once instead of Concord first downloading them from GitHub
+     * (which times out where GitHub is out of reach, and keeps the proxy from starting).
+     */
+    private fun placeGeoData(home: File) {
+        val dir = moduleDir ?: return
+        GEO_FILES.forEach { name ->
+            val target = File(home, name)
+            val bundled = File(dir, "assets/geo/$name")
+            if (target.isFile || !bundled.isFile) return@forEach
+            val tmp = File(home, "$name.tmp")
+            runCatching {
+                bundled.inputStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
+                check(tmp.renameTo(target)) { "Could not place $name" }
+            }.onFailure {
+                tmp.delete()
+                Log.w(TAG, "geo data $name not placed", it)
+            }
+        }
+    }
+
+    private val GEO_FILES = listOf("GEOIP.metadb", "GEOSITE.dat")
 
     /** What subscriptions are asked with, so they answer with a Clash profile. */
     const val USER_AGENT = "clash.meta FlClash/v0.9.6 Orbit"
@@ -207,6 +235,7 @@ object OrbitProxyEngine {
             val core = loaded.manifest.libraries.first { it.endsWith("/libconcord.so") }
             val code = ConcordNative.nativeStart(File(loaded.dir, core).absolutePath)
             if (code != 0) throw IllegalStateException(OrbitModuleText.get(R.string.orbit_proxy_msg_core_start, code))
+            moduleDir = loaded.dir
             coreStarted = true
         }
         return ConcordClient.open(version).also { client = it }

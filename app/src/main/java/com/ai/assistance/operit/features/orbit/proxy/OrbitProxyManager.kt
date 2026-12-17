@@ -279,8 +279,10 @@ object OrbitProxyManager {
     /**
      * Downloads the subscription at [url] and keeps it for the proxy: through the proxy when it is
      * on (never around it), directly only while the proxy is off.
+     * Its name, as FlClash names a profile: [label] when the user gave one (null keeps the current
+     * one), else the file name the subscription sends (Content-Disposition), else none.
      */
-    suspend fun updateSubscription(url: String): Result<Unit> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+    suspend fun updateSubscription(url: String, label: String? = null): Result<Unit> = kotlinx.coroutines.withContext(Dispatchers.IO) {
         runCatching {
             val address = url.trim()
             require(address.startsWith("https://") || address.startsWith("http://")) { OrbitModuleText.get(R.string.orbit_proxy_msg_sub_address) }
@@ -290,14 +292,92 @@ object OrbitProxyManager {
             }
             // With the proxy off this client goes direct; with it on, only through it.
             val request = okhttp3.Request.Builder().url(address).header("User-Agent", OrbitProxyEngine.USER_AGENT).build()
-            val (bytes, info) = OrbitNet.client(OrbitNet.Feature.SUBSCRIPTION).newCall(request).execute().use { response ->
+            val (bytes, headers) = OrbitNet.client(OrbitNet.Feature.SUBSCRIPTION).newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw IllegalStateException(OrbitModuleText.get(R.string.orbit_proxy_msg_sub_http, response.code))
-                response.body!!.byteStream().use(OrbitProxyEngine::readLimited) to response.header("subscription-userinfo").orEmpty().take(512)
+                response.body!!.byteStream().use(OrbitProxyEngine::readLimited) to response.headers
             }
+            val info = headers["subscription-userinfo"].orEmpty().take(512)
+            // As FlClash, the host is kept as the name when nothing else names it, so a later sync
+            // that starts sending a file name does not rename the profile.
+            val name = (label?.trim() ?: settings.profileLabel)
+                .ifEmpty { dispositionName(headers["content-disposition"]) ?: request.url.host }.take(120)
             // Not while a start reads the waiting one: it would take this one unchecked, or drop it.
-            lock.withLock { settings.saveSource(bytes, address, info) }
+            lock.withLock { settings.saveSource(bytes, address, info, name) }
             restart()
         }
+    }
+
+    /** Gives the profile the user's [label]; empty goes back to the subscription's own name or host. */
+    fun renameProfile(label: String) {
+        OrbitProxySettings.get(context).profileLabel = label.take(120)
+    }
+
+    /**
+     * The file name in a Content-Disposition header, as FlClash reads it: `filename*` (RFC 5987,
+     * UTF-8) first, ignored when it does not decode; then `filename`, quoted or a single token.
+     */
+    internal fun dispositionName(header: String?): String? {
+        if (header.isNullOrBlank()) return null
+        val params = HashMap<String, String?>()
+        var i = header.indexOf(';').takeIf { it >= 0 } ?: return null
+        while (i < header.length) {
+            i++ // past ';'
+            while (i < header.length && header[i] == ' ') i++
+            val eq = header.indexOf('=', i)
+            val semi = header.indexOf(';', i).let { if (it < 0) header.length else it }
+            if (eq < 0 || eq > semi) { i = semi; continue }
+            val key = header.substring(i, eq).trim().lowercase()
+            var j = eq + 1
+            val value: String?
+            if (j < header.length && header[j] == '"') {
+                val out = StringBuilder()
+                j++
+                var closed = false
+                while (j < header.length) {
+                    val c = header[j]
+                    if (c == '\\' && j + 1 < header.length) { out.append(header[j + 1]); j += 2; continue }
+                    if (c == '"') { closed = true; j++; break }
+                    out.append(c); j++
+                }
+                value = out.toString().takeIf { closed }
+                i = header.indexOf(';', j).let { if (it < 0) header.length else it }
+            } else {
+                val raw = header.substring(j, semi).trim()
+                // A bare value with a space is not one token: no name (as FlClash).
+                value = raw.takeIf { it.isNotEmpty() && ' ' !in raw }
+                i = semi
+            }
+            params.putIfAbsent(key, value)
+        }
+        params["filename*"]?.split("''", limit = 2)?.takeIf { it.size == 2 }?.let { (_, encoded) ->
+            decodeUtf8Percent(encoded)?.takeIf { it.isNotBlank() }?.let { return it }
+        }
+        return params["filename"]?.takeIf { it.isNotBlank() }
+    }
+
+    /** Percent-decodes [text] as UTF-8; null when an escape is broken or the bytes are not UTF-8. */
+    private fun decodeUtf8Percent(text: String): String? {
+        val bytes = java.io.ByteArrayOutputStream()
+        var k = 0
+        while (k < text.length) {
+            val c = text[k]
+            if (c == '%') {
+                if (k + 2 >= text.length) return null
+                // Two hex digits exactly: toIntOrNull would also take a sign ("%+1").
+                val pair = text.substring(k + 1, k + 3)
+                if (!pair.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
+                val hex = pair.toInt(16)
+                bytes.write(hex)
+                k += 3
+            } else {
+                bytes.write(c.toString().toByteArray(Charsets.UTF_8))
+                k++
+            }
+        }
+        val decoder = Charsets.UTF_8.newDecoder()
+            .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+        return runCatching { decoder.decode(java.nio.ByteBuffer.wrap(bytes.toByteArray())).toString() }.getOrNull()
     }
 
     /** Keeps an imported Clash profile file ([uri]) as the subscription, read with the size limit. */
@@ -305,8 +385,14 @@ object OrbitProxyManager {
         runCatching {
             val bytes = context.contentResolver.openInputStream(uri)?.use(OrbitProxyEngine::readLimited)
                 ?: throw IllegalStateException(OrbitModuleText.get(R.string.orbit_proxy_msg_open_file))
+            // As FlClash: the file's name.
+            val name = runCatching {
+                context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                }
+            }.getOrNull().orEmpty().take(120)
             val settings = OrbitProxySettings.get(context)
-            lock.withLock { settings.saveSource(bytes, "", "") }
+            lock.withLock { settings.saveSource(bytes, "", "", name) }
             restart()
         }
     }

@@ -516,18 +516,34 @@ internal fun DashFormPage(
 
 /** FlClash's profile form, for Orbit's one subscription: its link. */
 @Composable
-internal fun DashUrlForm(title: String, initial: String, onClose: () -> Unit, onSave: (String) -> Unit) {
-    var url by rememberSaveable { mutableStateOf(initial) }
+internal fun DashUrlForm(
+    title: String,
+    /** The subscription's URL; null for a profile from a file, which has only a name to edit. */
+    initial: String?,
+    onClose: () -> Unit,
+    onSave: (url: String, name: String?) -> Unit,
+    /** The profile's name when one is edited (FlClash's form: name, then URL); null hides the field. */
+    initialName: String? = null,
+    namePlaceholder: String = "",
+) {
+    val withUrl = initial != null
+    var url by rememberSaveable { mutableStateOf(initial.orEmpty()) }
+    var name by rememberSaveable { mutableStateOf(initialName.orEmpty()) }
     var attempted by rememberSaveable { mutableStateOf(false) }
-    val ok = url.startsWith("http://") || url.startsWith("https://")
+    val ok = !withUrl || url.startsWith("http://") || url.startsWith("https://")
     fun save() {
-        if (ok) onSave(url) else attempted = true
+        if (ok) onSave(url, if (initialName != null) name else null) else attempted = true
     }
     DashFormPage(title, if (attempted && !ok) stringResource(R.string.orbit_proxy_url_bad) else null, onClose, ::save) {
         DashSection(stringResource(R.string.orbit_proxy_rule_basic))
-        DashTextFieldItem(ItemPos.ONLY, stringResource(R.string.orbit_proxy_profile_url), url, { url = it.trim() }, "https://", attempted && !ok, ::save)
-        Spacer(Modifier.height(12.dp))
-        Text(stringResource(R.string.orbit_proxy_subscription_hint), style = DashText.label(), modifier = Modifier.padding(horizontal = 12.dp))
+        if (initialName != null) {
+            DashTextFieldItem(if (withUrl) ItemPos.FIRST else ItemPos.ONLY, stringResource(R.string.orbit_proxy_profile_name), name, { name = it.replace("\n", "") }, namePlaceholder, false, ::save)
+        }
+        if (withUrl) {
+            DashTextFieldItem(if (initialName != null) ItemPos.LAST else ItemPos.ONLY, stringResource(R.string.orbit_proxy_profile_url), url, { url = it.trim() }, "https://", attempted && !ok, ::save)
+            Spacer(Modifier.height(12.dp))
+            Text(stringResource(R.string.orbit_proxy_subscription_hint), style = DashText.label(), modifier = Modifier.padding(horizontal = 12.dp))
+        }
     }
 }
 
