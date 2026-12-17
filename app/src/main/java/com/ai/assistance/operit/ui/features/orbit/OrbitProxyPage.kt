@@ -306,6 +306,7 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(ProxyTab.OVERVIEW) }
     var plan by remember { mutableStateOf(settings.plan) }
     var url by remember { mutableStateOf(settings.subscriptionUrl) }
+    var label by remember { mutableStateOf(settings.profileLabel) }
     var updatedAt by remember { mutableStateOf(settings.sourceUpdatedAt) }
     var subInfo by remember { mutableStateOf(parseSubInfo(settings.subscriptionInfo)) }
     var hasSource by remember { mutableStateOf(settings.hasSource) }
@@ -313,6 +314,8 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
     var message by remember { mutableStateOf<String?>(null) }
     var confirmSwitch by remember { mutableStateOf(false) }
     var editingUrl by remember { mutableStateOf(false) }
+    // What the URL form is for: a new subscription, the current one, or the name of a file's profile.
+    var formMode by remember { mutableStateOf(ProfileForm.NEW) }
     var addMenu by remember { mutableStateOf(false) }
     var emptyAddMenu by remember { mutableStateOf(false) }
     var profileMenu by remember { mutableStateOf(false) }
@@ -369,6 +372,7 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
     // A start may keep the subscription before a new one that failed, with its address and usage.
     LaunchedEffect(status) {
         url = settings.subscriptionUrl
+        label = settings.profileLabel
         updatedAt = settings.sourceUpdatedAt
         subInfo = parseSubInfo(settings.subscriptionInfo)
     }
@@ -534,6 +538,7 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
     }
     fun sourceSaved() {
         url = settings.subscriptionUrl
+        label = settings.profileLabel
         hasSource = true
         updatedAt = settings.sourceUpdatedAt
         subInfo = parseSubInfo(settings.subscriptionInfo)
@@ -549,11 +554,12 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                 .onFailure { message = resources.getString(R.string.orbit_proxy_failed, it.message.orEmpty()) }
         }
     }
-    fun updateFrom(address: String) {
+    /** Downloads [address]; [name] is what the user typed for it (null keeps the profile's name). */
+    fun updateFrom(address: String, name: String? = null) {
         if (busy) return
         busy = true
         scope.launch {
-            val result = OrbitProxyManager.updateSubscription(address)
+            val result = OrbitProxyManager.updateSubscription(address, name)
             busy = false
             result.onSuccess { sourceSaved() }
                 .onFailure { message = resources.getString(R.string.orbit_proxy_failed, it.message.orEmpty()) }
@@ -586,12 +592,14 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
     val selectingRules = tab == ProxyTab.RULES && selectedRules.isNotEmpty()
     val searchingRules = tab == ProxyTab.RULES && ruleQuery != null
     val searchingNodes = tab == ProxyTab.NODES && nodeQuery != null
-    // As FlClash: back first leaves picking, then searching, before it leaves the page.
-    BackHandler(enabled = selectingRules || searchingRules || searchingNodes) {
+    // As FlClash: back first leaves picking, then searching; then from another tab it goes to the
+    // dashboard, and only from the dashboard does it leave the page.
+    BackHandler(enabled = selectingRules || searchingRules || searchingNodes || tab != ProxyTab.OVERVIEW) {
         when {
             selectingRules -> selectedRules = emptySet()
             searchingRules -> ruleQuery = null
-            else -> nodeQuery = null
+            searchingNodes -> nodeQuery = null
+            else -> tab = ProxyTab.OVERVIEW
         }
     }
     LaunchedEffect(tab) {
@@ -603,8 +611,9 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
         formSession++
         editingRule = index
     }
-    fun openUrl() {
+    fun openUrl(mode: ProfileForm) {
         formSession++
+        formMode = mode
         editingUrl = true
     }
     // The rules the list shows (all, or those the search finds), by their place in the plan.
@@ -675,7 +684,8 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                             OrbitCircleButton(
                                 orbitIcon(if (closes) "x" else "chevron-left"),
                                 stringResource(if (closes) R.string.close else R.string.back),
-                                onBack,
+                                // A close button shuts the page; a back one goes to the dashboard first.
+                                { if (!closes && tab != ProxyTab.OVERVIEW) tab = ProxyTab.OVERVIEW else onBack() },
                             )
                             Text(stringResource(tab.label), style = DashText.style(28, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f).padding(start = 6.dp))
@@ -872,7 +882,7 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                             }
                             card("profile") {
                                 ProfileCard(
-                                    url = url, hasSource = hasSource, updatedAt = updatedAt, subInfo = subInfo, busy = busy,
+                                    url = url, label = label, hasSource = hasSource, updatedAt = updatedAt, subInfo = subInfo, busy = busy,
                                     groupCount = if (ready) shownGroups.count { it.name != "GLOBAL" } else null,
                                     nodeCount = if (ready) nodeCount else null,
                                     ruleCount = plan.rules.size,
@@ -986,7 +996,7 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                                     DashNullStatus("file-text", stringResource(R.string.orbit_proxy_profiles_none)) {
                                         Box {
                                             DashPill(stringResource(R.string.orbit_proxy_dash_add_profile), { emptyAddMenu = true }, primary = true, enabled = !busy)
-                                            AddProfileMenu(emptyAddMenu, { emptyAddMenu = false }, onLink = { openUrl() }, onFile = { filePicker.launch(arrayOf("*/*")) })
+                                AddProfileMenu(emptyAddMenu, { emptyAddMenu = false }, onLink = { openUrl(ProfileForm.NEW) }, onFile = { filePicker.launch(arrayOf("*/*")) })
                                         }
                                     }
                                 }
@@ -994,20 +1004,22 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                                 item("profile") {
                                     Box {
                                         ProfileItem(
-                                            url = url, updatedAt = updatedAt, subInfo = subInfo, busy = busy,
+                                            url = url, label = label, updatedAt = updatedAt, subInfo = subInfo, busy = busy,
                                             onLongClick = { if (!busy) profileMenu = true },
                                         )
                                         OrbitDropdownMenu(expanded = profileMenu, onDismissRequest = { profileMenu = false }, offset = androidx.compose.ui.unit.DpOffset(16.dp, 0.dp)) {
                                             fun close(action: () -> Unit) = { profileMenu = false; action() }
                                             if (url.isNotEmpty()) {
-                                                MenuRow("pencil", stringResource(R.string.orbit_proxy_profile_edit), close { openUrl() })
+                                                MenuRow("pencil", stringResource(R.string.orbit_proxy_profile_edit), close { openUrl(ProfileForm.EDIT) })
                                                 MenuRow("refresh-cw", stringResource(R.string.orbit_proxy_profile_sync), close { updateFrom(url) })
                                                 MenuRow("copy", stringResource(R.string.orbit_proxy_profile_copy_link), close {
                                                     clipboard.setText(androidx.compose.ui.text.AnnotatedString(url))
                                                     android.widget.Toast.makeText(context, R.string.orbit_proxy_copied, android.widget.Toast.LENGTH_SHORT).show()
                                                 })
                                             } else {
-                                                MenuRow("pencil", stringResource(R.string.orbit_proxy_profile_edit), close { filePicker.launch(arrayOf("*/*")) })
+                                                // As FlClash: a file's profile can be renamed, or its file replaced.
+                                                MenuRow("pencil", stringResource(R.string.orbit_proxy_profile_edit), close { openUrl(ProfileForm.LOCAL) })
+                                                MenuRow("file-text", stringResource(R.string.orbit_proxy_import_file), close { filePicker.launch(arrayOf("*/*")) })
                                             }
                                         }
                                     }
@@ -1115,7 +1127,7 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
             if (tab == ProxyTab.PROFILE && !busy) {
                 Box(Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = navBottom + 96.dp)) {
                     DashFab("plus", stringResource(R.string.orbit_proxy_dash_add_profile), { addMenu = true })
-                    AddProfileMenu(addMenu, { addMenu = false }, onLink = { openUrl() }, onFile = { filePicker.launch(arrayOf("*/*")) })
+                AddProfileMenu(addMenu, { addMenu = false }, onLink = { openUrl(ProfileForm.NEW) }, onFile = { filePicker.launch(arrayOf("*/*")) })
                 }
             }
             DashDock(
@@ -1161,14 +1173,35 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                 if (editingUrl && session != formSession) session = formSession
                 androidx.compose.runtime.key(session) {
                     val opened = session
+                    val mode = formMode
                     DashUrlForm(
-                        stringResource(if (url.isEmpty()) R.string.orbit_proxy_dash_add_profile else R.string.orbit_proxy_edit_profile),
-                        url,
+                        stringResource(if (mode == ProfileForm.NEW) R.string.orbit_proxy_dash_add_profile else R.string.orbit_proxy_edit_profile),
+                        when (mode) {
+                            ProfileForm.NEW -> ""
+                            ProfileForm.EDIT -> url
+                            ProfileForm.LOCAL -> null
+                        },
+                        // Editing the profile: its name too, as FlClash's form; a new one is named by its subscription.
+                        initialName = if (mode == ProfileForm.NEW) null else label,
+                        namePlaceholder = when (mode) {
+                            ProfileForm.NEW -> ""
+                            ProfileForm.EDIT -> subscriptionHost(url)
+                            ProfileForm.LOCAL -> stringResource(R.string.orbit_proxy_dash_local_profile)
+                        },
                         onClose = { if (formSession == opened) editingUrl = false },
-                        onSave = save@{
+                        onSave = save@{ address, name ->
                             if (!editingUrl || formSession != opened) return@save
                             editingUrl = false
-                            updateFrom(it)
+                            if (mode != ProfileForm.NEW && (mode == ProfileForm.LOCAL || address == url) && name != null) {
+                                // Only the name changed: nothing to download.
+                                if (name.trim() != label) {
+                                    OrbitProxyManager.renameProfile(name)
+                                    label = settings.profileLabel
+                                }
+                            } else {
+                                // A new subscription is named afresh (by its file name, else its host).
+                                updateFrom(address, name.orEmpty())
+                            }
                         },
                     )
                 }
@@ -1244,9 +1277,13 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
     }
 }
 
-/** The name of what the proxy uses, as the profile cards title it. */
+/** What the profile form opens for: a new subscription, the current one, or a file's profile's name. */
+private enum class ProfileForm { NEW, EDIT, LOCAL }
+
+/** The name of what the proxy uses, as the profile cards title it: FlClash's label, else the host. */
 @Composable
-private fun profileName(url: String, hasSource: Boolean): String = when {
+private fun profileName(url: String, label: String, hasSource: Boolean): String = when {
+    label.isNotBlank() && hasSource -> label
     url.isNotEmpty() -> subscriptionHost(url)
     hasSource -> stringResource(R.string.orbit_proxy_dash_local_profile)
     else -> stringResource(R.string.orbit_proxy_dash_add_profile)
@@ -1284,6 +1321,7 @@ private fun UsageMeter(info: SubInfo) {
 @Composable
 private fun ProfileCard(
     url: String,
+    label: String,
     hasSource: Boolean,
     updatedAt: Long,
     subInfo: SubInfo?,
@@ -1300,7 +1338,7 @@ private fun ProfileCard(
             if (url.isNotEmpty()) DashIconButton("refresh-cw", stringResource(R.string.orbit_proxy_update_now), onSync, busy = busy)
         })
         Spacer(Modifier.height(12.dp))
-        Text(profileName(url, hasSource), style = DashText.style(17, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(profileName(url, label, hasSource), style = DashText.style(17, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (hasSource) {
             val info = subInfo?.takeIf { url.isNotEmpty() }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1349,7 +1387,7 @@ private fun <T> Set<T>.toggle(item: T): Set<T> = if (item in this) this - item e
  * updated (a spinner while it updates) and the check of the one in use; held, it offers its actions.
  */
 @Composable
-private fun ProfileItem(url: String, updatedAt: Long, subInfo: SubInfo?, busy: Boolean, onLongClick: () -> Unit) {
+private fun ProfileItem(url: String, label: String, updatedAt: Long, subInfo: SubInfo?, busy: Boolean, onLongClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val d = dashColors()
     val info = subInfo?.takeIf { url.isNotEmpty() }
@@ -1363,7 +1401,7 @@ private fun ProfileItem(url: String, updatedAt: Long, subInfo: SubInfo?, busy: B
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(Modifier.weight(1f)) {
-                Text(profileName(url, true), style = DashText.style(17, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(profileName(url, label, true), style = DashText.style(17, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     if (info != null && info.total > 0) "${trafficText(info.used)} / ${trafficText(info.total)}"
                     else stringResource(if (url.isNotEmpty()) R.string.orbit_proxy_dash_remote else R.string.orbit_proxy_dash_local),

@@ -192,6 +192,7 @@
     <string name="orbit_proxy_profiles_none">No profiles yet</string>
     <string name="orbit_proxy_edit_profile">Edit profile</string>
     <string name="orbit_proxy_profile_url">URL</string>
+    <string name="orbit_proxy_profile_name">Name</string>
     <string name="orbit_proxy_url_bad">The link must start with http:// or https://</string>
     <string name="orbit_proxy_more">More</string>
     <string name="orbit_proxy_locate">Go to the current node</string>
