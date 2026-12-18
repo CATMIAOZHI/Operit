@@ -934,7 +934,7 @@ index 0000000..c055e19
 +}
 diff --git a/src/extension/orbit_net/orbit_net.c b/src/extension/orbit_net/orbit_net.c
 new file mode 100644
-index 0000000..0254829
+index 0000000..06c8ce2
 --- /dev/null
 +++ b/src/extension/orbit_net/orbit_net.c
 @@ -0,0 +1,1609 @@
@@ -2484,8 +2484,9 @@ index 0000000..0254829
 +}
 +
 +/* The descriptors the guest starts with: an IP socket is held to
-+ * loopback, or closed.  */
-+static void hold_inherited(void)
++ * loopback, or closed.  Run by the child before ptrace(PTRACE_TRACEME),
++ * so its one syscall per possible descriptor never stops for PRoot.  */
++void orbit_net_hold_inherited(void)
 +{
 +	int max = (int) sysconf(_SC_OPEN_MAX);
 +
@@ -2536,7 +2537,6 @@ index 0000000..0254829
 +	};
 +	struct sock_fprog program = { .len = sizeof(filter) / sizeof(filter[0]), .filter = filter };
 +
-+	hold_inherited();
 +	if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) < 0)
 +		return -errno;
 +#ifdef __NR_seccomp
@@ -2549,10 +2549,10 @@ index 0000000..0254829
 +}
 diff --git a/src/extension/orbit_net/orbit_net.h b/src/extension/orbit_net/orbit_net.h
 new file mode 100644
-index 0000000..22b6fde
+index 0000000..2428089
 --- /dev/null
 +++ b/src/extension/orbit_net/orbit_net.h
-@@ -0,0 +1,109 @@
+@@ -0,0 +1,110 @@
 +/* -*- c-set-style: "K&R"; c-basic-offset: 8 -*-
 + *
 + * Orbit network guard for PRoot.
@@ -2601,6 +2601,7 @@ index 0000000..22b6fde
 +extern int orbit_net_enter(Tracee *tracee);
 +extern void orbit_net_exit(Tracee *tracee);
 +extern int orbit_net_install_child_filter(void);
++extern void orbit_net_hold_inherited(void);
 +extern int orbit_net_check_path(const Tracee *tracee, const char *path);
 +extern void orbit_net_seal_tracer(void);
 +
@@ -4243,7 +4244,7 @@ index af0279e..125e1d2 100644
  	{ PR_recvmmsg,		0 },
  	{ PR_recvmmsg_time64,	0 },
 diff --git a/src/tracee/event.c b/src/tracee/event.c
-index bdd23a9..9cfc856 100644
+index bdd23a9..20aa1ef 100644
 --- a/src/tracee/event.c
 +++ b/src/tracee/event.c
 @@ -47,8 +47,13 @@
@@ -4260,7 +4261,21 @@ index bdd23a9..9cfc856 100644
  #include "attribute.h"
  #include "compat.h"
  
-@@ -135,6 +140,15 @@ int launch_process(Tracee *tracee, char *const argv[])
+@@ -120,6 +125,13 @@ int launch_process(Tracee *tracee, char *const argv[])
+ 		 * system, like container runtimes do.  */
+ 		signal(SIGPIPE, SIG_DFL);
+ 
++		/* Before ptrace(2): each syscall here would otherwise
++		 * stop for PRoot, and the scan below makes one per
++		 * possible descriptor.  Nothing of the guest runs yet
++		 * and nothing opens a descriptor until execve(2).  */
++		if (orbit_net_enabled)
++			orbit_net_hold_inherited();
++
+ 		/* Declare myself as ptraceable before executing the
+ 		 * requested program. */
+ 		status = ptrace(PTRACE_TRACEME, 0, NULL, NULL);
+@@ -135,6 +147,15 @@ int launch_process(Tracee *tracee, char *const argv[])
  		 * does the same thing. */
  		kill(getpid(), SIGSTOP);
  
@@ -4276,7 +4291,7 @@ index bdd23a9..9cfc856 100644
  		/* Improve performance by using seccomp mode 2, unless
  		 * this support is explicitly disabled.  */
  		if (getenv("PROOT_NO_SECCOMP") == NULL)
-@@ -150,6 +164,8 @@ int launch_process(Tracee *tracee, char *const argv[])
+@@ -150,6 +171,8 @@ int launch_process(Tracee *tracee, char *const argv[])
  	default: /* parent */
  		/* We know the pid of the first tracee now.  */
  		tracee->pid = pid;
@@ -4285,7 +4300,7 @@ index bdd23a9..9cfc856 100644
  		return 0;
  	}
  
-@@ -533,7 +549,10 @@ int handle_tracee_event(Tracee *tracee, int tracee_status)
+@@ -533,7 +556,10 @@ int handle_tracee_event(Tracee *tracee, int tracee_status)
  			static bool deliver_sigtrap = false;
  
  		case SIGTRAP: {
