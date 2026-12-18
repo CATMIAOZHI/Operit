@@ -100,7 +100,8 @@ internal fun LazyListScope.profilesList(
     onMenu: (OrbitProfileEntry) -> Unit,
 ) {
     itemsIndexed(entries, key = { _, e -> "profile_${e.id}" }) { _, entry ->
-        Box(Modifier.padding(bottom = 10.dp)) {
+        // A profile added or deleted fades in or out, the others sliding into place.
+        Box(Modifier.animateItem().padding(bottom = 10.dp)) {
             LibraryProfileItem(entry, entry.id == currentId, entry.id in busy, { onUse(entry) }, { onMenu(entry) })
         }
     }
@@ -531,7 +532,7 @@ internal fun PasteScreen(env: ProxyEnv, initial: String = "") {
                 .onFailure { env.toast(env.str(R.string.orbit_proxy_failed, it.message.orEmpty())) }
             busy = false
         }
-    }) {
+    }, hostedBack = true) {
         PxTextArea(text, { text = it }, "https://example.com/sub?token=…\nvless://…", minHeight = 260)
         Text(stringResource(R.string.orbit_px_paste_note), style = DashText.label(), modifier = Modifier.padding(12.dp))
     }

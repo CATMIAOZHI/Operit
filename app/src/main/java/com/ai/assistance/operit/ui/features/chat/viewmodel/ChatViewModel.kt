@@ -280,6 +280,8 @@ class ChatViewModel(private val context: Context) : ViewModel() {
 
     private lateinit var mainChatCore: ChatServiceCore
     private lateinit var attachmentDelegate: AttachmentDelegate
+    /** This view model's hooks into the main chat core, handed back when it is cleared. */
+    private var coreUiBridge: ChatServiceUiBridge? = null
     lateinit var uiStateDelegate: UiStateDelegate
         private set
     private lateinit var tokenStatsDelegate: TokenStatisticsDelegate
@@ -891,8 +893,7 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         messageCoordinationDelegate = mainChatCore.getMessageCoordinationDelegate()
 
         enhancedAiService = mainChatCore.getEnhancedAiService()
-        mainChatCore.setUiBridge(
-                object : ChatServiceUiBridge {
+        val bridge = object : ChatServiceUiBridge {
                     override fun updateWebServerForCurrentChat(chatId: String) {
                         this@ChatViewModel.updateWebServerForCurrentChat(chatId)
                     }
@@ -911,12 +912,17 @@ class ChatViewModel(private val context: Context) : ViewModel() {
                         setReplyFor(chatId, message)
                     }
                 }
+        coreUiBridge = bridge
+        // Another screen's view model may share this core (an audit record over Orbit's chat): its
+        // leaving gives the core back to this one, so the quote here is never read as none.
+        mainChatCore.attachUi(
+            bridge,
+            speak = { text, interrupt, chatId -> speakMessage(text, interrupt, chatId) },
+            onServiceReady = { service ->
+                enhancedAiService = service
+                setupInputProcessingStateListener(service)
+            },
         )
-        mainChatCore.setSpeakMessageHandler { text, interrupt, chatId -> speakMessage(text, interrupt, chatId) }
-        mainChatCore.setOnEnhancedAiServiceReady { service ->
-            enhancedAiService = service
-            setupInputProcessingStateListener(service)
-        }
 
         floatingWindowDelegate =
                 FloatingWindowDelegate(
@@ -2537,8 +2543,10 @@ class ChatViewModel(private val context: Context) : ViewModel() {
      */
     fun enqueuePendingQueueMessage(chatId: String, isQueueBlocked: Boolean): Long? {
         // The submitted draft remains visible until route preparation succeeds. It must not also
-        // become a queued/steered turn through a stale button or keyboard callback.
-        if (!composerReady(chatId) || chatId in modelPreparingChatIds.value) return null
+        // become a queued/steered turn through a stale button or keyboard callback. A turn Orbit
+        // gets ready for itself (no message of the user's waits) took no draft: this one may queue.
+        if (!composerReady(chatId)) return null
+        if (chatId in modelPreparingChatIds.value && (!isOrbitChat(chatId) || chatId in userWaitingChatIds.value)) return null
         val snapshot = attachmentDelegate.attachmentsFor(chatId)
         val draft = messageProcessingDelegate.draftForChat(chatId)
         val text = draft.trim()
@@ -3603,10 +3611,7 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         // 清理悬浮窗资源
         floatingWindowDelegate.cleanup()
 
-        if (::mainChatCore.isInitialized) {
-            mainChatCore.setUiBridge(EmptyChatServiceUiBridge)
-            mainChatCore.setSpeakMessageHandler { _, _, _ -> }
-        }
+        if (::mainChatCore.isInitialized) coreUiBridge?.let { mainChatCore.detachUi(it) }
         
         // 清理语音服务资源
         // An Orbit's own voice is released through the factory, so its slot does not keep a closed service.

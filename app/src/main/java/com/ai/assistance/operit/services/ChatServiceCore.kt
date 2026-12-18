@@ -57,8 +57,8 @@ class ChatServiceCore(
     // 初始化状态
     private var initialized = false
 
-    // 回调：当 EnhancedAIService 初始化或更新时
-    private var onEnhancedAiServiceReady: ((EnhancedAIService) -> Unit)? = null
+    // 回调：当 EnhancedAIService 初始化或更新时（只给当前挂着的界面，见 attachUi）
+    @Volatile private var onEnhancedAiServiceReady: ((EnhancedAIService) -> Unit)? = null
     
     // 额外的 onTurnComplete 回调（用于悬浮窗通知应用等场景）
     private var additionalOnTurnComplete: ((String?, Int, Int, Int) -> Unit)? = null
@@ -683,19 +683,57 @@ class ChatServiceCore(
     /** 检查是否已初始化 */
     fun isInitialized(): Boolean = initialized
     
-    /** 设置 EnhancedAIService 就绪回调 */
-    fun setOnEnhancedAiServiceReady(callback: (EnhancedAIService) -> Unit) {
-        onEnhancedAiServiceReady = callback
-        // 如果已经初始化，立即调用回调
-        enhancedAiService?.let { callback(it) }
-    }
-    
     /** 设置额外的 onTurnComplete 回调（用于悬浮窗通知应用等场景） */
     fun setAdditionalOnTurnComplete(callback: ((chatId: String?, inputTokens: Int, outputTokens: Int, windowSize: Int) -> Unit)?) {
         additionalOnTurnComplete = callback
     }
 
-    fun setUiBridge(uiBridge: ChatServiceUiBridge) {
+    private class AttachedUi(
+        val bridge: ChatServiceUiBridge,
+        val speak: (String, Boolean, String?) -> Unit,
+        val onServiceReady: (EnhancedAIService) -> Unit,
+    )
+    private val attachedUis = ArrayList<AttachedUi>()
+
+    /**
+     * Ties this core's screen hooks (the quote, the attachment panel, speaking, the AI service once
+     * ready) to one screen's view model. More than one can hold this core at once (Orbit's chat and
+     * an audit record opened over it): the newest one is used, and when it goes, the one under it is
+     * used again (told the current service), never none and never a cleared one.
+     */
+    fun attachUi(
+        bridge: ChatServiceUiBridge,
+        speak: (String, Boolean, String?) -> Unit,
+        onServiceReady: (EnhancedAIService) -> Unit,
+    ) {
+        synchronized(attachedUis) {
+            attachedUis.removeAll { it.bridge === bridge }
+            attachedUis += AttachedUi(bridge, speak, onServiceReady)
+            applyAttachedUi()
+        }
+        enhancedAiService?.let(onServiceReady)
+    }
+
+    /** The screen holding [bridge] is gone; the one attached before it (if any) takes over again. */
+    fun detachUi(bridge: ChatServiceUiBridge) {
+        val restored = synchronized(attachedUis) {
+            val wasTop = attachedUis.lastOrNull()?.bridge === bridge
+            if (!attachedUis.removeAll { it.bridge === bridge }) return
+            applyAttachedUi()
+            attachedUis.lastOrNull()?.takeIf { wasTop }
+        }
+        // The screen under it may have missed a service change while covered.
+        restored?.let { top -> enhancedAiService?.let(top.onServiceReady) }
+    }
+
+    private fun applyAttachedUi() {
+        val top = attachedUis.lastOrNull()
+        setUiBridge(top?.bridge ?: EmptyChatServiceUiBridge)
+        setSpeakMessageHandler(top?.speak ?: { _, _, _ -> })
+        onEnhancedAiServiceReady = top?.onServiceReady
+    }
+
+    private fun setUiBridge(uiBridge: ChatServiceUiBridge) {
         this.uiBridge = uiBridge
         if (::messageCoordinationDelegate.isInitialized) {
             messageCoordinationDelegate.setUiBridge(uiBridge)

@@ -8,13 +8,17 @@ import android.content.ContextWrapper
 import android.os.SystemClock
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseInCubic
 import androidx.compose.animation.core.EaseOutBack
 import androidx.compose.animation.core.animateFloatAsState
@@ -103,6 +107,7 @@ import com.ai.assistance.operit.features.orbit.proxy.OrbitUsageSummary
 import com.ai.assistance.operit.ui.features.settings.components.SettingsDialogStyle
 import com.ai.assistance.operit.ui.features.settings.components.SettingsDialogs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -208,6 +213,16 @@ private data class Speed(val up: Long, val down: Long, val totalUp: Long, val to
 /** Where Orbit is seen from: the address and its two-letter country code. */
 private data class ExitIp(val ip: String, val country: String?)
 
+/** What the status card's line shows, held as it was so the line fading out keeps it. */
+private data class StatusLine(
+    val ready: Boolean,
+    val exitIp: ExitIp?,
+    val checking: Boolean,
+    val enabled: Boolean,
+    val state: OrbitProxyManager.State,
+    val hint: String,
+)
+
 /** Asked through the proxy, the first that answers wins (as FlClash does). */
 private val exitIpSources = listOf(
     "https://www.cloudflare.com/cdn-cgi/trace",
@@ -283,7 +298,8 @@ private fun DashPill(text: String, onClick: () -> Unit, modifier: Modifier = Mod
 private val CardGap = 12.dp
 
 private fun LazyListScope.card(key: String, content: @Composable () -> Unit) {
-    item(key) { Box(Modifier.padding(bottom = CardGap)) { content() } }
+    // Cards shown, hidden or moved (the dashboard's own order) slide and fade into place.
+    item(key) { Box(Modifier.animateItem().padding(bottom = CardGap)) { content() } }
 }
 
 /**
@@ -309,6 +325,11 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
     // Fixed for this run of Orbit: the switch takes effect on a restart.
     val enabled = remember { settings.enabled }
     var tab by rememberSaveable { mutableStateOf(ProxyTab.OVERVIEW) }
+    // How far a back swipe from another tab has gone (0 to 1), and from which side; how far a tab
+    // shown anew has come in (1 once in).
+    val tabBack = remember { Animatable(0f) }
+    var tabBackSide by remember { mutableStateOf(1f) }
+    val tabEnter = remember { Animatable(1f) }
     var plan by remember { mutableStateOf(OrbitProxyManager.shownPlan()) }
     // FlClash's profiles: every saved one, and the one in use (read again on each change or start).
     val libraryChanges by OrbitProxyLibrary.changes.collectAsState()
@@ -327,7 +348,7 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
     var using by remember { mutableStateOf(setOf<String>()) }
     var menuFor by remember { mutableStateOf<OrbitProfileEntry?>(null) }
     // The pages pushed over this one, the top one shown.
-    var stack by remember { mutableStateOf(listOf<ProxyScreen>()) }
+    var stack by remember { mutableStateOf(listOf<ProxyStackPage>()) }
     var pasteText by remember { mutableStateOf("") }
     var exporting by remember { mutableStateOf<OrbitProfileEntry?>(null) }
     // Bumped when a display setting changes, so what reads them reads again.
@@ -374,7 +395,9 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
     var clock by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     val ready = enabled && status.state == OrbitProxyManager.State.READY
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
-    val visible = lifecycle.isAtLeast(Lifecycle.State.STARTED)
+    // On screen: Orbit in front, this page not under another Orbit page, and none of its own pushed
+    // pages over it. The polls below wait meanwhile, keeping what they last showed.
+    val visible = lifecycle.isAtLeast(Lifecycle.State.STARTED) && LocalOrbitPageActive.current && stack.isEmpty()
     val listStates = ProxyTab.entries.associateWith { rememberLazyListState() }
 
     suspend fun loadGroups() {
@@ -610,7 +633,7 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
             result.onSuccess { sourceSaved() }.onFailure { fail(it) }
         }
     }
-    fun open(next: ProxyScreen) { stack = stack + next }
+    fun open(next: ProxyScreen) { stack = stack + ProxyStackPage(next) }
     // FlClash's scan: a QR code in a photo or screenshot, then the batch add with what it says.
     val qrPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -641,7 +664,8 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
     }
     // The dashboard's connections card: how many are open, every two seconds while it shows.
     LaunchedEffect(ready, tab, visible, cardOrder) {
-        connCount = null
+        // Kept while only paused (another tab, a page over this one), so it does not blink on return.
+        if (!ready || "connections" !in cardOrder) connCount = null
         if (!ready || tab != ProxyTab.OVERVIEW || !visible || "connections" !in cardOrder) return@LaunchedEffect
         while (true) {
             OrbitProxyManager.call("connection.watch", JsonObject(emptyMap()), 8_000).onSuccess { result ->
@@ -689,13 +713,42 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
     val searchingNodes = tab == ProxyTab.NODES && nodeQuery != null
     // As FlClash: back first leaves picking, then searching; then from another tab it goes to the
     // dashboard, and only from the dashboard does it leave the page.
-    BackHandler(enabled = selectingRules || searchingRules || searchingNodes || tab != ProxyTab.OVERVIEW) {
+    // From another tab the page follows the back swipe (predictive back) and settles on the
+    // dashboard, or back in place when the swipe is let go before the edge.
+    // The tab last brought in by [tabEnter]; the dashboard a back swipe settles on grows back instead.
+    var enteredTab by remember { mutableStateOf(tab) }
+    PredictiveBackHandler(enabled = tab != ProxyTab.OVERVIEW && !selectingRules && !searchingRules && !searchingNodes) { events ->
+        try {
+            events.collect { event ->
+                tabBackSide = if (event.swipeEdge == androidx.activity.BackEventCompat.EDGE_RIGHT) -1f else 1f
+                tabBack.snapTo(event.progress)
+            }
+            enteredTab = ProxyTab.OVERVIEW
+            tab = ProxyTab.OVERVIEW
+            // The dashboard takes the page's place and grows back to its size.
+            scope.launch { tabBack.animateTo(0f, tween(OrbitMotion.PUSH_MS, easing = OrbitMotion.Easing)) }
+        } catch (e: CancellationException) {
+            scope.launch { tabBack.animateTo(0f, tween(220, easing = OrbitMotion.Easing)) }
+            throw e
+        }
+    }
+    BackHandler(enabled = selectingRules || searchingRules || searchingNodes) {
         when {
             selectingRules -> selectedRules = emptySet()
             searchingRules -> ruleQuery = null
-            searchingNodes -> nodeQuery = null
-            else -> tab = ProxyTab.OVERVIEW
+            else -> nodeQuery = null
         }
+    }
+    // A tab shown anew (from the dock, a card, the back button) fades and rises in; not on first opening.
+    LaunchedEffect(tab) {
+        if (tab == enteredTab) {
+            // A back right after switching cuts the tab's entrance short: the dashboard shows whole.
+            tabEnter.snapTo(1f)
+            return@LaunchedEffect
+        }
+        enteredTab = tab
+        tabEnter.snapTo(0f)
+        tabEnter.animateTo(1f, tween(260, easing = OrbitMotion.Easing))
     }
     LaunchedEffect(tab) {
         selectedRules = emptySet()
@@ -740,8 +793,28 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
     }
 
     SettingsDialogs(SettingsDialogStyle.ORBIT) {
+        // FlClash's pushed pages (a profile's editor, the tools) slide in over the page and go back
+        // with the predictive back gesture; the page under them stays as it was.
+        OrbitPushHost(
+            entries = stack,
+            onPop = { stack = stack.dropLast(1) },
+            base = {
         Box(Modifier.fillMaxSize().background(d.page)) {
-            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            Column(
+                Modifier.fillMaxSize().statusBarsPadding().graphicsLayer {
+                    // A back from another tab follows the finger (shrinks a little, moves away
+                    // from the edge swiped from), and a tab shown anew comes in.
+                    val back = tabBack.value
+                    val enter = tabEnter.value
+                    val scale = 1f - 0.08f * back
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = size.width * 0.06f * back * tabBackSide
+                    translationY = (1f - enter) * 20.dp.toPx()
+                    // From a third, not from nothing: the page under never shows through blank.
+                    alpha = (0.35f + 0.65f * enter) * (1f - 0.2f * back)
+                },
+            ) {
                 // FlClash's app bar: the page's title and actions; a search field while searching;
                 // the count and what to do with them while rules are picked.
                 Row(
@@ -852,23 +925,40 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                                     ) {
                                         Column(Modifier.weight(1f).padding(start = 20.dp, top = 18.dp, bottom = 18.dp)) {
                                             DashCardHeader("activity", stringResource(R.string.orbit_proxy_dash_status), leading = {
-                                                when {
-                                                    !enabled -> DashChip(stringResource(R.string.orbit_proxy_dash_stopped))
-                                                    status.state == OrbitProxyManager.State.READY -> DashChip(stringResource(R.string.orbit_proxy_dash_running), DashTone.OK, dot = true)
-                                                    status.state == OrbitProxyManager.State.FAILED -> DashChip(stringResource(R.string.orbit_proxy_dash_error), DashTone.ERROR, dot = true)
-                                                    else -> DashChip(stringResource(R.string.orbit_proxy_dash_starting), DashTone.WARN, dot = true)
+                                                // Starting, running, error: the chip changes with a crossfade.
+                                                AnimatedContent(
+                                                    targetState = if (enabled) status.state else null,
+                                                    transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
+                                                    label = "statusChip",
+                                                ) { state ->
+                                                    when (state) {
+                                                        null -> DashChip(stringResource(R.string.orbit_proxy_dash_stopped))
+                                                        OrbitProxyManager.State.READY -> DashChip(stringResource(R.string.orbit_proxy_dash_running), DashTone.OK, dot = true)
+                                                        OrbitProxyManager.State.FAILED -> DashChip(stringResource(R.string.orbit_proxy_dash_error), DashTone.ERROR, dot = true)
+                                                        else -> DashChip(stringResource(R.string.orbit_proxy_dash_starting), DashTone.WARN, dot = true)
+                                                    }
                                                 }
                                             })
                                             Spacer(Modifier.height(12.dp))
-                                            if (ready) {
-                                                val ip = exitIp
+                                            // The exit address (once running) and the state line before it swap with a crossfade.
+                                            // Each side draws from its own snapshot, so the one fading out keeps what
+                                            // it showed (stopping clears the address at once); only running and not
+                                            // running crossfade, a new address or state just shows.
+                                            AnimatedContent(
+                                                targetState = StatusLine(ready, exitIp, exitChecking, enabled, status.state, stateHint),
+                                                contentKey = { it.ready },
+                                                transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(160)) },
+                                                label = "statusLine",
+                                            ) { line ->
+                                            if (line.ready) {
+                                                val ip = line.exitIp
                                                 DashExitRow(
                                                     flag = flagEmoji(ip?.country),
                                                     badgeIcon = "globe",
                                                     headline = ip?.ip,
                                                     headlineIsAddress = true,
-                                                    failedText = if (ip == null && !exitChecking) stringResource(R.string.orbit_proxy_dash_exit_failed) else null,
-                                                    checking = exitChecking,
+                                                    failedText = if (ip == null && !line.checking) stringResource(R.string.orbit_proxy_dash_exit_failed) else null,
+                                                    checking = line.checking,
                                                     active = true,
                                                     refreshDescription = stringResource(R.string.orbit_proxy_exit_refresh),
                                                     onRefresh = { exitRefresh++ },
@@ -878,28 +968,30 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                                                             countryName(ip.country)?.let { DashChip(it) }
                                                             DashChip(stringResource(proxyModes.firstOrNull { it.first == plan.mode }?.second ?: R.string.orbit_proxy_mode_rule_short))
                                                         }
-                                                        !exitChecking -> Text(stringResource(R.string.orbit_proxy_dash_retry), style = DashText.label(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                        !line.checking -> Text(stringResource(R.string.orbit_proxy_dash_retry), style = DashText.label(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                         else -> DashSkeleton(48.dp, 24.dp)
                                                     }
                                                 }
                                             } else {
+                                                val failed = line.enabled && line.state == OrbitProxyManager.State.FAILED
                                                 DashExitRow(
                                                     flag = null,
-                                                    badgeIcon = if (status.state == OrbitProxyManager.State.FAILED && enabled) "triangle-alert" else "wifi-off",
+                                                    badgeIcon = if (failed) "triangle-alert" else "wifi-off",
                                                     headline = stringResource(when {
-                                                        !enabled -> R.string.orbit_proxy_state_off
-                                                        status.state == OrbitProxyManager.State.FAILED -> R.string.orbit_proxy_state_failed
+                                                        !line.enabled -> R.string.orbit_proxy_state_off
+                                                        failed -> R.string.orbit_proxy_state_failed
                                                         else -> R.string.orbit_proxy_state_starting
                                                     }),
                                                     headlineIsAddress = false,
                                                     failedText = null,
-                                                    checking = enabled && status.state != OrbitProxyManager.State.FAILED,
+                                                    checking = line.enabled && !failed,
                                                     active = false,
                                                     refreshDescription = "",
                                                     onRefresh = null,
                                                 ) {
-                                                    Text(stateHint, style = DashText.label(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                    Text(line.hint, style = DashText.label(), maxLines = 2, overflow = TextOverflow.Ellipsis)
                                                 }
+                                            }
                                             }
                                             Spacer(Modifier.height(16.dp))
                                             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -1076,7 +1168,7 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                                 listedGroups.forEach { (group, nodes) ->
                                     val expanded = nodesExpanded(group)
                                     item("head_${group.name}") {
-                                        Box(Modifier.padding(bottom = if (expanded) 0.dp else CardGap)) {
+                                        Box(Modifier.animateItem().padding(bottom = if (expanded) 0.dp else CardGap)) {
                                             DashGroupHeader(
                                                 name = group.name,
                                                 picked = group.now?.let { now -> resolve(group)?.takeIf { it != now }?.let { "$now · $it" } ?: now },
@@ -1097,10 +1189,13 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                                         rows.forEachIndexed { index, row ->
                                             item("nodes_${group.name}_$index") {
                                                 val last = index == rows.lastIndex
-                                                Box(Modifier.padding(bottom = if (last) CardGap else 0.dp)) {
+                                                // A group unfolding shows its rows fading in, the groups below sliding down.
+                                                Box(Modifier.animateItem().padding(bottom = if (last) CardGap else 0.dp)) {
                                                     DashGroupPiece(last) {
                                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                             row.forEach { node ->
+                                                                // Each card is its node's: after a search or sort none shows another's delay or check.
+                                                                androidx.compose.runtime.key(node) {
                                                                 DashProxyCard(
                                                                     name = node,
                                                                     selected = group.now == node,
@@ -1113,6 +1208,7 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                                                                     modifier = Modifier.weight(1f),
                                                                     compact = compactCards,
                                                                 )
+                                                                }
                                                             }
                                                             repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                                                         }
@@ -1122,7 +1218,7 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                                         }
                                         if (rows.isEmpty()) {
                                             item("nodes_${group.name}_empty") {
-                                                Box(Modifier.padding(bottom = CardGap)) { DashGroupPiece(true) { Spacer(Modifier.height(1.dp)) } }
+                                                Box(Modifier.animateItem().padding(bottom = CardGap)) { DashGroupPiece(true) { Spacer(Modifier.height(1.dp)) } }
                                             }
                                         }
                                     }
@@ -1321,32 +1417,39 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                     )
                 }
             }
-            // FlClash's pushed pages (a profile's editor, the tools), over everything else.
-            stack.lastOrNull()?.let { top ->
-                androidx.compose.runtime.key(stack.size, top) {
-                    when (top) {
-                        is ProxyScreen.ProfileEdit -> ProfileEditScreen(env, top.id, currentId, onExport = { exportProfile(it) }, onDeleted = { env.close() })
-                        is ProxyScreen.RawEditor -> RawEditorScreen(env, top.id)
-                        ProxyScreen.Preview -> PreviewScreen(env)
-                        is ProxyScreen.ProfileRules -> ProfileRulesScreen(env, top.id)
-                        is ProxyScreen.CustomNodes -> CustomNodesScreen(env, top.id)
-                        is ProxyScreen.CustomGroups -> CustomGroupsScreen(env, top.id)
-                        is ProxyScreen.Script -> ScriptScreen(env, top.id)
-                        ProxyScreen.Paste -> PasteScreen(env, pasteText)
-                        ProxyScreen.Connections -> ConnectionsScreen(env)
-                        ProxyScreen.Logs -> LogsScreen(env)
-                        ProxyScreen.Dns -> DnsScreen(env)
-                        ProxyScreen.Resources -> ResourcesScreen(env)
-                        ProxyScreen.Backup -> BackupScreen(env)
-                        ProxyScreen.Wifi -> WifiScreen(env)
-                        ProxyScreen.Usage -> UsageScreen(env)
-                        ProxyScreen.Providers -> ProvidersScreen(env)
-                        ProxyScreen.RuleSets -> RuleSetsScreen(env)
-                        ProxyScreen.Mitm -> MitmScreen(env)
-                        ProxyScreen.ProxySettings -> ProxySettingsScreen(env) { uiTick++ }
-                        ProxyScreen.DashboardEdit -> DashboardEditScreen(env) { uiTick++ }
-                    }
-                }
+        }
+            },
+        ) { page ->
+            // Each pushed page is its own: another profile's editor at the same place starts afresh.
+            androidx.compose.runtime.key(page) {
+            // This page opens and closes only while it is on top: once backed out of, a late
+            // save closes nothing under it.
+            val env = env.withNav(
+                open = { if (stack.lastOrNull() === page) open(it) },
+                close = { if (stack.lastOrNull() === page) stack = stack.dropLast(1) },
+            )
+            when (val top = page.screen) {
+                is ProxyScreen.ProfileEdit -> ProfileEditScreen(env, top.id, currentId, onExport = { exportProfile(it) }, onDeleted = { env.close() })
+                is ProxyScreen.RawEditor -> RawEditorScreen(env, top.id)
+                ProxyScreen.Preview -> PreviewScreen(env)
+                is ProxyScreen.ProfileRules -> ProfileRulesScreen(env, top.id)
+                is ProxyScreen.CustomNodes -> CustomNodesScreen(env, top.id)
+                is ProxyScreen.CustomGroups -> CustomGroupsScreen(env, top.id)
+                is ProxyScreen.Script -> ScriptScreen(env, top.id)
+                ProxyScreen.Paste -> PasteScreen(env, pasteText)
+                ProxyScreen.Connections -> ConnectionsScreen(env)
+                ProxyScreen.Logs -> LogsScreen(env)
+                ProxyScreen.Dns -> DnsScreen(env)
+                ProxyScreen.Resources -> ResourcesScreen(env)
+                ProxyScreen.Backup -> BackupScreen(env)
+                ProxyScreen.Wifi -> WifiScreen(env)
+                ProxyScreen.Usage -> UsageScreen(env)
+                ProxyScreen.Providers -> ProvidersScreen(env)
+                ProxyScreen.RuleSets -> RuleSetsScreen(env)
+                ProxyScreen.Mitm -> MitmScreen(env)
+                ProxyScreen.ProxySettings -> ProxySettingsScreen(env) { uiTick++ }
+                ProxyScreen.DashboardEdit -> DashboardEditScreen(env) { uiTick++ }
+            }
             }
         }
 

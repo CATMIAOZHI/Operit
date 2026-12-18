@@ -5,6 +5,8 @@ package com.ai.assistance.operit.ui.features.orbit
 // FlClash's phone dashboard (lib/views/dashboard and lib/views/proxies, GPL-3.0), drawn again in
 // Compose with Orbit's colors: the same cards, corners, shapes, motion and type scale.
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.EaseInCubic
 import androidx.compose.animation.core.EaseOutBack
@@ -16,6 +18,11 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -889,17 +896,27 @@ internal fun DashDelay(delay: Int?, testing: Boolean, failedText: String, testDe
     val d = dashColors()
     val tap = if (onTest != null && !testing) Modifier.clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button, onClick = onTest) else Modifier
     Box(Modifier.height(18.dp).then(tap), contentAlignment = Alignment.CenterEnd) {
-        when {
-            testing -> CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = c.onSurfaceVariant)
-            delay == null -> Icon(orbitIcon("zap"), testDescription, Modifier.size(16.dp), tint = c.onSurfaceVariant)
-            else -> {
-                val color = when {
-                    delay <= 0 -> c.error
-                    delay < 300 -> d.ok
-                    delay < 800 -> d.warn
-                    else -> c.error
+        // Testing, untested and each result swap with a quick fade and pop.
+        AnimatedContent(
+            targetState = if (testing) null else (delay ?: Int.MIN_VALUE),
+            transitionSpec = {
+                (fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.8f)) togetherWith fadeOut(tween(120))
+            },
+            contentAlignment = Alignment.CenterEnd,
+            label = "delay",
+        ) { shown ->
+            when (shown) {
+                null -> CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = c.onSurfaceVariant)
+                Int.MIN_VALUE -> Icon(orbitIcon("zap"), testDescription, Modifier.size(16.dp), tint = c.onSurfaceVariant)
+                else -> {
+                    val color = when {
+                        shown <= 0 -> c.error
+                        shown < 300 -> d.ok
+                        shown < 800 -> d.warn
+                        else -> c.error
+                    }
+                    Text(if (shown > 0) "$shown ms" else failedText, style = DashText.style(11, FontWeight.SemiBold, color, tabular = true), maxLines = 1)
                 }
-                Text(if (delay > 0) "$delay ms" else failedText, style = DashText.style(11, FontWeight.SemiBold, color, tabular = true), maxLines = 1)
             }
         }
     }
@@ -947,7 +964,12 @@ internal fun DashProxyCard(
     ) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(name, style = DashText.style(15), maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (selected) {
+            // The node picked gets its check with a pop; the one left loses it the same way.
+            AnimatedVisibility(
+                selected,
+                enter = scaleIn(spring(dampingRatio = 0.55f, stiffness = 500f)) + fadeIn(tween(120)),
+                exit = scaleOut(tween(140)) + fadeOut(tween(140)),
+            ) {
                 Box(Modifier.size(20.dp).clip(CircleShape).background(c.primary), contentAlignment = Alignment.Center) {
                     Icon(orbitIcon("check"), null, Modifier.size(13.dp), tint = d.onAccent)
                 }
