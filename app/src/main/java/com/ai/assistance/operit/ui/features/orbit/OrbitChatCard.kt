@@ -119,6 +119,7 @@ fun OrbitChatCard(source: String) {
             // Keyed by the card, so a reused slot never keeps showing an earlier card.
             androidx.compose.runtime.key(source) { VerifiedVaultCard(source, card) }
         OrbitChatCards.IMAGE, OrbitChatCards.FILE -> AttachmentCard(card)
+        OrbitChatCards.VAULT_TOTP_CODE -> key(source) { OrbitTotpCodeCard(card) }
         OrbitChatCards.TASK -> key(source) { TaskChatCard(card) }
         OrbitChatCards.APPROVAL -> OrbitApprovalCard(card)
         OrbitChatCards.PERMISSION -> OrbitPermissionCard(card)
@@ -134,6 +135,7 @@ fun OrbitChatCard(source: String) {
 /** Cards that work in sheets or dialogs, so the floating window sends the user to the app for them. */
 private val inAppKinds = setOf(
     OrbitChatCards.VAULT_LOGIN, OrbitChatCards.VAULT_KEY, OrbitChatCards.VAULT_OAUTH, OrbitChatCards.VAULT_TOTP,
+    OrbitChatCards.VAULT_TOTP_CODE,
     OrbitChatCards.APPROVAL, OrbitChatCards.PERMISSION, OrbitChatCards.CHATGPT_LOGIN,
     OrbitChatCards.ACCOUNT_LOGIN, OrbitChatCards.SPEECH_SETTINGS, OrbitChatCards.WEIXIN_LOGIN,
     OrbitChatCards.DATA_EXPORT, OrbitChatCards.OPEN_PAGE, OrbitChatCards.TASK,

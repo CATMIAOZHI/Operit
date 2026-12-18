@@ -76,15 +76,29 @@ import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.launch
 
-/** Keeps the window out of screenshots and the recent-apps preview while a secret is on screen. */
+/**
+ * Keeps the window out of screenshots and the recent-apps preview while a secret is on screen.
+ * Counted per window, so one secret leaving does not uncover another still shown.
+ */
 @Composable
 internal fun SecureWindow() {
     val activity = LocalContext.current as? Activity ?: return
     DisposableEffect(activity) {
-        activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+        val window = activity.window
+        if ((secureHolders[window] ?: 0) == 0) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        secureHolders[window] = (secureHolders[window] ?: 0) + 1
+        onDispose {
+            val left = (secureHolders[window] ?: 1) - 1
+            if (left <= 0) {
+                secureHolders.remove(window)
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            } else secureHolders[window] = left
+        }
     }
 }
+
+/** Secrets on screen per window; only touched on the main thread. */
+private val secureHolders = java.util.WeakHashMap<android.view.Window, Int>()
 
 /** 20 characters from letters, digits and a few symbols that every site accepts, from a secure source. */
 private fun strongPassword(): String {

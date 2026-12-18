@@ -22,6 +22,8 @@ internal object OrbitChatCards {
     const val VAULT_KEY = "vault_api_key"
     const val VAULT_OAUTH = "vault_oauth"
     const val VAULT_TOTP = "vault_totp"
+    /** Shows a saved two-step key's code to the user after a fingerprint (or screen lock) check. */
+    const val VAULT_TOTP_CODE = "vault_totp_code"
     const val IMAGE = "image"
     const val FILE = "file"
     const val TASK = "task"
@@ -102,6 +104,7 @@ internal object OrbitChatCards {
             VAULT_KEY -> (if (english) "API key card" else "API 密钥卡片") to field("site")
             VAULT_OAUTH -> (if (english) "OAuth login card" else "OAuth 登录卡片") to field("site")
             VAULT_TOTP -> (if (english) "Two-step verification card" else "两步验证卡片") to field("site")
+            VAULT_TOTP_CODE -> (if (english) "Verification code card" else "验证码卡片") to field("site")
             CHATGPT_LOGIN -> (if (english) "ChatGPT login card" else "ChatGPT 登录卡片") to ""
             ACCOUNT_LOGIN -> (if (english) "Account login card" else "账号登录卡片") to
                 (accountProviders[o?.optString("provider")]?.let(::accountLabel).orEmpty())
@@ -191,6 +194,22 @@ internal object OrbitChatCards {
 
     private fun signed(card: JSONObject): JSONObject = card.put("sig", vaultSignature(card))
 
+    /** The code card's own fields; kept apart from [signedVaultFields] so older vault cards stay valid. */
+    private fun totpCodeSignature(card: JSONObject): String {
+        val text = listOf("kind", "orbit_id", "credential_id", "site").joinToString("\u0001") { card.optString(it) }
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(OrbitCardKey.get())
+        return mac.doFinal(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+    }
+
+    /** Only a code card the vault tool made may look up a saved key; a forged one shows nothing. */
+    fun totpCodeValid(card: JSONObject): Boolean {
+        val sig = card.optString("sig").takeIf { it.isNotEmpty() } ?: return false
+        return card.optString("kind") == VAULT_TOTP_CODE && runCatching {
+            java.security.MessageDigest.isEqual(sig.toByteArray(), totpCodeSignature(card).toByteArray())
+        }.getOrDefault(false)
+    }
+
     private fun signatureValid(card: JSONObject): Boolean {
         val sig = card.optString("sig").takeIf { it.isNotEmpty() } ?: return false
         return runCatching {
@@ -254,6 +273,14 @@ internal object OrbitChatCards {
     fun dataExport(orbitId: String): JSONObject = JSONObject()
         .put("kind", DATA_EXPORT)
         .put("orbit_id", orbitId)
+
+    /** Nothing secret: the code is worked out on the phone once the user passes the check. */
+    fun totpCode(orbitId: String, credentialId: String, site: String): JSONObject = JSONObject()
+        .put("kind", VAULT_TOTP_CODE)
+        .put("orbit_id", orbitId)
+        .put("credential_id", credentialId)
+        .put("site", site)
+        .let { it.put("sig", totpCodeSignature(it)) }
 
     fun openPage(orbitId: String, page: String): JSONObject = JSONObject()
         .put("kind", OPEN_PAGE)

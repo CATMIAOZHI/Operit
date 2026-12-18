@@ -80,12 +80,13 @@ internal fun OrbitTotpAddSheet(orbit: OrbitProfile, request: OrbitVault.Request?
     // What went wrong reading a QR code or link; saving waits until it is read again or the key is typed over.
     var problem by remember(request) { mutableStateOf<Int?>(null) }
     var reading by remember(request) { mutableStateOf(false) }
+    var scanning by remember(request) { mutableStateOf(false) }
     var saving by remember(request) { mutableStateOf(false) }
     var closing by remember(request) { mutableStateOf(false) }
     var finishing by remember(request) { mutableStateOf(false) }
     // Another key is saved under this name and account: replace it only once the user says so.
     var confirmReplace by remember(request) { mutableStateOf(false) }
-    val busy = saving || reading || closing
+    val busy = saving || reading || closing || scanning
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
         confirmValueChange = remember(request) {
@@ -192,7 +193,11 @@ internal fun OrbitTotpAddSheet(orbit: OrbitProfile, request: OrbitVault.Request?
             Text(stringResource(R.string.orbit_totp_add_desc), style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TotpSource("scan-qr-code", stringResource(R.string.orbit_totp_scan), Modifier.weight(1f), enabled = !busy) {
+                TotpSource("scan-qr-code", stringResource(R.string.orbit_totp_scan_camera), Modifier.weight(1f), enabled = !busy) {
+                    // An earlier failed import keeps blocking saving until a code is read or the key is typed.
+                    scanning = true
+                }
+                TotpSource("image", stringResource(R.string.orbit_totp_scan), Modifier.weight(1f), enabled = !busy) {
                     picker.launch("image/*")
                 }
                 TotpSource("clipboard-paste", stringResource(R.string.orbit_totp_paste), Modifier.weight(1f), enabled = !busy) {
@@ -289,6 +294,15 @@ internal fun OrbitTotpAddSheet(orbit: OrbitProfile, request: OrbitVault.Request?
             }
         }
     }
+    if (scanning) OrbitQrScanner(
+        onResult = { text ->
+            // Cancelled meanwhile: a frame read just before is dropped.
+            if (!scanning) return@OrbitQrScanner
+            scanning = false
+            use(text)
+        },
+        onDismiss = { scanning = false },
+    )
     if (confirmReplace) {
         val who = name.trim() + (account.trim().takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "")
         TaskConfirmSheet(
