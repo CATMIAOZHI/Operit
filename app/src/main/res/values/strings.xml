@@ -10373,6 +10373,7 @@
     <string name="orbit_totp_err_unsupported">这个二维码的设置不支持</string>
     <string name="orbit_totp_card_title">两步验证</string>
     <string name="orbit_totp_card_sub">添加 %1$s 的两步验证</string>
+    <string name="orbit_totp_card_sub_any">扫码或输入密钥，添加网站的两步验证</string>
     <string name="orbit_totp_card_saved">已保存 %1$s 的两步验证</string>
     <string name="orbit_totp_card_again">重新添加</string>
     <string name="orbit_browser_login">浏览器登录</string>

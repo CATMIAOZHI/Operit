@@ -160,7 +160,7 @@ internal fun TotpCode(entry: OrbitVault.Entry, clock: State<Long>, large: Boolea
 @Composable
 internal fun OrbitTotpPage(orbit: OrbitProfile, onBack: () -> Unit) {
     OrbitPageBack(onBack = onBack)
-    SecureWindow()
+    // Only short-lived codes are on this page, so screenshots are allowed; the keys stay on screens that block them.
     val context = LocalContext.current
     val resources = LocalResources.current
     val clipboard = LocalClipboardManager.current
@@ -384,9 +384,6 @@ internal fun OrbitTotpCodeCard(card: org.json.JSONObject) {
     if (shownUntil > 0) LaunchedEffect(shownUntil) {
         delay((shownUntil - System.currentTimeMillis()).coerceAtLeast(0))
         shownUntil = 0
-    }
-    if (shown) {
-        SecureWindow()
     }
     Column(Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(16.dp)).orbitCardGestures().padding(vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

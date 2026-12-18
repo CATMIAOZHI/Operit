@@ -10398,6 +10398,7 @@
     <string name="orbit_totp_err_unsupported">This QR code uses settings that are not supported</string>
     <string name="orbit_totp_card_title">Two-step verification</string>
     <string name="orbit_totp_card_sub">Add two-step verification for %1$s</string>
+    <string name="orbit_totp_card_sub_any">Scan or type a key to add a site\'s two-step verification</string>
     <string name="orbit_totp_card_saved">Two-step verification for %1$s saved</string>
     <string name="orbit_totp_card_again">Add again</string>
     <string name="orbit_browser_login">Browser logins</string>
