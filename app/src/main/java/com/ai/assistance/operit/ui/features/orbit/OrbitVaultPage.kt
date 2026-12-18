@@ -75,6 +75,12 @@ private fun vaultEntries(orbitId: String, reload: Int): Result<List<OrbitVault.E
 
 private fun OrbitVault.Entry.isLogin() = kind == OrbitVault.LOGIN
 
+private fun OrbitVault.Entry.icon() = when (kind) {
+    OrbitVault.LOGIN -> "key-round"
+    OrbitVault.TOTP -> "rectangle-ellipsis"
+    else -> "plug"
+}
+
 /**
  * Whether [query] is part of what the row shows or names: the site, the user name as the list masks it,
  * or the terminal name. The full user name is shown only on the entry's own page.
@@ -184,14 +190,19 @@ private fun VaultRow(entry: OrbitVault.Entry, showTime: Boolean, onClick: () -> 
             .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        VaultIcon(if (entry.isLogin()) "key-round" else "plug", 40.dp, 20.dp)
+        VaultIcon(entry.icon(), 40.dp, 20.dp)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(entry.site, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                (if (entry.isLogin()) OrbitVault.masked(entry.username).ifBlank { stringResource(R.string.orbit_vault_password) }
-                else stringResource(if (entry.kind == OrbitVault.OAUTH) R.string.orbit_oauth_login else R.string.orbit_vault_api_key)) +
+                (when (entry.kind) {
+                    OrbitVault.LOGIN -> OrbitVault.masked(entry.username).ifBlank { stringResource(R.string.orbit_vault_password) }
+                    OrbitVault.TOTP -> stringResource(R.string.orbit_totp_title) +
+                        (OrbitVault.masked(entry.username).takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
+                    OrbitVault.OAUTH -> stringResource(R.string.orbit_oauth_login)
+                    else -> stringResource(R.string.orbit_vault_api_key)
+                }) +
                     (if (entry.envName.isNotEmpty()) " · " + stringResource(R.string.orbit_vault_env_badge) else "") +
                     (if (showTime) " · " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM)
                         .format(Date(entry.savedAt)) else ""),
@@ -262,7 +273,7 @@ internal fun OrbitVaultEntryPage(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    VaultIcon(if (entry.isLogin()) "key-round" else "plug", 64.dp, 28.dp)
+                    VaultIcon(entry.icon(), 64.dp, 28.dp)
                     Spacer(Modifier.height(4.dp))
                     Text(entry.site, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center)
@@ -278,12 +289,32 @@ internal fun OrbitVaultEntryPage(
                 Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)) {
                     Column {
                         val divider = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                        if (entry.isLogin()) {
+                        if (entry.isLogin() || entry.kind == OrbitVault.TOTP && entry.username.isNotBlank()) {
                             VaultField(
-                                label = stringResource(R.string.orbit_vault_username),
+                                label = stringResource(if (entry.isLogin()) R.string.orbit_vault_username else R.string.orbit_totp_account),
                                 value = entry.username.ifBlank { "—" },
                                 onCopy = entry.username.takeIf { it.isNotBlank() }?.let { { copy(it) } },
+                                copyLabel = stringResource(if (entry.isLogin()) R.string.orbit_vault_copy_username
+                                    else R.string.orbit_totp_copy_account),
                             )
+                            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = divider)
+                        }
+                        if (entry.kind == OrbitVault.TOTP) {
+                            val clock = rememberTotpClock()
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(stringResource(R.string.orbit_totp_current), style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    TotpCode(entry, clock, large = false)
+                                }
+                                IconButton(onClick = { runCatching { OrbitVault.totpCode(entry).first }.getOrNull()?.let(::copy) }) {
+                                    Icon(orbitIcon("copy"), contentDescription = stringResource(R.string.orbit_totp_copy),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                             HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = divider)
                         }
                         if (entry.kind == OrbitVault.OAUTH) {
@@ -298,15 +329,22 @@ internal fun OrbitVaultEntryPage(
                             )
                         } else {
                             VaultField(
-                                label = stringResource(if (entry.isLogin()) R.string.orbit_vault_password else R.string.orbit_vault_api_key),
+                                label = stringResource(when (entry.kind) {
+                                    OrbitVault.LOGIN -> R.string.orbit_vault_password
+                                    OrbitVault.TOTP -> R.string.orbit_totp_key
+                                    else -> R.string.orbit_vault_api_key
+                                }),
                                 value = if (revealed) entry.secret else "••••••••",
                                 monospace = revealed,
-                                onCopy = { copy(entry.secret) },
+                                // A two-step key is never copied: the clipboard can be read by others, Orbit's browser included.
+                                onCopy = if (entry.kind == OrbitVault.TOTP) null else ({ copy(entry.secret) }),
+                                copyLabel = stringResource(if (entry.isLogin()) R.string.orbit_vault_copy_password
+                                    else R.string.orbit_vault_copy_key),
                                 reveal = revealed,
                                 onToggleReveal = { revealed = !revealed },
                             )
                         }
-                        if (!entry.isLogin() && entry.apiHosts.isNotEmpty()) {
+                        if (entry.kind != OrbitVault.LOGIN && entry.kind != OrbitVault.TOTP && entry.apiHosts.isNotEmpty()) {
                             HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = divider)
                             VaultField(
                                 label = stringResource(R.string.orbit_vault_hosts_label),
@@ -359,7 +397,8 @@ internal fun OrbitVaultEntryPage(
                     }
                 }
                 Text(
-                    stringResource(R.string.orbit_vault_readonly_note, orbit.name),
+                    if (entry.kind == OrbitVault.TOTP) stringResource(R.string.orbit_totp_entry_note, orbit.name)
+                    else stringResource(R.string.orbit_vault_readonly_note, orbit.name),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 10.dp, bottom = 24.dp),
@@ -371,7 +410,8 @@ internal fun OrbitVaultEntryPage(
                     else R.string.orbit_credential_edit_draft,
                     entry.site, entry.id,
                 )
-                Surface(
+                // A two-step key is changed by adding it again; nothing to ask Orbit for.
+                if (entry.kind != OrbitVault.TOTP) Surface(
                     shape = RoundedCornerShape(50),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
                     modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(50))
@@ -407,7 +447,8 @@ internal fun OrbitVaultEntryPage(
         TaskConfirmSheet(
             icon = "trash-2",
             title = stringResource(R.string.orbit_vault_delete_title),
-            message = stringResource(R.string.orbit_vault_delete_confirm, entry.site),
+            message = if (entry.kind == OrbitVault.TOTP) stringResource(R.string.orbit_totp_delete_confirm, totpLabel(entry))
+                else stringResource(R.string.orbit_vault_delete_confirm, entry.site),
             confirmText = stringResource(R.string.delete),
             dismissText = stringResource(R.string.cancel),
             destructive = true,
@@ -440,6 +481,7 @@ private fun VaultField(
     value: String,
     monospace: Boolean = false,
     onCopy: (() -> Unit)? = null,
+    copyLabel: String? = null,
     reveal: Boolean? = null,
     onToggleReveal: (() -> Unit)? = null,
 ) {
@@ -468,7 +510,7 @@ private fun VaultField(
         }
         if (onCopy != null) {
             IconButton(onClick = onCopy) {
-                Icon(orbitIcon("copy"), contentDescription = stringResource(R.string.orbit_vault_copy),
+                Icon(orbitIcon("copy"), contentDescription = copyLabel ?: stringResource(R.string.orbit_vault_copy),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

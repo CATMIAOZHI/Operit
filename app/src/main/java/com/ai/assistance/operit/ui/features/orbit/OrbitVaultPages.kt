@@ -110,6 +110,10 @@ internal fun OrbitVaultEntrySheet(orbit: OrbitProfile, request: OrbitVault.Reque
         OrbitOAuthSheet(orbit, request)
         return
     }
+    if (request.kind == OrbitVault.TOTP) {
+        OrbitTotpAddSheet(orbit, request, onClose = {})
+        return
+    }
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()

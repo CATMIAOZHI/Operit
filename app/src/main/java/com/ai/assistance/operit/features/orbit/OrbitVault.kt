@@ -24,6 +24,12 @@ internal object OrbitVault {
     const val LOGIN = "login"
     const val API_KEY = "api_key"
     const val OAUTH = "oauth"
+    /**
+     * A two-step verification key: [Entry.site] is its name (the issuer), [Entry.username] the
+     * account, [Entry.secret] the Base32 key and [Entry.placement] its [OrbitTotp.Params]. Orbit
+     * only ever gets the current code.
+     */
+    const val TOTP = "totp"
     const val MAX_ENTRIES = 100
 
     data class Entry(
@@ -318,6 +324,45 @@ internal object OrbitVault {
                 entry.id
             }
         }
+
+    /**
+     * Saves a two-step key the user added, from the two-step page or from Orbit's card ([card] is
+     * that card's [Request.requestedAt], 0 otherwise). A different key already saved under the same
+     * name and account is replaced only with [replace]; otherwise [TotpExists] lets the user decide.
+     */
+    suspend fun saveTotp(context: Context, orbitId: String, name: String, account: String, parsed: OrbitTotp.Parsed,
+        card: Long = 0, replace: Boolean = false): String = withContext(Dispatchers.IO) {
+        val site = name.trim().take(OrbitTotp.MAX_NAME)
+        require(site.isNotEmpty()) { "Missing name" }
+        val key = checkNotNull(OrbitTotp.normalizeKey(parsed.secret)) { "Bad key" }
+        val user = account.trim().take(OrbitTotp.MAX_NAME)
+        // The name and account are shown to Orbit and in lists; the key must never be in them.
+        if (listOf(site, user).any { OrbitTotp.containsKey(it, key) || it.contains("otpauth", true) }) throw TotpNameHasKey()
+        lock(orbitId).withLock {
+            requireActiveOrbit(context, orbitId)
+            val current = read(context, orbitId)
+            val same = current.firstOrNull { it.kind == TOTP && it.site.equals(site, true) && it.username == user }
+            if (same != null && !replace && (same.secret != key || same.placement != parsed.params.encode())) throw TotpExists()
+            val entry = Entry(same?.id ?: UUID.randomUUID().toString().take(8), TOTP, site, user, key, emptyList(),
+                parsed.params.encode(), System.currentTimeMillis(), card = card)
+            val next = current.filterNot { it.id == entry.id } + entry
+            require(next.size <= MAX_ENTRIES) { "The vault is full" }
+            write(context, orbitId, next)
+            changes.value++
+            entry.id
+        }
+    }
+
+    /** Another key is saved under this name and account; saving would make its codes stop working. */
+    class TotpExists : IllegalStateException("A different key is saved under this name")
+    class TotpNameHasKey : IllegalArgumentException("The name or account contains the key")
+
+    /** The current code of a two-step key and the seconds it stays valid. */
+    fun totpCode(entry: Entry, timeMillis: Long = System.currentTimeMillis()): Pair<String, Int> {
+        require(entry.kind == TOTP) { "Not a two-step key" }
+        val params = OrbitTotp.decodeParams(entry.placement)
+        return OrbitTotp.code(entry.secret, params, timeMillis) to OrbitTotp.secondsLeft(params, timeMillis)
+    }
 
     /** One rotation per credential. Network waits never hold the vault's read/save/delete lock. */
     suspend fun forHttp(context: Context, orbitId: String, id: String, rejectedToken: String? = null): Entry = withContext(Dispatchers.IO) {

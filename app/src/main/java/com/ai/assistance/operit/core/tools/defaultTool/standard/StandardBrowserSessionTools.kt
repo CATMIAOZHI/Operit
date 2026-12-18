@@ -2302,16 +2302,23 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
         val session = getSession(null) ?: return error(tool.name, "No active browser tab")
         val action = param(tool, "action")?.trim()?.lowercase(Locale.ROOT).orEmpty()
         fun shown(text: String) = if (text.length <= 4_000) text else text.take(4_000) + "\n... (${text.length - 4_000} more characters)"
+        // A two-step verification link carries its key, which stays with the user (see OrbitTotp).
+        fun twoStepLink(text: String) = text.contains("otpauth://", ignoreCase = true)
+        // While the user adds a two-step key, the clipboard may hold it; it is not read until they are done.
+        fun addingTwoStep() = com.ai.assistance.operit.features.orbit.OrbitTotp.adding.get() > 0
+        val hiddenLink = "(a two-step verification link, which is not shown; use orbit_vault totp_code for codes)"
         runOnMainSync<Unit> { ensureSessionAttachedOnMain(session.id) }
         return when (action) {
             "read" -> {
                 val (selection, _) = readPageSelection(session.page)
-                val clip = readAndroidClipboard()
+                val clip = if (addingTwoStep()) "(not read while the user adds a two-step verification key)"
+                    else readAndroidClipboard()?.let { if (twoStepLink(it)) hiddenLink else it }
                 ok(
                     tool.name,
                     buildBrowserResponse(
                         result =
-                            "Selected in the page: " + (selection.takeIf { it.isNotEmpty() }?.let { "\n" + shown(it) } ?: "(nothing)") +
+                            "Selected in the page: " + (selection.takeIf { it.isNotEmpty() }
+                                ?.let { "\n" + if (twoStepLink(it)) hiddenLink else shown(it) } ?: "(nothing)") +
                                 "\nClipboard: " + (clip?.let { "\n" + shown(it) } ?: "(empty, or Android did not allow reading it right now)")
                     )
                 )
@@ -2320,7 +2327,8 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
                 val (selection, _) = readPageSelection(session.page)
                 if (selection.isEmpty()) return pageError(tool.name, session, "Nothing is selected in the page. Select text first, for example with Control+A.")
                 writeAndroidClipboard(selection)
-                ok(tool.name, buildBrowserResponse(result = "Copied ${selection.length} characters to the clipboard:\n" + shown(selection)))
+                ok(tool.name, buildBrowserResponse(result = "Copied ${selection.length} characters to the clipboard:\n" +
+                    if (twoStepLink(selection)) hiddenLink else shown(selection)))
             }
             "write" -> {
                 val text = param(tool, "text") ?: return error(tool.name, "text is required for action=write")
@@ -2330,7 +2338,11 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
             "paste" -> {
                 val text =
                     param(tool, "text")
-                        ?: readAndroidClipboard()
+                        ?: (if (addingTwoStep()) return error(tool.name, "The clipboard is not read while the user adds a " +
+                            "two-step verification key; pass text to paste, or try again once they are done.") else readAndroidClipboard())?.also {
+                            if (twoStepLink(it)) return error(tool.name, "The clipboard holds a two-step verification link, which is " +
+                                "not pasted for you. Use orbit_vault totp_code to get the current code.")
+                        }
                         ?: return error(tool.name, "The clipboard is empty or cannot be read now; pass text to paste.")
                 val markers = captureActionMarkers(session)
                 val how =

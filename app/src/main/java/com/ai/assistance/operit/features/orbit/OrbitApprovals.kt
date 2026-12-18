@@ -173,12 +173,13 @@ internal object OrbitApprovals {
         }
 
     /** The user saved a login or key from a card: only the site, the kind and the time are kept. */
-    suspend fun recordVaultSave(context: Context, orbitId: String, chatId: String, site: String, login: Boolean) {
+    suspend fun recordVaultSave(context: Context, orbitId: String, chatId: String, site: String, login: Boolean,
+        kind: String = if (login) OrbitVault.LOGIN else OrbitVault.API_KEY) {
         withContext(Dispatchers.IO) {
             lock(orbitId).withLock {
                 val now = System.currentTimeMillis()
                 val entry = Approval(UUID.randomUUID().toString().take(8), VAULT_SAVED, SOURCE_ORBIT, site.take(MAX_TITLE),
-                    if (login) OrbitVault.LOGIN else OrbitVault.API_KEY, chatId, SAVED, "", now, now, true)
+                    kind, chatId, SAVED, "", now, now, true)
                 write(context, orbitId, read(context, orbitId) + entry)
             }
         }

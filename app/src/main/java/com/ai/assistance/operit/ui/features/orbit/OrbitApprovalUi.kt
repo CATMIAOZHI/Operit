@@ -80,8 +80,11 @@ internal fun approvalIcon(a: OrbitApprovals.Approval?): String = when {
 @Composable
 internal fun approvalStateText(a: OrbitApprovals.Approval): String = stringResource(when {
     a.kind == OrbitApprovals.VAULT_SAVED ->
-        if (a.detail == com.ai.assistance.operit.features.orbit.OrbitVault.LOGIN) R.string.orbit_approval_vault_login
-        else R.string.orbit_approval_vault_key
+        when (a.detail) {
+            com.ai.assistance.operit.features.orbit.OrbitVault.LOGIN -> R.string.orbit_approval_vault_login
+            com.ai.assistance.operit.features.orbit.OrbitVault.TOTP -> R.string.orbit_approval_vault_totp
+            else -> R.string.orbit_approval_vault_key
+        }
     a.kind == OrbitApprovals.PERMISSION ->
         if (a.state == OrbitApprovals.APPROVED) R.string.orbit_approval_state_permission_on
         else R.string.orbit_approval_state_permission_off
