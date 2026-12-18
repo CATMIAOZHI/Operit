@@ -496,10 +496,13 @@ fun AgentChatInputSection(
     val canSendMessage = hasDraftText || attachments.isNotEmpty()
     val modelPreparingChatIds by actualViewModel.modelPreparingChatIds.collectAsState()
     val isPreparingModel = currentChatId in modelPreparingChatIds
-    val showQueueAction = isProcessing && canSendMessage && !isPreparingModel
+    val userWaitingChatIds by actualViewModel.userWaitingChatIds.collectAsState()
+    // While the user's own message is being got ready it stays in the box (and can be stopped);
+    // Orbit getting ready for something of its own (a task, a returning subagent) takes this one in line.
+    val showQueueAction = isProcessing && canSendMessage &&
+        (!isPreparingModel || (isOrbitChat && currentChatId !in userWaitingChatIds))
     // Orbit has no voice conversation (it would open the floating window and show its tool calls).
     // With nothing to send, its round button slides away and only the microphone stays.
-    val userWaitingChatIds by actualViewModel.userWaitingChatIds.collectAsState()
     // In Orbit a compressing chat can be stopped too, also when no reply of the user's is waiting.
     val showCancelAction = isProcessing && !showQueueAction &&
         (!isOrbitChat || currentChatId in userWaitingChatIds || inputState is InputProcessingState.Summarizing)
@@ -553,12 +556,13 @@ fun AgentChatInputSection(
     }
 
     fun handleEnterSendAction() {
-        if (!canSendMessage || isPreparingModel) return
+        if (!canSendMessage) return
         if (showQueueAction) {
             onQueueMessage()
             setShowAttachmentPanel(false)
             return
         }
+        if (isPreparingModel) return
         if (isOverTokenLimit) {
             showTokenLimitDialog.value = true
             return
