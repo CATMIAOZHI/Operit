@@ -38,7 +38,7 @@ internal object OrbitVaultTools {
             ToolParameterSchema("action", description = "request_login/request_new_password/request_api_key/request_oauth/request_update/request_totp/request_chatgpt_login/request_account_login/list/fill/totp_code/show_totp/http_request/terminal/env/delete", required = true),
             ToolParameterSchema("page_url", description = "request_login / request_new_password：网站登录页（或注册、重设密码页）的 https 地址", required = false),
             ToolParameterSchema("username_hint", description = "request_login / request_new_password / request_totp：可选，预填的用户名或账号", required = false),
-            ToolParameterSchema("provider", description = "request_api_key / request_oauth：服务名，比如 OpenWeather。request_totp：网站名，比如 GitHub。request_account_login：claude / grok / antigravity / command_code", required = false),
+            ToolParameterSchema("provider", description = "request_api_key / request_oauth：服务名，比如 OpenWeather。request_totp：可选，网站名，比如 GitHub；不知道就不填。request_account_login：claude / grok / antigravity / command_code", required = false),
             ToolParameterSchema("api_hosts", description = "request_api_key / request_oauth：凭据只能发往的主机，逗号分隔。终端密钥给了 env_name 时可不填；工具包密钥给了 package_name 时禁止填", required = false),
             ToolParameterSchema("authorization_url", description = "request_oauth：服务商官方 https 授权地址，可含 access_type 等公开参数", required = false),
             ToolParameterSchema("token_url", description = "request_oauth：服务商官方 https token 地址；必须与 authorization_url 主机、端口一致，跨来源请改用专用账号登录或 request_api_key", required = false),
@@ -70,7 +70,7 @@ internal object OrbitVaultTools {
   - http_request/terminal 代理不支持签名认证（如 AWS 签名）、一次使用多个密钥或用账号密码做 API 认证；不要硬套最接近的一种。用户通过卡片允许 env 后，可以用脚本/SDK 完成这些认证。
   - 要签名的请求（阿里云、AWS）、只认环境变量的 SDK、一次要两把密钥（每把各放一张卡）这类代理做不到的情况，可以在 request_api_key 里加 env_name 和 env_reason，请用户允许把密钥载入终端。用户打开了开关，保存后才能用 env；没打开就只能走代理，或者直说做不到。能用代理时不要要 env_name。
   - 绝不要让用户把密码、密钥、验证码发在聊天里。用户主动发了，也不要复述、不要存进记忆或文件。
-  - 两步验证：网站要 6 位验证码（身份验证器 / Authenticator / 2FA）时，先 list 看有没有 kind=totp 的条目（site 是网站名，不一定是域名）。你自己在浏览器里填：用 totp_code 加 credential_id 拿当前验证码和剩余秒数，马上填进页面（拆成好几格的就逐格填）；剩余不到 5 秒就等它换新再拿。要用户自己输（手机 App、别的设备、用户问验证码）：用 show_totp 加 credential_id 放一张验证码卡片，用户验证指纹后在卡片上看实时验证码、点复制；不要把数字写在回复里，回复发出时它可能已经过期。没有条目就用 request_totp（provider 写网站名，可带 username_hint）放一张卡片，用户用相机扫码、识别相册里的二维码、粘贴 otpauth:// 链接或输入密钥，保存后你会收到隐藏通知。你永远拿不到两步验证的密钥本身；验证码只在当下用，不要存进记忆或文件。短信、邮件验证码不归这里管。
+  - 两步验证：网站要 6 位验证码（身份验证器 / Authenticator / 2FA）时，先 list 看有没有 kind=totp 的条目（site 是网站名，不一定是域名）。你自己在浏览器里填：用 totp_code 加 credential_id 拿当前验证码和剩余秒数，马上填进页面（拆成好几格的就逐格填）；剩余不到 5 秒就等它换新再拿。要用户自己输（手机 App、别的设备、用户问验证码）：用 show_totp 加 credential_id 放一张验证码卡片，用户验证指纹后在卡片上看实时验证码、点复制；不要把数字写在回复里，回复发出时它可能已经过期。用户说想添加、绑定两步验证（2FA、身份验证器），或者需要验证码但没有条目时，直接用 request_totp 放一张添加卡片，不用先问是哪个网站：知道网站名就写进 provider（可带 username_hint），不知道就不填，扫码时会自动填上，用户也能在卡片里自己写，用户用相机扫码、识别相册里的二维码、粘贴 otpauth:// 链接或输入密钥，保存后你会收到隐藏通知。你永远拿不到两步验证的密钥本身；验证码只在当下用，不要存进记忆或文件。短信、邮件验证码不归这里管。
   - 登录：先用浏览器打开该网站的登录页、拿快照，再用 fill 把用户名或密码填进对应输入框。只能填到同一网站的 https 页面。
   - API：用 http_request，宿主会把密钥加到请求里，只发往存密钥时登记的主机，返回里的密钥会被打码。
   - 终端里用 API 密钥（脚本、curl、python）：先 terminal 拿这个密钥的替身值（surrogate）和本机代理地址。脚本把替身值放在密钥原本的位置：Authorization 头、Basic 认证的“用户名:密钥”（比如 curl -u 'api:<替身值>'）、自定义头、查询参数或网址路径（比如 Telegram 的 /bot<替身值>/sendMessage），再把请求地址里的 https:// 换成代理地址，比如 https://api.github.com/user 改成 <proxy_base>api.github.com/user。代理核对替身值和主机，只在请求发出的那一刻换成真密钥，返回里的密钥会被打码。替身值不是密钥，可以写进脚本；密钥重新保存或删除后它就失效，代理地址在 App 重启后也可能变，连不上或提示过期就再调一次 terminal。只支持 API 密钥，登录密码不能在终端用。
@@ -185,8 +185,8 @@ internal object OrbitVaultTools {
                             packageName = e.packageName)
                     } else if (arg("action") == "request_totp") {
                         // The name the card shows and the key is saved under; the user can change it there.
+                        // Left out, the user fills it in or the QR code names the site.
                         val name = arg("provider").ifEmpty { OrbitVault.httpsHost(arg("page_url")).orEmpty() }.take(60)
-                        require(name.isNotEmpty()) { "request_totp needs provider: the site's name, such as GitHub" }
                         OrbitVault.Request(orbit.id, chatId, OrbitVault.TOTP, name, "", arg("username_hint").take(200),
                             emptyList(), "", requestedAt = System.currentTimeMillis())
                     } else if (arg("action") == "request_oauth") {
@@ -243,11 +243,17 @@ internal object OrbitVaultTools {
                     val key = listOf(chatId, request.kind, request.newPassword, request.site.lowercase(),
                         request.apiHosts.sorted().joinToString(","), request.placement, request.envName,
                         request.authorizationUrl, request.tokenUrl, request.clientId, request.scope, request.updateId,
-                        request.packageName).joinToString("|")
+                        request.packageName, if (request.kind == OrbitVault.TOTP) request.usernameHint else "").joinToString("|")
                     val now = System.currentTimeMillis()
                     sentCards.entries.removeIf { now - it.value > CARD_REPEAT_MS }
+                    // A two-step card already filled in is done; adding another key gets a fresh card.
+                    if (request.kind == OrbitVault.TOTP) sentCards[key]?.let { sent ->
+                        // A two-step card is remembered by its own time, which its saved entry carries.
+                        if (OrbitVault.entries(context, orbit.id).any { it.kind == OrbitVault.TOTP && it.card == sent })
+                            sentCards.remove(key, sent)
+                    }
                     // The card goes into the chat and the turn moves on; a save sends a hidden note.
-                    if (sentCards.putIfAbsent(key, now) != null) {
+                    if (sentCards.putIfAbsent(key, if (request.kind == OrbitVault.TOTP) request.requestedAt else now) != null) {
                         JSONObject().put("already_sent", true).put("site", request.site)
                             .put("note", "This card is already in the chat above. Do not send another; " +
                                 "the user fills that one in whenever they like. End this turn now.")

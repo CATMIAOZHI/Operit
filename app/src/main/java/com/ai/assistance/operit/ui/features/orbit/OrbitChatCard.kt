@@ -355,6 +355,7 @@ private fun VaultCard(request: OrbitVault.Request) {
                         fresh && saved -> stringResource(R.string.orbit_vault_card_new_password_saved)
                         fresh -> stringResource(R.string.orbit_vault_card_new_password_sub, request.site)
                         totp && saved -> stringResource(R.string.orbit_totp_card_saved, totpName)
+                        totp && request.site.isBlank() -> stringResource(R.string.orbit_totp_card_sub_any)
                         totp -> stringResource(R.string.orbit_totp_card_sub, request.site)
                         saved -> stringResource(R.string.orbit_vault_card_saved)
                         login -> stringResource(R.string.orbit_vault_card_login_sub, request.site)

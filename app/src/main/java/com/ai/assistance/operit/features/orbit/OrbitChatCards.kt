@@ -298,7 +298,8 @@ internal object OrbitChatCards {
         }
         if (!signatureValid(card)) return null
         val orbitId = card.optString("orbit_id").takeIf { it.isNotBlank() } ?: return null
-        val site = card.optString("site").takeIf { it.isNotBlank() } ?: return null
+        // A two-step card may come without a site; the user names it, or the QR code does.
+        val site = card.optString("site").takeIf { it.isNotBlank() || kind == OrbitVault.TOTP } ?: return null
         val hosts = card.optJSONArray("api_hosts")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
             .filter { it.isNotBlank() }
         val updateId = card.optString("update_id").takeIf { kind != OrbitVault.OAUTH }.orEmpty()
