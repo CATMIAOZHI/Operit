@@ -328,8 +328,11 @@ fun ClassicChatInputSection(
 
     val modelPreparingChatIds by actualViewModel.modelPreparingChatIds.collectAsState()
     val isPreparingModel = currentChatIdForPermission in modelPreparingChatIds
-    val showQueueAction = isProcessing && canSendMessage && !isPreparingModel
     val userWaitingChatIds by actualViewModel.userWaitingChatIds.collectAsState()
+    // While the user's own message is being got ready it stays in the box (and can be stopped);
+    // Orbit getting ready for something of its own (a task, a returning subagent) takes this one in line.
+    val showQueueAction = isProcessing && canSendMessage &&
+        (!isPreparingModel || (isOrbitChat && currentChatIdForPermission !in userWaitingChatIds))
     // In Orbit a compressing chat can be stopped too, also when no reply of the user's is waiting.
     val showCancelAction = isProcessing && !showQueueAction &&
         (!isOrbitChat || currentChatIdForPermission in userWaitingChatIds || inputState is InputProcessingState.Summarizing)
@@ -376,12 +379,13 @@ fun ClassicChatInputSection(
         onAttachmentPanelStateChange?.invoke(showAttachmentPanel)
     }
     fun handleEnterSendAction() {
-        if (!canSendMessage || isPreparingModel) return
+        if (!canSendMessage) return
         if (showQueueAction) {
             onQueueMessage()
             setShowAttachmentPanel(false)
             return
         }
+        if (isPreparingModel) return
         if (isOverTokenLimit) {
             showTokenLimitDialog.value = true
             return
