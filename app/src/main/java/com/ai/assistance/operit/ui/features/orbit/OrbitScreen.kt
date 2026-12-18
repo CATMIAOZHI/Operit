@@ -1104,6 +1104,7 @@ private fun OrbitChatPage(
                 onOpenToolPermissions = { push(OrbitSubPage.TOOL_PERMISSIONS) },
                 onOpenToolAccess = { push(OrbitSubPage.TOOL_ACCESS) },
                 onOpenVault = { push(OrbitSubPage.VAULT) },
+                onOpenTotp = { push(OrbitSubPage.TOTP) },
                 onOpenImport = { showImport = true },
                 onOpenUsage = { push(OrbitSubPage.USAGE) },
                 onOpenAppearance = { push(OrbitSubPage.APPEARANCE) },
@@ -1213,6 +1214,7 @@ private fun OrbitChatPage(
                 openVaultEntryId = id
                 push(OrbitSubPage.VAULT_ENTRY)
             })
+            OrbitSubPage.TOTP -> OrbitTotpPage(orbit, onBack = back)
             OrbitSubPage.VAULT_ENTRY -> {
                 val id = openVaultEntryId
                 // Leaves only while this page is still on top, read when it is asked:
@@ -1895,7 +1897,7 @@ private fun OrbitChatPage(
     }
 }
 
-private enum class OrbitSubPage { SETTINGS, TASK, PROCESS, SOUL, MEMORY, MEMORY_LIBRARY, IDENTITY, USER, PROMPTS, PROMPT, ALIGNMENT, FILES, PACKAGES, TOOL_PERMISSIONS, TOOL_ACCESS, VAULT, VAULT_ENTRY, USAGE, USAGE_TRENDS, APPEARANCE, PET, MODELS, CONTEXT, MODEL_CONFIG, PHONE_PERMISSIONS, DEVICE_ACCESS, NOTIFICATION_SETTINGS, SPEECH_SETTINGS, CHANNELS, CONNECTORS, WEIXIN, TEXT_SETTINGS, AUTOMATION_SETTINGS, BACKUP, ABOUT, UPDATE_HISTORY, LANGUAGE, STORAGE, COMPONENTS, MCP_CONFIG, TERMINAL_STARTUP, HELP, AGREEMENT, APP_COSTS, APP_PRICING, APP_GROUPS, ROLE_CARDS, LESSONS, KEY_USE, APPROVAL_RECORDS, MODULES, PROXY }
+private enum class OrbitSubPage { SETTINGS, TASK, PROCESS, SOUL, MEMORY, MEMORY_LIBRARY, IDENTITY, USER, PROMPTS, PROMPT, ALIGNMENT, FILES, PACKAGES, TOOL_PERMISSIONS, TOOL_ACCESS, VAULT, VAULT_ENTRY, USAGE, USAGE_TRENDS, APPEARANCE, PET, MODELS, CONTEXT, MODEL_CONFIG, PHONE_PERMISSIONS, DEVICE_ACCESS, NOTIFICATION_SETTINGS, SPEECH_SETTINGS, CHANNELS, CONNECTORS, WEIXIN, TEXT_SETTINGS, AUTOMATION_SETTINGS, BACKUP, ABOUT, UPDATE_HISTORY, LANGUAGE, STORAGE, COMPONENTS, MCP_CONFIG, TERMINAL_STARTUP, HELP, AGREEMENT, APP_COSTS, APP_PRICING, APP_GROUPS, ROLE_CARDS, LESSONS, KEY_USE, APPROVAL_RECORDS, MODULES, PROXY, TOTP }
 
 /** iOS-like timing: a quick start that settles softly (UIKit's default presentation curve). */
 internal object OrbitMotion {
@@ -2464,6 +2466,7 @@ private fun OrbitSettingsPage(
     onOpenToolPermissions: () -> Unit,
     onOpenToolAccess: () -> Unit,
     onOpenVault: () -> Unit,
+    onOpenTotp: () -> Unit,
     onOpenImport: () -> Unit,
     onOpenUsage: () -> Unit,
     onOpenAppearance: () -> Unit,
@@ -2531,7 +2534,7 @@ private fun OrbitSettingsPage(
         onOpenConnectors = onOpenConnectors,
         onOpenAutomation = onOpenAutomation, onOpenBackup = onOpenBackup,
         onOpenPrompts = onOpenPrompts, onOpenPackages = onOpenPackages,
-        onOpenToolAccess = onOpenToolAccess, onOpenVault = onOpenVault, onOpenImport = onOpenImport,
+        onOpenToolAccess = onOpenToolAccess, onOpenVault = onOpenVault, onOpenTotp = onOpenTotp, onOpenImport = onOpenImport,
         onOpenToolPermissions = onOpenToolPermissions, onOpenAbout = onOpenAbout,
         onOpenLanguage = onOpenLanguage, onOpenStorage = onOpenStorage, onOpenComponents = onOpenComponents,
         onOpenMcp = onOpenMcp, onOpenHelp = onOpenHelp, onOpenAgreement = onOpenAgreement,
@@ -2639,6 +2642,7 @@ private fun OrbitSettingsPage(
                 OrbitSettingsLink("text", R.string.orbit_text_settings_title, "type", onOpenText),
                 OrbitSettingsLink("language", R.string.language_settings, "languages", onOpenLanguage),
                 OrbitSettingsLink("vault", R.string.orbit_vault_row, "key-round", onOpenVault),
+                OrbitSettingsLink("two_factor", R.string.orbit_totp_title, "rectangle-ellipsis", onOpenTotp),
                 OrbitSettingsLink("import", R.string.orbit_import_row, "download", onOpenImport),
                 OrbitSettingsLink("backup", R.string.orbit_backup_title, "database-backup", onOpenBackup),
                 OrbitSettingsLink("storage", R.string.storage_title, "hard-drive", onOpenStorage),
@@ -2735,7 +2739,7 @@ private fun OrbitSettingsPage(
                         }
                     },
                 )
-                Rows(rowsOf("vault"), dividerFirst = true)
+                Rows(rowsOf("vault", "two_factor"), dividerFirst = true)
                 val separateLoginsSupported = remember {
                     com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserProfiles.isSupported()
                 }
@@ -2898,6 +2902,7 @@ private fun orbitSettingsEntries(
     onOpenPackages: () -> Unit,
     onOpenToolAccess: () -> Unit,
     onOpenVault: () -> Unit,
+    onOpenTotp: () -> Unit,
     onOpenImport: () -> Unit,
     onOpenToolPermissions: () -> Unit,
     onOpenAbout: () -> Unit,
@@ -2944,6 +2949,7 @@ private fun orbitSettingsEntries(
         add(entry(R.string.orbit_packages_title, R.string.orbit_packages_row_desc, "package", tools, onOpenPackages))
         add(entry(R.string.orbit_mcp_config_title, R.string.orbit_mcp_config_row, "server-cog", tools, onOpenMcp))
         add(entry(R.string.orbit_vault_row, R.string.orbit_vault_row_desc, "key-round", privacy, onOpenVault))
+        add(entry(R.string.orbit_totp_title, R.string.orbit_totp_row_desc, "rectangle-ellipsis", privacy, onOpenTotp))
         add(entry(R.string.orbit_import_row, R.string.orbit_import_row_desc, "download", privacy, onOpenImport))
         add(entry(R.string.orbit_backup_title, R.string.orbit_backup_row, "database-backup", privacy, onOpenBackup))
         add(entry(R.string.storage_title, R.string.orbit_storage_row, "hard-drive", privacy, onOpenStorage))

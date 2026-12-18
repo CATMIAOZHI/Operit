@@ -115,7 +115,7 @@ fun OrbitChatCard(source: String) {
         return
     }
     when (card.optString("kind")) {
-        OrbitChatCards.VAULT_LOGIN, OrbitChatCards.VAULT_KEY, OrbitChatCards.VAULT_OAUTH ->
+        OrbitChatCards.VAULT_LOGIN, OrbitChatCards.VAULT_KEY, OrbitChatCards.VAULT_OAUTH, OrbitChatCards.VAULT_TOTP ->
             // Keyed by the card, so a reused slot never keeps showing an earlier card.
             androidx.compose.runtime.key(source) { VerifiedVaultCard(source, card) }
         OrbitChatCards.IMAGE, OrbitChatCards.FILE -> AttachmentCard(card)
@@ -133,7 +133,7 @@ fun OrbitChatCard(source: String) {
 
 /** Cards that work in sheets or dialogs, so the floating window sends the user to the app for them. */
 private val inAppKinds = setOf(
-    OrbitChatCards.VAULT_LOGIN, OrbitChatCards.VAULT_KEY, OrbitChatCards.VAULT_OAUTH,
+    OrbitChatCards.VAULT_LOGIN, OrbitChatCards.VAULT_KEY, OrbitChatCards.VAULT_OAUTH, OrbitChatCards.VAULT_TOTP,
     OrbitChatCards.APPROVAL, OrbitChatCards.PERMISSION, OrbitChatCards.CHATGPT_LOGIN,
     OrbitChatCards.ACCOUNT_LOGIN, OrbitChatCards.SPEECH_SETTINGS, OrbitChatCards.WEIXIN_LOGIN,
     OrbitChatCards.DATA_EXPORT, OrbitChatCards.OPEN_PAGE, OrbitChatCards.TASK,
@@ -300,11 +300,14 @@ private fun VaultCard(request: OrbitVault.Request) {
     val colors = MaterialTheme.colorScheme
     val login = request.kind == OrbitVault.LOGIN
     val oauth = request.kind == OrbitVault.OAUTH
+    val totp = request.kind == OrbitVault.TOTP
     val fresh = login && request.newPassword
     val updating = request.updateId.isNotEmpty()
     val version by OrbitVault.version.collectAsState()
     // An update card: whether its entry still exists (null while reading).
     var gone by remember(request) { mutableStateOf(false) }
+    // A two-step card: the name the user saved it under, which may differ from what Orbit asked for.
+    var totpName by remember(request) { mutableStateOf(request.site) }
     // Null until first read; a shared picture waits for it, so it shows whether this was saved.
     val savedRead by produceState<Boolean?>(null, request, version) {
         // A new-password card is done once a password is saved after it; an older login does not count.
@@ -316,6 +319,8 @@ private fun VaultCard(request: OrbitVault.Request) {
                 fresh -> OrbitVault.newPasswordSaved(entries, request)
                 oauth -> entries.any { it.kind == OrbitVault.OAUTH && it.card == request.requestedAt &&
                     it.site == request.site && it.oauth?.clientId == request.clientId }
+                totp -> entries.firstOrNull { it.kind == OrbitVault.TOTP && it.card == request.requestedAt }
+                    ?.also { totpName = it.site } != null
                 else -> OrbitVault.has(entries, request.kind, request.site, request.envName, request.packageName)
             }
         }.getOrDefault(false)
@@ -324,11 +329,19 @@ private fun VaultCard(request: OrbitVault.Request) {
     val saved = savedRead ?: false
     Column(Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(16.dp)).orbitCardGestures().padding(vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            CardTile(if (login) "lock-keyhole" else "layout-grid")
+            CardTile(when {
+                login -> "lock-keyhole"
+                totp -> "rectangle-ellipsis"
+                else -> "layout-grid"
+            })
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (login) stringResource(R.string.orbit_vault_card_login_title) else request.site,
+                    when {
+                        login -> stringResource(R.string.orbit_vault_card_login_title)
+                        totp -> stringResource(R.string.orbit_totp_card_title)
+                        else -> request.site
+                    },
                     style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
@@ -339,6 +352,8 @@ private fun VaultCard(request: OrbitVault.Request) {
                         updating -> stringResource(R.string.orbit_vault_card_update_key_sub)
                         fresh && saved -> stringResource(R.string.orbit_vault_card_new_password_saved)
                         fresh -> stringResource(R.string.orbit_vault_card_new_password_sub, request.site)
+                        totp && saved -> stringResource(R.string.orbit_totp_card_saved, totpName)
+                        totp -> stringResource(R.string.orbit_totp_card_sub, request.site)
                         saved -> stringResource(R.string.orbit_vault_card_saved)
                         login -> stringResource(R.string.orbit_vault_card_login_sub, request.site)
                         oauth -> stringResource(R.string.orbit_oauth_card_sub)
@@ -367,8 +382,9 @@ private fun VaultCard(request: OrbitVault.Request) {
                             oauth -> R.string.orbit_oauth_connect
                             fresh && saved -> R.string.orbit_vault_reset
                             fresh -> R.string.orbit_vault_set
+                            totp && saved -> R.string.orbit_totp_card_again
                             saved -> R.string.orbit_vault_card_update
-                            login -> R.string.orbit_vault_add
+                            login || totp -> R.string.orbit_vault_add
                             else -> R.string.orbit_vault_card_link
                         },
                     ),

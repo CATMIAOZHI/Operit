@@ -21,6 +21,7 @@ internal object OrbitChatCards {
     const val VAULT_LOGIN = "vault_login"
     const val VAULT_KEY = "vault_api_key"
     const val VAULT_OAUTH = "vault_oauth"
+    const val VAULT_TOTP = "vault_totp"
     const val IMAGE = "image"
     const val FILE = "file"
     const val TASK = "task"
@@ -100,6 +101,7 @@ internal object OrbitChatCards {
             VAULT_LOGIN -> (if (english) "Vault login card" else "登录保险箱卡片") to field("site")
             VAULT_KEY -> (if (english) "API key card" else "API 密钥卡片") to field("site")
             VAULT_OAUTH -> (if (english) "OAuth login card" else "OAuth 登录卡片") to field("site")
+            VAULT_TOTP -> (if (english) "Two-step verification card" else "两步验证卡片") to field("site")
             CHATGPT_LOGIN -> (if (english) "ChatGPT login card" else "ChatGPT 登录卡片") to ""
             ACCOUNT_LOGIN -> (if (english) "Account login card" else "账号登录卡片") to
                 (accountProviders[o?.optString("provider")]?.let(::accountLabel).orEmpty())
@@ -146,6 +148,7 @@ internal object OrbitChatCards {
         .put("kind", when (request.kind) {
             OrbitVault.LOGIN -> VAULT_LOGIN
             OrbitVault.OAUTH -> VAULT_OAUTH
+            OrbitVault.TOTP -> VAULT_TOTP
             else -> VAULT_KEY
         })
         .put("orbit_id", request.orbitId)
@@ -263,6 +266,7 @@ internal object OrbitChatCards {
             VAULT_LOGIN -> OrbitVault.LOGIN
             VAULT_KEY -> OrbitVault.API_KEY
             VAULT_OAUTH -> OrbitVault.OAUTH
+            VAULT_TOTP -> OrbitVault.TOTP
             else -> return null
         }
         if (!signatureValid(card)) return null
@@ -338,6 +342,7 @@ internal object OrbitVaultNotice {
         val nextEn = when {
             pkg != null -> "$pkg"
             login -> "fill"
+            request.kind == OrbitVault.TOTP -> "totp_code"
             envName.isNotEmpty() -> "env"
             else -> "http_request"
         }
@@ -348,6 +353,7 @@ internal object OrbitVaultNotice {
                 fresh -> "New password for ${request.site} saved"
                 login -> "Login for ${request.site} saved"
                 request.kind == OrbitVault.OAUTH -> "OAuth login for ${request.site} saved"
+                request.kind == OrbitVault.TOTP -> "Two-step verification for ${request.site} saved"
                 else -> "API key for ${request.site} saved"
             }
             "$MARKER $title\n" +
@@ -356,6 +362,8 @@ internal object OrbitVaultNotice {
                     fresh -> "a new password for ${request.site}, to fill into its sign-up or reset form"
                     login -> "a login for ${request.site}"
                     request.kind == OrbitVault.OAUTH -> "an OAuth login for ${request.site}$hostsEn"
+                    request.kind == OrbitVault.TOTP -> "a two-step verification key for ${request.site}; totp_code gives you " +
+                        "its current code, never the key"
                     else -> "an API key for ${request.site}$hostsEn"
                 }) +
                 " (credential_id $id). This is not a message from the user; they typed nothing here and cannot see this note.\n" +
@@ -377,6 +385,7 @@ internal object OrbitVaultNotice {
                 fresh -> "已保存 ${request.site} 的新密码"
                 login -> "已保存 ${request.site} 的登录"
                 request.kind == OrbitVault.OAUTH -> "已保存 ${request.site} 的 OAuth 登录"
+                request.kind == OrbitVault.TOTP -> "已保存 ${request.site} 的两步验证"
                 else -> "已保存 ${request.site} 的 API 密钥"
             }
             "$MARKER $title\n" +
@@ -385,6 +394,7 @@ internal object OrbitVaultNotice {
                     fresh -> " ${request.site} 的新密码，用来填进注册或重设密码的表单"
                     login -> " ${request.site} 的登录"
                     request.kind == OrbitVault.OAUTH -> " ${request.site} 的 OAuth 登录$hostsZh"
+                    request.kind == OrbitVault.TOTP -> " ${request.site} 的两步验证密钥；用 totp_code 拿当前验证码，密钥本身你拿不到"
                     else -> " ${request.site} 的 API 密钥$hostsZh"
                 }) +
                 "（credential_id $id）。这不是用户发的消息，用户没有在这里打字，也看不到这段话。\n" +
