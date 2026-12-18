@@ -474,6 +474,9 @@ dependencies {
     implementation(libs.mlkit.text.korean)
     
     implementation(libs.zxing.core)
+    implementation(libs.camerax.camera2)
+    implementation(libs.camerax.lifecycle)
+    implementation(libs.camerax.view)
     
     // diff
     implementation(libs.java.diff.utils)

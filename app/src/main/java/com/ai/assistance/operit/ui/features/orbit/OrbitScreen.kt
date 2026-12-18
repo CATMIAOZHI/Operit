@@ -1213,7 +1213,7 @@ private fun OrbitChatPage(
             OrbitSubPage.VAULT -> OrbitVaultPage(orbit, onBack = back, onOpenEntry = { id ->
                 openVaultEntryId = id
                 push(OrbitSubPage.VAULT_ENTRY)
-            })
+            }, onOpenTotp = { push(OrbitSubPage.TOTP) })
             OrbitSubPage.TOTP -> OrbitTotpPage(orbit, onBack = back)
             OrbitSubPage.VAULT_ENTRY -> {
                 val id = openVaultEntryId
@@ -2642,7 +2642,6 @@ private fun OrbitSettingsPage(
                 OrbitSettingsLink("text", R.string.orbit_text_settings_title, "type", onOpenText),
                 OrbitSettingsLink("language", R.string.language_settings, "languages", onOpenLanguage),
                 OrbitSettingsLink("vault", R.string.orbit_vault_row, "key-round", onOpenVault),
-                OrbitSettingsLink("two_factor", R.string.orbit_totp_title, "rectangle-ellipsis", onOpenTotp),
                 OrbitSettingsLink("import", R.string.orbit_import_row, "download", onOpenImport),
                 OrbitSettingsLink("backup", R.string.orbit_backup_title, "database-backup", onOpenBackup),
                 OrbitSettingsLink("storage", R.string.storage_title, "hard-drive", onOpenStorage),
@@ -2739,7 +2738,7 @@ private fun OrbitSettingsPage(
                         }
                     },
                 )
-                Rows(rowsOf("vault", "two_factor"), dividerFirst = true)
+                Rows(rowsOf("vault"), dividerFirst = true)
                 val separateLoginsSupported = remember {
                     com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserProfiles.isSupported()
                 }

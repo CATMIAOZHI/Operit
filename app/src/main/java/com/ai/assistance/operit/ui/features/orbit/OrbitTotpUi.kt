@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -81,6 +82,7 @@ import com.ai.assistance.operit.features.orbit.OrbitTotp
 import com.ai.assistance.operit.features.orbit.OrbitVault
 import com.ai.assistance.operit.features.orbit.OrbitVaultNotice
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 /**
@@ -294,6 +296,158 @@ internal fun OrbitTotpPage(orbit: OrbitProfile, onBack: () -> Unit) {
 /** "GitHub · cat@example.com", or just the name when no account was saved. */
 internal fun totpLabel(entry: OrbitVault.Entry) =
     entry.site + (entry.username.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
+
+/** How long a code stays on a card after the check, before it hides again. */
+private const val CARD_SHOW_MS = 60_000L
+
+/**
+ * One read of the vault for all code cards on screen: cards of one Orbit at one vault version
+ * share a read while it runs, so a chat with many cards does not read the file once per card.
+ * Only two-step entries come back, and nothing is kept once the read is done.
+ */
+private object TotpCardReads {
+    private var key: Pair<String, Int>? = null
+    private var pending: kotlinx.coroutines.Deferred<List<OrbitVault.Entry>>? = null
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
+    @Synchronized
+    fun get(context: android.content.Context, orbitId: String, version: Int): kotlinx.coroutines.Deferred<List<OrbitVault.Entry>> {
+        val wanted = orbitId to version
+        val current = pending
+        if (wanted == key && current != null && !current.isCompleted) return current
+        key = wanted
+        val app = context.applicationContext
+        val read = scope.async { OrbitVault.entries(app, orbitId).filter { it.kind == OrbitVault.TOTP } }
+        pending = read
+        read.invokeOnCompletion { synchronized(this) { if (pending === read) { pending = null; key = null } } }
+        return read
+    }
+}
+
+/**
+ * Orbit's verification code card: the code shows only after a fingerprint (or screen lock) check,
+ * live with its countdown and a copy button, and hides again after a minute or when the app leaves.
+ */
+@Composable
+internal fun OrbitTotpCodeCard(card: org.json.JSONObject) {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val clipboard = LocalClipboardManager.current
+    val colors = MaterialTheme.colorScheme
+    val orbitId = card.optString("orbit_id")
+    val id = card.optString("credential_id")
+    if (orbitId.isBlank() || id.isBlank()) return
+    // Only a card the vault tool made may look a key up; checked off the main thread like the other vault cards.
+    val valid by produceState<Boolean?>(null, card) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            com.ai.assistance.operit.features.orbit.OrbitChatCards.totpCodeValid(card)
+        }
+    }
+    val version by OrbitVault.version.collectAsState()
+    var retry by remember(id) { mutableStateOf(0) }
+    // Null while reading; read again on every vault change, so a deleted key shows as gone.
+    val lookup by produceState<Result<OrbitVault.Entry?>?>(null, orbitId, id, version, retry, valid) {
+        if (valid != true) return@produceState
+        value = runCatching {
+            TotpCardReads.get(context, orbitId, version).await().firstOrNull { it.id == id && it.kind == OrbitVault.TOTP }
+        }
+    }
+    com.ai.assistance.operit.ui.common.markdown.MarkdownSnapshotWork(valid == null || valid == true && lookup == null)
+    // Nothing from the card shows until it is known to be the vault tool's own.
+    if (valid != true) return
+    val entry = lookup?.getOrNull()
+    val failed = lookup?.isFailure == true
+    val gone = lookup?.isSuccess == true && entry == null
+    var shownUntil by remember(id) { mutableLongStateOf(0L) }
+    // A failed read or a deleted key ends the showing; seeing it again takes the check again.
+    if (shownUntil > 0 && entry == null && lookup != null) shownUntil = 0
+    val shown = shownUntil > 0 && entry != null
+    val check = rememberOrbitDeviceCheck { ok -> if (ok) shownUntil = System.currentTimeMillis() + CARD_SHOW_MS }
+    val checkTitle = stringResource(R.string.orbit_totp_card_check, entry?.site ?: card.optString("site"))
+    // Read again when tapped and on coming back: a screen lock set in system settings meanwhile counts.
+    val lockable = remember { mutableStateOf(com.ai.assistance.operit.features.orbit.OrbitAppLock.deviceSecure(context)) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                // Leaving the app hides the code; coming back takes the check again.
+                Lifecycle.Event.ON_STOP -> shownUntil = 0
+                Lifecycle.Event.ON_RESUME ->
+                    lockable.value = com.ai.assistance.operit.features.orbit.OrbitAppLock.deviceSecure(context)
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    // Runs on the time alone, whatever the vault read is doing.
+    if (shownUntil > 0) LaunchedEffect(shownUntil) {
+        delay((shownUntil - System.currentTimeMillis()).coerceAtLeast(0))
+        shownUntil = 0
+    }
+    if (shown) {
+        SecureWindow()
+    }
+    Column(Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(16.dp)).orbitCardGestures().padding(vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CardTile("rectangle-ellipsis")
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(entry?.site ?: card.optString("site"), style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    when {
+                        failed -> stringResource(R.string.orbit_totp_card_failed)
+                        gone -> stringResource(R.string.orbit_totp_card_gone)
+                        entry != null && entry.username.isNotBlank() -> OrbitVault.masked(entry.username)
+                        else -> stringResource(R.string.orbit_totp_title)
+                    },
+                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        if (shown && entry != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { TotpCode(entry, rememberTotpClock(), large = false) }
+                Surface(
+                    shape = RoundedCornerShape(50), color = colors.surface,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).orbitCardGestures(onClick = {
+                        val code = runCatching { OrbitVault.totpCode(entry).first }.getOrNull() ?: return@orbitCardGestures
+                        clipboard.setText(AnnotatedString(code))
+                        Toast.makeText(context, resources.getString(R.string.orbit_totp_copied), Toast.LENGTH_SHORT).show()
+                    }),
+                ) {
+                    Text(stringResource(R.string.orbit_totp_copy), style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+                }
+            }
+        } else if (entry != null || failed) {
+            Surface(
+                shape = RoundedCornerShape(50), color = colors.surface,
+                modifier = Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(50)).orbitCardGestures(onClick = {
+                    lockable.value = com.ai.assistance.operit.features.orbit.OrbitAppLock.deviceSecure(context)
+                    when {
+                        failed -> retry++
+                        // Without a screen lock there is nothing to check with, so the code is not shown.
+                        !lockable.value -> Toast.makeText(context, resources.getString(R.string.orbit_totp_card_no_lock),
+                            Toast.LENGTH_LONG).show()
+                        else -> check(checkTitle)
+                    }
+                }),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(stringResource(when {
+                        failed -> R.string.orbit_vault_retry
+                        lockable.value -> R.string.orbit_totp_card_show
+                        else -> R.string.orbit_totp_card_need_lock
+                    }), style = MaterialTheme.typography.titleMedium)
+                }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun TotpSource(icon: String, label: String, modifier: Modifier, enabled: Boolean, onClick: () -> Unit) {

@@ -94,13 +94,15 @@ private fun OrbitVault.Entry.matches(query: String): Boolean =
  * entry. Nothing is added here; Orbit asks with a card in the chat when it needs a login or key.
  */
 @Composable
-internal fun OrbitVaultPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenEntry: (String) -> Unit) {
+internal fun OrbitVaultPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenEntry: (String) -> Unit, onOpenTotp: () -> Unit) {
     OrbitPageBack(onBack = onBack)
     var reload by remember { mutableStateOf(0) }
     // Not saved with the page's state: what is typed here may be part of a login.
     var query by remember(orbit.id) { mutableStateOf("") }
     val loaded = vaultEntries(orbit.id, reload)
-    val all = loaded?.getOrNull()?.sortedByDescending { it.savedAt }
+    // Two-step keys have their own page, opened from the row at the top.
+    val all = loaded?.getOrNull()?.filter { it.kind != OrbitVault.TOTP }?.sortedByDescending { it.savedAt }
+    val totpCount = loaded?.getOrNull()?.count { it.kind == OrbitVault.TOTP } ?: 0
     val list = remember(all, query) { query.trim().let { q -> if (q.isEmpty()) all else all?.filter { it.matches(q) } } }
     // A new password keeps the old one, so one user can have two rows; their save time tells them apart.
     val twins = remember(all) { all.orEmpty().groupingBy { Triple(it.kind, it.site, it.username) }.eachCount() }
@@ -117,6 +119,30 @@ internal fun OrbitVaultPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenEntry
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 16.dp),
             )
+            FolderSlice(first = true, last = true) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 64.dp)
+                        .clickable(role = Role.Button, onClick = onOpenTotp)
+                        .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VaultIcon("rectangle-ellipsis", 40.dp, 20.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(stringResource(R.string.orbit_totp_title), style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (totpCount > 0) stringResource(R.string.orbit_totp_vault_count, totpCount)
+                            else stringResource(R.string.orbit_totp_row_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(orbitIcon("chevron-right"), contentDescription = null, modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Spacer(Modifier.height(16.dp))
         }
         // The search shows once there is something to search.
         if (!all.isNullOrEmpty()) item(key = "search") {
