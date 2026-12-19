@@ -1303,7 +1303,8 @@ internal fun StandardBrowserSessionTools.captureSnapshotModel(
                     let inlineText = "";
                     let children = combinedChildren;
                     if (role === "textbox") {
-                        const sensitive = element.type === "password" ||
+                        // data-operit-vault: a box the vault filled (a two-step code split into one box per digit).
+                        const sensitive = element.type === "password" || element.hasAttribute("data-operit-vault") ||
                             /(?:current-password|new-password|one-time-code|cc-number|cc-csc)/i.test(element.autocomplete || "");
                         const value = sensitive ? "" : normalize(element.value);
                         if (value && value !== name) {

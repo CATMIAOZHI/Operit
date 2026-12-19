@@ -26,7 +26,8 @@ internal object OrbitVault {
     const val OAUTH = "oauth"
     /**
      * A two-step verification key: [Entry.site] is its name (the issuer), [Entry.username] the
-     * account, [Entry.secret] the Base32 key and [Entry.placement] its [OrbitTotp.Params]. Orbit
+     * account, [Entry.secret] the Base32 key, [Entry.placement] its [OrbitTotp.Params] and
+     * [Entry.apiHosts] the sites the user linked it to, where the host may fill its code. Orbit
      * only ever gets the current code.
      */
     const val TOTP = "totp"
@@ -68,6 +69,8 @@ internal object OrbitVault {
          * (hooks) may load this key as its variable without asking again. Survives saving the key again.
          */
         val hookAlways: Boolean = false,
+        /** Two-step key: kept at the top of the two-step page. */
+        val pinned: Boolean = false,
     )
 
     data class OAuth(
@@ -171,12 +174,14 @@ internal object OrbitVault {
         }
         val digest = sha256(rawBytes)
         entriesCache[orbitId]?.takeIf { java.security.MessageDigest.isEqual(it.digest, digest) }?.let { return it.entries }
-        val text = secretFile.decryptBytes(rawBytes)
-        val array = JSONObject(text).optJSONArray("entries") ?: run {
-            entriesCache[orbitId] = EntriesCache(digest, emptyList())
-            return emptyList()
-        }
-        val parsed = (0 until array.length()).map { i ->
+        val parsed = fromJson(secretFile.decryptBytes(rawBytes))
+        entriesCache[orbitId] = EntriesCache(digest, parsed)
+        return parsed
+    }
+
+    private fun fromJson(text: String): List<Entry> {
+        val array = JSONObject(text).optJSONArray("entries") ?: return emptyList()
+        return (0 until array.length()).map { i ->
             val o = array.getJSONObject(i)
             Entry(o.getString("id"), o.getString("kind"), o.getString("site"), o.optString("username"),
                 o.getString("secret"),
@@ -185,31 +190,32 @@ internal object OrbitVault {
                 o.optJSONObject("oauth")?.let { auth ->
                     OAuth(auth.getString("tokenUrl"), auth.getString("clientId"), auth.optString("scope"),
                         auth.optString("refreshToken"), auth.optLong("expiresAt"), auth.optString("authorizationUrl"))
-                }, o.optString("packageName"), o.optBoolean("hookAlways"))
+                }, o.optString("packageName"), o.optBoolean("hookAlways"), o.optBoolean("pinned"))
         }
-        entriesCache[orbitId] = EntriesCache(digest, parsed)
-        return parsed
     }
 
-    private fun write(context: Context, orbitId: String, entries: List<Entry>) {
-        entriesCache.remove(orbitId)
-        envCache.remove(orbitId)
-        packageEnvCache.remove(orbitId)
-        val secretFile = store(context, orbitId)
-        secretFile.write(JSONObject().put("entries", JSONArray().apply {
+    private fun toJson(entries: List<Entry>): String =
+        JSONObject().put("entries", JSONArray().apply {
             entries.forEach {
                 put(JSONObject().put("id", it.id).put("kind", it.kind).put("site", it.site).put("username", it.username)
                     .put("secret", it.secret).put("apiHosts", JSONArray(it.apiHosts)).put("placement", it.placement)
                     .put("savedAt", it.savedAt).put("card", it.card).put("envName", it.envName).put("slot", it.slot)
                     .apply { if (it.packageName.isNotEmpty()) put("packageName", it.packageName) }
                     .apply { if (it.hookAlways) put("hookAlways", true) }
+                    .apply { if (it.pinned) put("pinned", true) }
                     .apply { it.oauth?.let { auth ->
                         put("oauth", JSONObject().put("tokenUrl", auth.tokenUrl).put("clientId", auth.clientId)
                             .put("authorizationUrl", auth.authorizationUrl)
                             .put("scope", auth.scope).put("refreshToken", auth.refreshToken).put("expiresAt", auth.expiresAt))
                     } })
             }
-        }).toString())
+        }).toString()
+
+    private fun write(context: Context, orbitId: String, entries: List<Entry>) {
+        entriesCache.remove(orbitId)
+        envCache.remove(orbitId)
+        packageEnvCache.remove(orbitId)
+        store(context, orbitId).write(toJson(entries))
     }
 
     /**
@@ -292,10 +298,12 @@ internal object OrbitVault {
         return base + if (entry.kind == LOGIN) "_PASSWORD" else "_API_KEY"
     }
 
-    suspend fun delete(context: Context, orbitId: String, id: String): Boolean = withContext(Dispatchers.IO) {
+    /** Deletes entry [id] when [allow] agrees with it as it is now, checked under the same lock. */
+    suspend fun delete(context: Context, orbitId: String, id: String, allow: (Entry) -> Boolean = { true }): Boolean =
+        withContext(Dispatchers.IO) {
         lock(orbitId).withLock {
             val current = read(context, orbitId)
-            if (current.none { it.id == id }) return@withLock false
+            if (current.none { it.id == id && allow(it) }) return@withLock false
             write(context, orbitId, current.filterNot { it.id == id })
             changes.value++
             true
@@ -331,20 +339,17 @@ internal object OrbitVault {
      * name and account is replaced only with [replace]; otherwise [TotpExists] lets the user decide.
      */
     suspend fun saveTotp(context: Context, orbitId: String, name: String, account: String, parsed: OrbitTotp.Parsed,
-        card: Long = 0, replace: Boolean = false): String = withContext(Dispatchers.IO) {
-        val site = name.trim().take(OrbitTotp.MAX_NAME)
-        require(site.isNotEmpty()) { "Missing name" }
-        val key = checkNotNull(OrbitTotp.normalizeKey(parsed.secret)) { "Bad key" }
-        val user = account.trim().take(OrbitTotp.MAX_NAME)
-        // The name and account are shown to Orbit and in lists; the key must never be in them.
-        if (listOf(site, user).any { OrbitTotp.containsKey(it, key) || it.contains("otpauth", true) }) throw TotpNameHasKey()
+        card: Long = 0, replace: Boolean = false, sites: List<String> = emptyList()): String = withContext(Dispatchers.IO) {
+        val (site, user, key) = checkTotp(name, account, parsed.secret, sites)
         lock(orbitId).withLock {
             requireActiveOrbit(context, orbitId)
             val current = read(context, orbitId)
             val same = current.firstOrNull { it.kind == TOTP && it.site.equals(site, true) && it.username == user }
             if (same != null && !replace && (same.secret != key || same.placement != parsed.params.encode())) throw TotpExists()
-            val entry = Entry(same?.id ?: UUID.randomUUID().toString().take(8), TOTP, site, user, key, emptyList(),
-                parsed.params.encode(), System.currentTimeMillis(), card = card)
+            // Saving again keeps the sites it was linked to and its place at the top.
+            val entry = Entry(same?.id ?: UUID.randomUUID().toString().take(8), TOTP, site, user, key,
+                sites.ifEmpty { same?.apiHosts.orEmpty() }, parsed.params.encode(), System.currentTimeMillis(), card = card,
+                pinned = same?.pinned == true)
             val next = current.filterNot { it.id == entry.id } + entry
             require(next.size <= MAX_ENTRIES) { "The vault is full" }
             write(context, orbitId, next)
@@ -352,6 +357,198 @@ internal object OrbitVault {
             entry.id
         }
     }
+
+    /** Name, account and key as saved; throws when the key would show through the name or account. */
+    private fun checkTotp(name: String, account: String, secret: String, sites: List<String>): Triple<String, String, String> {
+        val site = name.trim().take(OrbitTotp.MAX_NAME)
+        require(site.isNotEmpty()) { "Missing name" }
+        val key = checkNotNull(OrbitTotp.normalizeKey(secret)) { "Bad key" }
+        val user = account.trim().take(OrbitTotp.MAX_NAME)
+        require(sites.size <= OrbitTotp.MAX_SITES && sites.all { OrbitTotp.siteHosts(it) == listOf(it) }) { "Bad site" }
+        // The name and account are shown to Orbit and in lists; the key must never be in them.
+        if (listOf(site, user).any { OrbitTotp.containsKey(it, key) || it.contains("otpauth", true) }) throw TotpNameHasKey()
+        return Triple(site, user, key)
+    }
+
+    /**
+     * The user's edit of a two-step key on the phone: its name, account, key, code settings and
+     * linked sites. It keeps its id, so cards and Orbit still find it. Another key already saved
+     * under the new name and account stops it with [TotpExists]. Null when it was deleted meanwhile.
+     */
+    suspend fun updateTotp(context: Context, orbitId: String, id: String, name: String, account: String,
+        secret: String, params: OrbitTotp.Params, sites: List<String>): Entry? = withContext(Dispatchers.IO) {
+        val (site, user, key) = checkTotp(name, account, secret, sites)
+        lock(orbitId).withLock {
+            requireActiveOrbit(context, orbitId)
+            val current = read(context, orbitId)
+            val old = current.firstOrNull { it.id == id && it.kind == TOTP } ?: return@withLock null
+            if (current.any { it.id != id && it.kind == TOTP && it.site.equals(site, true) && it.username == user }) throw TotpExists()
+            val updated = old.copy(site = site, username = user, secret = key, placement = params.encode(), apiHosts = sites,
+                savedAt = System.currentTimeMillis())
+            write(context, orbitId, current.map { if (it.id == id) updated else it })
+            changes.value++
+            updated
+        }
+    }
+
+    /** Keeps a two-step key at the top of its page, or not; false when it is gone. */
+    suspend fun setPinned(context: Context, orbitId: String, id: String, on: Boolean): Boolean = withContext(Dispatchers.IO) {
+        lock(orbitId).withLock {
+            requireActiveOrbit(context, orbitId)
+            val current = read(context, orbitId)
+            if (current.none { it.id == id }) return@withLock false
+            write(context, orbitId, current.map { if (it.id == id) it.copy(pinned = on) else it })
+            changes.value++
+            true
+        }
+    }
+
+    /** One account of an import, already named; see [saveTotps]. */
+    data class TotpImport(val name: String, val account: String, val parsed: OrbitTotp.Parsed)
+
+    /**
+     * How an import went: [added] new entries, [same] already here, [taken] places already held by a
+     * different saved value, [invalid] accounts that cannot be saved (a name that carries the key).
+     */
+    data class ImportResult(val added: Int, val same: Int, val taken: Int, val invalid: Int = 0, val ids: List<String> = emptyList())
+
+    /** The import does not fit; nothing was saved. [room] is how many more entries fit. */
+    class VaultFull(val room: Int) : IllegalStateException("The vault is full")
+
+    /**
+     * Saves many two-step keys at once (an export from another authenticator), all or none. A key
+     * already saved is skipped, and so is one whose name and account another key already uses.
+     * [card] is Orbit's add card the import came from, 0 otherwise.
+     */
+    suspend fun saveTotps(context: Context, orbitId: String, items: List<TotpImport>, card: Long = 0): ImportResult =
+        withContext(Dispatchers.IO) {
+            val checked = items.mapNotNull { item ->
+                runCatching { checkTotp(item.name, item.account, item.parsed.secret, emptyList()) }.getOrNull()
+                    ?.let { (site, user, key) -> Triple(site, user, key) to item.parsed.params }
+            }
+            val invalid = items.size - checked.size
+            lock(orbitId).withLock {
+                requireActiveOrbit(context, orbitId)
+                val current = read(context, orbitId)
+                val keys = current.filter { it.kind == TOTP }.map { it.secret }.toMutableSet()
+                val names = current.filter { it.kind == TOTP }.map { it.site.lowercase() to it.username }.toMutableSet()
+                var same = 0
+                var taken = 0
+                val now = System.currentTimeMillis()
+                val added = mutableListOf<Entry>()
+                for ((who, params) in checked) {
+                    val (site, user, key) = who
+                    when {
+                        key in keys -> same++
+                        (site.lowercase() to user) in names -> taken++
+                        else -> {
+                            if (current.size + added.size >= MAX_ENTRIES) throw VaultFull(MAX_ENTRIES - current.size)
+                            keys += key
+                            names += site.lowercase() to user
+                            added += Entry(UUID.randomUUID().toString().take(8), TOTP, site, user, key, emptyList(),
+                                params.encode(), now, card = card)
+                        }
+                    }
+                }
+                if (added.isNotEmpty()) {
+                    write(context, orbitId, current + added)
+                    changes.value++
+                }
+                ImportResult(added.size, same, taken, invalid, added.map { it.id })
+            }
+        }
+
+    /**
+     * This Orbit's whole vault, sealed with the user's own [password]; see [OrbitVaultBackup].
+     * A vault too big for a backup to be read back fails here instead of on the new phone.
+     */
+    suspend fun exportBackup(context: Context, orbitId: String, password: CharArray): ByteArray = withContext(Dispatchers.IO) {
+        val entries = lock(orbitId).withLock { read(context, orbitId) }
+        OrbitVaultBackup.seal(toJson(entries), password).also { check(it.size <= OrbitVaultBackup.MAX_BYTES) { "Too large" } }
+    }
+
+    private val PLACEMENT = Regex("(header|query):[A-Za-z0-9_-]{1,60}")
+
+    /**
+     * An entry as this app saves it, by the same rules saving uses; a backup holding anything else
+     * is refused whole.
+     */
+    private fun restorable(e: Entry): Boolean =
+        e.id.isNotBlank() && e.id.length <= 64 && e.site.isNotBlank() && e.site.length <= 200 && e.username.length <= 200 &&
+            e.secret.isNotEmpty() && e.secret.length <= (if (e.kind == OAUTH) 16_000 else 4_000) &&
+            (e.oauth?.refreshToken?.length ?: 0) <= 16_000 &&
+            // Only a login or a terminal key goes into the terminal, and only when long enough to be masked there.
+            (e.envName.isEmpty() || e.envName.matches(ENV_NAME) && (e.kind == LOGIN || e.kind == API_KEY) &&
+                e.packageName.isEmpty() && e.secret.length >= MIN_ENV_SECRET) &&
+            (e.packageName.isEmpty() || e.kind == API_KEY && e.packageName.matches(PACKAGE_NAME)) &&
+            when (e.kind) {
+                LOGIN -> e.oauth == null
+                API_KEY -> e.oauth == null && (e.placement == "bearer" || e.placement.matches(PLACEMENT)) &&
+                    !e.placement.equals("header:host", true) &&
+                    // A package's key: its variable, no hosts, and long enough to be masked in its output.
+                    (e.packageName.isEmpty() || e.slot.matches(ENV_NAME) && e.apiHosts.isEmpty() && e.secret.length >= MIN_ENV_SECRET)
+                OAUTH -> e.oauth != null
+                TOTP -> e.oauth == null && OrbitTotp.decodeParams(e.placement).encode() == e.placement &&
+                    runCatching { checkTotp(e.site, e.username, e.secret, e.apiHosts) }.getOrNull()
+                        ?.let { (site, user, key) -> site == e.site && user == e.username && key == e.secret } == true
+                else -> false
+            }
+
+    /**
+     * Whether [a] and [b] would take the same place, as saving them does: an API key by its service,
+     * variable and package, an OAuth login by its service and client, a two-step key by name and
+     * account. Logins keep earlier passwords beside new ones, so they never clash.
+     */
+    private fun samePlace(a: Entry, b: Entry): Boolean = a.kind == b.kind && when (a.kind) {
+        API_KEY -> a.site == b.site && a.slot == b.slot && a.packageName == b.packageName
+        OAUTH -> a.site == b.site && a.oauth?.clientId == b.oauth?.clientId
+        TOTP -> a.site.equals(b.site, true) && a.username == b.username
+        else -> false
+    }
+
+    /**
+     * Restores a backup from [exportBackup] into this Orbit's vault, all or none. An entry already
+     * here is skipped, and so is one that would take the place of a different saved one; ids are
+     * made new where they clash. Throws [OrbitVaultBackup.WrongPassword], or
+     * [OrbitVaultBackup.NotBackup] when the opened file is not a whole, valid vault.
+     */
+    suspend fun importBackup(context: Context, orbitId: String, bytes: ByteArray, password: CharArray): ImportResult =
+        withContext(Dispatchers.IO) {
+            val text = OrbitVaultBackup.open(bytes, password)
+            val incoming = runCatching {
+                check(JSONObject(text).optJSONArray("entries") != null)
+                fromJson(text)
+            }.getOrNull()?.takeIf { list -> list.all(::restorable) } ?: throw OrbitVaultBackup.NotBackup()
+            lock(orbitId).withLock {
+                requireActiveOrbit(context, orbitId)
+                val current = read(context, orbitId)
+                val all = current.toMutableList()
+                val ids = current.map { it.id }.toMutableSet()
+                var same = 0
+                var taken = 0
+                var added = 0
+                for (e in incoming) {
+                    val place = all.filter { samePlace(it, e) }
+                    when {
+                        all.any { it.kind == e.kind && it.site == e.site && it.username == e.username && it.secret == e.secret &&
+                            (e.kind == LOGIN || samePlace(it, e)) } -> same++
+                        place.isNotEmpty() -> taken++
+                        else -> {
+                            if (all.size >= MAX_ENTRIES) throw VaultFull(MAX_ENTRIES - current.size)
+                            val id = e.id.takeIf { it !in ids } ?: UUID.randomUUID().toString().take(8)
+                            ids += id
+                            all += e.copy(id = id, card = 0)
+                            added++
+                        }
+                    }
+                }
+                if (added > 0) {
+                    write(context, orbitId, all)
+                    changes.value++
+                }
+                ImportResult(added, same, taken)
+            }
+        }
 
     /** Another key is saved under this name and account; saving would make its codes stop working. */
     class TotpExists : IllegalStateException("A different key is saved under this name")

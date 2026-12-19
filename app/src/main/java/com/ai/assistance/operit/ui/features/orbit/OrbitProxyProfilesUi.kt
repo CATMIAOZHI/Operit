@@ -569,10 +569,15 @@ internal suspend fun decodeQr(context: android.content.Context, uri: Uri): Strin
         val bitmap = context.contentResolver.openInputStream(uri)?.use {
             BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
         } ?: return@runCatching null
-        val pixels = IntArray(bitmap.width * bitmap.height)
-        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        val source = RGBLuminanceSource(bitmap.width, bitmap.height, pixels)
-        MultiFormatReader().decode(BinaryBitmap(HybridBinarizer(source)),
-            mapOf(DecodeHintType.TRY_HARDER to true, DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE))).text
+        decodeQrBitmap(bitmap)
     }.getOrNull()
 }
+
+/** The text of a QR code in [bitmap], or null when there is none. Slow; call off the main thread. */
+internal fun decodeQrBitmap(bitmap: android.graphics.Bitmap): String? = runCatching {
+    val pixels = IntArray(bitmap.width * bitmap.height)
+    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+    val source = RGBLuminanceSource(bitmap.width, bitmap.height, pixels)
+    MultiFormatReader().decode(BinaryBitmap(HybridBinarizer(source)),
+        mapOf(DecodeHintType.TRY_HARDER to true, DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE))).text
+}.getOrNull()

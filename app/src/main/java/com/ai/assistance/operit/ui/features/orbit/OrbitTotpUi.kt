@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -154,7 +155,8 @@ internal fun TotpCode(entry: OrbitVault.Entry, clock: State<Long>, large: Boolea
 
 /**
  * The two-step verification page: every saved key's current code, worked out on the phone. A tap
- * copies the code; a long press offers to delete. Keys are added here or from Orbit's card.
+ * copies the code; a long press offers to pin, edit, copy the key or delete. Keys are added here or
+ * from Orbit's card. The page can ask for the system check each time it opens.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -163,18 +165,81 @@ internal fun OrbitTotpPage(orbit: OrbitProfile, onBack: () -> Unit) {
     // Only short-lived codes are on this page, so screenshots are allowed; the keys stay on screens that block them.
     val context = LocalContext.current
     val resources = LocalResources.current
-    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val saved by OrbitVault.version.collectAsState()
     var reload by remember { mutableStateOf(0) }
     val loaded by produceState<Result<List<OrbitVault.Entry>>?>(null, orbit.id, saved, reload) {
-        value = runCatching { OrbitVault.entries(context, orbit.id).filter { it.kind == OrbitVault.TOTP }.sortedBy { it.site.lowercase() } }
+        value = runCatching {
+            OrbitVault.entries(context, orbit.id).filter { it.kind == OrbitVault.TOTP }
+                .sortedWith(compareByDescending<OrbitVault.Entry> { it.pinned }.thenBy { it.site.lowercase() }.thenBy { it.username })
+        }
     }
+    var query by remember(orbit.id) { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf<OrbitVault.Entry?>(null) }
+    var editing by remember { mutableStateOf<OrbitVault.Entry?>(null) }
     var deleting by remember { mutableStateOf<OrbitVault.Entry?>(null) }
+    var help by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    // The page lock: once checked, the page stays open until the app leaves the screen. Read off the
+    // main thread; until then the page stays closed.
+    var lockSetting by remember(orbit.id) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(orbit.id) {
+        lockSetting = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { TotpPageLock.isOn(context, orbit.id) }
+    }
+    val lockOn = lockSetting == true
+    var unlocked by remember(orbit.id) { mutableStateOf(false) }
+    var secure by remember { mutableStateOf(com.ai.assistance.operit.features.orbit.OrbitAppLock.deviceSecure(context)) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                // Leaving the app ends the check; a sheet showing a key closes and must be opened again.
+                Lifecycle.Event.ON_STOP -> {
+                    unlocked = false
+                    editing = null
+                    menu = null
+                }
+                Lifecycle.Event.ON_RESUME -> secure = com.ai.assistance.operit.features.orbit.OrbitAppLock.deviceSecure(context)
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    // Without a screen lock there is nothing to check with, so the user is never shut out.
+    val locked = lockSetting == null || lockOn && secure && !unlocked
+    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val check = rememberOrbitDeviceCheck { ok ->
+        val action = pending
+        pending = null
+        if (ok) {
+            unlocked = true
+            action?.invoke()
+        }
+    }
+    val checkTitle = stringResource(R.string.orbit_totp_title)
+    /** Runs [action] once the user passes the check; at once when already checked or there is no screen lock. */
+    fun checked(action: () -> Unit) {
+        if (!secure || unlocked) action() else {
+            pending = action
+            check(checkTitle)
+        }
+    }
+    var asked by remember(orbit.id) { mutableStateOf(false) }
+    if (lockOn && locked && !asked) LaunchedEffect(Unit) {
+        asked = true
+        checked {}
+    }
     val clock = rememberTotpClock()
-    val list = loaded?.getOrNull()
+    val all = loaded?.getOrNull()
+    val list = remember(all, query) {
+        query.trim().let { q ->
+            if (q.isEmpty()) all else all?.filter { e ->
+                e.site.contains(q, true) || e.username.contains(q, true) || e.apiHosts.any { it.contains(q, true) }
+            }
+        }
+    }
     LazyColumn(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 40.dp),
@@ -187,7 +252,7 @@ internal fun OrbitTotpPage(orbit: OrbitProfile, onBack: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 16.dp),
             )
-            Surface(
+            if (!locked) Surface(
                 shape = RoundedCornerShape(50),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
                 modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp).clip(RoundedCornerShape(50))
@@ -202,14 +267,29 @@ internal fun OrbitTotpPage(orbit: OrbitProfile, onBack: () -> Unit) {
             }
         }
         when {
+            lockSetting == null -> item(key = "loading") { OrbitDelayedSpinner() }
+            locked -> item(key = "locked") {
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 40.dp, start = 24.dp, end = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Icon(orbitIcon("lock"), null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.orbit_totp_locked), style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                    Button(onClick = { checked {} }, shape = RoundedCornerShape(50)) {
+                        Text(stringResource(R.string.orbit_totp_unlock))
+                    }
+                }
+            }
             loaded == null -> item(key = "loading") { OrbitDelayedSpinner() }
-            list == null -> item(key = "failed") {
+            all == null -> item(key = "failed") {
                 Column(Modifier.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.orbit_vault_load_failed), style = MaterialTheme.typography.bodyMedium)
                     OutlinedButton(onClick = { reload++ }) { Text(stringResource(R.string.orbit_vault_retry)) }
                 }
             }
-            list.isEmpty() -> item(key = "empty") {
+            all.isEmpty() -> item(key = "empty") {
                 Text(
                     stringResource(R.string.orbit_totp_empty),
                     style = MaterialTheme.typography.bodyMedium,
@@ -219,35 +299,58 @@ internal fun OrbitTotpPage(orbit: OrbitProfile, onBack: () -> Unit) {
                 )
             }
             else -> {
-                itemsIndexed(list, key = { _, e -> e.id }) { index, entry ->
-                    FolderSlice(first = index == 0, last = index == list.lastIndex) {
+                item(key = "search") {
+                    OrbitSearchField(query, onChange = { query = it }, stringResource(R.string.orbit_totp_search_hint),
+                        Modifier.padding(bottom = 16.dp))
+                }
+                val shown = list.orEmpty()
+                if (shown.isEmpty()) item(key = "no_match") {
+                    Text(
+                        stringResource(R.string.orbit_vault_no_match),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
+                    )
+                }
+                itemsIndexed(shown, key = { _, e -> e.id }) { index, entry ->
+                    FolderSlice(first = index == 0, last = index == shown.lastIndex) {
                         if (index > 0) HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 16.dp),
+                            modifier = Modifier.padding(start = 70.dp, end = 16.dp),
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                         )
-                        Column(
+                        Row(
                             Modifier.fillMaxWidth().heightIn(min = 72.dp)
                                 .combinedClickable(
                                     role = Role.Button,
                                     onClickLabel = stringResource(R.string.orbit_totp_copy),
-                                    onLongClickLabel = stringResource(R.string.delete),
-                                    onClick = {
-                                        val code = runCatching { OrbitVault.totpCode(entry).first }.getOrNull() ?: return@combinedClickable
-                                        clipboard.setText(AnnotatedString(code))
-                                        Toast.makeText(context, resources.getString(R.string.orbit_totp_copied), Toast.LENGTH_SHORT).show()
-                                    },
-                                    onLongClick = { deleting = entry },
+                                    onLongClickLabel = stringResource(R.string.orbit_totp_more),
+                                    onClick = { copyTotpCode(context, entry) },
+                                    onLongClick = { menu = entry },
                                 )
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                entry.site + (entry.username.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
-                            TotpCode(entry, clock)
+                            TotpBadge(entry.site)
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(entry.site, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                    if (entry.pinned) {
+                                        Spacer(Modifier.width(6.dp))
+                                        Icon(orbitIcon("pin"), stringResource(R.string.orbit_totp_pinned), Modifier.size(14.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                if (entry.username.isNotBlank()) Text(
+                                    entry.username,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                                TotpCode(entry, clock)
+                            }
                         }
                     }
                 }
@@ -261,9 +364,88 @@ internal fun OrbitTotpPage(orbit: OrbitProfile, onBack: () -> Unit) {
                 }
             }
         }
+        if (!locked) item(key = "more") {
+            Column(Modifier.padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                FolderSlice(first = true, last = true) {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button) { help = true }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(orbitIcon("circle-help"), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(14.dp))
+                        Text(stringResource(R.string.orbit_totp_help_title), style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.weight(1f))
+                        Icon(orbitIcon("chevron-right"), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 64.dp)
+                            .toggleable(value = lockOn, role = Role.Switch) { on ->
+                                secure = com.ai.assistance.operit.features.orbit.OrbitAppLock.deviceSecure(context)
+                                when {
+                                    // Turning it on needs something to check with; turning it off is always let through then.
+                                    on && !secure -> Toast.makeText(context, resources.getString(R.string.orbit_totp_card_no_lock),
+                                        Toast.LENGTH_LONG).show()
+                                    else -> checked {
+                                        TotpPageLock.set(context, orbit.id, on)
+                                        lockSetting = on
+                                    }
+                                }
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(orbitIcon("lock"), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(stringResource(R.string.orbit_totp_lock), style = MaterialTheme.typography.bodyLarge)
+                            Text(stringResource(R.string.orbit_totp_lock_desc), style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        androidx.compose.material3.Switch(checked = lockOn, onCheckedChange = null)
+                    }
+                }
+                Text(
+                    stringResource(R.string.orbit_totp_backup_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
+        }
     }
     if (adding) OrbitTotpAddSheet(orbit, null, onClose = { adding = false })
-    deleting?.let { entry ->
+    // Locked again (the app left the screen): the sheets that show or change keys wait for the check.
+    if (!locked) menu?.let { entry ->
+        TotpActionsSheet(
+            entry = entry,
+            onDismiss = { menu = null },
+            onPin = {
+                menu = null
+                scope.launch {
+                    val ok = runCatching { OrbitVault.setPinned(context, orbit.id, entry.id, !entry.pinned) }.getOrDefault(false)
+                    if (!ok) Toast.makeText(context, resources.getString(R.string.orbit_totp_edit_failed), Toast.LENGTH_SHORT).show()
+                }
+            },
+            onEdit = {
+                menu = null
+                checked { editing = entry }
+            },
+            onCopyKey = {
+                menu = null
+                checked { copyTotpKey(context, entry) }
+            },
+            onDelete = {
+                menu = null
+                deleting = entry
+            },
+        )
+    }
+    if (!locked) editing?.let { entry -> OrbitTotpEditSheet(orbit, entry, onClose = { editing = null }) }
+    if (help) TotpHelpSheet(onDismiss = { help = false })
+    if (!locked) deleting?.let { entry ->
         TaskConfirmSheet(
             icon = "trash-2",
             title = stringResource(R.string.orbit_totp_delete_title),
@@ -323,6 +505,10 @@ private object TotpCardReads {
         return read
     }
 }
+
+/** The two-step entries of [orbitId] at vault [version], sharing a read with the cards on screen. */
+internal suspend fun totpEntries(context: android.content.Context, orbitId: String, version: Int): List<OrbitVault.Entry> =
+    TotpCardReads.get(context, orbitId, version).await()
 
 /**
  * Orbit's verification code card: the code shows only after a fingerprint (or screen lock) check,
@@ -411,9 +597,7 @@ internal fun OrbitTotpCodeCard(card: org.json.JSONObject) {
                 Surface(
                     shape = RoundedCornerShape(50), color = colors.surface,
                     modifier = Modifier.clip(RoundedCornerShape(50)).orbitCardGestures(onClick = {
-                        val code = runCatching { OrbitVault.totpCode(entry).first }.getOrNull() ?: return@orbitCardGestures
-                        clipboard.setText(AnnotatedString(code))
-                        Toast.makeText(context, resources.getString(R.string.orbit_totp_copied), Toast.LENGTH_SHORT).show()
+                        copyTotpCode(context, entry)
                     }),
                 ) {
                     Text(stringResource(R.string.orbit_totp_copy), style = MaterialTheme.typography.titleSmall,
