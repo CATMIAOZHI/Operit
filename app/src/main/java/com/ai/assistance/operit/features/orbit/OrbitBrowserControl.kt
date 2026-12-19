@@ -142,8 +142,18 @@ internal object OrbitBrowserControl {
         if (owner == WATCH + task) { owner = null; hold = null }
         wakes -= task
         taskEpochs[task] = (taskEpochs[task] ?: 0) + 1
+        stops[task] = (stops[task] ?: 0) + 1
         notices[task] = Notice(task, note, System.currentTimeMillis() + NOTICE_MS)
         (this as Object).notifyAll()
+    }
+
+    /** How many times each task's browser work was stopped ([cancelTask]); a call from before a stop never acts. */
+    private val stops = mutableMapOf<String, Long>()
+    @Synchronized private fun stopCount(task: String?): Long = task?.let { stops[it] } ?: 0L
+
+    /** Drops the note [cancelTask] left for [task] once no call is left to hear it, so its next call works. */
+    @Synchronized fun clearNotice(task: String) {
+        if (idle(task)) notices.remove(task)
     }
 
     /** Retire a finished task only when no action or queued callback can use its pages. */
@@ -249,6 +259,8 @@ internal object OrbitBrowserControl {
 
     /** Kept separate from caller discovery so isolation can be tested without Android. */
     internal fun <T> callForTask(task: String?, begin: () -> Unit = {}, end: () -> Unit = {}, block: () -> T): T {
+        // Counted before any wait: a call still waiting (for the user, or its turn) when the work is stopped ends instead.
+        val stopsBefore = stopCount(task)
         val queue = retainQueue(task)
         val aiQueue = queue.lock
         try {
@@ -265,7 +277,14 @@ internal object OrbitBrowserControl {
             }
             try {
                 val old = invocation.get()
-                val token = beginAi(task)
+                val token = synchronized(this) {
+                    if (stopCount(task) != stopsBefore) {
+                        // It hears the stop's own note, which is then used up.
+                        val note = task?.let { notices.remove(it)?.text }
+                        throw IllegalStateException(note ?: "This browser work was stopped; the action was cancelled.")
+                    }
+                    beginAi(task)
+                }
                 invocation.set(token)
                 return try {
                     BrowserTaskScope.withScope(task) {

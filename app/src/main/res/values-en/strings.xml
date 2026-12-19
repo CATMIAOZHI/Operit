@@ -9583,6 +9583,13 @@
     <string name="orbit_profile_tab_schedules">Schedules</string>
     <string name="orbit_profile_tab_identity">Identity</string>
     <string name="orbit_profile_status_online">Online</string>
+    <string name="orbit_restart_button">Restart</string>
+    <string name="orbit_restart_working">Restarting</string>
+    <string name="orbit_restart_title">Restart %1$s?</string>
+    <string name="orbit_restart_message">What it is doing will stop. Chats and memory stay.</string>
+    <string name="orbit_restart_confirm">Restart</string>
+    <string name="orbit_restart_done">Restarted. You can keep chatting.</string>
+    <string name="orbit_restart_partial">Some work has not stopped yet. Try again in a moment.</string>
     <string name="orbit_profile_status_busy">Busy</string>
     <string name="orbit_profile_today">Today</string>
     <string name="orbit_profile_yesterday">Yesterday</string>

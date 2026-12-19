@@ -156,6 +156,8 @@ internal fun OrbitProfilePage(
     onOpenRawChat: () -> Unit = {},
     /** Puts a prompt in Orbit's main chat box and shows the chat; nothing is sent. */
     onDraft: (String) -> Unit = {},
+    /** Runs before Orbit restarts: messages queued in its chats wait instead of being sent once it stops. */
+    onBeforeRestart: () -> Unit = {},
     activityExpansion: MutableState<Map<String, Boolean>> = rememberActivityExpansion(orbit.id),
 ) {
     val context = LocalContext.current
@@ -327,11 +329,18 @@ internal fun OrbitProfilePage(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = doing ?: stringResource(if (running) R.string.orbit_profile_status_busy else R.string.orbit_profile_status_online),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = doing ?: stringResource(if (running) R.string.orbit_profile_status_busy else R.string.orbit_profile_status_online),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    OrbitRestartButton(orbit, onBeforeRestart)
+                }
                 Spacer(Modifier.height(20.dp))
                 OrbitTabBar(selected = tab, onSelect = { tabIndex = it.ordinal })
                 Spacer(Modifier.height(12.dp))
