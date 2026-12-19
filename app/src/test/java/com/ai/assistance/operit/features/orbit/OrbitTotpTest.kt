@@ -74,4 +74,63 @@ class OrbitTotpTest {
         assertEquals(OrbitTotp.Reason.UNSUPPORTED,
             assertThrows(OrbitTotp.Invalid::class.java) { OrbitTotp.parse("otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&digits=six") }.reason)
     }
+
+    private fun varint(value: Long): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        var v = value
+        while (true) {
+            if (v and 0x7fL.inv() == 0L) { out.write(v.toInt()); return out.toByteArray() }
+            out.write(((v and 0x7f) or 0x80).toInt())
+            v = v ushr 7
+        }
+    }
+    private fun field(number: Int, bytes: ByteArray) = varint((number shl 3 or 2).toLong()) + varint(bytes.size.toLong()) + bytes
+    private fun number(number: Int, value: Long) = varint((number shl 3).toLong()) + varint(value)
+
+    /** A Google Authenticator export, built field by field as the app writes it. */
+    @Test fun `authenticator export`() {
+        val secret = "Hello!".toByteArray() + byteArrayOf(0xde.toByte(), 0xad.toByte(), 0xbe.toByte(), 0xef.toByte())
+        val totp = field(1, secret) + field(2, "Example:alice@google.com".toByteArray()) + field(3, "Example".toByteArray()) +
+            number(4, 1) + number(5, 2) + number(6, 2)
+        val hotp = field(1, secret) + field(2, "counter".toByteArray()) + number(6, 1)
+        val noIssuer = field(1, secret) + field(2, "Site:bob".toByteArray()) + number(4, 2)
+        val payload = field(1, totp) + field(1, hotp) + field(1, noIssuer) + number(2, 1) + number(3, 2) + number(4, 1) + number(5, -7)
+        val link = "otpauth-migration://offline?data=" +
+            java.net.URLEncoder.encode(java.util.Base64.getEncoder().encodeToString(payload), "UTF-8")
+        val export = OrbitTotp.parseMigration(link)
+        assertEquals(2, export.accounts.size)
+        assertEquals(1, export.unsupported)
+        assertEquals(1, export.batchIndex)
+        assertEquals(2, export.batchSize)
+        assertEquals(-7, export.batchId)
+        assertEquals(OrbitTotp.Parsed("JBSWY3DPEHPK3PXP", "Example", "alice@google.com", OrbitTotp.Params("SHA1", 8, 30)),
+            export.accounts[0])
+        assertEquals(OrbitTotp.Parsed("JBSWY3DPEHPK3PXP", "Site", "bob", OrbitTotp.Params("SHA256", 6, 30)), export.accounts[1])
+        // Plus signs left unescaped still read.
+        assertEquals(2, OrbitTotp.parseMigration("otpauth-migration://offline?data=" +
+            java.util.Base64.getEncoder().encodeToString(payload)).accounts.size)
+        assertThrows(OrbitTotp.Invalid::class.java) { OrbitTotp.parseMigration("otpauth-migration://offline?data=AAAA%%") }
+        assertThrows(OrbitTotp.Invalid::class.java) { OrbitTotp.parseMigration("otpauth-migration://offline") }
+        assertEquals(true, OrbitTotp.holdsSecret(link))
+    }
+
+    @Test fun `base32 encode and sites`() {
+        assertEquals("JBSWY3DPEHPK3PXP", OrbitTotp.base32Encode("Hello!".toByteArray() +
+            byteArrayOf(0xde.toByte(), 0xad.toByte(), 0xbe.toByte(), 0xef.toByte())))
+        assertEquals(base32("12345678901234567890".toByteArray()), OrbitTotp.base32Encode("12345678901234567890".toByteArray()))
+        assertEquals(listOf("github.com", "accounts.google.com"),
+            OrbitTotp.siteHosts("https://www.github.com/login, accounts.google.com"))
+        assertEquals(emptyList<String>(), OrbitTotp.siteHosts(""))
+        assertNull(OrbitTotp.siteHosts("http://github.com"))
+        assertNull(OrbitTotp.siteHosts("github"))
+        assertNull(OrbitTotp.siteHosts("a.com b.com c.com d.com e.com f.com"))
+    }
+
+    @Test fun `copied keys are held back`() {
+        val normalized = "MFRGGZDFMZTWQ2LKNNWG23TPOBYXE43U"
+        assertEquals(false, OrbitTotp.holdsSecret(normalized))
+        OrbitTotp.rememberCopied(normalized)
+        assertEquals(true, OrbitTotp.holdsSecret(normalized.chunked(4).joinToString(" ").lowercase()))
+        assertEquals(false, OrbitTotp.holdsSecret("note: $normalized\nsecond line"))
+    }
 }

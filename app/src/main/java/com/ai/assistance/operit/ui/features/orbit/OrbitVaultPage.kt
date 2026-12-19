@@ -1,6 +1,8 @@
 package com.ai.assistance.operit.ui.features.orbit
 
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -106,6 +108,75 @@ internal fun OrbitVaultPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenEntry
     val list = remember(all, query) { query.trim().let { q -> if (q.isEmpty()) all else all?.filter { it.matches(q) } } }
     // A new password keeps the old one, so one user can have two rows; their save time tells them apart.
     val twins = remember(all) { all.orEmpty().groupingBy { Triple(it.kind, it.site, it.username) }.eachCount() }
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+    // Backup to a file sealed with the user's own password, for a new phone; restore from one.
+    // The password comes first, so a cancelled export leaves no empty file behind.
+    var askingExport by remember { mutableStateOf(false) }
+    var exportPassword by remember { mutableStateOf<CharArray?>(null) }
+    var restoreFrom by remember { mutableStateOf<ByteArray?>(null) }
+    var backupBusy by remember { mutableStateOf(false) }
+    var backupError by remember { mutableStateOf<String?>(null) }
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val password = exportPassword ?: run {
+            // The password is gone (the app was restarted meanwhile): the empty file is not left behind.
+            if (uri != null) scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri) }
+            }
+            return@rememberLauncherForActivityResult
+        }
+        exportPassword = null
+        if (uri == null) {
+            password.fill(' ')
+            return@rememberLauncherForActivityResult
+        }
+        backupBusy = true
+        val app = context.applicationContext
+        // Runs past the page: leaving it must not stop a backup halfway and leave a broken file.
+        backupScope.launch {
+            val ok = try {
+                val bytes = OrbitVault.exportBackup(app, orbit.id, password)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    checkNotNull(app.contentResolver.openOutputStream(uri, "wt")) { "No file" }.use { it.write(bytes) }
+                }
+                true
+            } catch (e: Exception) {
+                // A half-written file is not a backup; remove it where the provider allows.
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { android.provider.DocumentsContract.deleteDocument(app.contentResolver, uri) }
+                }
+                false
+            } finally {
+                password.fill(' ')
+                backupBusy = false
+            }
+            Toast.makeText(app, app.getString(if (ok) R.string.orbit_vault_backup_done else R.string.orbit_vault_backup_failed),
+                Toast.LENGTH_LONG).show()
+        }
+    }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        val buffer = input.readNBytesCompat(com.ai.assistance.operit.features.orbit.OrbitVaultBackup.MAX_BYTES + 1)
+                        buffer.takeIf { it.size <= com.ai.assistance.operit.features.orbit.OrbitVaultBackup.MAX_BYTES }
+                    }
+                }.getOrNull()?.takeIf { com.ai.assistance.operit.features.orbit.OrbitVaultBackup.isBackup(it) }
+            }
+            if (bytes == null) {
+                Toast.makeText(context, resources.getString(R.string.orbit_vault_restore_not_backup), Toast.LENGTH_LONG).show()
+            } else {
+                backupError = null
+                restoreFrom = bytes
+            }
+        }
+    }
+    val backupName = stringResource(R.string.orbit_vault_backup_file, orbit.name.ifBlank { "Orbit" })
+    val exportCheck = rememberOrbitDeviceCheck { ok -> if (ok) askingExport = true }
+    val exportCheckTitle = stringResource(R.string.orbit_vault_backup_title)
     LazyColumn(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
             .statusBarsPadding().navigationBarsPadding(),
@@ -143,6 +214,23 @@ internal fun OrbitVaultPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenEntry
                 }
             }
             Spacer(Modifier.height(16.dp))
+            FolderSlice(first = true, last = true) {
+                VaultActionRow("download", stringResource(R.string.orbit_vault_backup_row),
+                    stringResource(if (backupBusy && restoreFrom == null) R.string.orbit_vault_backup_working else R.string.orbit_vault_backup_row_desc)) {
+                    if (backupBusy) return@VaultActionRow
+                    // Taking every saved value off the phone asks for the same check as the app lock.
+                    if (com.ai.assistance.operit.features.orbit.OrbitAppLock.deviceSecure(context)) exportCheck(exportCheckTitle)
+                    else askingExport = true
+                }
+                HorizontalDivider(Modifier.padding(start = 70.dp, end = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                VaultActionRow("upload", stringResource(R.string.orbit_vault_restore_row), stringResource(R.string.orbit_vault_restore_row_desc)) {
+                    // A backup still being written shares the busy state; wait for it to finish first.
+                    if (backupBusy) return@VaultActionRow
+                    importer.launch(arrayOf("*/*"))
+                }
+            }
+            Spacer(Modifier.height(16.dp))
         }
         // The search shows once there is something to search.
         if (!all.isNullOrEmpty()) item(key = "search") {
@@ -177,6 +265,84 @@ internal fun OrbitVaultPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenEntry
                 }
             }
         }
+    }
+    if (askingExport) VaultBackupPasswordSheet(
+        restoring = false, busy = false, error = null,
+        onDismiss = { askingExport = false },
+        onConfirm = { password ->
+            askingExport = false
+            exportPassword?.fill(' ')
+            exportPassword = password
+            // Where to save comes next; the file is written once the user picks a place.
+            if (runCatching { exporter.launch(backupName) }.isFailure) {
+                password.fill(' ')
+                exportPassword = null
+                Toast.makeText(context, resources.getString(R.string.orbit_vault_backup_failed), Toast.LENGTH_LONG).show()
+            }
+        },
+    )
+    restoreFrom?.let { bytes ->
+        VaultBackupPasswordSheet(
+            restoring = true, busy = backupBusy, error = backupError,
+            onDismiss = { restoreFrom = null },
+            onConfirm = { password ->
+                backupBusy = true
+                scope.launch {
+                    try {
+                        val result = OrbitVault.importBackup(context, orbit.id, bytes, password)
+                        restoreFrom = null
+                        Toast.makeText(context, resources.getString(R.string.orbit_vault_restore_done, result.added, result.same, result.taken),
+                            Toast.LENGTH_LONG).show()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: com.ai.assistance.operit.features.orbit.OrbitVaultBackup.WrongPassword) {
+                        backupError = resources.getString(R.string.orbit_vault_restore_wrong)
+                    } catch (e: com.ai.assistance.operit.features.orbit.OrbitVaultBackup.NotBackup) {
+                        backupError = resources.getString(R.string.orbit_vault_restore_damaged)
+                    } catch (e: OrbitVault.VaultFull) {
+                        backupError = resources.getString(R.string.orbit_totp_import_full, OrbitVault.MAX_ENTRIES, e.room)
+                    } catch (e: Exception) {
+                        backupError = resources.getString(R.string.orbit_vault_restore_failed)
+                    } finally {
+                        password.fill(' ')
+                        backupBusy = false
+                    }
+                }
+            },
+        )
+    }
+}
+
+/** Vault backups being written; outlives the page so a backup is never cut off halfway. */
+private val backupScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
+
+/** Reads at most [limit] bytes, so an unexpectedly huge file is noticed without reading it all. */
+private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (out.size() < limit) {
+        val n = read(buffer, 0, minOf(buffer.size, limit - out.size()))
+        if (n < 0) break
+        out.write(buffer, 0, n)
+    }
+    return out.toByteArray()
+}
+
+@Composable
+private fun VaultActionRow(icon: String, title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(role = Role.Button, onClick = onClick)
+            .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        VaultIcon(icon, 40.dp, 20.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(orbitIcon("chevron-right"), contentDescription = null, modifier = Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -262,6 +428,7 @@ internal fun OrbitVaultEntryPage(
     val entry = loaded?.getOrNull()?.firstOrNull { it.id == entryId }
     var revealed by remember(entryId) { mutableStateOf(false) }
     var confirming by remember { mutableStateOf(false) }
+    var editingTotp by remember(entryId) { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     // Going back is off while a delete runs; a finished delete leaves by itself. [onBack] only
     // leaves while this page is on top, so it is safe to ask twice.
@@ -336,7 +503,7 @@ internal fun OrbitVaultEntryPage(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     TotpCode(entry, clock, large = false)
                                 }
-                                IconButton(onClick = { runCatching { OrbitVault.totpCode(entry).first }.getOrNull()?.let(::copy) }) {
+                                IconButton(onClick = { copyTotpCode(context, entry) }) {
                                     Icon(orbitIcon("copy"), contentDescription = stringResource(R.string.orbit_totp_copy),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
@@ -362,10 +529,10 @@ internal fun OrbitVaultEntryPage(
                                 }),
                                 value = if (revealed) entry.secret else "••••••••",
                                 monospace = revealed,
-                                // A two-step key is never copied: the clipboard can be read by others, Orbit's browser included.
-                                onCopy = if (entry.kind == OrbitVault.TOTP) null else ({ copy(entry.secret) }),
+                                // A two-step key is copied marked sensitive, and Orbit's browser will not read it back.
+                                onCopy = if (entry.kind == OrbitVault.TOTP) ({ copyTotpKey(context, entry) }) else ({ copy(entry.secret) }),
                                 copyLabel = stringResource(if (entry.isLogin()) R.string.orbit_vault_copy_password
-                                    else R.string.orbit_vault_copy_key),
+                                    else if (entry.kind == OrbitVault.TOTP) R.string.orbit_totp_copy_key else R.string.orbit_vault_copy_key),
                                 reveal = revealed,
                                 onToggleReveal = { revealed = !revealed },
                             )
@@ -436,12 +603,14 @@ internal fun OrbitVaultEntryPage(
                     else R.string.orbit_credential_edit_draft,
                     entry.site, entry.id,
                 )
-                // A two-step key is changed by adding it again; nothing to ask Orbit for.
-                if (entry.kind != OrbitVault.TOTP) Surface(
+                // A two-step key is edited right here; anything else is changed by Orbit with a card.
+                Surface(
                     shape = RoundedCornerShape(50),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
                     modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(50))
-                        .clickable(enabled = !deleting, role = Role.Button) { onDraft(draft) },
+                        .clickable(enabled = !deleting, role = Role.Button) {
+                            if (entry.kind == OrbitVault.TOTP) editingTotp = true else onDraft(draft)
+                        },
                 ) {
                     Text(
                         stringResource(R.string.orbit_vault_edit),
@@ -469,6 +638,9 @@ internal fun OrbitVaultEntryPage(
         }
     }
 
+    if (editingTotp && entry != null && entry.kind == OrbitVault.TOTP) {
+        OrbitTotpEditSheet(orbit, entry, onClose = { editingTotp = false })
+    }
     if (confirming && entry != null) {
         TaskConfirmSheet(
             icon = "trash-2",

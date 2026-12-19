@@ -2302,17 +2302,25 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
         val session = getSession(null) ?: return error(tool.name, "No active browser tab")
         val action = param(tool, "action")?.trim()?.lowercase(Locale.ROOT).orEmpty()
         fun shown(text: String) = if (text.length <= 4_000) text else text.take(4_000) + "\n... (${text.length - 4_000} more characters)"
-        // A two-step verification link carries its key, which stays with the user (see OrbitTotp).
-        fun twoStepLink(text: String) = text.contains("otpauth://", ignoreCase = true)
+        // A two-step setup link, an authenticator export or a key the user copied stays with the user (see OrbitTotp).
+        fun twoStepLink(text: String) = com.ai.assistance.operit.features.orbit.OrbitTotp.holdsSecret(text)
         // While the user adds a two-step key, the clipboard may hold it; it is not read until they are done.
         fun addingTwoStep() = com.ai.assistance.operit.features.orbit.OrbitTotp.adding.get() > 0
-        val hiddenLink = "(a two-step verification link, which is not shown; use orbit_vault totp_code for codes)"
+        val hiddenLink = "(a two-step verification key or link, which is not shown; use orbit_vault totp_code for codes)"
         runOnMainSync<Unit> { ensureSessionAttachedOnMain(session.id) }
         return when (action) {
             "read" -> {
                 val (selection, _) = readPageSelection(session.page)
                 val clip = if (addingTwoStep()) "(not read while the user adds a two-step verification key)"
-                    else readAndroidClipboard()?.let { if (twoStepLink(it)) hiddenLink else it }
+                    else readAndroidClipboardChecked().let { (text, sensitive) ->
+                        text?.let {
+                            when {
+                                twoStepLink(it) -> hiddenLink
+                                sensitive -> "(something marked sensitive, such as a password, which is not shown)"
+                                else -> it
+                            }
+                        }
+                    }
                 ok(
                     tool.name,
                     buildBrowserResponse(
@@ -2339,9 +2347,14 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
                 val text =
                     param(tool, "text")
                         ?: (if (addingTwoStep()) return error(tool.name, "The clipboard is not read while the user adds a " +
-                            "two-step verification key; pass text to paste, or try again once they are done.") else readAndroidClipboard())?.also {
-                            if (twoStepLink(it)) return error(tool.name, "The clipboard holds a two-step verification link, which is " +
-                                "not pasted for you. Use orbit_vault totp_code to get the current code.")
+                            "two-step verification key; pass text to paste, or try again once they are done.") else
+                            readAndroidClipboardChecked().let { (text, sensitive) ->
+                                if (text != null && sensitive) return error(tool.name, "The clipboard holds something marked " +
+                                    "sensitive (such as a password), which is not pasted for you. Use orbit_vault to fill saved values.")
+                                text
+                            })?.also {
+                            if (twoStepLink(it)) return error(tool.name, "The clipboard holds a two-step verification key or link, " +
+                                "which is not pasted for you. Use orbit_vault totp_code to get the current code.")
                         }
                         ?: return error(tool.name, "The clipboard is empty or cannot be read now; pass text to paste.")
                 val markers = captureActionMarkers(session)

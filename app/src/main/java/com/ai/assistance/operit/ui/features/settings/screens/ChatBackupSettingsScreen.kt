@@ -641,6 +641,15 @@ private fun ChatBackupSettingsContent() {
                 activeProfileName = activeProfileName
             )
         }
+        // The vault (passwords, keys, two-step keys) is sealed to this phone and never in these backups.
+        if (orbit) item(key = "orbit-vault-note") {
+            Text(
+                stringResource(R.string.orbit_backup_vault_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
         item {
             BackupFilesStatisticsCard(
                 chatBackupCount = chatBackupFileCount,

@@ -524,6 +524,20 @@ internal fun StandardBrowserSessionTools.readAndroidClipboard(): String? =
     }
 
 /**
+ * The clipboard's text and whether the app that put it there marked it sensitive (a password
+ * manager, or a two-step key copied in Orbit), both from one read, so it is not read out for the AI.
+ */
+internal fun StandardBrowserSessionTools.readAndroidClipboardChecked(): Pair<String?, Boolean> =
+    runOnMainSync {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        runCatching {
+            val clip = clipboard.primaryClip?.takeIf { it.itemCount > 0 } ?: return@runCatching Pair<String?, Boolean>(null, false)
+            val text = clip.getItemAt(0)?.coerceToText(context)?.toString()?.takeIf { it.isNotEmpty() }
+            Pair(text, clip.description?.extras?.getBoolean("android.content.extra.IS_SENSITIVE", false) == true)
+        }.getOrDefault(Pair(null, false))
+    }
+
+/**
  * Offers [text] to the page as a paste first, so pages with their own paste handling (code boxes
  * split into cells, rich editors) can take it. True means the page handled it itself.
  */

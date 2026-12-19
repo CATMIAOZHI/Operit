@@ -120,6 +120,7 @@ fun OrbitChatCard(source: String) {
             androidx.compose.runtime.key(source) { VerifiedVaultCard(source, card) }
         OrbitChatCards.IMAGE, OrbitChatCards.FILE -> AttachmentCard(card)
         OrbitChatCards.VAULT_TOTP_CODE -> key(source) { OrbitTotpCodeCard(card) }
+        OrbitChatCards.VAULT_TOTP_DELETE -> key(source) { OrbitTotpDeleteCard(card) }
         OrbitChatCards.TASK -> key(source) { TaskChatCard(card) }
         OrbitChatCards.APPROVAL -> OrbitApprovalCard(card)
         OrbitChatCards.PERMISSION -> OrbitPermissionCard(card)
@@ -136,6 +137,7 @@ fun OrbitChatCard(source: String) {
 private val inAppKinds = setOf(
     OrbitChatCards.VAULT_LOGIN, OrbitChatCards.VAULT_KEY, OrbitChatCards.VAULT_OAUTH, OrbitChatCards.VAULT_TOTP,
     OrbitChatCards.VAULT_TOTP_CODE,
+    OrbitChatCards.VAULT_TOTP_DELETE,
     OrbitChatCards.APPROVAL, OrbitChatCards.PERMISSION, OrbitChatCards.CHATGPT_LOGIN,
     OrbitChatCards.ACCOUNT_LOGIN, OrbitChatCards.SPEECH_SETTINGS, OrbitChatCards.WEIXIN_LOGIN,
     OrbitChatCards.DATA_EXPORT, OrbitChatCards.OPEN_PAGE, OrbitChatCards.TASK,
