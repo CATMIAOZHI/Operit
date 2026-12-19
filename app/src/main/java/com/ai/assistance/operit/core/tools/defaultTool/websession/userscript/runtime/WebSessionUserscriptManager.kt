@@ -1633,7 +1633,9 @@ internal class WebSessionUserscriptManager(
             runCatching {
                 when (action) {
                     "get_state" -> {
-                        val muted = binding.page.isAudioMuted() ?: false
+                        // The page's own choice: being kept quiet in the background is not its doing.
+                        val muted = com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserAudioMute
+                            .choice(sessionId, binding.page) ?: false
                         audioMuteStates[sessionId] = muted
                         postRpcSuccess(
                             replyProxy,
@@ -1643,7 +1645,8 @@ internal class WebSessionUserscriptManager(
                     }
                     "set_mute" -> {
                         val muted = payload.optBoolean("muted", false)
-                        binding.page.setAudioMuted(muted)
+                        com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserAudioMute
+                            .choose(sessionId, binding.page, muted)
                         audioMuteStates[sessionId] = muted
                         dispatchHostEvent(
                             sessionId,

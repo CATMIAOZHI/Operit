@@ -791,8 +791,122 @@ internal fun StandardBrowserSessionTools.setExpandedOnMain(
     if (!wasPendingOwn) {
         keepActiveWebViewRunningOnMain(expanded)
     }
+    syncBackgroundMuteOnMain()
+    if (!expanded) scheduleIdleRestOnMain()
     if (expanded && syncUi) {
         refreshSessionUiOnMain()
+    }
+}
+
+/** How long a page nobody looks at runs on before it is told it is in the background. */
+private const val IDLE_REST_DELAY_MS = 30_000L
+/** The pending look at idle pages. Main thread. */
+private var idleRestCheck: Runnable? = null
+
+/**
+ * Main thread. In [IDLE_REST_DELAY_MS], tells the user's own pages nobody looks at that they are in
+ * the background, so Chromium slows them down, and freezes them when idle, as it does a tab left
+ * behind. Each call starts the wait again. Showing a page or an AI action on it wakes it.
+ */
+internal fun StandardBrowserSessionTools.scheduleIdleRestOnMain() {
+    idleRestCheck?.let(StandardBrowserSessionTools.mainHandler::removeCallbacks)
+    val check = Runnable {
+        idleRestCheck = null
+        restIdlePagesOnMain()
+    }
+    idleRestCheck = check
+    StandardBrowserSessionTools.mainHandler.postDelayed(check, IDLE_REST_DELAY_MS)
+}
+
+private fun StandardBrowserSessionTools.restIdlePagesOnMain() {
+    // An AI action may be on any of them: look again once it is done.
+    if (!com.ai.assistance.operit.features.orbit.OrbitBrowserControl.idle()) return scheduleIdleRestOnMain()
+    val shown = StandardBrowserSessionTools.activeSessionId
+        .takeIf { StandardBrowserSessionTools.browserHost?.isExpanded() == true }
+    var busy = false
+    for (session in StandardBrowserSessionTools.sessions.values) {
+        // Orbit's task pages rest by their own rules (OrbitBrowserWatch).
+        if (session.browserTaskId != null || session.id == shown) continue
+        val page = session.page as? EngineBrowserPage ?: continue
+        if (page.backgroundRest) continue
+        // Loading (a form being sent, say), waiting on a dialog, playing, recording or downloading.
+        if (session.isLoading || session.pendingDialog != null || page.keepsRunning) {
+            busy = true
+            continue
+        }
+        page.setBackgroundRest(true)
+    }
+    if (busy) scheduleIdleRestOnMain()
+}
+
+/**
+ * Wakes the resting pages the current AI call may act on, before it acts: most actions wake the
+ * page they use anyway, but not all (DevTools calls, dialogs). Call off the main thread, in the call.
+ */
+internal fun StandardBrowserSessionTools.wakeRestingPagesForCall() {
+    // Looked at on the main thread, always: a rest check already running there finishes first,
+    // and a later one sees this call under way. The caller's scope lives on this thread.
+    val scope = BrowserProfiles.currentScope()
+    val task = BrowserTaskScope.current()
+    runOnMainSync<Unit> {
+        StandardBrowserSessionTools.sessions.values.forEach { session ->
+            val page = session.page as? EngineBrowserPage ?: return@forEach
+            if (page.backgroundRest && BrowserTaskScope.canAccess(scope, task, session.profileName, session.browserTaskId)) {
+                page.setBackgroundRest(false)
+            }
+        }
+    }
+}
+
+/**
+ * Main thread. Orbit's own pages (a task's) make no sound while nobody looks at them, so a page it
+ * opens in the background never plays out loud; once the user watches it, its sound comes back.
+ * The user's own pages are left alone, and a page muted by choice stays muted (see [BrowserAudioMute]).
+ */
+internal fun StandardBrowserSessionTools.syncBackgroundMuteOnMain() {
+    val sessions = StandardBrowserSessionTools.sessions
+    BrowserAudioMute.retain(sessions.keys)
+    val shown = StandardBrowserSessionTools.activeSessionId
+        .takeIf { StandardBrowserSessionTools.browserHost?.isExpanded() == true }
+    for (session in sessions.values) {
+        if (session.browserTaskId == null) continue
+        runCatching { BrowserAudioMute.keepQuiet(session.id, session.page, session.id != shown) }
+    }
+}
+
+/**
+ * The one place a tab's mute is set, so the two reasons to mute do not undo each other: the page's
+ * own choice (a userscript's) and keeping Orbit's pages quiet in the background. The tab is muted
+ * while either holds. Main thread.
+ */
+internal object BrowserAudioMute {
+    /** Orbit's pages kept quiet because nobody watches them. */
+    private val quiet = HashSet<String>()
+    /** Each page's own choice, once known. */
+    private val chosen = HashMap<String, Boolean>()
+
+    /** The page's own choice, apart from being kept quiet; null when the tab cannot be muted. */
+    fun choice(id: String, page: BrowserPage): Boolean? =
+        chosen[id] ?: page.isAudioMuted()?.let { it && id !in quiet }
+
+    /** The page (a userscript) chooses to be muted or not; kept quiet in the background, it stays silent. */
+    fun choose(id: String, page: BrowserPage, muted: Boolean): Boolean {
+        chosen[id] = muted
+        return page.setAudioMuted(muted || id in quiet)
+    }
+
+    fun keepQuiet(id: String, page: BrowserPage, quietNow: Boolean) {
+        if (quietNow == (id in quiet)) return
+        val own = choice(id, page) ?: return
+        // Remembered before the tab is muted for the background, which would hide it.
+        chosen[id] = own
+        if (quietNow) quiet += id else quiet -= id
+        page.setAudioMuted(own || quietNow)
+    }
+
+    fun retain(ids: Set<String>) {
+        quiet.retainAll(ids)
+        chosen.keys.retainAll(ids)
     }
 }
 
@@ -831,6 +945,8 @@ internal fun StandardBrowserSessionTools.createSessionTabOnMain(
 ): BrowserToolSession {
     val session = createSessionOnMain(appContext, sessionId, sessionName, customUserAgent)
     StandardBrowserSessionTools.sessions[sessionId] = session
+    // Orbit's page opened in the background is quiet before it plays anything.
+    syncBackgroundMuteOnMain()
     addSessionOrder(sessionId)
     ensureOverlayOnMain(appContext)
     navigateSessionOnMain(session, initialUrl)
@@ -1095,6 +1211,8 @@ private fun ownWindowAllows(sessionId: String): Boolean {
 internal fun StandardBrowserSessionTools.syncProjectedBrowserStateOnMain() {
     // The overlay always shows every tab, whoever's call is running.
     BrowserProfiles.withScope(null) { BrowserTaskScope.withScope(null) { syncProjectedBrowserStateUnscoped() } }
+    // Which page shows may have changed: Orbit's pages nobody watches go quiet, the watched one speaks.
+    syncBackgroundMuteOnMain()
 }
 
 private fun StandardBrowserSessionTools.syncProjectedBrowserStateUnscoped() {

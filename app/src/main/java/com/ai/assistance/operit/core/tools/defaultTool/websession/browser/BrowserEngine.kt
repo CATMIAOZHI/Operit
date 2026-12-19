@@ -76,6 +76,19 @@ internal interface EngineBrowserPage : BrowserPage {
     fun endFrameCapture()
     /** An ancestor's alpha changed without a window/visibility callback. Main thread. */
     fun refreshFrameVisibility()
+    /**
+     * Whether the page was told it is in the background while nobody looks at it (see
+     * [setBackgroundRest]). Read from any thread.
+     */
+    val backgroundRest: Boolean
+    /**
+     * Tells the page it is in the background (true) or wakes it (false), as Chromium does with a
+     * tab left behind: its timers slow down and, idle a while, it may freeze. Its media is left
+     * alone. [onResume] wakes it too. Main thread.
+     */
+    fun setBackgroundRest(rest: Boolean)
+    /** The page plays media, records from the microphone or camera, or writes a download of its own. Main thread. */
+    val keepsRunning: Boolean
     /** An engine popup is drawn separately from DevTools' page surface. */
     val hasPopupOverlay: Boolean
 

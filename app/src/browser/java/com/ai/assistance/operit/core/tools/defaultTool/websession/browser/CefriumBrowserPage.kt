@@ -20,6 +20,7 @@ import com.cefrium.CefriumFileChooserCallback
 import com.cefrium.CefriumFileChooserParams
 import com.cefrium.CefriumJsDialogType
 import com.cefrium.CefriumLoadError
+import com.cefrium.CefriumMediaSessionListener
 import com.cefrium.CefriumNavigationClient
 import com.cefrium.CefriumNavigationRequest
 import com.cefrium.CefriumPermission
@@ -138,6 +139,11 @@ internal class CefriumBrowserPage private constructor(
         browser.setNavigationClient(navigationClient())
         browser.setChromeClient(chromeClient())
         browser.setDownloadClient(downloadClient())
+        // Playing media keeps the page from being put to rest in the background.
+        browser.setMediaSessionListener(object : CefriumMediaSessionListener {
+            override fun onStateChanged(controllable: Boolean, paused: Boolean) =
+                onMain { mediaPlaying = controllable && !paused }
+        })
         // No request interceptor until the tab has request rules (interceptsRequests).
         browser.setDevToolsEventListener { method, params -> devTools.eventListener?.invoke(method, params) }
         // Every page may call, sandboxed ones too: the app's script objects (async results, text
@@ -627,15 +633,29 @@ internal class CefriumBrowserPage private constructor(
 
     private var screenshotUsers = 0
     private var paused = false
+    @Volatile override var backgroundRest = false
+        private set
+    private var mediaPlaying = false
+    private var mediaCapture = false
+    override val keepsRunning get() = mediaPlaying || mediaCapture || engineDownloads.isNotEmpty()
 
     override fun beginScreenshot() {
         check(!closed) { "The tab is closed" }
-        if (paused && screenshotUsers == 0) browser.setPageVisible(true)
+        if ((paused || backgroundRest) && screenshotUsers == 0) browser.setPageVisible(true)
         screenshotUsers++
     }
 
     override fun endScreenshot() {
-        if (--screenshotUsers == 0 && !closed && paused) browser.setPageVisible(false)
+        if (--screenshotUsers == 0 && !closed && (paused || backgroundRest)) browser.setPageVisible(false)
+    }
+
+    override fun setBackgroundRest(rest: Boolean) {
+        if (closed || rest == backgroundRest) return
+        backgroundRest = rest
+        // A paused page is hidden already, and a screenshot keeps it shown until it is done.
+        if (paused || screenshotUsers > 0) return
+        browser.setPageVisible(!rest)
+        if (!rest) view.requestVisibleFrame()
     }
 
     override fun beginFrameCapture() = view.beginFrameCapture()
@@ -652,16 +672,18 @@ internal class CefriumBrowserPage private constructor(
 
     override fun onResume() {
         if (closed) return
-        val wasPaused = paused
+        val wasAsleep = paused || backgroundRest
         paused = false
+        backgroundRest = false
         browser.setPageVisible(true)
         browser.resumeMedia()
-        if (wasPaused) view.requestVisibleFrame()
+        if (wasAsleep) view.requestVisibleFrame()
     }
 
     /** The page is on screen: one left asleep (paused for the background) wakes, as being shown should have done. */
     internal fun wakeForScreen() {
-        if (!closed && paused) onResume()
+        if (closed) return
+        if (paused) onResume() else setBackgroundRest(false)
     }
 
     override fun destroy() {
@@ -883,6 +905,10 @@ internal class CefriumBrowserPage private constructor(
 
     private fun chromeClient() =
         object : CefriumChromeClient {
+            // Recording from the microphone or camera (a call, say) keeps the page from resting.
+            override fun onMediaAccessChanged(browser: CefriumBrowser, hasAudio: Boolean, hasVideo: Boolean) =
+                onMain { mediaCapture = hasAudio || hasVideo }
+
             override fun onTitleChanged(browser: CefriumBrowser, title: String) {
                 events?.onTitleChanged(title)
             }

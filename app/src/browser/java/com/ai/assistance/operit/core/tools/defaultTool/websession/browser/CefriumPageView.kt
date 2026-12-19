@@ -94,6 +94,8 @@ internal class CefriumPageView(context: Context, private val page: CefriumBrowse
         wasSeen = seen
         stopFrameRetry()
         if (seen) {
+            // Back on screen: a page told it was in the background wakes.
+            if (page.backgroundRest) page.setBackgroundRest(false)
             page.devTools.requestFrame()
             // Shown again by a parent's alpha, the view may not redraw: the retry starts here too.
             if (frame == null) scheduleFrameRetry()
