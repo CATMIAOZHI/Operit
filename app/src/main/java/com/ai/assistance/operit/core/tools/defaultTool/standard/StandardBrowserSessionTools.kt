@@ -363,7 +363,10 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
                 }
                 "browser_permissions" -> return@withScope browserPermissions(tool)
             }
-            com.ai.assistance.operit.features.orbit.OrbitBrowserControl.aiCall(BrowserProfiles.callerChatId(tool)) { when (tool.name) {
+            try { com.ai.assistance.operit.features.orbit.OrbitBrowserControl.aiCall(BrowserProfiles.callerChatId(tool)) {
+            // A page resting in the background wakes before the action; it rests again a while after the last one.
+            wakeRestingPagesForCall()
+            when (tool.name) {
                 "browser_click" -> browserClick(tool)
                 "browser_close" -> browserClose(tool)
                 "browser_close_all" -> browserCloseAll(tool)
@@ -390,7 +393,7 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
                 "browser_devtools" -> browserDevtools(tool)
                 "browser_clipboard" -> browserClipboard(tool)
                 else -> error(tool.name, "Unsupported browser session tool: ${tool.name}")
-            } }
+            } } } finally { mainHandler.post { scheduleIdleRestOnMain() } }
             }
         } catch (e: Exception) {
             AppLogger.e(TAG, "Tool execution failed: ${tool.name}", e)
