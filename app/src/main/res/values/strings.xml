@@ -9559,6 +9559,13 @@
     <string name="orbit_profile_tab_schedules">定时</string>
     <string name="orbit_profile_tab_identity">身份</string>
     <string name="orbit_profile_status_online">在线</string>
+    <string name="orbit_restart_button">重启</string>
+    <string name="orbit_restart_working">正在重启</string>
+    <string name="orbit_restart_title">重启 %1$s？</string>
+    <string name="orbit_restart_message">正在做的事会停下，聊天记录和记忆都会保留。</string>
+    <string name="orbit_restart_confirm">重启</string>
+    <string name="orbit_restart_done">已重新启动，可以继续聊天了</string>
+    <string name="orbit_restart_partial">还有些工作没能停下来，请稍后再试</string>
     <string name="orbit_profile_status_busy">正在忙</string>
     <string name="orbit_profile_today">今天</string>
     <string name="orbit_profile_yesterday">昨天</string>

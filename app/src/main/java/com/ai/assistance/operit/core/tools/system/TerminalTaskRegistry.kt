@@ -180,4 +180,15 @@ internal class TerminalTaskRegistry(
         withTimeoutOrNull(10_000L) { run.done.await() }
         return poll(owner, id, 0)
     }
+
+    /** Cancels every run still going that a chat [owned] started; true once all of them ended. */
+    suspend fun cancelOwned(owned: (String) -> Boolean): Boolean {
+        val going = synchronized(this) {
+            runs.values.filter { run -> run.owner?.let(owned) == true && !run.done.isCompleted }.onEach {
+                if (it.status == "running") it.status = "cancelling"
+            }
+        }
+        going.forEach { it.job.cancel() }
+        return withTimeoutOrNull(10_000L) { going.forEach { it.done.await() } } != null
+    }
 }

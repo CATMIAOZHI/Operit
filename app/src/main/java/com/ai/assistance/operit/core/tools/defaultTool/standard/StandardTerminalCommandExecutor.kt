@@ -144,6 +144,40 @@ class StandardTerminalCommandExecutor(private val context: Context) {
             if (!open) sessionOwners.remove(sessionId)
             return open
         }
+
+        /**
+         * Sessions whose start failed and whose shell had not exited yet when it gave up, by the
+         * chat that asked for them: nothing else would end them, so restarting that chat's Orbit does.
+         */
+        private val stuckSessions = ConcurrentHashMap<String, String>()
+
+        /**
+         * Restarting an Orbit: stops the terminal runs its chats ([owned]) started and closes the
+         * sessions they made, stuck starts included. The next call opens a fresh session. True once
+         * every run ended and every session's shell exited in time.
+         */
+        suspend fun resetOwned(context: Context, owned: (String) -> Boolean): Boolean = coroutineScope {
+            // Runs and sessions together: a run may only end once its session's shell is gone.
+            val runs = async { taskRegistry.cancelOwned(owned) }
+            val terminal = Terminal.getInstance(context)
+            val sessions = (sessionOwners.entries + stuckSessions.entries)
+                .filter { owned(it.value) }.map { it.key }.distinct()
+            var closed = true
+            for (id in sessions) {
+                // One the user took over is theirs now and stays open.
+                when (terminal.closeSessionUnlessAttachedAndAwait(id, 5_000L)) {
+                    true -> { forget(id); stuckSessions.remove(id) }
+                    false -> {
+                        closed = false
+                        AppLogger.w("TerminalCommandExecutor", "Session $id did not exit in time while restarting its Orbit")
+                    }
+                    null -> { forget(id); stuckSessions.remove(id) }
+                }
+            }
+            val runsEnded = runs.await()
+            if (!runsEnded) AppLogger.w("TerminalCommandExecutor", "Terminal runs did not end in time while restarting their Orbit")
+            runsEnded && closed
+        }
     }
 
     /**
@@ -282,6 +316,11 @@ class StandardTerminalCommandExecutor(private val context: Context) {
                     )
                 )
             } catch (e: Exception) {
+                // A start that gave up with its shell still running: remembered for the chat's Orbit to end.
+                (e as? com.ai.assistance.operit.terminal.TerminalSessionCleanupPendingException)?.let { stuck ->
+                    com.ai.assistance.operit.api.chat.enhance.ToolExecutionManager.currentToolRuntimeContext()
+                        ?.callerChatId?.takeIf { it.isNotBlank() }?.let { stuckSessions[stuck.sessionId] = it }
+                }
                 AppLogger.e(TAG, "创建或获取终端会话时出错", e)
                 ToolResult(
                     toolName = tool.name,

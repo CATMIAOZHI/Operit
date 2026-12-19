@@ -930,17 +930,34 @@ internal object OrbitBrowserWatch {
     }
 
     /** Closes a finished task's page: control goes back without telling anyone, and no reply is stopped. */
-    private fun closeFinished(work: Work) {
+    private fun closeFinished(work: Work): kotlinx.coroutines.Job {
         if (work.control != Control.NONE) OrbitBrowserControl.handBack(ownerId(work.executorChatId), work.executorChatId, null)
         change(work.executorChatId) { it.copy(stopping = true, control = Control.NONE) }
         if (_watching.value == work.executorChatId) unwatch()
-        scope.launch {
+        return scope.launch {
             // Same end as stop(): wait out any call in flight, then close on the UI thread.
             while (!OrbitBrowserControl.idle(work.executorChatId)) delay(150)
             withContext(Dispatchers.Main) {
                 if (showsOnly(work.executorChatId)) runCatching { StandardBrowserSessionTools(app).setExpandedOnMain(false) }
                 closePages(work.executorChatId)
                 change(work.executorChatId) { null }
+            }
+        }
+    }
+
+    /**
+     * Restarting Orbit [orbitId]: its browser work ends without waking it. Calls waiting for the
+     * user end, control comes back, and its task pages close once no call uses them (the restart
+     * stops the replies and agents behind them). The user's own pages stay. Join the jobs to wait.
+     */
+    fun stopForRestart(orbitId: String): List<kotlinx.coroutines.Job> {
+        val english = LocaleUtils.usesEnglishPrompt(app)
+        return _works.value.values.filter { it.orbitId == orbitId && !it.stopping }.map { work ->
+            val cancelled = !work.finished
+            if (cancelled) OrbitBrowserControl.cancelTask(work.executorChatId, OrbitBrowserNotice.stoppedCall(english))
+            // The note is only for calls that were waiting; once they are gone the next call starts clean.
+            closeFinished(work).also { job ->
+                if (cancelled) job.invokeOnCompletion { OrbitBrowserControl.clearNotice(work.executorChatId) }
             }
         }
     }

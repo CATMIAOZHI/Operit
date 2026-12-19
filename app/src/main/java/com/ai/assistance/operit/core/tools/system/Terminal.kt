@@ -129,6 +129,10 @@ class Terminal internal constructor(private val terminalManager: TerminalManager
     suspend fun closeSessionAndAwait(sessionId: String, timeoutMs: Long): Boolean =
         terminalManager.closeSessionAndAwait(sessionId, timeoutMs)
 
+    /** Closes [sessionId] unless the user took it over (null, left open); see TerminalManager. */
+    suspend fun closeSessionUnlessAttachedAndAwait(sessionId: String, timeoutMs: Long): Boolean? =
+        terminalManager.closeSessionUnlessAttachedAndAwait(sessionId, timeoutMs)
+
     suspend fun closeSessionWithOutcomeAndAwait(
         sessionId: String,
         timeoutMs: Long,

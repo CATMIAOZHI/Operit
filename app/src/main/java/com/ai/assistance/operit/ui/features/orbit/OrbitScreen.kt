@@ -1696,6 +1696,7 @@ private fun OrbitChatPage(
                         onOpenFiles = { push(OrbitSubPage.FILES) },
                         developerMode = settings.developerMode,
                         onDraft = ::draftToChat,
+                        onBeforeRestart = { orbit.talkChatIds.forEach(chatViewModel::holdPendingQueue) },
                         onOpenRawChat = {
                             // The chat drawn as a normal Operit chat, over the profile it goes back to.
                             tab = OrbitTab.CHAT

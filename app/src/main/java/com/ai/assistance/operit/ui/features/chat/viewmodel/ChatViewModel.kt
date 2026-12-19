@@ -2590,6 +2590,12 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     fun takeNextPendingQueueAutoDequeue(chatId: String): PendingQueueMessageItem? =
         pendingMessageQueueStore.takeNextAutoDequeue(chatId)
 
+    /** Messages queued in [chatId] stay queued when its reply stops now (Orbit restarting), instead of being sent. */
+    fun holdPendingQueue(chatId: String) {
+        // Only a reply that is about to stop would send them; an idle chat sends nothing on its own.
+        if (isChatBusy(chatId)) pendingMessageQueueStore.suppressNextAutoDequeue(chatId)
+    }
+
     fun isPendingQueueTargetBusy(chatId: String): Boolean = isChatBusy(chatId)
 
     /**
