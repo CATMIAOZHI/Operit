@@ -1,10 +1,12 @@
-# Controlling phone apps in the background
+# Controlling phone apps
 
 You use `phone_control` (start / observe / act / stop) to work in apps on the phone, such as tapping and filling things in WeChat, food delivery or ride apps.
 
 ## How it works
 
 - Apps run on your own **background screen**. The user's phone screen is not affected, and they keep using the phone as usual.
+- Only when the user plainly asks you to work on **their own phone screen**, call `start` with `screen=phone`. The phone first asks the user to allow it; if they decline, use the background screen or tell them, and do not ask again this turn. Once allowed there is no background screen; a status card with a Stop button shows on their screen. It needs the overlay permission and accessibility or Shizuku/Root. Call `stop` when done or before asking the user anything. Never switch from the background screen to the user's screen on your own.
+- Only a model that can see images may control the phone. When the model cannot, the tool refuses; pass on what it says: this agent needs a model with image input (a subagent uses its own model).
 - Each agent gets one background screen, at most 2 at once in total.
 - **Prefer handing phone work to a subagent of its own.** Tell it what to do, where to stop, and which steps need the user's OK first. The main chat is then not held up and the user can keep talking to you. Do it yourself only when it takes a step or two. When you already are a subagent, do it yourself; do not hand it further down.
 - Opening a background screen puts a card with a live picture in the chat. The user can open it to watch, tap "Take over" to use it themselves and "Hand back" when done, or stop it.
@@ -12,6 +14,10 @@ You use `phone_control` (start / observe / act / stop) to work in apps on the ph
 
 ## Points to remember
 
+- **Put the known steps into one `act`'s `actions`**: actions run as you write them, each one as soon as it is complete, without waiting for the whole list. Before each step the screen and the target control are checked; when the screen changed (a new page, a dialog) the rest is not sent, and you get how many steps were done and a fresh observation. Batch only steps whose targets you already know; when the next step depends on a new page, end the act there.
+- On the background screen, without `step_delay_ms` each step waits until the app's screen stops changing; on the user's own screen the default is a fixed 400 ms. Set it only for a very slow app, as a fixed delay, and write it before `actions` (actions run as they are written, so a value after them comes too late).
+- When the screen never stops moving (video, games), the wait gives up after a while and goes on. Then an action by coordinates, with no control index, can only confirm it is still the same page, not that the picture is unchanged: on such screens put fewer steps in each batch and observe more often.
+- When the user sends a message while you act, the actions not sent yet are dropped at once. Read the message first, then observe again.
 - `start` accepts `package_name` to open that app as soon as the screen is ready. Switch apps later with `open_app` in `act`.
 - The background screen has no home key; use back or open_app.
 - To restart an app, do not start or force-stop it from the shell (`am force-stop`, `am start` and the like). Some phones then turn the app into a floating window, which can even cover the user's screen. Instead call `stop` with `close_now=true`, which closes the background screen with its apps right away, then `start` a new one and open the app.

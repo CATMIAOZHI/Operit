@@ -31,7 +31,9 @@ import kotlinx.coroutines.sync.Mutex
 
 /**
  * Outside Orbit, foreground control is owned by a main-agent turn and no virtual display is used.
- * Orbit (and its subagents) control apps on a background screen instead: [PhoneBackgroundControl].
+ * Orbit (and its subagents) control apps on a background screen ([PhoneBackgroundControl]), or on
+ * the user's own screen when the user asked for it (start with screen=phone). In Orbit only a model
+ * that can see images may control the phone.
  */
 object PhoneControlTools {
     const val PACKAGE_NAME = "phone_control"
@@ -75,7 +77,11 @@ object PhoneControlTools {
     }
 
     fun registerTurn(turn: String?) { turn?.let { lease.register(it) } }
-    fun finishTurn(turn: String?) { turn?.let { lease.finish(it)?.let { ended -> cleanup(ended.id) } } }
+    fun finishTurn(turn: String?) {
+        turn ?: return
+        PhoneActStreams.finishTurn(turn)
+        lease.finish(turn)?.let { ended -> cleanup(ended.id) }
+    }
 
     private fun cleanup(id: String) {
         operationJob?.takeIf { it.first == id }?.second?.cancel()
@@ -103,9 +109,16 @@ object PhoneControlTools {
         return "Use phone_control:start/observe/act/stop from the main agent. Legacy UI tools are retired."
     }
 
-    private fun owner(): PhoneControlLease.Owner {
+    /** Said to the model when its model cannot see images; it passes this on to the user. */
+    const val NEEDS_VISION =
+        "Not started: this agent's model cannot see images, and Orbit only controls the phone with a model that can. " +
+            "Do not try again. Tell the user that phone control needs a model with image input for this agent " +
+            "(a subagent uses its own model), chosen in Orbit's model settings."
+
+    private fun owner(orbit: Boolean = false): PhoneControlLease.Owner {
         val runtime = checkNotNull(ToolExecutionManager.currentToolRuntimeContext()) { "A main-agent turn is required." }
-        check(!runtime.isSubagent) { "Phone control is available only to the main agent." }
+        // Orbit hands phone work to subagents; elsewhere only the main agent controls the screen.
+        check(orbit || !runtime.isSubagent) { "Phone control is available only to the main agent." }
         return PhoneControlLease.Owner(
             checkNotNull(runtime.callerChatId) { "Conversation identity is missing." },
             checkNotNull(runtime.timingScopeId) { "Turn identity is missing." }
@@ -116,18 +129,43 @@ object PhoneControlTools {
         // act owns bounded batch and observation phases so its timeout can report partial input.
         if (tool.name == "phone_control:act") coroutineScope { block() } else withTimeout(45_000) { block() }
 
-    suspend fun execute(context: Context, tool: AITool): ToolResult {
+    /**
+     * Runs one phone tool. [streamed] carries act's actions while the model still writes them (see
+     * [PhoneActTap]); the finished act call then collects that run's result instead of acting again.
+     */
+    suspend fun execute(context: Context, tool: AITool, streamed: PhoneActionRows? = null): ToolResult {
         return try {
             check(packageAvailable) { "Enable and load the phone_control package first." }
-            // Orbit never drives the user's own screen: its apps run on a background screen.
-            com.ai.assistance.operit.features.orbit.OrbitBrowserWatch.caller()?.let { caller ->
-                return if (tool.name == "phone_control:act") PhoneBackgroundControl.execute(context, tool, caller)
-                else withTimeoutOrNull(90_000) { PhoneBackgroundControl.execute(context, tool, caller) }
-                    ?: ToolResult(toolName = tool.name, success = false, result = StringResultData(""),
-                        error = "The background screen did not answer in time. Observe again, or stop it.")
-            }
-            val owner = owner()
             val args = tool.parameters.associate { it.name to it.value }
+            if (tool.name == "phone_control:act" && streamed == null) {
+                val runtime = ToolExecutionManager.currentToolRuntimeContext()
+                PhoneActStreams.claim(args, runtime?.timingScopeId, runtime?.callerChatId)?.let { return it.copy(toolName = tool.name) }
+            }
+            // Orbit's apps run on a background screen, unless the user asked it to use their own screen.
+            val orbit = com.ai.assistance.operit.features.orbit.OrbitBrowserWatch.caller()
+            if (orbit != null) {
+                if (tool.name != "phone_control:stop" &&
+                    ToolExecutionManager.currentToolRuntimeContext()?.parentModelSupportsVision != true) {
+                    return ToolResult(toolName = tool.name, success = false, result = StringResultData(""), error = NEEDS_VISION)
+                }
+                val foreground = if (tool.name == "phone_control:start") args["screen"] == "phone"
+                    else args["session_id"] != null && lease.active()?.id == args["session_id"]
+                // The model asking is not enough to take the user's own screen: the user says yes on it.
+                if (foreground && tool.name == "phone_control:start" &&
+                    !com.ai.assistance.operit.core.tools.AIToolHandler.getInstance(context).getToolPermissionSystem()
+                        .requestExplicitApproval(tool, context.getString(R.string.phone_control_own_screen_ask), null)) {
+                    return ToolResult(toolName = tool.name, success = false, result = StringResultData(""),
+                        error = "The user did not allow using their own phone screen. Do not ask again in this turn; " +
+                            "use the background screen (start without screen=phone), or tell the user.")
+                }
+                if (!foreground) {
+                    return if (tool.name == "phone_control:act") PhoneBackgroundControl.execute(context, tool, orbit, streamed)
+                    else withTimeoutOrNull(90_000) { PhoneBackgroundControl.execute(context, tool, orbit) }
+                        ?: ToolResult(toolName = tool.name, success = false, result = StringResultData(""),
+                            error = "The background screen did not answer in time. Observe again, or stop it.")
+                }
+            }
+            val owner = owner(orbit != null)
             if (tool.name == "phone_control:stop") {
                 val id = args.required("session_id")
                 lease.requireSession(owner, id)
@@ -184,7 +222,7 @@ object PhoneControlTools {
                         operationJob = id to currentCoroutineContext().job
                         when (tool.name) {
                             "phone_control:observe" -> observe(context, tool, owner, id, args["mode"] ?: "both")
-                            "phone_control:act" -> act(context, tool, owner, id, args)
+                            "phone_control:act" -> act(context, tool, owner, id, args, streamed)
                             else -> error("Unknown phone tool.")
                         }
                     }
@@ -365,24 +403,26 @@ object PhoneControlTools {
     }
 
     private suspend fun act(context: Context, tool: AITool, owner: PhoneControlLease.Owner, id: String,
-        args: Map<String, String>): ToolResult {
+        args: Map<String, String>, streamed: PhoneActionRows?): ToolResult {
         val token = args.required("observation_id")
         val prior = observation?.takeIf { it.session == id && it.token == token }
             ?: error("Observe the screen again before acting.")
-        val actions = PhoneControlBatch.actions(args)
+        val rows = streamed ?: PhoneActionRows.of(PhoneControlBatch.actions(args))
         val stepDelay = (args["step_delay_ms"]?.toLong() ?: 400L).also {
             require(it in 250L..2000L) { "step_delay_ms must be 250..2000." }
         }
-        val postMode = args["post_observe"] ?: "auto"
-        require(postMode in setOf("auto", "none", "accessibility", "screenshot", "both")) { "Invalid post_observe mode." }
-        if (postMode == "both" || postMode == "screenshot") {
-            check(ToolExecutionManager.currentToolRuntimeContext()?.parentModelSupportsVision == true) {
-                "This model cannot view images. Use post_observe=accessibility or none."
+        val postModes = setOf("auto", "none", "accessibility", "screenshot", "both")
+        val vision = ToolExecutionManager.currentToolRuntimeContext()?.parentModelSupportsVision == true
+        if (streamed == null) {
+            val postMode = args["post_observe"] ?: "auto"
+            require(postMode in postModes) { "Invalid post_observe mode." }
+            if (postMode == "both" || postMode == "screenshot") {
+                check(vision) { "This model cannot view images. Use post_observe=accessibility or none." }
             }
         }
         data class Prepared(val action: String, var input: AITool, var points: List<Pair<Int, Int>>,
             val target: PhoneControlElement?, val packageName: String?, val relocate: Boolean)
-        val prepared = actions.map { row ->
+        fun prepare(row: Map<String, String>): Prepared {
             val action = row.required("action")
             require(action in setOf("tap", "long_press", "swipe", "type", "back", "home", "open_app", "wait")) {
                 "Unsupported action: $action"
@@ -424,14 +464,17 @@ object PhoneControlTools {
                 require(Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+").matches(it)) { "Invalid package name." }
                 check(context.packageManager.getLaunchIntentForPackage(it) != null) { "Application is not launchable." }
             } else null
-            Prepared(action, input, points, target, pkg, selected != null)
+            return Prepared(action, input, points, target, pkg, selected != null)
         }
+        // Actions known up front are all checked before any is sent; streamed ones as each arrives.
+        val prepared = if (streamed == null) rows.snapshot().map(::prepare).toMutableList() else mutableListOf()
         lease.consume(owner, id, token)
         observation = null
         val ui = ToolGetter.getUITools(context)
         updateStatus(id, context.getString(R.string.phone_control_acting))
         val progress = PetAutomationVisibility.whileHidden {
-            runPhoneBatch(prepared.size, before = { index ->
+            runPhoneBatch(rows, before = { index ->
+                if (index >= prepared.size) prepared += prepare(checkNotNull(rows.snapshot().getOrNull(index)))
                 if (index > 0) delay(stepDelay)
                 lease.requireSession(owner, id)
                 check(packageAvailable) { "Phone control package was disabled." }
@@ -471,13 +514,14 @@ object PhoneControlTools {
                         val options = ActivityOptions.makeBasic().apply { launchDisplayId = 0 }
                         withContext(Dispatchers.Main) {
                             lease.requireSession(owner, id)
+                            rows.requireGoing()
                             context.startActivity(intent, options.toBundle())
                         }
                         result(tool, "Application launch requested.")
                     }
                     else -> error("Unsupported action")
                 }
-                val outcome = if (step.points.isEmpty()) sendInput() else {
+                val outcome = if (step.points.isEmpty()) { rows.requireGoing(); sendInput() } else {
                     val minY = step.points.minOf { it.second }
                     val maxY = step.points.maxOf { it.second }
                     val movedFromTarget = withContext(Dispatchers.Main) {
@@ -490,12 +534,22 @@ object PhoneControlTools {
                     val covered = withContext(Dispatchers.Main) { overlay?.second?.intersectsGesture(minY, maxY) == true }
                     // WindowManager input routing can still use the old region after layout moved.
                     // Remove that window's input channel until the gesture has completed.
-                    if (movedFromTarget || covered) withoutCardInputWindow(id) { lease.requireSession(owner, id); sendInput() }
-                    else { lease.requireSession(owner, id); sendInput() }
+                    if (movedFromTarget || covered) withoutCardInputWindow(id) {
+                        lease.requireSession(owner, id); rows.requireGoing(); sendInput()
+                    } else { lease.requireSession(owner, id); rows.requireGoing(); sendInput() }
                 }
                 if (outcome.success) null else outcome.error ?: "Input outcome is unknown."
-            })
+            }, inbox = ToolExecutionManager.currentToolRuntimeContext()?.turnInputInbox)
         }
+        // A streamed call whose finished version never came: nobody reads a result, so no new observation.
+        val finalArgs = if (streamed == null) args else streamed.finalArgs ?: run {
+            updateStatus(id, context.getString(R.string.phone_control_waiting))
+            return ToolResult(toolName = tool.name, success = false, result = StringResultData(""),
+                error = progress.error ?: PhoneActStreams.ABANDONED)
+        }
+        val requestedPost = (finalArgs["post_observe"] ?: "auto").takeIf { it in postModes } ?: "auto"
+        // Streamed: the mode arrives last; one the model cannot see is read as controls instead.
+        val postMode = if (!vision && (requestedPost == "both" || requestedPost == "screenshot")) "accessibility" else requestedPost
         val summary = "completed_actions=${progress.completed}; attempted_actions=${progress.attempted}; total_actions=${progress.total}"
         if (lease.active()?.id != id && progress.error != null) {
             return ToolResult(toolName = tool.name, success = false,
@@ -505,7 +559,7 @@ object PhoneControlTools {
         val failure = progress.error?.let { "$summary\n$it\nDo not replay attempted actions; use the fresh observation below if present. Call stop before replying or asking the user." }
         if (postMode != "none") {
             try {
-                delay(if (prepared.last().action == "open_app") 700L else stepDelay)
+                delay(if (prepared.lastOrNull()?.action == "open_app") 700L else stepDelay)
                 val mode = if (postMode == "auto") {
                     if (prior.elements.isEmpty()) "screenshot" else "accessibility"
                 } else postMode

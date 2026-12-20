@@ -64,6 +64,9 @@ internal object ToolPkgToolLifecycleBridge : AIToolHook {
         )
     }
 
+    /** Only a ToolPkg that registered a lifecycle hook can intercept. */
+    override val mayIntercept: Boolean get() = hooks.isNotEmpty()
+
     override fun onToolCallIntercept(tool: AITool): AIToolHookDecision {
         val eventPayload = buildBasePayload(tool)
         val manager = toolPkgPackageManager()

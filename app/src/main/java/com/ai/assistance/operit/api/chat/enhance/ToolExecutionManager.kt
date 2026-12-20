@@ -893,6 +893,45 @@ object ToolExecutionManager {
         extractToolInvocations(response)
 
     /**
+     * Whether phone_control:act, called directly or ([viaProxy]) through package_proxy, would run in
+     * [callerChatId] at once: the same gates as [executeInvocations] and an ALLOW level, so no prompt
+     * or review comes in between. Only then may it act while the model still writes it (PhoneActTap).
+     */
+    internal suspend fun phoneActRunsUnasked(
+        context: Context,
+        toolHandler: AIToolHandler,
+        packageManager: PackageManager,
+        callerChatId: String?,
+        callerCardId: String?,
+        isSubagent: Boolean,
+        viaProxy: Boolean,
+    ): Boolean = try {
+        val name = "phone_control:act"
+        val executor = toolHandler.getToolExecutor(name) as? JsPackageToolExecutorMarker
+        val tool = if (viaProxy) {
+            AITool(PACKAGE_PROXY_TOOL_NAME, listOf(ToolParameter("tool_name", name), ToolParameter("params", "{}")))
+        } else AITool(name, emptyList())
+        val invocation = ToolInvocation(tool = tool, rawText = "", responseLocation = 0..0)
+        val access = if (callerCardId.isNullOrBlank()) {
+            CharacterCardToolAccessResolver.getInstance(context).resolvePackageScope(packageManager, callerChatId)
+        } else {
+            CharacterCardToolAccessResolver.getInstance(context).resolve(callerCardId, packageManager, chatId = callerChatId)
+        }
+        executor?.registeredFromBuiltIn == true &&
+            !(isSubagent && SubagentToolPolicy.isForbidden(name)) &&
+            buildCallDeniedResult(context, invocation, callerChatId) == null &&
+            packageSourceOf(invocation)?.let { access.isPackageInScope(it) } != false &&
+            !(access.customEnabled && !isInvocationAllowedForRoleCard(invocation, access)) &&
+            toolHandler.getToolPermissionSystem()
+                .getEffectivePermissionLevel(name, callerChatId, lookupDefault = !viaProxy) == PermissionLevel.ALLOW
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (e: Exception) {
+        AppLogger.w(TAG, "phone act streaming check failed", e)
+        false
+    }
+
+    /**
      *
      * 执行工具调用，包括权限检查、并行/串行执行和结果聚合。
      * @param invocations 要执行的工具调用列表。
