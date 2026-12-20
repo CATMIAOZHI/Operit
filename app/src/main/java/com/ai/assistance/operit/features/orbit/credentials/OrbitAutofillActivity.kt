@@ -14,9 +14,9 @@ import androidx.lifecycle.lifecycleScope
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.features.orbit.OrbitAppLock
 import com.ai.assistance.operit.features.orbit.OrbitVault
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.coroutines.resume
+import kotlinx.coroutines.withContext
 
 /**
  * Fills a login the user picked from Orbit's autofill suggestions, once they check their
@@ -29,6 +29,8 @@ class OrbitAutofillActivity : ComponentActivity() {
         const val EXTRA_PLACE = "orbit_autofill_place"
         const val EXTRA_USER_ID = "orbit_autofill_user"
         const val EXTRA_PASSWORD_ID = "orbit_autofill_password"
+        /** The browser showing the page, for a website's login: it must still be trusted when the password leaves. */
+        const val EXTRA_BROWSER = "orbit_autofill_browser"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,21 +52,21 @@ class OrbitAutofillActivity : ComponentActivity() {
         val place = intent.getBundleExtra(EXTRA_PLACE)?.let(OrbitAutofillService::placeFrom) ?: return cancel()
         val userId = intent.getParcelableExtra<AutofillId>(EXTRA_USER_ID)
         val passwordId = intent.getParcelableExtra<AutofillId>(EXTRA_PASSWORD_ID) ?: return cancel()
+        val browser = intent.getStringExtra(EXTRA_BROWSER)
+        if (!place.isApp && browser == null) return cancel()
+        // A browser the user took back (or one now signed differently) no longer gets the page's password.
+        suspend fun browserTrusted() = browser == null ||
+            withContext(Dispatchers.IO) { OrbitCredentialTrust.isTrustedBrowser(this@OrbitAutofillActivity, browser) }
+        if (!browserTrusted()) return cancel()
         val entry = current(place) ?: return cancel()
         if (!OrbitAppLock.deviceSecure(this)) {
             Toast.makeText(this, R.string.orbit_credential_no_lock, Toast.LENGTH_LONG).show()
             return cancel()
         }
-        val ok = suspendCancellableCoroutine { done ->
-            val shown = OrbitAppLock.showSystemPrompt(this, getString(R.string.orbit_credential_use_title,
-                entry.username.ifEmpty { entry.site }), getString(R.string.orbit_credential_prompt_note), strong = true) { ok ->
-                if (done.isActive) done.resume(ok)
-            }
-            if (!shown && done.isActive) done.resume(false)
-        }
-        if (!ok) return cancel()
+        if (!OrbitAppLock.checkStrong(this, getString(R.string.orbit_credential_use_title, entry.username.ifEmpty { entry.site }),
+                getString(R.string.orbit_credential_prompt_note))) return cancel()
         // Read again after the check: the Orbit or the login may have changed while the prompt was up.
-        if (current(place) != entry) return cancel()
+        if (current(place) != entry || !browserTrusted()) return cancel()
         val presentation = RemoteViews(packageName, R.layout.orbit_autofill_item)
         val dataset = Dataset.Builder(presentation).apply {
             if (userId != null && entry.username.isNotEmpty()) setValue(userId, AutofillValue.forText(entry.username))

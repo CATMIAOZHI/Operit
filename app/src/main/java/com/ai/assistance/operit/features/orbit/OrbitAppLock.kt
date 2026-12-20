@@ -125,6 +125,8 @@ object OrbitAppLock : Application.ActivityLifecycleCallbacks {
         subtitle: String,
         /** A fingerprint or face that counts as strong, or the screen lock; for handing a credential to another app. */
         strong: Boolean = false,
+        /** Cancels the check, e.g. when the screen asking for it goes away. */
+        cancel: CancellationSignal = CancellationSignal(),
         onResult: (Boolean) -> Unit,
     ): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
@@ -146,9 +148,23 @@ object OrbitAppLock : Application.ActivityLifecycleCallbacks {
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) = onResult(false)
         }
         return runCatching {
-            builder.build().authenticate(CancellationSignal(), activity.mainExecutor, callback)
+            builder.build().authenticate(cancel, activity.mainExecutor, callback)
         }.isSuccess
     }
+
+    /**
+     * The strong check ([showSystemPrompt] with strong) as a suspend call: false when it cannot be
+     * shown or the user cancels; cancelling the caller closes the check.
+     */
+    suspend fun checkStrong(activity: Activity, title: String, subtitle: String): Boolean =
+        kotlinx.coroutines.suspendCancellableCoroutine { done ->
+            val signal = CancellationSignal()
+            done.invokeOnCancellation { runCatching { signal.cancel() } }
+            val shown = showSystemPrompt(activity, title, subtitle, strong = true, cancel = signal) { ok ->
+                if (done.isActive) done.resumeWith(Result.success(ok))
+            }
+            if (!shown && done.isActive) done.resumeWith(Result.success(false))
+        }
 
     /** The screen-lock check of older Android versions; null when the phone has no screen lock. */
     @Suppress("DEPRECATION")

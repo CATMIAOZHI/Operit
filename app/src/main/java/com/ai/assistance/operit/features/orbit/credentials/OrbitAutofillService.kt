@@ -66,42 +66,26 @@ class OrbitAutofillService : AutofillService() {
         // Orbit's own screens, its browser included, never get the vault this way.
         if (packageName == this.packageName) return null
         val form = OrbitAutofillForm.of(structure) ?: return null
-        val place = placeOf(this, packageName, form) ?: return null
-        val orbit = OrbitCredentialCaller.orbit(this) ?: return null
-        val logins = OrbitVault.loginsAt(OrbitVault.entries(this, orbit.id), place)
-            .sortedByDescending { it.savedAt }.take(MAX_DATASETS)
-        val builder = FillResponse.Builder()
-        logins.forEach { login ->
-            val label = login.username.ifEmpty { getString(R.string.orbit_vault_password) }
-            val presentation = presentation(label, login.site)
-            val auth = Intent(this, OrbitAutofillActivity::class.java).setPackage(this.packageName)
-                .setData(Uri.parse("orbit-autofill://request/${UUID.randomUUID()}"))
-                .putExtra(OrbitAutofillActivity.EXTRA_ORBIT, orbit.id)
-                .putExtra(OrbitAutofillActivity.EXTRA_ENTRY, login.id)
-                .putExtra(OrbitAutofillActivity.EXTRA_PLACE, placeBundle(place))
+        val signers = OrbitCredentialTrust.signers(this, packageName)
+        // An https page in a browser Orbit does not know yet: one suggestion, to trust the browser first.
+        // Shown whether or not a login is saved for the site, so the browser cannot learn which are.
+        if (form.webDomain != null && form.webScheme == "https" && OrbitCredentialTrust.mayTrust(this, packageName, signers)) {
+            if (OrbitVault.loginSite(form.webDomain) == null || OrbitCredentialCaller.orbit(this) == null) return null
+            val trust = Intent(this, OrbitAutofillTrustActivity::class.java).setPackage(this.packageName)
+                .setData(Uri.parse("orbit-autofill://trust/${UUID.randomUUID()}"))
+                .putExtra(OrbitAutofillTrustActivity.EXTRA_BROWSER, packageName)
+                .putExtra(OrbitAutofillTrustActivity.EXTRA_DOMAIN, form.webDomain)
                 .putExtra(OrbitAutofillActivity.EXTRA_USER_ID, form.username)
                 .putExtra(OrbitAutofillActivity.EXTRA_PASSWORD_ID, form.password)
-            val sender = PendingIntent.getActivity(this, 0, auth, PendingIntent.FLAG_IMMUTABLE).intentSender
-            @Suppress("DEPRECATION")
-            val dataset = Dataset.Builder(presentation).apply {
-                form.username?.let { setValue(it, null, presentation) }
-                setValue(form.password, null, presentation)
-                setAuthentication(sender)
-            }.build()
-            builder.addDataset(dataset)
+            val sender = PendingIntent.getActivity(this, 0, trust, PendingIntent.FLAG_IMMUTABLE).intentSender
+            @Suppress("DEPRECATION") // The Presentations form needs Android 13; this one works from 11.
+            return FillResponse.Builder()
+                .setAuthentication(listOfNotNull(form.username, form.password).toTypedArray(), sender,
+                    presentation(this, getString(R.string.orbit_credential_service_label), getString(R.string.orbit_browser_trust_fill)))
+                .build()
         }
-        val type = SaveInfo.SAVE_DATA_TYPE_PASSWORD or (if (form.username != null) SaveInfo.SAVE_DATA_TYPE_USERNAME else 0)
-        builder.setSaveInfo(SaveInfo.Builder(type, arrayOf(form.password))
-            .apply { form.username?.let { setOptionalIds(arrayOf(it)) } }.build())
-        builder.setClientState(Bundle().apply {
-            putString(STATE_ORBIT, orbit.id)
-            putBundle(STATE_PLACE, placeBundle(place))
-            putParcelable(STATE_USER, form.username)
-            putParcelable(STATE_PASSWORD, form.password)
-        })
-        return builder.build()
+        return response(this, packageName, form, signers)
     }
-
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
         val state = request.clientState
         scope.launch {
@@ -130,12 +114,6 @@ class OrbitAutofillService : AutofillService() {
         }
     }
 
-    private fun presentation(title: String, subtitle: String) =
-        RemoteViews(packageName, R.layout.orbit_autofill_item).apply {
-            setTextViewText(R.id.orbit_autofill_title, title)
-            setTextViewText(R.id.orbit_autofill_subtitle, subtitle)
-        }
-
     companion object {
         private const val MAX_DATASETS = 20
         private const val STATE_ORBIT = "orbit_id"
@@ -143,20 +121,83 @@ class OrbitAutofillService : AutofillService() {
         private const val STATE_USER = "orbit_user"
         private const val STATE_PASSWORD = "orbit_password"
 
+        private fun presentation(context: Context, title: String, subtitle: String) =
+            RemoteViews(context.packageName, R.layout.orbit_autofill_item).apply {
+                setTextViewText(R.id.orbit_autofill_title, title)
+                setTextViewText(R.id.orbit_autofill_subtitle, subtitle)
+            }
+
+        /** Thrown by [response] with needLogins when nothing is saved for the place. */
+        internal class NoLogins : Exception()
+
+        /**
+         * The suggestions for [form] in [packageName] (signed by [signers] now): saved logins by name
+         * only, each filled after the user's fingerprint. [needLogins]: throws [NoLogins] when none is saved.
+         */
+        internal suspend fun response(
+            context: Context,
+            packageName: String,
+            form: OrbitAutofillForm,
+            signers: List<String> = OrbitCredentialTrust.signers(context, packageName),
+            needLogins: Boolean = false,
+        ): FillResponse? {
+            val place = placeOf(context, packageName, form, signers) ?: return null
+            val orbit = OrbitCredentialCaller.orbit(context) ?: return null
+            val logins = OrbitVault.loginsAt(OrbitVault.entries(context, orbit.id), place)
+                .sortedByDescending { it.savedAt }.take(MAX_DATASETS)
+            if (needLogins && logins.isEmpty()) throw NoLogins()
+            val builder = FillResponse.Builder()
+            logins.forEach { login ->
+                val label = login.username.ifEmpty { context.getString(R.string.orbit_vault_password) }
+                val presentation = presentation(context, label, login.site)
+                val auth = Intent(context, OrbitAutofillActivity::class.java).setPackage(context.packageName)
+                    .setData(Uri.parse("orbit-autofill://request/${UUID.randomUUID()}"))
+                    .putExtra(OrbitAutofillActivity.EXTRA_ORBIT, orbit.id)
+                    .putExtra(OrbitAutofillActivity.EXTRA_ENTRY, login.id)
+                    .putExtra(OrbitAutofillActivity.EXTRA_PLACE, placeBundle(place))
+                    .putExtra(OrbitAutofillActivity.EXTRA_USER_ID, form.username)
+                    .putExtra(OrbitAutofillActivity.EXTRA_PASSWORD_ID, form.password)
+                    // A website's login is filled only while this browser is still trusted.
+                    .apply { if (!place.isApp) putExtra(OrbitAutofillActivity.EXTRA_BROWSER, packageName) }
+                val sender = PendingIntent.getActivity(context, 0, auth, PendingIntent.FLAG_IMMUTABLE).intentSender
+                @Suppress("DEPRECATION")
+                val dataset = Dataset.Builder(presentation).apply {
+                    form.username?.let { setValue(it, null, presentation) }
+                    setValue(form.password, null, presentation)
+                    setAuthentication(sender)
+                }.build()
+                builder.addDataset(dataset)
+            }
+            val type = SaveInfo.SAVE_DATA_TYPE_PASSWORD or (if (form.username != null) SaveInfo.SAVE_DATA_TYPE_USERNAME else 0)
+            builder.setSaveInfo(SaveInfo.Builder(type, arrayOf(form.password))
+                .apply { form.username?.let { setOptionalIds(arrayOf(it)) } }.build())
+            builder.setClientState(Bundle().apply {
+                putString(STATE_ORBIT, orbit.id)
+                putBundle(STATE_PLACE, placeBundle(place))
+                putParcelable(STATE_USER, form.username)
+                putParcelable(STATE_PASSWORD, form.password)
+            })
+            return builder.build()
+        }
+
         /**
          * Where the form is: a web page's site when a trusted browser says the page is https, otherwise
          * the app itself with its signers. A web page in any other app (a browser not on the trusted
          * list, an app's web view) gets nothing: its address cannot be believed, and taking it as
          * the app would offer one site's password on every other site there.
          */
-        internal fun placeOf(context: Context, packageName: String, form: OrbitAutofillForm): OrbitVault.LoginPlace? {
-            if (OrbitCredentialTrust.isTrustedBrowser(context, packageName)) {
+        internal fun placeOf(
+            context: Context,
+            packageName: String,
+            form: OrbitAutofillForm,
+            signers: List<String> = OrbitCredentialTrust.signers(context, packageName),
+        ): OrbitVault.LoginPlace? {
+            if (OrbitCredentialTrust.isTrustedBrowser(context, packageName, signers)) {
                 val domain = form.webDomain ?: return null
                 if (form.webScheme != "https") return null
                 return OrbitVault.loginSite(domain)?.let { OrbitVault.LoginPlace(it) }
             }
             if (form.webDomain != null) return null
-            val signers = OrbitCredentialTrust.signers(context, packageName)
             if (signers.isEmpty() || !packageName.matches(OrbitVault.PACKAGE_NAME)) return null
             return OrbitVault.LoginPlace(packageName, packageName, signers)
         }

@@ -188,6 +188,17 @@ internal fun OrbitVaultPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenEntry
     val exportCheckTitle = stringResource(R.string.orbit_vault_backup_title)
     var adding by remember { mutableStateOf(false) }
     val importPasswords = rememberPasswordImport(orbit)
+    // Browsers the user trusted themselves (name, package), read off the main thread.
+    val trustVersion by com.ai.assistance.operit.features.orbit.credentials.OrbitCredentialTrust.changes.collectAsState()
+    val trustedBrowsers by produceState(emptyList<Pair<String, String>>(), trustVersion) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.ai.assistance.operit.features.orbit.credentials.OrbitCredentialTrust.userTrusted(context).keys.sorted().map { name ->
+                runCatching { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(name, 0)).toString() }
+                    .getOrDefault(name) to name
+            }
+        }
+    }
+    var untrusting by remember { mutableStateOf<Pair<String, String>?>(null) }
     LazyColumn(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
             .statusBarsPadding().navigationBarsPadding(),
@@ -240,6 +251,12 @@ internal fun OrbitVaultPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenEntry
                     VaultActionRow("smartphone", stringResource(R.string.orbit_vault_system_row),
                         stringResource(if (android.os.Build.VERSION.SDK_INT >= 34) R.string.orbit_vault_system_row_desc
                             else R.string.orbit_vault_system_row_desc_autofill)) { openCredentialSettings(context) }
+                    trustedBrowsers.forEach { browser ->
+                        HorizontalDivider(Modifier.padding(start = 70.dp, end = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        VaultActionRow("globe", stringResource(R.string.orbit_vault_trusted_browser, browser.first),
+                            stringResource(R.string.orbit_vault_trusted_browser_desc, browser.second)) { untrusting = browser }
+                    }
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -296,6 +313,26 @@ internal fun OrbitVaultPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenEntry
         }
     }
     if (adding) OrbitLoginSheet(orbit, null, onClose = { adding = false })
+    untrusting?.let { (label, name) ->
+        TaskConfirmSheet(
+            icon = "globe",
+            title = stringResource(R.string.orbit_vault_untrust_title, label),
+            message = stringResource(R.string.orbit_vault_untrust_message, name),
+            confirmText = stringResource(R.string.orbit_vault_untrust_action),
+            dismissText = stringResource(R.string.cancel),
+            destructive = true,
+            onDismiss = { untrusting = null },
+            onConfirm = {
+                untrusting = null
+                scope.launch {
+                    val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        com.ai.assistance.operit.features.orbit.credentials.OrbitCredentialTrust.untrustBrowser(context, name)
+                    }
+                    if (!ok) Toast.makeText(context, R.string.orbit_vault_orbit_allowed_failed, Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
+    }
     if (askingExport) VaultBackupPasswordSheet(
         restoring = false, busy = false, error = null,
         onDismiss = { askingExport = false },
