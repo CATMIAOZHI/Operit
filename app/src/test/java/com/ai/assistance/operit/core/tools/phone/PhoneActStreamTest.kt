@@ -265,4 +265,35 @@ class PhoneActStreamTest {
         // A number at the very end may still go on.
         assertFalse("n" in (PartialJson.parse("""{"n":12""") as PartialJson.Obj).fields)
     }
+
+    private fun browserTap(started: MutableList<Started>) = PhoneActTap(TURN, CHAT, listOf(
+        ActTarget(PhoneActStreams.PHONE_ACT, PhoneActStreams.PHONE_IDS, booleans = false, directAllowed = true,
+            proxyAllowed = true, launch = { _, _, _, _ -> Job() }),
+        ActTarget("browser:act", listOf("page_id"), booleans = true, directAllowed = true, proxyAllowed = true,
+            launch = { args, rows, done, _ -> started += Started(args, rows, done); Job() }),
+    ), null)
+
+    @Test fun aBrowserActStreamsWithTrueAndFalse() {
+        val page = "t1.2.${UUID.randomUUID().hashCode().toLong() and 0xffff}"
+        val started = mutableListOf<Started>()
+        browserTap(started).stream("browser:act",
+            """{"page_id":"$page","actions":[{"action":"type","ref":"e3","text":"hi","submit":true},{"action":"click","ref":"e4"}""")
+        assertEquals(page, started.single().args["page_id"])
+        assertEquals(listOf(mapOf("action" to "type", "ref" to "e3", "text" to "hi", "submit" to "true"),
+            mapOf("action" to "click", "ref" to "e4")), started.single().rows.snapshot())
+    }
+
+    @Test fun aPhoneActStillStopsStreamingAtTrueOrFalse() {
+        val started = mutableListOf<Started>()
+        tap(started).stream("phone_control:act",
+            """{"session_id":"s","observation_id":"${UUID.randomUUID()}","actions":[{"action":"back","x":true}]}""")
+        assertTrue(started.isEmpty())
+    }
+
+    @Test fun aBrowserActThroughTheProxyStreamsToo() {
+        val started = mutableListOf<Started>()
+        browserTap(started).stream("package_proxy",
+            """{"tool_name":"browser:act","params":{"page_id":"t1.1.${UUID.randomUUID().hashCode()}","actions":[{"action":"press_key","key":"Enter"}]}}""")
+        assertEquals(1, started.single().rows.size)
+    }
 }
