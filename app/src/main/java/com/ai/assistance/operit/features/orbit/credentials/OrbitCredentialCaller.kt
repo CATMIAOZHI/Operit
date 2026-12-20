@@ -20,16 +20,12 @@ internal class OrbitCredentialCaller(
     val packageName: String?,
 ) {
     companion object {
-        /** Null for Orbit itself, a browser not on the trusted list, or an address that is not https. */
+        /** Null for Orbit itself, a browser not trusted (listed or by the user), or an address that is not https. */
         fun of(context: Context, info: CallingAppInfo): OrbitCredentialCaller? {
             // Orbit's own pages (its browser, used by the AI too) never get the phone's credentials.
             if (info.packageName == context.packageName) return null
-            val origin = try {
-                info.getOrigin(OrbitCredentialTrust.allowlist(context))
-            } catch (e: Exception) {
-                // A browser claiming a page while not on the list is not believed at all.
-                return null
-            }
+            // A browser claiming a page while not trusted is not believed at all.
+            val origin = if (info.isOriginPopulated()) pageOrigin(context, info) ?: return null else null
             if (origin != null) {
                 val uri = runCatching { java.net.URI(origin) }.getOrNull() ?: return null
                 val host = uri.host?.lowercase()?.takeIf { uri.scheme == "https" } ?: return null
@@ -38,9 +34,7 @@ internal class OrbitCredentialCaller(
             }
             // The keys the app is signed with now: all of them with several signers, else its current one.
             // Older keys in its rotation history do not count, so an old build cannot read what a new one saved.
-            val signing = info.signingInfoCompat
-            val certificates = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && signing.hasMultipleSigners)
-                signing.apkContentsSigners else listOfNotNull(signing.signingCertificateHistory.lastOrNull())
+            val certificates = currentCertificates(info)
             val current = certificates.lastOrNull() ?: return null
             val signers = certificates.map(OrbitCredentialTrust::fingerprint).distinct().sorted()
             val keyHash = OrbitWebAuthn.b64(MessageDigest.getInstance("SHA-256").digest(current.toByteArray()))
@@ -48,9 +42,40 @@ internal class OrbitCredentialCaller(
                 "android:apk-key-hash:$keyHash", info.packageName)
         }
 
+        private fun currentCertificates(info: CallingAppInfo): List<android.content.pm.Signature> {
+            val signing = info.signingInfoCompat
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && signing.hasMultipleSigners)
+                signing.apkContentsSigners else listOfNotNull(signing.signingCertificateHistory.lastOrNull())
+        }
+
+        /**
+         * The page a browser asks for: from a listed browser, or from one the user trusted whose keys
+         * now are exactly the ones trusted (checked here; the phone is then handed a list naming only it).
+         */
+        private fun pageOrigin(context: Context, info: CallingAppInfo): String? {
+            runCatching { info.getOrigin(OrbitCredentialTrust.allowlist(context)) }.getOrNull()?.let { return it }
+            val signers = currentCertificates(info).map(OrbitCredentialTrust::fingerprint).distinct().sorted()
+            if (!OrbitCredentialTrust.userTrusts(context, info.packageName, signers)) return null
+            // Every key the phone may compare against (its whole history), since Orbit already checked the current ones.
+            val signing = info.signingInfoCompat
+            val all = (signing.signingCertificateHistory + (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                signing.hasMultipleSigners) signing.apkContentsSigners else emptyList())).map(OrbitCredentialTrust::fingerprint)
+            return runCatching { info.getOrigin(OrbitCredentialTrust.allowlistFor(info.packageName, all)) }.getOrNull()
+        }
+
         /** The Orbit whose vault the phone uses: the one in use, unless it is being deleted. */
         suspend fun orbit(context: Context): OrbitProfile? =
             OrbitPreferences.getInstance(context).current().active?.takeUnless { it.deleting }
+
+        /**
+         * The package of a browser asking for a web page that Orbit does not trust yet (not listed, not
+         * trusted by the user), which the user may trust; null for anyone else.
+         */
+        fun untrustedBrowser(context: Context, info: CallingAppInfo): String? {
+            if (info.packageName == context.packageName || !info.isOriginPopulated()) return null
+            if (pageOrigin(context, info) != null) return null
+            return info.packageName.takeIf { OrbitCredentialTrust.mayTrust(context, it) }
+        }
     }
 
     /** Whether a passkey for [rpId] may be used or made here; for an app this reads the site's asset links. */
