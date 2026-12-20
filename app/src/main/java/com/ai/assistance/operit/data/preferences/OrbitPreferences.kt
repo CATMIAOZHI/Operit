@@ -152,6 +152,8 @@ data class OrbitSettings(
     val libraryAutoDelete: Boolean = true,
     /** The settings rows the user keeps under "Frequently used" at the top, in their order. */
     val favoriteSettings: List<String> = DEFAULT_FAVORITE_SETTINGS,
+    /** The tools pinned at the top of Orbit's menu, in their order. */
+    val sidebarShortcuts: List<String> = DEFAULT_SIDEBAR_SHORTCUTS,
 ) {
     val active: OrbitProfile?
         get() = activeOrbitId?.let { id -> orbits.firstOrNull { it.id == id } }
@@ -184,6 +186,10 @@ data class OrbitSettings(
         /** What "Frequently used" holds until the user changes it. */
         val DEFAULT_FAVORITE_SETTINGS = listOf("vault", "phone_permissions", "models", "connectors", "speech")
         const val MAX_FAVORITE_SETTINGS = 5
+        /** What the menu's shortcuts hold until the user changes them. */
+        val DEFAULT_SIDEBAR_SHORTCUTS = listOf("vault", "totp")
+        /** Two rows of four. */
+        const val MAX_SIDEBAR_SHORTCUTS = 8
     }
 }
 
@@ -238,6 +244,8 @@ class OrbitPreferences private constructor(context: Context) {
             // Stored as "a,b,c"; an empty text is a list the user emptied.
             favoriteSettings = preferences[FAVORITE_SETTINGS]
                 ?.split(',')?.filter { it.isNotBlank() } ?: OrbitSettings.DEFAULT_FAVORITE_SETTINGS,
+            sidebarShortcuts = preferences[SIDEBAR_SHORTCUTS]
+                ?.split(',')?.filter { it.isNotBlank() } ?: OrbitSettings.DEFAULT_SIDEBAR_SHORTCUTS,
         )
         decodedSettings = preferences to built
         built
@@ -309,6 +317,10 @@ class OrbitPreferences private constructor(context: Context) {
 
     suspend fun setFavoriteSettings(keys: List<String>) {
         dataStore.edit { it[FAVORITE_SETTINGS] = keys.distinct().take(OrbitSettings.MAX_FAVORITE_SETTINGS).joinToString(",") }
+    }
+
+    suspend fun setSidebarShortcuts(keys: List<String>) {
+        dataStore.edit { it[SIDEBAR_SHORTCUTS] = keys.distinct().take(OrbitSettings.MAX_SIDEBAR_SHORTCUTS).joinToString(",") }
     }
 
     suspend fun setWebWaitSeconds(seconds: Int) {
@@ -710,6 +722,7 @@ class OrbitPreferences private constructor(context: Context) {
         private val LIBRARY_LIMIT_GB = intPreferencesKey("orbit_library_limit_gb")
         private val LIBRARY_AUTO_DELETE = booleanPreferencesKey("orbit_library_auto_delete")
         private val FAVORITE_SETTINGS = stringPreferencesKey("orbit_favorite_settings")
+        private val SIDEBAR_SHORTCUTS = stringPreferencesKey("orbit_sidebar_shortcuts")
 
         private fun decodeOrbits(raw: String?): List<OrbitProfile> {
             if (raw.isNullOrBlank()) return emptyList()
