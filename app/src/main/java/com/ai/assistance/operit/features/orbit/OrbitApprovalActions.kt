@@ -134,6 +134,9 @@ internal object OrbitApprovalActions {
     /** The user picks the models on the sheet, from the provider's own list, before approving. */
     fun picksModels(action: String): Boolean = type(action) == CREATE_MODEL
 
+    /** Approving needs the user's fingerprint or screen lock: letting Orbit use a password they saved. */
+    fun needsDeviceCheck(action: String): Boolean = type(action) == OrbitVaultAllow.ACTION
+
     /** The model request inside [action], for the sheet; null for any other action. */
     fun modelRequestOf(action: String): ModelRequest? =
         runCatching { JSONObject(action).takeIf { it.optString("type") == CREATE_MODEL }?.let(::modelRequest) }.getOrNull()
@@ -385,6 +388,7 @@ internal object OrbitApprovalActions {
         return when (action.optString("type")) {
             OrbitConnectorSend.RUN_TOOL -> OrbitConnectorSend.run(context, orbit, approval, action, english, always)
             OrbitHookVault.ACTION -> OrbitHookVault.run(context, orbit, action, english, always)
+            OrbitVaultAllow.ACTION -> OrbitVaultAllow.run(context, orbit, action)
             IMPORT_PACKAGES -> importPackages(context, orbit, action, english)
             TOGGLE_PACKAGES -> togglePackages(context, orbit, action, english)
             TOGGLE_MCP -> toggleMcp(context, orbit, action, english)

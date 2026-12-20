@@ -145,8 +145,9 @@ class OrbitAutofillService : AutofillService() {
 
         /**
          * Where the form is: a web page's site when a trusted browser says the page is https, otherwise
-         * the app itself with its signers. A page inside any other app counts as that app; a browser
-         * page that does not say it is https gets nothing.
+         * the app itself with its signers. A web page in any other app (a browser not on the trusted
+         * list, an app's web view) gets nothing: its address cannot be believed, and taking it as
+         * the app would offer one site's password on every other site there.
          */
         internal fun placeOf(context: Context, packageName: String, form: OrbitAutofillForm): OrbitVault.LoginPlace? {
             if (OrbitCredentialTrust.isTrustedBrowser(context, packageName)) {
@@ -154,6 +155,7 @@ class OrbitAutofillService : AutofillService() {
                 if (form.webScheme != "https") return null
                 return OrbitVault.loginSite(domain)?.let { OrbitVault.LoginPlace(it) }
             }
+            if (form.webDomain != null) return null
             val signers = OrbitCredentialTrust.signers(context, packageName)
             if (signers.isEmpty() || !packageName.matches(OrbitVault.PACKAGE_NAME)) return null
             return OrbitVault.LoginPlace(packageName, packageName, signers)

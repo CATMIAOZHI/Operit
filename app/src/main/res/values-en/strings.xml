@@ -10595,6 +10595,13 @@
     <string name="orbit_credential_create_title">Create a passkey for %1$s</string>
     <string name="orbit_credential_prompt_note">Confirm it\'s you to continue</string>
     <string name="orbit_autofill_save_failed">Couldn\'t save to the Orbit vault</string>
+    <string name="orbit_vault_allow_title">Let %1$s use your %2$s password</string>
+    <string name="orbit_vault_allow_detail">Once you allow it, %1$s signs in with this password without asking again. Turn it off in the vault any time.\nWebsite: %2$s\nAccount: %3$s</string>
+    <string name="orbit_vault_allow_detail_app">Once you allow it, %1$s uses this password without asking again. Turn it off in the vault any time.\nApp: %2$s\nAccount: %3$s</string>
+    <string name="orbit_vault_allow_detail_env">Once you allow it, %1$s uses this password without asking again, and can also load the real password into the terminal. Turn it off in the vault any time.\nWebsite: %2$s\nAccount: %3$s</string>
+    <string name="orbit_vault_allow_detail_env_app">Once you allow it, %1$s uses this password without asking again, and can also load the real password into the terminal. Turn it off in the vault any time.\nApp: %2$s\nAccount: %3$s</string>
+    <string name="orbit_vault_allow_done">%1$s can now use this password</string>
+    <string name="orbit_vault_allow_changed">Nothing changed: this password was edited or deleted after the request. Orbit needs to ask again.</string>
     <string name="orbit_credential_no_lock">This phone has no screen lock, so Orbit can\'t confirm it\'s you. Set a screen lock or fingerprint in Settings, then try again.</string>
     <string name="orbit_credential_settings_missing">Couldn\'t find that settings page. Search Settings for \"autofill\" or \"passwords\" and choose \"Orbit Vault\".</string>
     <string name="orbit_vault_system_row_desc_autofill">Make Orbit your phone\'s autofill service, to fill passwords in other apps and websites</string>

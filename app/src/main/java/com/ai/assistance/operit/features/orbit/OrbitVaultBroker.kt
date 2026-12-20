@@ -434,7 +434,7 @@ internal object OrbitVaultBroker {
             throw Refused(403, "This surrogate is out of date; get a new one with orbit_vault action terminal")
         }
         if (!OrbitVault.usableByOrbit(entry)) throw Refused(403,
-            "The user has not let Orbit use this login; they turn on \"Orbit can use it\" on its page in the vault")
+            "The user has not let Orbit use this login yet; in the chat with the user, call orbit_vault env with it to ask on a card")
         // A password the user allowed may be loaded as a variable; only keys go through the proxy.
         if (entry.kind != OrbitVault.API_KEY && !(host == null && entry.kind == OrbitVault.LOGIN)) {
             throw Refused(403, "Only saved API keys can be used through the terminal proxy")

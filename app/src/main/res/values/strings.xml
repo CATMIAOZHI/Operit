@@ -10570,6 +10570,13 @@
     <string name="orbit_credential_create_title">为 %1$s 创建通行密钥</string>
     <string name="orbit_credential_prompt_note">验证是你本人后继续</string>
     <string name="orbit_autofill_save_failed">没能存进 Orbit 保险箱</string>
+    <string name="orbit_vault_allow_title">让 %1$s 用你的 %2$s 密码</string>
+    <string name="orbit_vault_allow_detail">同意后，%1$s 以后用这个密码登录不用再问，可以随时在保险箱里关掉。\n网站：%2$s\n账号：%3$s</string>
+    <string name="orbit_vault_allow_detail_app">同意后，%1$s 以后用这个密码不用再问，可以随时在保险箱里关掉。\nApp：%2$s\n账号：%3$s</string>
+    <string name="orbit_vault_allow_detail_env">同意后，%1$s 以后用这个密码不用再问，也能把真实密码放进终端里用；可以随时在保险箱里关掉。\n网站：%2$s\n账号：%3$s</string>
+    <string name="orbit_vault_allow_detail_env_app">同意后，%1$s 以后用这个密码不用再问，也能把真实密码放进终端里用；可以随时在保险箱里关掉。\nApp：%2$s\n账号：%3$s</string>
+    <string name="orbit_vault_allow_done">已允许 %1$s 使用这个密码</string>
+    <string name="orbit_vault_allow_changed">没有生效：这个密码在请求发出后被改过或删掉了，需要重新请求</string>
     <string name="orbit_credential_no_lock">这台手机还没设锁屏，没法确认是你本人。请先在系统设置里设好锁屏密码或指纹，再试一次。</string>
     <string name="orbit_credential_settings_missing">没找到对应的设置页。在系统设置里搜索「自动填充」或「密码」，选「Orbit 保险箱」。</string>
     <string name="orbit_vault_system_row_desc_autofill">把 Orbit 设为手机的自动填充服务，登录别的 App 和网页时自动填密码</string>

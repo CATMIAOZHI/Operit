@@ -298,7 +298,9 @@ internal fun rememberPasswordImport(orbit: OrbitProfile): () -> Unit {
 internal fun openCredentialSettings(context: android.content.Context) {
     val intents = buildList {
         if (android.os.Build.VERSION.SDK_INT >= 34) {
-            add(android.content.Intent(android.provider.Settings.ACTION_CREDENTIAL_PROVIDER))
+            // The page asks to turn Orbit on as a password and passkey service; it needs the package named.
+            add(android.content.Intent(android.provider.Settings.ACTION_CREDENTIAL_PROVIDER)
+                .setData(android.net.Uri.parse("package:" + context.packageName)))
         }
         add(android.content.Intent(android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE)
             .setData(android.net.Uri.parse("package:" + context.packageName)))
