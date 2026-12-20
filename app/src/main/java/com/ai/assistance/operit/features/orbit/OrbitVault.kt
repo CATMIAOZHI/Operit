@@ -114,8 +114,9 @@ internal object OrbitVault {
 
     /** Thrown to Orbit for a login the user saved but has not let it use. */
     class NotAllowed(site: String) : IllegalStateException(
-        "The user saved this login for $site themselves and has not let you use it. Tell the user: to let you use it, " +
-            "they open the vault, tap this login and turn on \"Orbit can use it\". Do not ask for the password in chat.")
+        "The user saved this login for $site themselves and has not let you use it yet. In the chat with the user, call " +
+            "orbit_vault fill or env with this credential_id: it puts up a card where the user allows it once. " +
+            "Do not ask for the password in chat.")
 
     fun requireUsable(e: Entry) {
         if (!usableByOrbit(e)) throw NotAllowed(e.site)
@@ -457,6 +458,25 @@ internal object OrbitVault {
             if (current.none { it.id == id && it.kind == LOGIN && it.source == SOURCE_USER }) return@withLock false
             write(context, orbitId, current.map { if (it.id == id) it.copy(orbitAllowed = on) else it })
             changes.value++
+            true
+        }
+    }
+
+    /**
+     * Lets Orbit use the user's own login [id] from an approval card, only if it is still exactly the
+     * one the card showed: saved at [savedAt] (editing it or a new password from the phone changes
+     * that). Checked and written under one lock. False when it changed or is gone.
+     */
+    suspend fun allowIfUnchanged(context: Context, orbitId: String, id: String, savedAt: Long): Boolean = withContext(Dispatchers.IO) {
+        lock(orbitId).withLock {
+            requireActiveOrbit(context, orbitId)
+            val current = read(context, orbitId)
+            val entry = current.firstOrNull { it.id == id }
+            if (entry == null || entry.kind != LOGIN || entry.source != SOURCE_USER || entry.savedAt != savedAt) return@withLock false
+            if (!entry.orbitAllowed) {
+                write(context, orbitId, current.map { if (it.id == id) it.copy(orbitAllowed = true) else it })
+                changes.value++
+            }
             true
         }
     }
