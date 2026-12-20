@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.ui.features.orbit
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -63,8 +64,8 @@ internal fun OrbitFavoritesTitle(onEdit: () -> Unit) {
 }
 
 /**
- * Picks what "Frequently used" holds, up to [OrbitSettings.MAX_FAVORITE_SETTINGS] rows. A checked row
- * is repeated at the top and stays in its own group; rows are added at the end, in the order checked.
+ * Picks what "Frequently used" holds, up to [max] rows (the menu's shortcuts use it too). A checked
+ * row is repeated at the top and stays in its own group; rows are added at the end, in the order checked.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,6 +74,11 @@ internal fun OrbitFavoritesSheet(
     favorites: List<String>,
     onChange: (List<String>) -> Unit,
     onDismiss: () -> Unit,
+    title: Int = R.string.orbit_favorites_sheet_title,
+    /** Takes the count chosen and [max]. */
+    hint: Int = R.string.orbit_favorites_sheet_hint,
+    max: Int = OrbitSettings.MAX_FAVORITE_SETTINGS,
+    defaults: List<String> = OrbitSettings.DEFAULT_FAVORITE_SETTINGS,
 ) {
     OrbitModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -86,18 +92,18 @@ internal fun OrbitFavoritesSheet(
             item(key = "header") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        stringResource(R.string.orbit_favorites_sheet_title),
+                        stringResource(title),
                         style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.weight(1f),
                     )
-                    if (favorites != OrbitSettings.DEFAULT_FAVORITE_SETTINGS) {
-                        TextButton(onClick = { onChange(OrbitSettings.DEFAULT_FAVORITE_SETTINGS) }) {
+                    if (favorites != defaults) {
+                        TextButton(onClick = { onChange(defaults) }) {
                             Text(stringResource(R.string.orbit_favorites_reset))
                         }
                     }
                 }
                 Text(
-                    stringResource(R.string.orbit_favorites_sheet_hint, favorites.size, OrbitSettings.MAX_FAVORITE_SETTINGS),
+                    stringResource(hint, favorites.size, max),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 8.dp),
@@ -105,11 +111,11 @@ internal fun OrbitFavoritesSheet(
             }
             items(links, key = { it.key }) { link ->
                 val checked = link.key in favorites
-                // Once five are chosen, the others wait until one is taken off.
-                val enabled = checked || favorites.size < OrbitSettings.MAX_FAVORITE_SETTINGS
+                // Once [max] are chosen, the others wait until one is taken off.
+                val enabled = checked || favorites.size < max
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                        .clickable(enabled = enabled, role = Role.Checkbox) {
+                        .toggleable(value = checked, enabled = enabled, role = Role.Checkbox) {
                             onChange(if (checked) favorites - link.key else favorites + link.key)
                         }
                         .alpha(if (enabled) 1f else 0.4f)

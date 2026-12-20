@@ -612,6 +612,28 @@ private fun OrbitChatPage(
     }
     var openTaskId by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
     var openSystemTasks by rememberSaveable(orbit.id) { mutableStateOf(false) }
+    // Bumped by the tasks shortcut so the page drops a task or group it still had open.
+    var tasksReset by rememberSaveable(orbit.id) { mutableStateOf(0) }
+
+    /** The page a shortcut at the top of the menu stands for. */
+    fun shortcutPage(shortcut: OrbitShortcut): OrbitSubPage =
+        when (shortcut) {
+            OrbitShortcut.VAULT -> OrbitSubPage.VAULT
+            OrbitShortcut.TOTP -> OrbitSubPage.TOTP
+            OrbitShortcut.PROXY -> OrbitSubPage.PROXY
+            OrbitShortcut.TASKS -> {
+                openTaskId = null
+                openSystemTasks = false
+                tasksReset++
+                OrbitSubPage.TASK
+            }
+            OrbitShortcut.FILES -> OrbitSubPage.FILES
+            OrbitShortcut.MEMORY -> OrbitSubPage.MEMORY_LIBRARY
+            OrbitShortcut.USAGE -> OrbitSubPage.USAGE
+            OrbitShortcut.APPROVALS -> OrbitSubPage.APPROVAL_RECORDS
+            OrbitShortcut.MODULES -> OrbitSubPage.MODULES
+            OrbitShortcut.BACKUP -> OrbitSubPage.BACKUP
+        }
     var openVaultEntryId by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
     // Not saved across process death; the page then just closes back to the profile.
     var openProcess by remember(orbit.id) { mutableStateOf<OrbitProcess?>(null) }
@@ -1236,9 +1258,11 @@ private fun OrbitChatPage(
             OrbitSubPage.APPROVAL_RECORDS -> OrbitApprovalRecordsPage(orbit, onBack = back)
             OrbitSubPage.FILES -> OrbitFilesPage(orbit.id, onBack = back, onDraft = ::draftToChat)
             // No id opens the grouped list of every task.
-            OrbitSubPage.TASK -> OrbitTasksPage(orbit.id, onBack = back, initialTaskId = openTaskId,
-                openSystem = openSystemTasks, onDraft = ::draftToChat,
-                onOpenProcess = { openProcess = it; push(OrbitSubPage.PROCESS) })
+            OrbitSubPage.TASK -> key(tasksReset) {
+                OrbitTasksPage(orbit.id, onBack = back, initialTaskId = openTaskId,
+                    openSystem = openSystemTasks, onDraft = ::draftToChat,
+                    onOpenProcess = { openProcess = it; push(OrbitSubPage.PROCESS) })
+            }
             OrbitSubPage.PROCESS -> {
                 val process = openProcess
                 if (process != null) {
@@ -1593,6 +1617,8 @@ private fun OrbitChatPage(
             },
             onDismiss = { showChats = false },
             onOpenSettings = { push(OrbitSubPage.SETTINGS) },
+            shortcuts = settings.sidebarShortcuts,
+            onShortcut = { push(shortcutPage(it)) },
         )
         // Search inside the chat on screen; a result opens its chat on that message.
         OrbitCoverPage(visible = chatSearchOpen && !devView, onDismiss = { chatSearchOpen = false }, fade = true) {
@@ -1783,6 +1809,10 @@ private fun OrbitChatPage(
             },
             onSearchShown = { sidebarSearch = it },
             blocked = settingsModal,
+            shortcuts = settings.sidebarShortcuts,
+            // Like a tab: what was open over the page closes (asking first about an unsaved edit), and
+            // the tool's page is all that shows, so picking it again never stacks a second copy.
+            onShortcut = { if (showInPage()) stackNames = shortcutPage(it).name },
         )
     }
     // The recorded developer view sliding over the page it opens from or goes back to, over every
