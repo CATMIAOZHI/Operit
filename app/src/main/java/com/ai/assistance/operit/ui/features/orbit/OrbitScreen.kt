@@ -1235,8 +1235,12 @@ private fun OrbitChatPage(
             OrbitSubPage.VAULT -> OrbitVaultPage(orbit, onBack = back, onOpenEntry = { id ->
                 openVaultEntryId = id
                 push(OrbitSubPage.VAULT_ENTRY)
-            }, onOpenTotp = { push(OrbitSubPage.TOTP) })
-            OrbitSubPage.TOTP -> OrbitTotpPage(orbit, onBack = back)
+            })
+            // The vault opened on its two-step tab.
+            OrbitSubPage.TOTP -> OrbitVaultPage(orbit, onBack = back, onOpenEntry = { id ->
+                openVaultEntryId = id
+                push(OrbitSubPage.VAULT_ENTRY)
+            }, initialTab = VaultTab.TOTP)
             OrbitSubPage.VAULT_ENTRY -> {
                 val id = openVaultEntryId
                 // Leaves only while this page is still on top, read when it is asked:

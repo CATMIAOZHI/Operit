@@ -73,10 +73,18 @@ internal data class TotpExport(
  * Adds a two-step key: from the camera, a screenshot, the page open in Orbit's browser, a pasted
  * `otpauth://` link, or the key typed in. A Google Authenticator export (one or more QR codes) adds
  * all its accounts at once. [request] is Orbit's card when it asked; Orbit hears once it is saved.
+ * [locked]: the page it was opened from is locked again (the app left the screen); nothing typed
+ * shows until [onUnlock] passes the check, but it is kept, and a picture being read still arrives.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun OrbitTotpAddSheet(orbit: OrbitProfile, request: OrbitVault.Request?, onClose: () -> Unit) {
+internal fun OrbitTotpAddSheet(
+    orbit: OrbitProfile,
+    request: OrbitVault.Request?,
+    onClose: () -> Unit,
+    locked: Boolean = false,
+    onUnlock: () -> Unit = {},
+) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val clipboard = LocalClipboardManager.current
@@ -298,6 +306,21 @@ internal fun OrbitTotpAddSheet(orbit: OrbitProfile, request: OrbitVault.Request?
         ) {
             Text(stringResource(R.string.orbit_totp_add_title), style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+            if (locked) {
+                Column(
+                    Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    androidx.compose.material3.Icon(orbitIcon("lock"), null, Modifier.size(40.dp), tint = colors.onSurfaceVariant)
+                    Text(stringResource(R.string.orbit_totp_locked), style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+                    androidx.compose.material3.Button(onClick = onUnlock, shape = RoundedCornerShape(50)) {
+                        Text(stringResource(R.string.orbit_totp_unlock))
+                    }
+                }
+                return@Column
+            }
             Text(stringResource(R.string.orbit_totp_add_desc), style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -461,7 +484,8 @@ internal fun OrbitTotpAddSheet(orbit: OrbitProfile, request: OrbitVault.Request?
             }
         }
     }
-    if (scanning) OrbitQrScanner(
+    // Locked again: the camera and the replace question wait too, and come back after the check.
+    if (scanning && !locked) OrbitQrScanner(
         onResult = { text ->
             // Cancelled meanwhile: a frame read just before is dropped.
             if (!scanning) return@OrbitQrScanner
@@ -470,7 +494,7 @@ internal fun OrbitTotpAddSheet(orbit: OrbitProfile, request: OrbitVault.Request?
         },
         onDismiss = { scanning = false },
     )
-    if (confirmReplace) {
+    if (confirmReplace && !locked) {
         val who = name.trim() + (account.trim().takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "")
         TaskConfirmSheet(
             icon = "triangle-alert",
