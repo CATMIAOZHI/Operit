@@ -47,6 +47,7 @@
     <string name="accessibility_adb_not_active">服务尚未生效，请打开系统无障碍设置查看状态。</string>
     <string name="phone_control_title">Opeirt正在控制你的手机</string>
     <string name="phone_control_stop">停止操控</string>
+    <string name="phone_control_stop_short">停止</string>
     <string name="phone_control_overlay_required">请先允许 Operit 显示悬浮窗，以便随时停止操控。</string>
     <string name="phone_control_own_screen_ask">Orbit 想直接操作你的手机屏幕（不是它自己的后台屏）。操作时屏幕上会有停止按钮。允许吗？</string>
     <string name="subagent_v2_limits">子代理运行限制</string>

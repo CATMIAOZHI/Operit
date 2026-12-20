@@ -43,7 +43,7 @@
         {"name": "end_x", "type": "number", "required": false, "description": {"zh": "滑动终点 x", "en": "Swipe end x"}},
         {"name": "end_y", "type": "number", "required": false, "description": {"zh": "滑动终点 y", "en": "Swipe end y"}},
         {"name": "duration_ms", "type": "number", "required": false, "description": {"zh": "滑动50至1500毫秒；wait为0至2000毫秒；默认300", "en": "Swipe: 50–1500 ms. wait: 0–2000 ms. Default 300."}},
-        {"name": "text", "type": "string", "required": false, "description": {"zh": "输入到已聚焦输入框的文字（Orbit 后台屏通过剪贴板粘贴）", "en": "Text for the focused input (pasted through the clipboard on Orbit's background screen)"}},
+        {"name": "text", "type": "string", "required": false, "description": {"zh": "替换已聚焦输入框里的文字（不经过剪贴板）", "en": "Text that replaces what the focused input holds (the clipboard is not touched)"}},
         {"name": "package_name", "type": "string", "required": false, "description": {"zh": "open_app 的已安装应用包名，通过 list_installed_apps 查询", "en": "Installed package for open_app; discover using list_installed_apps"}}
       ]
     },

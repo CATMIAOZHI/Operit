@@ -1,7 +1,6 @@
 package com.ai.assistance.operit.core.tools.agent
 
-import android.content.ClipData
-import android.content.ClipboardManager
+import com.ai.assistance.operit.core.tools.phone.PhoneTextInput
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -1053,29 +1052,9 @@ class ActionHandler(
                 val exec = withAgentUiHiddenForAction(showerCtx) {
                     if (showerCtx.canUseShowerForInput) {
                         try {
-                            var cleared = false
-                            val selectedAll = ShowerController.keyWithMeta(agentId, KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON)
-                            if (selectedAll) {
-                                delay(80)
-                                cleared = ShowerController.key(agentId, KeyEvent.KEYCODE_DEL)
-                            }
-                            if (!cleared) {
-                                cleared = ShowerController.key(agentId, KeyEvent.KEYCODE_CLEAR)
-                            }
-                            if (!cleared) {
-                                ShowerController.key(agentId, KeyEvent.KEYCODE_MOVE_END)
-                                repeat(200) {
-                                    ShowerController.key(agentId, KeyEvent.KEYCODE_DEL)
-                                }
-                            }
-                            delay(300)
-                            if (text.isEmpty()) return@withAgentUiHiddenForAction ok()
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                ?: return@withAgentUiHiddenForAction fail(message = "Clipboard unavailable")
-                            clipboard.setPrimaryClip(ClipData.newPlainText("operit_input", text))
-                            delay(100)
-                            val pasted = ShowerController.key(agentId, KeyEvent.KEYCODE_PASTE)
-                            if (pasted) ok() else fail(message = "Shower PASTE failed")
+                            // Straight into the field, never through the clipboard (the user's copied text stays).
+                            val problem = PhoneTextInput.type(agentId, text)
+                            if (problem == null) ok() else fail(message = problem)
                         } catch (e: Exception) {
                             if (e is CancellationException) throw e
                             fail(message = "Error typing via Shower: ${e.message}")

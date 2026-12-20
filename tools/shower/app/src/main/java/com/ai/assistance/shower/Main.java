@@ -672,6 +672,14 @@ public class Main {
                     markClientActive();
                     return waited;
                 }
+
+                @Override
+                public int setFocusedText(int displayId, String text) {
+                    markClientActive();
+                    int result = UiTree.setFocusedText(displayId, text == null ? "" : text);
+                    markClientActive();
+                    return result;
+                }
             };
             logToFile("Skip ServiceManager.addService by design (Shizuku-style binder handoff)", null);
 

@@ -126,6 +126,69 @@ final class UiTree {
         }
     }
 
+    /**
+     * Puts [text] into the focused text field on [displayId], replacing what it holds, without the
+     * clipboard. 1 set, 0 no text field focused, -1 the field refused it, -2 not possible here.
+     */
+    static int setFocusedText(int displayId, String text) {
+        if (Build.VERSION.SDK_INT < 30) return -2;
+        UiAutomation held = null;
+        try {
+            UiAutomation ua = held = acquire();
+            // Only the window that has focus now: a dialog on top must not send the text to a field
+            // still focused in the window below it. Right after connecting the list may still be empty.
+            AccessibilityWindowInfo window = null;
+            long until = SystemClock.uptimeMillis() + 1_500L;
+            while (true) {
+                window = focusedWindow(ua, displayId);
+                if (window != null || SystemClock.uptimeMillis() > until) break;
+                SystemClock.sleep(60L);
+            }
+            AccessibilityNodeInfo root = window == null ? null : window.getRoot();
+            if (root == null) return 0;
+            AccessibilityNodeInfo field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+            if (field == null || !field.isEditable()) return 0;
+            android.os.Bundle arguments = new android.os.Bundle();
+            arguments.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
+            return field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments) ? 1 : -1;
+        } catch (Throwable t) {
+            Main.logToFile("UiTree.setFocusedText failed on display " + displayId + ": " + t, t);
+            invalidate(held);
+            held = finish(held, false);
+            return -2;
+        } finally {
+            // On the main display the shell's own `uiautomator dump` needs the system's single UI
+            // connection right after typing, so it is let go at once when nothing else uses it.
+            finish(held, displayId == 0);
+        }
+    }
+
+    /** [done] with [ua] (if any), then closes it right away when asked and nobody else uses it. Always null. */
+    private static UiAutomation finish(UiAutomation ua, boolean release) {
+        if (ua == null) return null;
+        done(ua);
+        if (release) {
+            synchronized (lock) {
+                if (ua == automation && !users.containsKey(ua)) invalidate(ua);
+            }
+        }
+        return null;
+    }
+
+    /** The display's window with input focus, else its active one; null when there is neither. */
+    private static AccessibilityWindowInfo focusedWindow(UiAutomation ua, int displayId) {
+        SparseArray<List<AccessibilityWindowInfo>> all = ua.getWindowsOnAllDisplays();
+        List<AccessibilityWindowInfo> windows = all == null ? null : all.get(displayId);
+        if (windows == null || windows.isEmpty()) return null;
+        for (AccessibilityWindowInfo window : windows) {
+            if (window.isFocused()) return window;
+        }
+        for (AccessibilityWindowInfo window : windows) {
+            if (window.isActive()) return window;
+        }
+        return null;
+    }
+
     /** A call that got [ua] from [acquire] is done with it; a connection no longer handed out closes with its last user. */
     private static void done(UiAutomation ua) {
         synchronized (lock) {

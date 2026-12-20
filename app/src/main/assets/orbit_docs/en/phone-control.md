@@ -22,7 +22,7 @@ You use `phone_control` (start / observe / act / stop) to work in apps on the ph
 - The background screen has no home key; use back or open_app.
 - To restart an app, do not start or force-stop it from the shell (`am force-stop`, `am start` and the like). Some phones then turn the app into a floating window, which can even cover the user's screen. Instead call `stop` with `close_now=true`, which closes the background screen with its apps right away, then `start` a new one and open the app.
 - Apps on a background screen only run full screen. If this phone puts the app into a floating window, the background screen closes at once with the app, and the tool tells you. Do not open a background screen for this work again; tell the user it cannot be done on this phone yet.
-- `type` pastes through the clipboard, which replaces what the user had copied.
+- `type` sets the text straight into the focused field, replacing what it held, without touching the clipboard, so what the user copied stays. A field that refuses that is typed key by key; then characters a keyboard cannot type (such as Chinese) cannot go in, and the call says so.
 - When the app to open is open on the user's phone screen right now, it is not taken from them: the tool says the user is using it. Do another part first, or tell the user.
 - If the user opens the same app on their phone while you work, it leaves the background screen. Do not take it back; tell the user.
 - Some apps (often banking and payment apps) refuse other screens or block screenshots, so the picture may be black. Use screenshot coordinates when controls cannot be read; if neither works, say so.

@@ -1,7 +1,5 @@
 package com.ai.assistance.operit.core.tools.defaultTool.root
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import com.ai.assistance.operit.util.AppLogger
 import com.ai.assistance.operit.core.tools.SimplifiedUINode
@@ -254,72 +252,8 @@ open class RootUITools(context: Context) : AdminUITools(context) {
         return clickElementWithUiautomator(tool)
     }
 
-    /** Sets input text by clearing the field and pasting from the clipboard. */
-    override suspend fun setInputText(tool: AITool): ToolResult {
-        val text = tool.parameters.find { it.name == "text" }?.value ?: ""
-
-        try {
-            val overlay = operationOverlay
-            val displayMetrics = context.resources.displayMetrics
-            withContext(Dispatchers.Main) {
-                overlay.showTextInput(displayMetrics.widthPixels / 2, displayMetrics.heightPixels / 2, text)
-            }
-
-            AppLogger.d(TAG, "Clearing text field with KEYCODE_CLEAR")
-            executeUiShellCommand("input ${getDisplayArg(tool)}keyevent KEYCODE_CLEAR")
-            delay(300)
-
-            if (text.isEmpty()) {
-                // 成功后主动隐藏overlay
-                withContext(Dispatchers.Main) { overlay.hide() }
-                return ToolResult(
-                        toolName = tool.name,
-                        success = true,
-                    result = UIActionResultData("textInput", "Successfully cleared input field")
-                )
-            }
-
-            AppLogger.d(TAG, "Setting text to clipboard and pasting via ADB: $text")
-            withContext(Dispatchers.Main) {
-                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("operit_input", text))
-            }
-            delay(100)
-
-            val pasteResult = executeUiShellCommand("input ${getDisplayArg(tool)}keyevent KEYCODE_PASTE")
-            return if (pasteResult.success) {
-                // 成功后主动隐藏overlay
-                withContext(Dispatchers.Main) { overlay.hide() }
-                ToolResult(
-                    toolName = tool.name,
-                    success = true,
-                    result =
-                            UIActionResultData(
-                            "textInput",
-                            "Successfully set input text to: $text via clipboard paste"
-                        )
-                )
-            } else {
-                withContext(Dispatchers.Main) { overlay.hide() }
-                ToolResult(
-                    toolName = tool.name,
-                    success = false,
-                    result = StringResultData(""),
-                    error = "Failed to paste text: ${pasteResult.stderr ?: "Unknown error"}"
-                )
-            }
-        } catch (e: Exception) {
-            AppLogger.e(TAG, "Error setting input text", e)
-            val overlay = operationOverlay
-            withContext(Dispatchers.Main) { overlay.hide() }
-            return ToolResult(
-                toolName = tool.name,
-                success = false,
-                result = StringResultData(""),
-                error = "Error setting input text: ${e.message ?: "Unknown exception"}"
-            )
-        }
-    }
+    /** Types through the shell without the clipboard; the user's copied text stays as it was. */
+    override suspend fun setInputText(tool: AITool): ToolResult = typeWithoutClipboard(tool)
 
     /** Executes a key press using the 'input keyevent' shell command. */
     override suspend fun pressKey(tool: AITool): ToolResult {

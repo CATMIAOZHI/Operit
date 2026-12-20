@@ -55,6 +55,10 @@ object ShowerController {
     suspend fun waitForSettle(agentId: String, quietMs: Int, noChangeMs: Int, timeoutMs: Int): Int? =
         getInstance(agentId).waitForSettle(quietMs, noChangeMs, timeoutMs)
 
+    /** Puts text into the focused field without the clipboard: 1 set, 0 none focused, -1 refused, null if unavailable. */
+    suspend fun setFocusedText(agentId: String, text: String): Int? =
+        getInstance(agentId).setFocusedText(text)
+
     /**
      * Prepares Shower input for the physical main display (displayId=0) without creating
      * a virtual display.
