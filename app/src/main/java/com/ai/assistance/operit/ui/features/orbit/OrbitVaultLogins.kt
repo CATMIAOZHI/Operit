@@ -305,14 +305,21 @@ internal fun openCredentialSettings(context: android.content.Context) {
         add(android.content.Intent(android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE)
             .setData(android.net.Uri.parse("package:" + context.packageName)))
     }
-    for (intent in intents) {
-        if (runCatching { context.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
+    for ((index, intent) in intents.withIndex()) {
+        if (runCatching { context.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) {
+            // Android 14+ landed on the autofill list instead: passkeys need Orbit's own switch there.
+            if (android.os.Build.VERSION.SDK_INT >= 34 && index > 0) {
+                android.widget.Toast.makeText(context, R.string.orbit_credential_settings_fallback, android.widget.Toast.LENGTH_LONG).show()
+            }
+            return
+        }
     }
     runCatching {
         context.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS)
             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
     }
-    android.widget.Toast.makeText(context, R.string.orbit_credential_settings_missing, android.widget.Toast.LENGTH_LONG).show()
+    android.widget.Toast.makeText(context, if (android.os.Build.VERSION.SDK_INT >= 34) R.string.orbit_credential_settings_fallback
+        else R.string.orbit_credential_settings_missing, android.widget.Toast.LENGTH_LONG).show()
 }
 
 private class FileTooLarge : IllegalStateException("Too large")

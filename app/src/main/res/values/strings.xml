@@ -10558,7 +10558,9 @@
     <string name="orbit_vault_import_read_failed">读不了这个文件，再试一次</string>
     <string name="orbit_vault_import_working">正在导入…</string>
     <string name="orbit_vault_system_row">在其他 App 里使用</string>
-    <string name="orbit_vault_system_row_desc">把 Orbit 设为手机的密码和通行密钥服务，登录别的 App 和网页时自动填</string>
+    <string name="orbit_vault_system_row_desc">在打开的系统页面里，把「其他服务」下的 Orbit 保险箱打开，登录别的 App 和网页时就能用这里的密码和通行密钥</string>
+    <string name="orbit_credential_service_subtitle">密码和通行密钥</string>
+    <string name="orbit_credential_settings_fallback">如果这里没有开关，请在系统设置里找到并打开 Orbit 保险箱的开关，通常在「其他服务」下。</string>
     <string name="orbit_vault_passkey">通行密钥</string>
     <string name="orbit_vault_passkey_value">已保存，只在手机的登录界面使用</string>
     <string name="orbit_vault_passkey_note">通行密钥只在手机的登录界面使用，%1$s 不会用它。</string>

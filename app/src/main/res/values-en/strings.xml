@@ -10583,7 +10583,9 @@
     <string name="orbit_vault_import_read_failed">Couldn\'t read this file. Try again.</string>
     <string name="orbit_vault_import_working">Importing…</string>
     <string name="orbit_vault_system_row">Use in other apps</string>
-    <string name="orbit_vault_system_row_desc">Make Orbit your phone\'s password and passkey service, to fill sign-ins in other apps and websites</string>
+    <string name="orbit_vault_system_row_desc">On the settings page that opens, turn on Orbit Vault under other services, to sign in to other apps and websites with these passwords and passkeys</string>
+    <string name="orbit_credential_service_subtitle">Passwords and passkeys</string>
+    <string name="orbit_credential_settings_fallback">If there is no switch here, find Orbit Vault in Settings and turn it on, usually under other services.</string>
     <string name="orbit_vault_passkey">Passkey</string>
     <string name="orbit_vault_passkey_value">Saved. Used only on the phone\'s sign-in screen</string>
     <string name="orbit_vault_passkey_note">A passkey is used only on the phone\'s sign-in screen; %1$s never uses it.</string>
