@@ -31,6 +31,8 @@ internal object OrbitVaultTools {
     private const val MAX_READ_BYTES = 2 * 1024 * 1024
     /** One card per site in a turn: asking again soon after points back to that card. */
     private const val CARD_REPEAT_MS = 5 * 60_000L
+    /** Most entries one list returns. */
+    private const val LIST_LIMIT = 60
     private val sentCards = java.util.concurrent.ConcurrentHashMap<String, Long>()
     /** The login Orbit last filled in each Orbit (site, user name, when), so a code for that same account follows it. */
     private val lastLogin = java.util.concurrent.ConcurrentHashMap<String, Triple<String, String, Long>>()
@@ -282,18 +284,24 @@ internal object OrbitVaultTools {
                     val domain = arg("domain").lowercase()
                     // A two-step key is named for the site ("GitHub"), so github.com finds it too.
                     val domainName = domain.removePrefix("www.").substringBeforeLast('.').substringAfterLast('.')
-                    JSONArray(OrbitVault.entries(context, orbit.id)
+                    val found = OrbitVault.entries(context, orbit.id)
                         .filter { domain.isEmpty() || it.site.contains(domain, ignoreCase = true) || it.apiHosts.any { h -> h.contains(domain) } ||
                             it.kind == OrbitVault.TOTP && domainName.length >= 2 && it.site.replace(" ", "").contains(domainName, ignoreCase = true) }
+                    // An imported password manager can hold thousands of logins; the newest are listed.
+                    val shown = if (found.size > LIST_LIMIT) found.sortedByDescending { it.savedAt }.take(LIST_LIMIT) else found
+                    val list = JSONArray(shown
                         .map {
                             JSONObject().put("credential_id", it.id).put("kind", it.kind).put("site", it.site)
                                 .put("fields", JSONArray(when (it.kind) {
                                     OrbitVault.LOGIN -> listOf("username", "password")
                                     OrbitVault.OAUTH -> listOf("oauth_login")
                                     OrbitVault.TOTP -> listOf("totp_code")
+                                    // Used only by the phone's own sign-in screen.
+                                    OrbitVault.PASSKEY -> listOf("passkey")
                                     else -> listOf("api_key")
                                 }))
                                 .put("username", OrbitVault.masked(it.username))
+                                .apply { if (it.appPackage.isNotEmpty()) put("app", it.appPackage) }
                                 .apply { if (it.kind == OrbitVault.API_KEY || it.kind == OrbitVault.OAUTH)
                                     put("api_hosts", JSONArray(it.apiHosts)).put("placement", it.placement) }
                                 .apply { if (it.kind == OrbitVault.TOTP) {
@@ -310,14 +318,21 @@ internal object OrbitVaultTools {
                                 .apply { if (it.packageName.isNotEmpty()) put("package_name", it.packageName).put("package_env", it.slot) }
                                 // A password set from a new-password card, which the site may not have taken yet.
                                 .apply { if (it.kind == OrbitVault.LOGIN && it.card != 0L) put("new_password", true) }
+                                // The user's own login, which they have not let Orbit use.
+                                .apply { if (!OrbitVault.usableByOrbit(it)) put("needs_user_permission", true) }
                                 .put("saved_at", it.savedAt)
                         })
+                    if (found.size <= LIST_LIMIT) list
+                    else JSONObject().put("credentials", list).put("total", found.size)
+                        .put("note", "Only the newest $LIST_LIMIT of ${found.size} are listed; pass domain to find a site.")
                 }
                 "fill" -> {
                     if (arg("field") == "totp_code") return@runBlockingIoPreservingToolRuntimeContext fillTotp(
                         context, orbit.id, arg("credential_id"), arg("ref").ifEmpty { null }, arg("submit") == "true", inSubagent())
                     val e = entry()
                     check(e.kind == OrbitVault.LOGIN) { "fill only works with a saved login" }
+                    OrbitVault.requireUsable(e)
+                    check(e.appPackage.isEmpty()) { "This login is for the app ${e.appPackage}, not a website, so it cannot be typed into a page" }
                     val subagent = inSubagent()
                     val value = when (arg("field")) {
                         "username" -> e.username.ifEmpty { error("No user name was saved for this login") }
@@ -380,6 +395,7 @@ internal object OrbitVaultTools {
                 "env" -> {
                     val e = entry()
                     check(e.kind == OrbitVault.API_KEY || e.kind == OrbitVault.LOGIN) { "env only works with a saved API key or login" }
+                    OrbitVault.requireUsable(e)
                     if (e.envName.isEmpty() || e.secret.length < OrbitVault.MIN_ENV_SECRET) {
                         // A subagent cannot type a password or put up a card, so it hands those over instead.
                         val subagent = inSubagent()
@@ -427,8 +443,15 @@ internal object OrbitVaultTools {
                                         e.site + (e.username.takeIf { it.isNotBlank() }?.let { " · " + OrbitVault.masked(it) } ?: "")))
                                 .toString()))
                     }
+                    // A login the user saved themselves is theirs to delete.
+                    if (e != null && (e.kind == OrbitVault.PASSKEY || e.kind == OrbitVault.LOGIN && e.source == OrbitVault.SOURCE_USER)) error(
+                        "The user saved this ${if (e.kind == OrbitVault.PASSKEY) "passkey" else "login"} themselves, so only they " +
+                            "can delete it: in the vault, on its page.")
                     // A two-step key that turned up meanwhile (a restore) still goes only through the user's card.
-                    val deleted = OrbitVault.delete(context, orbit.id, id) { it.kind != OrbitVault.TOTP }
+                    val deleted = OrbitVault.delete(context, orbit.id, id) {
+                        it.kind != OrbitVault.TOTP && it.kind != OrbitVault.PASSKEY &&
+                            !(it.kind == OrbitVault.LOGIN && it.source == OrbitVault.SOURCE_USER)
+                    }
                     JSONObject().put("credential_id", id).put("deleted", deleted)
                         .apply { e?.let { put("kind", it.kind).put("site", it.site) } }
                         .apply { if (!deleted) put("note", "No vault entry with that credential_id; nothing was deleted. Use list.") }

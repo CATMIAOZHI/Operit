@@ -123,13 +123,18 @@ object OrbitAppLock : Application.ActivityLifecycleCallbacks {
         activity: Activity,
         title: String,
         subtitle: String,
+        /** A fingerprint or face that counts as strong, or the screen lock; for handing a credential to another app. */
+        strong: Boolean = false,
         onResult: (Boolean) -> Unit,
     ): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        // Android 10 cannot ask for a strong fingerprint or face only, so a strong check is not offered there.
+        if (strong && Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
         val builder = BiometricPrompt.Builder(activity).setTitle(title).setSubtitle(subtitle)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             builder.setAllowedAuthenticators(
-                BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                (if (strong) BiometricManager.Authenticators.BIOMETRIC_STRONG else BiometricManager.Authenticators.BIOMETRIC_WEAK) or
+                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
             )
         } else {
             @Suppress("DEPRECATION")

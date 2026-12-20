@@ -31,7 +31,23 @@ internal object OrbitVault {
      * only ever gets the current code.
      */
     const val TOTP = "totp"
-    const val MAX_ENTRIES = 100
+    /**
+     * A passkey made by a site or app through the phone's Credential Manager: [Entry.site] is its
+     * relying party (rpId), [Entry.username] the account, [Entry.secret] the private key (PKCS#8,
+     * base64url) and [Entry.passkey] the rest. Only the phone's sign-in screen uses it; Orbit never does.
+     */
+    const val PASSKEY = "passkey"
+    const val MAX_ENTRIES = 2000
+    /** Plain-text size of one Orbit's vault file; an import of a whole password manager fits. */
+    private const val MAX_STORE_BYTES = 8_000_000
+
+    /** A login Orbit saved itself, from its own card in the chat. Orbit may use it. */
+    const val SOURCE_ORBIT = ""
+    /**
+     * A login the user brought: added by hand, imported or saved from another app. Orbit may use it
+     * only once the user allows it ([Entry.orbitAllowed]).
+     */
+    const val SOURCE_USER = "user"
 
     data class Entry(
         val id: String,
@@ -71,7 +87,39 @@ internal object OrbitVault {
         val hookAlways: Boolean = false,
         /** Two-step key: kept at the top of the two-step page. */
         val pinned: Boolean = false,
+        /** Login: [SOURCE_ORBIT] or [SOURCE_USER]. */
+        val source: String = SOURCE_ORBIT,
+        /** A [SOURCE_USER] login the user let Orbit use. */
+        val orbitAllowed: Boolean = false,
+        /**
+         * A login saved from another app (not a website): that app's package, with [appSigners] the
+         * SHA-256 fingerprints of its signing certificates. [site] is then the package name too.
+         */
+        val appPackage: String = "",
+        val appSigners: List<String> = emptyList(),
+        val passkey: Passkey? = null,
     )
+
+    /** A passkey's public parts; its private key is [Entry.secret]. All ids are base64url without padding. */
+    data class Passkey(
+        val credentialId: String,
+        val userHandle: String,
+        val displayName: String,
+        /** COSE algorithm; -7 is ES256. */
+        val alg: Int = -7,
+    )
+
+    /** Whether Orbit itself may use [e] (type it, load it into the terminal or a hook). */
+    fun usableByOrbit(e: Entry): Boolean = e.kind != LOGIN || e.source != SOURCE_USER || e.orbitAllowed
+
+    /** Thrown to Orbit for a login the user saved but has not let it use. */
+    class NotAllowed(site: String) : IllegalStateException(
+        "The user saved this login for $site themselves and has not let you use it. Tell the user: to let you use it, " +
+            "they open the vault, tap this login and turn on \"Orbit can use it\". Do not ask for the password in chat.")
+
+    fun requireUsable(e: Entry) {
+        if (!usableByOrbit(e)) throw NotAllowed(e.site)
+    }
 
     data class OAuth(
         val tokenUrl: String,
@@ -135,7 +183,8 @@ internal object OrbitVault {
     private val entriesCache = ConcurrentHashMap<String, EntriesCache>()
     private fun sha256(bytes: ByteArray): ByteArray = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
 
-    private fun store(context: Context, orbitId: String) = OrbitSecretFile.forOrbit(context, orbitId, "vault")
+    private fun store(context: Context, orbitId: String) =
+        OrbitSecretFile.forOrbit(context, orbitId, "vault", MAX_STORE_BYTES)
     private fun lock(orbitId: String) = locks.computeIfAbsent(orbitId) { Mutex() }
     private suspend fun requireActiveOrbit(context: Context, orbitId: String) {
         com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(context).requireModelOwner(orbitId)
@@ -179,8 +228,10 @@ internal object OrbitVault {
         return parsed
     }
 
-    private fun fromJson(text: String): List<Entry> {
-        val array = JSONObject(text).optJSONArray("entries") ?: return emptyList()
+    private fun fromJson(text: String): List<Entry> =
+        JSONObject(text).optJSONArray("entries")?.let(::fromArray) ?: emptyList()
+
+    private fun fromArray(array: JSONArray): List<Entry> {
         return (0 until array.length()).map { i ->
             val o = array.getJSONObject(i)
             Entry(o.getString("id"), o.getString("kind"), o.getString("site"), o.optString("username"),
@@ -190,7 +241,12 @@ internal object OrbitVault {
                 o.optJSONObject("oauth")?.let { auth ->
                     OAuth(auth.getString("tokenUrl"), auth.getString("clientId"), auth.optString("scope"),
                         auth.optString("refreshToken"), auth.optLong("expiresAt"), auth.optString("authorizationUrl"))
-                }, o.optString("packageName"), o.optBoolean("hookAlways"), o.optBoolean("pinned"))
+                }, o.optString("packageName"), o.optBoolean("hookAlways"), o.optBoolean("pinned"),
+                o.optString("source"), o.optBoolean("orbitAllowed"), o.optString("appPackage"),
+                o.optJSONArray("appSigners")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
+                o.optJSONObject("passkey")?.let { p ->
+                    Passkey(p.getString("credentialId"), p.optString("userHandle"), p.optString("displayName"), p.optInt("alg", -7))
+                })
         }
     }
 
@@ -203,6 +259,13 @@ internal object OrbitVault {
                     .apply { if (it.packageName.isNotEmpty()) put("packageName", it.packageName) }
                     .apply { if (it.hookAlways) put("hookAlways", true) }
                     .apply { if (it.pinned) put("pinned", true) }
+                    .apply { if (it.source.isNotEmpty()) put("source", it.source) }
+                    .apply { if (it.orbitAllowed) put("orbitAllowed", true) }
+                    .apply { if (it.appPackage.isNotEmpty()) put("appPackage", it.appPackage).put("appSigners", JSONArray(it.appSigners)) }
+                    .apply { it.passkey?.let { p ->
+                        put("passkey", JSONObject().put("credentialId", p.credentialId).put("userHandle", p.userHandle)
+                            .put("displayName", p.displayName).put("alg", p.alg))
+                    } }
                     .apply { it.oauth?.let { auth ->
                         put("oauth", JSONObject().put("tokenUrl", auth.tokenUrl).put("clientId", auth.clientId)
                             .put("authorizationUrl", auth.authorizationUrl)
@@ -233,8 +296,9 @@ internal object OrbitVault {
                 requireActiveOrbit(context, orbitId)
                 val current = read(context, orbitId)
                 val name = username.trim().take(200)
+                // A login the user saved themselves stays theirs; the card's save goes beside it.
                 val same = if (request.newPassword) null else current.firstOrNull {
-                    it.kind == request.kind && it.site == request.site &&
+                    it.kind == request.kind && it.site == request.site && it.source == SOURCE_ORBIT &&
                         (if (request.kind == API_KEY) it.slot == request.envName && it.packageName == request.packageName
                             else it.username == name)
                 }
@@ -246,7 +310,7 @@ internal object OrbitVault {
                         if (allowEnv && request.envName.matches(ENV_NAME) && secret.length >= MIN_ENV_SECRET) request.envName else ""
                     else -> same?.envName.orEmpty().takeIf { secret.length >= MIN_ENV_SECRET }.orEmpty()
                 }
-                val entry = Entry(same?.id ?: UUID.randomUUID().toString().take(8), request.kind, request.site,
+                val entry = Entry(same?.id ?: newId(current.mapTo(HashSet()) { it.id }), request.kind, request.site,
                     name, secret, if (request.packageName.isNotEmpty()) emptyList() else request.apiHosts,
                     request.placement, System.currentTimeMillis(),
                     card = if (request.newPassword) request.requestedAt else 0,
@@ -309,6 +373,202 @@ internal object OrbitVault {
             true
         }
     }
+
+    /** A short id no saved entry uses yet. */
+    private fun newId(taken: Set<String>): String {
+        while (true) {
+            val id = UUID.randomUUID().toString().take(8)
+            if (id !in taken) return id
+        }
+    }
+
+    /** A login the user typed in or imported; [address] is a web address or a bare host. */
+    data class UserLogin(val address: String, val username: String, val password: String)
+
+    /** The host a login is kept under, from a web address or a bare host; null when it is not a website. */
+    fun loginSite(address: String): String? {
+        val text = address.trim()
+        if (text.isEmpty() || text.length > 2000) return null
+        val uri = runCatching { java.net.URI(if (text.contains("://")) text else "https://$text") }.getOrNull() ?: return null
+        if (uri.scheme?.lowercase() !in setOf("https", "http")) return null
+        val host = uri.host?.lowercase()?.trimEnd('.')?.removePrefix("www.") ?: return null
+        return host.takeIf { it.contains('.') && it.length <= 200 && it.matches(LOGIN_HOST) }
+    }
+    private val LOGIN_HOST = Regex("[a-z0-9.-]+")
+
+    private fun checkUserLogin(login: UserLogin): Triple<String, String, String> {
+        val site = loginSite(login.address) ?: throw IllegalArgumentException("Not a website")
+        val name = login.username.trim()
+        require(name.length <= 200) { "User name too long" }
+        require(login.password.isNotEmpty() && login.password.length <= 4000) { "Empty value" }
+        return Triple(site, name, login.password)
+    }
+
+    /**
+     * Saves a login the user added by hand. The same site, user name and password already saved
+     * is kept as it is. Orbit may not use it until the user allows it.
+     */
+    suspend fun saveUserLogin(context: Context, orbitId: String, login: UserLogin): String = withContext(Dispatchers.IO) {
+        val (site, name, secret) = checkUserLogin(login)
+        lock(orbitId).withLock {
+            requireActiveOrbit(context, orbitId)
+            val current = read(context, orbitId)
+            current.firstOrNull { it.kind == LOGIN && it.appPackage.isEmpty() && it.site == site && it.username == name && it.secret == secret }
+                ?.let { return@withLock it.id }
+            if (current.size >= MAX_ENTRIES) throw VaultFull(0)
+            val entry = Entry(newId(current.mapTo(HashSet()) { it.id }), LOGIN, site, name, secret, emptyList(), "",
+                System.currentTimeMillis(), source = SOURCE_USER)
+            write(context, orbitId, current + entry)
+            changes.value++
+            entry.id
+        }
+    }
+
+    /**
+     * The user changed a saved login on its page: its site, user name and password. Who saved it and
+     * whether Orbit may use it stay as they were. Null when it was deleted meanwhile.
+     */
+    suspend fun editLogin(context: Context, orbitId: String, id: String, login: UserLogin): Entry? = withContext(Dispatchers.IO) {
+        val (_, name, secret) = checkUserLogin(login.copy(address = "https://example.com"))
+        val site = loginSite(login.address)
+        lock(orbitId).withLock {
+            requireActiveOrbit(context, orbitId)
+            val current = read(context, orbitId)
+            val old = current.firstOrNull { it.id == id } ?: return@withLock null
+            require(old.kind == LOGIN) { "Only logins are edited here" }
+            // Another app's login stays bound to that app; a website's must stay a website.
+            require(old.appPackage.isNotEmpty() || site != null) { "Not a website" }
+            val updated = old.copy(site = if (old.appPackage.isNotEmpty()) old.site else site!!, username = name, secret = secret,
+                // A password too short to be masked cannot stay in the terminal.
+                envName = old.envName.takeIf { secret.length >= MIN_ENV_SECRET }.orEmpty(),
+                hookAlways = old.hookAlways && secret.length >= MIN_ENV_SECRET,
+                savedAt = System.currentTimeMillis())
+            write(context, orbitId, current.map { if (it.id == id) updated else it })
+            changes.value++
+            updated
+        }
+    }
+
+    /** Lets Orbit use a login the user saved, or stops it; false when it is gone or not one. */
+    suspend fun setOrbitAllowed(context: Context, orbitId: String, id: String, on: Boolean): Boolean = withContext(Dispatchers.IO) {
+        lock(orbitId).withLock {
+            requireActiveOrbit(context, orbitId)
+            val current = read(context, orbitId)
+            if (current.none { it.id == id && it.kind == LOGIN && it.source == SOURCE_USER }) return@withLock false
+            write(context, orbitId, current.map { if (it.id == id) it.copy(orbitAllowed = on) else it })
+            changes.value++
+            true
+        }
+    }
+
+    /**
+     * Saves the logins of an export from another password manager, all or none. One already saved
+     * (same site, user name and password) is skipped; one that is not a website or has no password
+     * is counted [ImportResult.invalid]. Orbit may not use any of them until the user allows it.
+     */
+    suspend fun importLogins(context: Context, orbitId: String, logins: List<UserLogin>): ImportResult =
+        withContext(Dispatchers.IO) {
+            val checked = logins.mapNotNull { runCatching { checkUserLogin(it) }.getOrNull() }
+            val invalid = logins.size - checked.size
+            lock(orbitId).withLock {
+                requireActiveOrbit(context, orbitId)
+                val current = read(context, orbitId)
+                val seen = current.filter { it.kind == LOGIN && it.appPackage.isEmpty() }.mapTo(HashSet()) { Triple(it.site, it.username, it.secret) }
+                val ids = current.mapTo(HashSet()) { it.id }
+                val now = System.currentTimeMillis()
+                var same = 0
+                val added = mutableListOf<Entry>()
+                for (login in checked) {
+                    if (!seen.add(login)) {
+                        same++
+                        continue
+                    }
+                    if (current.size + added.size >= MAX_ENTRIES) throw VaultFull(MAX_ENTRIES - current.size)
+                    val id = newId(ids).also { ids += it }
+                    added += Entry(id, LOGIN, login.first, login.second, login.third, emptyList(), "", now, source = SOURCE_USER)
+                }
+                if (added.isNotEmpty()) {
+                    write(context, orbitId, current + added)
+                    changes.value++
+                }
+                ImportResult(added.size, same, 0, invalid, added.map { it.id })
+            }
+        }
+
+    /** Where a login from the phone's sign-in screens belongs: a website's host, or an app and its signers. */
+    data class LoginPlace(val site: String, val appPackage: String = "", val appSigners: List<String> = emptyList()) {
+        val isApp get() = appPackage.isNotEmpty()
+    }
+
+    /**
+     * Saved logins (any source) the phone may offer at [place]: a site and its subdomains, or the same
+     * app signed by exactly the same certificates (a different signer is a different app).
+     */
+    fun loginsAt(entries: List<Entry>, place: LoginPlace): List<Entry> = entries.filter {
+        it.kind == LOGIN && if (place.isApp) sameApp(it, place) else it.appPackage.isEmpty() && matchesHost(place.site, it.site)
+    }
+
+    private fun sameApp(e: Entry, place: LoginPlace) =
+        e.appPackage == place.appPackage && e.appSigners.toSet() == place.appSigners.toSet()
+
+    /**
+     * Saves a login the user signed in with in another app or browser, offered by the phone's save
+     * prompt. The same user at the same place gets its password changed; otherwise it is added as
+     * the user's own, which Orbit may not use until allowed.
+     */
+    suspend fun saveFromPhone(context: Context, orbitId: String, place: LoginPlace, username: String, password: String): String =
+        withContext(Dispatchers.IO) {
+            val name = username.trim()
+            require(name.length <= 200 && password.isNotEmpty() && password.length <= 4000) { "Bad login" }
+            require(if (place.isApp) place.appPackage.matches(PACKAGE_NAME) && place.appSigners.isNotEmpty() &&
+                place.appSigners.all { it.matches(SIGNER) } else loginSite(place.site) == place.site) { "Bad place" }
+            lock(orbitId).withLock {
+                requireActiveOrbit(context, orbitId)
+                val current = read(context, orbitId)
+                val here = current.filter {
+                    it.kind == LOGIN && it.username == name &&
+                        (if (place.isApp) sameApp(it, place) else it.appPackage.isEmpty() && it.site == place.site)
+                }
+                here.firstOrNull { it.secret == password }?.let { return@withLock it.id }
+                val mine = here.firstOrNull { it.source == SOURCE_USER }
+                val entry = mine?.copy(secret = password, savedAt = System.currentTimeMillis(),
+                    envName = mine.envName.takeIf { password.length >= MIN_ENV_SECRET }.orEmpty(),
+                    hookAlways = mine.hookAlways && password.length >= MIN_ENV_SECRET)
+                    ?: run {
+                        if (current.size >= MAX_ENTRIES) throw VaultFull(0)
+                        Entry(newId(current.mapTo(HashSet()) { it.id }), LOGIN, if (place.isApp) place.appPackage else place.site,
+                            name, password, emptyList(), "", System.currentTimeMillis(), source = SOURCE_USER,
+                            appPackage = place.appPackage, appSigners = place.appSigners)
+                    }
+                write(context, orbitId, current.filterNot { it.id == entry.id } + entry)
+                changes.value++
+                entry.id
+            }
+        }
+
+    /**
+     * Saves a passkey a site or app just made with the user's OK; see [PASSKEY]. An earlier passkey
+     * for the same account stays: the site may still turn the new one down, and the user deletes the
+     * old one when they no longer need it. Refused with [PasskeyExcluded] when it is one the site
+     * asked not to duplicate ([excluded]), checked under the lock.
+     */
+    suspend fun savePasskey(context: Context, orbitId: String, rpId: String, username: String, passkey: Passkey,
+        privateKey: String, excluded: Set<String> = emptySet()): String = withContext(Dispatchers.IO) {
+        lock(orbitId).withLock {
+            requireActiveOrbit(context, orbitId)
+            val current = read(context, orbitId)
+            if (current.any { it.kind == PASSKEY && it.site == rpId && it.passkey?.credentialId in excluded }) throw PasskeyExcluded()
+            if (current.size >= MAX_ENTRIES) throw VaultFull(0)
+            val entry = Entry(newId(current.mapTo(HashSet()) { it.id }), PASSKEY, rpId, username.take(200),
+                privateKey, emptyList(), "", System.currentTimeMillis(), source = SOURCE_USER, passkey = passkey)
+            check(restorable(entry)) { "Bad passkey" }
+            write(context, orbitId, current + entry)
+            changes.value++
+            entry.id
+        }
+    }
+
+    class PasskeyExcluded : IllegalStateException("A passkey for this account is already saved")
 
     suspend fun saveOAuth(context: Context, request: Request, tokens: OrbitOAuthProtocol.Tokens): String =
         withContext(Dispatchers.IO) {
@@ -468,6 +728,9 @@ internal object OrbitVault {
     }
 
     private val PLACEMENT = Regex("(header|query):[A-Za-z0-9_-]{1,60}")
+    /** A certificate's SHA-256 fingerprint, as Android and asset links write it. */
+    val SIGNER = Regex("([0-9A-F]{2}:){31}[0-9A-F]{2}")
+    private val B64URL = Regex("[A-Za-z0-9_-]{1,4000}")
 
     /**
      * An entry as this app saves it, by the same rules saving uses; a backup holding anything else
@@ -481,8 +744,19 @@ internal object OrbitVault {
             (e.envName.isEmpty() || e.envName.matches(ENV_NAME) && (e.kind == LOGIN || e.kind == API_KEY) &&
                 e.packageName.isEmpty() && e.secret.length >= MIN_ENV_SECRET) &&
             (e.packageName.isEmpty() || e.kind == API_KEY && e.packageName.matches(PACKAGE_NAME)) &&
+            // Only a login or a passkey can be the user's own, and only the user's own login can be let in for Orbit.
+            (e.source == SOURCE_ORBIT && e.kind != PASSKEY || e.source == SOURCE_USER && (e.kind == LOGIN || e.kind == PASSKEY)) &&
+            (!e.orbitAllowed || e.source == SOURCE_USER && e.kind == LOGIN) &&
+            // Another app's login: the user's own, bound to that app's package and signers.
+            (e.appPackage.isEmpty() && e.appSigners.isEmpty() ||
+                e.kind == LOGIN && e.source == SOURCE_USER && e.appPackage.matches(PACKAGE_NAME) && e.site == e.appPackage &&
+                e.appSigners.isNotEmpty() && e.appSigners.all { it.matches(SIGNER) }) &&
+            (e.passkey == null) == (e.kind != PASSKEY) &&
             when (e.kind) {
                 LOGIN -> e.oauth == null
+                PASSKEY -> e.oauth == null && e.passkey!!.let { p ->
+                    p.credentialId.matches(B64URL) && p.userHandle.matches(B64URL) && p.alg == -7 && p.displayName.length <= 200
+                } && e.secret.matches(B64URL) && loginSite(e.site) == e.site.removePrefix("www.")
                 API_KEY -> e.oauth == null && (e.placement == "bearer" || e.placement.matches(PLACEMENT)) &&
                     !e.placement.equals("header:host", true) &&
                     // A package's key: its variable, no hosts, and long enough to be masked in its output.
@@ -495,16 +769,23 @@ internal object OrbitVault {
             }
 
     /**
-     * Whether [a] and [b] would take the same place, as saving them does: an API key by its service,
-     * variable and package, an OAuth login by its service and client, a two-step key by name and
-     * account. Logins keep earlier passwords beside new ones, so they never clash.
+     * The place [e] takes, as saving it does; two entries with the same key would replace each other:
+     * an API key by its service, variable and package, an OAuth login by its service and client, a
+     * two-step key by name (any case) and account. Null for a login: logins keep earlier passwords
+     * beside new ones, so they never clash.
      */
-    private fun samePlace(a: Entry, b: Entry): Boolean = a.kind == b.kind && when (a.kind) {
-        API_KEY -> a.site == b.site && a.slot == b.slot && a.packageName == b.packageName
-        OAUTH -> a.site == b.site && a.oauth?.clientId == b.oauth?.clientId
-        TOTP -> a.site.equals(b.site, true) && a.username == b.username
-        else -> false
+    private fun placeKey(e: Entry): List<Any?>? = when (e.kind) {
+        API_KEY -> listOf(e.kind, e.site, e.slot, e.packageName)
+        OAUTH -> listOf(e.kind, e.site, e.oauth?.clientId)
+        PASSKEY -> listOf(e.kind, e.site, e.passkey?.credentialId)
+        // Each character folded the way equals(ignoreCase = true) compares it, as saving a two-step key does.
+        TOTP -> listOf(e.kind, e.site.map { Character.toLowerCase(Character.toUpperCase(it)) }.joinToString(""), e.username)
+        else -> null
     }
+
+    /** Equal when restoring [e] would bring nothing new: the same value, saved in the same place. */
+    private fun sameKey(e: Entry): List<Any?> =
+        listOf(e.kind, e.site, e.username, e.secret, e.appPackage, e.appSigners.sorted(), placeKey(e))
 
     /**
      * Restores a backup from [exportBackup] into this Orbit's vault, all or none. An entry already
@@ -516,28 +797,31 @@ internal object OrbitVault {
         withContext(Dispatchers.IO) {
             val text = OrbitVaultBackup.open(bytes, password)
             val incoming = runCatching {
-                check(JSONObject(text).optJSONArray("entries") != null)
-                fromJson(text)
+                fromArray(checkNotNull(JSONObject(text).optJSONArray("entries")))
             }.getOrNull()?.takeIf { list -> list.all(::restorable) } ?: throw OrbitVaultBackup.NotBackup()
             lock(orbitId).withLock {
                 requireActiveOrbit(context, orbitId)
                 val current = read(context, orbitId)
                 val all = current.toMutableList()
                 val ids = current.map { it.id }.toMutableSet()
+                // Looked up by key, so restoring a full vault into a full vault stays quick.
+                val places = current.mapNotNullTo(HashSet(), ::placeKey)
+                val kept = current.mapTo(HashSet(), ::sameKey)
                 var same = 0
                 var taken = 0
                 var added = 0
                 for (e in incoming) {
-                    val place = all.filter { samePlace(it, e) }
+                    val place = placeKey(e)
                     when {
-                        all.any { it.kind == e.kind && it.site == e.site && it.username == e.username && it.secret == e.secret &&
-                            (e.kind == LOGIN || samePlace(it, e)) } -> same++
-                        place.isNotEmpty() -> taken++
+                        sameKey(e) in kept -> same++
+                        place != null && place in places -> taken++
                         else -> {
                             if (all.size >= MAX_ENTRIES) throw VaultFull(MAX_ENTRIES - current.size)
-                            val id = e.id.takeIf { it !in ids } ?: UUID.randomUUID().toString().take(8)
+                            val id = e.id.takeIf { it !in ids } ?: newId(ids)
                             ids += id
                             all += e.copy(id = id, card = 0)
+                            kept += sameKey(e)
+                            place?.let { places += it }
                             added++
                         }
                     }
@@ -624,9 +908,12 @@ internal object OrbitVault {
         return current to others.filter { it.card != 0L }.sortedBy { it.savedAt }
     }
 
-    /** True when [text] carries any saved value, so it must not be sent or stored. */
+    /**
+     * True when [text] carries any saved value, so it must not be sent or stored. A login the user
+     * has not let Orbit use is left out, so Orbit cannot test guesses of it here.
+     */
     suspend fun containsSecret(context: Context, orbitId: String, text: String): Boolean =
-        entries(context, orbitId).any { e ->
+        entries(context, orbitId).filter(::usableByOrbit).any { e ->
             listOf(e.secret, e.oauth?.refreshToken.orEmpty()).any { it.length >= 4 && text.contains(it) }
         }
 

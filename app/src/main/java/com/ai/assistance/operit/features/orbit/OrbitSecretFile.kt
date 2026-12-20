@@ -86,9 +86,9 @@ internal class OrbitSecretFile(
          * One of an Orbit's private stores (its forget plan, its vault), kept
          * encrypted outside backups. [kind] names the store; one file per Orbit and kind.
          */
-        fun forOrbit(context: Context, orbitId: String, kind: String): OrbitSecretFile {
+        fun forOrbit(context: Context, orbitId: String, kind: String, maxPlainBytes: Int = 1_900_000): OrbitSecretFile {
             require(orbitId.matches(Regex("[a-zA-Z0-9-]{1,64}")) && kind.matches(Regex("[a-z]{1,20}"))) { "Bad store name" }
-            return OrbitSecretFile(File(context.noBackupFilesDir, "orbit-$kind-$orbitId.bin"), key = ::androidKey)
+            return OrbitSecretFile(File(context.noBackupFilesDir, "orbit-$kind-$orbitId.bin"), maxPlainBytes, key = ::androidKey)
         }
 
         /** Every private store of one Orbit, for when the Orbit is deleted. */

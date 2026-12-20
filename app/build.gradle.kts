@@ -438,6 +438,8 @@ dependencies {
     implementation("androidx.a2ui:a2ui-engine:1.0.0-alpha01")
     implementation("androidx.compose.material3:material3-a2ui:1.0.0-alpha01")
     implementation(project(":chat-parser"))
+    // Orbit as the phone's password and passkey provider (Android 14+ Credential Manager).
+    implementation("androidx.credentials:credentials:1.6.0")
     implementation(project(":chat-storage"))
     implementation(project(":memory-storage"))
     val objectBoxTestPlatform = when {

@@ -626,10 +626,13 @@ internal fun TaskConfirmSheet(
     destructive: Boolean,
     /** Extra controls between the message and the buttons, such as a choice of range. */
     extra: (@Composable ColumnScope.() -> Unit)? = null,
+    /** Shown instead of the buttons while the confirmed work runs; the sheet cannot be dismissed then. */
+    busyText: String? = null,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    OrbitModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    OrbitModalBottomSheet(onDismissRequest = { if (busyText == null) onDismiss() }, dismissEnabled = busyText == null,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             // Scrolls when the screen is too short to show everything with the buttons.
             Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState())
@@ -643,8 +646,16 @@ internal fun TaskConfirmSheet(
                 textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 8.dp))
             extra?.invoke(this)
             Spacer(Modifier.height(4.dp))
-            TaskButton(confirmText, icon, primary = !destructive, destructive = destructive, onClick = onConfirm)
-            TaskButton(dismissText, "x", onClick = onDismiss)
+            if (busyText != null) {
+                Row(Modifier.heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(busyText, style = MaterialTheme.typography.bodyMedium)
+                }
+            } else {
+                TaskButton(confirmText, icon, primary = !destructive, destructive = destructive, onClick = onConfirm)
+                TaskButton(dismissText, "x", onClick = onDismiss)
+            }
         }
     }
 }
