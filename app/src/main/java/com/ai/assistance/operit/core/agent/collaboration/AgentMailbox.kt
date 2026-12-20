@@ -21,6 +21,13 @@ data class AgentMessage(
     val sentAt: Long? = null,
     /** The phone's time zone when it was sent, so the time reads the same however often it is rendered. */
     val sentZone: String? = null,
+    /**
+     * For a subagent's report to the root: how many message wakes in a row led to the turn that
+     * wrote it (0 for a spawned or followed-up task). Null for other mail and older reports.
+     */
+    val wakeDepth: Int? = null,
+    /** A report to the root of a turn that was stopped: it never starts the root's turn. */
+    val quiet: Boolean = false,
 ) {
     fun render(orbit: Boolean = false): String =
         "Message ID: $id\nMessage Type: $kind\nTask name: $recipient\n" +

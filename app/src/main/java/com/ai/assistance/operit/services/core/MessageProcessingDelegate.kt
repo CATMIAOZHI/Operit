@@ -317,6 +317,9 @@ class MessageProcessingDelegate(
     fun steeringTurnId(chatId: String): String? =
         chatRuntimes[chatId]?.takeIf { it.canSteer }?.inputInbox?.turnId
 
+    /** The collaboration wake depth of the turn running in [chatId]; 0 when none runs. */
+    fun currentWakeDepth(chatId: String): Int = chatRuntimes[chatId]?.currentTurnOptions?.collaborationWakeDepth ?: 0
+
     suspend fun prepareSteeringInput(
         chatId: String, expectedTurnId: String, text: String, attachments: List<AttachmentInfo>,
         replyToMessage: ChatMessage? = null,

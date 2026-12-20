@@ -23,8 +23,12 @@ Reference: local `codex`, OpenAI `main` commit
 - Automatic new turns for completion or failure reports are limited to Orbit
   talk chats. An ordinary parent that already ended its turn keeps the report in
   its mailbox until its next turn; a running parent still receives it by steering.
-  The answer of a turn that messages alone started also goes to the parent, but
-  never starts the root's turn, so a root reply cannot restart the wake chain.
+  The answer of a turn that messages alone started also starts the root's turn,
+  carrying its wake depth: messages the root sends in that turn count on from it,
+  so the root and a subagent still stop after 3 wakes in a row. A stopped turn's
+  answer never starts the root's turn. Each report keeps its wake depth and stop
+  mark, so a restart changes neither. Only reports from the last half hour start
+  the root's turn, also when an Orbit talk chat is resumed after a restart.
 - Context forking supports all, none and a positive turn count. Preserve parent
   model settings when inherited; expose explicit model selection consistently
   with Operit's configured models.

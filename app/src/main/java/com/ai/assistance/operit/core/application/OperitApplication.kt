@@ -630,6 +630,7 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
         if (isMainAppProcess()) applicationScope.launch(Dispatchers.IO) {
             runCatching {
                 com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator.getInstance(applicationContext)
+                    .resumeRootReports()
             }.onFailure { AppLogger.e(TAG, "Failed to load the subagent store early", it) }
         }
 
