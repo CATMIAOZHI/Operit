@@ -626,6 +626,7 @@ internal object OrbitTaskTools {
         val env = ids("vault_env", keep?.env.orEmpty()).onEach { id ->
             val e = entry("vault_env", id)
             require(python) { "vault_env only works with language=python; sh hooks can use vault_proxy" }
+            OrbitVault.requireUsable(e)
             require((e.kind == OrbitVault.API_KEY || e.kind == OrbitVault.LOGIN) && e.envName.isNotEmpty() &&
                 e.secret.length >= OrbitVault.MIN_ENV_SECRET) {
                 "vault_env: the user has not allowed ${e.site} in the terminal; use vault_proxy, " +
