@@ -90,11 +90,11 @@ class DebuggerShellExecutor(private val context: Context) : ShellExecutor {
 
                 // 使用更精确的方法检测shell操作符
                 if (containsShellOperators(command)) {
-                    AppLogger.d(TAG, "Executing command via shell: $command")
+                    AppLogger.d(TAG, "Executing command via shell: ${loggable(command)}")
                     return@withContext executeWithShell(command)
                 }
 
-                AppLogger.d(TAG, "Executing command: $command")
+                AppLogger.d(TAG, "Executing command: ${loggable(command)}")
 
                 // 普通命令执行
                 return@withContext executeCommandDirect(command)
@@ -554,7 +554,7 @@ class DebuggerShellExecutor(private val context: Context) : ShellExecutor {
 
         // 检查未闭合的引号
         if (inSingleQuotes || inDoubleQuotes) {
-            AppLogger.w(TAG, "Warning: Unclosed quotes in command: $command")
+            AppLogger.w(TAG, "Warning: Unclosed quotes in command: ${loggable(command)}")
         }
 
         return result.toTypedArray()

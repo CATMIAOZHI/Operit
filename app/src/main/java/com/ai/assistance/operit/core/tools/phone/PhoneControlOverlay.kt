@@ -21,9 +21,15 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,17 +43,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shader
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -99,7 +109,7 @@ internal class PhoneControlOverlay(
             setViewTreeViewModelStoreOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
             setContent {
-                val content: @Composable () -> Unit = { ControlGlow(orbit, status, cornerRadius()) }
+                val content: @Composable () -> Unit = { ControlGlow(orbit, status, cornerRadii()) }
                 if (orbit != null) OrbitAppearanceTheme(orbit, updateAppAppearance = false, content = content)
                 else MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFFB8766E)), content = content)
             }
@@ -126,20 +136,29 @@ internal class PhoneControlOverlay(
         status = text
     }
 
-    /** Right before an Orbit gesture (one touch each), so its touch is not taken for the user's. Any thread. */
+    /**
+     * Right before an Orbit gesture (one touch each), so its touch is not taken for the user's. Each
+     * is [start, end, deadline]: its touch happens between start and end (the sending returns once
+     * the touch went in) and may be reported up to the deadline. Any thread.
+     */
     fun ownInputStart(): LongArray = synchronized(awaited) {
         val now = SystemClock.uptimeMillis()
         prune(now)
-        longArrayOf(now, Long.MAX_VALUE).also { awaited += it }
+        longArrayOf(now, Long.MAX_VALUE, Long.MAX_VALUE).also { awaited += it }
     }
 
-    /** The gesture of [mark] was sent; its touch is waited for a little longer only. Any thread. */
+    /**
+     * The gesture of [mark] is over; its touch, if any (a failed or cancelled one may still have gone
+     * in), may still be reported a little later. Only touches from before now can be it. Any thread.
+     */
     fun ownInputEnd(mark: LongArray) = synchronized(awaited) {
-        mark[1] = SystemClock.uptimeMillis() + OWN_TAIL_MS
+        val now = SystemClock.uptimeMillis()
+        mark[1] = now
+        mark[2] = now + OWN_TAIL_MS
     }
 
     private fun prune(now: Long) {
-        awaited.removeAll { it[1] < now }
+        awaited.removeAll { it[2] < now }
     }
 
     fun close() {
@@ -153,16 +172,23 @@ internal class PhoneControlOverlay(
         lifecycle = null
     }
 
+    /** The user's double tap stopped control: said briefly, so it does not look like the light just vanished. */
+    private fun stoppedByUser() {
+        onStop()
+        android.widget.Toast.makeText(context, R.string.phone_control_stopped, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
     /** Every touch that starts anywhere on the screen arrives here once (and goes on to where it was meant). */
     @SuppressLint("ClickableViewAccessibility")
     private fun outsideTouch(@Suppress("UNUSED_PARAMETER") view: View, event: MotionEvent): Boolean {
         if (event.actionMasked != MotionEvent.ACTION_OUTSIDE) return false
         val at = event.eventTime
-        // The latest gesture begun by the time of this touch is the one it belongs to; any older one
-        // still waiting lost its touch (touches come in order), so it is dropped too.
+        // The latest gesture under way at the time of this touch is the one it belongs to; any older
+        // one still waiting lost its touch (touches come in order), so it is dropped too. A touch after
+        // a gesture had ended is not that gesture's.
         val own = synchronized(awaited) {
             prune(at)
-            val match = awaited.indexOfLast { it[0] <= at }
+            val match = awaited.indexOfLast { it[0] <= at && at <= it[1] }
             if (match >= 0) awaited.subList(0, match + 1).clear()
             match >= 0
         }
@@ -171,7 +197,7 @@ internal class PhoneControlOverlay(
         val gap = at - lastTap
         if (lastTap != 0L && gap in MIN_GAP_MS..DOUBLE_TAP_MS) {
             lastTap = 0L
-            onStop()
+            stoppedByUser()
         } else lastTap = at
         return false
     }
@@ -182,7 +208,9 @@ internal class PhoneControlOverlay(
         WindowManager.LayoutParams.MATCH_PARENT,
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            // A window added outside an activity is drawn by the CPU unless asked; the light redraws every frame.
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
         PixelFormat.TRANSLUCENT,
     ).apply {
         gravity = Gravity.TOP or Gravity.START
@@ -210,14 +238,16 @@ internal class PhoneControlOverlay(
         PixelFormat.TRANSPARENT,
     ).apply { gravity = Gravity.TOP or Gravity.START }
 
-    /** The screen's own corner rounding, so the light follows the glass. */
-    private fun cornerRadius(): Float {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val corner = windowManager.currentWindowMetrics.windowInsets.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)
-            if (corner != null && corner.radius > 0) return corner.radius.toFloat()
-        }
-        val metrics = context.resources.displayMetrics
-        return minOf(metrics.widthPixels, metrics.heightPixels) * 0.07f
+    /**
+     * The screen's own corner rounding (top left, top right, bottom right, bottom left), so the light
+     * follows the glass; square where the screen tells none (and before Android 12, which cannot tell).
+     */
+    private fun cornerRadii(): FloatArray {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return FloatArray(4)
+        val insets = windowManager.currentWindowMetrics.windowInsets
+        return intArrayOf(RoundedCorner.POSITION_TOP_LEFT, RoundedCorner.POSITION_TOP_RIGHT,
+            RoundedCorner.POSITION_BOTTOM_RIGHT, RoundedCorner.POSITION_BOTTOM_LEFT)
+            .map { insets.getRoundedCorner(it)?.radius?.toFloat() ?: 0f }.toFloatArray()
     }
 
     private companion object {
@@ -229,14 +259,16 @@ internal class PhoneControlOverlay(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ControlGlow(orbit: OrbitProfile?, status: String, corner: Float) {
+private fun ControlGlow(orbit: OrbitProfile?, status: String, corners: FloatArray) {
     val accent = MaterialTheme.colorScheme.primary
     val turn by rememberInfiniteTransition(label = "phoneControlGlow").animateFloat(
         0f, 360f, infiniteRepeatable(tween(3600, easing = LinearEasing), RepeatMode.Restart), label = "turn",
     )
     val bright = lerp(accent, Color.White, 0.55f)
     val matrix = remember { Matrix() }
+    val ring = remember { Path() }
     // A comet of light: bright head, fading tail, then nothing for the rest of the way round.
     val shaderCache = remember(accent) { arrayOfNulls<SweepGradient>(1) }
     val running = remember(accent) {
@@ -263,27 +295,38 @@ private fun ControlGlow(orbit: OrbitProfile?, status: String, corner: Float) {
             for (i in 0 until passes) {
                 val inset = step * i + step / 2
                 val fade = (1f - i / passes.toFloat()).pow(1.8f)
-                val topLeft = Offset(inset, inset)
-                val area = Size(size.width - 2 * inset, size.height - 2 * inset)
-                val radius = CornerRadius((corner - inset).coerceAtLeast(0f))
+                fun r(at: Int) = CornerRadius((corners[at] - inset).coerceAtLeast(0f))
+                ring.reset()
+                ring.addRoundRect(RoundRect(inset, inset, size.width - inset, size.height - inset, r(0), r(1), r(2), r(3)))
                 val stroke = Stroke(step * 1.25f)
                 // A soft ring all the way round, and the running light over it.
-                drawRoundRect(color = accent, topLeft = topLeft, size = area, cornerRadius = radius, style = stroke, alpha = 0.22f * fade)
-                drawRoundRect(brush = running, topLeft = topLeft, size = area, cornerRadius = radius, style = stroke, alpha = fade)
+                drawPath(ring, color = accent, style = stroke, alpha = 0.3f * fade)
+                drawPath(ring, brush = running, style = stroke, alpha = fade)
             }
         }
         val name = orbit?.name?.takeIf { it.isNotBlank() } ?: "Orbit"
-        Box(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 28.dp, start = 32.dp, end = 32.dp),
-            contentAlignment = Alignment.BottomCenter) {
-            val style = TextStyle(
-                color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp,
-                shadow = Shadow(Color.Black.copy(alpha = 0.45f), Offset(0f, 1f), blurRadius = 8f),
-            )
-            // Only who and what shortens; how to stop always shows whole.
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("$name $status · ", Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis, style = style)
-                Text(stringResource(R.string.phone_control_hint), maxLines = 1, softWrap = false, style = style)
+        // Just below the status bar: a keyboard never covers it there (this window is not told where
+        // another app's keyboard is). One line where it fits; else how to stop goes whole on the next
+        // line, and who and what shortens.
+        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
+            .padding(top = 6.dp, start = 20.dp, end = 20.dp),
+            contentAlignment = Alignment.TopCenter) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                HintText("$name $status", maxLines = 1)
+                HintText(stringResource(R.string.phone_control_hint), maxLines = 2)
             }
         }
+    }
+}
+
+/** Faint white text with a dark outline hugging the letters, readable on white and on black. */
+@Composable
+private fun HintText(text: String, maxLines: Int) {
+    val base = TextStyle(fontSize = 13.sp, textAlign = TextAlign.Center,
+        shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1f), blurRadius = 6f))
+    Box {
+        Text(text, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+            style = base.copy(color = Color.Black.copy(alpha = 0.7f), drawStyle = Stroke(width = 3f, join = StrokeJoin.Round)))
+        Text(text, maxLines = maxLines, overflow = TextOverflow.Ellipsis, style = base.copy(color = Color.White.copy(alpha = 0.9f), shadow = null))
     }
 }
