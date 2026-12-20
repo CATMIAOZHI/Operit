@@ -176,7 +176,6 @@ class CollaborationToolExecutor(context: Context) : ToolExecutor {
     private fun skipNote(skip: CollaborationCoordinator.SendSkip, chinese: Boolean): String {
         val why = when (skip) {
             CollaborationCoordinator.SendSkip.INTERRUPTED -> if (chinese) "这个代理被中断了" else "this agent was interrupted"
-            CollaborationCoordinator.SendSkip.WAKE_CHAIN -> if (chinese) "代理之间连续用消息互相唤醒的次数已达上限" else "agents have woken each other by message too many times in a row"
             CollaborationCoordinator.SendSkip.CAPACITY -> if (chinese) "并行代理已满" else "the concurrent agent limit is reached"
         }
         return if (chinese) "已入队但没有唤醒：$why。它下次运行时会读到；不要重发，也不要把同一内容改用 followup_task 发送。"

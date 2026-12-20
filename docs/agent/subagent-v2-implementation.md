@@ -13,7 +13,7 @@ Reference: local `codex`, OpenAI `main` commit
   Cross-branch addressing uses canonical paths, scoped to one root conversation.
 - Spawn is asynchronous. Agents retain identity and conversation across turns.
   Messages steer active turns at safe boundaries and wake idle subagents (never
-  root), within a short wake chain and the concurrency limit. Follow-up tasks
+  root), within the concurrency limit. Follow-up tasks
   assign new work, wake idle agents and cannot target root.
 - Interrupt ends the active turn without deleting the agent. Wait wakes on inbox
   activity or user steering and respects a bounded timeout; when no other agent can
@@ -23,12 +23,11 @@ Reference: local `codex`, OpenAI `main` commit
 - Automatic new turns for completion or failure reports are limited to Orbit
   talk chats. An ordinary parent that already ended its turn keeps the report in
   its mailbox until its next turn; a running parent still receives it by steering.
-  The answer of a turn that messages alone started also starts the root's turn,
-  carrying its wake depth: messages the root sends in that turn count on from it,
-  so the root and a subagent still stop after 3 wakes in a row. A stopped turn's
-  answer never starts the root's turn. Each report keeps its wake depth and stop
-  mark, so a restart changes neither. Only reports from the last half hour start
-  the root's turn, also when an Orbit talk chat is resumed after a restart.
+  The answer of a turn that messages alone started also starts the root's turn;
+  there is no limit on how often agents wake each other. A stopped turn's answer
+  never starts the root's turn; each report keeps that mark, so a restart does
+  not change it. Only reports from the last half hour start the root's turn, also
+  when an Orbit talk chat is resumed after a restart.
 - Context forking supports all, none and a positive turn count. Preserve parent
   model settings when inherited; expose explicit model selection consistently
   with Operit's configured models.
@@ -101,8 +100,8 @@ receive collaboration tools or recursively delegate.
 
 The legacy `task` tool is not exposed to chat models. v2 exposes six separate
 collaboration operations and the on-demand `list_agent_models` discovery tool.
-`send_message` wakes an idle subagent (never root) unless it was interrupted, the
-message-wake chain exceeds 3 hops, or the tree is at capacity; then it only queues;
+`send_message` wakes an idle subagent (never root) unless it was interrupted or the
+tree is at capacity; then it only queues;
 a message reaching a running job that ends before reading it starts the next turn
 under the same rules. Results carry `delivery` (`running`, `started`, `queued`) for
 subagent targets, plus a `note` saying why a message only queued;

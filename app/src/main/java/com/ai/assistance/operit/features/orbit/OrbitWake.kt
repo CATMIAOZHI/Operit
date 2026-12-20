@@ -288,8 +288,6 @@ object OrbitWake {
          * up the caller.
          */
         stillWanted: (suspend () -> Boolean)? = null,
-        /** For subagent reports: how many message wakes in a row led to them (see ChatTurnOptions). */
-        collaborationWakeDepth: Int = 0,
     ): Told {
         val app = context.applicationContext
         val holder = ChatRuntimeHolder.getInstance(app)
@@ -346,7 +344,6 @@ object OrbitWake {
                                 hideUserMessage = true, useComposerReply = false, deliveredByTool = true,
                                 notifyReply = false, disableSummary = true, turnId = turnId,
                                 orbitModelRole = modelRole, userMessageTimestamp = noticeAt,
-                                collaborationWakeDepth = collaborationWakeDepth,
                             ),
                         )
                     } && savedInChat(core, dao, chatId, turnId, noticeAt, terminal!!)
