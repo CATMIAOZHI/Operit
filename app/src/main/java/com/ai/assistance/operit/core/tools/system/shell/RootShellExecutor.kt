@@ -510,6 +510,18 @@ class RootShellExecutor(private val context: Context) : ShellExecutor {
             LibSuShellProcess(command)
         }
     }
+
+    /**
+     * [command] in a su process of its own, never in the shared root shell: for a command that runs
+     * until stopped, which in the shared shell would hold up every other root command.
+     */
+    suspend fun startDedicatedProcess(command: String): ShellProcess {
+        if (!hasPermission().granted) {
+            throw SecurityException("Root permission not granted.")
+        }
+        refreshExecSuCommandFromPreferences()
+        return ExecRootShellProcess(command, buildSuInteractiveCommand())
+    }
 }
 
 /**
@@ -579,13 +591,19 @@ private class ExecRootShellProcess(command: String, suCommand: Array<String>) : 
     private val process: Process = Runtime.getRuntime().exec(suCommand)
 
     init {
-        process.outputStream.bufferedWriter().use {
-            it.write(command)
-            it.newLine()
-            it.flush()
-            it.write("exit")
-            it.newLine()
-            it.flush()
+        try {
+            process.outputStream.bufferedWriter().use {
+                it.write(command)
+                it.newLine()
+                it.flush()
+                it.write("exit")
+                it.newLine()
+                it.flush()
+            }
+        } catch (e: Exception) {
+            // Nobody gets this object to end the su process with, so it is ended here.
+            process.destroy()
+            throw e
         }
     }
 

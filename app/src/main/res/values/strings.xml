@@ -47,10 +47,11 @@
     <string name="accessibility_adb_not_active">服务尚未生效，请打开系统无障碍设置查看状态。</string>
     <string name="phone_control_title">Opeirt正在控制你的手机</string>
     <string name="phone_control_stop">停止操控</string>
-    <string name="phone_control_hint">双击应用画面退出操控</string>
+    <string name="phone_control_hint">双击屏幕退出操控</string>
     <string name="phone_control_stopped">已退出操控</string>
+    <string name="phone_control_touch_lost">已停止操控：无法继续检测双击</string>
     <string name="phone_control_overlay_required">请先允许 Operit 显示悬浮窗，以便随时停止操控。</string>
-    <string name="phone_control_own_screen_ask">Orbit 想直接操作你的手机屏幕（不是它自己的后台屏）。操作时屏幕四周会亮起流光，在应用画面上双击就能退出（这两下也会点到应用）。允许吗？</string>
+    <string name="phone_control_own_screen_ask">Orbit 想直接操作你的手机屏幕（不是它自己的后台屏）。操作时屏幕四周会亮起流光，在屏幕上双击就能退出（这两下也会点到下面的界面）。允许吗？</string>
     <string name="subagent_v2_limits">子代理运行限制</string>
     <string name="subagent_v2_max_active">同时运行的子代理数</string>
     <string name="subagent_v2_max_depth">最大子代理层数</string>

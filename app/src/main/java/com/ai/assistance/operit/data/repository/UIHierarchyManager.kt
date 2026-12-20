@@ -161,12 +161,10 @@ object UIHierarchyManager {
 
     /**
      * 确保服务已绑定，如果未绑定则尝试自动重新绑定。
-     * Inside [NoRebind] it only says whether the service is bound, without waiting to bind it.
      * @return a boolean indicating if the service is ready.
      */
-    suspend fun ensureBound(context: Context): Boolean {
-        if ((!_isBound.value || accessibilityProvider == null) &&
-            kotlinx.coroutines.currentCoroutineContext()[NoRebindKey] == null) {
+    private suspend fun ensureBound(context: Context): Boolean {
+        if (!_isBound.value || accessibilityProvider == null) {
             AppLogger.w(TAG, "服务未绑定或提供者为null，尝试自动重新绑定...")
             val bound = bindToService(context)
             if (!bound) {
@@ -178,14 +176,6 @@ object UIHierarchyManager {
         // right after the check or during the binding process.
         return _isBound.value && accessibilityProvider != null
     }
-
-    /**
-     * Code run with this in its coroutine context does not wait to bind the service again: where it
-     * is not bound, it is treated as unavailable right away (callers fall back or fail as usual).
-     */
-    object NoRebind : kotlin.coroutines.AbstractCoroutineContextElement(NoRebindKey)
-
-    private object NoRebindKey : kotlin.coroutines.CoroutineContext.Key<NoRebind>
 
     /**
      * 检查无障碍服务提供者应用是否已安装
