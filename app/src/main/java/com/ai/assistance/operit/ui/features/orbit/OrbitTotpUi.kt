@@ -156,11 +156,18 @@ internal fun TotpCode(entry: OrbitVault.Entry, clock: State<Long>, large: Boolea
 /**
  * The vault's two-step verification tab: every saved key's current code, worked out on the phone.
  * A tap copies the code; a long press offers to pin, edit, copy the key or delete. Keys are added
- * here or from Orbit's card. The tab can ask for the system check each time it opens.
+ * here or from Orbit's card. [locked]: the vault asks for the user's check first ([loading]: its
+ * setting is still being read); [checked] runs an action once the user has passed it.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun OrbitTotpTab(orbit: OrbitProfile, onBack: () -> Unit) {
+internal fun OrbitTotpTab(
+    orbit: OrbitProfile,
+    onBack: () -> Unit,
+    locked: Boolean,
+    loading: Boolean,
+    checked: (() -> Unit) -> Unit,
+) {
     // Only short-lived codes are on this page, so screenshots are allowed; the keys stay on screens that block them.
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -180,55 +187,17 @@ internal fun OrbitTotpTab(orbit: OrbitProfile, onBack: () -> Unit) {
     var deleting by remember { mutableStateOf<OrbitVault.Entry?>(null) }
     var help by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    // The page lock: once checked, the page stays open until the app leaves the screen. Read off the
-    // main thread; until then the page stays closed.
-    var lockSetting by remember(orbit.id) { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(orbit.id) {
-        lockSetting = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { TotpPageLock.isOn(context, orbit.id) }
-    }
-    val lockOn = lockSetting == true
-    var unlocked by remember(orbit.id) { mutableStateOf(false) }
-    var secure by remember { mutableStateOf(com.ai.assistance.operit.features.orbit.OrbitAppLock.deviceSecure(context)) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     androidx.compose.runtime.DisposableEffect(lifecycle) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            when (event) {
-                // Leaving the app ends the check; a sheet showing a key closes and must be opened again.
-                Lifecycle.Event.ON_STOP -> {
-                    unlocked = false
-                    editing = null
-                    menu = null
-                }
-                Lifecycle.Event.ON_RESUME -> secure = com.ai.assistance.operit.features.orbit.OrbitAppLock.deviceSecure(context)
-                else -> Unit
+            // Leaving the app ends the check; a sheet showing a key closes and must be opened again.
+            if (event == Lifecycle.Event.ON_STOP) {
+                editing = null
+                menu = null
             }
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
-    }
-    // Without a screen lock there is nothing to check with, so the user is never shut out.
-    val locked = lockSetting == null || lockOn && secure && !unlocked
-    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
-    val check = rememberOrbitDeviceCheck { ok ->
-        val action = pending
-        pending = null
-        if (ok) {
-            unlocked = true
-            action?.invoke()
-        }
-    }
-    val checkTitle = stringResource(R.string.orbit_totp_title)
-    /** Runs [action] once the user passes the check; at once when already checked or there is no screen lock. */
-    fun checked(action: () -> Unit) {
-        if (!secure || unlocked) action() else {
-            pending = action
-            check(checkTitle)
-        }
-    }
-    var asked by remember(orbit.id) { mutableStateOf(false) }
-    if (lockOn && locked && !asked) LaunchedEffect(Unit) {
-        asked = true
-        checked {}
     }
     val clock = rememberTotpClock()
     val all = loaded?.getOrNull()
@@ -254,21 +223,7 @@ internal fun OrbitTotpTab(orbit: OrbitProfile, onBack: () -> Unit) {
             if (!locked) VaultAddButton(stringResource(R.string.orbit_totp_add)) { adding = true }
         }
         when {
-            lockSetting == null -> item(key = "loading") { OrbitDelayedSpinner() }
-            locked -> item(key = "locked") {
-                Column(
-                    Modifier.fillMaxWidth().padding(top = 40.dp, start = 24.dp, end = 24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Icon(orbitIcon("lock"), null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(stringResource(R.string.orbit_totp_locked), style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                    Button(onClick = { checked {} }, shape = RoundedCornerShape(50)) {
-                        Text(stringResource(R.string.orbit_totp_unlock))
-                    }
-                }
-            }
+            locked -> item(key = "locked") { VaultLockedView(loading) { checked {} } }
             loaded == null -> item(key = "loading") { OrbitDelayedSpinner() }
             all == null -> item(key = "failed") {
                 Column(Modifier.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -364,34 +319,6 @@ internal fun OrbitTotpTab(orbit: OrbitProfile, onBack: () -> Unit) {
                         Text(stringResource(R.string.orbit_totp_help_title), style = MaterialTheme.typography.bodyLarge,
                             modifier = Modifier.weight(1f))
                         Icon(orbitIcon("chevron-right"), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 64.dp)
-                            .toggleable(value = lockOn, role = Role.Switch) { on ->
-                                secure = com.ai.assistance.operit.features.orbit.OrbitAppLock.deviceSecure(context)
-                                when {
-                                    // Turning it on needs something to check with; turning it off is always let through then.
-                                    on && !secure -> Toast.makeText(context, resources.getString(R.string.orbit_totp_card_no_lock),
-                                        Toast.LENGTH_LONG).show()
-                                    else -> checked {
-                                        TotpPageLock.set(context, orbit.id, on)
-                                        lockSetting = on
-                                    }
-                                }
-                            }
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(orbitIcon("lock"), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(stringResource(R.string.orbit_totp_lock), style = MaterialTheme.typography.bodyLarge)
-                            Text(stringResource(R.string.orbit_totp_lock_desc), style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        androidx.compose.material3.Switch(checked = lockOn, onCheckedChange = null)
                     }
                 }
                 Text(

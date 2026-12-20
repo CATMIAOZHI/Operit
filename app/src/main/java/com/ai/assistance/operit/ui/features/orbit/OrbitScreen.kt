@@ -635,6 +635,11 @@ private fun OrbitChatPage(
             OrbitShortcut.BACKUP -> OrbitSubPage.BACKUP
         }
     var openVaultEntryId by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
+    // One check of the vault holds for its pages and entries until the user leaves them all.
+    val vaultLock = rememberVaultLockSession(
+        orbit.id,
+        open = stack.any { it == OrbitSubPage.VAULT || it == OrbitSubPage.TOTP || it == OrbitSubPage.VAULT_ENTRY },
+    )
     // Not saved across process death; the page then just closes back to the profile.
     var openProcess by remember(orbit.id) { mutableStateOf<OrbitProcess?>(null) }
     // Which of Orbit's chats is shown: the main chat or a side chat, at first the one shown last.
@@ -1232,12 +1237,12 @@ private fun OrbitChatPage(
             )
             OrbitSubPage.PACKAGES -> OrbitPackagesPage(orbit, onBack = back,
                 onOpenMcp = { push(OrbitSubPage.MCP_CONFIG) })
-            OrbitSubPage.VAULT -> OrbitVaultPage(orbit, onBack = back, onOpenEntry = { id ->
+            OrbitSubPage.VAULT -> OrbitVaultPage(orbit, vaultLock, onBack = back, onOpenEntry = { id ->
                 openVaultEntryId = id
                 push(OrbitSubPage.VAULT_ENTRY)
             })
             // The vault opened on its two-step tab.
-            OrbitSubPage.TOTP -> OrbitVaultPage(orbit, onBack = back, onOpenEntry = { id ->
+            OrbitSubPage.TOTP -> OrbitVaultPage(orbit, vaultLock, onBack = back, onOpenEntry = { id ->
                 openVaultEntryId = id
                 push(OrbitSubPage.VAULT_ENTRY)
             }, initialTab = VaultTab.TOTP)
@@ -1245,7 +1250,7 @@ private fun OrbitChatPage(
                 val id = openVaultEntryId
                 // Leaves only while this page is still on top, read when it is asked:
                 // a delete that finishes after the user went back must not pop the list.
-                if (id != null) OrbitVaultEntryPage(orbit, id, onBack = {
+                if (id != null) OrbitVaultEntryPage(orbit, vaultLock, id, onBack = {
                     val now = stackNames.split(',').filter { it.isNotEmpty() }
                     if (now.lastOrNull() == OrbitSubPage.VAULT_ENTRY.name) {
                         stackNames = now.dropLast(1).joinToString(",")

@@ -537,15 +537,16 @@ private fun MenuContent(
                 }
             }
         }
-        val tabRows: @Composable () -> Unit = {
+        // [tabs] of them; the main chat comes first under the title, the pinned tools right after it.
+        val tabRows: @Composable (tabs: List<OrbitTab>) -> Unit = { tabs ->
             // "Tabs": the main chat and the other pages, like the top of Muse's sidebar.
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
+                if (OrbitTab.CHAT in tabs) Text(
                     stringResource(R.string.orbit_sidebar_tabs),
                     style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 12.dp, bottom = 4.dp),
                 )
-                OrbitTab.entries.forEach { tab ->
+                tabs.forEach { tab ->
                     ChatRow(
                         icon = tab.icon,
                         title = stringResource(if (tab == OrbitTab.CHAT) R.string.orbit_chats_main else tab.label),
@@ -555,7 +556,7 @@ private fun MenuContent(
                         onClick = { onSelectTab(tab) },
                     )
                 }
-                androidx.compose.material3.HorizontalDivider(
+                if (OrbitTab.CHAT !in tabs) androidx.compose.material3.HorizontalDivider(
                     Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                 )
@@ -564,7 +565,7 @@ private fun MenuContent(
         // "Side chats", with the archive button on the right, like Muse's.
         val sideHeader: @Composable () -> Unit = {
             Column {
-                Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         stringResource(R.string.orbit_chats_side_section),
                         style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -572,7 +573,7 @@ private fun MenuContent(
                     )
                     val archiveLabel = stringResource(R.string.orbit_chats_archived_open)
                     Box(
-                        Modifier.size(44.dp).clip(CircleShape)
+                        Modifier.size(40.dp).clip(CircleShape)
                             // Until the WeChat link is read, an archived channel could pass for a side chat.
                             .clickable(enabled = channelRead, role = Role.Button, onClickLabel = archiveLabel, onClick = onOpenArchive)
                             .semantics { contentDescription = archiveLabel },
@@ -617,7 +618,6 @@ private fun MenuContent(
         if (selectedTab == null) {
             // Everything above the bottom row scrolls together, so a short screen still shows it all.
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                item(key = "shortcuts") { ShortcutGrid(shortcuts, onShortcut, onEditShortcuts) }
                 item(key = "main") {
                     ChatRow(
                         icon = "house", title = stringResource(R.string.orbit_chats_main),
@@ -625,6 +625,8 @@ private fun MenuContent(
                         onClick = { onOpen(orbit.chatId) },
                     )
                 }
+                // The pinned tools sit right under the main chat.
+                item(key = "shortcuts") { ShortcutGrid(shortcuts, onShortcut, onEditShortcuts) }
                 item(key = "channels") { channelRows() }
                 item(key = "side-header") { sideHeader() }
                 if (sides.isEmpty() && channelRead) {
@@ -636,8 +638,9 @@ private fun MenuContent(
         } else {
             // On the sidebar the tabs scroll with the side chats, so a short window still shows them all.
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                item(key = "tab-main") { tabRows(listOf(OrbitTab.CHAT)) }
                 item(key = "shortcuts") { ShortcutGrid(shortcuts, onShortcut, onEditShortcuts) }
-                item(key = "tabs") { tabRows() }
+                item(key = "tabs") { tabRows(OrbitTab.entries - OrbitTab.CHAT) }
                 item(key = "channels") { channelRows() }
                 item(key = "side-header") { sideHeader() }
                 if (sides.isEmpty() && channelRead) {
@@ -827,7 +830,7 @@ private fun ShortcutGrid(shortcuts: List<OrbitShortcut>, onOpen: (OrbitShortcut)
             )
             val editLabel = stringResource(R.string.orbit_shortcuts_edit_label)
             Box(
-                Modifier.size(44.dp).clip(CircleShape)
+                Modifier.size(40.dp).clip(CircleShape)
                     .clickable(role = Role.Button, onClickLabel = editLabel, onClick = onEdit)
                     .semantics { contentDescription = editLabel },
                 contentAlignment = Alignment.Center,
@@ -870,7 +873,7 @@ private fun ShortcutGrid(shortcuts: List<OrbitShortcut>, onOpen: (OrbitShortcut)
             }
         }
         androidx.compose.material3.HorizontalDivider(
-            Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
         )
     }

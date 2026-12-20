@@ -174,7 +174,7 @@ internal fun OrbitLoginSheet(orbit: OrbitProfile, entry: OrbitVault.Entry?, onCl
  * shown for the user to agree to before anything is saved.
  */
 @Composable
-internal fun rememberPasswordImport(orbit: OrbitProfile): () -> Unit {
+internal fun rememberPasswordImport(orbit: OrbitProfile, locked: Boolean = false): () -> Unit {
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
@@ -240,7 +240,9 @@ internal fun rememberPasswordImport(orbit: OrbitProfile): () -> Unit {
             }
         }
     }
-    parsed?.let { found ->
+    // Locked again while the file was picked: the confirm waits for the user's check; an import
+    // already started still finishes.
+    if (!locked) parsed?.let { found ->
         TaskConfirmSheet(
             icon = "upload",
             title = stringResource(R.string.orbit_vault_import_title),
