@@ -577,8 +577,9 @@ internal object PhoneBackgroundControl {
                 appendLine("observation_id=$token")
                 appendLine("background_screen=display ${screen.displayId}; width=${screen.width}; height=${screen.height}")
                 appendLine("package=none; window=-")
-                appendLine("The background screen is empty: no app is open on it yet, so there is nothing to see or read, and observing again shows the same. " +
-                    "Open the app now with act actions=[{\"action\":\"open_app\",\"package_name\":\"...\"}] and this observation_id " +
+                appendLine("The background screen is empty: no app is open on it, so there is nothing to see or read, and observing again shows the same. " +
+                    "If the user is using the app on their phone screen (also when it was just moved there), do not open it here; " +
+                    "tell them, or do another part first. Otherwise open the app with act actions=[{\"action\":\"open_app\",\"package_name\":\"...\"}] and this observation_id " +
                     "(find the package with list_installed_apps). Next time, start with package_name to open it right away.")
                 appendLine("This is your own background screen. The user's phone screen is untouched.")
             })
@@ -774,7 +775,10 @@ internal object PhoneBackgroundControl {
                 "back" -> ShowerController.key(screen.key, KeyEvent.KEYCODE_BACK)
                 "wait" -> { delay(step.durationMs); true }
                 // Straight into the field, never through the clipboard (the user's stays as it was).
-                "type" -> PhoneTextInput.type(screen.key, requireNotNull(step.text), ::going).also { typed = it } == null
+                "type" -> PhoneTextInput.type(screen.key, requireNotNull(step.text), ::going).also {
+                    // Here the user can also type it themselves from the screen's card.
+                    typed = if (it == PhoneTextInput.CANNOT_TYPE) "$it If it must be typed, the user can take over from the screen's card." else it
+                } == null
                 "open_app" -> {
                     openApp(context, id, requireNotNull(step.packageName), ::going)
                     page = topActivities()[screen.displayId]

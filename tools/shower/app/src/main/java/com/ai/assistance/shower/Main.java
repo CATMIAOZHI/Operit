@@ -582,7 +582,7 @@ public class Main {
                     markClientActive();
                     InputController controller = requireInputController(displayId);
                     controller.injectKey(keyCode);
-                    logToFile("Binder KEY injected: " + keyCode + " on " + displayId, null);
+                    // Keys are not logged: typed key by key, they would spell out what was typed.
                 }
 
                 @Override
@@ -590,10 +590,6 @@ public class Main {
                     markClientActive();
                     InputController controller = requireInputController(displayId);
                     controller.injectKeyWithMeta(keyCode, metaState);
-                    logToFile(
-                            "Binder KEY(meta=" + metaState + ") injected: " + keyCode + " on " + displayId,
-                            null
-                    );
                 }
 
                 @Override
