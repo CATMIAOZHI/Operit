@@ -10062,10 +10062,8 @@
     <string name="orbit_access_help">The difference is whether a quick automatic review checks each call first. Either way, sending messages out through a connector asks you with a card in the chat. Tools you set individually in developer mode keep their own setting.</string>
     <string name="orbit_access_full_desc">Tools run right away with no review. Fastest; only use it if you trust Orbit. Sending mail through a connector, changing calendar events, and writing to GitHub, WebDAV, Cloudflare, or Notion still ask you on a card in the chat every time.</string>
     <string name="orbit_access_review_desc">Orbit\'s own tools run right away; general tools like terminal, files and browser get a quick automatic review first.</string>
-    <string name="orbit_vault_desc">Passwords, API keys and OAuth logins used by %1$s. Tap an entry to see, change or delete it. OAuth credential values are never displayed; %1$s never sees any saved value.</string>
     <string name="orbit_vault_search_hint">Search sites, accounts or key names</string>
     <string name="orbit_vault_no_match">No matching entries</string>
-    <string name="orbit_vault_empty">No passwords, keys or OAuth logins saved yet. When one is needed, %1$s shows a secure card.</string>
     <string name="orbit_vault_delete_title">Delete this sign-in or key?</string>
     <string name="orbit_vault_delete_confirm">This item for %1$s will be deleted for good.</string>
     <string name="orbit_section_privacy">Privacy and data</string>
@@ -10382,7 +10380,6 @@
     <string name="orbit_totp_scan_camera">Camera</string>
     <string name="orbit_totp_scan">From gallery</string>
     <string name="orbit_totp_paste">Paste</string>
-    <string name="orbit_totp_vault_count">Saved: %1$d</string>
     <string name="orbit_totp_card_show">Verify it\'s you to see the code</string>
     <string name="orbit_totp_card_need_lock">Set a screen lock to see it</string>
     <string name="orbit_totp_card_no_lock">This phone has no screen lock, so it cannot check it\'s you. Set a screen lock or fingerprint in system settings first, then come back.</string>
@@ -10550,7 +10547,14 @@
     <string name="orbit_vault_readonly_note">To change it, tap Edit below. The request goes into the chat box; once you send it, %1$s shows a card for the new details.</string>
     <string name="orbit_vault_edit">Edit</string>
     <string name="orbit_vault_add_row">Add a password</string>
-    <string name="orbit_vault_add_row_desc">Save a site\'s user name and password yourself</string>
+    <string name="orbit_vault_tab_passwords">Passwords</string>
+    <string name="orbit_vault_tab_totp">Two-step</string>
+    <string name="orbit_vault_tab_keys">API keys</string>
+    <string name="orbit_vault_tab_settings">Settings</string>
+    <string name="orbit_vault_passwords_desc">Site and app passwords and passkeys. Tap an entry to view details or manage it; %1$s never sees the saved values.</string>
+    <string name="orbit_vault_keys_desc">API keys and OAuth logins %1$s uses for services. Tap an entry to view details or manage it; %1$s never sees the saved values.</string>
+    <string name="orbit_vault_passwords_empty">No passwords yet. Add one above, import them in Settings, or let %1$s save one when it signs in.</string>
+    <string name="orbit_vault_keys_empty">No API keys yet. When one is needed, %1$s shows a secure card in the chat.</string>
     <string name="orbit_vault_import_row">Import passwords</string>
     <string name="orbit_vault_import_row_desc">A CSV file exported from Chrome, Edge, Bitwarden or 1Password</string>
     <string name="orbit_vault_login_add_title">Add a password</string>

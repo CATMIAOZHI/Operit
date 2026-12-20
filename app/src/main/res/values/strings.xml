@@ -10037,10 +10037,8 @@
     <string name="orbit_access_help">两种档位的区别是要不要先让审核检查一下；用连接器对外发消息时，都会先在聊天里放卡片问你。在开发者模式里单独设过的工具，仍按单独的设置。</string>
     <string name="orbit_access_full_desc">工具直接执行，不经过审核。最快，但请确认你信任它。连接器的发信、改日程，以及 GitHub、网盘、Cloudflare、Notion 的写入操作仍会每次在聊天里出卡确认。</string>
     <string name="orbit_access_review_desc">Orbit 自己的工具直接执行；终端、文件、浏览器等通用工具先自动审核再执行。</string>
-    <string name="orbit_vault_desc">%1$s 使用的密码、API 密钥和 OAuth 登录。点进去查看、修改或删除，OAuth 凭据不显示原值，%1$s 始终看不到保存的值。</string>
     <string name="orbit_vault_search_hint">搜索网站、账号或密钥名称</string>
     <string name="orbit_vault_no_match">没有找到匹配的条目</string>
-    <string name="orbit_vault_empty">还没有保存的密码、密钥或 OAuth 登录。需要时，%1$s 会弹出安全卡片。</string>
     <string name="orbit_vault_delete_title">删除这条登录信息或密钥？</string>
     <string name="orbit_vault_delete_confirm">%1$s 的这条内容会被永久删除。</string>
     <string name="orbit_section_privacy">隐私与数据</string>
@@ -10357,7 +10355,6 @@
     <string name="orbit_totp_scan_camera">相机扫码</string>
     <string name="orbit_totp_scan">相册识别</string>
     <string name="orbit_totp_paste">粘贴</string>
-    <string name="orbit_totp_vault_count">已保存 %1$d 项</string>
     <string name="orbit_totp_card_show">验证身份，查看验证码</string>
     <string name="orbit_totp_card_need_lock">先设置锁屏才能查看</string>
     <string name="orbit_totp_card_no_lock">这台手机还没设锁屏，没法验证身份。请先在系统设置里设置锁屏密码或指纹，再来查看。</string>
@@ -10525,7 +10522,14 @@
     <string name="orbit_vault_readonly_note">要修改就点下面的「修改」。请求会放进聊天框，发给 %1$s 后，它会弹出卡片让你填新内容。</string>
     <string name="orbit_vault_edit">修改</string>
     <string name="orbit_vault_add_row">添加密码</string>
-    <string name="orbit_vault_add_row_desc">自己存一个网站的账号和密码</string>
+    <string name="orbit_vault_tab_passwords">密码</string>
+    <string name="orbit_vault_tab_totp">两步验证</string>
+    <string name="orbit_vault_tab_keys">API 密钥</string>
+    <string name="orbit_vault_tab_settings">设置</string>
+    <string name="orbit_vault_passwords_desc">网站和 App 的密码、通行密钥。点进去查看详情或管理，%1$s 始终看不到保存的值。</string>
+    <string name="orbit_vault_keys_desc">%1$s 调用服务用的 API 密钥和 OAuth 登录。点进去查看详情或管理，%1$s 始终看不到保存的值。</string>
+    <string name="orbit_vault_passwords_empty">还没有密码。可以在上面添加，在「设置」里导入，或者让 %1$s 登录时帮你存。</string>
+    <string name="orbit_vault_keys_empty">还没有 API 密钥。需要时，%1$s 会在聊天里弹出安全卡片。</string>
     <string name="orbit_vault_import_row">导入密码</string>
     <string name="orbit_vault_import_row_desc">从 Chrome、Edge、Bitwarden、1Password 导出的 CSV 文件</string>
     <string name="orbit_vault_login_add_title">添加密码</string>

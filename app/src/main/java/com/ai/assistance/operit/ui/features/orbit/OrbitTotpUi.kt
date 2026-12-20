@@ -154,14 +154,13 @@ internal fun TotpCode(entry: OrbitVault.Entry, clock: State<Long>, large: Boolea
 }
 
 /**
- * The two-step verification page: every saved key's current code, worked out on the phone. A tap
- * copies the code; a long press offers to pin, edit, copy the key or delete. Keys are added here or
- * from Orbit's card. The page can ask for the system check each time it opens.
+ * The vault's two-step verification tab: every saved key's current code, worked out on the phone.
+ * A tap copies the code; a long press offers to pin, edit, copy the key or delete. Keys are added
+ * here or from Orbit's card. The tab can ask for the system check each time it opens.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun OrbitTotpPage(orbit: OrbitProfile, onBack: () -> Unit) {
-    OrbitPageBack(onBack = onBack)
+internal fun OrbitTotpTab(orbit: OrbitProfile, onBack: () -> Unit) {
     // Only short-lived codes are on this page, so screenshots are allowed; the keys stay on screens that block them.
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -241,8 +240,8 @@ internal fun OrbitTotpPage(orbit: OrbitProfile, onBack: () -> Unit) {
         }
     }
     LazyColumn(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 40.dp),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
     ) {
         item(key = "header") {
             OrbitPageHeader(stringResource(R.string.orbit_totp_title), onBack)
@@ -252,19 +251,7 @@ internal fun OrbitTotpPage(orbit: OrbitProfile, onBack: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 16.dp),
             )
-            if (!locked) Surface(
-                shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp).clip(RoundedCornerShape(50))
-                    .clickable(role = Role.Button) { adding = true },
-            ) {
-                Row(Modifier.padding(vertical = 14.dp), horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Icon(orbitIcon("plus"), null, Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.orbit_totp_add), style = MaterialTheme.typography.titleMedium)
-                }
-            }
+            if (!locked) VaultAddButton(stringResource(R.string.orbit_totp_add)) { adding = true }
         }
         when {
             lockSetting == null -> item(key = "loading") { OrbitDelayedSpinner() }
@@ -416,7 +403,7 @@ internal fun OrbitTotpPage(orbit: OrbitProfile, onBack: () -> Unit) {
             }
         }
     }
-    if (adding) OrbitTotpAddSheet(orbit, null, onClose = { adding = false })
+    if (adding) OrbitTotpAddSheet(orbit, null, onClose = { adding = false }, locked = locked, onUnlock = { checked {} })
     // Locked again (the app left the screen): the sheets that show or change keys wait for the check.
     if (!locked) menu?.let { entry ->
         TotpActionsSheet(
