@@ -72,6 +72,14 @@ public interface IShowerService extends IInterface {
      */
     int waitForSettle(int displayId, int quietMs, int noChangeMs, int timeoutMs) throws RemoteException;
 
+    /**
+     * Puts [text] into the focused text field on the display, replacing what it holds, without the
+     * clipboard. Returns 1 when set, 0 when no text field is focused, -1 when the field refused it,
+     * -2 when it cannot be done here. A server without this call makes the proxy throw
+     * {@link UnsupportedOperationException}.
+     */
+    int setFocusedText(int displayId, String text) throws RemoteException;
+
     abstract class Stub extends Binder implements IShowerService {
 
         private static final String DESCRIPTOR = "com.ai.assistance.shower.IShowerService";
@@ -91,6 +99,7 @@ public interface IShowerService extends IInterface {
         static final int TRANSACTION_requestScreenshotFd = IBinder.FIRST_CALL_TRANSACTION + 13;
         static final int TRANSACTION_dumpHierarchyFd = IBinder.FIRST_CALL_TRANSACTION + 14;
         static final int TRANSACTION_waitForSettle = IBinder.FIRST_CALL_TRANSACTION + 15;
+        static final int TRANSACTION_setFocusedText = IBinder.FIRST_CALL_TRANSACTION + 16;
 
         public Stub() {
             attachInterface(this, DESCRIPTOR);
@@ -253,6 +262,15 @@ public interface IShowerService extends IInterface {
                     int noChangeMs = data.readInt();
                     int timeoutMs = data.readInt();
                     int result = waitForSettle(displayId, quietMs, noChangeMs, timeoutMs);
+                    reply.writeNoException();
+                    reply.writeInt(result);
+                    return true;
+                }
+                case TRANSACTION_setFocusedText: {
+                    data.enforceInterface(DESCRIPTOR);
+                    int displayId = data.readInt();
+                    String text = data.readString();
+                    int result = setFocusedText(displayId, text);
                     reply.writeNoException();
                     reply.writeInt(result);
                     return true;
@@ -608,6 +626,25 @@ public interface IShowerService extends IInterface {
                     data.writeInt(timeoutMs);
                     if (!remote.transact(TRANSACTION_waitForSettle, data, reply, 0)) {
                         throw new UnsupportedOperationException("waitForSettle is not supported by this server");
+                    }
+                    reply.readException();
+                    return reply.readInt();
+                } finally {
+                    reply.recycle();
+                    data.recycle();
+                }
+            }
+
+            @Override
+            public int setFocusedText(int displayId, String text) throws RemoteException {
+                Parcel data = Parcel.obtain();
+                Parcel reply = Parcel.obtain();
+                try {
+                    data.writeInterfaceToken(DESCRIPTOR);
+                    data.writeInt(displayId);
+                    data.writeString(text);
+                    if (!remote.transact(TRANSACTION_setFocusedText, data, reply, 0)) {
+                        throw new UnsupportedOperationException("setFocusedText is not supported by this server");
                     }
                     reply.readException();
                     return reply.readInt();

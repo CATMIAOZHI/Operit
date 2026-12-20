@@ -1,8 +1,6 @@
 package com.ai.assistance.operit.core.tools.defaultTool.debugger
 
 import android.annotation.SuppressLint
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -16,6 +14,7 @@ import com.ai.assistance.operit.core.tools.UIActionResultData
 import com.ai.assistance.operit.core.tools.UIPageResultData
 import com.ai.assistance.operit.core.tools.defaultTool.accessbility.AccessibilityUITools
 import com.ai.assistance.operit.core.tools.defaultTool.standard.StandardUITools
+import com.ai.assistance.operit.core.tools.phone.PhoneTextInput
 import com.ai.assistance.operit.core.tools.system.AndroidShellExecutor
 import com.ai.assistance.operit.core.tools.system.ShellIdentity
 import com.ai.assistance.operit.data.model.AITool
@@ -359,100 +358,41 @@ open class DebuggerUITools(context: Context) : AccessibilityUITools(context) {
         return clickElementWithUiautomator(tool)
     }
 
-    /** 使用Shell命令设置输入文本 */
+    /** 用 Shell 输入文本：直接设进输入框，不行再逐键输入；不经过剪贴板，用户复制的内容保持不变 */
     override suspend fun setInputText(tool: AITool): ToolResult {
         if (!hasDisplayParam(tool) && UIHierarchyManager.isAccessibilityServiceEnabled(context)) {
             AppLogger.d(TAG, "无障碍服务已启用，使用无障碍设置文本")
             return super.setInputText(tool)
         }
+        return typeWithoutClipboard(tool)
+    }
 
+    /** Clears the focused field and types the text into it, never through the clipboard. */
+    protected suspend fun typeWithoutClipboard(tool: AITool): ToolResult {
         val text = tool.parameters.find { it.name == "text" }?.value ?: ""
-
-        try {
-            // 获取屏幕中心作为文本输入的位置
-            val displayMetrics = context.resources.displayMetrics
-            val centerX = displayMetrics.widthPixels / 2
-            val centerY = displayMetrics.heightPixels / 2
-
-            // 显示文本输入反馈（在主线程上执行）
-            withContext(Dispatchers.Main) { operationOverlay.showTextInput(centerX, centerY, text) }
-
-            // 使用KEYCODE_CLEAR清除字段，这比模拟CTRL+A和DEL更直接
-            AppLogger.d(TAG, "Clearing text field with KEYCODE_CLEAR")
-            val clearCommand = "input ${getDisplayArg(tool)}keyevent KEYCODE_CLEAR"
-            executeUiShellCommand(clearCommand)
-
-            // 短暂延迟
-            kotlinx.coroutines.delay(300)
-
-            // 如果文本为空，只需清除字段
-            if (text.isEmpty()) {
-                // 成功后主动隐藏overlay
-                withContext(Dispatchers.Main) { operationOverlay.hide() }
-                return ToolResult(
-                        toolName = tool.name,
-                        success = true,
-                        result =
-                                UIActionResultData(
-                                        actionType = "textInput",
-                                        actionDescription =
-                                                "Successfully cleared input field via shell command"
-                                ),
-                        error = ""
-                )
+        val display = tool.parameters.find { it.name.equals("display", ignoreCase = true) }?.value
+        val overlay = operationOverlay
+        return try {
+            var shellError: String? = null
+            val problem = PhoneTextInput.typeByShell(context, display, text) { command ->
+                val result = executeUiShellCommand(command)
+                if (!result.success) shellError = result.stderr
+                result.success
             }
-
-            // 使用原生复制和ADB粘贴来输入文本，这比'input text'更可靠
-            AppLogger.d(TAG, "Setting text to clipboard and pasting via ADB: $text")
-            withContext(Dispatchers.Main) {
-                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                val clip = ClipData.newPlainText("operit_input", text)
-                clipboard.setPrimaryClip(clip)
-            }
-
-            // 短暂延迟以确保剪贴板操作完成
-            kotlinx.coroutines.delay(100)
-
-            // 执行粘贴命令
-            val pasteCommand = "input ${getDisplayArg(tool)}keyevent KEYCODE_PASTE"
-            val pasteResult = executeUiShellCommand(pasteCommand)
-
-            if (pasteResult.success) {
-                // 成功后主动隐藏overlay
-                withContext(Dispatchers.Main) { operationOverlay.hide() }
-                return ToolResult(
-                        toolName = tool.name,
-                        success = true,
-                        result =
-                                UIActionResultData(
-                                        actionType = "textInput",
-                                        actionDescription =
-                                                "Successfully set input text to: $text via clipboard paste"
-                                ),
-                        error = ""
-                )
+            withContext(Dispatchers.Main) { overlay.hide() }
+            if (problem == null) {
+                ToolResult(toolName = tool.name, success = true,
+                    result = UIActionResultData("textInput", if (text.isEmpty()) "Cleared the input field" else "Typed into the focused field: $text"))
             } else {
-                withContext(Dispatchers.Main) {
-                    operationOverlay.hide() // 隐藏反馈（在主线程上执行）
-                }
-                return ToolResult(
-                        toolName = tool.name,
-                        success = false,
-                        result = StringResultData(""),
-                        error = "Failed to paste text from clipboard: ${pasteResult.stderr ?: "Unknown error"}"
-                )
+                ToolResult(toolName = tool.name, success = false, result = StringResultData(""),
+                    error = problem + (shellError?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""))
             }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             AppLogger.e(TAG, "Error setting input text", e)
-            withContext(Dispatchers.Main) {
-                operationOverlay.hide() // 隐藏反馈（在主线程上执行）
-            }
-            return ToolResult(
-                    toolName = tool.name,
-                    success = false,
-                    result = StringResultData(""),
-                    error = "Error setting input text: ${e.message ?: "Unknown exception"}"
-            )
+            withContext(Dispatchers.Main) { overlay.hide() }
+            ToolResult(toolName = tool.name, success = false, result = StringResultData(""),
+                error = "Error setting input text: ${e.message ?: "Unknown exception"}")
         }
     }
 
