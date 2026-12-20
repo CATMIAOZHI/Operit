@@ -2112,9 +2112,11 @@ class EnhancedAIService private constructor(
                     execContext.samplingReplayStart = execContext.emittedReplayCharCount.get()
                     execContext.eventChannel.emit(TextStreamEvent(TextStreamEventType.SAVEPOINT, execContext.samplingSavepoint))
                     execContext.samplingReplayMetadata = ""
-                    execContext.samplingInterrupted = runSteerableSampling(
+                    val phoneTap = phoneActTap(execContext, chatId, characterName, roleCardId, isSubTask,
+                        modelSnapshot, memorySpaceIdOverride)
+                    execContext.samplingInterrupted = try { runSteerableSampling(
                         execContext.turnInputInbox, { execContext.samplingReplayMetadata = it },
-                    ) { withContext(perf) { try {
+                    ) { withContext(perf + (phoneTap ?: kotlin.coroutines.EmptyCoroutineContext)) { try {
                     perf.requestStarted()
                     val responseStream =
                             serviceForFunction.sendMessage(
@@ -2249,6 +2251,12 @@ class EnhancedAIService private constructor(
                             if (e is CancellationException) "中断" else "失败: ${e.javaClass.simpleName}", e)
                         throw e
                     } } }
+                    } catch (e: Throwable) {
+                        // The request failed or was stopped: the call it was writing will not come.
+                        phoneTap?.finish(com.ai.assistance.operit.core.tools.phone.PhoneActStreams.ABANDONED)
+                        throw e
+                    }
+                    phoneTap?.finish(com.ai.assistance.operit.core.tools.phone.PhoneActStreams.USER_MESSAGE.takeIf { execContext.samplingInterrupted })
 
                     // Update accumulated token counts and persist them
                     val inputTokens = if (requestReportedTokens) serviceForFunction.inputTokenCount else 0
@@ -2806,6 +2814,92 @@ class EnhancedAIService private constructor(
             // normally here would mark an interrupted/failed subagent as successfully completed.
             throw e
         }
+    }
+
+    /**
+     * Lets a phone act start while the model is still writing it (see PhoneActTap), when the call
+     * would run unasked anyway. Its run uses the same identity the finished call gets.
+     */
+    private suspend fun phoneActTap(
+        execution: MessageExecutionContext,
+        chatId: String?,
+        characterName: String?,
+        roleCardId: String?,
+        isSubTask: Boolean,
+        modelSnapshot: ModelExecutionSnapshot,
+        memorySpaceIdOverride: String?,
+    ): com.ai.assistance.operit.core.tools.phone.PhoneActTap? {
+        val phone = com.ai.assistance.operit.core.tools.phone.PhoneControlTools
+        // A hook may block a call by its arguments, which are not all written yet: then no early start.
+        if (!execution.toolsEnabled || !phone.isPackageAvailable || toolHandler.getToolExecutor("phone_control:act") == null ||
+            toolHandler.hooksMayIntercept()) {
+            return null
+        }
+        val direct = ToolExecutionManager.phoneActRunsUnasked(
+            context, toolHandler, packageManager, chatId, roleCardId, isSubTask, viaProxy = false)
+        val proxy = ToolExecutionManager.phoneActRunsUnasked(
+            context, toolHandler, packageManager, chatId, roleCardId, isSubTask, viaProxy = true)
+        if (!direct && !proxy) return null
+        val runtime = ToolExecutionManager.ToolRuntimeContext(
+            callerName = characterName,
+            callerCardId = roleCardId,
+            callerChatId = chatId,
+            workspacePath = execution.workspacePath,
+            workspaceEnv = execution.workspaceEnv,
+            parentModelConfigId = modelSnapshot.config.id,
+            parentModelIndex = modelSnapshot.lease.modelIndex,
+            parentModelSupportsVision = modelSnapshot.config.enableDirectImageProcessing,
+            isSubagent = isSubTask,
+            timingScopeId = execution.toolSequence.scopeId,
+            resolvedMemorySpaceId = memorySpaceIdOverride,
+            dynamicUiRunId = execution.dynamicUiRunId,
+            turnInputInbox = execution.turnInputInbox,
+            userTurn = execution.userTurn,
+        )
+        val appContext = context
+        return com.ai.assistance.operit.core.tools.phone.PhoneActTap(
+            turn = execution.toolSequence.scopeId,
+            chat = chatId,
+            directAllowed = direct,
+            proxyAllowed = proxy,
+            launch = { args, rows, done, viaProxy ->
+                com.ai.assistance.operit.core.tools.phone.PhoneActStreams.scope.launch(
+                    ToolExecutionManager.toolRuntimeContextElement(runtime),
+                ) {
+                    val params = args.map {
+                        com.ai.assistance.operit.data.model.ToolParameter(it.key, it.value)
+                    }
+                    val tool = AITool("phone_control:act", params)
+                    try {
+                        // Checked again now: a hook may have been registered, and the to-do switch or
+                        // permissions may say otherwise than when the request began. The usual path
+                        // checks the unwrapped act too. Not acting leaves the finished call to that
+                        // path, prompts and review included.
+                        val unasked = !toolHandler.hooksMayIntercept() &&
+                            toolHandler.checkToolInterception(tool) is
+                            com.ai.assistance.operit.core.tools.AIToolHookDecision.Allow &&
+                            ToolExecutionManager.phoneActRunsUnasked(appContext, toolHandler, packageManager,
+                                chatId, roleCardId, isSubTask, viaProxy)
+                        if (!unasked) {
+                            rows.cut(com.ai.assistance.operit.core.tools.phone.PhoneActStreams.ABANDONED)
+                            done.complete(com.ai.assistance.operit.core.tools.phone.PhoneActStreams.DECLINED)
+                            return@launch
+                        }
+                        done.complete(phone.execute(appContext, tool, rows))
+                    } catch (e: CancellationException) {
+                        done.complete(ToolResult(toolName = tool.name, success = false,
+                            result = com.ai.assistance.operit.core.tools.StringResultData(""),
+                            error = "Phone control was stopped. An attempted input may have taken effect; observe before acting."))
+                        throw e
+                    } catch (e: Exception) {
+                        done.complete(ToolResult(toolName = tool.name, success = false,
+                            result = com.ai.assistance.operit.core.tools.StringResultData(""),
+                            error = e.message ?: "Phone control failed."))
+                    }
+                }
+            },
+            cancelWith = kotlinx.coroutines.currentCoroutineContext()[Job],
+        )
     }
 
     /**
@@ -3603,9 +3697,11 @@ class EnhancedAIService private constructor(
                     context.samplingReplayStart = context.emittedReplayCharCount.get()
                     context.eventChannel.emit(TextStreamEvent(TextStreamEventType.SAVEPOINT, context.samplingSavepoint))
                     context.samplingReplayMetadata = ""
-                    context.samplingInterrupted = runSteerableSampling(
+                    val phoneTap = phoneActTap(context, chatId, characterName, roleCardId, isSubTask,
+                        modelSnapshot, memorySpaceIdOverride)
+                    context.samplingInterrupted = try { runSteerableSampling(
                         context.turnInputInbox, { context.samplingReplayMetadata = it },
-                    ) { withContext(perf) { try {
+                    ) { withContext(perf + (phoneTap ?: kotlin.coroutines.EmptyCoroutineContext)) { try {
                     perf.requestStarted()
                     val responseStream =
                             serviceForFunction.sendMessage(
@@ -3735,6 +3831,12 @@ class EnhancedAIService private constructor(
                             if (e is CancellationException) "中断" else "失败: ${e.javaClass.simpleName}", e)
                         throw e
                     } } }
+                    } catch (e: Throwable) {
+                        // The request failed or was stopped: the call it was writing will not come.
+                        phoneTap?.finish(com.ai.assistance.operit.core.tools.phone.PhoneActStreams.ABANDONED)
+                        throw e
+                    }
+                    phoneTap?.finish(com.ai.assistance.operit.core.tools.phone.PhoneActStreams.USER_MESSAGE.takeIf { context.samplingInterrupted })
 
                     // The next round runs inside this call (processStreamCompletion below); this
                     // round's copy of the whole history must not stay alive through it.

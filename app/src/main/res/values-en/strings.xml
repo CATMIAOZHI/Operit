@@ -50,6 +50,7 @@
     <string name="phone_control_title">Opeirt is controlling your phone</string>
     <string name="phone_control_stop">Stop control</string>
     <string name="phone_control_overlay_required">Allow Operit to display overlays so you can always stop phone control.</string>
+    <string name="phone_control_own_screen_ask">Orbit wants to operate your own phone screen (not its background screen). A stop button stays on screen while it does. Allow?</string>
     <string name="subagent_v2_limits">Subagent runtime limits</string>
     <string name="subagent_v2_max_active">Concurrent child agents</string>
     <string name="subagent_v2_max_depth">Maximum child depth</string>

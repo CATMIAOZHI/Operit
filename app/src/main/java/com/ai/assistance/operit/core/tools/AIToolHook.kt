@@ -20,6 +20,12 @@ interface AIToolHook {
     /** Called before permission checks and executor activation. */
     fun onToolCallIntercept(tool: AITool): AIToolHookDecision = AIToolHookDecision.Allow
 
+    /**
+     * Whether [onToolCallIntercept] may block a call, depending on its arguments. Calls that run
+     * while still being written (a phone act) only do so while no hook may.
+     */
+    val mayIntercept: Boolean get() = true
+
     /** Called after permission check is completed (if applicable). */
     fun onToolPermissionChecked(tool: AITool, granted: Boolean, reason: String? = null) {}
 

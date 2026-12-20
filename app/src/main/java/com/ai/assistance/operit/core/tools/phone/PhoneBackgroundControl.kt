@@ -142,6 +142,10 @@ internal object PhoneBackgroundControl {
     /** The user's own input on a screen, so a hand-back waits for the touches already sent. */
     private val inputs = ConcurrentHashMap<String, Mutex>()
     private val jobs = ConcurrentHashMap<String, Job>()
+    /** The actions of the act running on each screen, cut when the user takes over or the screen stops. */
+    private val acting = ConcurrentHashMap<String, PhoneActionRows>()
+    private const val TAKEN_OVER = "The user took over the background screen, so the remaining actions were not sent."
+    private const val STOPPED = "The background screen was stopped, so the remaining actions were not sent."
     private val handBacks = java.util.concurrent.atomic.AtomicLong()
     /** Agents that got the guide in this app run; the first start of any other one gets it first. */
     private val guided = ConcurrentHashMap.newKeySet<String>()
@@ -179,7 +183,9 @@ internal object PhoneBackgroundControl {
 
     // ---- the tool ---------------------------------------------------------------------------
 
-    suspend fun execute(context: Context, tool: AITool, caller: OrbitBrowserWatch.Caller): ToolResult = try {
+    /** [streamed]: act's actions as the model writes them (see [PhoneActTap]). */
+    suspend fun execute(context: Context, tool: AITool, caller: OrbitBrowserWatch.Caller,
+        streamed: PhoneActionRows? = null): ToolResult = try {
         val args = tool.parameters.associate { it.name to it.value }
         when (tool.name) {
             "phone_control:start" -> start(context, tool, caller, args)
@@ -210,7 +216,7 @@ internal object PhoneBackgroundControl {
                 val screen = owned(caller, args.required("session_id"))
                 operate(screen, tool) {
                     if (tool.name == "phone_control:observe") observe(context, tool, screen.id, args["mode"] ?: "both")
-                    else act(context, tool, screen.id, args)
+                    else act(context, tool, screen.id, args, streamed)
                 }
             }
             else -> error("Unknown phone tool.")
@@ -476,7 +482,8 @@ internal object PhoneBackgroundControl {
         return (windows?.top ?: topActivities())[0]?.first
     }
 
-    private suspend fun openApp(context: Context, id: String, packageName: String): String {
+    /** [ready] runs right before the app is started; it throws to stop that. */
+    private suspend fun openApp(context: Context, id: String, packageName: String, ready: () -> Unit = {}): String {
         checkPackage(context, packageName)
         val screen = checkNotNull(_screens.value[id]) { "Background screen closed." }
         // A screen that already floats is closed before anything is started on it.
@@ -490,10 +497,12 @@ internal object PhoneBackgroundControl {
             "$packageName has no launcher screen."
         }.flattenToString()
         check(Regex("[A-Za-z0-9_.$/]+").matches(component)) { "Unexpected launcher activity name." }
+        ready()
         // A new task of its own, so the user's own task of that app is left alone where possible;
         // full screen, since some phones would otherwise open it as a floating window.
         var out = shell("am start --display ${screen.displayId} --windowingMode $FULLSCREEN -W -f 0x18000000 -n '$component'")
         if (Regex("(?i)unknown option").containsMatchIn(out.stdout + out.stderr)) {
+            ready()
             out = shell("am start --display ${screen.displayId} -W -f 0x18000000 -n '$component'")
         }
         val text = (out.stdout + "\n" + out.stderr).trim()
@@ -523,7 +532,19 @@ internal object PhoneBackgroundControl {
             "Output: ${text.take(200)}")
     }
 
-    private suspend fun readElements(screen: Screen): List<PhoneControlElement> = dumps.withLock {
+    private suspend fun readElements(screen: Screen): List<PhoneControlElement> {
+        // The Shower server keeps a UI connection open: a fraction of a second instead of seconds.
+        val fast = ShowerController.dumpHierarchy(screen.key)
+        if (fast != null && fast.contains("<hierarchy")) {
+            // No shell fallback here: it would need the UI connection the server is still holding.
+            return PhoneControlBatch.elements(AccessibilityUITools(app).simplifyLayout(fast)).also {
+                check(it.isNotEmpty()) { "No controls with usable bounds were returned." }
+            }
+        }
+        return readElementsByShell(screen)
+    }
+
+    private suspend fun readElementsByShell(screen: Screen): List<PhoneControlElement> = dumps.withLock {
         val path = "/data/local/tmp/orbit-phone-${screen.id}.xml"
         try {
             val dump = shell("uiautomator dump --display-id ${screen.displayId} $path")
@@ -640,20 +661,40 @@ internal object PhoneBackgroundControl {
 
     // ---- acting ------------------------------------------------------------------------------
 
-    private suspend fun act(context: Context, tool: AITool, id: String, args: Map<String, String>): ToolResult {
+    /**
+     * Waits for the app to settle after the input sent at [inputAt] (uptime): until it stops changing,
+     * or the rest of [fallbackMs] when that cannot be told. Time already spent (such as the model still
+     * writing the next action) counts.
+     */
+    private suspend fun settle(screen: Screen, inputAt: Long, fallbackMs: Long, maxMs: Int = 1_200) {
+        val elapsed = android.os.SystemClock.uptimeMillis() - inputAt
+        val waited = ShowerController.waitForSettle(screen.key, quietMs = 200,
+            noChangeMs = (300 - elapsed).coerceAtLeast(0).toInt(), timeoutMs = maxMs)
+        when {
+            waited == null -> delay((fallbackMs - elapsed).coerceAtLeast(0))
+            // Still changing (a video, a game, an endless animation never stops): the next step goes on
+            // only after its own checks of the page and of its target control, read after this wait.
+            waited < 0 -> AppLogger.d(TAG, "Screen ${screen.id} still changing after ${maxMs}ms")
+        }
+    }
+
+    private suspend fun act(context: Context, tool: AITool, id: String, args: Map<String, String>,
+        streamed: PhoneActionRows?): ToolResult {
         val token = args.required("observation_id")
         val prior = observations[id]?.takeIf { it.token == token } ?: error("Observe the background screen again before acting.")
         val screen = checkNotNull(_screens.value[id]) { "Background screen closed." }
-        val rows = PhoneControlBatch.actions(args)
-        val stepDelay = (args["step_delay_ms"]?.toLong() ?: 400L).also { require(it in 250L..2000L) { "step_delay_ms must be 250..2000." } }
-        val postMode = args["post_observe"] ?: "auto"
-        require(postMode in setOf("auto", "none", "accessibility", "screenshot", "both")) { "Invalid post_observe mode." }
+        val rows = streamed ?: PhoneActionRows.of(PhoneControlBatch.actions(args))
+        // Without step_delay_ms each action waits until the app stops changing instead of a fixed time.
+        val fixedDelay = args["step_delay_ms"]?.toLong()?.also { require(it in 250L..2000L) { "step_delay_ms must be 250..2000." } }
+        val stepDelay = fixedDelay ?: 400L
+        val postModes = setOf("auto", "none", "accessibility", "screenshot", "both")
+        if (streamed == null) require((args["post_observe"] ?: "auto") in postModes) { "Invalid post_observe mode." }
         data class Step(val action: String, val points: List<Pair<Int, Int>>, val target: PhoneControlElement?,
             val relocate: Boolean, val text: String?, val packageName: String?, val durationMs: Long)
         fun coordinate(row: Map<String, String>, key: String, max: Int): Int = row.required(key).toInt().also {
             require(it in 0 until max) { "$key is outside the background screen." }
         }
-        val steps = rows.map { row ->
+        fun step(row: Map<String, String>): Step {
             val action = row.required("action")
             require(action != "home") { "home is not available on the background screen. Use back, or open_app to switch apps." }
             require(action in setOf("tap", "long_press", "swipe", "type", "back", "open_app", "wait")) { "Unsupported action: $action" }
@@ -677,15 +718,25 @@ internal object PhoneBackgroundControl {
                 "wait" -> (row["duration_ms"]?.toLong() ?: 300L).also { require(it in 0L..2000L) { "wait duration_ms must be 0..2000." } }
                 else -> 0L
             }
-            Step(action, points, target, selected != null,
+            return Step(action, points, target, selected != null,
                 if (action == "type") row.required("text").also { require(it.length <= 10_000) } else null,
                 if (action == "open_app") row.required("package_name").also { checkPackage(context, it) } else null, duration)
-        }.toMutableList()
+        }
+        // Actions known up front are all checked before any is sent; streamed ones as each arrives.
+        val steps = if (streamed == null) rows.snapshot().map(::step).toMutableList() else mutableListOf()
         observations.remove(id)
         var page = prior.page
-        val progress = runPhoneBatch(steps.size, before = { index ->
-            if (index > 0) delay(stepDelay)
-            check(_screens.value[id]?.let { !it.stopping && it.doneAt == null && it.control == Control.AI } == true) {
+        var inputAt = android.os.SystemClock.uptimeMillis()
+        fun mine() = _screens.value[id]?.let { !it.stopping && it.doneAt == null && it.control == Control.AI } == true
+        acting[id] = rows
+        // A take-over or stop that came before this act was registered still counts.
+        if (!mine()) rows.cut(TAKEN_OVER)
+        val progress = try { runPhoneBatch(rows, before = { index ->
+            if (index >= steps.size) steps += step(checkNotNull(rows.snapshot().getOrNull(index)))
+            if (index > 0) {
+                if (fixedDelay != null) delay(fixedDelay) else settle(screen, inputAt, stepDelay)
+            }
+            check(mine()) {
                 "The user took over the background screen, or it was stopped. Remaining actions were not sent."
             }
             check(allowed(context, screen.orbitId)) { End.PACKAGE.text }
@@ -710,29 +761,43 @@ internal object PhoneBackgroundControl {
         }, perform = { index ->
             val step = steps[index]
             val (x, y) = step.points.firstOrNull() ?: (0 to 0)
+            // Checks and preparation take a moment: the user may have written or taken over meanwhile.
+            // Run again right before each input goes out (after any lock or lookup it waits for).
+            fun going() {
+                rows.requireGoing()
+                if (!mine()) throw PhoneActionsCut("The user took over the background screen, or it was stopped. Remaining actions were not sent.")
+            }
+            going()
             val sent = when (step.action) {
                 "tap" -> ShowerController.tap(screen.key, x, y)
                 "long_press" -> ShowerController.swipe(screen.key, x, y, x, y, 650L)
                 "swipe" -> ShowerController.swipe(screen.key, x, y, step.points[1].first, step.points[1].second, step.durationMs)
                 "back" -> ShowerController.key(screen.key, KeyEvent.KEYCODE_BACK)
                 "wait" -> { delay(step.durationMs); true }
-                "type" -> typeText(screen, requireNotNull(step.text))
+                "type" -> typeText(screen, requireNotNull(step.text), ::going)
                 "open_app" -> {
-                    openApp(context, id, requireNotNull(step.packageName))
+                    openApp(context, id, requireNotNull(step.packageName), ::going)
                     page = topActivities()[screen.displayId]
                     true
                 }
                 else -> false
             }
+            inputAt = android.os.SystemClock.uptimeMillis()
             if (sent) null
             else _screens.value[id]?.takeIf { it.stopping }?.let { synchronized(ended) { ended[id] }?.text }
                 ?: "Input could not be sent to the background screen; it may have closed. Observe again or stop."
-        })
+        }, inbox = ToolExecutionManager.currentToolRuntimeContext()?.turnInputInbox) } finally { acting.remove(id, rows) }
+        // A streamed call whose finished version never came: nobody reads a result, so no new observation.
+        val finalArgs = if (streamed == null) args else streamed.finalArgs ?: return ToolResult(toolName = tool.name,
+            success = false, result = StringResultData(""), error = progress.error ?: PhoneActStreams.ABANDONED)
+        val postMode = (finalArgs["post_observe"] ?: "auto").takeIf { it in postModes } ?: "auto"
         val summary = "completed_actions=${progress.completed}; attempted_actions=${progress.attempted}; total_actions=${progress.total}"
         val failure = progress.error?.let { "$summary\n$it\nDo not replay attempted actions; use the fresh observation below if present. Call stop when done." }
         if (postMode != "none" && _screens.value[id]?.let { !it.stopping && it.doneAt == null && it.control == Control.AI } == true) {
             try {
-                delay(if (steps.last().action == "open_app") 700L else stepDelay)
+                val opened = steps.lastOrNull()?.action == "open_app"
+                if (fixedDelay != null) delay(if (opened) 700L else fixedDelay)
+                else settle(screen, inputAt, if (opened) 700L else stepDelay, maxMs = if (opened) 2_500 else 1_500)
                 val vision = ToolExecutionManager.currentToolRuntimeContext()?.parentModelSupportsVision == true
                 val mode = when (postMode) {
                     "auto" -> if (prior.elements.isEmpty() && vision) "screenshot" else "accessibility"
@@ -762,7 +827,9 @@ internal object PhoneBackgroundControl {
     }
 
     /** Replaces the focused field's text: select all, delete, then paste through the clipboard. */
-    private suspend fun typeText(screen: Screen, text: String): Boolean = typing.withLock {
+    /** [ready] runs once the other screen's typing is done, right before the first key; it throws to stop that. */
+    private suspend fun typeText(screen: Screen, text: String, ready: () -> Unit = {}): Boolean = typing.withLock {
+        ready()
         // The old text must really be gone first; otherwise nothing is pasted and the step fails.
         if (!ShowerController.keyWithMeta(screen.key, KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON)) return@withLock false
         delay(80)
@@ -801,6 +868,8 @@ internal object PhoneBackgroundControl {
         change(id) { if (it.control == Control.AI && it.doneAt == null && !it.stopping) it.copy(control = Control.WAITING) else it }
         if (_screens.value[id]?.control != Control.WAITING) return
         observations.remove(id)
+        // An act still waiting for actions the model writes ends now instead of holding the screen.
+        acting[id]?.cut(TAKEN_OVER)
         scope.launch {
             while (busy[id]?.isLocked == true && _screens.value[id]?.control == Control.WAITING) delay(150)
             observations.remove(id)
@@ -911,6 +980,7 @@ internal object PhoneBackgroundControl {
         if (screen.stopping) return
         synchronized(ended) { ended[id] = reason }
         change(id) { it.copy(stopping = true, control = Control.AI) }
+        acting[id]?.cut(STOPPED)
         if (_watching.value == id) _watching.value = null
         AppLogger.d(TAG, "Closing background screen $id: $reason")
         scope.launch {

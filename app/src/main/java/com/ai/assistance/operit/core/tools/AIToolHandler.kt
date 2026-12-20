@@ -88,6 +88,9 @@ class AIToolHandler private constructor(private val context: Context) {
         toolHooks.clear()
     }
 
+    /** Whether a registered hook may block a call by its arguments (see [AIToolHook.mayIntercept]). */
+    fun hooksMayIntercept(): Boolean = toolHooks.any { it.mayIntercept }
+
     /** Dispatches lifecycle hook callbacks safely. */
     private inline fun notifyHooks(eventName: String, action: (AIToolHook) -> Unit) {
         toolHooks.forEach { hook ->

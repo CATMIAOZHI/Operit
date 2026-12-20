@@ -2,8 +2,10 @@ package com.ai.assistance.operit.core.tools.phone
 
 import com.ai.assistance.operit.core.tools.SimplifiedUINode
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 
@@ -91,26 +93,67 @@ internal suspend fun runPhoneBatch(
     before: suspend (Int) -> Unit,
     perform: suspend (Int) -> String?,
     timeoutMs: Long = 45_000
-): PhoneBatchProgress {
+): PhoneBatchProgress = runPhoneBatch(PhoneActionRows.of(List(total) { emptyMap() }), before, perform, timeoutMs)
+
+/**
+ * Runs each action as soon as [rows] has it: an action the model is still writing is waited for, and
+ * the batch sends no further input once [rows] is cut, or once the user sends a message to [inbox].
+ * [perform] calls [PhoneActionRows.requireGoing] right before its input, after any slow preparation.
+ * [stepTimeoutMs] bounds each action (its checks and its input), not the waiting.
+ */
+internal suspend fun runPhoneBatch(
+    rows: PhoneActionRows,
+    before: suspend (Int) -> Unit,
+    perform: suspend (Int) -> String?,
+    stepTimeoutMs: Long = 30_000,
+    inbox: com.ai.assistance.operit.core.chat.TurnInputInbox? = null,
+): PhoneBatchProgress = coroutineScope {
+    rows.watch(inbox)
+    val watcher = inbox?.let {
+        launch {
+            it.awaitInput(userOnly = true)
+            rows.cut(PhoneActStreams.USER_MESSAGE)
+        }
+    }
     var completed = 0
     var attempted = 0
-    return withTimeoutOrNull(timeoutMs) {
-        try {
-            repeat(total) { index ->
-                currentCoroutineContext().ensureActive()
+    fun progress(error: String?) = PhoneBatchProgress(completed, attempted, rows.size, error)
+    try {
+        var index = 0
+        var end: PhoneBatchProgress? = null
+        while (end == null) {
+            currentCoroutineContext().ensureActive()
+            if (rows.await(index) == null) {
+                end = progress(rows.cutReason)
+                continue
+            }
+            val failure = withTimeoutOrNull(stepTimeoutMs) {
                 before(index)
                 currentCoroutineContext().ensureActive()
+                rows.requireGoing()
                 attempted++
-                val failure = perform(index)
-                currentCoroutineContext().ensureActive()
-                if (failure != null) return@withTimeoutOrNull PhoneBatchProgress(completed, attempted, total, failure)
-                completed++
+                try {
+                    listOf(perform(index))
+                } catch (cut: PhoneActionsCut) {
+                    // Stopped before its input went out.
+                    attempted--
+                    throw cut
+                }
             }
-            PhoneBatchProgress(completed, attempted, total)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            PhoneBatchProgress(completed, attempted, total, error.message ?: error.javaClass.simpleName)
+            currentCoroutineContext().ensureActive()
+            when {
+                failure == null -> end = progress(
+                    "Batch timed out. An attempted input may have taken effect; observe before retrying.")
+                failure.single() != null -> end = progress(failure.single())
+                else -> { completed++; index++ }
+            }
         }
-    } ?: PhoneBatchProgress(completed, attempted, total, "Batch timed out. An attempted input may have taken effect; observe before retrying.")
+        checkNotNull(end)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        progress(error.message ?: error.javaClass.simpleName)
+    } finally {
+        watcher?.cancel()
+    }
 }

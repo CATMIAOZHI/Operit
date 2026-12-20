@@ -423,7 +423,7 @@ class ToolPermissionSystem private constructor(private val context: Context) {
             return ToolPermissionDecision.Allowed
         }
         val effectiveLevel = getEffectivePermissionLevel(tool.name, callerChatId, lookupDefault)
-        if (targetId != null && lookupDefault && effectiveLevel == PermissionLevel.ALLOW &&
+        if (targetId != null && (lookupDefault || tool.name in PHONE_CONTROL_TOOLS) && effectiveLevel == PermissionLevel.ALLOW &&
             ranByOrbitLookupDefault(tool.name, callerChatId)) {
             lookupDefaultAllowed.add(targetId)
         }
@@ -512,7 +512,9 @@ class ToolPermissionSystem private constructor(private val context: Context) {
                 defaultToolLevel = orbitDefaultPermissionLevel(
                     toolName, preferences[ORBIT_FULL_ACCESS] ?: false,
                     // Called through a proxy, a lookup tool is reviewed: the proxy picks what runs it later.
-                    if (lookupDefault) ::isBuiltInPackageTool else { _ -> false },
+                    // Phone control is not: the proxy checks again that it still runs the built-in one.
+                    if (lookupDefault) ::isBuiltInPackageTool
+                    else { name -> name in PHONE_CONTROL_TOOLS && isBuiltInPackageTool(name) },
                 ),
             )
         }
@@ -535,7 +537,8 @@ class ToolPermissionSystem private constructor(private val context: Context) {
 
     /** [toolName] is allowed in Orbit's chat [callerChatId] only by the built-in lookup default. */
     private suspend fun ranByOrbitLookupDefault(toolName: String, callerChatId: String?): Boolean {
-        if (':' !in toolName || toolName !in ORBIT_DEFAULT_ALLOW_TOOLS || !isOrbitChat(callerChatId)) return false
+        if (':' !in toolName || (toolName !in ORBIT_DEFAULT_ALLOW_TOOLS && toolName !in PHONE_CONTROL_TOOLS) ||
+            !isOrbitChat(callerChatId)) return false
         val preferences = context.toolPermissionsDataStore.data.first()
         return preferences[ORBIT_FULL_ACCESS] != true && preferences[orbitToolPermissionKey(toolName)] == null
     }
@@ -601,7 +604,7 @@ class ToolPermissionSystem private constructor(private val context: Context) {
         val defaultAllowed = lookupDefaultAllowed.remove(targetId)
         // No executor: nothing runs, and the call reports the tool as unavailable.
         if (!defaultAllowed || executor == null || ':' !in toolName ||
-            (toolName !in ORBIT_DEFAULT_ALLOW_TOOLS && toolName !in FOLLOW_UP_TOOLS)) return true
+            (toolName !in ORBIT_DEFAULT_ALLOW_TOOLS && toolName !in FOLLOW_UP_TOOLS && toolName !in PHONE_CONTROL_TOOLS)) return true
         // Still the app's own package (an imported one of the same name may have replaced it), and the
         // executor itself was registered from it (a stale executor can outlive a catalog switch).
         val handler = com.ai.assistance.operit.core.tools.AIToolHandler.getInstance(context)
@@ -1402,6 +1405,9 @@ internal val FOLLOW_UP_TOOLS: Set<String> = setOf(
     "cancel_shell_task", "cancel_terminal_task",
 )
 
+/** The built-in phone control's tools; in Orbit's chats they run unreviewed (see [orbitDefaultPermissionLevel]). */
+internal val PHONE_CONTROL_TOOLS: Set<String> get() = com.ai.assistance.operit.core.tools.phone.PhoneControlTools.names
+
 /**
  * The tool registered as [toolName] ("package:tool") is the app's own package tool: its package is
  * built in and the executor is that package's, not an MCP tool registered over the same name. A tool
@@ -1426,8 +1432,9 @@ internal fun isOrbitLookupTool(toolName: String, isBuiltInPackageTool: (String) 
 /**
  * The level a tool takes in Orbit's chats when the user has not changed it in Orbit's list. With
  * [fullAccess] every tool runs unreviewed; otherwise Orbit's own tools and the built-in lookup tools
- * ([isOrbitLookupTool]) do. A tool that sends for the user is asked about even with [fullAccess],
- * until the user chooses "always allow" for it.
+ * ([isOrbitLookupTool]) do, and so does the built-in phone control: its actions run as the model
+ * writes them, which a review of the whole call cannot wait for. A tool that sends for the user is
+ * asked about even with [fullAccess], until the user chooses "always allow" for it.
  */
 internal fun orbitDefaultPermissionLevel(
     toolName: String,
@@ -1436,7 +1443,8 @@ internal fun orbitDefaultPermissionLevel(
 ): PermissionLevel =
     if (com.ai.assistance.operit.features.orbit.OrbitConnectorSend.isSendTool(toolName)) {
         PermissionLevel.ASK
-    } else if (fullAccess || isOrbitInternalTool(toolName) || isOrbitLookupTool(toolName, isBuiltInPackageTool)) {
+    } else if (fullAccess || isOrbitInternalTool(toolName) || isOrbitLookupTool(toolName, isBuiltInPackageTool) ||
+        (toolName in PHONE_CONTROL_TOOLS && isBuiltInPackageTool(toolName))) {
         PermissionLevel.ALLOW
     } else {
         PermissionLevel.AUTO_REVIEW
