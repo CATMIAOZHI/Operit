@@ -382,6 +382,7 @@ private fun VaultSettingsTab(
         }
     }
     var untrusting by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var choosingPreferred by remember { mutableStateOf(false) }
     val divider = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
     /** Saves a new lock setting once the user passes the check, each time; turning one on needs a screen lock. */
     fun changeLock(on: Boolean, change: (VaultLock.Setting) -> VaultLock.Setting) {
@@ -434,6 +435,12 @@ private fun VaultSettingsTab(
                 VaultActionRow("smartphone", stringResource(R.string.orbit_vault_system_row),
                     stringResource(if (android.os.Build.VERSION.SDK_INT >= 34) R.string.orbit_vault_system_row_desc
                         else R.string.orbit_vault_system_row_desc_autofill)) { openCredentialSettings(context) }
+                // Passkey services are chosen this way from Android 14 on.
+                if (android.os.Build.VERSION.SDK_INT >= 34) {
+                    HorizontalDivider(Modifier.padding(start = 70.dp, end = 16.dp), color = divider)
+                    VaultActionRow("star", stringResource(R.string.orbit_vault_preferred_row),
+                        stringResource(R.string.orbit_vault_preferred_row_desc)) { choosingPreferred = true }
+                }
                 trustedBrowsers.forEach { browser ->
                     HorizontalDivider(Modifier.padding(start = 70.dp, end = 16.dp), color = divider)
                     VaultActionRow("globe", stringResource(R.string.orbit_vault_trusted_browser, browser.first),
@@ -459,6 +466,7 @@ private fun VaultSettingsTab(
         }
     }
     // Locked again (the app left the screen): the sheets wait for the check.
+    if (choosingPreferred && !locked) VaultPreferredSheet(orbit.name) { choosingPreferred = false }
     if (!locked) untrusting?.let { (label, name) ->
         TaskConfirmSheet(
             icon = "globe",
