@@ -1,17 +1,13 @@
 package com.ai.assistance.operit.core.tools.phone
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Matrix
 import android.graphics.PixelFormat
 import android.graphics.SweepGradient
 import android.hardware.input.InputManager
 import android.os.Build
-import android.os.SystemClock
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.RoundedCorner
-import android.view.View
 import android.view.WindowManager
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -74,8 +70,8 @@ import kotlin.math.pow
 /**
  * What the user sees while an Orbit controls the phone: a light running round the screen's edge
  * and one faint line saying who is at it and that a double tap on the screen stops it. Nothing of
- * it takes a touch, so it never stands in the way of the Orbit's taps or the user's. Main thread
- * only, except [ownInput].
+ * it takes a touch, so it never stands in the way of the Orbit's taps or the user's; the double tap
+ * is read from the touchscreen itself (PhoneTouchWatch). Main thread only.
  */
 internal class PhoneControlOverlay(
     private val context: Context,
@@ -84,18 +80,8 @@ internal class PhoneControlOverlay(
 ) {
     private val windowManager = context.getSystemService(WindowManager::class.java)
     private var glow: ComposeView? = null
-    private var watcher: View? = null
     private var lifecycle: ServiceLifecycleOwner? = null
     private var status by mutableStateOf(context.getString(R.string.phone_control_observing))
-
-    /**
-     * Orbit's own touches are told apart by count, not by blocking a stretch of time: each Orbit
-     * gesture starts with one touch, so that many touches are passed over. One that never comes (it
-     * landed on the keyboard or a system bar) stops being waited for shortly after its own gesture.
-     * Each is [start, deadline] (deadline Long.MAX_VALUE while it is still being sent).
-     */
-    private val awaited = ArrayList<LongArray>()
-    private var lastTap = 0L
 
     fun show() {
         if (glow != null) return
@@ -114,17 +100,12 @@ internal class PhoneControlOverlay(
                 else MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFFB8766E)), content = content)
             }
         }
-        val tapWatcher = View(context).apply { setOnTouchListener(::outsideTouch) }
         // Its own tap marks off while the light shows (together they would make the system drop taps).
         com.ai.assistance.operit.ui.common.displays.UIOperationOverlay.mute(true)
         try {
             windowManager.addView(edge, glowParams())
             glow = edge
-            windowManager.addView(tapWatcher, watcherParams())
-            watcher = tapWatcher
         } catch (e: Exception) {
-            glow?.let { runCatching { windowManager.removeViewImmediate(it) } }
-            glow = null
             com.ai.assistance.operit.ui.common.displays.UIOperationOverlay.mute(false)
             owner.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
             throw IllegalStateException("Unable to display phone control status.", e)
@@ -136,35 +117,8 @@ internal class PhoneControlOverlay(
         status = text
     }
 
-    /**
-     * Right before an Orbit gesture (one touch each), so its touch is not taken for the user's. Each
-     * is [start, end, deadline]: its touch happens between start and end (the sending returns once
-     * the touch went in) and may be reported up to the deadline. Any thread.
-     */
-    fun ownInputStart(): LongArray = synchronized(awaited) {
-        val now = SystemClock.uptimeMillis()
-        prune(now)
-        longArrayOf(now, Long.MAX_VALUE, Long.MAX_VALUE).also { awaited += it }
-    }
-
-    /**
-     * The gesture of [mark] is over; its touch, if any (a failed or cancelled one may still have gone
-     * in), may still be reported a little later. Only touches from before now can be it. Any thread.
-     */
-    fun ownInputEnd(mark: LongArray) = synchronized(awaited) {
-        val now = SystemClock.uptimeMillis()
-        mark[1] = now
-        mark[2] = now + OWN_TAIL_MS
-    }
-
-    private fun prune(now: Long) {
-        awaited.removeAll { it[2] < now }
-    }
-
     fun close() {
         if (lifecycle == null) return
-        watcher?.let { runCatching { windowManager.removeViewImmediate(it) } }
-        watcher = null
         glow?.let { runCatching { windowManager.removeViewImmediate(it) } }
         glow = null
         com.ai.assistance.operit.ui.common.displays.UIOperationOverlay.mute(false)
@@ -173,33 +127,10 @@ internal class PhoneControlOverlay(
     }
 
     /** The user's double tap stopped control: said briefly, so it does not look like the light just vanished. */
-    private fun stoppedByUser() {
+    fun stoppedByUser() {
+        if (lifecycle == null) return
         onStop()
         android.widget.Toast.makeText(context, R.string.phone_control_stopped, android.widget.Toast.LENGTH_SHORT).show()
-    }
-
-    /** Every touch that starts anywhere on the screen arrives here once (and goes on to where it was meant). */
-    @SuppressLint("ClickableViewAccessibility")
-    private fun outsideTouch(@Suppress("UNUSED_PARAMETER") view: View, event: MotionEvent): Boolean {
-        if (event.actionMasked != MotionEvent.ACTION_OUTSIDE) return false
-        val at = event.eventTime
-        // The latest gesture under way at the time of this touch is the one it belongs to; any older
-        // one still waiting lost its touch (touches come in order), so it is dropped too. A touch after
-        // a gesture had ended is not that gesture's.
-        val own = synchronized(awaited) {
-            prune(at)
-            val match = awaited.indexOfLast { it[0] <= at && at <= it[1] }
-            if (match >= 0) awaited.subList(0, match + 1).clear()
-            match >= 0
-        }
-        // Orbit's own touch; a tap of the user's just before it still counts toward their double tap.
-        if (own) return false
-        val gap = at - lastTap
-        if (lastTap != 0L && gap in MIN_GAP_MS..DOUBLE_TAP_MS) {
-            lastTap = 0L
-            stoppedByUser()
-        } else lastTap = at
-        return false
     }
 
     /** The whole screen, bars and corners included. Above a set opacity Android would block touches through it. */
@@ -226,19 +157,6 @@ internal class PhoneControlOverlay(
     }
 
     /**
-     * One transparent pixel in the top-left corner that is told about every touch outside it, which it
-     * lets through. That pixel lies in the screen's rounded corner (and under the status bar), out of a
-     * finger's reach, so it takes no touch itself.
-     */
-    private fun watcherParams() = WindowManager.LayoutParams(
-        1, 1,
-        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-        PixelFormat.TRANSPARENT,
-    ).apply { gravity = Gravity.TOP or Gravity.START }
-
-    /**
      * The screen's own corner rounding (top left, top right, bottom right, bottom left), so the light
      * follows the glass; square where the screen tells none (and before Android 12, which cannot tell).
      */
@@ -251,9 +169,6 @@ internal class PhoneControlOverlay(
     }
 
     private companion object {
-        const val DOUBLE_TAP_MS = 350L
-        const val MIN_GAP_MS = 40L
-        const val OWN_TAIL_MS = 350L
         /** Below Android's 0.8 limit for touches through another app's window, with room to spare. */
         const val MAX_ALPHA = 0.75f
     }

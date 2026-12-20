@@ -3,8 +3,8 @@
   "name": "phone_control",
   "display_name": {"zh": "手机操控", "en": "Phone control"},
   "description": {
-    "zh": "通过无障碍控件或截图操控手机应用，同一界面可一次执行多步。普通聊天：主 agent 操控主屏幕，屏幕四周显示流光，用户双击应用画面即可停止，需要输入和悬浮窗权限。Orbit：应用在 Orbit 自己的后台屏上运行，不占用户屏幕，子代理也能用（最多同时 2 块），需要 Shizuku/ADB 或 Root；聊天里的卡片可观看、接手和停止。关闭包会停止操控。",
-    "en": "Controls phone apps using accessibility controls or screenshots, with multiple actions per call. Ordinary chats: the main agent controls the main screen while its edge glows, and the user stops it by double-tapping the app; needs input and overlay permissions. Orbit: apps run on Orbit's own background screen without taking the user's screen, subagents included (at most 2 at once); needs Shizuku/ADB or Root, and a card in the chat lets the user watch, take over or stop. Disabling the package stops control."
+    "zh": "通过无障碍控件或截图操控手机应用，同一界面可一次执行多步。普通聊天：主 agent 操控主屏幕，屏幕四周显示流光，用户双击屏幕即可停止，需要悬浮窗权限和 Shizuku/ADB 或 Root（只有无障碍不行）。Orbit：应用在 Orbit 自己的后台屏上运行，不占用户屏幕，子代理也能用（最多同时 2 块），需要 Shizuku/ADB 或 Root；聊天里的卡片可观看、接手和停止。关闭包会停止操控。",
+    "en": "Controls phone apps using accessibility controls or screenshots, with multiple actions per call. Ordinary chats: the main agent controls the main screen while its edge glows, and the user stops it by double-tapping the screen; needs the overlay permission and Shizuku/ADB or Root (accessibility alone is not enough). Orbit: apps run on Orbit's own background screen without taking the user's screen, subagents included (at most 2 at once); needs Shizuku/ADB or Root, and a card in the chat lets the user watch, take over or stop. Disabling the package stops control."
   },
   "category": "UI",
   "enabledByDefault": true,
