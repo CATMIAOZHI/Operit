@@ -1972,20 +1972,26 @@ internal fun StandardBrowserSessionTools.pageError(
     /** False when the page was just too slow to answer: the last snapshot is shown instead of a new one. */
     liveSnapshot: Boolean = true
 ): ToolResult {
+    // One action of browser:act: the batch shows the page once, at its end.
+    if (StandardBrowserSessionTools.inActStep()) {
+        return ToolResult(toolName = toolName, success = false, result = StringResultData(message), error = message)
+    }
     // The error comes first; the page follows for context, its snapshot kept to one section's
     // length. If reading the page fails, the original error still goes back.
     val rendered =
         session?.let {
             try {
+                // Read before the page section, so the Page ID shown is this reading's.
+                val snapshot =
+                    if (liveSnapshot) inlineOrSaved(replySnapshotText(it), "snapshot", "yaml")
+                    else it.lastSnapshot?.let { last ->
+                        inlineOrSaved("# From the last snapshot, taken earlier\n" + last.yaml, "snapshot", "yaml")
+                    }
                 buildBrowserResponse(error = message) + "\n\n" +
                     buildBrowserResponse(
                         openTabs = renderOpenTabs(),
                         pageState = renderPageState(it),
-                        snapshot =
-                            if (liveSnapshot) inlineOrSaved(replySnapshotText(it), "snapshot", "yaml")
-                            else it.lastSnapshot?.let { last ->
-                                inlineOrSaved("# From the last snapshot, taken earlier\n" + last.yaml, "snapshot", "yaml")
-                            },
+                        snapshot = snapshot,
                         modalState = renderModalState(it),
                     )
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -2083,6 +2089,7 @@ internal fun StandardBrowserSessionTools.renderPageState(session: BrowserToolSes
     return buildString {
         appendLine("- Title: ${session.pageTitle.ifBlank { "about:blank" }}")
         appendLine("- URL: ${session.currentUrl.ifBlank { "about:blank" }}")
+        browserPageId(session)?.let { appendLine("- Page ID: $it (for browser:act)") }
         appendLine("- Loading: ${if (session.isLoading) "yes" else "no"}")
         appendLine("- Can go back: ${if (session.canGoBack) "yes" else "no"}")
         appendLine("- Can go forward: ${if (session.canGoForward) "yes" else "no"}")
@@ -2096,6 +2103,25 @@ internal fun StandardBrowserSessionTools.renderPageState(session: BrowserToolSes
         append("- Viewport: ${viewport.first}x${viewport.second}")
     }
 }
+
+/**
+ * The id browser:act takes for the page now open in [session]: the tab, the page's count in it, and
+ * its latest snapshot. Only that snapshot's id is accepted, and only once ([browserPageIdGeneration]),
+ * so a call sent again, or rewritten while it streamed, never acts twice. None while the latest
+ * snapshot is of an earlier page or its id was used: a new snapshot gives one.
+ */
+internal fun browserPageId(session: BrowserToolSession): String? {
+    val snapshot = session.lastSnapshot?.takeIf {
+        it.sessionId == session.id && it.pageStarts == session.pageStarts && it.generation > session.actUsedGeneration
+    } ?: return null
+    return "${browserTabTag(session.id)}.${snapshot.pageStarts}.${snapshot.generation}"
+}
+
+/** The snapshot [pageId] names when it is [session]'s current, unused Page ID; null otherwise. */
+internal fun browserPageIdGeneration(session: BrowserToolSession, pageId: String): Long? =
+    browserPageId(session)?.takeIf { it == pageId }?.substringAfterLast('.')?.toLongOrNull()
+
+private fun browserTabTag(sessionId: String): String = Integer.toString(sessionId.hashCode() and 0xfffff, 36)
 
 internal fun StandardBrowserSessionTools.locatorExpressionForElement(
     session: BrowserToolSession,

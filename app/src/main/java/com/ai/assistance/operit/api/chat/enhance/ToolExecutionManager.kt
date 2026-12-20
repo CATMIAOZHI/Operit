@@ -905,18 +905,41 @@ object ToolExecutionManager {
         callerCardId: String?,
         isSubagent: Boolean,
         viaProxy: Boolean,
+    ): Boolean = actRunsUnasked(context, toolHandler, packageManager, "phone_control:act",
+        callerChatId, callerCardId, isSubagent, viaProxy)
+
+    /** The tool access [actRunsUnasked] checks, resolved once for all act tools of one request. */
+    internal suspend fun resolveActAccess(
+        context: Context,
+        packageManager: PackageManager,
+        callerChatId: String?,
+        callerCardId: String?,
+    ): com.ai.assistance.operit.data.preferences.ResolvedCharacterCardToolAccess =
+        if (callerCardId.isNullOrBlank()) {
+            CharacterCardToolAccessResolver.getInstance(context).resolvePackageScope(packageManager, callerChatId)
+        } else {
+            CharacterCardToolAccessResolver.getInstance(context).resolve(callerCardId, packageManager, chatId = callerChatId)
+        }
+
+    /** [phoneActRunsUnasked] for the act tool [name] (phone_control:act or browser:act). */
+    internal suspend fun actRunsUnasked(
+        context: Context,
+        toolHandler: AIToolHandler,
+        packageManager: PackageManager,
+        name: String,
+        callerChatId: String?,
+        callerCardId: String?,
+        isSubagent: Boolean,
+        viaProxy: Boolean,
+        /** The caller's tool access when already resolved for this request (it scans the skills). */
+        resolvedAccess: com.ai.assistance.operit.data.preferences.ResolvedCharacterCardToolAccess? = null,
     ): Boolean = try {
-        val name = "phone_control:act"
         val executor = toolHandler.getToolExecutor(name) as? JsPackageToolExecutorMarker
         val tool = if (viaProxy) {
             AITool(PACKAGE_PROXY_TOOL_NAME, listOf(ToolParameter("tool_name", name), ToolParameter("params", "{}")))
         } else AITool(name, emptyList())
         val invocation = ToolInvocation(tool = tool, rawText = "", responseLocation = 0..0)
-        val access = if (callerCardId.isNullOrBlank()) {
-            CharacterCardToolAccessResolver.getInstance(context).resolvePackageScope(packageManager, callerChatId)
-        } else {
-            CharacterCardToolAccessResolver.getInstance(context).resolve(callerCardId, packageManager, chatId = callerChatId)
-        }
+        val access = resolvedAccess ?: resolveActAccess(context, packageManager, callerChatId, callerCardId)
         executor?.registeredFromBuiltIn == true &&
             !(isSubagent && SubagentToolPolicy.isForbidden(name)) &&
             buildCallDeniedResult(context, invocation, callerChatId) == null &&
@@ -927,7 +950,7 @@ object ToolExecutionManager {
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (e: Exception) {
-        AppLogger.w(TAG, "phone act streaming check failed", e)
+        AppLogger.w(TAG, "$name streaming check failed", e)
         false
     }
 
@@ -1432,8 +1455,8 @@ object ToolExecutionManager {
         val candidateLevels =
             permissionCandidates.mapIndexed { index, (_, invocation, interceptionTool) ->
                 if (freeFollowUps[index]) PermissionLevel.ALLOW
-                else permissionSystem.getEffectivePermissionLevel(
-                    interceptionTool.name, callerChatId,
+                else permissionSystem.getCallPermissionLevel(
+                    interceptionTool, callerChatId,
                     lookupDefault = resolveToolTarget(invocation.tool).tool.name == invocation.tool.name,
                 )
             }

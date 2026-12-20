@@ -82,6 +82,14 @@ class PhoneActionRows private constructor(val streamed: Boolean) {
         return synchronized(lock) { if (cut != null) null else rows.getOrNull(index) }
     }
 
+    /**
+     * Waits until the call is complete or given up ([close]): a streamed act that ended early still
+     * reports to the finished call, which comes once the model has written it.
+     */
+    suspend fun awaitClosed() {
+        changes.first { isClosed }
+    }
+
     companion object {
         fun of(rows: List<Map<String, String>>): PhoneActionRows =
             PhoneActionRows(streamed = false).apply {
@@ -221,15 +229,18 @@ internal object PartialJson {
 }
 
 /**
- * Acts started while the model was still writing their call, by observation_id. When the finished
- * call is then run as usual, it joins its act instead of acting again.
+ * Acts started while the model was still writing their call, by tool and the ids that say what the
+ * actions are for (a phone act's session_id and observation_id, a browser act's page_id). When the
+ * finished call is then run as usual, it joins its act instead of acting again.
  */
 internal object PhoneActStreams {
-    class Entry(val observationId: String, val turn: String?, val chat: String?, val session: String, val rows: PhoneActionRows) {
+    class Entry(val key: String, val turn: String?, val chat: String?, val rows: PhoneActionRows) {
         val result = CompletableDeferred<ToolResult>()
         val claimed = AtomicBoolean(false)
         /** The run acting on [rows]. */
         @Volatile var job: Job? = null
+        /** Drops the entry a while after its result if nobody collects it. */
+        @Volatile var expiry: Job? = null
     }
 
     private val entries = ConcurrentHashMap<String, Entry>()
@@ -245,33 +256,56 @@ internal object PhoneActStreams {
     /** What a run that never acted reports: the call would no longer run unasked, so the finished call goes the usual way. */
     val DECLINED = ToolResult(toolName = "phone_control:act", success = false, result = StringResultData(""), error = "declined")
 
-    /** Registers an act for [observationId]; null when one already started for it (a resent call never acts twice). */
-    fun begin(observationId: String, turn: String?, chat: String?, session: String, rows: PhoneActionRows): Entry? {
-        val entry = Entry(observationId, turn, chat, session, rows)
-        if (entries.putIfAbsent(observationId, entry) != null) return null
+    /** The phone act's tool and the arguments that say which screen its actions are for. */
+    const val PHONE_ACT = "phone_control:act"
+    val PHONE_IDS = listOf("session_id", "observation_id")
+
+    /** The entry key of a [tool] call with these [ids] values; null when one is missing. */
+    fun key(tool: String, idFields: List<String>, args: Map<String, String>): String? =
+        idFields.map { args[it] ?: return null }.joinToString("\u0000", prefix = "$tool\u0000")
+
+    /** Registers an act under [key]; null when one already started for it (a resent call never acts twice). */
+    fun begin(key: String, turn: String?, chat: String?, rows: PhoneActionRows): Entry? {
+        val entry = Entry(key, turn, chat, rows)
+        if (entries.putIfAbsent(key, entry) != null) return null
         entry.result.invokeOnCompletion {
             // Kept until the finished call collects it; an act nobody collects goes after a while.
-            scope.launch {
+            entry.expiry = scope.launch {
                 delay(120_000)
-                entries.remove(observationId, entry)
+                entries.remove(key, entry)
             }
         }
         return entry
     }
 
-    /**
-     * The result of the act already running for this complete call, made in chat [chat] during turn
-     * [turn]; null when none is (or it declined). Only the call that started it may join it.
-     */
-    suspend fun claim(args: Map<String, String>, turn: String?, chat: String?): ToolResult? {
-        val id = args["observation_id"] ?: return null
-        val entry = entries[id] ?: return null
-        if (entry.turn != turn || entry.chat != chat || entry.session != args["session_id"]) return null
-        if (!entry.claimed.compareAndSet(false, true)) {
-            return ToolResult(toolName = "phone_control:act", success = false, result = StringResultData(""),
-                error = "These actions already ran for observation_id=$id. Do not repeat them; observe again.")
+    /** [claimAct] for a phone act. */
+    suspend fun claim(args: Map<String, String>, turn: String?, chat: String?): ToolResult? =
+        claimAct(PHONE_ACT, PHONE_IDS, args, turn, chat, { PhoneControlBatch.actions(it) }) {
+            "These actions already ran for observation_id=${args["observation_id"]}. Do not repeat them; observe again."
         }
-        val final = runCatching { PhoneControlBatch.actions(args) }.getOrNull()
+
+    /**
+     * The result of the [tool] act already running for this complete call, made in chat [chat] during
+     * turn [turn]; null when none is (or it declined). Only the call that started it may join it.
+     * [actions] reads the complete call's actions (throws when it cannot); [again] says that a call
+     * sent twice does not act twice.
+     */
+    suspend fun claimAct(
+        tool: String,
+        idFields: List<String>,
+        args: Map<String, String>,
+        turn: String?,
+        chat: String?,
+        actions: (Map<String, String>) -> List<Map<String, String>>,
+        again: () -> String,
+    ): ToolResult? {
+        val id = key(tool, idFields, args) ?: return null
+        val entry = entries[id] ?: return null
+        if (entry.turn != turn || entry.chat != chat) return null
+        if (!entry.claimed.compareAndSet(false, true)) {
+            return ToolResult(toolName = tool, success = false, result = StringResultData(""), error = again())
+        }
+        val final = runCatching { actions(args) }.getOrNull()
         val sent = entry.rows.snapshot()
         phoneActLog(
             "call finished: ${sent.size} action(s) arrived while written, ${final?.size ?: "?"} in total")
@@ -289,6 +323,7 @@ internal object PhoneActStreams {
             throw cancelled
         } finally {
             entries.remove(id, entry)
+            entry.expiry?.cancel()
         }
     }
 
@@ -310,9 +345,32 @@ internal object PhoneActStreams {
     }
 }
 
+
 /**
- * Lets a phone_control:act call act while the model is still writing it: each action is sent as
- * soon as it is complete, checked against the screen first like any other. Installed by the host
+ * A tool whose `actions` may start while the model is still writing them (see [PhoneActTap]).
+ * [ids] are the arguments that say what the actions are for; nothing starts before they are written.
+ */
+internal class ActTarget(
+    val tool: String,
+    val ids: List<String>,
+    /** Whether an action may hold true or false (besides strings and numbers). */
+    val booleans: Boolean,
+    /** Whether a direct call and a call through package_proxy run unasked. */
+    val directAllowed: Boolean,
+    val proxyAllowed: Boolean,
+    /** What a run stopped before it finished reports. */
+    val stopped: String = PhoneActStreams.STOPPED,
+    /**
+     * Starts the act with [args] (all but the actions) reading its actions from [rows]. The run checks
+     * again that the call still runs unasked before it sends anything, else completes [done] with
+     * [PhoneActStreams.DECLINED].
+     */
+    val launch: (args: Map<String, String>, rows: PhoneActionRows, done: CompletableDeferred<ToolResult>, viaProxy: Boolean) -> Job,
+)
+
+/**
+ * Lets an act call (phone_control:act, browser:act) act while the model is still writing it: each
+ * action is sent as soon as it is complete, checked first like any other. Installed by the host
  * around one model request, only when the call would run at once anyway (no prompt or review), and
  * only for the reply's first tool call, so no other call runs out of order.
  */
@@ -320,20 +378,22 @@ internal class PhoneActTap(
     private val turn: String?,
     /** The chat whose model writes the call. */
     private val chat: String?,
-    /** Whether a direct call and a call through package_proxy run unasked. */
-    private val directAllowed: Boolean,
-    private val proxyAllowed: Boolean,
-    /**
-     * Starts the act with [args] (all but the actions) reading its actions from [rows]. The run checks
-     * again that the call still runs unasked before it sends anything, else completes [done] with
-     * [PhoneActStreams.DECLINED].
-     */
-    private val launch: (args: Map<String, String>, rows: PhoneActionRows, done: CompletableDeferred<ToolResult>, viaProxy: Boolean) -> Job,
+    private val targets: List<ActTarget>,
     private val cancelWith: Job?,
 ) : AbstractCoroutineContextElement(Key) {
+    /** A tap for the phone act alone. */
+    constructor(
+        turn: String?,
+        chat: String?,
+        directAllowed: Boolean,
+        proxyAllowed: Boolean,
+        launch: (args: Map<String, String>, rows: PhoneActionRows, done: CompletableDeferred<ToolResult>, viaProxy: Boolean) -> Job,
+        cancelWith: Job?,
+    ) : this(turn, chat, listOf(ActTarget(PhoneActStreams.PHONE_ACT, PhoneActStreams.PHONE_IDS, booleans = false,
+        directAllowed = directAllowed, proxyAllowed = proxyAllowed, launch = launch)), cancelWith)
+
     companion object Key : CoroutineContext.Key<PhoneActTap> {
         private const val MAX_ARGUMENT_CHARS = 64 * 1024
-        private const val ACT = "phone_control:act"
         private const val PROXY = "package_proxy"
         private val number = Regex("-?(0|[1-9]\\d*)(\\.\\d+)?([eE][+-]?\\d+)?")
     }
@@ -341,10 +401,12 @@ internal class PhoneActTap(
     private val lock = Any()
     private var firstIndex: Int? = null
     private var ignored = false
+    /** The tool being written, once known. */
+    private var target: ActTarget? = null
     private var entry: PhoneActStreams.Entry? = null
     private var fed = 0
-    private var session: String? = null
-    private var observation: String? = null
+    /** The ids the running act was started with. */
+    private var ids: Map<String, String>? = null
 
     /**
      * Called by a provider when tool call [index] starts (with no arguments yet) and each time more
@@ -354,12 +416,16 @@ internal class PhoneActTap(
         if (firstIndex == null) firstIndex = index
         if (index != firstIndex || ignored) return@synchronized
         if (name.isEmpty()) return@synchronized
-        val viaProxy = when (name) {
-            ACT -> false
-            PROXY -> true
-            else -> { stopFeeding(); return@synchronized }
+        val viaProxy = name == PROXY
+        if (viaProxy) {
+            if (targets.none { it.proxyAllowed }) { stopFeeding(); return@synchronized }
+        } else {
+            val direct = targets.firstOrNull { it.tool == name }
+            if (direct == null || !direct.directAllowed || (target != null && target !== direct)) {
+                stopFeeding(); return@synchronized
+            }
+            target = direct
         }
-        if (!(if (viaProxy) proxyAllowed else directAllowed)) { stopFeeding(); return@synchronized }
         val text = arguments()
         if (text.length > MAX_ARGUMENT_CHARS) { stopFeeding(); return@synchronized }
         try {
@@ -379,18 +445,21 @@ internal class PhoneActTap(
     private fun feed(viaProxy: Boolean, text: String) {
         val root = PartialJson.parse(text) as? PartialJson.Obj ?: return
         val args = if (viaProxy) {
-            val target = root.fields["tool_name"]
-            if (target == null) {
+            val named = root.fields["tool_name"]
+            if (named == null) {
                 if (root.closed) stopFeeding()
                 return
             }
-            if (target != ACT) { stopFeeding(); return }
+            val proxied = targets.firstOrNull { it.tool == named && it.proxyAllowed }
+            if (proxied == null || (target != null && target !== proxied)) { stopFeeding(); return }
+            target = proxied
             when (val params = root.fields["params"]) {
                 null -> return
                 is PartialJson.Obj -> params
                 else -> { stopFeeding(); return }
             }
         } else root
+        val target = this.target ?: return
         if ("action" in args.fields) { stopFeeding(); return }
         val actions = when (val value = args.fields["actions"]) {
             null -> return
@@ -405,53 +474,52 @@ internal class PhoneActTap(
                 when {
                     value is String -> value
                     value is PartialJson.Raw && number.matches(value.text) -> value.text
+                    value is PartialJson.Raw && target.booleans && (value.text == "true" || value.text == "false") -> value.text
                     // The usual call reports it; nothing more is streamed.
                     else -> { stopFeeding(); return }
                 }
             }
         }
+        val written = target.ids.associateWith { args.fields[it] }
         val running = entry
         if (running == null) {
             if (rows.isEmpty()) return
-            val session = args.fields["session_id"] as? String ?: return
-            val observation = args.fields["observation_id"] as? String ?: return
+            val ids = written.mapValues { (_, value) -> value as? String ?: return }
+            val key = PhoneActStreams.key(target.tool, target.ids, ids) ?: return
             val scalars = args.fields.filterKeys { it != "actions" }.mapNotNull { (key, value) ->
                 when (value) {
                     is String -> key to value
                     is PartialJson.Raw -> key to value.text
                     else -> null
                 }
-            }.toMap() + ("session_id" to session) + ("observation_id" to observation)
+            }.toMap() + ids
             val queue = PhoneActionRows.streaming()
-            val started = PhoneActStreams.begin(observation, turn, chat, session, queue) ?: run { ignored = true; return }
+            val started = PhoneActStreams.begin(key, turn, chat, queue) ?: run { ignored = true; return }
             rows.forEach { queue.add(it) }
             fed = rows.size
-            this.session = session
-            this.observation = observation
+            this.ids = ids
             entry = started
-            val job = launch(scalars, queue, started.result, viaProxy)
+            val job = target.launch(scalars, queue, started.result, viaProxy)
             started.job = job
             // Also when the run was cancelled before it began.
             job.invokeOnCompletion {
-                started.result.complete(ToolResult(toolName = ACT, success = false, result = StringResultData(""),
-                    error = PhoneActStreams.STOPPED))
+                started.result.complete(ToolResult(toolName = target.tool, success = false, result = StringResultData(""),
+                    error = target.stopped))
             }
             // Stopping the turn stops the act at once, not after the turn has wound down.
             @OptIn(kotlinx.coroutines.InternalCoroutinesApi::class)
             val watch = cancelWith?.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { cause ->
-                if (cause != null) PhoneActStreams.stop(started, PhoneActStreams.STOPPED)
+                if (cause != null) PhoneActStreams.stop(started, target.stopped)
             }
             job.invokeOnCompletion { watch?.dispose() }
             phoneActLog(
-                "act started while still being written, ${rows.size} action(s) so far")
+                "${target.tool} started while still being written, ${rows.size} action(s) so far")
             return
         }
         // A retried request writes the call anew: it must be the same call as far as it was sent,
-        // and nothing more goes to the act until it says, again, which screen it is for.
-        val writtenSession = args.fields["session_id"]
-        val writtenObservation = args.fields["observation_id"]
-        if ((writtenSession != null && writtenSession != session) ||
-            (writtenObservation != null && writtenObservation != observation)) {
+        // and nothing more goes to the act until it says, again, what the actions are for.
+        val started = ids ?: return
+        if (written.any { (field, value) -> value != null && value != started[field] }) {
             stopFeeding()
             return
         }
@@ -460,7 +528,7 @@ internal class PhoneActTap(
             stopFeeding()
             return
         }
-        if (writtenSession == null || writtenObservation == null) return
+        if (written.values.any { it == null }) return
         while (fed < rows.size) running.rows.add(rows[fed++])
     }
 
