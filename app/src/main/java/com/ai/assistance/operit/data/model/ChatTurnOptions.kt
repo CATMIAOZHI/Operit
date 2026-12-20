@@ -27,6 +27,11 @@ data class ChatTurnOptions(
     /** Host-owned v2 collaboration turns accept mailbox steering without enabling it for v1. */
     val isCollaborationAgent: Boolean = false,
     /**
+     * For a root turn that subagent reports started: how many message wakes in a row led to it.
+     * Messages the root sends in this turn count on from it, so agents cannot keep waking each other.
+     */
+    val collaborationWakeDepth: Int = 0,
+    /**
      * True when this turn is delivered by the app rather than typed by the owner: a tool that sends
      * a message into a chat, or the host that starts a subagent turn. The turn still runs normally
      * in the target chat; only the permission reviewer treats it as evidence instead of the user's
