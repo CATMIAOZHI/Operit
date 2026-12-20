@@ -105,27 +105,35 @@ internal enum class VaultTab(val icon: String, val label: Int) {
 /**
  * The vault: passwords (with passkeys), two-step codes, API keys (with OAuth logins) and the
  * vault's settings, one tab each. [initialTab] is the tab it opens on; the one picked stays when
- * the user comes back from an entry.
+ * the user comes back from an entry. A page set to ask for the user's check stays closed until
+ * they pass it ([lock] keeps what they passed for this visit).
  */
 @Composable
 internal fun OrbitVaultPage(
     orbit: OrbitProfile,
+    lock: VaultLockSession,
     onBack: () -> Unit,
     onOpenEntry: (String) -> Unit,
     initialTab: VaultTab = VaultTab.PASSWORDS,
 ) {
     OrbitPageBack(onBack = onBack)
     var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(initialTab) }
+    val check = rememberVaultCheck(lock)
+    val locked = lock.locked(tab)
+    // Asked on the way into a locked page; cancelled, the page offers the check again.
+    androidx.compose.runtime.LaunchedEffect(tab, lock.loading) {
+        if (!lock.loading && lock.locked(tab)) check.unlock(tab)
+    }
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
             .statusBarsPadding().navigationBarsPadding(),
     ) {
         Box(Modifier.weight(1f)) {
             when (tab) {
-                VaultTab.PASSWORDS -> VaultListTab(orbit, keys = false, onBack, onOpenEntry)
-                VaultTab.TOTP -> OrbitTotpTab(orbit, onBack)
-                VaultTab.KEYS -> VaultListTab(orbit, keys = true, onBack, onOpenEntry)
-                VaultTab.SETTINGS -> VaultSettingsTab(orbit, onBack)
+                VaultTab.PASSWORDS -> VaultListTab(orbit, keys = false, onBack, onOpenEntry, locked, lock.loading) { check.unlock(tab) }
+                VaultTab.TOTP -> OrbitTotpTab(orbit, onBack, locked, lock.loading) { action -> check.guard(VaultTab.TOTP, action) }
+                VaultTab.KEYS -> VaultListTab(orbit, keys = true, onBack, onOpenEntry, locked, lock.loading) { check.unlock(tab) }
+                VaultTab.SETTINGS -> VaultSettingsTab(orbit, onBack, locked, lock, check)
             }
         }
         VaultTabBar(tab) { tab = it }
@@ -191,7 +199,15 @@ internal fun VaultAddButton(text: String, onClick: () -> Unit) {
  * login or key.
  */
 @Composable
-private fun VaultListTab(orbit: OrbitProfile, keys: Boolean, onBack: () -> Unit, onOpenEntry: (String) -> Unit) {
+private fun VaultListTab(
+    orbit: OrbitProfile,
+    keys: Boolean,
+    onBack: () -> Unit,
+    onOpenEntry: (String) -> Unit,
+    locked: Boolean,
+    loading: Boolean,
+    onUnlock: () -> Unit,
+) {
     var reload by remember { mutableStateOf(0) }
     // Not saved with the page's state: what is typed here may be part of a login.
     var query by remember(orbit.id, keys) { mutableStateOf("") }
@@ -221,7 +237,11 @@ private fun VaultListTab(orbit: OrbitProfile, keys: Boolean, onBack: () -> Unit,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 16.dp),
             )
-            if (!keys) VaultAddButton(stringResource(R.string.orbit_vault_add_row)) { adding = true }
+            if (!keys && !locked) VaultAddButton(stringResource(R.string.orbit_vault_add_row)) { adding = true }
+        }
+        if (locked) {
+            item(key = "locked") { VaultLockedView(loading, onUnlock) }
+            return@LazyColumn
         }
         // The search shows once there is something to search.
         if (!all.isNullOrEmpty()) item(key = "search") {
@@ -259,15 +279,25 @@ private fun VaultListTab(orbit: OrbitProfile, keys: Boolean, onBack: () -> Unit,
             }
         }
     }
-    if (adding) OrbitLoginSheet(orbit, null, onClose = { adding = false })
+    // Locked again (the app left the screen): the sheet closes with what was typed in it.
+    if (adding && !locked) OrbitLoginSheet(orbit, null, onClose = { adding = false })
+    androidx.compose.runtime.LaunchedEffect(locked) { if (locked) adding = false }
 }
 
 /**
- * The vault's settings: import passwords, use the vault in other apps (and the browsers the user
- * trusted), and an encrypted backup to move it to a new phone.
+ * The vault's settings: which pages ask for the user's check, import passwords, use the vault in
+ * other apps (and the browsers the user trusted), and an encrypted backup to move it to a new phone.
+ * Locked with the whole vault, it shows nothing but keeps its pickers, so a backup being written or
+ * a file being picked is not lost.
  */
 @Composable
-private fun VaultSettingsTab(orbit: OrbitProfile, onBack: () -> Unit) {
+private fun VaultSettingsTab(
+    orbit: OrbitProfile,
+    onBack: () -> Unit,
+    locked: Boolean,
+    session: VaultLockSession,
+    check: VaultCheck,
+) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
@@ -340,7 +370,7 @@ private fun VaultSettingsTab(orbit: OrbitProfile, onBack: () -> Unit) {
     val backupName = stringResource(R.string.orbit_vault_backup_file, orbit.name.ifBlank { "Orbit" })
     val exportCheck = rememberOrbitDeviceCheck { ok -> if (ok) askingExport = true }
     val exportCheckTitle = stringResource(R.string.orbit_vault_backup_title)
-    val importPasswords = rememberPasswordImport(orbit)
+    val importPasswords = rememberPasswordImport(orbit, locked)
     // Browsers the user trusted themselves (name, package), read off the main thread.
     val trustVersion by com.ai.assistance.operit.features.orbit.credentials.OrbitCredentialTrust.changes.collectAsState()
     val trustedBrowsers by produceState(emptyList<Pair<String, String>>(), trustVersion) {
@@ -353,12 +383,48 @@ private fun VaultSettingsTab(orbit: OrbitProfile, onBack: () -> Unit) {
     }
     var untrusting by remember { mutableStateOf<Pair<String, String>?>(null) }
     val divider = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    /** Saves a new lock setting once the user passes the check, each time; turning one on needs a screen lock. */
+    fun changeLock(on: Boolean, change: (VaultLock.Setting) -> VaultLock.Setting) {
+        if (on && !com.ai.assistance.operit.features.orbit.OrbitAppLock.deviceSecure(context)) {
+            Toast.makeText(context, resources.getString(R.string.orbit_totp_card_no_lock), Toast.LENGTH_LONG).show()
+            return
+        }
+        if (session.saving) return
+        val app = context.applicationContext
+        check.ask {
+            session.save(app, change) { ok ->
+                if (!ok) Toast.makeText(app, app.getString(R.string.orbit_vault_orbit_allowed_failed), Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    val lock = session.setting
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
     ) {
         OrbitPageHeader(stringResource(R.string.orbit_vault_tab_settings), onBack)
         Spacer(Modifier.height(8.dp))
+        if (locked) {
+            VaultLockedView(session.loading) { check.unlock(VaultTab.SETTINGS) }
+            return@Column
+        }
+        if (lock != null) {
+            Text(stringResource(R.string.orbit_vault_lock_title), style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+            FolderSlice(first = true, last = true) {
+                VaultSwitchRow(stringResource(R.string.orbit_vault_lock_all), stringResource(R.string.orbit_vault_lock_all_desc),
+                    lock.all, enabled = !session.saving) { on -> changeLock(on) { it.copy(all = on) } }
+                // With the whole vault locked, the pages need no switches of their own.
+                if (!lock.all) VaultLock.pages.forEach { page ->
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = divider)
+                    VaultSwitchRow(stringResource(page.label), stringResource(R.string.orbit_vault_lock_page_desc),
+                        page in lock.tabs, enabled = !session.saving) { on ->
+                        changeLock(on) { it.copy(tabs = if (on) it.tabs + page else it.tabs - page) }
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
         FolderSlice(first = true, last = true) {
             VaultActionRow("file-up", stringResource(R.string.orbit_vault_import_row),
                 stringResource(R.string.orbit_vault_import_row_desc), importPasswords)
@@ -392,7 +458,8 @@ private fun VaultSettingsTab(orbit: OrbitProfile, onBack: () -> Unit) {
             }
         }
     }
-    untrusting?.let { (label, name) ->
+    // Locked again (the app left the screen): the sheets wait for the check.
+    if (!locked) untrusting?.let { (label, name) ->
         TaskConfirmSheet(
             icon = "globe",
             title = stringResource(R.string.orbit_vault_untrust_title, label),
@@ -412,7 +479,7 @@ private fun VaultSettingsTab(orbit: OrbitProfile, onBack: () -> Unit) {
             },
         )
     }
-    if (askingExport) VaultBackupPasswordSheet(
+    if (askingExport && !locked) VaultBackupPasswordSheet(
         restoring = false, busy = false, error = null,
         onDismiss = { askingExport = false },
         onConfirm = { password ->
@@ -427,7 +494,7 @@ private fun VaultSettingsTab(orbit: OrbitProfile, onBack: () -> Unit) {
             }
         },
     )
-    restoreFrom?.let { bytes ->
+    if (!locked) restoreFrom?.let { bytes ->
         VaultBackupPasswordSheet(
             restoring = true, busy = backupBusy, error = backupError,
             onDismiss = { restoreFrom = null },
@@ -491,6 +558,23 @@ private fun VaultActionRow(icon: String, title: String, subtitle: String, onClic
         }
         Icon(orbitIcon("chevron-right"), contentDescription = null, modifier = Modifier.size(18.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** One switch for the whole row, so TalkBack reads its name with its state. */
+@Composable
+private fun VaultSwitchRow(title: String, subtitle: String, on: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 64.dp)
+            .toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        androidx.compose.material3.Switch(checked = on, onCheckedChange = null, enabled = enabled)
     }
 }
 
@@ -566,6 +650,7 @@ private fun VaultRow(entry: OrbitVault.Entry, orbitName: String, showTime: Boole
 @Composable
 internal fun OrbitVaultEntryPage(
     orbit: OrbitProfile,
+    lock: VaultLockSession,
     entryId: String,
     onBack: () -> Unit,
     onDraft: (String) -> Unit,
@@ -582,6 +667,20 @@ internal fun OrbitVaultEntryPage(
     var editingTotp by remember(entryId) { mutableStateOf(false) }
     var editingLogin by remember(entryId) { mutableStateOf(false) }
     var allowing by remember(entryId) { mutableStateOf(false) }
+    // Behind the lock of the page it is listed on; locked again, nothing of it stays open.
+    val entryTab = entry?.vaultTab()
+    val locked = entryTab != null && lock.locked(entryTab)
+    val check = rememberVaultCheck(lock)
+    androidx.compose.runtime.LaunchedEffect(entryTab, lock.loading) {
+        if (entryTab != null && !lock.loading && lock.locked(entryTab)) check.unlock(entryTab)
+    }
+    androidx.compose.runtime.LaunchedEffect(locked) {
+        if (locked) {
+            revealed = false
+            editingTotp = false
+            editingLogin = false
+        }
+    }
     fun setAllowed(on: Boolean) {
         allowing = true
         scope.launch {
@@ -601,6 +700,7 @@ internal fun OrbitVaultEntryPage(
     val allowCheck = rememberOrbitDeviceCheck { ok -> if (ok) setAllowed(true) }
     val allowCheckTitle = stringResource(R.string.orbit_vault_orbit_allowed_check, orbit.name)
     var deleting by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(locked) { if (locked && !deleting) confirming = false }
     // Going back is off while a delete runs; a finished delete leaves by itself. [onBack] only
     // leaves while this page is on top, so it is safe to ask twice.
     OrbitPageBack(intercept = deleting) { if (!deleting) onBack() }
@@ -617,7 +717,8 @@ internal fun OrbitVaultEntryPage(
             .verticalScroll(rememberScrollState())
             .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 40.dp),
     ) {
-        OrbitPageHeader(entry?.site ?: stringResource(R.string.orbit_vault_title), { if (!deleting) onBack() })
+        // Locked, not even the site shows.
+        OrbitPageHeader(entry?.site?.takeIf { !locked } ?: stringResource(R.string.orbit_vault_title), { if (!deleting) onBack() })
         when {
             loaded == null -> OrbitDelayedSpinner()
             loaded.isFailure -> Column(Modifier.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -631,6 +732,7 @@ internal fun OrbitVaultEntryPage(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 16.dp),
             )
+            locked -> VaultLockedView(lock.loading) { check.unlock(entry.vaultTab()) }
             else -> {
                 Column(
                     Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 20.dp),
@@ -861,13 +963,14 @@ internal fun OrbitVaultEntryPage(
         }
     }
 
-    if (editingTotp && entry != null && entry.kind == OrbitVault.TOTP) {
+    if (editingTotp && !locked && entry != null && entry.kind == OrbitVault.TOTP) {
         OrbitTotpEditSheet(orbit, entry, onClose = { editingTotp = false })
     }
-    if (editingLogin && entry != null && entry.isLogin()) {
+    if (editingLogin && !locked && entry != null && entry.isLogin()) {
         OrbitLoginSheet(orbit, entry, onClose = { editingLogin = false; reload++ })
     }
-    if (confirming && entry != null) {
+    // Locked, the sheet hides; a delete already started still finishes.
+    if (confirming && entry != null && !locked) {
         TaskConfirmSheet(
             icon = "trash-2",
             title = stringResource(R.string.orbit_vault_delete_title),

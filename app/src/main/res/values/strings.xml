@@ -10433,8 +10433,11 @@
     <string name="orbit_totp_help_no_settings">没能打开时间设置，请到系统设置里找「日期和时间」</string>
     <string name="orbit_totp_locked">这一页已上锁，验证身份后才能看到验证码</string>
     <string name="orbit_totp_unlock">验证身份</string>
-    <string name="orbit_totp_lock">进入时验证身份</string>
-    <string name="orbit_totp_lock_desc">打开后，每次进这一页都要先验证指纹或锁屏密码</string>
+    <string name="orbit_vault_locked">这里已上锁，验证身份后才能查看</string>
+    <string name="orbit_vault_lock_title">进入时验证身份</string>
+    <string name="orbit_vault_lock_all">所有页面都要验证身份</string>
+    <string name="orbit_vault_lock_all_desc">打开后，进保险箱（包括设置）要先验证指纹或锁屏密码。验证一次就能看所有页面，离开保险箱或切到后台后要重新验证</string>
+    <string name="orbit_vault_lock_page_desc">进这一页要先验证指纹或锁屏密码。离开保险箱或切到后台后要重新验证</string>
     <string name="orbit_totp_search_hint">搜索网站或账号</string>
     <string name="orbit_totp_backup_note">两步验证只存在这台手机的保险箱里，普通备份不包含。换手机前，请到保险箱导出加密备份，并把网站给的恢复码另存好。</string>
     <string name="orbit_totp_recovery_note">两步验证只存在这台手机上，普通备份不包含。请把网站给的恢复码另存好，手机丢了也能登录。</string>

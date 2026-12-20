@@ -10458,8 +10458,11 @@
     <string name="orbit_totp_help_no_settings">Could not open the time settings. Look for Date &amp; time in system settings.</string>
     <string name="orbit_totp_locked">This page is locked. Verify it\'s you to see the codes.</string>
     <string name="orbit_totp_unlock">Verify</string>
-    <string name="orbit_totp_lock">Verify on opening</string>
-    <string name="orbit_totp_lock_desc">When on, this page asks for your fingerprint or screen lock each time it opens</string>
+    <string name="orbit_vault_locked">This is locked. Verify it\'s you to see it.</string>
+    <string name="orbit_vault_lock_title">Verify on opening</string>
+    <string name="orbit_vault_lock_all">Ask on every page</string>
+    <string name="orbit_vault_lock_all_desc">When on, the vault, settings included, asks for your fingerprint or screen lock first. One check opens every page; leaving the vault or the app asks again</string>
+    <string name="orbit_vault_lock_page_desc">This page asks for your fingerprint or screen lock first. Leaving the vault or the app asks again</string>
     <string name="orbit_totp_search_hint">Search sites or accounts</string>
     <string name="orbit_totp_backup_note">Two-step keys live only in this phone\'s vault and are not in ordinary backups. Before changing phones, export an encrypted vault backup and keep the sites\' recovery codes somewhere safe.</string>
     <string name="orbit_totp_recovery_note">Two-step keys stay on this phone and are not in ordinary backups. Keep the site\'s recovery codes somewhere safe so you can still sign in if the phone is lost.</string>

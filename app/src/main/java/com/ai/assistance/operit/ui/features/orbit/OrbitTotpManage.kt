@@ -97,13 +97,6 @@ internal fun copyTotpKey(context: Context, entry: OrbitVault.Entry) {
     Toast.makeText(context, context.getString(R.string.orbit_totp_key_copied), Toast.LENGTH_LONG).show()
 }
 
-/** Whether the two-step page asks for the system check before it shows, per Orbit. */
-internal object TotpPageLock {
-    private fun prefs(context: Context) = context.getSharedPreferences("orbit_totp", Context.MODE_PRIVATE)
-    fun isOn(context: Context, orbitId: String) = prefs(context).getBoolean("lock_$orbitId", false)
-    fun set(context: Context, orbitId: String, on: Boolean) = prefs(context).edit().putBoolean("lock_$orbitId", on).apply()
-}
-
 private val badgeColors = listOf(
     Color(0xFFD9534F), Color(0xFFE67E22), Color(0xFFC9A227), Color(0xFF4CAF50), Color(0xFF26A69A),
     Color(0xFF2E86DE), Color(0xFF5C6BC0), Color(0xFF8E44AD), Color(0xFFD81B60), Color(0xFF795548),
