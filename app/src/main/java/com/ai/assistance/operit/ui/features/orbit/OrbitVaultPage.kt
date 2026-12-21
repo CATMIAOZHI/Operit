@@ -371,6 +371,7 @@ private fun VaultSettingsTab(
     val exportCheck = rememberOrbitDeviceCheck { ok -> if (ok) askingExport = true }
     val exportCheckTitle = stringResource(R.string.orbit_vault_backup_title)
     val importPasswords = rememberPasswordImport(orbit, locked)
+    val importExchange = rememberExchangeImport(orbit, locked, onUseCsv = importPasswords)
     // Browsers the user trusted themselves (name, package), read off the main thread.
     val trustVersion by com.ai.assistance.operit.features.orbit.credentials.OrbitCredentialTrust.changes.collectAsState()
     val trustedBrowsers by produceState(emptyList<Pair<String, String>>(), trustVersion) {
@@ -429,6 +430,9 @@ private fun VaultSettingsTab(
         FolderSlice(first = true, last = true) {
             VaultActionRow("file-up", stringResource(R.string.orbit_vault_import_row),
                 stringResource(R.string.orbit_vault_import_row_desc), importPasswords)
+            HorizontalDivider(Modifier.padding(start = 70.dp, end = 16.dp), color = divider)
+            VaultActionRow("arrow-right-left", stringResource(R.string.orbit_cxf_import_row),
+                stringResource(R.string.orbit_cxf_import_row_desc), importExchange)
             // Filling other apps needs Android 11 (a strong fingerprint check); passkeys need Android 14.
             if (android.os.Build.VERSION.SDK_INT >= 30) {
                 HorizontalDivider(Modifier.padding(start = 70.dp, end = 16.dp), color = divider)

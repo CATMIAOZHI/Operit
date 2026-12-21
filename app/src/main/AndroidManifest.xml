@@ -405,6 +405,20 @@
             android:exported="false"
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- Another password manager taking Orbit's passwords and passkeys (FIDO credential exchange). -->
+        <activity
+            android:name=".features.orbit.credentials.OrbitCxfExportActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:requireContentUriPermissionFromCaller="write"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            tools:targetApi="35">
+            <intent-filter>
+                <action android:name="androidx.identitycredentials.action.IMPORT_CREDENTIALS" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+            </intent-filter>
+        </activity>
         <service
             android:name=".features.orbit.credentials.OrbitAutofillService"
             android:enabled="@bool/orbit_autofill_enabled"
