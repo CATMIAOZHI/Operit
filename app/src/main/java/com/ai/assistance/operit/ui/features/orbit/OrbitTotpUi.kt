@@ -201,13 +201,19 @@ internal fun OrbitTotpTab(
     }
     val clock = rememberTotpClock()
     val all = loaded?.getOrNull()
-    val list = remember(all, query) {
+    var pickedFilter by androidx.compose.runtime.saveable.rememberSaveable(orbit.id) { mutableStateOf(VaultFilter.ALL) }
+    val filters = remember(all) { VaultFilter.offered(VaultTab.TOTP, all.orEmpty()) }
+    val filter = pickedFilter.takeIf { it in filters } ?: VaultFilter.ALL
+    // Its last entry is gone: the filter is off for good, not back when another entry matches.
+    androidx.compose.runtime.LaunchedEffect(all, filter) { if (all != null) pickedFilter = filter }
+    val found = remember(all, query) {
         query.trim().let { q ->
             if (q.isEmpty()) all else all?.filter { e ->
                 e.site.contains(q, true) || e.username.contains(q, true) || e.apiHosts.any { it.contains(q, true) }
             }
         }
     }
+    val list = remember(found, filter) { if (filter == VaultFilter.ALL) found else found?.filter(filter.matches) }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
@@ -242,13 +248,13 @@ internal fun OrbitTotpTab(
             }
             else -> {
                 item(key = "search") {
-                    OrbitSearchField(query, onChange = { query = it }, stringResource(R.string.orbit_totp_search_hint),
-                        Modifier.padding(bottom = 16.dp))
+                    VaultSearchRow(query, { query = it }, stringResource(R.string.orbit_totp_search_hint), orbit.name,
+                        found.orEmpty(), filters, filter, list.orEmpty().size) { pickedFilter = it }
                 }
                 val shown = list.orEmpty()
                 if (shown.isEmpty()) item(key = "no_match") {
                     Text(
-                        stringResource(R.string.orbit_vault_no_match),
+                        stringResource(if (found.isNullOrEmpty()) R.string.orbit_vault_no_match else R.string.orbit_vault_filter_no_match),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,

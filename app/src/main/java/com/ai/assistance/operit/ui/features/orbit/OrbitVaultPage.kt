@@ -54,8 +54,6 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.text.AnnotatedString
@@ -99,15 +97,6 @@ private fun OrbitVault.Entry.icon() = when (kind) {
  */
 private fun OrbitVault.Entry.searchText(): String =
     (listOf(site, OrbitVault.masked(username), envName) + apiHosts).joinToString("\n").lowercase()
-
-/** What the API key page can be narrowed to. */
-private enum class KeyFilter(val label: Int, val matches: (OrbitVault.Entry) -> Boolean) {
-    ALL(R.string.orbit_vault_filter_all, { true }),
-    TERMINAL(R.string.orbit_vault_filter_terminal, { it.envName.isNotEmpty() }),
-    NO_TERMINAL(R.string.orbit_vault_filter_no_terminal, { it.envName.isEmpty() }),
-    PACKAGE(R.string.orbit_vault_filter_package, { it.packageName.isNotEmpty() }),
-    OAUTH(R.string.orbit_oauth_login, { it.kind == OrbitVault.OAUTH }),
-}
 
 /** The vault's four tabs at the bottom, like Microsoft Authenticator. */
 internal enum class VaultTab(val icon: String, val label: Int) {
@@ -231,20 +220,19 @@ private fun VaultListTab(
     // Worked out once per load, so typing in the search box only filters (an import can bring thousands).
     val all = remember(loaded, keys) { loaded?.getOrNull()?.filter { it.kind in kinds }?.sortedByDescending { it.savedAt } }
     val searchText = remember(all) { all?.map { it.searchText() } }
-    // Kept while an entry is open. Tool package keys and OAuth logins are offered only when there are any.
-    var pickedFilter by androidx.compose.runtime.saveable.rememberSaveable(orbit.id, keys) { mutableStateOf(KeyFilter.ALL) }
-    val filters = remember(all, keys) {
-        if (!keys) emptyList()
-        else KeyFilter.entries.filter { it.ordinal <= KeyFilter.NO_TERMINAL.ordinal || all.orEmpty().any(it.matches) }
-    }
-    val filter = pickedFilter.takeIf { it in filters } ?: KeyFilter.ALL
+    // Kept while an entry is open.
+    var pickedFilter by androidx.compose.runtime.saveable.rememberSaveable(orbit.id, keys) { mutableStateOf(VaultFilter.ALL) }
+    val filters = remember(all, keys) { VaultFilter.offered(if (keys) VaultTab.KEYS else VaultTab.PASSWORDS, all.orEmpty()) }
+    val filter = pickedFilter.takeIf { it in filters } ?: VaultFilter.ALL
+    // Its last entry is gone: the filter is off for good, not back when another entry matches.
+    androidx.compose.runtime.LaunchedEffect(all, filter) { if (all != null) pickedFilter = filter }
     // What the search finds; the filter menu counts these, so its numbers are what each choice will show.
     val found = remember(all, query) {
         val q = query.trim().lowercase()
         if (q.isEmpty() || all == null || searchText == null) all
         else all.filterIndexed { i, _ -> searchText[i].contains(q) }
     }
-    val list = remember(found, filter) { if (filter == KeyFilter.ALL) found else found?.filter(filter.matches) }
+    val list = remember(found, filter) { if (filter == VaultFilter.ALL) found else found?.filter(filter.matches) }
     // A new password keeps the old one, so one user can have two rows; their save time tells them apart.
     val twins = remember(all) { all.orEmpty().groupingBy { Triple(it.kind, it.site, it.username) }.eachCount() }
     var adding by remember { mutableStateOf(false) }
@@ -268,17 +256,8 @@ private fun VaultListTab(
         }
         // The search shows once there is something to search.
         if (!all.isNullOrEmpty()) item(key = "search") {
-            Column(Modifier.padding(bottom = 16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OrbitSearchField(query, onChange = { query = it }, stringResource(R.string.orbit_vault_search_hint),
-                        Modifier.weight(1f))
-                    if (keys) {
-                        Spacer(Modifier.width(10.dp))
-                        KeyFilterButton(found.orEmpty(), filters, filter) { pickedFilter = it }
-                    }
-                }
-                if (filter != KeyFilter.ALL) KeyFilterTag(filter, list.orEmpty().size) { pickedFilter = KeyFilter.ALL }
-            }
+            VaultSearchRow(query, { query = it }, stringResource(R.string.orbit_vault_search_hint), orbit.name,
+                found.orEmpty(), filters, filter, list.orEmpty().size) { pickedFilter = it }
         }
         when {
             loaded == null -> item(key = "loading") { OrbitDelayedSpinner() }
@@ -293,7 +272,7 @@ private fun VaultListTab(
             }
             list.isEmpty() -> item(key = "no_match") {
                 Text(
-                    stringResource(if (filter == KeyFilter.ALL) R.string.orbit_vault_no_match else R.string.orbit_vault_filter_no_match),
+                    stringResource(if (found.isNullOrEmpty()) R.string.orbit_vault_no_match else R.string.orbit_vault_filter_no_match),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -647,69 +626,6 @@ private fun VaultIcon(name: String, size: androidx.compose.ui.unit.Dp, iconSize:
     ) {
         Icon(orbitIcon(name), contentDescription = null, modifier = Modifier.size(iconSize),
             tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-/** The round button beside the search: a menu of [filters] with how many of [found] each shows. Coloured while one is on. */
-@Composable
-private fun KeyFilterButton(found: List<OrbitVault.Entry>, filters: List<KeyFilter>, selected: KeyFilter, onSelect: (KeyFilter) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val on = selected != KeyFilter.ALL
-    var open by remember { mutableStateOf(false) }
-    Box {
-        Surface(
-            onClick = { open = true },
-            shape = CircleShape,
-            color = if (on) colors.primary else colors.surfaceContainerHigh,
-            contentColor = if (on) colors.onPrimary else colors.onSurfaceVariant,
-            modifier = Modifier.size(48.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(orbitIcon("list-filter"), stringResource(R.string.orbit_vault_filter_current, stringResource(selected.label)),
-                    Modifier.size(20.dp))
-            }
-        }
-        OrbitDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            filters.forEach { option ->
-                val count = remember(found, option) { found.count(option.matches) }
-                androidx.compose.material3.DropdownMenuItem(
-                    text = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(option.label), Modifier.weight(1f, fill = false))
-                            Spacer(Modifier.width(8.dp))
-                            Text(count.toString(), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                        }
-                    },
-                    trailingIcon = {
-                        if (option == selected) Icon(orbitIcon("check"), null, Modifier.size(18.dp), tint = colors.primary)
-                    },
-                    onClick = { open = false; onSelect(option) },
-                    modifier = Modifier.semantics { this.selected = option == selected },
-                )
-            }
-        }
-    }
-}
-
-/** The filter that is on and how many keys it leaves; a tap takes it off. */
-@Composable
-private fun KeyFilterTag(filter: KeyFilter, count: Int, onClear: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier.padding(top = 4.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(50))
-            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.orbit_vault_filter_clear), onClick = onClear),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            Modifier.clip(RoundedCornerShape(50)).background(colors.primary.copy(alpha = 0.12f))
-                .padding(start = 14.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(stringResource(filter.label) + " · " + count, Modifier.weight(1f, fill = false),
-                style = MaterialTheme.typography.labelLarge, color = colors.onSurface)
-            Spacer(Modifier.width(6.dp))
-            Icon(orbitIcon("x"), contentDescription = null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
-        }
     }
 }
 

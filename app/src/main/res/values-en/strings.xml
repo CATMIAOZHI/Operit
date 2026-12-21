@@ -10070,6 +10070,10 @@
     <string name="orbit_vault_filter_terminal">Usable in the terminal</string>
     <string name="orbit_vault_filter_no_terminal">Not in the terminal</string>
     <string name="orbit_vault_filter_package">Tool packages only</string>
+    <string name="orbit_vault_filter_website">Website passwords</string>
+    <string name="orbit_vault_filter_app">App passwords</string>
+    <string name="orbit_vault_filter_linked">Linked to a site</string>
+    <string name="orbit_vault_filter_not_linked">Not linked to a site</string>
     <string name="orbit_vault_filter_no_match">Nothing matches. Try another filter.</string>
     <string name="orbit_vault_delete_title">Delete this sign-in or key?</string>
     <string name="orbit_vault_delete_confirm">This item for %1$s will be deleted for good.</string>
