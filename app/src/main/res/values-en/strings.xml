@@ -10064,6 +10064,11 @@
     <string name="orbit_access_review_desc">Orbit\'s own tools run right away; general tools like terminal, files and browser get a quick automatic review first.</string>
     <string name="orbit_vault_search_hint">Search sites, accounts or key names</string>
     <string name="orbit_vault_no_match">No matching entries</string>
+    <string name="orbit_vault_filter_all">All</string>
+    <string name="orbit_vault_filter_terminal">Usable in the terminal</string>
+    <string name="orbit_vault_filter_no_terminal">Not in the terminal</string>
+    <string name="orbit_vault_filter_package">Tool packages only</string>
+    <string name="orbit_vault_filter_no_match">Nothing matches. Try another filter.</string>
     <string name="orbit_vault_delete_title">Delete this sign-in or key?</string>
     <string name="orbit_vault_delete_confirm">This item for %1$s will be deleted for good.</string>
     <string name="orbit_section_privacy">Privacy and data</string>
