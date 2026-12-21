@@ -199,6 +199,25 @@ internal fun OrbitTotpTab(
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
+    fun setAllowed(id: String, on: Boolean) {
+        scope.launch {
+            val ok = try {
+                OrbitVault.setOrbitAllowed(context, orbit.id, id, on)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                false
+            }
+            if (!ok) Toast.makeText(context, resources.getString(R.string.orbit_vault_orbit_allowed_failed), Toast.LENGTH_SHORT).show()
+        }
+    }
+    // Letting Orbit use a key asks for the user's fingerprint or screen lock; stopping it does not.
+    var allowing by remember { mutableStateOf<String?>(null) }
+    val allowCheck = rememberOrbitDeviceCheck { ok ->
+        allowing?.let { if (ok) setAllowed(it, true) }
+        allowing = null
+    }
+    val allowTitle = stringResource(R.string.orbit_vault_orbit_allowed_check_totp, orbit.name)
     val clock = rememberTotpClock()
     val all = loaded?.getOrNull()
     var pickedFilter by androidx.compose.runtime.saveable.rememberSaveable(orbit.id) { mutableStateOf(VaultFilter.ALL) }
@@ -297,6 +316,12 @@ internal fun OrbitTotpTab(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
+                                if (!OrbitVault.usableByOrbit(entry)) Text(
+                                    stringResource(R.string.orbit_vault_needs_permission, orbit.name),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
                                 TotpCode(entry, clock)
                             }
                         }
@@ -304,7 +329,7 @@ internal fun OrbitTotpTab(
                 }
                 item(key = "hint") {
                     Text(
-                        stringResource(R.string.orbit_totp_hint),
+                        stringResource(R.string.orbit_totp_hint, orbit.name),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 4.dp, top = 10.dp),
@@ -341,7 +366,20 @@ internal fun OrbitTotpTab(
     if (!locked) menu?.let { entry ->
         TotpActionsSheet(
             entry = entry,
+            orbitName = orbit.name,
             onDismiss = { menu = null },
+            onAllow = { on ->
+                menu = null
+                when {
+                    !on -> setAllowed(entry.id, false)
+                    com.ai.assistance.operit.features.orbit.OrbitAppLock.deviceSecure(context) -> {
+                        allowing = entry.id
+                        allowCheck(allowTitle)
+                    }
+                    // Without a screen lock nothing proves it is the user; it stays off.
+                    else -> Toast.makeText(context, resources.getString(R.string.orbit_vault_orbit_allowed_lock_needed), Toast.LENGTH_LONG).show()
+                }
+            },
             onPin = {
                 menu = null
                 scope.launch {

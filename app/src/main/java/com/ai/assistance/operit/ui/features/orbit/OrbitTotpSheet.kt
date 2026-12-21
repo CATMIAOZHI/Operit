@@ -371,6 +371,12 @@ internal fun OrbitTotpAddSheet(
                     if (accounts > 8) Text(stringResource(R.string.orbit_totp_export_more, accounts - 8),
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
+                Row(verticalAlignment = Alignment.Top) {
+                    Icon(orbitIcon("shield-check"), null, Modifier.size(16.dp).padding(top = 2.dp), tint = colors.primary)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(if (request == null) R.string.orbit_totp_export_consent_user else R.string.orbit_totp_export_consent, orbit.name),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
                 if (problem != null) Text(stringResource(problem!!), style = MaterialTheme.typography.bodySmall, color = colors.error)
                 Button(
                     enabled = !busy && accounts > 0,
@@ -450,8 +456,8 @@ internal fun OrbitTotpAddSheet(
             Row(verticalAlignment = Alignment.Top) {
                 Icon(orbitIcon("shield-check"), null, Modifier.size(16.dp).padding(top = 2.dp), tint = colors.primary)
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.orbit_totp_promise, orbit.name), style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant)
+                Text(stringResource(if (request == null) R.string.orbit_totp_promise_user else R.string.orbit_totp_promise, orbit.name),
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
             Row(verticalAlignment = Alignment.Top) {
                 Icon(orbitIcon("triangle-alert"), null, Modifier.size(16.dp).padding(top = 2.dp), tint = colors.error)
