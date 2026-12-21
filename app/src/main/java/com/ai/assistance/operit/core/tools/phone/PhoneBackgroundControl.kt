@@ -340,8 +340,7 @@ internal object PhoneBackgroundControl {
             }.getOrNull() ?: return result
             if (!guided.add(caller.executorChatId)) return result
             return result.copy(result = StringResultData(result.result.toString() + "\n\n" +
-                "First phone_control use for you: read the guide below (docs/phone-control.md) now, before acting. " +
-                "If it says this work belongs to a subagent and you are the main chat, stop this screen and hand the task over.\n\n" +
+                "First phone_control use for you: read the guide below (docs/phone-control.md) now, before acting.\n\n" +
                 guide))
         }
         val screen = starting.withLock {
@@ -933,11 +932,17 @@ internal object PhoneBackgroundControl {
                         val orbit = OrbitPreferences.getInstance(app).current().orbits.firstOrNull { it.id == current.orbitId }
                             ?: return@launch
                         // Opened by a background task that has ended: the screen is free for Orbit's chat now.
-                        val text = if (current.ownerChat == current.talkChatId) notice
-                            else notice + (if (english) "\nA background task opened it and has stopped; you may use this session_id yourself. " +
-                                "If that task waits for the user (orbit_task list), resume it instead so it carries on."
-                            else "\n它是一个后台任务开的，那个任务已经停下；你可以直接用这个 session_id 接着做。" +
-                                "如果那个任务在等用户（orbit_task list 可查），改为 resume 它，让它自己接着做。")
+                        // Orbit's chat does not control the phone: it is told how to hand the screen on.
+                        val byTask = current.ownerChat != current.talkChatId
+                        val text = if (english) "At $at the user handed background screen session_id=$id back. " +
+                                (if (byTask) "A background task opened it and has stopped. " else "") +
+                                "You do not control the phone yourself: to carry on, send a subagent with this session_id in its brief " +
+                                "(the screen may have changed, so it observes again first)." +
+                                (if (byTask) " If that task waits for the user (orbit_task list), resume it instead so it carries on." else "")
+                            else "用户在 $at 把后台屏 session_id=$id 交还了。" +
+                                (if (byTask) "它是一个后台任务开的，那个任务已经停下。" else "") +
+                                "你自己不操作手机：要接着做，就派一个子代理，把这个 session_id 写进简报（画面可能变了，让它先 observe）。" +
+                                (if (byTask) "如果那个任务在等用户（orbit_task list 可查），改为 resume 它，让它自己接着做。" else "")
                         // Re-checked right before it goes: the user may have taken over or stopped meanwhile.
                         OrbitWake.tell(app, orbit, current.talkChatId, text, idleWaitMs = 30 * 60_000L, totalWaitMs = 30 * 60_000L,
                             ready = { pending() != null }, onSent = { consume() }).sent

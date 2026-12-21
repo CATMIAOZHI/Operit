@@ -129,6 +129,27 @@ object PhoneControlTools {
             "Do not try again. Tell the user that phone control needs a model with image input for this agent " +
             "(a subagent uses its own model), chosen in Orbit's model settings."
 
+    /** Said to Orbit's chat with the user when it reaches for the phone itself. */
+    const val NEEDS_SUBAGENT =
+        "Not done: Orbit's chat with the user does not control the phone itself, so it stays free to talk. " +
+            "Send a subagent with spawn_agent instead (it needs a model that can see images), with a short brief: the app, " +
+            "the goal, where to stop and what to ask the user first; to carry on with an open background screen, give its session_id. " +
+            "The same goes for the user's own screen (screen=phone). Do not call phone_control here again."
+
+    /**
+     * Orbit's chats with the user (main and side chats, also a task woken in them) hand phone work to
+     * subagents; subagents and task runs in their own chat, which talk to no one while they work,
+     * control the phone themselves. When it cannot be told, it counts as a chat with the user.
+     */
+    private fun talksWithUser(context: Context, caller: com.ai.assistance.operit.features.orbit.OrbitBrowserWatch.Caller): Boolean {
+        if (ToolExecutionManager.currentToolRuntimeContext()?.isSubagent == true) return false
+        return runCatching {
+            val coordinator = com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator.getInstance(context)
+            !coordinator.isAgent(caller.executorChatId) &&
+                !coordinator.rootChatOf(caller.executorChatId).startsWith("orbit-task-")
+        }.getOrDefault(true)
+    }
+
     private fun owner(orbit: Boolean = false): PhoneControlLease.Owner {
         val runtime = checkNotNull(ToolExecutionManager.currentToolRuntimeContext()) { "A main-agent turn is required." }
         // Orbit hands phone work to subagents; elsewhere only the main agent controls the screen.
@@ -156,7 +177,13 @@ object PhoneControlTools {
                 PhoneActStreams.claim(args, runtime?.timingScopeId, runtime?.callerChatId)?.let { return it.copy(toolName = tool.name) }
             }
             // Orbit's apps run on a background screen, unless the user asked it to use their own screen.
-            val orbit = com.ai.assistance.operit.features.orbit.OrbitBrowserWatch.caller()
+            // Thrown when it cannot be told, so an Orbit chat is never taken for an ordinary one.
+            val orbit = com.ai.assistance.operit.features.orbit.OrbitBrowserWatch.callerOrThrow()
+            // Said first: whatever else is missing, this chat hands the work to a subagent.
+            // Stopping stays open to it: it never starts a screen, but may end one it was told about.
+            if (orbit != null && tool.name != "phone_control:stop" && talksWithUser(context, orbit)) {
+                return ToolResult(toolName = tool.name, success = false, result = StringResultData(""), error = NEEDS_SUBAGENT)
+            }
             // Said before the user is asked anything: without Shizuku/Root their own screen cannot be used at all.
             if (tool.name == "phone_control:start" && (orbit == null || args["screen"] == "phone") &&
                 !PhoneTouchWatch.supported(androidPermissionPreferences.getPreferredPermissionLevel())) {

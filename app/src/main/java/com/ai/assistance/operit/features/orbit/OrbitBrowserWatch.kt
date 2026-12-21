@@ -268,7 +268,10 @@ internal object OrbitBrowserWatch {
     fun ownerId(talkChatId: String) = OrbitBrowserControl.WATCH + talkChatId
 
     /** The Orbit chat the current browser tool call works for; null outside Orbit. */
-    fun caller(chatId: String? = null): Caller? = runCatching {
+    fun caller(chatId: String? = null): Caller? = runCatching { callerOrThrow(chatId) }.getOrNull()
+
+    /** [caller], but a failure to tell is thrown instead of read as "outside Orbit". */
+    fun callerOrThrow(chatId: String? = null): Caller? {
         val chat = ToolExecutionManager.currentToolRuntimeContext()?.callerChatId?.takeIf { it.isNotBlank() }
             ?: chatId?.takeIf { it.isNotBlank() } ?: return null
         val settings = OrbitPreferences.getInstance(app).loadedSettingsBlocking()
@@ -276,8 +279,8 @@ internal object OrbitBrowserWatch {
         val orbit = settings.orbitForChat(chat) ?: settings.ownerForChat(chat)
             ?: settings.orbitForChat(root) ?: settings.ownerForChat(root) ?: return null
         val talk = listOf(chat, root).firstOrNull { it in orbit.talkChatIds } ?: orbit.chatId
-        Caller(talk, chat, orbit.id, orbit.name.ifBlank { app.getString(R.string.nav_orbit) })
-    }.getOrNull()
+        return Caller(talk, chat, orbit.id, orbit.name.ifBlank { app.getString(R.string.nav_orbit) })
+    }
 
     /** An AI browser call for [caller] starts. */
     fun begin(caller: Caller?) {
