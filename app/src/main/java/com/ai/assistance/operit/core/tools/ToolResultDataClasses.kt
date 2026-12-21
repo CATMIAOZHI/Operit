@@ -337,6 +337,7 @@ data class TerminalStreamEventData(
     override fun toString(): String {
         return when (type) {
             "chunk" -> chunk.orEmpty()
+            "prompt" -> "Possible input prompt: ${chunk.orEmpty()}"
             "start" -> "Terminal stream started"
             else -> "Terminal stream event: $type"
         }

@@ -225,7 +225,9 @@ class StandardTerminalCommandExecutor(private val context: Context) {
             ) "queued" else result.status
             // A finished command's output already holds what the screen showed; repeating it doubles the result.
             // Not when the screen shows a full-screen program: that picture never reaches the output.
-            val finished = status in setOf("completed", "failed", "cancelled", "timed_out") &&
+            // Nor after a timeout or cancel: the run's last line (a prompt waiting for input) may be
+            // only on the screen.
+            val finished = status in setOf("completed", "failed") &&
                 result.output.isNotBlank() && !result.screenFullscreen
             ToolResult(tool.name, true, TerminalTaskResultData(
                 result.runId, result.sessionId, status, result.output,
@@ -521,6 +523,27 @@ class StandardTerminalCommandExecutor(private val context: Context) {
 
                         val chunk = event.outputChunk
                         if (chunk.isEmpty()) {
+                            // A line that may be asking for input is not output yet: passed on as it
+                            // was when this command's output paused there, not kept.
+                            val prompt = event.inputPrompt
+                            if (prompt != null) {
+                                emit(
+                                    ToolResult(
+                                        toolName = tool.name,
+                                        success = true,
+                                        result = TerminalStreamEventData(
+                                            type = "prompt",
+                                            command = command,
+                                            sessionId = sessionId,
+                                            chunk = prompt,
+                                            chunkIndex = chunkIndex,
+                                            receivedChars = output.total.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                                        ),
+                                        error = ""
+                                    )
+                                )
+                                chunkIndex += 1
+                            }
                             return@collect
                         }
 
