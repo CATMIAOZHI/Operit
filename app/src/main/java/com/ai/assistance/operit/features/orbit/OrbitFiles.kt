@@ -633,6 +633,7 @@ class OrbitFiles(private val root: File, englishProvider: () -> Boolean = { fals
             val work = File(root, WORKSPACE)
             if (!Files.exists(work.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) { inside(work); work.mkdirs() }
         }
+        runCatching { retireTimezones() }
         (SINGLE + ALIGNMENT_DATA).forEach { p ->
             runCatching {
                 val f = File(root, p)
@@ -645,6 +646,48 @@ class OrbitFiles(private val root: File, englishProvider: () -> Boolean = { fals
             }
         }
     }
+
+    /**
+     * Older versions kept a timezones.yaml beside the notebooks. Still the empty template, it goes;
+     * with anything written in it, it moves to files/ (never over a file already there), so nothing
+     * the user or Orbit wrote is lost. A link is left alone, and nothing is touched through a linked
+     * Orbit folder, folder of all Orbits or files/ folder.
+     */
+    private fun retireTimezones() {
+        val noLinks = java.nio.file.LinkOption.NOFOLLOW_LINKS
+        if (!realFolder()) return
+        val old = File(root, OLD_TIMEZONES)
+        if (!Files.isRegularFile(old.toPath(), noLinks)) return
+        inside(old)
+        val text = if (old.length() <= 64 * 1024) old.readText() else null
+        if (text != null && (text.isBlank() || spacesFolded(text) in OLD_TIMEZONES_TEMPLATES)) {
+            Files.delete(old.toPath())
+            return
+        }
+        val dir = File(root, "files")
+        if (Files.exists(dir.toPath(), noLinks) && !Files.isDirectory(dir.toPath(), noLinks)) return
+        val target = generateSequence(1) { it + 1 }
+            .map { File(dir, if (it == 1) "timezones.yaml" else "timezones-$it.yaml") }
+            .first { !Files.exists(it.toPath(), noLinks) }
+        dir.mkdirs()
+        inside(target)
+        Files.move(old.toPath(), target.toPath())
+    }
+
+    /**
+     * DEVICES.md as every chat carries it: only its start is read, so a big file costs little. A
+     * link, or a linked Orbit folder, is not followed: no other file goes into every chat.
+     */
+    suspend fun devicesHead(): String = io {
+        val f = File(root, DEVICES)
+        if (!realFolder() || !Files.isRegularFile(f.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) return@io ""
+        readHead(inside(f), MAX_DEVICES_PROMPT + 1)
+    }
+
+    /** Whether the Orbit folder and the folder of all Orbits are real folders, not links. */
+    private fun realFolder(): Boolean =
+        Files.isDirectory(root.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
+            root.parentFile?.let { Files.isSymbolicLink(it.toPath()) } == false
 
     /** After the app's own file tools changed [path] (a short path): updates what the app keeps from it. */
     suspend fun changedOutside(path: String) = io {
@@ -866,15 +909,12 @@ class OrbitFiles(private val root: File, englishProvider: () -> Boolean = { fals
             "## Tell me about\n\n## Never tell me about\n\n## When\n\n## How\n"
             else "# 主动消息偏好\n\n用户希望你在什么时候、为了什么事、用什么方式主动找他。\n\n" +
             "## 想听的\n\n## 别跟我说\n\n## 什么时候\n\n## 怎么说\n"
-        TIMEZONES -> if (english) "# The user's time zone and those of people they deal with\nhome: \nothers: []\n"
-            else "# 用户所在的时区，以及常联系的人的时区\nhome: \nothers: []\n"
         ALIGNMENT -> if (english) ALIGNMENT_EN else ALIGNMENT_ZH
         ALIGNMENT_STATE -> "schema_version: 1\nrelationship_contract: []\nuser_facets: {}\nworking_alliance: \"\"\n" +
             "observed_fit: \"\"\nproactivity_policies: []\nrepair_threads: []\n"
         PROGRESSION -> "outcomes: []\n"
         REPAIR -> "# Open frictions only: {id, trigger, opened, evidence: [message ids], clean_reviews}. No other text.\n[]\n"
-        DEVICES -> if (english) "# Devices\n\nDevices you can reach (for example computers or a NAS on the user's Tailscale network): name, address, what it is for and how to connect. Never write passwords here.\n"
-            else "# 设备\n\n你能连上的设备（比如用户 Tailscale 组网里的电脑、NAS）：名字、地址、用途和连接方式。不要写密码。\n"
+        DEVICES -> if (english) "# Devices\n\n$DEVICES_NOTE_EN\n" else "# 设备\n\n$DEVICES_NOTE_ZH\n"
         else -> null
     }
 
@@ -885,9 +925,32 @@ class OrbitFiles(private val root: File, englishProvider: () -> Boolean = { fals
         const val MAX_FILE_BYTES = 50L * 1024 * 1024
         const val LESSONS = "LESSONS.md"
         const val PROACTIVE = "PROACTIVE_PREFERENCES.md"
-        const val TIMEZONES = "timezones.yaml"
+        /**
+         * Retired: the phone knows its time zone, the user's own goes in user.md and other people's in
+         * their notes. An empty template is removed; one with something written moves to files/.
+         */
+        private const val OLD_TIMEZONES = "timezones.yaml"
+        private val OLD_TIMEZONES_TEMPLATES = setOf(
+            "# The user's time zone and those of people they deal with\nhome: \nothers: []\n",
+            "# 用户所在的时区，以及常联系的人的时区\nhome: \nothers: []\n",
+        ).map { spacesFolded(it) }.toSet()
         const val ALIGNMENT = "ALIGNMENT_SYNTHESIS.md"
         const val DEVICES = "DEVICES.md"
+        private const val DEVICES_NOTE_EN = "The user's devices you can reach, such as a computer, NAS or server: name, " +
+            "address, what it is for and how to connect. The background review keeps it, and every chat carries it. " +
+            "Never write passwords or keys here."
+        private const val DEVICES_NOTE_ZH = "用户那些你能连上的设备，比如电脑、NAS、服务器：名字、地址、用途和连接方式。" +
+            "后台整理会维护它，每次聊天都会带上。不要写密码和密钥。"
+        /** Lines of the device templates, old and new, that say nothing about a device; any other heading may name one. */
+        private val DEVICES_FILLER = setOf(
+            "# 设备", "# Devices",
+            DEVICES_NOTE_EN, DEVICES_NOTE_ZH,
+            "Devices you can reach (for example computers or a NAS on the user's Tailscale network): name, address, " +
+                "what it is for and how to connect. Never write passwords here.",
+            "你能连上的设备（比如用户 Tailscale 组网里的电脑、NAS）：名字、地址、用途和连接方式。不要写密码。",
+        )
+        /** Longest device list every chat carries. */
+        const val MAX_DEVICES_PROMPT = 3000
         /** The alignment review's own state, beside the synthesis it writes (layout follows the exported review schema). */
         const val ALIGNMENT_STATE = "alignment/ALIGNMENT_STATE.yaml"
         const val PROGRESSION = "alignment/PROGRESSION_HISTORY.yaml"
@@ -897,7 +960,7 @@ class OrbitFiles(private val root: File, englishProvider: () -> Boolean = { fals
         val ALIGNMENT_DATA = listOf(ALIGNMENT_STATE, PROGRESSION, REPAIR, REVIEW_NOTES)
         /** Not one of the files Orbit reads or writes; the app keeps the user's Library pins here. */
         private const val PINS = "library_pins.json"
-        val SINGLE = listOf(LESSONS, PROACTIVE, TIMEZONES, ALIGNMENT, DEVICES)
+        val SINGLE = listOf(LESSONS, PROACTIVE, ALIGNMENT, DEVICES)
         private const val INDEX = "INDEX.md"
         /** Where older versions kept deleted files; removed on the next listing. */
         private const val OLD_TRASH = ".trash"
@@ -1066,6 +1129,7 @@ class OrbitFiles(private val root: File, englishProvider: () -> Boolean = { fals
         fun promptCap(p: String): Int? = when (p) {
             ALIGNMENT -> MAX_ALIGNMENT_PROMPT
             LESSONS -> MAX_LESSONS_PROMPT
+            DEVICES -> MAX_DEVICES_PROMPT
             else -> null
         }
 
@@ -1121,6 +1185,26 @@ class OrbitFiles(private val root: File, englishProvider: () -> Boolean = { fals
             val said = text.lineSequence().map { it.trim() }
                 .any { it.isNotEmpty() && !it.startsWith("#") && it !in ALIGNMENT_FILLER }
             return if (said) text.trim().take(MAX_ALIGNMENT_PROMPT) else null
+        }
+
+        /**
+         * The device list to put into every chat (from [devicesHead]), or null while no device is
+         * written. One written before the size limit can be longer; it is cut at a line.
+         */
+        fun devicesForPrompt(text: String, english: Boolean): String? {
+            val said = text.lineSequence().map { it.trim() }
+                .any { it.isNotEmpty() && it !in DEVICES_FILLER }
+            if (!said) return null
+            if (text.length <= MAX_DEVICES_PROMPT) return text.trim()
+            var head = text.take(MAX_DEVICES_PROMPT)
+            if (head.last().isHighSurrogate()) head = head.dropLast(1)
+            // A line that ends right at the limit is whole; any other is cut back to the line before it.
+            val wholeLine = text[head.length] == '\n' || text[head.length] == '\r'
+            if (!wholeLine) head.lastIndexOfAny(charArrayOf('\n', '\r')).takeIf { it > 0 }?.let { head = head.substring(0, it) }
+            val note = if (english) "(DEVICES.md is over $MAX_DEVICES_PROMPT characters; the rest is not shown here. " +
+                "Read the file for all of it.)"
+            else "（DEVICES.md 超过 $MAX_DEVICES_PROMPT 字，后面的没有放进来，要看全文就读这个文件。）"
+            return head.trim() + "\n\n" + note
         }
 
         private val LESSONS_FILLER = setOf(

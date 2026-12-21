@@ -109,6 +109,49 @@ class OrbitFilesTest {
         assertTrue(shown.contains("LESSONS.md is over"))
     }
 
+    @Test fun anOldTimezonesFileGoesWhenEmptyAndMovesToFilesWhenWritten() = runBlocking {
+        val root = folder.newFolder("orbit")
+        val old = java.io.File(root, "timezones.yaml")
+        old.writeText("# 用户所在的时区，以及常联系的人的时区\nhome: \nothers: []\n")
+        OrbitFiles(root).ensureTemplates()
+        assertFalse(old.exists())
+        assertFalse(java.io.File(root, "files/timezones.yaml").exists())
+        // Something written is kept in files/, never over a file already there.
+        java.io.File(root, "files").mkdirs()
+        java.io.File(root, "files/timezones.yaml").writeText("mine")
+        old.writeText("home: Asia/Shanghai\n")
+        OrbitFiles(root).ensureTemplates()
+        assertFalse(old.exists())
+        assertEquals("mine", java.io.File(root, "files/timezones.yaml").readText())
+        assertEquals("home: Asia/Shanghai\n", java.io.File(root, "files/timezones-2.yaml").readText())
+    }
+
+    @Test fun devicesGoIntoThePromptOnceOneIsWrittenAndStayWithinTheirSize() = runBlocking {
+        val root = folder.newFolder("orbit")
+        val files = OrbitFiles(root)
+        files.ensureTemplates()
+        assertNull(OrbitFiles.devicesForPrompt(files.devicesHead(), false))
+        // The old template, from before devices were carried, says nothing either.
+        val book = java.io.File(root, "DEVICES.md")
+        book.writeText("# 设备\n\n你能连上的设备（比如用户 Tailscale 组网里的电脑、NAS）：名字、地址、用途和连接方式。不要写密码。\n")
+        assertNull(OrbitFiles.devicesForPrompt(files.devicesHead(), false))
+        book.writeText("# 设备\n\n- 书房电脑：192.168.1.5，ssh cat@ 端口 22\n")
+        assertEquals("# 设备\n\n- 书房电脑：192.168.1.5，ssh cat@ 端口 22", OrbitFiles.devicesForPrompt(files.devicesHead(), false))
+        // A device written as a heading is a device too.
+        assertEquals("# Devices\n\n## NAS 192.168.1.5", OrbitFiles.devicesForPrompt("# Devices\n\n## NAS 192.168.1.5\n", true))
+        val cap = OrbitFiles.MAX_DEVICES_PROMPT
+        assertTrue(runCatching { files.write("DEVICES.md", "x".repeat(cap + 1)) }.isFailure)
+        // One written before the limit is cut at a line and says so.
+        book.writeText((1..400).joinToString("\n") { "- device number $it" })
+        val shown = OrbitFiles.devicesForPrompt(files.devicesHead(), true)!!
+        assertTrue(shown.startsWith("- device number 1\n"))
+        assertFalse(shown.contains("- device number 400"))
+        assertTrue(shown.endsWith("Read the file for all of it.)"))
+        // A line ending right at the limit is kept whole.
+        val full = "a\n" + "d".repeat(cap - 2) + "\n- next"
+        assertTrue(OrbitFiles.devicesForPrompt(full, true)!!.startsWith("a\n" + "d".repeat(cap - 2) + "\n\n("))
+    }
+
     @Test fun onlyRegisteredHookScriptsInFilesAreOrbitsOwn() = runBlocking {
         val files = store()
         files.write("files/hooks/watch.py", "print(1)")

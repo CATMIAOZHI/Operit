@@ -180,6 +180,11 @@ private val ORBIT_NOTES_SCOPE = """
     people_write its whole new text: memory/people/<name>.md for a person, memory/groups/<circle>.md for a
     circle with its members and how they relate. Record only relationships the user stated; never infer one
     from a contact name or a single message. Facts about a person go there, not in memory.md.
+    Devices: when this page tells you something lasting about a device of the user's that you can reach
+    (a computer, NAS or server: its name, address, what it is for, how to connect, such as SSH user and port),
+    people_read DEVICES.md and people_write its whole new text, one device per entry. Never write passwords,
+    keys or tokens there. Every chat carries it, so keep it under ${com.ai.assistance.operit.features.orbit.OrbitFiles.MAX_DEVICES_PROMPT} characters
+    and remove a device the user says is gone. Home and work coordinates go to user.md, not here.
 """.trimIndent()
 
 internal fun memoryLearningActionDescription(notes: Boolean, skills: Boolean, orbit: Boolean = false): String = buildString {
@@ -200,11 +205,12 @@ internal fun memoryLearningActionDescription(notes: Boolean, skills: Boolean, or
         find the one section holding old_text (or pass section). memory_read content shows every section under
         its heading, plus section_chars. Removing the last entry of memory.md is allowed.
         people_list: no arguments; lists person notes (memory/people/) and circle notes (memory/groups/).
-        people_read: path (a person or circle note, or LESSONS.md); returns content, exists and staged.
+        people_read: path (a person or circle note, DEVICES.md or LESSONS.md); returns content, exists and staged.
         LESSONS.md comes a page at a time: offset (default 0) and limit (at most $LESSON_PAGE_CHARS), with
         total_chars and next_offset; lesson_add already skips a lesson the book holds.
-        people_write: path and content, the whole new text of one person or circle note (read it first, even
-        a new one); at most $PEOPLE_NOTE_MAX_CHARS characters.
+        people_write: path and content, the whole new text of one person or circle note or of DEVICES.md (read
+        it first, even a new one); at most $PEOPLE_NOTE_MAX_CHARS characters for a note and
+        ${com.ai.assistance.operit.features.orbit.OrbitFiles.MAX_DEVICES_PROMPT} for DEVICES.md.
         lesson_add: content, one lesson line (at most $LESSON_MAX_CHARS characters) appended to LESSONS.md.
         lesson_change: operation=replace/remove, old_text (an exact unique excerpt read with people_read),
         and content for replace. Correct or remove existing lessons; unrelated entries stay untouched.

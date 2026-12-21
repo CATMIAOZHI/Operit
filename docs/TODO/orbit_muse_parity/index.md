@@ -44,7 +44,7 @@ status: in-progress
 | 头像和名字 | 头像用户可换（相册 / 角色卡 / 宠物），名字只能 Orbit 自己改 |
 | 人物和群组笔记 | `orbit_file` 写 `memory/people/`、`memory/groups/`，应用自动维护 INDEX.md；详情页「身份 → 文件」可看可改 [DONE batch1] |
 | 每日流水 | `orbit_file` 的 daily，后台任务结果自动记一行 [DONE batch1] |
-| 经验本、主动消息偏好、时区、对齐总结、设备 | LESSONS.md、PROACTIVE_PREFERENCES.md（后台任务会读）、timezones.yaml、ALIGNMENT_SYNTHESIS.md、DEVICES.md [DONE batch1] |
+| 经验本、主动消息偏好、时区、对齐总结、设备 | LESSONS.md、PROACTIVE_PREFERENCES.md（后台任务会读）、ALIGNMENT_SYNTHESIS.md、DEVICES.md（每次聊天带上，后台整理维护）[DONE batch1]；时区改记 user.md 和人物笔记，timezones.yaml 已退役 |
 | 生成的文件 | `files/` 目录，构建页和文件页都能打开、分享、删除 [DONE batch1] |
 | 回收站 | 已取消：删除就是永久删除，旧版本留下的回收站在启动时清掉 |
 | 系统提示词副本 | `orbit_file` 的 prompt_copy，存 Orbit 部分的副本到 `files/` [DONE batch1] |

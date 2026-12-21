@@ -104,7 +104,6 @@ private data class Notebook(val path: String, val title: Int, val note: Int, val
 private val notebooks = listOf(
     Notebook(OrbitFiles.LESSONS, R.string.orbit_file_lessons, R.string.orbit_file_lessons_note, "notebook-pen"),
     Notebook(OrbitFiles.PROACTIVE, R.string.orbit_file_proactive, R.string.orbit_file_proactive_note, "bell-ring"),
-    Notebook(OrbitFiles.TIMEZONES, R.string.orbit_file_timezones, R.string.orbit_file_timezones_note, "globe"),
     Notebook(OrbitFiles.ALIGNMENT, R.string.orbit_file_alignment, R.string.orbit_file_alignment_note, "compass"),
     Notebook(OrbitFiles.DEVICES, R.string.orbit_file_devices, R.string.orbit_file_devices_note, "monitor-smartphone"),
 )

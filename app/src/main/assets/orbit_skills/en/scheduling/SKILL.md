@@ -7,7 +7,7 @@ description: Find meeting times and manage the calendar - gather constraints, re
 ## Gather the constraints
 
 - Settle who attends, how long, the date range, each person's time zone and hard limits such as working hours, travel time or buffers. Ask once for what you cannot find yourself.
-- Use the time zone where the event happens: the destination during a trip, and each participant's local time for a call across countries. timezones.yaml has the zones you saved.
+- Use the time zone where the event happens: the destination during a trip, and each participant's local time for a call across countries. The user's lasting time zone is in user.md, and someone else's in their person note.
 - Check for a daylight-saving change between now and the date.
 
 ## Find a time that works

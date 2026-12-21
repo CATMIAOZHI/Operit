@@ -9656,7 +9656,7 @@
     <string name="orbit_file_read_only">Read only</string>
     <string name="orbit_prompt_layers">Prompt layers</string>
     <string name="orbit_prompt_layers_desc">See what Orbit reads before each reply</string>
-    <string name="orbit_prompt_layers_help">Each of these goes into Orbit\'s system prompt in this order and cannot be turned off; the alignment synthesis joins once the first review writes it, and the lessons once the first one is noted. Tap one to see or edit it.</string>
+    <string name="orbit_prompt_layers_help">Each of these goes into Orbit\'s system prompt in this order and cannot be turned off; the alignment synthesis joins once the first review writes it, the lessons once the first one is noted, and the devices once the first one is written. Tap one to see or edit it.</string>
     <string name="orbit_layer_base">Base instructions</string>
     <string name="orbit_layer_base_desc">Initiative, reminders, memory, tone and safety</string>
     <string name="orbit_layer_soul">Personality</string>
@@ -9667,6 +9667,8 @@
     <string name="orbit_layer_lessons">Lessons</string>
     <string name="orbit_layer_lessons_desc">Ways of working it learned, up to 8000 characters</string>
     <string name="orbit_layer_lessons_empty">None yet</string>
+    <string name="orbit_layer_devices">Devices</string>
+    <string name="orbit_layer_devices_desc">Your computers, NAS and other devices it can reach, up to 3000 characters</string>
     <string name="orbit_layer_identity">Identity</string>
     <string name="orbit_layer_identity_desc">Name, character and vibe</string>
     <string name="orbit_layer_user">About you</string>
@@ -9773,12 +9775,10 @@
     <string name="orbit_file_lessons_note">Conventions and lessons %1$s picked up while working, for its future self. Every chat carries it in full, up to 8000 characters; once full, old ones are merged or removed first. A book over 8000 characters is carried only up to that point. Changes apply in a new chat or after refreshing the prompt. This note is not part of the file.</string>
     <string name="orbit_file_proactive">Proactive preferences</string>
     <string name="orbit_file_proactive_note">When, about what and how you want %1$s to reach out first: Tell me about, Never tell me about, When, How. %1$s reads it before deciding whether to interrupt you. This note is not part of the file.</string>
-    <string name="orbit_file_timezones">Time zones</string>
-    <string name="orbit_file_timezones_note">Your home time zone and those of people you deal with. This note is not part of the file.</string>
     <string name="orbit_file_alignment">Alignment synthesis</string>
     <string name="orbit_file_alignment_note">How %1$s should be with you: who you are, your boundaries, where things have rubbed lately and how to do better. Every chat carries it in full; the nightly alignment review rewrites it, and you can edit it too. This note is not part of the file.</string>
     <string name="orbit_file_devices">Devices</string>
-    <string name="orbit_file_devices_note">Devices %1$s can reach, such as computers or a NAS on your Tailscale network. Never write passwords here. This note is not part of the file.</string>
+    <string name="orbit_file_devices_note">Your devices %1$s can reach, such as a computer, NAS or server: name, address, what it is for and how to connect. The background review keeps it, and every chat carries it. Never write passwords or keys here. This note is not part of the file.</string>
     <string name="orbit_files_people">People</string>
     <string name="orbit_files_groups">Circles &amp; relationships</string>
     <string name="orbit_files_people_empty">No notes on people yet. %1$s writes them here as it learns about the people around you.</string>
@@ -9960,7 +9960,7 @@
     <string name="orbit_item_reason_expired">it had expired by then</string>
     <string name="orbit_routine_source_chat">Reads the recent Orbit conversation</string>
     <string name="orbit_routine_source_goals">Reads your active goals</string>
-    <string name="orbit_routine_self_review_desc">Made by %1$s. On nights after new conversation, it quietly tidies memory, people, lessons and skills without messaging you.</string>
+    <string name="orbit_routine_self_review_desc">Made by %1$s. On nights after new conversation, it quietly tidies memory, people, devices, lessons and skills without messaging you.</string>
     <string name="orbit_routine_goal_briefing_desc">Made by %1$s. Each morning it checks your active goals in the background and writes a briefing on the Goals tab when something moved; it only comes to you for a deadline or a decision that waits on you. It skips days with no active goal.</string>
     <string name="orbit_library_long_press_hint">Long press a file to pin, share or delete it</string>
     <string name="orbit_library_more_actions">More actions</string>
