@@ -4,10 +4,10 @@
     <string name="orbit_approval_already_done">We couldn\'t confirm whether this went through last time, so it was not done again. Check in the app it was for first.</string>
     <string name="orbit_approval_already_sent_mail">We couldn\'t confirm whether this email was sent. It was not sent again. Check your Sent folder first.</string>
     <string name="orbit_connectors_title">Connectors</string>
-    <string name="orbit_connectors_row">Connect mail, GitHub, WebDAV, Cloudflare, Notion and more</string>
+    <string name="orbit_connectors_row">Connect mail, GitHub, WebDAV, Notion, Mi Home and more</string>
     <string name="orbit_connectors_intro">Once connected, %1$s can use these services for you. Each one can have several accounts. Before sending mail, writing files or changing settings, it always shows you a card to confirm.</string>
     <string name="orbit_connectors_privacy">Sign-in credentials are kept encrypted on this phone only, and data goes straight between this phone and the service, through no relay server. Signing in in Orbit\'s browser keeps Orbit signed in to that account when it uses the browser.</string>
-    <string name="orbit_connectors_search_hint">Search connectors, e.g. Gmail, GitHub, WebDAV, Notion</string>
+    <string name="orbit_connectors_search_hint">Search connectors, e.g. Gmail, GitHub, Notion, Mi Home</string>
     <string name="orbit_connectors_all">All connectors</string>
     <string name="orbit_connectors_no_match">No connector matches “%1$s”</string>
     <string name="orbit_connectors_count">%1$d connected</string>
@@ -124,4 +124,18 @@
     <string name="orbit_connectors_err_browser">The browser could not open: allow Orbit to \"Display over other apps\" in system settings, then tap Try again</string>
     <string name="orbit_connectors_err_network">No connection; check the network and try again</string>
     <string name="orbit_connectors_err_other">Something went wrong; try again later</string>
+    <string name="orbit_connector_mijia_desc">See and control your Mi Home devices, run manual scenes</string>
+    <string name="orbit_connectors_mijia_hint">Sign in to your Xiaomi account on Xiaomi\'s own page; Orbit never sees the password. Lights, air conditioners and the like, and manual scenes, run right away, in background tasks too. Locks, cameras, stoves and the like ask you first, except for just switching off or stopping a stove.</string>
+    <string name="orbit_connectors_mijia_note">This uses Mi Home\'s own cloud interface, not one Xiaomi officially offers to other apps, so it may stop working. Mainland China Mi Home accounts only.</string>
+    <string name="orbit_connectors_mijia_getting">Opening Xiaomi sign-in…</string>
+    <string name="orbit_connectors_mijia_open">Sign in on this phone</string>
+    <string name="orbit_connectors_mijia_qr">Scan with another phone</string>
+    <string name="orbit_connectors_mijia_qr_hide">Hide the QR code</string>
+    <string name="orbit_connectors_mijia_qr_note">Scan it with the Mi Home app on another phone, then confirm</string>
+    <string name="orbit_connectors_mijia_waiting">Waiting for you to sign in and confirm; come back here when done</string>
+    <string name="orbit_connectors_mijia_reading">Reading your homes…</string>
+    <string name="orbit_connectors_mijia_expired">The sign-in page expired; try again</string>
+    <string name="orbit_connectors_mijia_qr_image">Xiaomi sign-in QR code</string>
+    <string name="orbit_connectors_mijia_qr_failed">The QR code could not be made; hide it and sign in on this phone</string>
+    <string name="orbit_connectors_mijia_unfinished">The Xiaomi sign-in did not finish; try again</string>
 </resources>

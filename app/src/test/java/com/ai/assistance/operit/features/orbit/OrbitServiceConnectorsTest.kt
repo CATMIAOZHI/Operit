@@ -14,7 +14,7 @@ import org.junit.Test
 class OrbitServiceConnectorsTest {
     @Test
     fun catalogSearchFindsAllNewConnectors() {
-        assertEquals(7, OrbitConnectorCatalog.all.size)
+        assertEquals(8, OrbitConnectorCatalog.all.size)
         assertEquals("imap", OrbitConnectorCatalog.search("qq邮箱").first().id)
         assertEquals("github", OrbitConnectorCatalog.search("github").first().id)
         assertEquals("webdav", OrbitConnectorCatalog.search("坚果云").first().id)

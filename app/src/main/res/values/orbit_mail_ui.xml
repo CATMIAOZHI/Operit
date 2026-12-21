@@ -4,10 +4,10 @@
     <string name="orbit_approval_already_done">无法确认上次是否成功，这次没有再次执行。请先到对应的应用里核实。</string>
     <string name="orbit_approval_already_sent_mail">无法确认这封邮件是否发出，这次没有重发。请先查看「已发送邮件」。</string>
     <string name="orbit_connectors_title">连接器</string>
-    <string name="orbit_connectors_row">连接邮箱、GitHub、网盘、Cloudflare、Notion 等</string>
+    <string name="orbit_connectors_row">连接邮箱、GitHub、网盘、Notion、米家等</string>
     <string name="orbit_connectors_intro">连上后，%1$s 就能替你用这些服务。每个服务都可以连好几个账号。发邮件、写文件、改配置这类操作，都会先给你一张确认卡片。</string>
     <string name="orbit_connectors_privacy">登录凭据只加密保存在这台手机上，数据直接在手机和对应的服务之间传输，不经过任何中转服务器。在 Orbit 浏览器里登录的话，之后 Orbit 用浏览器时也会保持这个账号登录。</string>
-    <string name="orbit_connectors_search_hint">搜索连接器，比如 Gmail、QQ 邮箱、GitHub、网盘</string>
+    <string name="orbit_connectors_search_hint">搜索连接器，比如 Gmail、QQ 邮箱、网盘、米家</string>
     <string name="orbit_connectors_all">全部连接器</string>
     <string name="orbit_connectors_no_match">没找到和「%1$s」有关的连接器</string>
     <string name="orbit_connectors_count">已连 %1$d 个</string>
@@ -124,4 +124,18 @@
     <string name="orbit_connectors_err_browser">浏览器打不开：请在系统设置里允许 Orbit「显示在其他应用上层」，再点「再试一次」</string>
     <string name="orbit_connectors_err_network">网络连不上，请检查网络后再试</string>
     <string name="orbit_connectors_err_other">出了点问题，请稍后再试</string>
+    <string name="orbit_connector_mijia_desc">查看和控制家里的米家设备，运行手动场景</string>
+    <string name="orbit_connectors_mijia_hint">在小米官方页面登录你的小米账号，Orbit 看不到密码。灯、空调这类设备和手动场景会直接执行，后台任务也可以；门锁、摄像头、灶具这类会先问你，只是关掉或停下灶具不用问。</string>
+    <string name="orbit_connectors_mijia_note">用的是米家自己的云端接口，不是小米开放给第三方的正式接口，以后可能失效。只支持中国大陆的米家账号。</string>
+    <string name="orbit_connectors_mijia_getting">正在打开小米登录…</string>
+    <string name="orbit_connectors_mijia_open">在这台手机上登录</string>
+    <string name="orbit_connectors_mijia_qr">用另一台手机扫码</string>
+    <string name="orbit_connectors_mijia_qr_hide">收起二维码</string>
+    <string name="orbit_connectors_mijia_qr_note">用另一台手机上的米家 App 扫一扫，再点确认</string>
+    <string name="orbit_connectors_mijia_waiting">等你登录并确认，完成后回到这里就行</string>
+    <string name="orbit_connectors_mijia_reading">正在读取你的家庭…</string>
+    <string name="orbit_connectors_mijia_expired">登录页过期了，请再试一次</string>
+    <string name="orbit_connectors_mijia_qr_image">小米登录二维码</string>
+    <string name="orbit_connectors_mijia_qr_failed">二维码没生成出来，请收起后在这台手机上登录</string>
+    <string name="orbit_connectors_mijia_unfinished">小米登录没有完成，请再试一次</string>
 </resources>

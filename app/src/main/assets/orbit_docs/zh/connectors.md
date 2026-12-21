@@ -32,12 +32,13 @@ Ubuntu 终端（`terminal`、`terminal_wait` 等）是应用内置工具，不�
 
 ## 连接器
 
-连接器是用户登录授权后才能用的外部服务（目前支持 Gmail、Outlook、IMAP/SMTP 通用邮箱、GitHub、WebDAV 网盘、Cloudflare、Notion）。每个连接器就是一个内置工具包，不出现在 `orbit_packages` 的清单里，也不用导入：
+连接器是用户登录授权后才能用的外部服务（目前支持 Gmail、Outlook、IMAP/SMTP 通用邮箱、GitHub、WebDAV 网盘、Cloudflare、Notion、米家）。每个连接器就是一个内置工具包，不出现在 `orbit_packages` 的清单里，也不用导入：
 
 - 用 `orbit_connectors action=search` 按名字或用途找，结果给出 `package`（如 `orbit_gmail`）、是否已连接和账号。
 - 已连接的，用 `use_package` 加载这个包，再按返回的说明调用里面的工具（如 `orbit_gmail:mail`）。
 - 没连接时，用 `request_connect` 放这个连接器的卡片，用户点它自己登录；账号要重新登录时，再填上 `account`。
 - 发邮件和改日程每次都会先放确认卡片，只能在和用户的主聊天里做；子代理和后台任务不能发邮件或改日程。
+- 米家（`orbit_mijia`）只支持中国大陆的小米账号，用户在小米官方页面登录或用另一台手机扫码。灯、空调、插座、扫地机等直接控制，后台任务也能控制；门锁、摄像头、网关、灶具烤箱、跑步机等每次先放确认卡片，只能在主聊天里做（灶具烤箱、跑步机只是关掉、停止或暂停时不用确认）。手动场景直接运行。它用的是米家自己的云端接口，不是小米给第三方的正式接口，以后可能失效。
 
 ## 查看和导入
 

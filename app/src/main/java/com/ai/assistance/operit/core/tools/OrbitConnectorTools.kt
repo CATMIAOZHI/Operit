@@ -20,16 +20,16 @@ internal object OrbitConnectorTools {
 
     val prompt = ToolPrompt(
         name = NAME,
-        description = "搜索可连接的外部服务（连接器，如 Gmail、Outlook、IMAP/SMTP 邮箱、GitHub、WebDAV 网盘、Cloudflare、Notion 等），看哪些已经连上；放一张某个连接器的卡片，让用户去连接。",
+        description = "搜索可连接的外部服务（连接器，如 Gmail、Outlook、IMAP/SMTP 邮箱、GitHub、WebDAV 网盘、Cloudflare、Notion、米家智能家居等），看哪些已经连上；放一张某个连接器的卡片，让用户去连接。",
         parametersStructured = listOf(
             ToolParameterSchema("action", description = "search / request_connect", required = true),
-            ToolParameterSchema("query", description = "search：服务名或要做的事，例如 gmail、qq邮箱、github、webdav、cloudflare、notion、日历；不填列出全部", required = false),
+            ToolParameterSchema("query", description = "search：服务名或要做的事，例如 gmail、qq邮箱、github、webdav、cloudflare、notion、米家、日历；不填列出全部", required = false),
             ToolParameterSchema("limit", "integer", "search：最多几个，1-$MAX_LIMIT，默认$DEFAULT_LIMIT", false),
             ToolParameterSchema("connector", description = "request_connect：要连接的连接器 id（来自 search）", required = false),
             ToolParameterSchema("account", description = "request_connect：要重新登录的账号（search 里标着 needs_sign_in 的账号）；连新账号不填", required = false),
         ),
         details = """
-  - 连接器很多，不会都列在这里；用户提到邮件、日历、通讯录或其他外部服务时，先用 search 按名字或用途找。
+  - 连接器很多，不会都列在这里；用户提到邮件、日历、通讯录、家里的灯和电器或其他外部服务时，先用 search 按名字或用途找。
   - 每个连接器就是一个工具包：connected=true 的，用 use_package 加载结果里的 package，再按它给的说明调用里面的工具。同一轮对话里加载过就不用再加载。
   - 账号标着 needs_sign_in 的要用户重新登录：用 request_connect 并填 account，卡片会请用户登录这个账号。
   - 没连上而用户想用时，用 request_connect 放这个连接器的卡片，用户点它直接开始登录授权，你不能替他登录。不确定用户要哪个服务（比如只说「连邮箱」）就先问一句。放完用一句话结束这一轮。

@@ -1,0 +1,521 @@
+package com.ai.assistance.operit.features.orbit
+
+import android.content.Context
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
+import com.ai.assistance.operit.util.AppLogger
+import com.ai.assistance.operit.util.LocaleUtils
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+
+/** The user's Mi Home: its homes, devices and scenes, read and controlled through [OrbitMijiaCloud]. */
+internal object OrbitMijiaBox {
+    const val CONNECTOR_ID = "mijia"
+    private const val TAG = "OrbitMijia"
+    private const val READ_BATCH = 50
+    private const val MAX_PROPS = 80
+    private const val MAX_SPECS = 24
+    /** How long the device list serves to find a device by name; its online state is always read anew. */
+    private const val LIST_MS = 5 * 60_000L
+
+    class Home(val id: String, val owner: Long, val name: String, val rooms: Map<String, String>)
+    data class Device(
+        val did: String, val name: String, val model: String, val type: String,
+        val online: Boolean?, val home: String, val room: String,
+        /** Another device has the same name in the same room of a home of the same name. */
+        val twin: Boolean = false,
+    ) {
+        /** What the user is told is being controlled: enough to tell it from every other device. */
+        val full: String get() = listOf(home, room, name).filter { it.isNotBlank() }.joinToString(" · ") + if (twin) " ($did)" else ""
+        val label: String get() = if (room.isEmpty()) name else "$room · $name"
+    }
+    class Listing(val homes: List<Home>, val devices: List<Device>, val note: String?)
+    class Scene(val id: String, val name: String, val home: Home)
+
+    /** One account's session, renewed by itself when it runs out. */
+    class Client internal constructor(
+        private val context: Context,
+        private val orbitId: String,
+        val account: OrbitServiceAccount,
+        @Volatile private var session: OrbitMijiaCloud.Session,
+    ) {
+        internal val cacheKey get() = "$orbitId/${account.id}/${account.revision}"
+
+        /** A refused request did nothing, so it is safe to send again once the session is renewed. */
+        suspend fun call(path: String, data: JSONObject, change: Boolean = false): Any? {
+            // Working out a change takes a while; the user may have disconnected the account meanwhile.
+            if (change) check(!stored().account.needsSignIn) { "${account.label} needs to be connected again in Orbit settings → Connectors" }
+            val used = session
+            return try {
+                OrbitMijiaCloud.call(used, path, data, change)
+            } catch (e: OrbitMijiaCloud.SessionRefused) {
+                renew(used)
+                try {
+                    OrbitMijiaCloud.call(session, path, data, change)
+                } catch (e: OrbitMijiaCloud.SessionRefused) {
+                    signInNeeded()
+                }
+            }
+        }
+
+        private suspend fun stored() =
+            OrbitServiceAccounts.loadWithSecrets(context, orbitId, CONNECTOR_ID, account.id, account.revision)
+
+        private suspend fun renew(refused: OrbitMijiaCloud.Session) = renewing.withLock {
+            // Another call may have renewed it meanwhile.
+            val stored = OrbitMijiaCloud.Session.from(stored())
+            if (stored.serviceToken != refused.serviceToken) {
+                session = stored
+                return@withLock
+            }
+            val fresh = OrbitMijiaCloud.renew(stored) ?: signInNeeded()
+            check(OrbitServiceAccounts.renewSecrets(context, orbitId, account.id, account.revision, fresh.toSecrets())) {
+                "That account is no longer connected"
+            }
+            session = fresh
+        }
+
+        private suspend fun signInNeeded(): Nothing {
+            OrbitServiceAccounts.markNeedsSignIn(context, orbitId, account.id, account.revision)
+            throw OrbitServiceSignInNeeded("The Mi Home sign-in of ${account.label} ran out. Ask the user to sign in again: " +
+                "orbit_connectors action=request_connect connector=$CONNECTOR_ID account=${account.label}")
+        }
+    }
+
+    private val renewing = Mutex()
+
+    suspend fun open(context: Context, orbitId: String, accountId: String, expectedRevision: Long? = null): Client {
+        val loaded = OrbitServiceAccounts.loadWithSecrets(context, orbitId, CONNECTOR_ID, accountId, expectedRevision)
+        check(!loaded.account.needsSignIn) {
+            "${loaded.account.label} needs to be connected again in Orbit settings → Connectors"
+        }
+        return Client(context.applicationContext, orbitId, loaded.account, OrbitMijiaCloud.Session.from(loaded))
+    }
+
+    // ---- homes, devices, scenes ----
+
+    /** The names of the homes a new sign-in reaches; also proves that it works. */
+    suspend fun verify(session: OrbitMijiaCloud.Session): List<String> =
+        homes { path, data -> OrbitMijiaCloud.call(session, path, data) }.map { it.name }
+
+    private suspend fun homes(call: suspend (String, JSONObject) -> Any?): List<Home> {
+        val result = call("/v2/homeroom/gethome_merged", JSONObject()
+            .put("fg", true).put("fetch_share", true).put("fetch_share_dev", true).put("fetch_cariot", true)
+            .put("limit", 300).put("app_ver", 7).put("plat_form", 0)) as? JSONObject ?: return emptyList()
+        return parseHomes(result)
+    }
+
+    internal fun parseHomes(result: JSONObject): List<Home> =
+        (result.optJSONArray("homelist").objects() + result.optJSONArray("share_home_list").objects()).mapNotNull { h ->
+            val id = h.optString("id").ifEmpty { return@mapNotNull null }
+            val rooms = HashMap<String, String>()
+            h.optJSONArray("roomlist").objects().forEach { room ->
+                val dids = room.optJSONArray("dids") ?: return@forEach
+                for (i in 0 until dids.length()) rooms[dids.optString(i)] = room.optString("name")
+            }
+            Home(id, h.optLong("uid"), h.optString("name"), rooms)
+        }.distinctBy { it.id }
+
+    private fun device(json: JSONObject, home: String, room: String) = Device(
+        did = json.optString("did"), name = json.optString("name"), model = json.optString("model"),
+        type = json.optString("spec_type"),
+        online = if (json.has("isOnline")) json.optBoolean("isOnline") else null,
+        home = home, room = room,
+    )
+
+    private suspend fun homeDevices(client: Client, home: Home): List<Device> {
+        val devices = mutableListOf<Device>()
+        var start = ""
+        for (page in 0 until 20) {
+            val result = client.call("/home/home_device_list", JSONObject()
+                .put("home_owner", home.owner).put("home_id", home.id.toLongOrNull() ?: home.id)
+                .put("limit", 200).put("start_did", start).put("get_split_device", true)
+                .put("support_smart_home", true).put("get_cariot_device", true).put("get_third_device", true)) as? JSONObject ?: break
+            devices += result.optJSONArray("device_info").objects().map {
+                val did = it.optString("did")
+                // One channel of a device ("123.s2") is in its device's room when it has none itself.
+                device(it, home.name, (home.rooms[did] ?: home.rooms[did.substringBefore(".s")]).orEmpty())
+            }
+            val next = result.optString("max_did")
+            if (!result.optBoolean("has_more") || next.isEmpty() || next == start) break
+            start = next
+        }
+        return devices
+    }
+
+    /** Devices other people shared one by one, which belong to none of the homes. */
+    private suspend fun sharedDevices(client: Client): List<Device> {
+        val result = client.call("/v2/home/device_list_page", JSONObject()
+            .put("getVirtualModel", true).put("getHuamiDevices", 1).put("get_split_device", true)
+            .put("support_smart_home", true).put("get_third_device", true)) as? JSONObject ?: return emptyList()
+        return result.optJSONArray("list").objects().filter { it.opt("owner")?.toString() !in setOf(null, "", "false", "0", "null") }
+            .map { device(it, "", "") }
+    }
+
+    private class Kept(val at: Long, val listing: Listing)
+    private val listings = ConcurrentHashMap<String, Kept>()
+
+    suspend fun listing(client: Client): Listing = coroutineScope {
+        val homes = homes { path, data -> client.call(path, data) }
+        val shared = async {
+            try {
+                sharedDevices(client)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: OrbitServiceSignInNeeded) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.w(TAG, "Shared devices not read: ${e.javaClass.simpleName}")
+                null
+            }
+        }
+        val own = homes.map { async { homeDevices(client, it) } }.awaitAll().flatten()
+        val others = shared.await()
+        val devices = marked((own + others.orEmpty()).filter { it.did.isNotEmpty() }.distinctBy { it.did })
+        Listing(homes, devices, if (others == null) "Devices other people shared could not be read" else null).also {
+            val now = System.nanoTime() / 1_000_000
+            listings.values.removeAll { kept -> now - kept.at > LIST_MS }
+            listings[client.cacheKey] = Kept(now, it)
+        }
+    }
+
+    internal fun marked(devices: List<Device>): List<Device> {
+        val names = devices.groupingBy { it.full }.eachCount()
+        return devices.map { if ((names[it.full] ?: 0) > 1) it.copy(twin = true) else it }
+    }
+
+    /**
+     * The devices named by [wanted]: a device id, a name, or several ids with commas between. To
+     * [change] one, its name must be given exactly; to read one, part of it will do.
+     */
+    suspend fun find(client: Client, wanted: String, change: Boolean): List<Device> {
+        val kept = listings[client.cacheKey]?.takeIf { System.nanoTime() / 1_000_000 - it.at < LIST_MS }?.listing
+        if (kept != null) runCatching { pick(kept.devices, wanted, change) }.getOrNull()?.let { return it }
+        return pick(listing(client).devices, wanted, change)
+    }
+
+    internal fun pick(devices: List<Device>, wanted: String, change: Boolean): List<Device> {
+        val word = wanted.trim()
+        require(word.isNotEmpty()) { "device is required" }
+        fun several(found: List<Device>, text: String): Nothing = throw IllegalArgumentException(
+            "Several devices match \"$text\": " + found.take(10).joinToString { "${it.full} (did ${it.did})" } + ". Give the did")
+        /** The one device [text] names; null when none does. */
+        fun exact(text: String): Device? {
+            devices.firstOrNull { it.did == text }?.let { return it }
+            val named = devices.filter { d -> listOf(d.name, d.label, d.room + d.name, d.full).any { it.equals(text, true) } }
+            if (named.size > 1) several(named, text)
+            return named.singleOrNull()
+        }
+        val parts = word.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val ids = parts.mapNotNull { part -> devices.firstOrNull { it.did == part } }
+        if (parts.size > 1 && ids.size == parts.size) {
+            require(ids.size <= MAX_AT_ONCE) { "At most $MAX_AT_ONCE devices at once" }
+            return ids
+        }
+        exact(word)?.let { return listOf(it) }
+        if (parts.size > 1) {
+            require(parts.size <= MAX_AT_ONCE) { "At most $MAX_AT_ONCE devices at once" }
+            return parts.map { exact(it) ?: throw IllegalArgumentException("No device is called \"$it\"; use the did from home action=devices") }
+                .distinctBy { it.did }
+        }
+        val near = devices.filter { it.label.contains(word, true) }
+        if (near.isEmpty()) throw IllegalArgumentException("No device matches \"$word\"; list them with home action=devices")
+        if (change || near.size > 1) several(near, word)
+        return near
+    }
+    const val MAX_AT_ONCE = 20
+
+    suspend fun scenes(client: Client): List<Scene> = coroutineScope {
+        homes { path, data -> client.call(path, data) }.map { home ->
+            async {
+                val result = client.call("/appgateway/miot/appsceneservice/AppSceneService/GetSimpleSceneList", JSONObject()
+                    .put("app_version", 12).put("get_type", 2).put("home_id", home.id).put("owner_uid", home.owner)) as? JSONObject
+                result?.optJSONArray("manual_scene_info_list").objects().map { Scene(it.optString("scene_id"), it.optString("name"), home) }
+            }
+        }.awaitAll().flatten().filter { it.id.isNotEmpty() }
+    }
+
+    suspend fun runScene(client: Client, wanted: String): Scene {
+        val all = scenes(client)
+        val word = wanted.trim()
+        val matches = all.filter { it.id == word }.ifEmpty { all.filter { it.name.equals(word, true) } }
+        val scene = matches.singleOrNull() ?: throw IllegalArgumentException(
+            if (matches.isEmpty()) "No scene matches \"$word\"; list them with home action=scenes"
+            else "Several scenes are called \"$word\": " + matches.joinToString { "${it.id} (${it.home.name})" } + ". Give the id")
+        val result = acting {
+            client.call("/appgateway/miot/appsceneservice/AppSceneService/NewRunScene", JSONObject()
+                .put("scene_id", scene.id).put("scene_type", 2).put("phone_id", "null")
+                .put("home_id", scene.home.id).put("owner_uid", scene.home.owner), change = true)
+        }
+        check(result != false) { "Mi Home did not run the scene" }
+        return scene
+    }
+
+    // ---- what a device can do ----
+
+    private val specs = object : LinkedHashMap<String, OrbitMijiaSpec>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, OrbitMijiaSpec>?) = size > MAX_SPECS
+    }
+    private val specHttp by lazy { OrbitNet.client(OrbitNet.Feature.TOOL) }
+
+    /** The public description of [device]'s kind, kept on the phone: a published version never changes. */
+    suspend fun spec(context: Context, device: Device): OrbitMijiaSpec {
+        require(OrbitMijiaSpec.validType(device.type)) {
+            "${device.name} (${device.model}) has no public description, so Orbit cannot read or control it; use the Mi Home app"
+        }
+        val english = LocaleUtils.usesEnglishPrompt(context)
+        val key = (if (english) "en " else "zh ") + device.type
+        synchronized(specs) { specs[key] }?.let { return it }
+        return withContext(Dispatchers.IO) {
+            val digest = MessageDigest.getInstance("SHA-256").digest(device.type.toByteArray())
+            val file = File(File(context.cacheDir, "orbit-mijia-specs"), digest.joinToString("") { "%02x".format(it) }.take(40) + ".json")
+            // The kind decides what needs the user's OK, so a description of anything else is refused.
+            fun ofThis(json: JSONObject?) = json?.optString("type") == device.type
+            val kept = runCatching { JSONObject(file.readText()) }.getOrNull()?.takeIf { ofThis(it.optJSONObject("spec")) }
+            val json: JSONObject
+            if (kept != null) json = kept else {
+                val body = fetch("https://miot-spec.org/miot-spec-v2/instance", "type", device.type)
+                if (!ofThis(body)) throw IOException("The device description is of another device")
+                val words = try {
+                    fetch("https://miot-spec.org/instance/v2/multiLanguage", "urn", device.type).optJSONObject("data")
+                } catch (e: IOException) {
+                    null
+                }
+                json = JSONObject().put("spec", body).put("words", JSONObject()
+                    .put("zh", words?.optJSONObject("zh_cn") ?: JSONObject()).put("en", words?.optJSONObject("en") ?: JSONObject()))
+                // Without its names it is used this once and read again next time.
+                if (words != null) runCatching {
+                    file.parentFile?.mkdirs()
+                    val part = File.createTempFile("spec", ".part", file.parentFile)
+                    part.writeText(json.toString())
+                    if (!part.renameTo(file)) part.delete()
+                }
+                if (words == null) return@withContext OrbitMijiaSpec.parse(body, null)
+            }
+            val spec = OrbitMijiaSpec.parse(json.getJSONObject("spec"), json.getJSONObject("words").optJSONObject(if (english) "en" else "zh"))
+            synchronized(specs) { specs[key] = spec }
+            spec
+        }
+    }
+
+    private suspend fun fetch(address: String, name: String, value: String): JSONObject {
+        val url = address.toHttpUrl().newBuilder().addQueryParameter(name, value).build()
+        val call = specHttp.newCall(Request.Builder().url(url).header("User-Agent", "Orbit-Android").build())
+        val text = kotlinx.coroutines.runInterruptible {
+            call.execute().use { response ->
+                if (!response.isSuccessful) throw IOException("The device description answered HTTP ${response.code}")
+                val source = response.body?.source() ?: throw IOException("The device description is empty")
+                source.request(MAX_SPEC + 1)
+                if (source.buffer.size > MAX_SPEC) throw IOException("The device description is too large")
+                source.readUtf8()
+            }
+        }
+        return try {
+            JSONObject(text)
+        } catch (e: org.json.JSONException) {
+            throw IOException("The device description cannot be read")
+        }
+    }
+    private const val MAX_SPEC = 2L * 1024 * 1024
+
+    /** The descriptions of all [devices], each kind read once and a few at a time. */
+    suspend fun specs(context: Context, devices: List<Device>): List<Pair<Device, OrbitMijiaSpec>> = coroutineScope {
+        val slots = Semaphore(4)
+        val byType = devices.distinctBy { it.type }.map { async { it.type to slots.withPermit { spec(context, it) } } }.awaitAll().toMap()
+        devices.map { it to byType.getValue(it.type) }
+    }
+
+    /** The items [words] name: those with that number, key or name, else those with the word in them. */
+    internal fun <T> narrowed(items: List<T>, words: List<String>, names: (T) -> List<String>): List<T> {
+        if (words.isEmpty()) return items
+        val chosen = words.flatMapTo(LinkedHashSet()) { word ->
+            items.filter { item -> names(item).any { it.equals(word, true) } }
+                .ifEmpty { items.filter { item -> names(item).any { it.contains(word, true) } } }
+        }
+        return items.filter { it in chosen }
+    }
+
+    /** What [device] has and how it stands now; [wanted] narrows it to some numbers, names or words. */
+    suspend fun describe(client: Client, device: Device, spec: OrbitMijiaSpec, wanted: String?): JSONObject {
+        val words = wanted?.split(',', '，')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+        val matching = narrowed(spec.props.filter { it.read || it.write }, words) { listOf(it.id, it.key, it.name, it.service) }
+        val actions = narrowed(spec.actions, words) { listOf(it.id, it.key, it.name, it.service) }
+        val asked = matching.take(MAX_PROPS)
+        val values = HashMap<String, Any>()
+        for (batch in asked.filter { it.read }.chunked(READ_BATCH)) {
+            val params = JSONArray()
+            batch.forEach { params.put(JSONObject().put("did", device.did).put("siid", it.siid).put("piid", it.piid)) }
+            val got = client.call("/miotspec/prop/get", JSONObject().put("params", params).put("datasource", 1)) as? JSONArray
+            got.objects().forEach { r ->
+                if (OrbitMijiaCloud.codeOf(r) == 0L && !r.isNull("value")) values["${r.optInt("siid")}.${r.optInt("piid")}"] = r.get("value")
+            }
+        }
+        var room = MAX_TEXT
+        /** Adds [items] until the answer is as long as it may be. */
+        fun <T> listed(items: List<T>, show: (T) -> JSONObject) = JSONArray().apply {
+            for (item in items) {
+                val json = show(item)
+                room -= json.toString().length
+                if (room < 0) break
+                put(json)
+            }
+        }
+        val props = listed(asked) { p ->
+            shown(p).apply { values[p.id]?.let { put("value", if (it is String && it.length > MAX_VALUE) it.take(MAX_VALUE) + "…" else it) } }
+        }
+        val does = listed(actions) { a ->
+            JSONObject().put("id", a.id).put("key", a.key).put("name", a.name).put("service", a.service)
+                .apply { if (a.inputs.isNotEmpty()) put("in", JSONArray().apply { a.inputs.forEach { put(shown(it)) } }) }
+        }
+        return JSONObject().put("device", device.full).put("did", device.did)
+            .apply { device.online?.let { put("online", it) } }
+            .put("kind", spec.kind).put("props", props).put("actions", does)
+            .apply {
+                if (props.length() < matching.size || does.length() < actions.size) {
+                    put("note", "Shown: ${props.length()} of ${matching.size} properties, ${does.length()} of ${actions.size} actions. " +
+                        "Give words in props (such as a service name) to see others")
+                }
+            }
+    }
+    /** About 5,000 tokens. */
+    private const val MAX_TEXT = 14_000
+    private const val MAX_VALUE = 200
+
+    private fun shown(p: OrbitMijiaSpec.Prop) = JSONObject().put("id", p.id).put("key", p.key).put("name", p.name)
+        .put("service", p.service).put("rw", (if (p.read) "r" else "") + (if (p.write) "w" else "")).put("type", p.format)
+        .apply {
+            if (p.unit.isNotEmpty()) put("unit", p.unit)
+            p.range?.let { r -> put("range", r.joinToString(",") { it.toPlainString() }) }
+            if (p.options.isNotEmpty()) put("options", p.options.joinToString(", ") { "${it.value}=${it.name}" })
+        }
+
+    // ---- changes ----
+
+    /** One worked-out change: exactly what is sent, and how a card tells it. */
+    class Plan(val requests: JSONArray, val action: Boolean, val lines: List<String>, val guarded: Boolean,
+        val devices: List<String> = emptyList()) {
+        fun toJson(): String = JSONObject().put("action", action).put("requests", requests).put("lines", JSONArray(lines)).toString()
+
+        companion object {
+            fun from(text: String): Plan = JSONObject(text).let { json ->
+                val lines = json.getJSONArray("lines")
+                Plan(json.getJSONArray("requests"), json.getBoolean("action"), (0 until lines.length()).map { lines.getString(it) }, true)
+            }
+        }
+    }
+
+    /** [values] by property number or name, as JSON, for each of [devices]. */
+    internal fun planSet(devices: List<Pair<Device, OrbitMijiaSpec>>, values: JSONObject, english: Boolean): Plan {
+        require(values.length() in 1..20) { "values must have 1 to 20 properties" }
+        val requests = JSONArray()
+        val lines = mutableListOf<String>()
+        var guarded = false
+        for ((device, spec) in devices) {
+            val changes = values.keys().asSequence().toList().map { key ->
+                val prop = try {
+                    spec.prop(key)
+                } catch (e: IllegalArgumentException) {
+                    throw IllegalArgumentException("${device.full}: ${e.message}")
+                }
+                require(prop.write) { "${device.full}: ${prop.id} (${prop.name}) can only be read" }
+                prop to prop.value(values.get(key))
+            }
+            require(changes.distinctBy { it.first.id }.size == changes.size) { "The same property is set twice" }
+            guarded = guarded || spec.guarded(changes)
+            changes.forEach { (prop, value) ->
+                requests.put(JSONObject().put("did", device.did).put("siid", prop.siid).put("piid", prop.piid).put("value", value))
+                val name = if (prop.service == prop.name) prop.name else "${prop.service} ${prop.name}"
+                lines += device.full + (if (english) ": " else "：") + "$name → ${prop.show(value, english)}"
+            }
+        }
+        return Plan(requests, false, lines, guarded, devices.map { it.first.full })
+    }
+
+    /** Running [wanted] on one device with [inputs] in the order it asks for them. */
+    internal fun planRun(device: Device, spec: OrbitMijiaSpec, wanted: String, inputs: JSONArray, english: Boolean): Plan {
+        val action = spec.action(wanted)
+        require(inputs.length() == action.inputs.size) {
+            "${action.id} (${action.name}) needs ${action.inputs.size} inputs" +
+                if (action.inputs.isEmpty()) "" else ": " + action.inputs.joinToString { it.name }
+        }
+        val given = action.inputs.mapIndexed { i, prop -> prop to prop.value(inputs.get(i)) }
+        val request = JSONObject().put("did", device.did).put("siid", action.siid).put("aiid", action.aiid)
+            .put("in", JSONArray().apply { given.forEach { put(it.second) } })
+        val line = device.full + (if (english) ": " else "：") + "${action.service} ${action.name}" +
+            if (given.isEmpty()) "" else given.joinToString(prefix = " (", postfix = ")") { (p, v) -> "${p.name} ${p.show(v, english)}" }
+        return Plan(JSONArray().put(request), true, listOf(line), spec.guarded(action), listOf(device.full))
+    }
+
+    /** Sends [plan] once and says for each change whether the device took it. */
+    suspend fun carryOut(client: Client, plan: Plan): JSONObject {
+        val answers: List<JSONObject> = acting {
+            if (plan.action) listOfNotNull(client.call("/miotspec/action", JSONObject().put("params", plan.requests.getJSONObject(0)), change = true) as? JSONObject)
+            else (client.call("/miotspec/prop/set", JSONObject().put("params", plan.requests), change = true) as? JSONArray).objects()
+        }
+        return outcome(plan, answers)
+    }
+
+    internal fun outcome(plan: Plan, answers: List<JSONObject>): JSONObject {
+        val done = JSONArray()
+        val failed = JSONArray()
+        val pending = JSONArray()
+        for (i in 0 until plan.requests.length()) {
+            val sent = plan.requests.getJSONObject(i)
+            val answer = if (plan.action) answers.firstOrNull() else answers.firstOrNull {
+                it.optString("did") == sent.optString("did") && it.optInt("siid") == sent.optInt("siid") && it.optInt("piid") == sent.optInt("piid")
+            }
+            val code = answer?.let(OrbitMijiaCloud::codeOf)
+            when (code) {
+                0L -> done.put(plan.lines[i])
+                // A gateway took it for a device that has not answered yet.
+                1L -> pending.put(plan.lines[i])
+                else -> failed.put(JSONObject().put("change", plan.lines[i]).put("reason", reason(code)))
+            }
+        }
+        return JSONObject().put("done", done).apply {
+            if (failed.length() > 0) put("failed", failed)
+            if (pending.length() > 0) put("pending", pending)
+        }
+    }
+
+    private fun reason(code: Long?): String = when (code) {
+        null -> "Mi Home did not say whether it worked; read the device before trying again"
+        -704042011L, -10007L -> "The device is offline"
+        -704053036L, -704083036L, -10006L -> "The device did not answer in time; read it before trying again"
+        -704053100L -> "The device cannot do this in its present state"
+        -704030023L, -705201023L, -706012023L -> "This property cannot be changed"
+        -704220043L, -706012043L -> "The device refused this value"
+        -704010000L, -10005L -> "This account may not control the device"
+        -704042001L, -704090001L -> "The device is no longer there"
+        else -> "Mi Home error $code"
+    }
+
+    /** A change whose answer got lost may have happened, so it must not simply be sent again. */
+    private suspend fun <T> acting(block: suspend () -> T): T = try {
+        block()
+    } catch (e: OrbitNet.BlockedException) {
+        throw e
+    } catch (e: OrbitMijiaCloud.Unclear) {
+        throw IllegalStateException("Mi Home did not say whether this was done. Read the device before trying again")
+    } catch (e: IOException) {
+        throw IllegalStateException("The connection to Mi Home dropped, so it is unknown whether this was done. Read the device before trying again")
+    }
+
+    private fun JSONArray?.objects(): List<JSONObject> =
+        if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+}

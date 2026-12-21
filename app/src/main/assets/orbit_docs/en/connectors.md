@@ -32,12 +32,13 @@ Import other packages as needed. Orbit's package list and switches are independe
 
 ## Connectors
 
-Connectors are outside services that work once the user signs in (currently Gmail, Outlook, IMAP/SMTP mail, GitHub, WebDAV storage, Cloudflare, and Notion). Each connector is a built-in package; it is not listed by `orbit_packages` and needs no import:
+Connectors are outside services that work once the user signs in (currently Gmail, Outlook, IMAP/SMTP mail, GitHub, WebDAV storage, Cloudflare, Notion, and Mi Home). Each connector is a built-in package; it is not listed by `orbit_packages` and needs no import:
 
 - Find one with `orbit_connectors action=search` by name or purpose; the result gives its `package` (such as `orbit_gmail`), whether it is connected, and the accounts.
 - For a connected one, load the package with `use_package` and call its tools as described (such as `orbit_gmail:mail`).
 - When it is not connected, `request_connect` places that connector's card so the user signs in; for an account that must sign in again, also give `account`.
 - Sending mail and changing the calendar always show a confirmation card first, so they happen only in the main chat with the user; subagents and background tasks cannot send mail or change the calendar.
+- Mi Home (`orbit_mijia`) takes mainland China Xiaomi accounts only; the user signs in on Xiaomi's own page or scans a code with another phone. Lights, air conditioners, plugs, vacuums and the like are controlled right away, by background tasks too; locks, cameras, gateways, stoves, ovens, treadmills and the like always show a confirmation card first, in the main chat only (just switching off, stopping or pausing a stove, oven or treadmill needs none). Manual scenes run right away. It uses Mi Home's own cloud interface, not one Xiaomi officially offers to other apps, so it may stop working.
 
 ## Inspect and import
 

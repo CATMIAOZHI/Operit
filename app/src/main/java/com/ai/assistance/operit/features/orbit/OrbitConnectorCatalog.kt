@@ -119,6 +119,18 @@ internal object OrbitConnectorCatalog {
             description = R.string.orbit_connector_notion_desc,
             icon = "book-open",
         ),
+        Connector(
+            id = OrbitMijiaBox.CONNECTOR_ID, name = "米家 Mi Home",
+            aliases = listOf("米家", "mijia", "mi home", "mihome", "xiaomi", "xiaomi home", "小米", "智能家居", "智能设备", "家居",
+                "smart home", "home", "miot", "灯", "开灯", "关灯", "空调", "插座", "开关", "窗帘", "扫地机", "扫地机器人", "净化器", "加湿器",
+                "风扇", "热水器", "温度", "湿度", "门锁", "摄像头", "light", "lamp", "air conditioner", "vacuum", "curtain", "plug"),
+            summary = "Xiaomi Mi Home (mainland China accounts): see and control smart home devices, run manual scenes.",
+            capabilities = listOf("devices", "scenes", "smart-home"),
+            packageName = "orbit_mijia",
+            accounts = { c, o -> serviceAccounts(c, o, OrbitMijiaBox.CONNECTOR_ID) },
+            description = R.string.orbit_connector_mijia_desc,
+            icon = "house-plug",
+        ),
     )
 
     fun byId(id: String?): Connector? = all.firstOrNull { it.id == id?.trim()?.lowercase() }
