@@ -160,6 +160,8 @@ class StandardTerminalCommandExecutor(private val context: Context) {
             // Runs and sessions together: a run may only end once its session's shell is gone.
             val runs = async { taskRegistry.cancelOwned(owned) }
             val terminal = Terminal.getInstance(context)
+            // The one started ahead goes too: the next call starts from a fresh shell.
+            terminal.dropSpareSession()
             val sessions = (sessionOwners.entries + stuckSessions.entries)
                 .filter { owned(it.value) }.map { it.key }.distinct()
             var closed = true
@@ -269,7 +271,7 @@ class StandardTerminalCommandExecutor(private val context: Context) {
                 // 修正：直接检查 Terminal 单例中是否已存在同名会话，而不是依赖本地缓存
                 // A quiet close that runs meanwhile either finished (look again) or now sees the use and leaves it.
                 val existingSession = if (oneRun) null else terminal.terminalState.value.sessions.firstOrNull {
-                    it.title == sessionName && it.automation && !it.commandLifecycle.closed &&
+                    it.title == sessionName && it.automation && !it.spare && !it.commandLifecycle.closed &&
                         (!existingOnly || chatId == null || sessionOwners[it.id] == chatId) && takeForUse(it)
                 }
                 if (existingSession != null) {

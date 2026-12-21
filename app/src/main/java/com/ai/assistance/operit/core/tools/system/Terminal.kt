@@ -85,6 +85,9 @@ class Terminal internal constructor(private val terminalManager: TerminalManager
         return newSession.id
     }
 
+    /** Closes the session started ahead for the next tool, if any. */
+    fun dropSpareSession() = terminalManager.dropSpare()
+
     /** Create a local session without changing the terminal currently shown to the user. */
     suspend fun createLocalBackgroundSession(title: String? = null): String {
         val newSession = terminalManager.createNewSession(
