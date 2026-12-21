@@ -78,6 +78,7 @@ internal object OrbitCxfExport {
         when (it.kind) {
             OrbitVault.LOGIN -> OrbitCxf.BASIC_AUTH
             OrbitVault.PASSKEY -> OrbitCxf.PASSKEY
+            OrbitVault.TOTP -> OrbitCxf.TOTP
             else -> null
         }
     }
