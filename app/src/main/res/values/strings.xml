@@ -10045,6 +10045,10 @@
     <string name="orbit_vault_filter_terminal">能在终端用</string>
     <string name="orbit_vault_filter_no_terminal">不能在终端用</string>
     <string name="orbit_vault_filter_package">工具包专用</string>
+    <string name="orbit_vault_filter_website">网站密码</string>
+    <string name="orbit_vault_filter_app">应用密码</string>
+    <string name="orbit_vault_filter_linked">已关联网站</string>
+    <string name="orbit_vault_filter_not_linked">没关联网站</string>
     <string name="orbit_vault_filter_no_match">没有符合条件的条目，换个筛选试试。</string>
     <string name="orbit_vault_delete_title">删除这条登录信息或密钥？</string>
     <string name="orbit_vault_delete_confirm">%1$s 的这条内容会被永久删除。</string>
