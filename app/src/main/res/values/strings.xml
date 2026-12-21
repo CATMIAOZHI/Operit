@@ -10039,6 +10039,8 @@
     <string name="orbit_access_review_desc">Orbit 自己的工具直接执行；终端、文件、浏览器等通用工具先自动审核再执行。</string>
     <string name="orbit_vault_search_hint">搜索网站、账号或密钥名称</string>
     <string name="orbit_vault_no_match">没有找到匹配的条目</string>
+    <string name="orbit_vault_filter_current">筛选：%1$s</string>
+    <string name="orbit_vault_filter_clear">清除筛选</string>
     <string name="orbit_vault_filter_all">全部</string>
     <string name="orbit_vault_filter_terminal">能在终端用</string>
     <string name="orbit_vault_filter_no_terminal">不能在终端用</string>

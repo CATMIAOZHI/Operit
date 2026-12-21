@@ -54,6 +54,8 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.text.AnnotatedString
@@ -236,11 +238,13 @@ private fun VaultListTab(
         else KeyFilter.entries.filter { it.ordinal <= KeyFilter.NO_TERMINAL.ordinal || all.orEmpty().any(it.matches) }
     }
     val filter = pickedFilter.takeIf { it in filters } ?: KeyFilter.ALL
-    val list = remember(all, query, filter) {
+    // What the search finds; the filter menu counts these, so its numbers are what each choice will show.
+    val found = remember(all, query) {
         val q = query.trim().lowercase()
-        if (all == null || searchText == null || q.isEmpty() && filter == KeyFilter.ALL) all
-        else all.filterIndexed { i, entry -> filter.matches(entry) && (q.isEmpty() || searchText[i].contains(q)) }
+        if (q.isEmpty() || all == null || searchText == null) all
+        else all.filterIndexed { i, _ -> searchText[i].contains(q) }
     }
+    val list = remember(found, filter) { if (filter == KeyFilter.ALL) found else found?.filter(filter.matches) }
     // A new password keeps the old one, so one user can have two rows; their save time tells them apart.
     val twins = remember(all) { all.orEmpty().groupingBy { Triple(it.kind, it.site, it.username) }.eachCount() }
     var adding by remember { mutableStateOf(false) }
@@ -264,11 +268,17 @@ private fun VaultListTab(
         }
         // The search shows once there is something to search.
         if (!all.isNullOrEmpty()) item(key = "search") {
-            OrbitSearchField(query, onChange = { query = it }, stringResource(R.string.orbit_vault_search_hint),
-                Modifier.padding(bottom = if (keys) 8.dp else 16.dp))
-        }
-        if (keys && !all.isNullOrEmpty()) item(key = "filter") {
-            KeyFilterChips(filters, filter) { pickedFilter = it }
+            Column(Modifier.padding(bottom = 16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OrbitSearchField(query, onChange = { query = it }, stringResource(R.string.orbit_vault_search_hint),
+                        Modifier.weight(1f))
+                    if (keys) {
+                        Spacer(Modifier.width(10.dp))
+                        KeyFilterButton(found.orEmpty(), filters, filter) { pickedFilter = it }
+                    }
+                }
+                if (filter != KeyFilter.ALL) KeyFilterTag(filter, list.orEmpty().size) { pickedFilter = KeyFilter.ALL }
+            }
         }
         when {
             loaded == null -> item(key = "loading") { OrbitDelayedSpinner() }
@@ -640,36 +650,98 @@ private fun VaultIcon(name: String, size: androidx.compose.ui.unit.Dp, iconSize:
     }
 }
 
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+/** The round button beside the search: a menu of [filters] with how many of [found] each shows. Coloured while one is on. */
 @Composable
-private fun KeyFilterChips(filters: List<KeyFilter>, selected: KeyFilter, onSelect: (KeyFilter) -> Unit) {
-    androidx.compose.foundation.layout.FlowRow(
-        Modifier.fillMaxWidth().padding(bottom = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+private fun KeyFilterButton(found: List<OrbitVault.Entry>, filters: List<KeyFilter>, selected: KeyFilter, onSelect: (KeyFilter) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val on = selected != KeyFilter.ALL
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Surface(
+            onClick = { open = true },
+            shape = CircleShape,
+            color = if (on) colors.primary else colors.surfaceContainerHigh,
+            contentColor = if (on) colors.onPrimary else colors.onSurfaceVariant,
+            modifier = Modifier.size(48.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(orbitIcon("list-filter"), stringResource(R.string.orbit_vault_filter_current, stringResource(selected.label)),
+                    Modifier.size(20.dp))
+            }
+        }
+        OrbitDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            filters.forEach { option ->
+                val count = remember(found, option) { found.count(option.matches) }
+                androidx.compose.material3.DropdownMenuItem(
+                    text = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(option.label), Modifier.weight(1f, fill = false))
+                            Spacer(Modifier.width(8.dp))
+                            Text(count.toString(), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        }
+                    },
+                    trailingIcon = {
+                        if (option == selected) Icon(orbitIcon("check"), null, Modifier.size(18.dp), tint = colors.primary)
+                    },
+                    onClick = { open = false; onSelect(option) },
+                    modifier = Modifier.semantics { this.selected = option == selected },
+                )
+            }
+        }
+    }
+}
+
+/** The filter that is on and how many keys it leaves; a tap takes it off. */
+@Composable
+private fun KeyFilterTag(filter: KeyFilter, count: Int, onClear: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.padding(top = 4.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(50))
+            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.orbit_vault_filter_clear), onClick = onClear),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        filters.forEach { option ->
-            androidx.compose.material3.FilterChip(selected = option == selected, onClick = { onSelect(option) },
-                label = { Text(stringResource(option.label)) })
+        Row(
+            Modifier.clip(RoundedCornerShape(50)).background(colors.primary.copy(alpha = 0.12f))
+                .padding(start = 14.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(filter.label) + " · " + count, Modifier.weight(1f, fill = false),
+                style = MaterialTheme.typography.labelLarge, color = colors.onSurface)
+            Spacer(Modifier.width(6.dp))
+            Icon(orbitIcon("x"), contentDescription = null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
         }
     }
 }
 
 /**
- * The picture in front of an entry. An API key or OAuth login shows its service's own icon, and
- * until that is there (or when there is none) the first letter of its name.
+ * The picture in front of an entry: its website's or service's own icon, or the app's for a login
+ * saved from an app. Until that is there (or when there is none), the first letter of its name.
  */
 @Composable
-private fun EntryIcon(entry: OrbitVault.Entry, size: androidx.compose.ui.unit.Dp, iconSize: androidx.compose.ui.unit.Dp) {
-    if (entry.kind != OrbitVault.API_KEY && entry.kind != OrbitVault.OAUTH) {
-        VaultIcon(entry.icon(), size, iconSize)
+internal fun EntryIcon(entry: OrbitVault.Entry, size: androidx.compose.ui.unit.Dp = 40.dp, iconSize: androidx.compose.ui.unit.Dp = 20.dp) {
+    val context = LocalContext.current
+    if (entry.appPackage.isNotEmpty()) {
+        val app by produceState(OrbitSiteIcons.cachedApp(entry.appPackage), entry.appPackage) {
+            value = OrbitSiteIcons.loadApp(context, entry.appPackage)
+        }
+        val icon = app
+        // Not installed: its name is a package name, whose first letter says nothing.
+        if (icon == null) VaultIcon(entry.icon(), size, iconSize)
+        else Image(remember(icon) { icon.asImageBitmap() }, contentDescription = null, modifier = Modifier.size(size))
         return
     }
-    val context = LocalContext.current
+    // A website login or passkey is named by its host; what is in that name is never taken for a service.
+    val byHost = entry.isLogin() || entry.kind == OrbitVault.PASSKEY
+    val name = if (byHost) "" else entry.site
     val hosts = remember(entry) {
-        entry.apiHosts + listOfNotNull(entry.oauth?.authorizationUrl, entry.oauth?.tokenUrl).filter { it.isNotBlank() }
+        (if (byHost) listOf(entry.site) else entry.apiHosts) +
+            listOfNotNull(entry.oauth?.authorizationUrl, entry.oauth?.tokenUrl).filter { it.isNotBlank() }
     }
-    val bitmap by produceState(OrbitSiteIcons.cached(entry.site, hosts), entry.site, hosts) {
-        value = OrbitSiteIcons.cached(entry.site, hosts) ?: OrbitSiteIcons.load(context, entry.site, hosts)
+    // An entry renamed to another service drops the old icon at once.
+    val bitmap by androidx.compose.runtime.key(name, hosts) {
+        produceState(OrbitSiteIcons.cached(name, hosts)) {
+            if (value == null) value = OrbitSiteIcons.load(context, name, hosts)
+        }
     }
     // The name is next to it, so it is not read out.
     Box(Modifier.size(size).clip(CircleShape).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {

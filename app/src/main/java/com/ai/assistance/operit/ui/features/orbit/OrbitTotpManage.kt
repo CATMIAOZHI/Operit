@@ -141,7 +141,7 @@ internal fun TotpActionsSheet(
     OrbitModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
             Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TotpBadge(entry.site)
+                EntryIcon(entry)
                 Spacer(Modifier.width(14.dp))
                 Column {
                     Text(entry.site, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,

@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import androidx.core.graphics.drawable.toBitmap
 import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -29,7 +30,7 @@ import okhttp3.Request
 import org.jsoup.Jsoup
 
 /**
- * The icons of the services the vault's API keys belong to, asked from each service's own website
+ * The icons of the websites and services the vault's entries belong to, asked from each service's own website
  * (no icon service in between, so nobody else learns which services the user has) and kept on the
  * phone. Requests follow Orbit's proxy; without an icon the caller shows the name's first letter.
  */
@@ -64,7 +65,10 @@ object OrbitSiteIcons {
         "notion.so" to "notion.com",
     )
 
-    /** Services by the name on the key, for keys that carry no host (used only in the terminal or a tool package). */
+    /**
+     * Services by the name on the entry, for those that carry no host: keys used only in the
+     * terminal or a tool package, and two-step codes, which are named by their issuer.
+     */
     private val names = listOf(
         "openrouter" to "openrouter.ai",
         "openai" to "openai.com",
@@ -113,6 +117,45 @@ object OrbitSiteIcons {
         "netlify" to "netlify.com",
         "stripe" to "stripe.com",
         "elevenlabs" to "elevenlabs.io",
+        "microsoft" to "microsoft.com",
+        "微软" to "microsoft.com",
+        "outlook" to "microsoft.com",
+        "apple" to "apple.com",
+        "amazon web services" to "aws.amazon.com",
+        "aws" to "aws.amazon.com",
+        "amazon" to "amazon.com",
+        "facebook" to "facebook.com",
+        "instagram" to "instagram.com",
+        "twitter" to "x.com",
+        "linkedin" to "linkedin.com",
+        "reddit" to "reddit.com",
+        "twitch" to "twitch.tv",
+        "steam" to "steampowered.com",
+        "epic games" to "epicgames.com",
+        "nintendo" to "nintendo.com",
+        "ubisoft" to "ubisoft.com",
+        "paypal" to "paypal.com",
+        "coinbase" to "coinbase.com",
+        "kraken" to "kraken.com",
+        "bybit" to "bybit.com",
+        "bitget" to "bitget.com",
+        "dropbox" to "dropbox.com",
+        "bitwarden" to "bitwarden.com",
+        "1password" to "1password.com",
+        "proton" to "proton.me",
+        "figma" to "figma.com",
+        "atlassian" to "atlassian.com",
+        "bitbucket" to "bitbucket.org",
+        "npm" to "npmjs.com",
+        "npmjs" to "npmjs.com",
+        "pypi" to "pypi.org",
+        "docker" to "docker.com",
+        "digitalocean" to "digitalocean.com",
+        "namecheap" to "namecheap.com",
+        "godaddy" to "godaddy.com",
+        "腾讯云" to "cloud.tencent.com",
+        "华为云" to "huaweicloud.com",
+        "小米" to "mi.com",
     )
 
     /** A name written as a website's address: with https://, or ending like one. "OpenAI.production" is not. */
@@ -201,6 +244,16 @@ object OrbitSiteIcons {
             at = text.indexOf(word, at + 1)
         }
         return false
+    }
+
+    /** The icon of an installed app, if it is already in memory. */
+    fun cachedApp(packageName: String): Bitmap? = memory.get("app:$packageName")
+
+    /** The icon of an app on this phone as it is now; null when it is not installed (any more). */
+    suspend fun loadApp(context: Context, packageName: String): Bitmap? = withContext(Dispatchers.IO) {
+        val icon = runCatching { context.packageManager.getApplicationIcon(packageName).toBitmap(KEEP_SIDE, KEEP_SIDE) }.getOrNull()
+        if (icon == null) memory.remove("app:$packageName") else memory.put("app:$packageName", icon)
+        icon
     }
 
     /** The icon if it is already in memory, for the first frame. */
