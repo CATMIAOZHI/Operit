@@ -85,7 +85,7 @@ internal object OrbitVaultTools {
     · 删除两步验证：delete 会放一张确认卡片，用户确认了才删，你不会收到结果。删之前提醒用户先在网站上关掉或换绑两步验证。
     · 你永远拿不到两步验证的密钥本身；验证码只在当下用，不要存进记忆或文件。短信、邮件验证码不归这里管。
   - 登录：先用浏览器打开该网站的登录页、拿快照，再用 fill 把用户名或密码填进对应输入框。只能填到同一网站的 https 页面。
-  - list 里带 needs_user_permission 的登录是用户自己存的（自己添加、导入，或在别的 App 里登录时存的）。第一次用它 fill 或 env，会自动在聊天里放一张批准卡片并返回，不会填；这时结束这一轮，简单说一句“要你点一下同意”。用户验证指纹同意后你会收到隐藏通知，再调一次就行，以后不用再问。用户拒绝就别再要，换别的办法或请用户自己登录。你自己通过卡片存的密码不用批准。
+  - list 里带 needs_user_permission 的登录或两步验证是用户自己存的（自己添加、导入，或在别的 App 里登录时存的）。第一次用它 fill、totp_code 或 env，会自动在聊天里放一张批准卡片并返回，不会填；这时结束这一轮，简单说一句“要你点一下同意”。用户验证指纹同意后你会收到隐藏通知，再调一次就行，以后不用再问。用户拒绝就别再要，换别的办法或请用户自己登录（验证码可以用 show_totp 让用户自己看，这个不用批准）。你自己通过卡片存的密码和两步验证不用批准。
   - API：用 http_request，宿主会把密钥加到请求里，只发往存密钥时登记的主机，返回里的密钥会被打码。
   - 终端里用 API 密钥（脚本、curl、python）：先 terminal 拿这个密钥的替身值（surrogate）和本机代理地址。脚本把替身值放在密钥原本的位置：Authorization 头、Basic 认证的“用户名:密钥”（比如 curl -u 'api:<替身值>'）、自定义头、查询参数或网址路径（比如 Telegram 的 /bot<替身值>/sendMessage），再把请求地址里的 https:// 换成代理地址，比如 https://api.github.com/user 改成 <proxy_base>api.github.com/user。代理核对替身值和主机，只在请求发出的那一刻换成真密钥，返回里的密钥会被打码。替身值不是密钥，可以写进脚本；密钥重新保存或删除后它就失效，代理地址在 App 重启后也可能变，连不上或提示过期就再调一次 terminal。只支持 API 密钥，登录密码不能在终端用。
   - 用户允许载入终端的密钥或密码（list 里有 env_name）：调 env 拿一行载入命令，在同一条终端命令里先执行它再跑脚本，比如 `<命令> && python sign.py`，脚本从环境变量读取。登录密码还会把用户名载入成 <env_name>_USERNAME。不要 echo、打印、写进文件或记忆，也不要把值放进命令行参数；工具输出里出现会被打码。值更新后旧命令会失效，再调一次 env。
@@ -122,21 +122,23 @@ internal object OrbitVaultTools {
             fun arg(name: String) = args[name]?.trim().orEmpty()
             suspend fun entry() = OrbitVault.entries(context, orbit.id).firstOrNull { it.id == arg("credential_id") }
                 ?: error("No vault entry with that credential_id; use list")
-            // A password the user saved themselves (added, imported, or saved from another app): Orbit
+            // A password or two-step key the user saved themselves (added, imported, or saved from another app): Orbit
             // asks once with a card, and the user allows it with their fingerprint.
             suspend fun askToUse(e: OrbitVault.Entry): JSONObject {
-                if (!inUserChat()) error(if (inSubagent()) "The user saved this login for ${e.site} themselves and has not " +
+                val totp = e.kind == OrbitVault.TOTP
+                val what = if (totp) "two-step key" else "login"
+                if (!inUserChat()) error(if (inSubagent()) "The user saved this $what for ${e.site} themselves and has not " +
                     "let Orbit use it yet; a subagent cannot ask. Stop here and put at the top of your final result that " +
-                    "credential_id ${e.id} (${e.site}) needs the user's OK: the main agent calls fill or env with it in the " +
+                    "credential_id ${e.id} (${e.site}) needs the user's OK: the main agent calls ${if (totp) "totp_code" else "fill or env"} with it in the " +
                     "chat, which puts up an approval card."
-                    else "The user saved this login for ${e.site} themselves and has not let Orbit use it yet. Only the chat " +
+                    else "The user saved this $what for ${e.site} themselves and has not let Orbit use it yet. Only the chat " +
                         "with the user can ask; tell the user there.")
                 val approval = com.ai.assistance.operit.features.orbit.OrbitVaultAllow.ask(context, orbit, caller!!, e)
                 return JSONObject().put("approval_id", approval.id).put("state", approval.state)
                     .put("needs_user_permission", true)
-                    .put("note", "The user saved this login themselves, so it needs their OK once. An approval card is now " +
+                    .put("note", "The user saved this $what themselves, so it needs their OK once. An approval card is now " +
                         "in the chat. End this turn now with one short line. When the user allows it you get a hidden note; " +
-                        "then call this again. After that you can use it without asking. Never ask for the password in chat.")
+                        "then call this again. After that you can use it without asking. Never ask for the ${if (totp) "code" else "password"} in chat.")
                     .put(com.ai.assistance.operit.features.orbit.OrbitChatCards.KEY,
                         com.ai.assistance.operit.features.orbit.OrbitChatCards.approval(orbit.id, approval))
             }
@@ -337,7 +339,7 @@ internal object OrbitVaultTools {
                                 .apply { if (it.packageName.isNotEmpty()) put("package_name", it.packageName).put("package_env", it.slot) }
                                 // A password set from a new-password card, which the site may not have taken yet.
                                 .apply { if (it.kind == OrbitVault.LOGIN && it.card != 0L) put("new_password", true) }
-                                // The user's own login, which they have not let Orbit use.
+                                // The user's own login or two-step key, which they have not let Orbit use.
                                 .apply { if (!OrbitVault.usableByOrbit(it)) put("needs_user_permission", true) }
                                 .put("saved_at", it.savedAt)
                         })
@@ -347,7 +349,7 @@ internal object OrbitVaultTools {
                 }
                 "fill" -> {
                     if (arg("field") == "totp_code") return@runBlockingIoPreservingToolRuntimeContext fillTotp(
-                        context, orbit.id, arg("credential_id"), arg("ref").ifEmpty { null }, arg("submit") == "true", inSubagent())
+                        context, orbit.id, arg("credential_id"), arg("ref").ifEmpty { null }, arg("submit") == "true", inSubagent(), ::askToUse)
                     val e = entry()
                     check(e.kind == OrbitVault.LOGIN) { "fill only works with a saved login" }
                     check(e.appPackage.isEmpty()) { "This login is for the app ${e.appPackage}, not a website, so it cannot be typed into a page" }
@@ -391,6 +393,7 @@ internal object OrbitVaultTools {
                 "totp_code" -> {
                     val e = entry()
                     check(e.kind == OrbitVault.TOTP) { "totp_code only works with a saved two-step key (kind totp); see list" }
+                    if (!OrbitVault.usableByOrbit(e)) return@runBlockingIoPreservingToolRuntimeContext ToolResult(NAME, true, StringResultData(askToUse(e).toString()))
                     com.ai.assistance.operit.features.orbit.OrbitVaultUsage.record(context, orbit.id, e,
                         if (inSubagent()) com.ai.assistance.operit.features.orbit.OrbitVaultUsage.SUBAGENT
                         else com.ai.assistance.operit.features.orbit.OrbitVaultUsage.ORBIT)
@@ -489,10 +492,11 @@ internal object OrbitVaultTools {
     /**
      * Fills the current code of a two-step key into the open page: the one asked for, or the one
      * linked to the page's site (the account whose password Orbit just filled first). The code is
-     * worked out right before typing, after waiting out one about to change, and never returned.
+     * worked out right before typing, after waiting out one about to change, and never returned. For
+     * a key the user has not let Orbit use, the result is that of [askToUse] and nothing is filled.
      */
     private suspend fun fillTotp(context: Context, orbitId: String, id: String, ref: String?, submit: Boolean,
-        subagent: Boolean): ToolResult {
+        subagent: Boolean, askToUse: suspend (OrbitVault.Entry) -> JSONObject): ToolResult {
         val browser = ToolGetter.getBrowserSessionTools(context)
         val all = OrbitVault.entries(context, orbitId).filter { it.kind == OrbitVault.TOTP }
         val entry = if (id.isNotEmpty()) {
@@ -520,13 +524,22 @@ internal object OrbitVaultTools {
                 else -> narrowed.single()
             }
         }
+        if (!OrbitVault.usableByOrbit(entry)) return ToolResult(NAME, true, StringResultData(askToUse(entry).toString()))
         com.ai.assistance.operit.features.orbit.OrbitVaultUsage.record(context, orbitId, entry,
             if (subagent) com.ai.assistance.operit.features.orbit.OrbitVaultUsage.SUBAGENT
             else com.ai.assistance.operit.features.orbit.OrbitVaultUsage.BROWSER)
         // A code about to change could expire before the site checks it; the next one is a few seconds away.
         val (_, left) = OrbitVault.totpCode(entry)
         if (left < 5) kotlinx.coroutines.delay(left * 1000L + 300)
-        return browser.typeVaultTotp(NAME, ref, entry.apiHosts, submit) { OrbitVault.totpCode(entry).first }
+        return browser.typeVaultTotp(NAME, ref, entry.apiHosts, submit) {
+            // The wait above, or one for the user to hand the browser back, may have been long: the
+            // user can have edited the key or stopped Orbit from using it meanwhile.
+            val now = kotlinx.coroutines.runBlocking { OrbitVault.entries(context, orbitId) }.firstOrNull { it.id == entry.id }
+            check(now != null && now.savedAt == entry.savedAt && OrbitVault.usableByOrbit(now)) {
+                "The two-step key was changed, or the user stopped you from using it, so nothing was filled. Use list to see it as it is now."
+            }
+            OrbitVault.totpCode(now).first
+        }
     }
 
     private fun noHosts(e: OrbitVault.Entry) =

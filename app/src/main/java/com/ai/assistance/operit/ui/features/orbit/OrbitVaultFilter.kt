@@ -53,6 +53,8 @@ internal enum class VaultFilter(
     NOT_ALLOWED(VaultTab.PASSWORDS, R.string.orbit_vault_needs_permission, matches = { !OrbitVault.usableByOrbit(it) }),
     PASSWORD_TERMINAL(VaultTab.PASSWORDS, R.string.orbit_vault_filter_terminal, matches = { it.envName.isNotEmpty() }),
 
+    TOTP_ALLOWED(VaultTab.TOTP, R.string.orbit_vault_orbit_allowed, matches = { OrbitVault.usableByOrbit(it) }),
+    TOTP_NOT_ALLOWED(VaultTab.TOTP, R.string.orbit_vault_needs_permission, matches = { !OrbitVault.usableByOrbit(it) }),
     PINNED(VaultTab.TOTP, R.string.orbit_totp_pinned, matches = { it.pinned }),
     LINKED(VaultTab.TOTP, R.string.orbit_vault_filter_linked, matches = { it.apiHosts.isNotEmpty() }),
     NOT_LINKED(VaultTab.TOTP, R.string.orbit_vault_filter_not_linked, matches = { it.apiHosts.isEmpty() }),

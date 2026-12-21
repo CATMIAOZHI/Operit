@@ -773,7 +773,8 @@ internal fun OrbitVaultEntryPage(
     }
     // Letting Orbit use a password asks for the same check as the app lock; stopping it does not.
     val allowCheck = rememberOrbitDeviceCheck { ok -> if (ok) setAllowed(true) }
-    val allowCheckTitle = stringResource(R.string.orbit_vault_orbit_allowed_check, orbit.name)
+    val allowCheckTitle = stringResource(if (entry?.kind == OrbitVault.TOTP) R.string.orbit_vault_orbit_allowed_check_totp
+        else R.string.orbit_vault_orbit_allowed_check, orbit.name)
     var deleting by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(locked) { if (locked && !deleting) confirming = false }
     // Going back is off while a delete runs; a finished delete leaves by itself. [onBack] only
@@ -940,8 +941,8 @@ internal fun OrbitVaultEntryPage(
                                 )
                             }
                         }
-                        // The user's own login: Orbit uses it only once they turn this on.
-                        if (entry.isLogin() && entry.source == OrbitVault.SOURCE_USER) {
+                        // The user's own login or two-step key: Orbit uses it only once they turn this on.
+                        if (OrbitVault.needsConsent(entry)) {
                             HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = divider)
                             val lockNeeded = stringResource(R.string.orbit_vault_orbit_allowed_lock_needed)
                             // One switch for the whole row, so TalkBack reads its name with its state.
@@ -962,8 +963,11 @@ internal fun OrbitVaultEntryPage(
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(stringResource(R.string.orbit_vault_orbit_allowed, orbit.name),
                                         style = MaterialTheme.typography.bodyLarge)
-                                    Text(stringResource(if (entry.appPackage.isNotEmpty()) R.string.orbit_vault_orbit_allowed_desc_app
-                                        else R.string.orbit_vault_orbit_allowed_desc, orbit.name),
+                                    Text(stringResource(when {
+                                        entry.kind == OrbitVault.TOTP -> R.string.orbit_vault_orbit_allowed_desc_totp
+                                        entry.appPackage.isNotEmpty() -> R.string.orbit_vault_orbit_allowed_desc_app
+                                        else -> R.string.orbit_vault_orbit_allowed_desc
+                                    }, orbit.name),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }

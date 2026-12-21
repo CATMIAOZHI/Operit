@@ -127,19 +127,22 @@ private fun SheetRow(icon: String, label: String, destructive: Boolean = false, 
     }
 }
 
-/** What a long press on a two-step key offers. */
+/** What a long press on a two-step key offers. [onAllow] lets Orbit use the user's own key, or stops it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TotpActionsSheet(
     entry: OrbitVault.Entry,
+    orbitName: String,
     onDismiss: () -> Unit,
+    onAllow: (Boolean) -> Unit,
     onPin: () -> Unit,
     onEdit: () -> Unit,
     onCopyKey: () -> Unit,
     onDelete: () -> Unit,
 ) {
     OrbitModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
+            .padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
             Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 EntryIcon(entry)
                 Spacer(Modifier.width(14.dp))
@@ -151,6 +154,10 @@ internal fun TotpActionsSheet(
                 }
             }
             Spacer(Modifier.height(8.dp))
+            if (OrbitVault.needsConsent(entry)) SheetRow(if (entry.orbitAllowed) "shield-off" else "shield-check",
+                stringResource(if (entry.orbitAllowed) R.string.orbit_totp_disallow else R.string.orbit_totp_allow, orbitName)) {
+                onAllow(!entry.orbitAllowed)
+            }
             SheetRow(if (entry.pinned) "pin-off" else "pin",
                 stringResource(if (entry.pinned) R.string.orbit_totp_unpin else R.string.orbit_totp_pin), onClick = onPin)
             SheetRow("pencil", stringResource(R.string.orbit_totp_edit), onClick = onEdit)

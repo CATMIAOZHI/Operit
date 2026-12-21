@@ -66,9 +66,9 @@ internal fun rememberExchangeImport(orbit: OrbitProfile, locked: Boolean = false
             icon = "upload",
             title = stringResource(R.string.orbit_cxf_import_title),
             message = stringResource(R.string.orbit_cxf_import_confirm, batch.logins.size, batch.passkeys.size, batch.totps.size) +
-                // What Orbit may do with each kind: passwords after the user's OK, two-step keys only their current code.
+                // What Orbit may do with each kind: passwords and two-step codes only after the user's OK.
                 (if (batch.logins.isNotEmpty()) "\n" + stringResource(R.string.orbit_cxf_import_password_note, orbit.name) else "") +
-                (if (batch.totps.isNotEmpty()) "\n" + stringResource(R.string.orbit_totp_promise, orbit.name) else "") +
+                (if (batch.totps.isNotEmpty()) "\n" + stringResource(R.string.orbit_totp_promise_user, orbit.name) else "") +
                 (if (batch.skipped > 0) "\n" + stringResource(R.string.orbit_cxf_import_skipped, batch.skipped) else ""),
             confirmText = stringResource(R.string.orbit_vault_import_action),
             dismissText = stringResource(R.string.cancel),
