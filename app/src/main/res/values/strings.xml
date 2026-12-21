@@ -9632,7 +9632,7 @@
     <string name="orbit_file_read_only">只读</string>
     <string name="orbit_prompt_layers">提示词层</string>
     <string name="orbit_prompt_layers_desc">看看 Orbit 每次回复前读了什么</string>
-    <string name="orbit_prompt_layers_help">下面每一层都按顺序放进 Orbit 的系统提示词，不能关掉；对齐总结要等第一次复盘写好后才带上，经验本要等记下第一条才带上。点开可以查看或编辑。</string>
+    <string name="orbit_prompt_layers_help">下面每一层都按顺序放进 Orbit 的系统提示词，不能关掉；对齐总结要等第一次复盘写好后才带上，经验本要等记下第一条才带上，设备要等记下第一台才带上。点开可以查看或编辑。</string>
     <string name="orbit_layer_base">基础指令</string>
     <string name="orbit_layer_base_desc">主动、提醒、记忆、说话方式和安全</string>
     <string name="orbit_layer_soul">个性</string>
@@ -9643,6 +9643,8 @@
     <string name="orbit_layer_lessons">经验本</string>
     <string name="orbit_layer_lessons_desc">做事的约定和教训，最多 8000 字</string>
     <string name="orbit_layer_lessons_empty">还没记</string>
+    <string name="orbit_layer_devices">设备</string>
+    <string name="orbit_layer_devices_desc">你的电脑、NAS 等能连上的设备，最多 3000 字</string>
     <string name="orbit_layer_identity">身份</string>
     <string name="orbit_layer_identity_desc">名字、角色和气质</string>
     <string name="orbit_layer_user">用户资料</string>
@@ -9749,12 +9751,10 @@
     <string name="orbit_file_lessons_note">%1$s 做事时攒下的约定和教训，写给以后的自己。每次聊天都会全文带上，最多 8000 字，写满了要先合并或删掉旧的；超过 8000 字时只带前面一段。改动在新聊天或刷新提示词后生效。这段说明不是文件内容。</string>
     <string name="orbit_file_proactive">主动消息偏好</string>
     <string name="orbit_file_proactive_note">你希望 %1$s 什么时候、为了什么事、用什么方式主动找你：想听的、别跟我说、什么时候、怎么说。%1$s 决定要不要打扰你时会读它。这段说明不是文件内容。</string>
-    <string name="orbit_file_timezones">时区</string>
-    <string name="orbit_file_timezones_note">你长期所在的时区，以及常联系的人的时区。这段说明不是文件内容。</string>
     <string name="orbit_file_alignment">对齐总结</string>
     <string name="orbit_file_alignment_note">%1$s 和你怎么相处的总结：你是谁、红线、最近哪里磨合得不好、怎样相处得更好。每次聊天都会全文带上，每晚的对齐复盘会重写它，你也可以自己改。这段说明不是文件内容。</string>
     <string name="orbit_file_devices">设备</string>
-    <string name="orbit_file_devices_note">%1$s 能连上的设备，比如 Tailscale 组网里的电脑、NAS。不要写密码。这段说明不是文件内容。</string>
+    <string name="orbit_file_devices_note">%1$s 能连上的你的设备，比如电脑、NAS、服务器：名字、地址、用途和连接方式。后台整理会维护它，每次聊天都会带上。不要写密码和密钥。这段说明不是文件内容。</string>
     <string name="orbit_files_people">人物</string>
     <string name="orbit_files_groups">圈子与关系</string>
     <string name="orbit_files_people_empty">还没有人物笔记。%1$s 了解到你身边的人时，会记在这里。</string>
@@ -9935,7 +9935,7 @@
     <string name="orbit_item_reason_expired">等到时已经过期</string>
     <string name="orbit_routine_source_chat">读取最近的 Orbit 对话</string>
     <string name="orbit_routine_source_goals">读取进行中的目标</string>
-    <string name="orbit_routine_self_review_desc">%1$s 自动创建。每晚有新对话时，安静地整理记忆、人物、心得和技能，不会打扰你。</string>
+    <string name="orbit_routine_self_review_desc">%1$s 自动创建。每晚有新对话时，安静地整理记忆、人物、设备、心得和技能，不会打扰你。</string>
     <string name="orbit_routine_goal_briefing_desc">%1$s 自动创建。每天早上在后台把进行中的目标对一遍，有进展就写简报放在目标页；只有快到期或等你拍板的事，才会来找你。没有进行中的目标就跳过。</string>
     <string name="orbit_library_long_press_hint">长按文件可以置顶、分享或删除</string>
     <string name="orbit_library_more_actions">更多操作</string>

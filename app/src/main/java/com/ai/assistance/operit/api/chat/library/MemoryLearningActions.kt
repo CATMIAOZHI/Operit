@@ -232,7 +232,7 @@ class MemoryLearningActions(
                 rememberVersion("orbit:$p", LearnedSkillRepository.version(disk.orEmpty()))
                 JSONObject().put("path", p).put("exists", disk != null || staged != null).put("content", content)
                     .put("staged", staged != null).put("current_chars", content.length)
-                    .put("max_chars", PEOPLE_NOTE_MAX_CHARS)
+                    .put("max_chars", orbitNoteCap(p))
             }
             "people_write" -> {
                 val files = orbitNotes()
@@ -243,11 +243,14 @@ class MemoryLearningActions(
                 }
                 val content = stripInvisibleCharacters(arg("content")).trim()
                 require(content.isNotEmpty()) { "content is the whole new file text; it must not be empty" }
-                require(content.length <= PEOPLE_NOTE_MAX_CHARS) {
-                    "$p would have ${content.length} characters; keep a person or circle note under $PEOPLE_NOTE_MAX_CHARS"
+                val devices = p == com.ai.assistance.operit.features.orbit.OrbitFiles.DEVICES
+                require(content.length <= orbitNoteCap(p)) {
+                    "$p would have ${content.length} characters; keep " +
+                        (if (devices) "the device list" else "a person or circle note") + " under ${orbitNoteCap(p)}"
                 }
                 val base = stagedOrbitFile(p)?.body ?: disk.orEmpty()
-                val text = content + "\n"
+                // Every chat carries the device list within its size, so a full one is saved without the last line break.
+                val text = if (devices && content.length == orbitNoteCap(p)) content else content + "\n"
                 if (text == base) return JSONObject().put("path", p).put("unchanged", true)
                     .put("message", "$p already holds this text; nothing staged")
                 val change = reviews.proposeOrbitFile(p, disk.orEmpty(), text, sourceChatId = sourceChatId, onCreated = onCreated)
@@ -459,13 +462,19 @@ internal const val LESSON_MAX_CHARS = 400
 internal const val LESSON_PAGE_CHARS = 12_000
 private val PEOPLE_NOTE = Regex("memory/(people|groups)/[^/]{1,80}\\.md")
 internal fun isPeopleNote(path: String) = PEOPLE_NOTE.matches(path) && !path.endsWith("/INDEX.md")
+/** The longest text people_write takes for [p]: the device list keeps to what every chat carries. */
+internal fun orbitNoteCap(p: String) =
+    if (p == com.ai.assistance.operit.features.orbit.OrbitFiles.DEVICES)
+        com.ai.assistance.operit.features.orbit.OrbitFiles.MAX_DEVICES_PROMPT else PEOPLE_NOTE_MAX_CHARS
 private fun orbitNotePath(path: String, lessons: Boolean): String {
     val p = com.ai.assistance.operit.features.orbit.OrbitFiles.normalize(path.ifBlank { error(
-        "path is required: memory/people/<name>.md or memory/groups/<circle>.md" +
+        "path is required: memory/people/<name>.md, memory/groups/<circle>.md or DEVICES.md" +
             if (lessons) ", or LESSONS.md" else "") })
     if (lessons && p == com.ai.assistance.operit.features.orbit.OrbitFiles.LESSONS) return p
+    // The user's devices: read and written whole, like a person note.
+    if (p == com.ai.assistance.operit.features.orbit.OrbitFiles.DEVICES) return p
     require(isPeopleNote(p)) {
-        "Use memory/people/<name>.md for a person or memory/groups/<circle>.md for a circle" +
+        "Use memory/people/<name>.md for a person, memory/groups/<circle>.md for a circle or DEVICES.md for the user's devices" +
             if (lessons) ", or LESSONS.md" else "; add to LESSONS.md with lesson_add"
     }
     return p

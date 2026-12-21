@@ -79,6 +79,8 @@ private class LayerInfo(
     val alignmentBytes: Long,
     /** The lessons book as it goes into the prompt; 0 while it holds no lesson. */
     val lessonsBytes: Long,
+    /** The device list as it goes into the prompt; 0 while no device is written. */
+    val devicesBytes: Long,
     val memoryBytes: Long?,
     val userBytes: Long?,
     /** What the main chat last sent, or null before its first reply or after a refresh. */
@@ -107,6 +109,7 @@ internal fun OrbitPromptLayersPage(
     onOpenIdentity: () -> Unit,
     onOpenAlignment: () -> Unit,
     onOpenLessons: () -> Unit,
+    onOpenDevices: () -> Unit,
     onOpenMemory: () -> Unit,
     onOpenUser: () -> Unit,
 ) {
@@ -128,6 +131,8 @@ internal fun OrbitPromptLayersPage(
                     ?.let { bytes(it) } ?: 0L,
                 lessonsBytes = OrbitFiles.lessonsForPrompt(OrbitFiles.of(context, orbit.id).lessonsHead(),
                     com.ai.assistance.operit.util.LocaleUtils.usesEnglishPrompt(context))?.let { bytes(it) } ?: 0L,
+                devicesBytes = OrbitFiles.devicesForPrompt(OrbitFiles.of(context, orbit.id).devicesHead(),
+                    com.ai.assistance.operit.util.LocaleUtils.usesEnglishPrompt(context))?.let { bytes(it) } ?: 0L,
                 memoryBytes = orbit.memorySpaceId?.let { bytes(MemoryNotesRepository(context, it).load().markdown) },
                 userBytes = orbit.memorySpaceId?.let {
                     bytes(UserProfileDocumentRepository.forMemorySpace(context, it).load())
@@ -147,7 +152,8 @@ internal fun OrbitPromptLayersPage(
         onPop = { view = null },
         modifier = Modifier.background(MaterialTheme.colorScheme.background),
         base = {
-            LayersList(orbit, info, onBack, onOpenPrompt, onOpenSoul, onOpenIdentity, onOpenAlignment, onOpenLessons, onOpenMemory, onOpenUser,
+            LayersList(orbit, info, onBack, onOpenPrompt, onOpenSoul, onOpenIdentity, onOpenAlignment, onOpenLessons, onOpenDevices,
+                onOpenMemory, onOpenUser,
                 onView = { view = it }, onReload = { reload++ })
         },
     ) { shown ->
@@ -165,6 +171,7 @@ private fun LayersList(
     onOpenIdentity: () -> Unit,
     onOpenAlignment: () -> Unit,
     onOpenLessons: () -> Unit,
+    onOpenDevices: () -> Unit,
     onOpenMemory: () -> Unit,
     onOpenUser: () -> Unit,
     onView: (PromptView) -> Unit,
@@ -238,10 +245,15 @@ private fun LayersList(
                     if (info.lessonsBytes > 0) size(info.lessonsBytes) else stringResource(R.string.orbit_layer_lessons_empty),
                     onOpenLessons)
                 LayerDivider()
-                LayerRow(8, stringResource(R.string.orbit_layer_memory), "memory.md",
+                LayerRow(8, stringResource(R.string.orbit_layer_devices), OrbitFiles.DEVICES,
+                    stringResource(R.string.orbit_layer_devices_desc),
+                    if (info.devicesBytes > 0) size(info.devicesBytes) else stringResource(R.string.orbit_layer_lessons_empty),
+                    onOpenDevices)
+                LayerDivider()
+                LayerRow(9, stringResource(R.string.orbit_layer_memory), "memory.md",
                     stringResource(R.string.orbit_layer_memory_desc, who), size(info.memoryBytes), onOpenMemory)
                 LayerDivider()
-                LayerRow(9, stringResource(R.string.orbit_layer_user), "user.md",
+                LayerRow(10, stringResource(R.string.orbit_layer_user), "user.md",
                     stringResource(R.string.orbit_layer_user_desc), size(info.userBytes), onOpenUser)
             }
         }

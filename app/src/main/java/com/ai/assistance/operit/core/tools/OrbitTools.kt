@@ -154,12 +154,14 @@ internal object OrbitTools {
      * comes before the app's system prompt; [runtime], [identity], [soul], [alignment] and [lessons]
      * come after it, followed by memory.md and user.md. [alignment] is the alignment synthesis, read in
      * full in every chat (Muse injects it rather than leaving it to a search); empty while it is a
-     * template. [lessons] is LESSONS.md, carried the same way so a correction is not repeated.
+     * template. [lessons] is LESSONS.md, carried the same way so a correction is not repeated, and
+     * [devices] is DEVICES.md, the user's devices Orbit can reach; both empty while nothing is written.
      */
     class PromptParts(val handbook: String, val runtime: String, val identity: String, val soul: String,
-        val alignment: String = "", val lessons: String = "") {
+        val alignment: String = "", val lessons: String = "", val devices: String = "") {
         /** All parts in prompt order, for a copy the user can read. */
-        val all: String get() = listOf(handbook, runtime, identity, soul, alignment, lessons).filter { it.isNotEmpty() }.joinToString("\n\n")
+        val all: String get() = listOf(handbook, runtime, identity, soul, alignment, lessons, devices)
+            .filter { it.isNotEmpty() }.joinToString("\n\n")
     }
 
     suspend fun promptParts(context: Context, chatId: String?, useEnglish: Boolean, useToolCallApi: Boolean = false): PromptParts? {
@@ -221,6 +223,10 @@ internal object OrbitTools {
             .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
             .getOrNull()?.let { alignmentFile.lessonsForPrompt(it, useEnglish) }
             ?.let { "<orbit_lessons source=\"LESSONS.md\">\n${escape(it)}\n</orbit_lessons>" }.orEmpty()
+        val devices = runCatching { alignmentFile.of(context, orbit.id).devicesHead() }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+            .getOrNull()?.let { alignmentFile.devicesForPrompt(it, useEnglish) }
+            ?.let { "<orbit_devices source=\"DEVICES.md\">\n${escape(it)}\n</orbit_devices>" }.orEmpty()
         // A side chat is its own thread; work started here reports back here.
         val side = orbit.sideChats.firstOrNull { it.chatId == chatId }
         val sideNote = side?.let {
@@ -233,7 +239,7 @@ internal object OrbitTools {
             com.ai.assistance.operit.features.orbit.OrbitChatFork.prompt(context, it, useEnglish)
         }.orEmpty()
         val runtime = "<orbit>\n$body$sideNote\n${folderLine(context, orbit.id, useEnglish)}\n$controlPrompt\n</orbit>$forkReference"
-        return PromptParts(handbook, runtime, identity, soul, alignment, lessons)
+        return PromptParts(handbook, runtime, identity, soul, alignment, lessons, devices)
     }
 
     /**
