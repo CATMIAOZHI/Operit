@@ -2,7 +2,6 @@ package com.ai.assistance.operit.ui.features.about.screens
 
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.widget.Toast
 import android.net.Uri
 import android.text.Html
@@ -538,15 +537,10 @@ private fun AboutScreenContent(
     // 添加开源许可对话框状态
     var showLicenseDialog by remember { mutableStateOf(false) }
 
-    // 获取应用版本信息
-    val appVersion = remember {
-        try {
-            val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
-            packageInfo.versionName ?: context.getString(R.string.about_version_unknown)
-        } catch (e: PackageManager.NameNotFoundException) {
-            context.getString(R.string.about_version_unknown)
-        }
-    }
+    // The version this build was made as. Not from PackageManager: at start-up the browser engine
+    // rewrites the app's cached PackageInfo.versionName to its Chromium version (158.0...), which
+    // would show here and make every update look older.
+    val appVersion = com.ai.assistance.operit.BuildConfig.VERSION_NAME
 
     // 检查更新：每次点都真的去查。从列表行点的，查完弹结果框；从失败框里点“重试”的，
     // 结果直接显示在那个框里，用户中途关掉框就不再弹回来（结果看列表行）。
@@ -937,7 +931,8 @@ private fun AboutScreenContent(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
-                        text = stringResource(id = R.string.app_name),
+                        // Opened from Orbit it is Orbit's page (Orbit, Orbit Dev...), not the older Operit Ry app's.
+                        text = stringResource(id = if (orbitStyle) R.string.orbit_launcher_name else R.string.app_name),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold
                     )
