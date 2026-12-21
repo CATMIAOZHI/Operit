@@ -229,9 +229,11 @@
     <string name="orbit_phone_card_working">%1$s 正在后台操作，不占你的屏幕</string>
     <string name="orbit_phone_card_closed">后台屏已关闭</string>
     <string name="orbit_phone_card_done">%1$s 已经做完，最多再留 5 分钟</string>
-    <string name="orbit_phone_card_watch">查看</string>
+    <string name="orbit_phone_card_watch">打开后台屏</string>
     <string name="orbit_phone_watch_back">返回</string>
-    <string name="orbit_phone_watch_hint">只能观看。点「接手」后可以自己操作</string>
+    <string name="orbit_phone_watch_take_over">控制后台屏</string>
+    <string name="orbit_phone_watch_close_screen">关闭后台屏</string>
+    <string name="orbit_phone_watch_taking">正在接管…</string>
     <string name="orbit_permission_name_overlay">显示在其他应用上层</string>
     <string name="orbit_permission_name_accessibility">无障碍服务</string>
     <string name="orbit_overlay_card_note">浏览器全屏给你看、或请你接手页面时需要它</string>
