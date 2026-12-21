@@ -212,7 +212,7 @@ class TerminalCommandProtocolTest {
                 CommandProtocol.withLineBatches("task") {
                     send("\u001b]633;OperitStart;${protocol.activeToken}\u0007")
                     send("\u001b[31mhello\u001b[0m\r\n".repeat(100))
-                    verify(pty, times(1)).getPtyMode()
+                    verify(pty, never()).getPtyMode()
                     `when`(pty.getPtyMode()).thenReturn(PtyMode(true, true, true, true, 0))
                     send("log\r\n\u001b[0mContinue?")
                     val waiting = requireNotNull(manager.getSession(session.id))
