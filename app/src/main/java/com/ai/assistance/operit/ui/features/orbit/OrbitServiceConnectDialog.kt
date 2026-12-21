@@ -44,6 +44,7 @@ import com.ai.assistance.operit.features.orbit.OrbitConnectorCatalog
 import com.ai.assistance.operit.features.orbit.OrbitGitHubBox
 import com.ai.assistance.operit.features.orbit.OrbitImapBox
 import com.ai.assistance.operit.features.orbit.OrbitMailAuth
+import com.ai.assistance.operit.features.orbit.OrbitMijiaBox
 import com.ai.assistance.operit.features.orbit.OrbitNotionBox
 import com.ai.assistance.operit.features.orbit.OrbitServiceAccount
 import com.ai.assistance.operit.features.orbit.OrbitServiceAccounts
@@ -78,6 +79,10 @@ internal fun OrbitServiceConnectDialog(
     onDismiss: () -> Unit,
     onConnected: (OrbitServiceAccount) -> Unit,
 ) {
+    if (connector.id == OrbitMijiaBox.CONNECTOR_ID) {
+        OrbitMijiaConnectDialog(orbitId, connector, existing, onDismiss, onConnected)
+        return
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var verifying by remember { mutableStateOf(false) }

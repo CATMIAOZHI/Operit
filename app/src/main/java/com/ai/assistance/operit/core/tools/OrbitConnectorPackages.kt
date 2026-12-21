@@ -13,6 +13,7 @@ import com.ai.assistance.operit.features.orbit.OrbitGitHubBox
 import com.ai.assistance.operit.features.orbit.OrbitImapBox
 import com.ai.assistance.operit.features.orbit.OrbitMailAccounts
 import com.ai.assistance.operit.features.orbit.OrbitMemoryScope
+import com.ai.assistance.operit.features.orbit.OrbitMijiaBox
 import com.ai.assistance.operit.features.orbit.OrbitNotionBox
 import com.ai.assistance.operit.features.orbit.OrbitWebDavBox
 import kotlinx.coroutines.withContext
@@ -25,6 +26,8 @@ import kotlinx.coroutines.withContext
  *
  * Read tools run directly; write/send tools ([ToolSpec.acts] = true) always produce a per-call
  * confirmation card ([OrbitConnectorSend]) and run only via [ToolSpec.runApproved] after user OK.
+ * Mi Home's everyday control runs directly too, as its user expects of a light switch, and turns
+ * into such a card by itself for locks, cameras, stoves and the like ([OrbitMijiaTools]).
  */
 internal object OrbitConnectorPackages {
     class ToolSpec(
@@ -93,6 +96,15 @@ internal object OrbitConnectorPackages {
         )
     }
 
+    private val mijiaSpecs: List<ToolSpec> by lazy {
+        listOf(
+            ToolSpec("home", OrbitMijiaTools.HOME, false, OrbitMijiaTools.prompt, { c, t -> OrbitMijiaTools.run(c, t) }),
+            ToolSpec("control", OrbitMijiaTools.CONTROL, false, OrbitMijiaTools.controlPrompt, { c, t -> OrbitMijiaTools.runControl(c, t) }),
+            ToolSpec("control_confirm", OrbitMijiaTools.CONFIRM, true, OrbitMijiaTools.confirmPrompt, { c, t -> OrbitMijiaTools.runConfirm(c, t) },
+                OrbitMijiaTools::prepare, OrbitMijiaTools::runApproved),
+        )
+    }
+
     fun specsFor(connector: OrbitConnectorCatalog.Connector): List<ToolSpec> = when {
         connector.mail != null -> mailSpecs
         connector.id == OrbitImapBox.CONNECTOR_ID -> imapSpecs
@@ -100,13 +112,14 @@ internal object OrbitConnectorPackages {
         connector.id == OrbitWebDavBox.CONNECTOR_ID -> webdavSpecs
         connector.id == OrbitCloudflareBox.CONNECTOR_ID -> cloudflareSpecs
         connector.id == OrbitNotionBox.CONNECTOR_ID -> notionSpecs
+        connector.id == OrbitMijiaBox.CONNECTOR_ID -> mijiaSpecs
         else -> emptyList()
     }
 
     private fun connectors() = OrbitConnectorCatalog.all
 
     private val specsByCanonical: Map<String, ToolSpec> by lazy {
-        (mailSpecs + imapSpecs + githubSpecs + webdavSpecs + cloudflareSpecs + notionSpecs).associateBy { it.canonical }
+        (mailSpecs + imapSpecs + githubSpecs + webdavSpecs + cloudflareSpecs + notionSpecs + mijiaSpecs).associateBy { it.canonical }
     }
 
     fun specForCanonical(canonicalName: String?): ToolSpec? = canonicalName?.trim()?.let { specsByCanonical[it] }

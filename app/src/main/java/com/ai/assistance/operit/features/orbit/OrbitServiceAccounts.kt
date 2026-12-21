@@ -303,6 +303,32 @@ internal object OrbitServiceAccounts {
         }
     }
 
+    /**
+     * Replaces the secrets of an account whose service renewed them by itself. The account stays the
+     * same one, so its revision stays and open approval cards keep working. False when it changed or
+     * was removed since [revision].
+     */
+    suspend fun renewSecrets(
+        context: Context,
+        orbitId: String,
+        accountId: String,
+        revision: Long,
+        secrets: Map<String, String>,
+    ): Boolean {
+        require(secrets.isNotEmpty() && secrets.values.all { it.isNotEmpty() }) { "Credentials cannot be empty" }
+        return withContext(Dispatchers.IO) {
+            lock.withLock {
+                if (!isOrbitActive(context, orbitId)) return@withLock false
+                val entries = readLocked(context, orbitId).toMutableList()
+                val idx = entries.indexOfFirst { it.optString("id") == accountId }
+                if (idx < 0 || entries[idx].optLong("revision", 1L).coerceAtLeast(1L) != revision) return@withLock false
+                entries[idx].put("secrets", JSONObject(secrets))
+                writeLocked(context, orbitId, entries)
+                true
+            }
+        }
+    }
+
     /** Marks [accountId] as needing reconnection after a 401 / auth failure. */
     suspend fun markNeedsSignIn(
         context: Context,
