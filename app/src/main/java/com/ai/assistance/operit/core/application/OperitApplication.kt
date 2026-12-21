@@ -157,7 +157,9 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
         // of the upstream project the terminal module names by default.
         com.ai.assistance.operit.terminal.utils.TerminalProjectInfo.configure(
             com.ai.assistance.operit.core.config.DistributionConfig.TERMINAL_OWNER,
-            com.ai.assistance.operit.core.config.DistributionConfig.TERMINAL_REPOSITORY
+            com.ai.assistance.operit.core.config.DistributionConfig.TERMINAL_REPOSITORY,
+            // The build's own version: the browser engine rewrites the cached PackageInfo.versionName.
+            appVersion = BuildConfig.VERSION_NAME,
         )
         com.ai.assistance.operit.util.AppActivityTracker.register(this)
         com.ai.assistance.operit.features.orbit.OrbitAppLock.register(this)
