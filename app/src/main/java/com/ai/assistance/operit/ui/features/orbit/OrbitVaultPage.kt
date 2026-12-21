@@ -3,6 +3,7 @@ package com.ai.assistance.operit.ui.features.orbit
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -46,11 +47,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.text.AnnotatedString
@@ -61,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.preferences.OrbitProfile
+import com.ai.assistance.operit.features.orbit.OrbitSiteIcons
 import com.ai.assistance.operit.features.orbit.OrbitVault
 import java.text.DateFormat
 import java.util.Date
@@ -93,6 +97,15 @@ private fun OrbitVault.Entry.icon() = when (kind) {
  */
 private fun OrbitVault.Entry.searchText(): String =
     (listOf(site, OrbitVault.masked(username), envName) + apiHosts).joinToString("\n").lowercase()
+
+/** What the API key page can be narrowed to. */
+private enum class KeyFilter(val label: Int, val matches: (OrbitVault.Entry) -> Boolean) {
+    ALL(R.string.orbit_vault_filter_all, { true }),
+    TERMINAL(R.string.orbit_vault_filter_terminal, { it.envName.isNotEmpty() }),
+    NO_TERMINAL(R.string.orbit_vault_filter_no_terminal, { it.envName.isEmpty() }),
+    PACKAGE(R.string.orbit_vault_filter_package, { it.packageName.isNotEmpty() }),
+    OAUTH(R.string.orbit_oauth_login, { it.kind == OrbitVault.OAUTH }),
+}
 
 /** The vault's four tabs at the bottom, like Microsoft Authenticator. */
 internal enum class VaultTab(val icon: String, val label: Int) {
@@ -216,11 +229,17 @@ private fun VaultListTab(
     // Worked out once per load, so typing in the search box only filters (an import can bring thousands).
     val all = remember(loaded, keys) { loaded?.getOrNull()?.filter { it.kind in kinds }?.sortedByDescending { it.savedAt } }
     val searchText = remember(all) { all?.map { it.searchText() } }
-    val list = remember(all, query) {
-        query.trim().lowercase().let { q ->
-            if (q.isEmpty() || all == null || searchText == null) all
-            else all.filterIndexed { i, _ -> searchText[i].contains(q) }
-        }
+    // Kept while an entry is open. Tool package keys and OAuth logins are offered only when there are any.
+    var pickedFilter by androidx.compose.runtime.saveable.rememberSaveable(orbit.id, keys) { mutableStateOf(KeyFilter.ALL) }
+    val filters = remember(all, keys) {
+        if (!keys) emptyList()
+        else KeyFilter.entries.filter { it.ordinal <= KeyFilter.NO_TERMINAL.ordinal || all.orEmpty().any(it.matches) }
+    }
+    val filter = pickedFilter.takeIf { it in filters } ?: KeyFilter.ALL
+    val list = remember(all, query, filter) {
+        val q = query.trim().lowercase()
+        if (all == null || searchText == null || q.isEmpty() && filter == KeyFilter.ALL) all
+        else all.filterIndexed { i, entry -> filter.matches(entry) && (q.isEmpty() || searchText[i].contains(q)) }
     }
     // A new password keeps the old one, so one user can have two rows; their save time tells them apart.
     val twins = remember(all) { all.orEmpty().groupingBy { Triple(it.kind, it.site, it.username) }.eachCount() }
@@ -246,7 +265,10 @@ private fun VaultListTab(
         // The search shows once there is something to search.
         if (!all.isNullOrEmpty()) item(key = "search") {
             OrbitSearchField(query, onChange = { query = it }, stringResource(R.string.orbit_vault_search_hint),
-                Modifier.padding(bottom = 16.dp))
+                Modifier.padding(bottom = if (keys) 8.dp else 16.dp))
+        }
+        if (keys && !all.isNullOrEmpty()) item(key = "filter") {
+            KeyFilterChips(filters, filter) { pickedFilter = it }
         }
         when {
             loaded == null -> item(key = "loading") { OrbitDelayedSpinner() }
@@ -261,7 +283,7 @@ private fun VaultListTab(
             }
             list.isEmpty() -> item(key = "no_match") {
                 Text(
-                    stringResource(R.string.orbit_vault_no_match),
+                    stringResource(if (filter == KeyFilter.ALL) R.string.orbit_vault_no_match else R.string.orbit_vault_filter_no_match),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -618,6 +640,59 @@ private fun VaultIcon(name: String, size: androidx.compose.ui.unit.Dp, iconSize:
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun KeyFilterChips(filters: List<KeyFilter>, selected: KeyFilter, onSelect: (KeyFilter) -> Unit) {
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        filters.forEach { option ->
+            androidx.compose.material3.FilterChip(selected = option == selected, onClick = { onSelect(option) },
+                label = { Text(stringResource(option.label)) })
+        }
+    }
+}
+
+/**
+ * The picture in front of an entry. An API key or OAuth login shows its service's own icon, and
+ * until that is there (or when there is none) the first letter of its name.
+ */
+@Composable
+private fun EntryIcon(entry: OrbitVault.Entry, size: androidx.compose.ui.unit.Dp, iconSize: androidx.compose.ui.unit.Dp) {
+    if (entry.kind != OrbitVault.API_KEY && entry.kind != OrbitVault.OAUTH) {
+        VaultIcon(entry.icon(), size, iconSize)
+        return
+    }
+    val context = LocalContext.current
+    val hosts = remember(entry) {
+        entry.apiHosts + listOfNotNull(entry.oauth?.authorizationUrl, entry.oauth?.tokenUrl).filter { it.isNotBlank() }
+    }
+    val bitmap by produceState(OrbitSiteIcons.cached(entry.site, hosts), entry.site, hosts) {
+        value = OrbitSiteIcons.cached(entry.site, hosts) ?: OrbitSiteIcons.load(context, entry.site, hosts)
+    }
+    // The name is next to it, so it is not read out.
+    Box(Modifier.size(size).clip(CircleShape).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
+        val shown = bitmap
+        if (shown == null) {
+            TotpBadge(entry.site, size)
+        } else {
+            val image = remember(shown) { shown.asImageBitmap() }
+            // An app-style icon with its own background fills the circle; a bare logo sits on white,
+            // which sites draw it for, in the dark theme too.
+            val fills = remember(shown) {
+                val right = shown.width - 1
+                val bottom = shown.height - 1
+                shown.width >= 96 && shown.width == shown.height &&
+                    listOf(0 to 0, right to 0, 0 to bottom, right to bottom).all { (x, y) -> shown.getPixel(x, y) ushr 24 == 255 }
+            }
+            Box(Modifier.size(size).background(androidx.compose.ui.graphics.Color.White), contentAlignment = Alignment.Center) {
+                Image(image, contentDescription = null, modifier = Modifier.size(if (fills) size else size * 0.6f))
+            }
+        }
+    }
+}
+
 @Composable
 private fun VaultRow(entry: OrbitVault.Entry, orbitName: String, showTime: Boolean, onClick: () -> Unit) {
     Row(
@@ -626,7 +701,7 @@ private fun VaultRow(entry: OrbitVault.Entry, orbitName: String, showTime: Boole
             .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        VaultIcon(entry.icon(), 40.dp, 20.dp)
+        EntryIcon(entry, 40.dp, 20.dp)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(entry.site, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
@@ -751,7 +826,7 @@ internal fun OrbitVaultEntryPage(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    VaultIcon(entry.icon(), 64.dp, 28.dp)
+                    EntryIcon(entry, 64.dp, 28.dp)
                     Spacer(Modifier.height(4.dp))
                     Text(entry.site, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center)

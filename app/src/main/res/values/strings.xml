@@ -10039,6 +10039,11 @@
     <string name="orbit_access_review_desc">Orbit 自己的工具直接执行；终端、文件、浏览器等通用工具先自动审核再执行。</string>
     <string name="orbit_vault_search_hint">搜索网站、账号或密钥名称</string>
     <string name="orbit_vault_no_match">没有找到匹配的条目</string>
+    <string name="orbit_vault_filter_all">全部</string>
+    <string name="orbit_vault_filter_terminal">能在终端用</string>
+    <string name="orbit_vault_filter_no_terminal">不能在终端用</string>
+    <string name="orbit_vault_filter_package">工具包专用</string>
+    <string name="orbit_vault_filter_no_match">没有符合条件的条目，换个筛选试试。</string>
     <string name="orbit_vault_delete_title">删除这条登录信息或密钥？</string>
     <string name="orbit_vault_delete_confirm">%1$s 的这条内容会被永久删除。</string>
     <string name="orbit_section_privacy">隐私与数据</string>
