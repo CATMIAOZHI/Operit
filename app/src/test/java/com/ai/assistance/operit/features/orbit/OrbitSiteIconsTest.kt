@@ -21,6 +21,15 @@ class OrbitSiteIconsTest {
     }
 
     @Test
+    fun loginsAndTwoStepIssuersFindTheirWebsite() {
+        assertEquals("github.com", OrbitSiteIcons.websiteOf("", listOf("gist.github.com")))
+        assertEquals("aws.amazon.com", OrbitSiteIcons.websiteOf("Amazon Web Services", emptyList()))
+        assertEquals("microsoft.com", OrbitSiteIcons.websiteOf("Microsoft", emptyList()))
+        assertNull(OrbitSiteIcons.websiteOf("", listOf("192.168.1.1")))
+        assertNull(OrbitSiteIcons.websiteOf("", listOf("github.local")))
+    }
+
+    @Test
     fun nothingPublicMeansNoWebsite() {
         assertNull(OrbitSiteIcons.websiteOf("我的服务", listOf("192.168.1.5", "nas.lan", "localhost", "[::1]")))
         assertNull(OrbitSiteIcons.websiteOf("Slackware", emptyList()))

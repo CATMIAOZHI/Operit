@@ -10064,6 +10064,8 @@
     <string name="orbit_access_review_desc">Orbit\'s own tools run right away; general tools like terminal, files and browser get a quick automatic review first.</string>
     <string name="orbit_vault_search_hint">Search sites, accounts or key names</string>
     <string name="orbit_vault_no_match">No matching entries</string>
+    <string name="orbit_vault_filter_current">Filter: %1$s</string>
+    <string name="orbit_vault_filter_clear">Clear filter</string>
     <string name="orbit_vault_filter_all">All</string>
     <string name="orbit_vault_filter_terminal">Usable in the terminal</string>
     <string name="orbit_vault_filter_no_terminal">Not in the terminal</string>

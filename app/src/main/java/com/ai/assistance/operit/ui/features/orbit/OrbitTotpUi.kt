@@ -273,7 +273,7 @@ internal fun OrbitTotpTab(
                                 .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            TotpBadge(entry.site)
+                            EntryIcon(entry)
                             Spacer(Modifier.width(14.dp))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
