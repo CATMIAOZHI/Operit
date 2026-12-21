@@ -1972,20 +1972,26 @@ internal fun StandardBrowserSessionTools.pageError(
     /** False when the page was just too slow to answer: the last snapshot is shown instead of a new one. */
     liveSnapshot: Boolean = true
 ): ToolResult {
+    // One action of browser:act: the batch shows the page once, at its end.
+    if (StandardBrowserSessionTools.inActStep()) {
+        return ToolResult(toolName = toolName, success = false, result = StringResultData(message), error = message)
+    }
     // The error comes first; the page follows for context, its snapshot kept to one section's
     // length. If reading the page fails, the original error still goes back.
     val rendered =
         session?.let {
             try {
+                // Read before the page section, so the Page ID shown is this reading's.
+                val snapshot =
+                    if (liveSnapshot) inlineOrSaved(replySnapshotText(it), "snapshot", "yaml")
+                    else it.lastSnapshot?.let { last ->
+                        inlineOrSaved("# From the last snapshot, taken earlier\n" + last.yaml, "snapshot", "yaml")
+                    }
                 buildBrowserResponse(error = message) + "\n\n" +
                     buildBrowserResponse(
                         openTabs = renderOpenTabs(),
                         pageState = renderPageState(it),
-                        snapshot =
-                            if (liveSnapshot) inlineOrSaved(replySnapshotText(it), "snapshot", "yaml")
-                            else it.lastSnapshot?.let { last ->
-                                inlineOrSaved("# From the last snapshot, taken earlier\n" + last.yaml, "snapshot", "yaml")
-                            },
+                        snapshot = snapshot,
                         modalState = renderModalState(it),
                     )
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -2083,6 +2089,7 @@ internal fun StandardBrowserSessionTools.renderPageState(session: BrowserToolSes
     return buildString {
         appendLine("- Title: ${session.pageTitle.ifBlank { "about:blank" }}")
         appendLine("- URL: ${session.currentUrl.ifBlank { "about:blank" }}")
+        browserPageId(session)?.let { appendLine("- Page ID: $it (for browser:act)") }
         appendLine("- Loading: ${if (session.isLoading) "yes" else "no"}")
         appendLine("- Can go back: ${if (session.canGoBack) "yes" else "no"}")
         appendLine("- Can go forward: ${if (session.canGoForward) "yes" else "no"}")
@@ -2096,6 +2103,25 @@ internal fun StandardBrowserSessionTools.renderPageState(session: BrowserToolSes
         append("- Viewport: ${viewport.first}x${viewport.second}")
     }
 }
+
+/**
+ * The id browser:act takes for the page now open in [session]: the tab, the page's count in it, and
+ * its latest snapshot. Only that snapshot's id is accepted, and only once ([browserPageIdGeneration]),
+ * so a call sent again, or rewritten while it streamed, never acts twice. None while the latest
+ * snapshot is of an earlier page or its id was used: a new snapshot gives one.
+ */
+internal fun browserPageId(session: BrowserToolSession): String? {
+    val snapshot = session.lastSnapshot?.takeIf {
+        it.sessionId == session.id && it.pageStarts == session.pageStarts && it.generation > session.actUsedGeneration
+    } ?: return null
+    return "${browserTabTag(session.id)}.${snapshot.pageStarts}.${snapshot.generation}"
+}
+
+/** The snapshot [pageId] names when it is [session]'s current, unused Page ID; null otherwise. */
+internal fun browserPageIdGeneration(session: BrowserToolSession, pageId: String): Long? =
+    browserPageId(session)?.takeIf { it == pageId }?.substringAfterLast('.')?.toLongOrNull()
+
+private fun browserTabTag(sessionId: String): String = Integer.toString(sessionId.hashCode() and 0xfffff, 36)
 
 internal fun StandardBrowserSessionTools.locatorExpressionForElement(
     session: BrowserToolSession,
@@ -2467,6 +2493,127 @@ internal fun StandardBrowserSessionTools.typeIntoElementByRef(
                 }
             }
             return "Typed " + textValue.length + " character(s).";
+        })()
+        """.trimIndent()
+    return extractAsyncJsValue(
+        evaluateJavascriptAsync(
+            page,
+            expression,
+            StandardBrowserSessionTools.DEFAULT_TIMEOUT_MS.coerceAtLeast(12_000L)
+        )
+    )
+}
+
+/**
+ * Fills a two-step verification code into the page: into the box at [ref], or into the code box the
+ * page has (one box, or one box per digit) when [ref] is null. The page must be one of [sites] over
+ * https, checked against the live document in the same script. Returns how many boxes it filled.
+ */
+internal fun StandardBrowserSessionTools.fillOtpCode(
+    page: BrowserPage,
+    ref: String?,
+    code: String,
+    sites: List<String>,
+    submit: Boolean,
+): String {
+    val expression =
+        """
+        (async function() {
+            ${playwrightLikeInputRuntimeJs()}
+            ${browserRefResolverScript()}
+            const sites = ${JSONArray(sites.map { it.lowercase().removePrefix("www.") }).toString()};
+            const siteOk = function(loc) {
+                if (!loc || loc.protocol !== "https:") return false;
+                const host = String(loc.hostname || "").toLowerCase().replace(/^www\./, "");
+                return sites.some(function(s) { return host === s || host.endsWith("." + s); });
+            };
+            if (document.readyState === "loading" || !siteOk(location)) throw new Error("wrong_site");
+            const code = ${quoteJs(code)};
+            const inputOf = function(el) {
+                const view = el && el.ownerDocument && el.ownerDocument.defaultView;
+                return !!view && el instanceof view.HTMLInputElement &&
+                    ["", "text", "tel", "number", "password"].indexOf(String(el.type || "").toLowerCase()) >= 0;
+            };
+            const usable = function(el) {
+                if (!inputOf(el) || el.disabled || el.readOnly) return false;
+                const r = el.getBoundingClientRect();
+                const s = getComputedStyle(el);
+                return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none";
+            };
+            const single = function(el) { return el.maxLength === 1; };
+            // A code split into one box per digit: the closest part of the page around [box] (a few levels up,
+            // never past a form) that holds exactly one box per digit.
+            const groupOf = function(box, all) {
+                let scope = box.parentElement;
+                for (let level = 0; scope && level < 4; level++) {
+                    const inside = all.filter(function(el) { return single(el) && scope.contains(el); });
+                    if (inside.length === code.length) return { scope: scope, boxes: inside };
+                    if (inside.length > code.length || scope.tagName === "FORM") return null;
+                    scope = scope.parentElement;
+                }
+                return null;
+            };
+            const all = Array.from(document.querySelectorAll("input")).filter(usable);
+            let boxes = null;
+            const refValue = ${if (ref == null) "null" else quoteJs(ref)};
+            if (refValue !== null) {
+                const resolved = __operitResolveRef(refValue);
+                const target = resolved ? resolved.element : null;
+                if (!target) throw new Error("ref_not_found");
+                if (!inputOf(target)) throw new Error("not_input");
+                const own = target.ownerDocument && target.ownerDocument.defaultView ? target.ownerDocument.defaultView.location : null;
+                if (!siteOk(own)) throw new Error("wrong_site");
+                if (single(target)) {
+                    const group = groupOf(target, all.indexOf(target) >= 0 ? all : all.concat([target]));
+                    if (!group) throw new Error("no_field");
+                    boxes = group.boxes;
+                } else boxes = [target];
+            } else {
+                const hint = function(el) {
+                    const label = el.labels && el.labels[0] ? el.labels[0].textContent : "";
+                    return [el.name, el.id, el.placeholder, el.getAttribute("aria-label"), label].join(" ").toLowerCase();
+                };
+                const strong = /otp|totp|2fa|mfa|one.?time|two.?factor|authenticat|verif|passcode|security.?code|验证码|驗證碼|动态码|動態碼|认证码|校验码/;
+                const marked = function(el) { return String(el.autocomplete || "").toLowerCase().indexOf("one-time-code") >= 0; };
+                // Each group of one box per digit, once.
+                const groups = [];
+                all.filter(single).forEach(function(el) {
+                    const group = groupOf(el, all);
+                    if (group && groups.every(function(g) { return g.scope !== group.scope; })) groups.push(group);
+                });
+                const pick = function(list) {
+                    if (list.length > 1) throw new Error("ambiguous");
+                    return list.length === 1 ? list[0] : null;
+                };
+                // Clearest first: boxes the page marks as a one-time code, then split boxes, then boxes named like a code.
+                const markedSingles = all.filter(function(el) { return marked(el) && !single(el); });
+                const markedGroups = groups.filter(function(g) { return g.boxes.some(marked); });
+                const found =
+                    pick(markedGroups.map(function(g) { return g.boxes; }).concat(markedSingles.map(function(el) { return [el]; }))) ||
+                    pick(groups.map(function(g) { return g.boxes; })) ||
+                    pick(all.filter(function(el) { return !single(el) && strong.test(hint(el)); }).map(function(el) { return [el]; })) ||
+                    pick(all.filter(function(el) {
+                        return !single(el) && /\bcode\b|token/.test(hint(el)) && String(el.type || "").toLowerCase() !== "password";
+                    }).map(function(el) { return [el]; }));
+                boxes = found;
+                if (!boxes) throw new Error("no_field");
+            }
+            // Marked so later page snapshots leave the digits out, like a password box.
+            boxes.forEach(function(el) { try { el.setAttribute("data-operit-vault", "1"); } catch (_) {} });
+            if (boxes.length === 1) {
+                const result = __operitPw.completeFill(boxes[0], code);
+                if (result !== "done") throw new Error(String(result));
+            } else {
+                for (let i = 0; i < boxes.length; i++) {
+                    const result = __operitPw.completeFill(boxes[i], code.charAt(i));
+                    if (result !== "done") throw new Error(String(result));
+                }
+            }
+            if (${if (submit) "true" else "false"}) {
+                const result = __operitPw.pressEnter(boxes[boxes.length - 1]);
+                if (result !== "done") throw new Error(String(result));
+            }
+            return String(boxes.length);
         })()
         """.trimIndent()
     return extractAsyncJsValue(

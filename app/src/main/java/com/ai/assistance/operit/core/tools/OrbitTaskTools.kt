@@ -15,7 +15,7 @@ internal object OrbitTaskTools {
         parametersStructured = listOf(
             ToolParameterSchema("action", description = "create/list/detail/update/pause/resume/cancel/run/dry_run/pending（列出在等用户答复、等核实、或最近一次运行失败的任务；waiting_for 是在等什么或失败原因，unverified_actions 是还没核实结果的操作）"),
             ToolParameterSchema("kind", description = "ASSIST（默认；填了 watch 或 script 时默认 WATCH）：使用现有工具推进事情；URL_CHANGE：网页变化预检查；WATCH：盯通知、短信、日历、阅读或脚本；GEOFENCE：进入/离开地点时唤醒，需 location", required = false),
-            ToolParameterSchema("location", description = "GEOFENCE 地点 JSON：{\"name\":\"家\",\"latitude\":31.2,\"longitude\":121.4,\"radius\":200,\"transition\":\"ENTER\"}。坐标用 WGS84，不直接用地图 GCJ02/BD09。或用 {\"name\":\"家\",\"current\":true,\"radius\":200,\"transition\":\"EXIT\"} 取当前位置。radius 100-10000米，默认200；ENTER进入/EXIT离开。ONCE一次（默认）/INTERVAL每次，不填 run_at；update 传完整 location。后台监测需要精准位置和始终允许定位", required = false),
+            ToolParameterSchema("location", description = "GEOFENCE 地点 JSON：{\"name\":\"家\",\"latitude\":31.2,\"longitude\":121.4,\"radius\":200,\"transition\":\"ENTER\"}。坐标用 WGS84，不直接用地图 GCJ02/BD09。或用 {\"name\":\"家\",\"current\":true,\"radius\":200,\"transition\":\"EXIT\"} 取当前位置。radius 100-10000米，默认200；ENTER进入/EXIT离开。ONCE一次（默认）/INTERVAL每次，不填 run_at；update 传完整 location。创建或恢复时人已在地点内只算起点，不算到达。后台监测需要精准位置和始终允许定位", required = false),
             ToolParameterSchema("watch", description = "WATCH 必填：notifications（建任务以后、每次上次检查以后新来的通知，用户已经划掉的也算；没有新的不叫醒你，notify_policy=ALWAYS 时除外）或 notifications:包名,包名（包名不确定先用 orbit_device notifications.apps 查），后面可加 ?match=词 只看含这些词的（空格=都要有，|=任一个，如 notifications:com.tencent.mm?match=快递|取件码），&skip=词 去掉含其中任一个词的（只用 skip 时写 ?skip=广告|推广）；只有命中的通知会交给你，只盯某件事时尽量加 match；sms 或 sms:发件人；calendar 或 calendar:天数（1-30，默认7）；reading（跟着正开着的书）或 reading@ 接 orbit_reading where/books 返回的 book_id 原样照抄（只管这一本，同时读几本就每本一个，如 reading@https://www.example.com/book/123）；章数写在 @ 前，如 reading:30 或 reading:30@https://www.example.com/book/123（阅读 App 伴读，默认提前准备 20 章段评，少于一半时叫醒你补满，2-50，见 docs/reading.md）；script（同时填 script）", required = false),
             ToolParameterSchema("script", description = "watch=script 时脚本全文，最多8000字符，语言看 language。没有系统沙箱：只读，不改文件、不下单、不上传私人数据，密码和密钥不写进脚本（用 vault_proxy/vault_env）。" +
                 "sh：在手机 shell 跑，沿用 Orbit 当前的 shell 权限（含 root/Shizuku），25秒超时；每轮以 silent \"理由\" '{\"数据\":1}' 或 wake \"理由\" '{}' 结束。" +
@@ -46,7 +46,7 @@ internal object OrbitTaskTools {
             ToolParameterSchema("interval_minutes", "integer", "检查间隔，15到10080分钟，默认60", false),
             ToolParameterSchema("notify_policy", description = "CHANGES 仅有价值变化时通知，ALWAYS 每次汇报，DIGEST 每日汇总有价值的结果", required = false),
             ToolParameterSchema("use_subagent", "boolean", "可选，默认 false：到点在聊天里叫醒你本人处理（提醒、问候、几步就能做完的事）。true：到点由后台子代理去做，做完把结果交回给你，再由你决定怎么告诉用户；适合步骤多、耗时长、不需要聊天上下文的活（如批量审查、长时间整理）", false),
-            ToolParameterSchema("model", description = "只对 use_subagent=true 的后台任务有用：main 主模型、assistant 辅助模型、default 默认（辅助模型）。在聊天里叫醒你的任务用那个聊天当前选的模型，不填这项（填了也不用）。create 不填用 default；update 不填保留。Only for use_subagent=true background runs: main/assistant/default (assistant). Tasks that wake you in a chat use that chat's current model and ignore this. Returns effective_model with the actual model.", required = false),
+            ToolParameterSchema("model", description = "只对 use_subagent=true 的后台任务有用：main 主模型、assistant 辅助模型、default 默认（辅助模型）；用户指定了就按用户的。在聊天里叫醒你的任务用那个聊天当前选的模型，不填这项（填了也不用）。create 不填用 default；update 不填保留。设了或改了以后，按返回的 effective_model 告诉用户实际用的模型；有 model_error 就请用户到设置→模型重新选。Only for use_subagent=true background runs: main/assistant/default (assistant); the user's choice comes first. Tasks that wake you in a chat use that chat's current model and ignore this. After setting it, tell the user the actual model from the returned effective_model; on model_error ask them to choose again in Settings → Models.", required = false),
             ToolParameterSchema("timeout_minutes", "integer", "use_subagent=true 时子代理单次运行时限，1到1440分钟（最多24小时），不填默认60分钟；超时会停下并暂停任务（夜间对齐复盘固定120分钟，超时会保留进度、下次接着读）", false),
             ToolParameterSchema("chat_id", description = "可选：任务在哪个聊天叫醒你、结果发到哪个聊天，用 orbit_chat list 的 chat_id（主聊天或没归档的侧聊；weixin=true 的微信频道不能指定或移入）。create 不填就用安排它的聊天（在微信频道里安排的也回到微信频道；在后台任务里安排的，跟那个任务用同一个聊天；都对不上就用主聊天）。后台任务里没有 orbit_chat，就不填或用已知的 chat_id；update 时 chat_id 要单独一次（只带 action、task_id、chat_id），把任务移过去：以后它的消息和还没发出的结果都发到新聊天，已经开始的那一次可能在原聊天收尾。在等用户回复的任务也能移。「动态更新」「每日点子」等你自己的后台任务不能移", required = false),
         ),
@@ -626,6 +626,7 @@ internal object OrbitTaskTools {
         val env = ids("vault_env", keep?.env.orEmpty()).onEach { id ->
             val e = entry("vault_env", id)
             require(python) { "vault_env only works with language=python; sh hooks can use vault_proxy" }
+            OrbitVault.requireUsable(e)
             require((e.kind == OrbitVault.API_KEY || e.kind == OrbitVault.LOGIN) && e.envName.isNotEmpty() &&
                 e.secret.length >= OrbitVault.MIN_ENV_SECRET) {
                 "vault_env: the user has not allowed ${e.site} in the terminal; use vault_proxy, " +

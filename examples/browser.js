@@ -25,6 +25,14 @@
             ]
         },
         {
+            "name": "act",
+            "description": { "zh": "在同一页面按顺序执行多个动作（最多 20 个），最后只返回一次页面。动作边写边执行：每写完一个就执行一个，不必等整串写完。只合并当前快照里已经看得到的目标；会打开新页面或新内容的动作放最后，之后先看页面再决定。换页、刷新、换标签页、弹出对话框、某个动作失败或用户发来新消息时，剩下的动作不再执行；已执行的不要重复。", "en": "Run several actions on one page in order (up to 20) and get the page back once at the end. Actions run as they are written: each one as soon as it is complete. Batch only targets already in the current snapshot; put an action that opens a new page or new content last, then look at the page before deciding more. Going to another page, a reload, another tab, a dialog, a failed action or a new message from the user stops the remaining actions; do not repeat the ones that ran." },
+            "parameters": [
+                { "name": "page_id", "description": { "zh": "最新浏览器回复里的 Page ID，写在 actions 前面。每个只能用一次；回复里没有 Page ID 时先调用 browser:snapshot。", "en": "The Page ID from the latest browser reply; write it before actions. Each one works once; when a reply shows none, call browser:snapshot first." }, "type": "string", "required": true },
+                { "name": "actions", "description": { "zh": "动作对象数组，字段和对应单个工具相同：click（ref 或 selector，可加 button、doubleClick）、type（ref、text，可加 submit、slowly）、select_option（ref、value，一次选一个值）、press_key（key）、hover（ref）、wait_for（time、text、textGone、selector、state、timeout，time 加 timeout 合计最多 30 秒）。例如 [{\"action\":\"type\",\"ref\":\"e12\",\"text\":\"北京\"},{\"action\":\"click\",\"ref\":\"e15\"}]", "en": "Array of action objects with the same fields as the single tools: click (ref or selector, optional button, doubleClick), type (ref, text, optional submit, slowly), select_option (ref, value: one value), press_key (key), hover (ref), wait_for (time, text, textGone, selector, state, timeout; time plus timeout at most 30 seconds). Example: [{\"action\":\"type\",\"ref\":\"e12\",\"text\":\"Beijing\"},{\"action\":\"click\",\"ref\":\"e15\"}]" }, "type": "array", "required": true }
+            ]
+        },
+        {
             "name": "close",
             "description": { "zh": "关闭当前 tab。", "en": "Close the current tab." },
             "parameters": []
@@ -244,6 +252,7 @@ const MAX_INLINE_BROWSER_TEXT_CHARS = 24000;
 const MAX_INLINE_BROWSER_SECTION_CHARS = 6000;
 const TOOL_NAMES = [
     "click",
+    "act",
     "close",
     "close_all",
     "console_messages",
@@ -557,7 +566,13 @@ async function tabs(params) {
 async function browserMain() {
     return "Browser package ready: " + TOOL_NAMES.join(", ");
 }
+// The app runs act itself, keeping the turn's identity and starting actions while they are written;
+// this script never receives it.
+function act() {
+    throw new Error("browser:act runs in the app itself; this package copy cannot run it.");
+}
 exports.click = click;
+exports.act = act;
 exports.close = close;
 exports.close_all = close_all;
 exports.console_messages = console_messages;

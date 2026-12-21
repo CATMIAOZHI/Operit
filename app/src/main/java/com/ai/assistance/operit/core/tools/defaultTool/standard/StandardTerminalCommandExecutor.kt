@@ -144,6 +144,42 @@ class StandardTerminalCommandExecutor(private val context: Context) {
             if (!open) sessionOwners.remove(sessionId)
             return open
         }
+
+        /**
+         * Sessions whose start failed and whose shell had not exited yet when it gave up, by the
+         * chat that asked for them: nothing else would end them, so restarting that chat's Orbit does.
+         */
+        private val stuckSessions = ConcurrentHashMap<String, String>()
+
+        /**
+         * Restarting an Orbit: stops the terminal runs its chats ([owned]) started and closes the
+         * sessions they made, stuck starts included. The next call opens a fresh session. True once
+         * every run ended and every session's shell exited in time.
+         */
+        suspend fun resetOwned(context: Context, owned: (String) -> Boolean): Boolean = coroutineScope {
+            // Runs and sessions together: a run may only end once its session's shell is gone.
+            val runs = async { taskRegistry.cancelOwned(owned) }
+            val terminal = Terminal.getInstance(context)
+            // The one started ahead goes too: the next call starts from a fresh shell.
+            terminal.dropSpareSession()
+            val sessions = (sessionOwners.entries + stuckSessions.entries)
+                .filter { owned(it.value) }.map { it.key }.distinct()
+            var closed = true
+            for (id in sessions) {
+                // One the user took over is theirs now and stays open.
+                when (terminal.closeSessionUnlessAttachedAndAwait(id, 5_000L)) {
+                    true -> { forget(id); stuckSessions.remove(id) }
+                    false -> {
+                        closed = false
+                        AppLogger.w("TerminalCommandExecutor", "Session $id did not exit in time while restarting its Orbit")
+                    }
+                    null -> { forget(id); stuckSessions.remove(id) }
+                }
+            }
+            val runsEnded = runs.await()
+            if (!runsEnded) AppLogger.w("TerminalCommandExecutor", "Terminal runs did not end in time while restarting their Orbit")
+            runsEnded && closed
+        }
     }
 
     /**
@@ -189,7 +225,9 @@ class StandardTerminalCommandExecutor(private val context: Context) {
             ) "queued" else result.status
             // A finished command's output already holds what the screen showed; repeating it doubles the result.
             // Not when the screen shows a full-screen program: that picture never reaches the output.
-            val finished = status in setOf("completed", "failed", "cancelled", "timed_out") &&
+            // Nor after a timeout or cancel: the run's last line (a prompt waiting for input) may be
+            // only on the screen.
+            val finished = status in setOf("completed", "failed") &&
                 result.output.isNotBlank() && !result.screenFullscreen
             ToolResult(tool.name, true, TerminalTaskResultData(
                 result.runId, result.sessionId, status, result.output,
@@ -235,7 +273,7 @@ class StandardTerminalCommandExecutor(private val context: Context) {
                 // 修正：直接检查 Terminal 单例中是否已存在同名会话，而不是依赖本地缓存
                 // A quiet close that runs meanwhile either finished (look again) or now sees the use and leaves it.
                 val existingSession = if (oneRun) null else terminal.terminalState.value.sessions.firstOrNull {
-                    it.title == sessionName && it.automation && !it.commandLifecycle.closed &&
+                    it.title == sessionName && it.automation && !it.spare && !it.commandLifecycle.closed &&
                         (!existingOnly || chatId == null || sessionOwners[it.id] == chatId) && takeForUse(it)
                 }
                 if (existingSession != null) {
@@ -282,6 +320,11 @@ class StandardTerminalCommandExecutor(private val context: Context) {
                     )
                 )
             } catch (e: Exception) {
+                // A start that gave up with its shell still running: remembered for the chat's Orbit to end.
+                (e as? com.ai.assistance.operit.terminal.TerminalSessionCleanupPendingException)?.let { stuck ->
+                    com.ai.assistance.operit.api.chat.enhance.ToolExecutionManager.currentToolRuntimeContext()
+                        ?.callerChatId?.takeIf { it.isNotBlank() }?.let { stuckSessions[stuck.sessionId] = it }
+                }
                 AppLogger.e(TAG, "创建或获取终端会话时出错", e)
                 ToolResult(
                     toolName = tool.name,
@@ -480,6 +523,27 @@ class StandardTerminalCommandExecutor(private val context: Context) {
 
                         val chunk = event.outputChunk
                         if (chunk.isEmpty()) {
+                            // A line that may be asking for input is not output yet: passed on as it
+                            // was when this command's output paused there, not kept.
+                            val prompt = event.inputPrompt
+                            if (prompt != null) {
+                                emit(
+                                    ToolResult(
+                                        toolName = tool.name,
+                                        success = true,
+                                        result = TerminalStreamEventData(
+                                            type = "prompt",
+                                            command = command,
+                                            sessionId = sessionId,
+                                            chunk = prompt,
+                                            chunkIndex = chunkIndex,
+                                            receivedChars = output.total.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                                        ),
+                                        error = ""
+                                    )
+                                )
+                                chunkIndex += 1
+                            }
                             return@collect
                         }
 

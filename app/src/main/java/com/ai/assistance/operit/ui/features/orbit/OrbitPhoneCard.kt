@@ -20,10 +20,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,10 +52,14 @@ import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
@@ -143,6 +150,7 @@ private fun PhoneScreenCard(
     val status = when {
         screen == null -> stringResource(R.string.orbit_phone_card_closed)
         screen.control == PhoneBackgroundControl.Control.USER -> stringResource(R.string.orbit_browser_watch_yours)
+        screen.control == PhoneBackgroundControl.Control.WAITING && screen.doneAt != null -> stringResource(R.string.orbit_phone_watch_taking)
         screen.control == PhoneBackgroundControl.Control.WAITING -> stringResource(R.string.orbit_browser_watch_waiting, name)
         screen.doneAt != null -> stringResource(R.string.orbit_phone_card_done, name)
         else -> stringResource(R.string.orbit_phone_card_working, name)
@@ -197,9 +205,9 @@ private fun PhoneScreenCard(
 }
 
 /**
- * The background screen in full: the user watches; after "Take over" their touches go to it,
- * and only "Hand back" returns it to Orbit. Closing the view keeps control with the user: the
- * chat card shows it and opens the view again.
+ * The background screen in full, laid out like Orbit's browser: the user watches; after "Control"
+ * their touches go to it (a finished screen too), and only "Hand back" returns it to Orbit.
+ * Closing the view keeps control with the user: the chat card shows it and opens the view again.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -252,25 +260,45 @@ internal fun OrbitPhoneWatchHost() {
     ) {
         Surface(Modifier.fillMaxSize(), color = colors.background) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { PhoneBackgroundControl.watch(null) }) {
-                        Icon(Icons.Outlined.Close, stringResource(R.string.orbit_browser_watch_close))
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val closeLabel = stringResource(R.string.orbit_browser_watch_close)
+                    Surface(
+                        onClick = { PhoneBackgroundControl.watch(null) },
+                        shape = CircleShape,
+                        color = colors.surfaceVariant,
+                        modifier = Modifier.size(48.dp).semantics { contentDescription = closeLabel },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Filled.Close, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(26.dp))
+                        }
                     }
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(screen.appLabel.ifBlank { stringResource(R.string.orbit_phone_card_title) },
-                            style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Column(Modifier.weight(1f).padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            when (screen.control) {
-                                PhoneBackgroundControl.Control.USER -> stringResource(R.string.orbit_browser_watch_yours)
-                                PhoneBackgroundControl.Control.WAITING -> stringResource(R.string.orbit_browser_watch_waiting, name)
-                                PhoneBackgroundControl.Control.AI -> if (screen.doneAt != null) stringResource(R.string.orbit_phone_card_done, name)
-                                    else stringResource(R.string.orbit_phone_watch_hint)
-                            },
-                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                            stringResource(when {
+                                screen.control == PhoneBackgroundControl.Control.USER -> R.string.orbit_browser_watch_yours
+                                screen.doneAt != null -> R.string.orbit_browser_watch_finished
+                                else -> R.string.orbit_browser_watch_working
+                            }),
+                            color = colors.onBackground, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            screen.appLabel.replace(sanitizePhoneLabel, " ").trim().ifBlank { stringResource(R.string.orbit_phone_card_title) },
+                            color = colors.onSurfaceVariant, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Spacer(Modifier.width(48.dp))
+                    Spacer(Modifier.size(48.dp))
+                }
+                // Once the user drives the screen, they get its back key, where the browser has its own.
+                if (screen.control == PhoneBackgroundControl.Control.USER) {
+                    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = { scope.launch { PhoneBackgroundControl.userInput(id) { target -> ShowerController.key(target, KeyEvent.KEYCODE_BACK) } } },
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.orbit_phone_watch_back), Modifier.size(22.dp))
+                        }
+                    }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
                     Box(
@@ -297,23 +325,31 @@ internal fun OrbitPhoneWatchHost() {
                         )
                     }
                 }
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    when (screen.control) {
-                        PhoneBackgroundControl.Control.USER -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            WatchButton(stringResource(R.string.orbit_phone_watch_back), primary = false, modifier = Modifier.weight(1f)) {
-                                scope.launch { PhoneBackgroundControl.userInput(id) { target -> ShowerController.key(target, KeyEvent.KEYCODE_BACK) } }
-                            }
-                            WatchButton(stringResource(R.string.orbit_browser_watch_hand_back, name), primary = true, modifier = Modifier.weight(2f)) {
-                                PhoneBackgroundControl.handBack(screen.id)
-                            }
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    val waiting = screen.control == PhoneBackgroundControl.Control.WAITING
+                    WatchButton(
+                        when {
+                            screen.control == PhoneBackgroundControl.Control.USER -> stringResource(R.string.orbit_browser_watch_hand_back, name)
+                            screen.control == PhoneBackgroundControl.Control.AI -> stringResource(R.string.orbit_phone_watch_take_over)
+                            // A finished screen has no call in flight to wait for: it is only a moment.
+                            screen.doneAt != null -> stringResource(R.string.orbit_phone_watch_taking)
+                            else -> stringResource(R.string.orbit_browser_watch_waiting, name)
+                        },
+                        primary = true, busy = waiting,
+                    ) {
+                        when (screen.control) {
+                            PhoneBackgroundControl.Control.USER -> PhoneBackgroundControl.handBack(screen.id)
+                            PhoneBackgroundControl.Control.AI -> PhoneBackgroundControl.takeOver(screen.id)
+                            PhoneBackgroundControl.Control.WAITING -> Unit
                         }
-                        PhoneBackgroundControl.Control.WAITING -> Unit
-                        PhoneBackgroundControl.Control.AI -> if (screen.doneAt == null)
-                            WatchButton(stringResource(R.string.orbit_browser_handoff_take), primary = true, modifier = Modifier.fillMaxWidth()) {
-                                PhoneBackgroundControl.takeOver(screen.id)
-                            }
                     }
-                    WatchButton(stringResource(R.string.orbit_browser_watch_stop), primary = false, modifier = Modifier.fillMaxWidth()) {
+                    WatchButton(
+                        stringResource(if (screen.doneAt != null) R.string.orbit_phone_watch_close_screen else R.string.orbit_browser_watch_stop),
+                        primary = false, busy = false,
+                    ) {
                         PhoneBackgroundControl.stopByUser(screen.id)
                     }
                 }
@@ -323,17 +359,22 @@ internal fun OrbitPhoneWatchHost() {
 }
 
 @Composable
-private fun WatchButton(text: String, primary: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun WatchButton(text: String, primary: Boolean, busy: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val textColor = if (primary) colors.onPrimary else colors.onSurfaceVariant
     Surface(
         onClick = onClick,
+        enabled = !busy,
         shape = RoundedCornerShape(50),
         color = if (primary) colors.primary else colors.surfaceVariant,
-        modifier = modifier.height(52.dp),
+        modifier = Modifier.fillMaxWidth().height(54.dp),
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(text, style = MaterialTheme.typography.titleSmall, color = if (primary) colors.onPrimary else colors.onSurface,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            if (busy) {
+                CircularProgressIndicator(Modifier.size(18.dp), color = textColor, strokeWidth = 2.dp)
+                Spacer(Modifier.size(10.dp))
+            }
+            Text(text, color = textColor, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

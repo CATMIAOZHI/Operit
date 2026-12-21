@@ -213,8 +213,8 @@ android {
         targetSdk = 34
         // Every stable release increments versionCode by one, including a baseline update.
         // Stable and dev must agree; see docs/agent/dev-to-main-promotion.md.
-        versionCode = 100225
-        versionName = "1.12.2-ry.45"
+        versionCode = 100226
+        versionName = "1.12.2-ry.46"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -438,6 +438,8 @@ dependencies {
     implementation("androidx.a2ui:a2ui-engine:1.0.0-alpha01")
     implementation("androidx.compose.material3:material3-a2ui:1.0.0-alpha01")
     implementation(project(":chat-parser"))
+    // Orbit as the phone's password and passkey provider (Android 14+ Credential Manager).
+    implementation("androidx.credentials:credentials:1.6.0")
     implementation(project(":chat-storage"))
     implementation(project(":memory-storage"))
     val objectBoxTestPlatform = when {
@@ -474,6 +476,9 @@ dependencies {
     implementation(libs.mlkit.text.korean)
     
     implementation(libs.zxing.core)
+    implementation(libs.camerax.camera2)
+    implementation(libs.camerax.lifecycle)
+    implementation(libs.camerax.view)
     
     // diff
     implementation(libs.java.diff.utils)

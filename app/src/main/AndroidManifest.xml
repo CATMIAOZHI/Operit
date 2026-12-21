@@ -385,6 +385,50 @@
             android:exported="false"
             android:process=":proxy" />
 
+        <!-- Orbit as the phone's password and passkey provider: Credential Manager (Android 14+) and autofill. -->
+        <service
+            android:name=".features.orbit.credentials.OrbitCredentialProviderService"
+            android:enabled="@bool/orbit_credential_provider_enabled"
+            android:exported="true"
+            android:label="@string/orbit_credential_service_label"
+            android:icon="@mipmap/ic_launcher"
+            android:permission="android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.credentials.CredentialProviderService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.credentials.provider"
+                android:resource="@xml/orbit_credential_provider" />
+        </service>
+        <activity
+            android:name=".features.orbit.credentials.OrbitCredentialActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <service
+            android:name=".features.orbit.credentials.OrbitAutofillService"
+            android:enabled="@bool/orbit_autofill_enabled"
+            android:exported="true"
+            android:label="@string/orbit_credential_service_label"
+            android:permission="android.permission.BIND_AUTOFILL_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.autofill.AutofillService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.autofill"
+                android:resource="@xml/orbit_autofill_service" />
+        </service>
+        <activity
+            android:name=".features.orbit.credentials.OrbitAutofillActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity
+            android:name=".features.orbit.credentials.OrbitAutofillTrustActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <activity
             android:name=".ui.recovery.DataRecoveryActivity"
             android:exported="true"

@@ -356,6 +356,36 @@ public class Main {
         return DisplayCapture.captureDisplay(displayId);
     }
 
+    /** A pipe the app reads [bytes] from; written on a thread of its own, since a pipe holds only a little. */
+    private static android.os.ParcelFileDescriptor pipeOf(final byte[] bytes, String name) {
+        final android.os.ParcelFileDescriptor[] pipe;
+        try {
+            pipe = android.os.ParcelFileDescriptor.createPipe();
+        } catch (IOException e) {
+            logToFile(name + ": createPipe failed: " + e.getMessage(), e);
+            return null;
+        }
+        Thread writer = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                java.io.OutputStream out = new android.os.ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]);
+                try {
+                    out.write(bytes);
+                } catch (IOException e) {
+                    logToFile("pipe write ended early: " + e.getMessage(), null);
+                } finally {
+                    try {
+                        out.close();
+                    } catch (IOException ignored) {
+                    }
+                }
+            }
+        }, name);
+        writer.setDaemon(true);
+        writer.start();
+        return pipe[0];
+    }
+
 
     private void markClientActive() {
         lastClientActiveTime = System.currentTimeMillis();
@@ -552,7 +582,7 @@ public class Main {
                     markClientActive();
                     InputController controller = requireInputController(displayId);
                     controller.injectKey(keyCode);
-                    logToFile("Binder KEY injected: " + keyCode + " on " + displayId, null);
+                    // Keys are not logged: typed key by key, they would spell out what was typed.
                 }
 
                 @Override
@@ -560,10 +590,6 @@ public class Main {
                     markClientActive();
                     InputController controller = requireInputController(displayId);
                     controller.injectKeyWithMeta(keyCode, metaState);
-                    logToFile(
-                            "Binder KEY(meta=" + metaState + ") injected: " + keyCode + " on " + displayId,
-                            null
-                    );
                 }
 
                 @Override
@@ -619,6 +645,36 @@ public class Main {
                     } else {
                         logToFile("setVideoSink for unknown displayId: " + displayId, null);
                     }
+                }
+
+                @Override
+                public android.os.ParcelFileDescriptor dumpHierarchyFd(int displayId) {
+                    markClientActive();
+                    long started = System.currentTimeMillis();
+                    String xml = UiTree.dump(displayId);
+                    markClientActive();
+                    if (xml == null) {
+                        return null;
+                    }
+                    logToFile("dumpHierarchyFd: display " + displayId + " in " + (System.currentTimeMillis() - started) + "ms", null);
+                    return pipeOf(xml.getBytes(StandardCharsets.UTF_8), "shower-hierarchy");
+                }
+
+                @Override
+                public int waitForSettle(int displayId, int quietMs, int noChangeMs, int timeoutMs) {
+                    markClientActive();
+                    int waited = UiTree.waitForSettle(displayId, Math.max(0, quietMs), Math.max(0, noChangeMs),
+                            Math.max(0, Math.min(timeoutMs, 10_000)));
+                    markClientActive();
+                    return waited;
+                }
+
+                @Override
+                public int setFocusedText(int displayId, String text) {
+                    markClientActive();
+                    int result = UiTree.setFocusedText(displayId, text == null ? "" : text);
+                    markClientActive();
+                    return result;
                 }
             };
             logToFile("Skip ServiceManager.addService by design (Shizuku-style binder handoff)", null);

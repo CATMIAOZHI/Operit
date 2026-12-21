@@ -138,6 +138,18 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
         internal val sessionOrder = mutableListOf<String>()
         internal val pendingAsyncJsCalls = ConcurrentHashMap<String, PendingAsyncJsCall>()
         private val snapshotGenerationSeed = AtomicLong(0L)
+        /** Set while browser:act runs one of its actions: that action's own reply skips the page. */
+        private val actStep = ThreadLocal<Boolean>()
+        internal fun inActStep(): Boolean = actStep.get() == true
+        /** What browser:act runs, by its action name: the single tool each action stands for. */
+        private val ACT_ACTIONS = mapOf(
+            "click" to "browser_click",
+            "type" to "browser_type",
+            "select_option" to "browser_select_option",
+            "press_key" to "browser_press_key",
+            "hover" to "browser_hover",
+            "wait_for" to "browser_wait_for",
+        )
 
         internal val sessionOrderLock = Any()
         internal val overlayLock = Any()
@@ -298,6 +310,8 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
         @Volatile var viewportHeightPx: Int? = null
         @Volatile var hasExplicitViewportSize: Boolean = false
         @Volatile var lastSnapshot: BrowserSnapshot? = null
+        /** The newest snapshot whose Page ID a browser:act already used; each is used once. */
+        @Volatile var actUsedGeneration: Long = 0L
         /** How many pages this tab has started loading, so going to the same address again counts. */
         @Volatile var pageStarts: Long = 0L
         /** Whether any page has started here; the blank page a new tab opens with does not count. */
@@ -363,7 +377,10 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
                 }
                 "browser_permissions" -> return@withScope browserPermissions(tool)
             }
-            com.ai.assistance.operit.features.orbit.OrbitBrowserControl.aiCall(BrowserProfiles.callerChatId(tool)) { when (tool.name) {
+            try { com.ai.assistance.operit.features.orbit.OrbitBrowserControl.aiCall(BrowserProfiles.callerChatId(tool)) {
+            // A page resting in the background wakes before the action; it rests again a while after the last one.
+            wakeRestingPagesForCall()
+            when (tool.name) {
                 "browser_click" -> browserClick(tool)
                 "browser_close" -> browserClose(tool)
                 "browser_close_all" -> browserCloseAll(tool)
@@ -390,12 +407,205 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
                 "browser_devtools" -> browserDevtools(tool)
                 "browser_clipboard" -> browserClipboard(tool)
                 else -> error(tool.name, "Unsupported browser session tool: ${tool.name}")
-            } }
+            } } } finally { mainHandler.post { scheduleIdleRestOnMain() } }
             }
         } catch (e: Exception) {
             AppLogger.e(TAG, "Tool execution failed: ${tool.name}", e)
             error(tool.name, e.message ?: "Unknown error")
         }
+    }
+
+    /**
+     * browser:act: runs [rows] in order on the page [args]' page_id names, each the way its single
+     * tool would, and replies once with the page as it ends up. Each action holds the browser only
+     * while it runs, so actions still being written keep no other call waiting. It stops, keeping
+     * what ran, when the tab or page changes, a dialog opens, an action fails, or the user writes.
+     */
+    internal suspend fun act(
+        tool: AITool,
+        args: Map<String, String>,
+        rows: com.ai.assistance.operit.core.tools.phone.PhoneActionRows,
+        streamed: Boolean,
+    ): ToolResult {
+        val chatId = BrowserProfiles.callerChatId(tool)
+        val profile = try {
+            BrowserProfiles.forCurrentCaller(context, tool)
+        } catch (e: Exception) {
+            return error(tool.name, e.message ?: "Unknown error")
+        }
+        fun <T> call(block: () -> T): T = BrowserProfiles.withScope(profile) {
+            com.ai.assistance.operit.features.orbit.OrbitBrowserControl.aiCall(chatId) {
+                wakeRestingPagesForCall()
+                block()
+            }
+        }
+        class Start(val sessionId: String, val pageStarts: Long, val url: String, val markers: BrowserActionMarkers)
+        try {
+            val pageId = args["page_id"]?.trim().orEmpty()
+            val begun: Any = try {
+                call {
+                    val session = getSession(null) ?: return@call error(tool.name, "No active browser tab")
+                    runOnMainSync<Unit> { ensureSessionAttachedOnMain(session.id) }
+                    val starts = session.pageStarts
+                    val generation = browserPageIdGeneration(session, pageId)
+                    if (generation == null) {
+                        return@call pageError(tool.name, session,
+                            "page_id \"$pageId\" is not the latest unused Page ID of the page open now (the page " +
+                                "changed, another tab is active, a newer reading came, or it was used already). " +
+                                "No action was run. Use the Page ID shown here.")
+                    }
+                    val markers = captureActionMarkers(session)
+                    // The page may have started anew while the markers were read.
+                    if (session.pageStarts != starts || markers.pageStarts != starts) {
+                        return@call pageError(tool.name, session,
+                            "The page changed just now. No action was run. Use the Page ID shown here.")
+                    }
+                    // Used once: a call sent again, or rewritten while it streamed, does not act again.
+                    session.actUsedGeneration = generation
+                    Start(session.id, starts, markers.initialUrl, markers)
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                error(tool.name, e.message ?: "Unknown error")
+            }
+            if (begun is ToolResult) {
+                rows.cut(com.ai.assistance.operit.core.tools.phone.PhoneActStreams.ABANDONED)
+                return begun
+            }
+            val start = begun as Start
+            val steps = mutableListOf<Pair<String, AITool>>()
+            val progress = com.ai.assistance.operit.core.tools.phone.runPhoneBatch(
+                rows,
+                before = { index -> steps += actStepTool(checkNotNull(rows.snapshot().getOrNull(index))) },
+                perform = { index ->
+                    val (action, stepTool) = steps[index]
+                    kotlinx.coroutines.withContext(Dispatchers.IO) {
+                        // The step's own job: its time running out, or the act being stopped, ends it
+                        // even after a long wait for the browser.
+                        val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+                        var sent = false
+                        fun stop(reason: String): Nothing =
+                            throw com.ai.assistance.operit.core.tools.phone.PhoneActionsCut(reason)
+                        try {
+                            call {
+                                if (job?.isActive == false) stop("The actions were stopped while waiting for the browser.")
+                                val session = getSession(null) ?: stop("No browser tab is open.")
+                                if (session.id != start.sessionId) stop("Another tab became active, so the remaining actions were not run.")
+                                if (session.pageStarts != start.pageStarts) {
+                                    stop("The page changed (it went to another page or reloaded), so the remaining actions were not run.")
+                                }
+                                if (readCurrentUrl(session.page, session.currentUrl).ifBlank { session.currentUrl } != start.url ||
+                                    session.pageStarts != start.pageStarts) {
+                                    stop("The page address changed, so the remaining actions were not run.")
+                                }
+                                if (session.pendingDialog != null || session.pendingFileChooserCallback != null) {
+                                    stop("A dialog or file chooser is open, so the remaining actions were not run.")
+                                }
+                                // Reading the address may have taken a while too.
+                                if (job?.isActive == false) stop("The actions were stopped while waiting for the browser.")
+                                rows.requireGoing()
+                                sent = true
+                                actStep.set(true)
+                                val result = try { runActStep(action, stepTool) } finally { actStep.remove() }
+                                if (result.success) null
+                                else (result.error ?: "$action failed").removePrefix("### Error\n").trim()
+                            }
+                        } catch (e: com.ai.assistance.operit.core.tools.phone.PhoneActionsCut) {
+                            throw e
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            // Turned away before the action went out (the user has the browser, the queue
+                            // was busy): it did not run.
+                            if (!sent) stop(e.message ?: "The browser could not be reached.")
+                            throw e
+                        }
+                    }
+                },
+                stepTimeoutMs = 90_000,
+                inbox = com.ai.assistance.operit.api.chat.enhance.ToolExecutionManager.currentToolRuntimeContext()?.turnInputInbox,
+            )
+            // Ended early while the model may still be writing: the finished call still gets the report.
+            if (streamed) rows.awaitClosed()
+            // A streamed call whose finished version never came: nobody reads a reply.
+            if (streamed && rows.finalArgs == null) {
+                return ToolResult(toolName = tool.name, success = false, result = StringResultData(""),
+                    error = progress.error ?: com.ai.assistance.operit.core.tools.phone.PhoneActStreams.ABANDONED)
+            }
+            val summary = buildString {
+                append("completed_actions=${progress.completed}; attempted_actions=${progress.attempted}; total_actions=${rows.size}")
+                steps.take(progress.attempted).forEachIndexed { index, (action, stepTool) ->
+                    val target = listOf("ref", "selector", "key").firstNotNullOfOrNull { name ->
+                        param(stepTool, name)?.takeIf { it.isNotBlank() }?.let { "$name=$it" }
+                    }
+                    val state = if (index < progress.completed) "done" else "attempted"
+                    append("\n${index + 1}. $action${target?.let { " $it" } ?: ""}: $state")
+                }
+            }
+            val failure = progress.error?.let {
+                "$it\nDo not repeat the actions that ran (done or attempted); go on from the page shown in this " +
+                    "reply, or read it again with browser:snapshot if it is missing."
+            }
+            return try {
+                call {
+                    val session = getSession(null) ?: sessionById(start.sessionId)
+                        ?: return@call error(tool.name, listOfNotNull(failure, summary, "No browser tab is open now.").joinToString("\n"))
+                    runOnMainSync<Unit> { ensureSessionAttachedOnMain(session.id) }
+                    val (snapshot, note) =
+                        if (session.pendingDialog == null && session.pendingFileChooserCallback == null) snapshotForReply(session)
+                        else null to null
+                    val settlement = BrowserActionSettlement(
+                        registry = buildPageRegistry(),
+                        session = session,
+                        snapshot = snapshot,
+                        consoleMarker = if (session.id == start.sessionId) start.markers.consoleSequence else 0L,
+                        downloadMarker = start.markers.downloadTimestamp,
+                        snapshotNote = note,
+                    )
+                    val rendered = buildSettledBrowserResponse(settlement, result = summary, error = failure)
+                    ToolResult(toolName = tool.name, success = failure == null, result = StringResultData(rendered),
+                        error = if (failure == null) null else rendered)
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                error(tool.name, listOfNotNull(failure, summary, "The page could not be read afterwards: ${e.message}").joinToString("\n"))
+            }
+        } finally {
+            mainHandler.post { scheduleIdleRestOnMain() }
+        }
+    }
+
+    /** The single tool one browser:act action stands for; throws when the action cannot run. */
+    private fun actStepTool(row: Map<String, String>): Pair<String, AITool> {
+        val action = row["action"]?.trim().orEmpty()
+        val name = ACT_ACTIONS[action] ?: throw IllegalArgumentException(
+            "Unsupported action \"$action\": browser:act runs ${ACT_ACTIONS.keys.joinToString(", ")}. " +
+                "Use the page's own tools for anything else.")
+        val params = row.filterKeys { it != "action" }.toMutableMap()
+        if (action == "select_option") {
+            val value = params.remove("value") ?: throw IllegalArgumentException("select_option needs value.")
+            params["values"] = JSONArray().put(value).toString()
+        }
+        if (action == "wait_for") {
+            // One action holds the browser while it waits; a long wait is its own call.
+            val time = params["time"]?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+            val waits = listOf("text", "textGone", "selector").any { !params[it].isNullOrBlank() }
+            val timeout = if (waits) params["timeout"]?.toDoubleOrNull()?.coerceIn(1.0, 60.0) ?: 10.0 else 0.0
+            require(time + timeout <= 30.0) { "wait_for may wait at most 30 seconds in all here (time plus timeout)." }
+        }
+        return action to AITool(name, params.map { com.ai.assistance.operit.data.model.ToolParameter(it.key, it.value) })
+    }
+
+    private fun runActStep(action: String, tool: AITool): ToolResult = when (action) {
+        "click" -> browserClick(tool)
+        "type" -> browserType(tool)
+        "select_option" -> browserSelectOption(tool)
+        "press_key" -> browserPressKey(tool)
+        "hover" -> browserHover(tool)
+        "wait_for" -> browserWaitFor(tool)
+        else -> error(tool.name, "Unsupported action: $action")
     }
 
     private fun browserNavigate(tool: AITool): ToolResult {
@@ -1852,8 +2062,9 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
             buildBrowserResponse(
                 code = "await page.setViewportSize({ width: $width, height: $height });",
                 openTabs = renderOpenTabs(),
-                pageState = renderPageState(session),
+                // Named arguments run in this order: the snapshot first, so the Page ID shown is its own.
                 snapshot = replySnapshotText(session),
+                pageState = renderPageState(session),
                 result = "Resized browser viewport to ${width}x${height}."
             )
         )
@@ -2023,8 +2234,8 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
                     tool.name,
                     buildBrowserResponse(
                         openTabs = renderOpenTabs(registry),
-                        pageState = active?.let { activeSession -> renderPageState(activeSession) } ?: "No active page.",
                         snapshot = active?.let { activeSession -> replySnapshotText(activeSession) },
+                        pageState = active?.let { activeSession -> renderPageState(activeSession) } ?: "No active page.",
                         result =
                             if (active != null) {
                                 "Closed tab. Active tab is now ${currentTabIndex(active.id)}."
@@ -2302,16 +2513,31 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
         val session = getSession(null) ?: return error(tool.name, "No active browser tab")
         val action = param(tool, "action")?.trim()?.lowercase(Locale.ROOT).orEmpty()
         fun shown(text: String) = if (text.length <= 4_000) text else text.take(4_000) + "\n... (${text.length - 4_000} more characters)"
+        // A two-step setup link, an authenticator export or a key the user copied stays with the user (see OrbitTotp).
+        fun twoStepLink(text: String) = com.ai.assistance.operit.features.orbit.OrbitTotp.holdsSecret(text)
+        // While the user adds a two-step key, the clipboard may hold it; it is not read until they are done.
+        fun addingTwoStep() = com.ai.assistance.operit.features.orbit.OrbitTotp.adding.get() > 0
+        val hiddenLink = "(a two-step verification key or link, which is not shown; use orbit_vault totp_code for codes)"
         runOnMainSync<Unit> { ensureSessionAttachedOnMain(session.id) }
         return when (action) {
             "read" -> {
                 val (selection, _) = readPageSelection(session.page)
-                val clip = readAndroidClipboard()
+                val clip = if (addingTwoStep()) "(not read while the user adds a two-step verification key)"
+                    else readAndroidClipboardChecked().let { (text, sensitive) ->
+                        text?.let {
+                            when {
+                                twoStepLink(it) -> hiddenLink
+                                sensitive -> "(something marked sensitive, such as a password, which is not shown)"
+                                else -> it
+                            }
+                        }
+                    }
                 ok(
                     tool.name,
                     buildBrowserResponse(
                         result =
-                            "Selected in the page: " + (selection.takeIf { it.isNotEmpty() }?.let { "\n" + shown(it) } ?: "(nothing)") +
+                            "Selected in the page: " + (selection.takeIf { it.isNotEmpty() }
+                                ?.let { "\n" + if (twoStepLink(it)) hiddenLink else shown(it) } ?: "(nothing)") +
                                 "\nClipboard: " + (clip?.let { "\n" + shown(it) } ?: "(empty, or Android did not allow reading it right now)")
                     )
                 )
@@ -2320,7 +2546,8 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
                 val (selection, _) = readPageSelection(session.page)
                 if (selection.isEmpty()) return pageError(tool.name, session, "Nothing is selected in the page. Select text first, for example with Control+A.")
                 writeAndroidClipboard(selection)
-                ok(tool.name, buildBrowserResponse(result = "Copied ${selection.length} characters to the clipboard:\n" + shown(selection)))
+                ok(tool.name, buildBrowserResponse(result = "Copied ${selection.length} characters to the clipboard:\n" +
+                    if (twoStepLink(selection)) hiddenLink else shown(selection)))
             }
             "write" -> {
                 val text = param(tool, "text") ?: return error(tool.name, "text is required for action=write")
@@ -2330,7 +2557,16 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
             "paste" -> {
                 val text =
                     param(tool, "text")
-                        ?: readAndroidClipboard()
+                        ?: (if (addingTwoStep()) return error(tool.name, "The clipboard is not read while the user adds a " +
+                            "two-step verification key; pass text to paste, or try again once they are done.") else
+                            readAndroidClipboardChecked().let { (text, sensitive) ->
+                                if (text != null && sensitive) return error(tool.name, "The clipboard holds something marked " +
+                                    "sensitive (such as a password), which is not pasted for you. Use orbit_vault to fill saved values.")
+                                text
+                            })?.also {
+                            if (twoStepLink(it)) return error(tool.name, "The clipboard holds a two-step verification key or link, " +
+                                "which is not pasted for you. Use orbit_vault totp_code to get the current code.")
+                        }
                         ?: return error(tool.name, "The clipboard is empty or cannot be read now; pass text to paste.")
                 val markers = captureActionMarkers(session)
                 val how =
@@ -2558,8 +2794,8 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
             tool.name,
             buildBrowserResponse(
                 openTabs = renderOpenTabs(registry),
-                pageState = active?.let { activeSession -> renderPageState(activeSession) } ?: "No active page.",
                 snapshot = active?.let { activeSession -> replySnapshotText(activeSession) },
+                pageState = active?.let { activeSession -> renderPageState(activeSession) } ?: "No active page.",
                 result =
                     if (active != null) {
                         "Closed the current tab."

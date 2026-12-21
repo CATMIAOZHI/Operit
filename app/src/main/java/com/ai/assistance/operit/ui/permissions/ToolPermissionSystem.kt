@@ -422,8 +422,8 @@ class ToolPermissionSystem private constructor(private val context: Context) {
             if (':' in tool.name && targetId != null) lookupDefaultAllowed.add(targetId)
             return ToolPermissionDecision.Allowed
         }
-        val effectiveLevel = getEffectivePermissionLevel(tool.name, callerChatId, lookupDefault)
-        if (targetId != null && lookupDefault && effectiveLevel == PermissionLevel.ALLOW &&
+        val effectiveLevel = getCallPermissionLevel(tool, callerChatId, lookupDefault)
+        if (targetId != null && (lookupDefault || tool.name in ORBIT_CONTROL_TOOLS) && effectiveLevel == PermissionLevel.ALLOW &&
             ranByOrbitLookupDefault(tool.name, callerChatId)) {
             lookupDefaultAllowed.add(targetId)
         }
@@ -512,7 +512,9 @@ class ToolPermissionSystem private constructor(private val context: Context) {
                 defaultToolLevel = orbitDefaultPermissionLevel(
                     toolName, preferences[ORBIT_FULL_ACCESS] ?: false,
                     // Called through a proxy, a lookup tool is reviewed: the proxy picks what runs it later.
-                    if (lookupDefault) ::isBuiltInPackageTool else { _ -> false },
+                    // Phone and browser control are not: the proxy checks again that it still runs the built-in one.
+                    if (lookupDefault) ::isBuiltInPackageTool
+                    else { name -> name in ORBIT_CONTROL_TOOLS && isBuiltInPackageTool(name) },
                 ),
             )
         }
@@ -520,6 +522,21 @@ class ToolPermissionSystem private constructor(private val context: Context) {
             preferences[key]?.let { PermissionLevel.fromString(it) }
                 ?: defaultPermissionLevelFor(toolName, masterSwitch)
         return resolveEffectivePermissionLevel(masterSwitch, overrideLevel)
+    }
+
+    /**
+     * The level this call of [tool] runs at: [getEffectivePermissionLevel], except that a browser page
+     * action let through only by Orbit's default is reviewed when it saves to a file it names or goes
+     * to anything other than a web page ([browserCallNeedsReview]).
+     */
+    suspend fun getCallPermissionLevel(
+        tool: AITool,
+        callerChatId: String? = null,
+        lookupDefault: Boolean = true,
+    ): PermissionLevel {
+        val level = getEffectivePermissionLevel(tool.name, callerChatId, lookupDefault)
+        return if (level == PermissionLevel.ALLOW && tool.name in BROWSER_CONTROL_TOOLS && browserCallNeedsReview(tool) &&
+            ranByOrbitLookupDefault(tool.name, callerChatId)) PermissionLevel.AUTO_REVIEW else level
     }
 
     /**
@@ -535,7 +552,8 @@ class ToolPermissionSystem private constructor(private val context: Context) {
 
     /** [toolName] is allowed in Orbit's chat [callerChatId] only by the built-in lookup default. */
     private suspend fun ranByOrbitLookupDefault(toolName: String, callerChatId: String?): Boolean {
-        if (':' !in toolName || toolName !in ORBIT_DEFAULT_ALLOW_TOOLS || !isOrbitChat(callerChatId)) return false
+        if (':' !in toolName || (toolName !in ORBIT_DEFAULT_ALLOW_TOOLS && toolName !in ORBIT_CONTROL_TOOLS) ||
+            !isOrbitChat(callerChatId)) return false
         val preferences = context.toolPermissionsDataStore.data.first()
         return preferences[ORBIT_FULL_ACCESS] != true && preferences[orbitToolPermissionKey(toolName)] == null
     }
@@ -601,7 +619,7 @@ class ToolPermissionSystem private constructor(private val context: Context) {
         val defaultAllowed = lookupDefaultAllowed.remove(targetId)
         // No executor: nothing runs, and the call reports the tool as unavailable.
         if (!defaultAllowed || executor == null || ':' !in toolName ||
-            (toolName !in ORBIT_DEFAULT_ALLOW_TOOLS && toolName !in FOLLOW_UP_TOOLS)) return true
+            (toolName !in ORBIT_DEFAULT_ALLOW_TOOLS && toolName !in FOLLOW_UP_TOOLS && toolName !in ORBIT_CONTROL_TOOLS)) return true
         // Still the app's own package (an imported one of the same name may have replaced it), and the
         // executor itself was registered from it (a stale executor can outlive a catalog switch).
         val handler = com.ai.assistance.operit.core.tools.AIToolHandler.getInstance(context)
@@ -1007,7 +1025,7 @@ class ToolPermissionSystem private constructor(private val context: Context) {
         reviewContext: ToolPermissionReviewContext,
         lookupDefault: Boolean = true,
     ): PermissionRoute {
-        val level = getEffectivePermissionLevel(tool.name, reviewContext.callerChatId, lookupDefault)
+        val level = getCallPermissionLevel(tool, reviewContext.callerChatId, lookupDefault)
         val workspaceApproved = level == PermissionLevel.AUTO_REVIEW && isInsideApprovedScope(tool, reviewContext)
         return resolvePermissionRoute(level, workspaceApproved)
     }
@@ -1402,6 +1420,34 @@ internal val FOLLOW_UP_TOOLS: Set<String> = setOf(
     "cancel_shell_task", "cancel_terminal_task",
 )
 
+/** The built-in phone control's tools; in Orbit's chats they run unreviewed (see [orbitDefaultPermissionLevel]). */
+internal val PHONE_CONTROL_TOOLS: Set<String> get() = com.ai.assistance.operit.core.tools.phone.PhoneControlTools.names
+
+/**
+ * The built-in browser's page actions. Like phone control they run unreviewed in Orbit's chats: act
+ * runs its actions as the model writes them. Scripts, files, downloads, the clipboard and site
+ * permissions are reviewed as before.
+ */
+internal val BROWSER_CONTROL_TOOLS: Set<String> = listOf(
+    "act", "click", "type", "hover", "select_option", "press_key", "wait_for", "fill_form", "drag", "click_xy",
+    "goto", "back", "tabs", "close", "resize", "handle_dialog", "snapshot", "take_screenshot",
+).mapTo(LinkedHashSet()) { "browser:$it" }
+
+/** Built-in control tools that run unreviewed in Orbit's chats. */
+internal val ORBIT_CONTROL_TOOLS: Set<String> get() = PHONE_CONTROL_TOOLS + BROWSER_CONTROL_TOOLS
+
+/**
+ * A browser page action that does more than act on a web page: it saves to a file it names, or goes
+ * to an address that is not a web page (a local file, a script, another app). Such a call is reviewed.
+ */
+internal fun browserCallNeedsReview(tool: AITool): Boolean {
+    fun param(name: String) = tool.parameters.firstOrNull { it.name == name }?.value?.trim().orEmpty()
+    if (param("filename").isNotEmpty()) return true
+    if (tool.name != "browser:goto") return false
+    val url = param("url").lowercase(java.util.Locale.ROOT)
+    return !(url.startsWith("http://") || url.startsWith("https://") || url == "about:blank")
+}
+
 /**
  * The tool registered as [toolName] ("package:tool") is the app's own package tool: its package is
  * built in and the executor is that package's, not an MCP tool registered over the same name. A tool
@@ -1426,8 +1472,9 @@ internal fun isOrbitLookupTool(toolName: String, isBuiltInPackageTool: (String) 
 /**
  * The level a tool takes in Orbit's chats when the user has not changed it in Orbit's list. With
  * [fullAccess] every tool runs unreviewed; otherwise Orbit's own tools and the built-in lookup tools
- * ([isOrbitLookupTool]) do. A tool that sends for the user is asked about even with [fullAccess],
- * until the user chooses "always allow" for it.
+ * ([isOrbitLookupTool]) do, and so do the built-in phone and browser control: their actions run as the model
+ * writes them, which a review of the whole call cannot wait for. A tool that sends for the user is
+ * asked about even with [fullAccess], until the user chooses "always allow" for it.
  */
 internal fun orbitDefaultPermissionLevel(
     toolName: String,
@@ -1436,7 +1483,8 @@ internal fun orbitDefaultPermissionLevel(
 ): PermissionLevel =
     if (com.ai.assistance.operit.features.orbit.OrbitConnectorSend.isSendTool(toolName)) {
         PermissionLevel.ASK
-    } else if (fullAccess || isOrbitInternalTool(toolName) || isOrbitLookupTool(toolName, isBuiltInPackageTool)) {
+    } else if (fullAccess || isOrbitInternalTool(toolName) || isOrbitLookupTool(toolName, isBuiltInPackageTool) ||
+        (toolName in ORBIT_CONTROL_TOOLS && isBuiltInPackageTool(toolName))) {
         PermissionLevel.ALLOW
     } else {
         PermissionLevel.AUTO_REVIEW

@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.core.tools.system
 
 import com.ai.assistance.operit.terminal.CommandExecutionEvent
+import com.ai.assistance.operit.terminal.CommandProtocol
 import com.ai.assistance.operit.terminal.BoundedTerminalOutput
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
@@ -76,34 +77,9 @@ internal class TerminalTaskRegistry(
         runs[id] = run
         run.job = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                withTimeout(timeoutMs) {
-                    collect(id).collect { event ->
-                        synchronized(this@TerminalTaskRegistry) {
-                            if (event.outputChunk.isNotEmpty()) {
-                                run.output.append(event, separator = "\n")
-                                run.truncated = run.truncated || run.output.omitted > 0
-                            }
-                            run.truncated = run.truncated || event.outputCut || event.screenCut
-                            event.screen?.let {
-                                run.screen = it.takeLast(12_000)
-                                run.screenFullscreen = event.screenFullscreen
-                            }
-                            // The final screen was left out: an earlier one is no longer the last.
-                            if (event.screenCut) {
-                                run.screen = null
-                                run.screenFullscreen = false
-                            }
-                            if (event.isCompleted) {
-                                run.exitCode = event.exitCode
-                                run.sessionExitCode = event.sessionExitCode
-                                run.reason = event.terminationReason
-                                run.status = when (event.terminationReason) {
-                                    null -> "completed"
-                                    "cancelled" -> "cancelled"
-                                    else -> "failed"
-                                }
-                            }
-                        }
+                CommandProtocol.withLineBatches(id) {
+                    withTimeout(timeoutMs) {
+                        collect(id).collect { event -> accept(run, event) }
                     }
                 }
                 synchronized(this@TerminalTaskRegistry) {
@@ -136,6 +112,33 @@ internal class TerminalTaskRegistry(
         }
         run.job.start()
         return id
+    }
+
+    @Synchronized private fun accept(run: Run, event: CommandExecutionEvent) {
+        if (event.outputChunk.isNotEmpty()) {
+            run.output.append(event, separator = "\n")
+            run.truncated = run.truncated || run.output.omitted > 0
+        }
+        run.truncated = run.truncated || event.outputCut || event.screenCut
+        event.screen?.let {
+            run.screen = it.takeLast(12_000)
+            run.screenFullscreen = event.screenFullscreen
+        }
+        // The final screen was left out: an earlier one is no longer the last.
+        if (event.screenCut) {
+            run.screen = null
+            run.screenFullscreen = false
+        }
+        if (event.isCompleted) {
+            run.exitCode = event.exitCode
+            run.sessionExitCode = event.sessionExitCode
+            run.reason = event.terminationReason
+            run.status = when (event.terminationReason) {
+                null -> "completed"
+                "cancelled" -> "cancelled"
+                else -> "failed"
+            }
+        }
     }
 
     @Synchronized private fun finish(run: Run, status: String, reason: String) {
@@ -179,5 +182,16 @@ internal class TerminalTaskRegistry(
         run.job.cancel()
         withTimeoutOrNull(10_000L) { run.done.await() }
         return poll(owner, id, 0)
+    }
+
+    /** Cancels every run still going that a chat [owned] started; true once all of them ended. */
+    suspend fun cancelOwned(owned: (String) -> Boolean): Boolean {
+        val going = synchronized(this) {
+            runs.values.filter { run -> run.owner?.let(owned) == true && !run.done.isCompleted }.onEach {
+                if (it.status == "running") it.status = "cancelling"
+            }
+        }
+        going.forEach { it.job.cancel() }
+        return withTimeoutOrNull(10_000L) { going.forEach { it.done.await() } } != null
     }
 }

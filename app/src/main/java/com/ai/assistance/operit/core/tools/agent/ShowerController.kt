@@ -47,6 +47,18 @@ object ShowerController {
     suspend fun requestScreenshot(timeoutMs: Long = 3000L): ByteArray? =
         requestScreenshot("default", timeoutMs)
 
+    /** The display's controls as uiautomator XML from the server's open UI connection; null if unavailable. */
+    suspend fun dumpHierarchy(agentId: String, timeoutMs: Long = 4000L): String? =
+        getInstance(agentId).dumpHierarchy(timeoutMs)
+
+    /** Milliseconds until the app on the display stopped changing, -1 if it did not, null if unknown. */
+    suspend fun waitForSettle(agentId: String, quietMs: Int, noChangeMs: Int, timeoutMs: Int): Int? =
+        getInstance(agentId).waitForSettle(quietMs, noChangeMs, timeoutMs)
+
+    /** Puts text into the focused field without the clipboard: 1 set, 0 none focused, -1 refused, null if unavailable. */
+    suspend fun setFocusedText(agentId: String, text: String): Int? =
+        getInstance(agentId).setFocusedText(text)
+
     /**
      * Prepares Shower input for the physical main display (displayId=0) without creating
      * a virtual display.

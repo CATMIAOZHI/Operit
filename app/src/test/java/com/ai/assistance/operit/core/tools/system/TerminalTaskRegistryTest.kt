@@ -33,6 +33,27 @@ class TerminalTaskRegistryTest {
     private fun event(id: String, text: String, done: Boolean = false) =
         CommandExecutionEvent(id, "session", text, done)
 
+    @Test fun `a prompt wakes the stream without adding a line to the running task`() = runBlocking {
+        val registry = TerminalTaskRegistry(this)
+        val waiting = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val id = registry.start(CHAT, "session", 10_000) { id -> flow {
+            emit(event(id, "one\ntwo"))
+            emit(event(id, "").copy(screen = "one\ntwo\nname?"))
+            waiting.complete(Unit)
+            resume.await()
+            emit(event(id, "one\ntwo\nname? Ada", true))
+        } }
+        waiting.await()
+        val live = registry.poll(CHAT, id, 0)
+        assertEquals("running", live.status)
+        assertEquals("one\ntwo", live.output)
+        assertEquals("one\ntwo\nname?", live.screen)
+        assertFalse(live.outputTruncated)
+        resume.complete(Unit)
+        assertEquals("one\ntwo\nname? Ada", registry.poll(CHAT, id, 1_000).output)
+    }
+
     @Test fun `running and timed out previews count upstream and local omissions once`() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {

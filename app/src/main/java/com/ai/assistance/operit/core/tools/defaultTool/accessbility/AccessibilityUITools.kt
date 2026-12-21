@@ -393,12 +393,6 @@ open class AccessibilityUITools(context: Context) : StandardUITools(context) {
                 )
             }
 
-            // 显示反馈
-            val rect = parseBounds(focusedNodeId)
-            if (!rect.isEmpty) {
-            operationOverlay.showTextInput(rect.centerX(), rect.centerY(), text)
-            }
-
             // 通过UIHierarchyManager请求远程服务设置文本
             val result = UIHierarchyManager.setTextOnNode(context, focusedNodeId, text)
 

@@ -57,6 +57,29 @@ public interface IShowerService extends IInterface {
 
     void setVideoSink(int displayId, IBinder sink) throws RemoteException;
 
+    /**
+     * The controls on [displayId] as uiautomator XML (UTF-8) through a pipe, read over a UI
+     * connection the server keeps open between calls. Null when they cannot be read. A server
+     * without this call makes the proxy throw {@link UnsupportedOperationException}.
+     */
+    ParcelFileDescriptor dumpHierarchyFd(int displayId) throws RemoteException;
+
+    /**
+     * Waits until the picture on [displayId] stops changing: quiet for [quietMs] after a change, or
+     * no change at all within [noChangeMs]; at most [timeoutMs]. Returns the milliseconds waited, or
+     * -1 when it was still changing at [timeoutMs] or could not be watched. A server without this
+     * call makes the proxy throw {@link UnsupportedOperationException}.
+     */
+    int waitForSettle(int displayId, int quietMs, int noChangeMs, int timeoutMs) throws RemoteException;
+
+    /**
+     * Puts [text] into the focused text field on the display, replacing what it holds, without the
+     * clipboard. Returns 1 when set, 0 when no text field is focused, -1 when the field refused it,
+     * -2 when it cannot be done here. A server without this call makes the proxy throw
+     * {@link UnsupportedOperationException}.
+     */
+    int setFocusedText(int displayId, String text) throws RemoteException;
+
     abstract class Stub extends Binder implements IShowerService {
 
         private static final String DESCRIPTOR = "com.ai.assistance.shower.IShowerService";
@@ -74,6 +97,9 @@ public interface IShowerService extends IInterface {
         static final int TRANSACTION_setVideoSink = IBinder.FIRST_CALL_TRANSACTION + 11;
         static final int TRANSACTION_injectTouchEvent = IBinder.FIRST_CALL_TRANSACTION + 12;
         static final int TRANSACTION_requestScreenshotFd = IBinder.FIRST_CALL_TRANSACTION + 13;
+        static final int TRANSACTION_dumpHierarchyFd = IBinder.FIRST_CALL_TRANSACTION + 14;
+        static final int TRANSACTION_waitForSettle = IBinder.FIRST_CALL_TRANSACTION + 15;
+        static final int TRANSACTION_setFocusedText = IBinder.FIRST_CALL_TRANSACTION + 16;
 
         public Stub() {
             attachInterface(this, DESCRIPTOR);
@@ -214,6 +240,39 @@ public interface IShowerService extends IInterface {
                     int metaState = data.readInt();
                     injectKeyWithMeta(displayId, keyCode, metaState);
                     reply.writeNoException();
+                    return true;
+                }
+                case TRANSACTION_dumpHierarchyFd: {
+                    data.enforceInterface(DESCRIPTOR);
+                    int displayId = data.readInt();
+                    ParcelFileDescriptor result = dumpHierarchyFd(displayId);
+                    reply.writeNoException();
+                    if (result != null) {
+                        reply.writeInt(1);
+                        result.writeToParcel(reply, android.os.Parcelable.PARCELABLE_WRITE_RETURN_VALUE);
+                    } else {
+                        reply.writeInt(0);
+                    }
+                    return true;
+                }
+                case TRANSACTION_waitForSettle: {
+                    data.enforceInterface(DESCRIPTOR);
+                    int displayId = data.readInt();
+                    int quietMs = data.readInt();
+                    int noChangeMs = data.readInt();
+                    int timeoutMs = data.readInt();
+                    int result = waitForSettle(displayId, quietMs, noChangeMs, timeoutMs);
+                    reply.writeNoException();
+                    reply.writeInt(result);
+                    return true;
+                }
+                case TRANSACTION_setFocusedText: {
+                    data.enforceInterface(DESCRIPTOR);
+                    int displayId = data.readInt();
+                    String text = data.readString();
+                    int result = setFocusedText(displayId, text);
+                    reply.writeNoException();
+                    reply.writeInt(result);
                     return true;
                 }
                 case TRANSACTION_setVideoSink: {
@@ -531,6 +590,64 @@ public interface IShowerService extends IInterface {
                     data.writeStrongBinder(sink);
                     remote.transact(TRANSACTION_setVideoSink, data, reply, 0);
                     reply.readException();
+                } finally {
+                    reply.recycle();
+                    data.recycle();
+                }
+            }
+
+            @Override
+            public ParcelFileDescriptor dumpHierarchyFd(int displayId) throws RemoteException {
+                Parcel data = Parcel.obtain();
+                Parcel reply = Parcel.obtain();
+                try {
+                    data.writeInterfaceToken(DESCRIPTOR);
+                    data.writeInt(displayId);
+                    if (!remote.transact(TRANSACTION_dumpHierarchyFd, data, reply, 0)) {
+                        throw new UnsupportedOperationException("dumpHierarchyFd is not supported by this server");
+                    }
+                    reply.readException();
+                    return reply.readInt() != 0 ? ParcelFileDescriptor.CREATOR.createFromParcel(reply) : null;
+                } finally {
+                    reply.recycle();
+                    data.recycle();
+                }
+            }
+
+            @Override
+            public int waitForSettle(int displayId, int quietMs, int noChangeMs, int timeoutMs) throws RemoteException {
+                Parcel data = Parcel.obtain();
+                Parcel reply = Parcel.obtain();
+                try {
+                    data.writeInterfaceToken(DESCRIPTOR);
+                    data.writeInt(displayId);
+                    data.writeInt(quietMs);
+                    data.writeInt(noChangeMs);
+                    data.writeInt(timeoutMs);
+                    if (!remote.transact(TRANSACTION_waitForSettle, data, reply, 0)) {
+                        throw new UnsupportedOperationException("waitForSettle is not supported by this server");
+                    }
+                    reply.readException();
+                    return reply.readInt();
+                } finally {
+                    reply.recycle();
+                    data.recycle();
+                }
+            }
+
+            @Override
+            public int setFocusedText(int displayId, String text) throws RemoteException {
+                Parcel data = Parcel.obtain();
+                Parcel reply = Parcel.obtain();
+                try {
+                    data.writeInterfaceToken(DESCRIPTOR);
+                    data.writeInt(displayId);
+                    data.writeString(text);
+                    if (!remote.transact(TRANSACTION_setFocusedText, data, reply, 0)) {
+                        throw new UnsupportedOperationException("setFocusedText is not supported by this server");
+                    }
+                    reply.readException();
+                    return reply.readInt();
                 } finally {
                     reply.recycle();
                     data.recycle();

@@ -298,10 +298,15 @@ object OrbitProxyManager {
             "ready=0\n"
         }
         val dir = terminalNetFile.parentFile!!
+        // Every new shell asks for this: the same status is not written and synced to disk again.
+        val bytes = text.toByteArray()
+        if (terminalNetFile.isFile && terminalNetFile.length() == bytes.size.toLong() &&
+            runCatching { terminalNetFile.readBytes().contentEquals(bytes) }.getOrDefault(false)
+        ) return
         if (!dir.isDirectory && !dir.mkdirs()) throw java.io.IOException("Cannot create $dir")
         val next = java.io.File(dir, "status.next")
         java.io.FileOutputStream(next).use { out ->
-            out.write(text.toByteArray())
+            out.write(bytes)
             out.fd.sync()
         }
         next.setReadable(false, false)

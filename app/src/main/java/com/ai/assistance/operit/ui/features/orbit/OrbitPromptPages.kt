@@ -375,6 +375,13 @@ internal fun OrbitLessonsFilePage(orbitId: String, onBack: () -> Unit) {
         R.string.orbit_file_lessons, R.string.orbit_file_lessons_note, onBack)
 }
 
+/** The device list, opened from the prompt layers: every chat carries it, the background review keeps it. */
+@Composable
+internal fun OrbitDevicesFilePage(orbitId: String, onBack: () -> Unit) {
+    OrbitCarriedNotebookPage(orbitId, com.ai.assistance.operit.features.orbit.OrbitFiles.DEVICES,
+        R.string.orbit_file_devices, R.string.orbit_file_devices_note, onBack)
+}
+
 @Composable
 private fun OrbitCarriedNotebookPage(orbitId: String, path: String, title: Int, note: Int, onBack: () -> Unit) {
     val context = LocalContext.current

@@ -192,4 +192,13 @@ internal class ShellTaskRegistry(
         if (!run.done.isCompleted) run.cancelRequested = true
         return poll(owner, id, 3_000)
     }
+
+    /** Cancels every task still going that a chat [owned] started; true once all of them ended. */
+    suspend fun cancelOwned(owned: (String) -> Boolean): Boolean {
+        val going = synchronized(this) {
+            runs.values.filter { run -> run.owner?.let(owned) == true && !run.done.isCompleted }
+        }
+        going.forEach { it.cancelRequested = true }
+        return withTimeoutOrNull(10_000L) { going.forEach { it.done.await() } } != null
+    }
 }

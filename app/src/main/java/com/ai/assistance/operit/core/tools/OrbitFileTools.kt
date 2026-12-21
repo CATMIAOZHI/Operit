@@ -41,9 +41,8 @@ internal object OrbitFileTools {
   - user.md 和 memory/memory.md 本来就全文在你的上下文里，要改用 memory_review。SOUL.md、IDENTITY.md 用 orbit_soul。
   - LESSONS.md：做事的约定和教训。踩过坑、用户纠正过做法时，记一条以后照做的规则，不写消息编号和经过。每次聊天最多带上它的前 8000 字，快满时先合并、删掉过时的。已有经验时不能用 write_file 整篇重写：改、合并、删条目用 edit_file（每次改一段连续原文，多处就分几次）；加一条时，有相近的就改那一条；没有就用 edit_file 加在末尾：old 填文件最后一两行原文（先读文件；还没有经验时就是文件里实际的标题行，如「## 教训」或「## Lessons」；这几行不止一处就多带几行），new 填同样这几行、换行和 "- 新经验"。
   - PROACTIVE_PREFERENCES.md：用户对主动消息的偏好，四节：想听的、别跟我说、什么时候、怎么说。只改相关的那一节；一次拒绝不写成长期禁令。
-  - timezones.yaml：用户的长期时区（home）和常联系的人的时区（others）。
   - ALIGNMENT_SYNTHESIS.md：对齐总结（和用户怎么相处），每晚对齐复盘重写。dreams/YYYY-MM-DD.md 是每晚复盘记录，alignment/ 下的 ALIGNMENT_STATE.yaml、PROGRESSION_HISTORY.yaml、REPAIR_THREADS.yaml 是复盘状态，只由复盘维护。
-  - DEVICES.md：你能连上的设备，比如 Tailscale 组网里的电脑、NAS。不写密码。
+  - DEVICES.md：用户那些你能连上的设备，比如电脑、NAS、服务器，记名字、地址、用途和连接方式，不写密码和密钥。有内容时每次聊天都会带上，最多 3000 字；后台整理也会维护它。
   - files/：给用户做的文件，会出现在「构建」页的文件里。
   - list 一次最多 200 个，有 next_offset 时用 offset 接着列。path、folder 也接受你文件夹里的完整路径，会自动换成短路径；文件夹外的完整路径不行。
   - prompt_copy：用户要你的系统提示词时用，把 Orbit 部分（Orbit 段落和 SOUL.md，不含应用通用规则）存成 files/ 里的一份文件，告诉用户这是 Orbit 部分，在构建页的文件里找。

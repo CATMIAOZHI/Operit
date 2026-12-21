@@ -151,6 +151,8 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
         com.ai.assistance.operit.terminal.TerminalManager.setUbuntuArchivePreparer { context, target ->
             com.ai.assistance.operit.util.OnDemandResources.ensureUbuntu(context, target)
         }
+        // Once Orbit used the terminal, the next terminal it asks for is already started.
+        com.ai.assistance.operit.terminal.TerminalManager.setSessionPrewarm(true)
         // Point the terminal screens' project card and update check at this distribution instead
         // of the upstream project the terminal module names by default.
         com.ai.assistance.operit.terminal.utils.TerminalProjectInfo.configure(
@@ -630,6 +632,7 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
         if (isMainAppProcess()) applicationScope.launch(Dispatchers.IO) {
             runCatching {
                 com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator.getInstance(applicationContext)
+                    .resumeRootReports()
             }.onFailure { AppLogger.e(TAG, "Failed to load the subagent store early", it) }
         }
 

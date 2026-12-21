@@ -263,6 +263,7 @@ object OrbitWatchSources {
         }
         hook.env.forEach { id ->
             val e = entry(id)
+            OrbitVault.requireUsable(e)
             check(e.envName.isNotEmpty() && e.secret.length >= OrbitVault.MIN_ENV_SECRET) {
                 "${e.site} is not allowed in the terminal any more; use vault_proxy or ask with orbit_vault request_update"
             }

@@ -2540,9 +2540,21 @@ open class OpenAIProvider(
 
         if (!accumulateToolCallChunk(index, deltaCall, state)) {
             state.lastProcessedToolIndex = index
+            tapToolCall(index, state)
             return
         }
         state.lastProcessedToolIndex = index
+        tapToolCall(index, state)
+    }
+
+    /**
+     * Tells a phone act that may start early (PhoneActTap) about tool call [index]: that it started,
+     * even before any arguments, so only the reply's first tool call can act early; then its arguments.
+     */
+    private suspend fun tapToolCall(index: Int, state: StreamingState) {
+        val tap = kotlin.coroutines.coroutineContext[com.ai.assistance.operit.core.tools.phone.PhoneActTap] ?: return
+        val call = state.accumulatedToolCalls[index]
+        tap.onArguments(index, call?.name.orEmpty()) { call?.argumentsText().orEmpty() }
     }
 
     private fun isToolCallCompleteAtSwitch(index: Int, state: StreamingState): Boolean {
@@ -2906,6 +2918,7 @@ open class OpenAIProvider(
                 // 对于 output_item 事件，仅更新工具元信息（name/id）。
                 // 参数统一由 response.function_call_arguments.delta 通道累积，避免快照+增量混拼导致 JSON 破坏。
                 accumulateToolCallChunk(outputIndex, deltaCall, state)
+                tapToolCall(outputIndex, state)
                 // 某些供应商会先发送 output_item.done，随后才发送 function_call_arguments.delta。
                 // 因此不在 output_item.done 阶段关闭工具调用，改由
                 // response.function_call_arguments.done / response.completed 统一收口。
@@ -2944,6 +2957,7 @@ open class OpenAIProvider(
                 if (!enableToolCall) return
                 val outputIndex = jsonResponse.optInt("output_index", -1)
                 if (outputIndex >= 0) {
+                    tapToolCall(outputIndex, state)
                     completeToolCall(outputIndex, state, emitter)
                 }
             }

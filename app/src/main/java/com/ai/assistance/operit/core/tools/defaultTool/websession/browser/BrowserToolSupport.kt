@@ -23,7 +23,9 @@ internal data class BrowserSnapshot(
     val nodesByRef: Map<String, BrowserSnapshotNode>,
     val createdAt: Long = System.currentTimeMillis(),
     /** Lists only part of the page (a selector or depth, or cut short on a very large page). */
-    val partial: Boolean = false
+    val partial: Boolean = false,
+    /** The tab's page count ([StandardBrowserSessionTools.WebSession.pageStarts]) it was read from. */
+    val pageStarts: Long = 0L
 )
 
 internal data class BrowserSnapshotNode(
@@ -728,7 +730,9 @@ private const val MAX_REMEMBERED_REFS = 3_000
 internal fun StandardBrowserSessionTools.snapshotForReply(
     session: BrowserToolSession
 ): Pair<BrowserSnapshot?, String?> =
-    try {
+    // One action of browser:act: the batch replies once, with the page as it ends up.
+    if (StandardBrowserSessionTools.inActStep()) null to null
+    else try {
         latestSnapshot(session, timeoutMs = REPLY_SNAPSHOT_TIMEOUT_MS) to null
     } catch (e: Exception) {
         com.ai.assistance.operit.util.AppLogger.w("BrowserSnapshot", "Snapshot skipped in a reply: ${e.message}")
@@ -857,6 +861,8 @@ internal fun StandardBrowserSessionTools.captureSnapshotModel(
     depth: Int? = null,
     timeoutMs: Long = SNAPSHOT_TIMEOUT_MS
 ): BrowserSnapshot {
+    // Read first: a page that starts meanwhile must not get this reading's id.
+    val pageStarts = session.pageStarts
     val selectorLiteral = selector?.let(JSONObject::quote) ?: "null"
     val depthLiteral = depth?.toString() ?: "null"
     val script =
@@ -1303,7 +1309,8 @@ internal fun StandardBrowserSessionTools.captureSnapshotModel(
                     let inlineText = "";
                     let children = combinedChildren;
                     if (role === "textbox") {
-                        const sensitive = element.type === "password" ||
+                        // data-operit-vault: a box the vault filled (a two-step code split into one box per digit).
+                        const sensitive = element.type === "password" || element.hasAttribute("data-operit-vault") ||
                             /(?:current-password|new-password|one-time-code|cc-number|cc-csc)/i.test(element.autocomplete || "");
                         const value = sensitive ? "" : normalize(element.value);
                         if (value && value !== name) {
@@ -1429,7 +1436,8 @@ internal fun StandardBrowserSessionTools.captureSnapshotModel(
         generation = nextSnapshotGeneration(),
         yaml = json.optString("yaml").trim(),
         nodesByRef = nodes,
-        partial = json.optBoolean("truncated") || selector != null || depth != null
+        partial = json.optBoolean("truncated") || selector != null || depth != null,
+        pageStarts = pageStarts
     )
 }
 

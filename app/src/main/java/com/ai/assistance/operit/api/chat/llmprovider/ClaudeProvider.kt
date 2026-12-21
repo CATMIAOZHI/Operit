@@ -1644,6 +1644,10 @@ class ClaudeProvider(
                         var isInThinkingBlock = false
                         var emittedAny = false
                         var toolUseStarted = false
+                        // The current tool call's raw arguments so far, for a phone act that starts early.
+                        val toolArguments = StringBuilder()
+                        var toolCallIndex = -1
+                        var toolCallName = ""
                         // Text or thinking the user has actually seen; an empty block's tags do not count.
                         var wroteContent = false
                         val nonSseJsonLinesBuffer = StringBuilder()
@@ -1733,8 +1737,16 @@ class ClaudeProvider(
 
                                                         currentToolParser = StreamingJsonXmlConverter()
                                                         isInToolCall = true
+                                                        toolCallIndex++
+                                                        toolCallName = toolName
+                                                        toolArguments.setLength(0)
 
                                                         val input = contentBlock.optJSONObject("input")
+                                                        // Arguments given whole at the start (rather than streamed) count too.
+                                                        if (input != null && input.length() > 0) toolArguments.append(input.toString())
+                                                        // Told even with no arguments yet, so only the reply's first tool call can act early.
+                                                        kotlin.coroutines.coroutineContext[com.ai.assistance.operit.core.tools.phone.PhoneActTap]
+                                                            ?.onArguments(toolCallIndex, toolCallName) { toolArguments.toString() }
                                                         if (input != null) {
                                                             val events = currentToolParser!!.feed(input.toString())
                                                             events.forEach { event ->
@@ -1818,6 +1830,9 @@ class ClaudeProvider(
                                         } else if (enableToolCall && isInToolCall && currentToolParser != null && deltaType == "input_json_delta") {
                                             val partialJson = delta.optString("partial_json", "")
                                             if (partialJson.isNotEmpty()) {
+                                                toolArguments.append(partialJson)
+                                                kotlin.coroutines.coroutineContext[com.ai.assistance.operit.core.tools.phone.PhoneActTap]
+                                                    ?.onArguments(toolCallIndex, toolCallName) { toolArguments.toString() }
                                                 val events = currentToolParser!!.feed(partialJson)
                                                 events.forEach { event ->
                                                     when (event) {

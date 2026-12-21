@@ -67,6 +67,21 @@ class UIOperationOverlay private constructor(private val context: Context) {
     companion object {
         @Volatile
         private var instance: UIOperationOverlay? = null
+
+        /**
+         * While Orbit controls the user's screen it shows its own edge light instead. These marks
+         * would also be a second full-screen window of this app over each tap point, which together
+         * with that light passes Android's limit for touches through other apps' windows, and the
+         * system then drops the touch.
+         */
+        private val muted = java.util.concurrent.atomic.AtomicInteger()
+
+        fun mute(on: Boolean) {
+            if (on) {
+                muted.incrementAndGet()
+                instance?.hideImmediately()
+            } else muted.updateAndGet { (it - 1).coerceAtLeast(0) }
+        }
         
         fun getInstance(context: Context): UIOperationOverlay {
             return instance ?: synchronized(this) {
@@ -241,6 +256,7 @@ class UIOperationOverlay private constructor(private val context: Context) {
      * 显示点击操作反馈
      */
     fun showTap(x: Int, y: Int, autoHideDelayMs: Long = 1500) {
+        if (muted.get() > 0) return
         AppLogger.d(TAG, "Showing tap at ($x, $y)")
         
         val newTapEvent = TapEvent(x, y - statusBarHeight)
@@ -260,6 +276,7 @@ class UIOperationOverlay private constructor(private val context: Context) {
      * 显示滑动操作反馈
      */
     fun showSwipe(startX: Int, startY: Int, endX: Int, endY: Int, autoHideDelayMs: Long = 1500) {
+        if (muted.get() > 0) return
         AppLogger.d(TAG, "Showing swipe from ($startX, $startY) to ($endX, $endY)")
         
         val newSwipeEvent = SwipeEvent(startX, startY - statusBarHeight, endX, endY - statusBarHeight)
@@ -278,6 +295,7 @@ class UIOperationOverlay private constructor(private val context: Context) {
      * 显示文本输入操作反馈
      */
     fun showTextInput(x: Int, y: Int, text: String, autoHideDelayMs: Long = 2000) {
+        if (muted.get() > 0) return
         AppLogger.d(TAG, "Showing text input at ($x, $y): $text")
         
         val newTextInputEvent = TextInputEvent(x, y - statusBarHeight, text)

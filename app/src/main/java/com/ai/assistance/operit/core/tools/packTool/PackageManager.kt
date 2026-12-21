@@ -3542,7 +3542,26 @@ private constructor(private val context: Context, private val aiToolHandler: AIT
                                     runPhoneControl(tool)
                                 }
                             }
+                            if (isBrowserAct(tool)) {
+                                return com.ai.assistance.operit.core.tools.runBlockingIoPreservingToolRuntimeContext {
+                                    runBrowserAct(tool)
+                                }
+                            }
                             return packageToolExecutor.invoke(tool)
+                        }
+
+                        /** The built-in browser's act runs natively too: it may join an act started while it was written. */
+                        private fun isBrowserAct(tool: AITool): Boolean =
+                            toolPackage.isBuiltIn && tool.name == com.ai.assistance.operit.core.tools.BrowserActTools.NAME
+
+                        private suspend fun runBrowserAct(tool: AITool): ToolResult {
+                            val callerChatId = com.ai.assistance.operit.api.chat.enhance.ToolExecutionManager
+                                .currentToolRuntimeContext()?.callerChatId
+                            if (!isPackageOnForChat(toolPackage.name, callerChatId)) {
+                                return ToolResult(toolName = tool.name, success = false,
+                                    result = StringResultData(""), error = "Browser package is disabled.")
+                            }
+                            return com.ai.assistance.operit.core.tools.BrowserActTools.execute(context, tool)
                         }
 
                         // Native execution retains the host's turn identity; the legacy
@@ -3564,6 +3583,10 @@ private constructor(private val context: Context, private val aiToolHandler: AIT
                             if (isPhoneControlPackage) {
                                 kotlinx.coroutines.flow.flow {
                                     emit(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runPhoneControl(tool) })
+                                }
+                            } else if (isBrowserAct(tool)) {
+                                kotlinx.coroutines.flow.flow {
+                                    emit(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runBrowserAct(tool) })
                                 }
                             } else {
                                 packageToolExecutor.invokeAndStream(tool)

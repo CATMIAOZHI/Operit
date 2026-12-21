@@ -80,8 +80,11 @@ internal fun approvalIcon(a: OrbitApprovals.Approval?): String = when {
 @Composable
 internal fun approvalStateText(a: OrbitApprovals.Approval): String = stringResource(when {
     a.kind == OrbitApprovals.VAULT_SAVED ->
-        if (a.detail == com.ai.assistance.operit.features.orbit.OrbitVault.LOGIN) R.string.orbit_approval_vault_login
-        else R.string.orbit_approval_vault_key
+        when (a.detail) {
+            com.ai.assistance.operit.features.orbit.OrbitVault.LOGIN -> R.string.orbit_approval_vault_login
+            com.ai.assistance.operit.features.orbit.OrbitVault.TOTP -> R.string.orbit_approval_vault_totp
+            else -> R.string.orbit_approval_vault_key
+        }
     a.kind == OrbitApprovals.PERMISSION ->
         if (a.state == OrbitApprovals.APPROVED) R.string.orbit_approval_state_permission_on
         else R.string.orbit_approval_state_permission_off
@@ -123,6 +126,8 @@ internal fun OrbitApprovalCard(card: JSONObject) {
     val orbit = rememberOrbit(orbitId)
     var sheet by remember { mutableStateOf<Boolean?>(null) } // null: closed; true: approve; false: decline
     var busy by remember { mutableStateOf(false) }
+    // The request a fingerprint check was started for, if one is showing.
+    var checkingId by remember(orbitId, id) { mutableStateOf<String?>(null) }
     var cut by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val a = approval
@@ -165,12 +170,7 @@ internal fun OrbitApprovalCard(card: JSONObject) {
         }
         if (waiting) {
             val ready = a != null && orbit != null && !busy
-            fun approve(always: Boolean) {
-                val target = a ?: return
-                val owner = orbit ?: return
-                // Part of the request is hidden, or a key is to be typed: that is done in the sheet.
-                if (cut || OrbitApprovalActions.needsSecret(target.action) ||
-                    OrbitApprovalActions.picksModels(target.action)) { sheet = true; return }
+            fun send(target: OrbitApprovals.Approval, owner: OrbitProfile, always: Boolean) {
                 busy = true
                 scope.launch {
                     val result = runCatching { OrbitApprovals.decide(context, owner, target.id, true, "", always = always) }
@@ -182,6 +182,36 @@ internal fun OrbitApprovalCard(card: JSONObject) {
                         target.action.isNotEmpty() -> sheet = true
                     }
                 }
+            }
+            // The fingerprint answer counts only for the card that asked, still showing the same request.
+            val deviceCheck = rememberOrbitDeviceCheck { ok ->
+                val wanted = checkingId
+                checkingId = null
+                busy = false
+                val target = a
+                val owner = orbit
+                if (ok && wanted != null && target != null && owner != null && target.id == wanted) send(target, owner, always = false)
+            }
+            fun approve(always: Boolean) {
+                // A second tap before the buttons turn off does nothing.
+                if (busy || checkingId != null) return
+                val target = a ?: return
+                val owner = orbit ?: return
+                // Part of the request is hidden, or a key is to be typed: that is done in the sheet.
+                if (cut || OrbitApprovalActions.needsSecret(target.action) ||
+                    OrbitApprovalActions.picksModels(target.action)) { sheet = true; return }
+                // Letting Orbit use the user's own password: only they can say yes, with their fingerprint or screen lock.
+                if (OrbitApprovalActions.needsDeviceCheck(target.action)) {
+                    if (!com.ai.assistance.operit.features.orbit.OrbitAppLock.deviceSecure(context)) {
+                        Toast.makeText(context, R.string.orbit_vault_orbit_allowed_lock_needed, Toast.LENGTH_LONG).show()
+                    } else {
+                        checkingId = target.id
+                        busy = true
+                        deviceCheck(target.title)
+                    }
+                    return
+                }
+                send(target, owner, always)
             }
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -309,7 +339,7 @@ internal fun OrbitApprovalSheet(
         }
     }
     val offersAlways = remember(approval.id, approval.action) { OrbitApprovals.offersAlways(approval.action) }
-    fun answer(approve: Boolean, always: Boolean = false) {
+    fun send(approve: Boolean, always: Boolean) {
         busy = true
         scope.launch {
             val result = runCatching {
@@ -331,6 +361,28 @@ internal fun OrbitApprovalSheet(
             // When the app carried something out, stay open so the result can be read here.
             if (decided == null || !approve || approval.action.isEmpty()) close()
         }
+    }
+    var checking by remember(approval.id) { mutableStateOf(false) }
+    // The fingerprint answer counts only for this request, asked from this sheet.
+    val deviceCheck = rememberOrbitDeviceCheck { ok ->
+        val asked = checking
+        checking = false
+        busy = false
+        if (ok && asked) send(approve = true, always = false)
+    }
+    fun answer(approve: Boolean, always: Boolean = false) {
+        // Letting Orbit use the user's own password: only they can say yes, with their fingerprint or screen lock.
+        if (approve && OrbitApprovalActions.needsDeviceCheck(approval.action)) {
+            if (!com.ai.assistance.operit.features.orbit.OrbitAppLock.deviceSecure(context)) {
+                Toast.makeText(context, R.string.orbit_vault_orbit_allowed_lock_needed, Toast.LENGTH_LONG).show()
+            } else if (!checking) {
+                checking = true
+                busy = true
+                deviceCheck(approval.title)
+            }
+            return
+        }
+        send(approve, always)
     }
     OrbitModalBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },

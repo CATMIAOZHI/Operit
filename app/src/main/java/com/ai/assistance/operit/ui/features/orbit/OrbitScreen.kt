@@ -612,7 +612,34 @@ private fun OrbitChatPage(
     }
     var openTaskId by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
     var openSystemTasks by rememberSaveable(orbit.id) { mutableStateOf(false) }
+    // Bumped by the tasks shortcut so the page drops a task or group it still had open.
+    var tasksReset by rememberSaveable(orbit.id) { mutableStateOf(0) }
+
+    /** The page a shortcut at the top of the menu stands for. */
+    fun shortcutPage(shortcut: OrbitShortcut): OrbitSubPage =
+        when (shortcut) {
+            OrbitShortcut.VAULT -> OrbitSubPage.VAULT
+            OrbitShortcut.TOTP -> OrbitSubPage.TOTP
+            OrbitShortcut.PROXY -> OrbitSubPage.PROXY
+            OrbitShortcut.TASKS -> {
+                openTaskId = null
+                openSystemTasks = false
+                tasksReset++
+                OrbitSubPage.TASK
+            }
+            OrbitShortcut.FILES -> OrbitSubPage.FILES
+            OrbitShortcut.MEMORY -> OrbitSubPage.MEMORY_LIBRARY
+            OrbitShortcut.USAGE -> OrbitSubPage.USAGE
+            OrbitShortcut.APPROVALS -> OrbitSubPage.APPROVAL_RECORDS
+            OrbitShortcut.MODULES -> OrbitSubPage.MODULES
+            OrbitShortcut.BACKUP -> OrbitSubPage.BACKUP
+        }
     var openVaultEntryId by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
+    // One check of the vault holds for its pages and entries until the user leaves them all.
+    val vaultLock = rememberVaultLockSession(
+        orbit.id,
+        open = stack.any { it == OrbitSubPage.VAULT || it == OrbitSubPage.TOTP || it == OrbitSubPage.VAULT_ENTRY },
+    )
     // Not saved across process death; the page then just closes back to the profile.
     var openProcess by remember(orbit.id) { mutableStateOf<OrbitProcess?>(null) }
     // Which of Orbit's chats is shown: the main chat or a side chat, at first the one shown last.
@@ -1104,6 +1131,7 @@ private fun OrbitChatPage(
                 onOpenToolPermissions = { push(OrbitSubPage.TOOL_PERMISSIONS) },
                 onOpenToolAccess = { push(OrbitSubPage.TOOL_ACCESS) },
                 onOpenVault = { push(OrbitSubPage.VAULT) },
+                onOpenTotp = { push(OrbitSubPage.TOTP) },
                 onOpenImport = { showImport = true },
                 onOpenUsage = { push(OrbitSubPage.USAGE) },
                 onOpenAppearance = { push(OrbitSubPage.APPEARANCE) },
@@ -1196,6 +1224,7 @@ private fun OrbitChatPage(
             OrbitSubPage.PROMPT -> OrbitPromptFilePage(orbit.id, onBack = back)
             OrbitSubPage.ALIGNMENT -> OrbitAlignmentFilePage(orbit.id, onBack = back)
             OrbitSubPage.LESSONS -> OrbitLessonsFilePage(orbit.id, onBack = back)
+            OrbitSubPage.DEVICES -> OrbitDevicesFilePage(orbit.id, onBack = back)
             OrbitSubPage.PROMPTS -> OrbitPromptLayersPage(
                 orbit = orbit,
                 onBack = back,
@@ -1204,20 +1233,26 @@ private fun OrbitChatPage(
                 onOpenIdentity = { push(OrbitSubPage.IDENTITY) },
                 onOpenAlignment = { push(OrbitSubPage.ALIGNMENT) },
                 onOpenLessons = { push(OrbitSubPage.LESSONS) },
+                onOpenDevices = { push(OrbitSubPage.DEVICES) },
                 onOpenMemory = { push(OrbitSubPage.MEMORY) },
                 onOpenUser = { push(OrbitSubPage.USER) },
             )
             OrbitSubPage.PACKAGES -> OrbitPackagesPage(orbit, onBack = back,
                 onOpenMcp = { push(OrbitSubPage.MCP_CONFIG) })
-            OrbitSubPage.VAULT -> OrbitVaultPage(orbit, onBack = back, onOpenEntry = { id ->
+            OrbitSubPage.VAULT -> OrbitVaultPage(orbit, vaultLock, onBack = back, onOpenEntry = { id ->
                 openVaultEntryId = id
                 push(OrbitSubPage.VAULT_ENTRY)
             })
+            // The vault opened on its two-step tab.
+            OrbitSubPage.TOTP -> OrbitVaultPage(orbit, vaultLock, onBack = back, onOpenEntry = { id ->
+                openVaultEntryId = id
+                push(OrbitSubPage.VAULT_ENTRY)
+            }, initialTab = VaultTab.TOTP)
             OrbitSubPage.VAULT_ENTRY -> {
                 val id = openVaultEntryId
                 // Leaves only while this page is still on top, read when it is asked:
                 // a delete that finishes after the user went back must not pop the list.
-                if (id != null) OrbitVaultEntryPage(orbit, id, onBack = {
+                if (id != null) OrbitVaultEntryPage(orbit, vaultLock, id, onBack = {
                     val now = stackNames.split(',').filter { it.isNotEmpty() }
                     if (now.lastOrNull() == OrbitSubPage.VAULT_ENTRY.name) {
                         stackNames = now.dropLast(1).joinToString(",")
@@ -1234,9 +1269,11 @@ private fun OrbitChatPage(
             OrbitSubPage.APPROVAL_RECORDS -> OrbitApprovalRecordsPage(orbit, onBack = back)
             OrbitSubPage.FILES -> OrbitFilesPage(orbit.id, onBack = back, onDraft = ::draftToChat)
             // No id opens the grouped list of every task.
-            OrbitSubPage.TASK -> OrbitTasksPage(orbit.id, onBack = back, initialTaskId = openTaskId,
-                openSystem = openSystemTasks, onDraft = ::draftToChat,
-                onOpenProcess = { openProcess = it; push(OrbitSubPage.PROCESS) })
+            OrbitSubPage.TASK -> key(tasksReset) {
+                OrbitTasksPage(orbit.id, onBack = back, initialTaskId = openTaskId,
+                    openSystem = openSystemTasks, onDraft = ::draftToChat,
+                    onOpenProcess = { openProcess = it; push(OrbitSubPage.PROCESS) })
+            }
             OrbitSubPage.PROCESS -> {
                 val process = openProcess
                 if (process != null) {
@@ -1591,6 +1628,8 @@ private fun OrbitChatPage(
             },
             onDismiss = { showChats = false },
             onOpenSettings = { push(OrbitSubPage.SETTINGS) },
+            shortcuts = settings.sidebarShortcuts,
+            onShortcut = { push(shortcutPage(it)) },
         )
         // Search inside the chat on screen; a result opens its chat on that message.
         OrbitCoverPage(visible = chatSearchOpen && !devView, onDismiss = { chatSearchOpen = false }, fade = true) {
@@ -1694,6 +1733,7 @@ private fun OrbitChatPage(
                         onOpenFiles = { push(OrbitSubPage.FILES) },
                         developerMode = settings.developerMode,
                         onDraft = ::draftToChat,
+                        onBeforeRestart = { orbit.talkChatIds.forEach(chatViewModel::holdPendingQueue) },
                         onOpenRawChat = {
                             // The chat drawn as a normal Operit chat, over the profile it goes back to.
                             tab = OrbitTab.CHAT
@@ -1780,6 +1820,10 @@ private fun OrbitChatPage(
             },
             onSearchShown = { sidebarSearch = it },
             blocked = settingsModal,
+            shortcuts = settings.sidebarShortcuts,
+            // Like a tab: what was open over the page closes (asking first about an unsaved edit), and
+            // the tool's page is all that shows, so picking it again never stacks a second copy.
+            onShortcut = { if (showInPage()) stackNames = shortcutPage(it).name },
         )
     }
     // The recorded developer view sliding over the page it opens from or goes back to, over every
@@ -1895,7 +1939,7 @@ private fun OrbitChatPage(
     }
 }
 
-private enum class OrbitSubPage { SETTINGS, TASK, PROCESS, SOUL, MEMORY, MEMORY_LIBRARY, IDENTITY, USER, PROMPTS, PROMPT, ALIGNMENT, FILES, PACKAGES, TOOL_PERMISSIONS, TOOL_ACCESS, VAULT, VAULT_ENTRY, USAGE, USAGE_TRENDS, APPEARANCE, PET, MODELS, CONTEXT, MODEL_CONFIG, PHONE_PERMISSIONS, DEVICE_ACCESS, NOTIFICATION_SETTINGS, SPEECH_SETTINGS, CHANNELS, CONNECTORS, WEIXIN, TEXT_SETTINGS, AUTOMATION_SETTINGS, BACKUP, ABOUT, UPDATE_HISTORY, LANGUAGE, STORAGE, COMPONENTS, MCP_CONFIG, TERMINAL_STARTUP, HELP, AGREEMENT, APP_COSTS, APP_PRICING, APP_GROUPS, ROLE_CARDS, LESSONS, KEY_USE, APPROVAL_RECORDS, MODULES, PROXY }
+private enum class OrbitSubPage { SETTINGS, TASK, PROCESS, SOUL, MEMORY, MEMORY_LIBRARY, IDENTITY, USER, PROMPTS, PROMPT, ALIGNMENT, FILES, PACKAGES, TOOL_PERMISSIONS, TOOL_ACCESS, VAULT, VAULT_ENTRY, USAGE, USAGE_TRENDS, APPEARANCE, PET, MODELS, CONTEXT, MODEL_CONFIG, PHONE_PERMISSIONS, DEVICE_ACCESS, NOTIFICATION_SETTINGS, SPEECH_SETTINGS, CHANNELS, CONNECTORS, WEIXIN, TEXT_SETTINGS, AUTOMATION_SETTINGS, BACKUP, ABOUT, UPDATE_HISTORY, LANGUAGE, STORAGE, COMPONENTS, MCP_CONFIG, TERMINAL_STARTUP, HELP, AGREEMENT, APP_COSTS, APP_PRICING, APP_GROUPS, ROLE_CARDS, LESSONS, KEY_USE, APPROVAL_RECORDS, MODULES, PROXY, TOTP, DEVICES }
 
 /** iOS-like timing: a quick start that settles softly (UIKit's default presentation curve). */
 internal object OrbitMotion {
@@ -2464,6 +2508,7 @@ private fun OrbitSettingsPage(
     onOpenToolPermissions: () -> Unit,
     onOpenToolAccess: () -> Unit,
     onOpenVault: () -> Unit,
+    onOpenTotp: () -> Unit,
     onOpenImport: () -> Unit,
     onOpenUsage: () -> Unit,
     onOpenAppearance: () -> Unit,
@@ -2531,7 +2576,7 @@ private fun OrbitSettingsPage(
         onOpenConnectors = onOpenConnectors,
         onOpenAutomation = onOpenAutomation, onOpenBackup = onOpenBackup,
         onOpenPrompts = onOpenPrompts, onOpenPackages = onOpenPackages,
-        onOpenToolAccess = onOpenToolAccess, onOpenVault = onOpenVault, onOpenImport = onOpenImport,
+        onOpenToolAccess = onOpenToolAccess, onOpenVault = onOpenVault, onOpenTotp = onOpenTotp, onOpenImport = onOpenImport,
         onOpenToolPermissions = onOpenToolPermissions, onOpenAbout = onOpenAbout,
         onOpenLanguage = onOpenLanguage, onOpenStorage = onOpenStorage, onOpenComponents = onOpenComponents,
         onOpenMcp = onOpenMcp, onOpenHelp = onOpenHelp, onOpenAgreement = onOpenAgreement,
@@ -2898,6 +2943,7 @@ private fun orbitSettingsEntries(
     onOpenPackages: () -> Unit,
     onOpenToolAccess: () -> Unit,
     onOpenVault: () -> Unit,
+    onOpenTotp: () -> Unit,
     onOpenImport: () -> Unit,
     onOpenToolPermissions: () -> Unit,
     onOpenAbout: () -> Unit,
@@ -2944,6 +2990,7 @@ private fun orbitSettingsEntries(
         add(entry(R.string.orbit_packages_title, R.string.orbit_packages_row_desc, "package", tools, onOpenPackages))
         add(entry(R.string.orbit_mcp_config_title, R.string.orbit_mcp_config_row, "server-cog", tools, onOpenMcp))
         add(entry(R.string.orbit_vault_row, R.string.orbit_vault_row_desc, "key-round", privacy, onOpenVault))
+        add(entry(R.string.orbit_totp_title, R.string.orbit_totp_row_desc, "rectangle-ellipsis", privacy, onOpenTotp))
         add(entry(R.string.orbit_import_row, R.string.orbit_import_row_desc, "download", privacy, onOpenImport))
         add(entry(R.string.orbit_backup_title, R.string.orbit_backup_row, "database-backup", privacy, onOpenBackup))
         add(entry(R.string.storage_title, R.string.orbit_storage_row, "hard-drive", privacy, onOpenStorage))

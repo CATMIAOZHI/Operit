@@ -21,6 +21,11 @@ internal object OrbitChatCards {
     const val VAULT_LOGIN = "vault_login"
     const val VAULT_KEY = "vault_api_key"
     const val VAULT_OAUTH = "vault_oauth"
+    const val VAULT_TOTP = "vault_totp"
+    /** Shows a saved two-step key's code to the user after a fingerprint (or screen lock) check. */
+    const val VAULT_TOTP_CODE = "vault_totp_code"
+    /** Orbit asks to delete a two-step key; it goes only once the user confirms on the card. */
+    const val VAULT_TOTP_DELETE = "vault_totp_delete"
     const val IMAGE = "image"
     const val FILE = "file"
     const val TASK = "task"
@@ -100,6 +105,9 @@ internal object OrbitChatCards {
             VAULT_LOGIN -> (if (english) "Vault login card" else "登录保险箱卡片") to field("site")
             VAULT_KEY -> (if (english) "API key card" else "API 密钥卡片") to field("site")
             VAULT_OAUTH -> (if (english) "OAuth login card" else "OAuth 登录卡片") to field("site")
+            VAULT_TOTP -> (if (english) "Two-step verification card" else "两步验证卡片") to field("site")
+            VAULT_TOTP_CODE -> (if (english) "Verification code card" else "验证码卡片") to field("site")
+            VAULT_TOTP_DELETE -> (if (english) "Delete two-step key card" else "删除两步验证卡片") to field("site")
             CHATGPT_LOGIN -> (if (english) "ChatGPT login card" else "ChatGPT 登录卡片") to ""
             ACCOUNT_LOGIN -> (if (english) "Account login card" else "账号登录卡片") to
                 (accountProviders[o?.optString("provider")]?.let(::accountLabel).orEmpty())
@@ -146,6 +154,7 @@ internal object OrbitChatCards {
         .put("kind", when (request.kind) {
             OrbitVault.LOGIN -> VAULT_LOGIN
             OrbitVault.OAUTH -> VAULT_OAUTH
+            OrbitVault.TOTP -> VAULT_TOTP
             else -> VAULT_KEY
         })
         .put("orbit_id", request.orbitId)
@@ -187,6 +196,22 @@ internal object OrbitChatCards {
     }
 
     private fun signed(card: JSONObject): JSONObject = card.put("sig", vaultSignature(card))
+
+    /** The code card's own fields; kept apart from [signedVaultFields] so older vault cards stay valid. */
+    private fun totpCodeSignature(card: JSONObject): String {
+        val text = listOf("kind", "orbit_id", "credential_id", "site").joinToString("\u0001") { card.optString(it) }
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(OrbitCardKey.get())
+        return mac.doFinal(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+    }
+
+    /** Only a code (or delete) card the vault tool made may look up a saved key; a forged one shows nothing. */
+    fun totpCodeValid(card: JSONObject): Boolean {
+        val sig = card.optString("sig").takeIf { it.isNotEmpty() } ?: return false
+        return card.optString("kind") in setOf(VAULT_TOTP_CODE, VAULT_TOTP_DELETE) && runCatching {
+            java.security.MessageDigest.isEqual(sig.toByteArray(), totpCodeSignature(card).toByteArray())
+        }.getOrDefault(false)
+    }
 
     private fun signatureValid(card: JSONObject): Boolean {
         val sig = card.optString("sig").takeIf { it.isNotEmpty() } ?: return false
@@ -252,6 +277,22 @@ internal object OrbitChatCards {
         .put("kind", DATA_EXPORT)
         .put("orbit_id", orbitId)
 
+    /** Nothing secret: the code is worked out on the phone once the user passes the check. */
+    fun totpCode(orbitId: String, credentialId: String, site: String): JSONObject = JSONObject()
+        .put("kind", VAULT_TOTP_CODE)
+        .put("orbit_id", orbitId)
+        .put("credential_id", credentialId)
+        .put("site", site)
+        .let { it.put("sig", totpCodeSignature(it)) }
+
+    /** The kind is signed too, so a code card cannot be turned into a delete card. */
+    fun totpDelete(orbitId: String, credentialId: String, site: String): JSONObject = JSONObject()
+        .put("kind", VAULT_TOTP_DELETE)
+        .put("orbit_id", orbitId)
+        .put("credential_id", credentialId)
+        .put("site", site)
+        .let { it.put("sig", totpCodeSignature(it)) }
+
     fun openPage(orbitId: String, page: String): JSONObject = JSONObject()
         .put("kind", OPEN_PAGE)
         .put("orbit_id", orbitId)
@@ -263,11 +304,13 @@ internal object OrbitChatCards {
             VAULT_LOGIN -> OrbitVault.LOGIN
             VAULT_KEY -> OrbitVault.API_KEY
             VAULT_OAUTH -> OrbitVault.OAUTH
+            VAULT_TOTP -> OrbitVault.TOTP
             else -> return null
         }
         if (!signatureValid(card)) return null
         val orbitId = card.optString("orbit_id").takeIf { it.isNotBlank() } ?: return null
-        val site = card.optString("site").takeIf { it.isNotBlank() } ?: return null
+        // A two-step card may come without a site; the user names it, or the QR code does.
+        val site = card.optString("site").takeIf { it.isNotBlank() || kind == OrbitVault.TOTP } ?: return null
         val hosts = card.optJSONArray("api_hosts")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
             .filter { it.isNotBlank() }
         val updateId = card.optString("update_id").takeIf { kind != OrbitVault.OAUTH }.orEmpty()
@@ -338,6 +381,7 @@ internal object OrbitVaultNotice {
         val nextEn = when {
             pkg != null -> "$pkg"
             login -> "fill"
+            request.kind == OrbitVault.TOTP -> "totp_code"
             envName.isNotEmpty() -> "env"
             else -> "http_request"
         }
@@ -348,6 +392,7 @@ internal object OrbitVaultNotice {
                 fresh -> "New password for ${request.site} saved"
                 login -> "Login for ${request.site} saved"
                 request.kind == OrbitVault.OAUTH -> "OAuth login for ${request.site} saved"
+                request.kind == OrbitVault.TOTP -> "Two-step verification for ${request.site} saved"
                 else -> "API key for ${request.site} saved"
             }
             "$MARKER $title\n" +
@@ -356,6 +401,10 @@ internal object OrbitVaultNotice {
                     fresh -> "a new password for ${request.site}, to fill into its sign-up or reset form"
                     login -> "a login for ${request.site}"
                     request.kind == OrbitVault.OAUTH -> "an OAuth login for ${request.site}$hostsEn"
+                    request.kind == OrbitVault.TOTP -> "a two-step verification key for ${request.site}; totp_code gives you " +
+                        "its current code, never the key. If the site is still showing its setup page, it is not on yet: tell the " +
+                        "user to type the current code there to finish (you may fill it with totp_code), and to keep the site's " +
+                        "recovery codes somewhere safe"
                     else -> "an API key for ${request.site}$hostsEn"
                 }) +
                 " (credential_id $id). This is not a message from the user; they typed nothing here and cannot see this note.\n" +
@@ -377,6 +426,7 @@ internal object OrbitVaultNotice {
                 fresh -> "已保存 ${request.site} 的新密码"
                 login -> "已保存 ${request.site} 的登录"
                 request.kind == OrbitVault.OAUTH -> "已保存 ${request.site} 的 OAuth 登录"
+                request.kind == OrbitVault.TOTP -> "已保存 ${request.site} 的两步验证"
                 else -> "已保存 ${request.site} 的 API 密钥"
             }
             "$MARKER $title\n" +
@@ -385,6 +435,9 @@ internal object OrbitVaultNotice {
                     fresh -> " ${request.site} 的新密码，用来填进注册或重设密码的表单"
                     login -> " ${request.site} 的登录"
                     request.kind == OrbitVault.OAUTH -> " ${request.site} 的 OAuth 登录$hostsZh"
+                    request.kind == OrbitVault.TOTP -> " ${request.site} 的两步验证密钥；用 totp_code 拿当前验证码，密钥本身你拿不到。" +
+                        "如果网站还停在开启页面，就还没开启好：提醒用户在网站上输入当前验证码完成开启（你也可以用 totp_code 帮忙填），" +
+                        "并把网站给的恢复码另存好"
                     else -> " ${request.site} 的 API 密钥$hostsZh"
                 }) +
                 "（credential_id $id）。这不是用户发的消息，用户没有在这里打字，也看不到这段话。\n" +
@@ -421,6 +474,44 @@ internal object OrbitVaultNotice {
                 throw e
             } catch (e: Exception) {
                 AppLogger.w("OrbitVaultNotice", "Could not tell Orbit about a saved credential: ${e.message}")
+            }
+        }
+    }
+
+    /**
+     * The user imported several two-step keys from Orbit's add card (an authenticator export).
+     * Orbit hears exactly which were added, each with its id; nothing secret is in the note.
+     */
+    fun sendTotpImport(context: Context, orbit: OrbitProfile, request: OrbitVault.Request, ids: List<String>) {
+        val chatId = request.chatId.ifBlank { orbit.chatId }
+        if (chatId.isBlank() || ids.isEmpty()) return
+        val app = context.applicationContext
+        scope.launch {
+            try {
+                val added = OrbitVault.entries(app, orbit.id).filter { it.kind == OrbitVault.TOTP && it.id in ids }
+                if (added.isEmpty()) return@launch
+                val list = added.joinToString("\n") { e ->
+                    "- ${e.site}" + (OrbitVault.masked(e.username).takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "") +
+                        " (credential_id ${e.id})"
+                }
+                val notice = if (LocaleUtils.usesEnglishPrompt(app)) {
+                    "$MARKER Imported ${added.size} two-step keys\n" +
+                        "The user imported these two-step verification keys from another authenticator through your card. " +
+                        "This is not a message from the user and they cannot see this note.\n$list\n" +
+                        "totp_code gives each one's current code, never the key. They were already turned on at their sites, " +
+                        "so nothing needs finishing there. If you were in the middle of something that needed one, carry on; " +
+                        "otherwise reply with one short line, or call ${OrbitReactionNotice.NOTHING_TO_DO} if nothing needs saying."
+                } else {
+                    "$MARKER 已导入 ${added.size} 个两步验证\n" +
+                        "用户通过你的卡片，从别的验证器导入了这些两步验证。这不是用户发的消息，用户看不到这段话。\n$list\n" +
+                        "用 totp_code 拿各自的当前验证码，密钥本身你拿不到。它们在网站上本来就开启了，不用再去网站完成开启。" +
+                        "如果刚才有事情正等着它，现在接着做；没有的话简短回一句，没什么要说就调用 ${OrbitReactionNotice.NOTHING_TO_DO}。"
+                }
+                deliver(app, orbit, chatId, notice)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.w("OrbitVaultNotice", "Could not tell Orbit about imported keys: ${e.message}")
             }
         }
     }

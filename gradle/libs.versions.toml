@@ -22,6 +22,7 @@ runtimeAndroid = "1.13.0-alpha03"
 desugar = "2.0.4"
 mlkit-text = "16.0.0"
 zxing = "3.5.3"
+camerax = "1.4.2"
 diff-utils = "4.12"
 apksig = "8.1.0"
 apk-parser = "2.6.10"
@@ -125,6 +126,11 @@ mlkit-text-korean = { group = "com.google.mlkit", name = "text-recognition-korea
 
 # ZXing
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
+
+# CameraX (live QR scanning)
+camerax-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
+camerax-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }
+camerax-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
 
 # Diff
 java-diff-utils = { group = "io.github.java-diff-utils", name = "java-diff-utils", version.ref = "diff-utils" }

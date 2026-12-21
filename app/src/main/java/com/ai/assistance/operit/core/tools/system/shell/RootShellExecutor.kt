@@ -311,7 +311,7 @@ class RootShellExecutor(private val context: Context) : ShellExecutor {
     private suspend fun executeCommandWithExec(command: String): ShellExecutor.CommandResult {
         return withContext(Dispatchers.IO) {
             try {
-                AppLogger.d(TAG, "使用exec执行Root命令: $command")
+                AppLogger.d(TAG, "使用exec执行Root命令: ${loggable(command)}")
 
                 // 执行su -c命令
                 val process = Runtime.getRuntime().exec(buildSuExecCommand(command))
@@ -380,7 +380,7 @@ class RootShellExecutor(private val context: Context) : ShellExecutor {
 
                     return@withContext when (identity) {
                         ShellIdentity.SHELL -> {
-                            AppLogger.d(TAG, "使用shell身份执行命令: $actualCommand (原始命令: $command)")
+                            AppLogger.d(TAG, "使用shell身份执行命令: ${loggable(actualCommand)} (原始命令: ${loggable(command)})")
 
                             val launcherPath = ensureShellLauncherInstalled()
                             if (launcherPath.isEmpty()) {
@@ -457,7 +457,7 @@ class RootShellExecutor(private val context: Context) : ShellExecutor {
                             if (useExecMode) {
                                 executeCommandWithExec(actualCommand)
                             } else {
-                                AppLogger.d(TAG, "执行Root命令: $actualCommand (原始命令: $command)")
+                                AppLogger.d(TAG, "执行Root命令: ${loggable(actualCommand)} (原始命令: ${loggable(command)})")
                                 val shellResult = Shell.cmd(actualCommand).exec()
 
                                 val stdout = shellResult.out.joinToString("\n")
@@ -509,6 +509,18 @@ class RootShellExecutor(private val context: Context) : ShellExecutor {
         } else {
             LibSuShellProcess(command)
         }
+    }
+
+    /**
+     * [command] in a su process of its own, never in the shared root shell: for a command that runs
+     * until stopped, which in the shared shell would hold up every other root command.
+     */
+    suspend fun startDedicatedProcess(command: String): ShellProcess {
+        if (!hasPermission().granted) {
+            throw SecurityException("Root permission not granted.")
+        }
+        refreshExecSuCommandFromPreferences()
+        return ExecRootShellProcess(command, buildSuInteractiveCommand())
     }
 }
 
@@ -579,13 +591,19 @@ private class ExecRootShellProcess(command: String, suCommand: Array<String>) : 
     private val process: Process = Runtime.getRuntime().exec(suCommand)
 
     init {
-        process.outputStream.bufferedWriter().use {
-            it.write(command)
-            it.newLine()
-            it.flush()
-            it.write("exit")
-            it.newLine()
-            it.flush()
+        try {
+            process.outputStream.bufferedWriter().use {
+                it.write(command)
+                it.newLine()
+                it.flush()
+                it.write("exit")
+                it.newLine()
+                it.flush()
+            }
+        } catch (e: Exception) {
+            // Nobody gets this object to end the su process with, so it is ended here.
+            process.destroy()
+            throw e
         }
     }
 

@@ -22,6 +22,9 @@ open class StandardShellToolExecutor(private val context: Context) {
     companion object {
         private const val TAG = "ADBToolExecutor"
         private val tasks = ShellTaskRegistry(CoroutineScope(SupervisorJob() + Dispatchers.IO))
+
+        /** Stops the shell tasks chats [owned] started (restarting their Orbit); true once all ended. */
+        suspend fun cancelOwned(owned: (String) -> Boolean): Boolean = tasks.cancelOwned(owned)
     }
 
     /** Blocking entry for callers outside coroutines; tool calls go through [taskSuspend]. */

@@ -319,6 +319,80 @@ class ShowerController {
             out.toByteArray().takeIf { it.isNotEmpty() }
         }
 
+    /** The server connection that turned out to be from before [dumpHierarchy]/[waitForSettle]. */
+    @Volatile
+    private var uiTreeUnsupportedBinder: IBinder? = null
+
+    /**
+     * The display's controls as uiautomator XML, read over a UI connection the server keeps open:
+     * far faster than `uiautomator dump`. Null when the server cannot read them (or is too old);
+     * the caller then reads them its own way.
+     */
+    suspend fun dumpHierarchy(timeoutMs: Long = 4000L): String? = withContext(Dispatchers.IO) {
+        val service = getBinder() ?: return@withContext null
+        val id = virtualDisplayId ?: return@withContext null
+        val binder = service.asBinder()
+        if (uiTreeUnsupportedBinder === binder) return@withContext null
+        try {
+            withTimeout(timeoutMs) {
+                val pipe = service.dumpHierarchyFd(id) ?: return@withTimeout null
+                readScreenshot(pipe)?.toString(Charsets.UTF_8)
+            }
+        } catch (e: UnsupportedOperationException) {
+            uiTreeUnsupportedBinder = binder
+            null
+        } catch (e: Exception) {
+            ShowerLog.e(TAG, "dumpHierarchy failed for $id", e)
+            null
+        }
+    }
+
+    /**
+     * Waits until the app on the display stops changing (see the server's waitForSettle). The
+     * milliseconds waited, -1 when still changing at [timeoutMs], or null when it cannot be watched.
+     */
+    suspend fun waitForSettle(quietMs: Int, noChangeMs: Int, timeoutMs: Int): Int? = withContext(Dispatchers.IO) {
+        val service = getBinder() ?: return@withContext null
+        val id = virtualDisplayId ?: return@withContext null
+        val binder = service.asBinder()
+        if (uiTreeUnsupportedBinder === binder) return@withContext null
+        try {
+            service.waitForSettle(id, quietMs, noChangeMs, timeoutMs).takeIf { it >= -1 }
+        } catch (e: UnsupportedOperationException) {
+            uiTreeUnsupportedBinder = binder
+            null
+        } catch (e: Exception) {
+            ShowerLog.e(TAG, "waitForSettle failed for $id", e)
+            null
+        }
+    }
+
+    @Volatile
+    private var setTextUnsupportedBinder: IBinder? = null
+
+    /**
+     * Puts [text] into the focused text field on the display, replacing what it holds, without
+     * touching the clipboard. 1 set, 0 no text field focused, -1 the field refused it; null when the
+     * server cannot do it (or is too old).
+     */
+    suspend fun setFocusedText(text: String): Int? = withContext(Dispatchers.IO) {
+        val service = getBinder() ?: return@withContext null
+        val id = virtualDisplayId ?: return@withContext null
+        val binder = service.asBinder()
+        if (setTextUnsupportedBinder === binder) return@withContext null
+        try {
+            service.setFocusedText(id, text).takeIf { it >= -1 }
+        } catch (e: UnsupportedOperationException) {
+            setTextUnsupportedBinder = binder
+            null
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ShowerLog.e(TAG, "setFocusedText failed for $id", e)
+            null
+        }
+    }
+
     /**
      * Prepares this controller to inject input on the physical main display (displayId=0)
      * without creating a virtual display.
