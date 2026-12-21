@@ -159,4 +159,4 @@ Orbit 在 [CATMIAOZHI/orbit](https://github.com/CATMIAOZHI/orbit) 开发和发�
 
 Orbit 内置在 Operit Ry 中；Operit Ry 是由 [水晴喵（WaterRainCat）](https://github.com/CATMIAOZHI) 维护、基于 [AAswordman/Operit](https://github.com/AAswordman/Operit) 的非官方个人发行版，保留原有的版权和许可声明。感谢上游作者和每一位贡献者。
 
-采用 [LGPL-3.0](COPYING.LESSER) 许可，它以 [GPL-3.0](COPYING) 为基础。Operit 版权所有 (C) 2023-2024 Operit AI 项目团队。
+采用 [LGPL-3.0](COPYING.LESSER) 许可，它以 [GPL-3.0](COPYING) 为基础。Operit 版权所有 (C) 2023-2024 Operit AI 项目团队。Orbit 新增部分版权所有 (C) 2026 水晴喵（WaterRainCat）和 Orbit Team。

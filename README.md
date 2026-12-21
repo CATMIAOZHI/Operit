@@ -159,4 +159,4 @@ New features land in `dev` first and move to `main` after testing. The dev build
 
 Orbit ships inside Operit Ry, an unofficial personal distribution based on [AAswordman/Operit](https://github.com/AAswordman/Operit) maintained by [WaterRainCat (水晴喵)](https://github.com/CATMIAOZHI), keeping all original copyright and license notices. Thanks to the upstream authors and every contributor.
 
-Licensed under [LGPL-3.0](COPYING.LESSER), which builds on the [GPL-3.0](COPYING). Operit is Copyright (C) 2023-2024 the Operit AI project team.
+Licensed under [LGPL-3.0](COPYING.LESSER), which builds on the [GPL-3.0](COPYING). Operit is Copyright (C) 2023-2024 the Operit AI project team. Orbit's additions are Copyright (C) 2026 WaterRainCat (水晴喵) and the Orbit Team.
