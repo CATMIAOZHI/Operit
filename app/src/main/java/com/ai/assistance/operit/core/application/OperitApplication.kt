@@ -630,6 +630,12 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
                 .onFailure { if (it !is kotlinx.coroutines.CancellationException) AppLogger.e(TAG, "Orbit task copies stopped", it) }
         }
 
+        // Other password managers can take the active Orbit's passwords and passkeys when the user moves.
+        if (isMainAppProcess()) applicationScope.launch {
+            runCatching { com.ai.assistance.operit.features.orbit.credentials.OrbitCxfExport.follow(applicationContext) }
+                .onFailure { if (it !is kotlinx.coroutines.CancellationException) AppLogger.e(TAG, "Credential transfer listing stopped", it) }
+        }
+
         // Recover interrupted work and pending mail from the lightweight collaboration index.
         if (isMainAppProcess()) applicationScope.launch(Dispatchers.IO) {
             runCatching {

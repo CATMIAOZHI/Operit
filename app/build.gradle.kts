@@ -448,6 +448,9 @@ dependencies {
     implementation(project(":chat-parser"))
     // Orbit as the phone's password and passkey provider (Android 14+ Credential Manager).
     implementation("androidx.credentials:credentials:1.6.0")
+    // Moving passwords and passkeys between password managers on the phone (FIDO Credential Exchange).
+    implementation("androidx.credentials.providerevents:providerevents:1.0.0-beta01")
+    implementation("androidx.credentials.providerevents:providerevents-play-services:1.0.0-beta01")
     implementation(project(":chat-storage"))
     implementation(project(":memory-storage"))
     val objectBoxTestPlatform = when {

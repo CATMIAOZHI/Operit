@@ -856,6 +856,57 @@ internal object OrbitVault {
 
     /** Another key is saved under this name and account; saving would make its codes stop working. */
     class TotpExists : IllegalStateException("A different key is saved under this name")
+
+    /**
+     * Saves what another password manager handed over through the phone's credential transfer
+     * ([com.ai.assistance.operit.features.orbit.credentials.OrbitCxf]), all or none, as the user's
+     * own: Orbit may not use the passwords until allowed. One already saved is skipped, a passkey
+     * whose account holds a different key is counted [ImportResult.taken], and one this vault cannot
+     * keep is counted [ImportResult.invalid] with those the transfer already left out.
+     */
+    suspend fun importExchange(context: Context, orbitId: String, batch: com.ai.assistance.operit.features.orbit.credentials.OrbitCxf.Batch): ImportResult =
+        withContext(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
+            val made = batch.logins.map {
+                Entry("new", LOGIN, it.site, it.username, it.password, emptyList(), "", now, source = SOURCE_USER,
+                    appPackage = it.appPackage, appSigners = it.appSigners)
+            } + batch.passkeys.map {
+                Entry("new", PASSKEY, it.rpId, it.username, it.privateKey, emptyList(), "", now, source = SOURCE_USER, passkey = it.passkey)
+            }
+            val incoming = made.filter(::restorable)
+            val invalid = batch.skipped + made.size - incoming.size
+            lock(orbitId).withLock {
+                requireActiveOrbit(context, orbitId)
+                val current = read(context, orbitId)
+                val all = current.toMutableList()
+                val ids = current.mapTo(HashSet()) { it.id }
+                val places = current.mapNotNullTo(HashSet(), ::placeKey)
+                val kept = current.mapTo(HashSet(), ::sameKey)
+                var same = 0
+                var taken = 0
+                val added = mutableListOf<String>()
+                for (e in incoming) {
+                    val place = placeKey(e)
+                    when {
+                        sameKey(e) in kept -> same++
+                        place != null && place in places -> taken++
+                        else -> {
+                            if (all.size >= MAX_ENTRIES) throw VaultFull(MAX_ENTRIES - current.size)
+                            val id = newId(ids).also { ids += it }
+                            all += e.copy(id = id)
+                            kept += sameKey(e)
+                            place?.let { places += it }
+                            added += id
+                        }
+                    }
+                }
+                if (added.isNotEmpty()) {
+                    write(context, orbitId, all)
+                    changes.value++
+                }
+                ImportResult(added.size, same, taken, invalid, added)
+            }
+        }
     class TotpNameHasKey : IllegalArgumentException("The name or account contains the key")
 
     /** The current code of a two-step key and the seconds it stays valid. */
