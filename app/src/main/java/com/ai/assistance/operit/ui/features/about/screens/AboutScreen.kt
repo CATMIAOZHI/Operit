@@ -920,8 +920,15 @@ private fun AboutScreenContent(
                         color = MaterialTheme.colorScheme.surfaceVariant
                     ) {
                         Box(contentAlignment = Alignment.Center) {
+                            // Opened from Orbit: Orbit's own home-screen icon, both of its layers.
+                            if (orbitStyle) Image(
+                                painter = painterResource(id = R.drawable.ic_launcher_orbit_background),
+                                contentDescription = null,
+                                modifier = Modifier.size(80.dp)
+                            )
                             Image(
-                                painter = painterResource(id = R.drawable.ic_launcher_simple_foreground),
+                                painter = painterResource(id = if (orbitStyle) R.drawable.ic_launcher_orbit_foreground
+                                    else R.drawable.ic_launcher_simple_foreground),
                                 contentDescription = stringResource(R.string.app_logo_description),
                                 modifier = Modifier.size(80.dp)
                             )

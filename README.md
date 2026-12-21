@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/CATMIAOZHI/orbit/releases/latest"><img src="https://img.shields.io/github/v/release/CATMIAOZHI/orbit?label=release&color=3D6FD1" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/Android-10%2B-3D6FD1" alt="Android 10+">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-LGPL--3.0-D9531F" alt="LGPL-3.0"></a>
+  <a href="COPYING.LESSER"><img src="https://img.shields.io/badge/license-LGPL--3.0-D9531F" alt="LGPL-3.0"></a>
   <a href="https://github.com/CATMIAOZHI/orbit/stargazers"><img src="https://img.shields.io/github/stars/CATMIAOZHI/orbit?color=D9531F" alt="Stars"></a>
 </p>
 
@@ -159,4 +159,4 @@ New features land in `dev` first and move to `main` after testing. The dev build
 
 Orbit ships inside Operit Ry, an unofficial personal distribution based on [AAswordman/Operit](https://github.com/AAswordman/Operit) maintained by [WaterRainCat (水晴喵)](https://github.com/CATMIAOZHI), keeping all original copyright and license notices. Thanks to the upstream authors and every contributor.
 
-Licensed under [LGPL-3.0](LICENSE).
+Licensed under [LGPL-3.0](COPYING.LESSER), which builds on the [GPL-3.0](COPYING). Operit is Copyright (C) 2023-2024 the Operit AI project team.
