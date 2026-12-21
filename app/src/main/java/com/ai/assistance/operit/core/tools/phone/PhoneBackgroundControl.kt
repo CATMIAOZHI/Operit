@@ -198,13 +198,20 @@ internal object PhoneBackgroundControl {
                 observations.remove(screen.id)
                 if (args["close_now"]?.trim()?.lowercase() == "true") {
                     // Closed with its apps right away, so the next start opens a fresh screen (e.g. to restart an app).
-                    close(screen.id, End.AGENT)
-                    val until = System.currentTimeMillis() + 10_000
-                    while (screen.id in _screens.value && System.currentTimeMillis() < until) delay(100)
-                    if (screen.id in _screens.value) ok(tool, "Background screen session_id=${screen.id} is closing with its apps. " +
-                        "Wait a few seconds before start. The user's phone screen was not touched.")
-                    else ok(tool, "Closed background screen session_id=${screen.id} with its apps. " +
-                        "A new start opens a fresh screen, with apps started anew. The user's phone screen was not touched.")
+                    // Never closed under the user's hands: they may have taken it over.
+                    // Waited on only once it is really closing (by this call or another).
+                    val closed = close(screen.id, End.AGENT, unlessUser = true)
+                    if (!closed && _screens.value[screen.id]?.stopping == false) {
+                        ok(tool, "Done with background screen session_id=${screen.id}, but the user is controlling it, so it was not closed. " +
+                            "Do not act on it; it closes by itself after they are done. The user's phone screen was not touched.")
+                    } else {
+                        val until = System.currentTimeMillis() + 10_000
+                        while (screen.id in _screens.value && System.currentTimeMillis() < until) delay(100)
+                        if (screen.id in _screens.value) ok(tool, "Background screen session_id=${screen.id} is closing with its apps. " +
+                            "Wait a few seconds before start. The user's phone screen was not touched.")
+                        else ok(tool, "Closed background screen session_id=${screen.id} with its apps. " +
+                            "A new start opens a fresh screen, with apps started anew. The user's phone screen was not touched.")
+                    }
                 } else ok(tool, "Done with background screen session_id=${screen.id}. No more actions go to it. It stays up to ${DONE_MS / 60_000} minutes " +
                     "so the user can still look at it, then closes with its apps (sooner if another task needs a screen). " +
                     "Calling start again before then reuses it; to restart an app, stop with close_now=true instead. The user's phone screen was not touched.")
@@ -243,7 +250,7 @@ internal object PhoneBackgroundControl {
         check(free) { "Background screen $id belongs to another agent that is still working. Use your own screen." }
         // A screen of the caller's that it already stopped gives way, unless the user is on it.
         _screens.value.values.filter { it.ownerChat == caller.executorChatId && it.doneAt != null && !it.stopping && it.control == Control.AI }
-            .forEach { close(it.id, End.AGENT) }
+            .forEach { close(it.id, End.AGENT, unlessUser = true) }
         _screens.value.values.firstOrNull { it.ownerChat == caller.executorChatId && !it.stopping }?.let {
             if (it.doneAt != null) error("The user is controlling your finished background screen session_id=${it.id}. " +
                 "Retry with $id after they hand it back, or tell the user.")
@@ -343,15 +350,25 @@ internal object PhoneBackgroundControl {
                 if (own.doneAt == null) error("You already have background screen session_id=${own.id}. Keep using it: one screen per agent.")
                 // Stopped a moment ago: the same screen, with its apps as they were, is used again.
                 check(allowed(context, caller.orbitId)) { End.PACKAGE.text }
-                change(own.id) { it.copy(doneAt = null, lastUsedAt = System.currentTimeMillis()) }
-                return@withLock checkNotNull(_screens.value[own.id]?.takeIf { !it.stopping && it.doneAt == null }) {
+                // Not while the user has it: it stays theirs, finished, until they hand it back.
+                var reused = false
+                change(own.id) {
+                    reused = it.control == Control.AI && !it.stopping && it.doneAt != null
+                    if (reused) it.copy(doneAt = null, lastUsedAt = System.currentTimeMillis()) else it
+                }
+                if (!reused && _screens.value[own.id]?.let { !it.stopping && it.control != Control.AI } == true) {
+                    error("The user is controlling your finished background screen session_id=${own.id}. " +
+                        "Retry start after they hand it back, or tell the user.")
+                }
+                return@withLock checkNotNull(_screens.value[own.id]?.takeIf { reused && !it.stopping && it.doneAt == null }) {
                     "Your previous background screen just closed. Retry start."
                 }
             }
             // A finished screen kept for the user gives way to new work.
             if (_screens.value.size >= MAX_SCREENS) {
-                _screens.value.values.filter { it.doneAt != null && !it.stopping && it.control == Control.AI }.minByOrNull { it.doneAt!! }?.let { done ->
-                    close(done.id, End.AGENT)
+                // The oldest one the user has not just taken over; waited on only once it is closing.
+                _screens.value.values.filter { it.doneAt != null && !it.stopping && it.control == Control.AI }.sortedBy { it.doneAt!! }
+                    .firstOrNull { close(it.id, End.AGENT, unlessUser = true) }?.let { done ->
                     val until = System.currentTimeMillis() + 10_000
                     while (done.id in _screens.value && System.currentTimeMillis() < until) delay(100)
                 }
@@ -834,12 +851,14 @@ internal object PhoneBackgroundControl {
 
     fun watch(id: String?) { _watching.value = id?.takeIf { it in _screens.value } }
 
-    /** The user takes control; input opens once the AI's call in flight is over. Earlier observations no longer count. */
+    /**
+     * The user takes control, also of a finished screen still kept to look at; input opens once the
+     * AI's call in flight is over. Earlier observations no longer count.
+     */
     fun takeOver(id: String) {
         val screen = _screens.value[id] ?: return
-        // A finished screen is only kept to look at.
-        if (screen.stopping || screen.control != Control.AI || screen.doneAt != null) return
-        change(id) { if (it.control == Control.AI && it.doneAt == null && !it.stopping) it.copy(control = Control.WAITING) else it }
+        if (screen.stopping || screen.control != Control.AI) return
+        change(id) { if (it.control == Control.AI && !it.stopping) it.copy(control = Control.WAITING) else it }
         if (_screens.value[id]?.control != Control.WAITING) return
         observations.remove(id)
         // An act still waiting for actions the model writes ends now instead of holding the screen.
@@ -931,7 +950,7 @@ internal object PhoneBackgroundControl {
     }
 
     /** The user stops the screen from its card or the watch view. */
-    fun stopByUser(id: String) = close(id, End.USER)
+    fun stopByUser(id: String) { close(id, End.USER) }
 
     private fun running(chatId: String): Boolean = runCatching {
         if (OrbitTaskRunner.isChatRunningHere(chatId)) return@runCatching true
@@ -948,12 +967,20 @@ internal object PhoneBackgroundControl {
         return runCatching { ShowerController.requestScreenshot(screen.key, 2500, jpegQuality = 80) }.getOrNull()
     }
 
-    /** [cancelCall] false: the call in flight closed it itself and returns its own failure. */
-    fun close(id: String, reason: End, cancelCall: Boolean = true) {
-        val screen = _screens.value[id] ?: return
-        if (screen.stopping) return
+    /**
+     * [cancelCall] false: the call in flight closed it itself and returns its own failure.
+     * [unlessUser]: left alone if the user has taken it over, checked in the same update that
+     * marks it closing. Returns whether this call closes it.
+     */
+    fun close(id: String, reason: End, cancelCall: Boolean = true, unlessUser: Boolean = false): Boolean {
+        var closing: Screen? = null
+        _screens.update { all ->
+            val s = all[id]
+            closing = s?.takeIf { !it.stopping && (!unlessUser || it.control == Control.AI) }
+            closing?.let { all + (id to it.copy(stopping = true, control = Control.AI)) } ?: all
+        }
+        val screen = closing ?: return false
         synchronized(ended) { ended[id] = reason }
-        change(id) { it.copy(stopping = true, control = Control.AI) }
         acting[id]?.cut(STOPPED)
         if (_watching.value == id) _watching.value = null
         AppLogger.d(TAG, "Closing background screen $id: $reason")
@@ -968,6 +995,7 @@ internal object PhoneBackgroundControl {
             inputs.remove(id)
             _screens.update { it - id }
         }
+        return true
     }
 
     private fun touch(id: String) = change(id) { it.copy(lastUsedAt = System.currentTimeMillis()) }
@@ -986,7 +1014,7 @@ internal object PhoneBackgroundControl {
                 starting.withLock {
                     _screens.value.values.filter { screen ->
                         !screen.stopping && screen.doneAt != null && screen.control == Control.AI && now - screen.doneAt > DONE_MS
-                    }.forEach { close(it.id, End.AGENT) }
+                    }.forEach { close(it.id, End.AGENT, unlessUser = true) }
                 }
                 // The user's turn on a finished screen keeps the usual user idle limit.
                 _screens.value.values.filter { screen ->

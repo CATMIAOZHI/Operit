@@ -229,9 +229,11 @@
     <string name="orbit_phone_card_working">%1$s is working in the background, not on your screen</string>
     <string name="orbit_phone_card_closed">Background screen closed</string>
     <string name="orbit_phone_card_done">%1$s is done; it stays up to 5 more minutes</string>
-    <string name="orbit_phone_card_watch">Watch</string>
+    <string name="orbit_phone_card_watch">Open background screen</string>
     <string name="orbit_phone_watch_back">Back</string>
-    <string name="orbit_phone_watch_hint">Watching only. Tap Take over to use it yourself</string>
+    <string name="orbit_phone_watch_take_over">Control the screen</string>
+    <string name="orbit_phone_watch_close_screen">Close background screen</string>
+    <string name="orbit_phone_watch_taking">Taking control…</string>
     <string name="orbit_permission_name_overlay">Display over other apps</string>
     <string name="orbit_permission_name_accessibility">Accessibility service</string>
     <string name="orbit_overlay_card_note">Needed to show you the browser full screen or let you take over a page</string>
