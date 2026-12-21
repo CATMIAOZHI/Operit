@@ -1088,7 +1088,8 @@ object OrbitProxyManager {
             users = settings.users,
             selection = settings.selection,
             generation = generation,
-            appVersion = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty(),
+            // The build's own version: the browser engine rewrites the cached PackageInfo.versionName.
+            appVersion = com.ai.assistance.operit.BuildConfig.VERSION_NAME,
             extras = runCatching { OrbitProxyLibrary.current()?.extras }.getOrNull() ?: OrbitProfileExtras(),
             keptExtras = if (!pending) null else runCatching {
                 settings.previousProfileId?.takeIf { it.isNotEmpty() }?.let { OrbitProxyLibrary.get(it)?.extras }
