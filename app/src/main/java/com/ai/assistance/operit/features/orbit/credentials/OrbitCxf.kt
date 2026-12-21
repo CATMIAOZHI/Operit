@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.features.orbit.credentials
 
 import com.ai.assistance.operit.features.orbit.OrbitVault
+import com.ai.assistance.operit.features.orbit.OrbitTotp
 import java.security.AlgorithmParameters
 import java.security.KeyFactory
 import java.security.interfaces.ECPrivateKey
@@ -20,7 +21,8 @@ import org.json.JSONObject
 internal object OrbitCxf {
     const val BASIC_AUTH = "basic-auth"
     const val PASSKEY = "passkey"
-    val TYPES = setOf(BASIC_AUTH, PASSKEY)
+    const val TOTP = "totp"
+    val TYPES = setOf(BASIC_AUTH, PASSKEY, TOTP)
 
     /** A password for a website ([site], a host) or for an app ([appPackage] signed by [appSigners]). */
     data class Login(
@@ -34,9 +36,17 @@ internal object OrbitCxf {
     /** A passkey: [rpId] as the site gave it, its private key [privateKey] (PKCS#8, base64url). */
     data class Key(val rpId: String, val username: String, val passkey: OrbitVault.Passkey, val privateKey: String)
 
-    /** What one transfer brought. [skipped] counts passwords and passkeys Orbit cannot keep. */
-    data class Batch(val logins: List<Login>, val passkeys: List<Key>, val skipped: Int) {
-        val isEmpty get() = logins.isEmpty() && passkeys.isEmpty()
+    /**
+     * A two-step key: [name] the service it is for, the [account], its Base32 [secret], how its codes
+     * are made, and the [sites] it may fill codes into.
+     */
+    data class Totp(val name: String, val account: String, val secret: String, val params: OrbitTotp.Params,
+        val sites: List<String>)
+
+    /** What one transfer brought. [skipped] counts items Orbit cannot keep. */
+    data class Batch(val logins: List<Login>, val passkeys: List<Key>, val skipped: Int, val totps: List<Totp> = emptyList()) {
+        val isEmpty get() = logins.isEmpty() && passkeys.isEmpty() && totps.isEmpty()
+        val size get() = logins.size + passkeys.size + totps.size
     }
 
     /** The data is not a credential exchange at all. */
@@ -49,6 +59,8 @@ internal object OrbitCxf {
     private const val MAX_SECRET = 4000
     /** An app is signed by one certificate, a few after key rotation; more means the data is broken. */
     private const val MAX_SIGNERS = 8
+    /** A two-step key's name or account longer than this is broken data, not a name to shorten. */
+    private const val MAX_TOTP_TEXT = 400
     private val B64URL = Regex("[A-Za-z0-9_-]{1,4000}")
     /** Passkey extensions holding data Orbit cannot keep (PRF secrets, blobs); one with any of them is skipped. */
     private val HELD_EXTENSIONS = listOf("hmacCredentials", "credBlob", "largeBlob")
@@ -60,31 +72,81 @@ internal object OrbitCxf {
         val accounts = root.optJSONArray("accounts") ?: throw NotExchange()
         val logins = mutableListOf<Login>()
         val passkeys = mutableListOf<Key>()
+        val totps = mutableListOf<Totp>()
         var skipped = 0
+        fun count() = logins.size + passkeys.size + totps.size
         for (account in objects(accounts)) {
             for (item in objects(account.optJSONArray("items"))) {
                 // The sites and apps an item is for, read once for all its credentials.
                 val places by lazy(LazyThreadSafetyMode.NONE) { places(item.optJSONObject("scope")) }
+                // A two-step key fills codes only into https sites, as one added by hand; at most a few.
+                val totpSites by lazy(LazyThreadSafetyMode.NONE) {
+                    strings(item.optJSONObject("scope")?.optJSONArray("urls")).asSequence()
+                        .filter { it.startsWith("https://", ignoreCase = true) }
+                        // The real host, as a browser reads it (user info and ports left out), then the two-step rules.
+                        .mapNotNull(OrbitVault::loginSite)
+                        .filter { OrbitTotp.siteHosts(it) == listOf(it) }
+                        .distinct().take(OrbitTotp.MAX_SITES).toList()
+                }
+                val totpTitle by lazy(LazyThreadSafetyMode.NONE) { text(item, "title").trim().takeIf { it.length <= MAX_TOTP_TEXT }.orEmpty() }
                 for (credential in objects(item.optJSONArray("credentials"))) {
                     when (text(credential, "type")) {
                         BASIC_AUTH -> {
                             val found = logins(credential, places)
                             if (found.isEmpty()) skipped++
                             // Checked before adding: one item for thousands of sites cannot fill memory.
-                            if (logins.size + passkeys.size + found.size > OrbitVault.MAX_ENTRIES) throw TooMany()
+                            if (count() + found.size > OrbitVault.MAX_ENTRIES) throw TooMany()
                             logins += found
                         }
                         PASSKEY -> passkey(credential)?.let {
-                            if (logins.size + passkeys.size >= OrbitVault.MAX_ENTRIES) throw TooMany()
+                            if (count() >= OrbitVault.MAX_ENTRIES) throw TooMany()
                             passkeys += it
                         } ?: skipped++
-                        // Kinds Orbit does not keep here (cards, notes, two-step keys) are told about, not lost quietly.
+                        TOTP -> totp(credential, totpTitle, totpSites)?.let {
+                            if (count() >= OrbitVault.MAX_ENTRIES) throw TooMany()
+                            totps += it
+                        } ?: skipped++
+                        // Kinds Orbit does not keep here (cards, notes) are told about, not lost quietly.
                         else -> skipped++
                     }
                 }
             }
         }
-        return Batch(logins, passkeys, skipped)
+        return Batch(logins, passkeys, skipped, totps)
+    }
+
+    /**
+     * A two-step key Orbit can make codes for; null for another algorithm (the standard says to leave
+     * those out), code length or period, or a key that is not Base32. Named by its issuer, else the
+     * item's title, else its first site.
+     */
+    private fun totp(credential: JSONObject, title: String, sites: List<String>): Totp? {
+        val secret = OrbitTotp.normalizeKey(text(credential, "secret")) ?: return null
+        val algorithm = when (text(credential, "algorithm").lowercase()) {
+            "sha1" -> "SHA1"
+            "sha256" -> "SHA256"
+            "sha512" -> "SHA512"
+            else -> return null
+        }
+        val digits = number(credential, "digits", 6)?.takeIf { it in 6..8 } ?: return null
+        val period = number(credential, "period", 30)?.takeIf { it in 10..300 } ?: return null
+        val issuer = text(credential, "issuer").trim()
+        val name = listOf(issuer.takeIf { it.length <= MAX_TOTP_TEXT }.orEmpty(), title, sites.firstOrNull().orEmpty())
+            .firstOrNull { it.isNotEmpty() } ?: return null
+        val account = text(credential, "username").trim()
+        if (account.length > MAX_TOTP_TEXT) return null
+        // Checked whole, before shortening: a cut-off key in the name would no longer be found.
+        if (listOf(name, account).any { OrbitTotp.containsKey(it, secret) || it.contains("otpauth", true) }) return null
+        return Totp(name.take(OrbitTotp.MAX_NAME), account.take(OrbitTotp.MAX_NAME), secret,
+            OrbitTotp.Params(algorithm, digits, period), sites)
+    }
+
+    /** A whole number; [default] when absent, null when it is something else. */
+    private fun number(o: JSONObject, name: String, default: Int): Int? = when (val v = o.opt(name)) {
+        null -> default
+        is Int -> v
+        is Long -> v.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt()
+        else -> null
     }
 
     /** Where an item's passwords belong: website hosts, and apps with the certificates they are signed by. */
@@ -184,6 +246,13 @@ internal object OrbitCxf {
                             .put("credentialId", p.credentialId).put("rpId", e.site).put("username", e.username)
                             .put("userDisplayName", p.displayName.ifEmpty { e.username }).put("userHandle", p.userHandle)
                             .put("key", e.secret)))
+                }
+                e.kind == OrbitVault.TOTP && TOTP in types -> {
+                    val p = OrbitTotp.decodeParams(e.placement)
+                    item.put("scope", JSONObject().put("urls", JSONArray(e.apiHosts.map { "https://$it" })).put("androidApps", JSONArray()))
+                        .put("credentials", JSONArray().put(JSONObject().put("type", TOTP)
+                            .put("secret", e.secret).put("period", p.period).put("digits", p.digits)
+                            .put("algorithm", p.algorithm.lowercase()).put("issuer", e.site).put("username", e.username)))
                 }
                 else -> continue
             }

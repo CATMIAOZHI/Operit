@@ -65,7 +65,8 @@ class OrbitCxfExportActivity : ComponentActivity() {
             }.getOrDefault(importerPackage)
         }.filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }.trim().take(40).ifEmpty { importerPackage }
         val logins = shown.count { it.kind == OrbitVault.LOGIN }
-        if (!ask(importer, importerPackage, orbit.name.ifBlank { "Orbit" }, logins, shown.size - logins)) return cancel()
+        val totps = shown.count { it.kind == OrbitVault.TOTP }
+        if (!ask(importer, importerPackage, orbit.name.ifBlank { "Orbit" }, logins, shown.size - logins - totps, totps)) return cancel()
         if (!OrbitAppLock.deviceSecure(this)) {
             Toast.makeText(this, R.string.orbit_credential_no_lock, Toast.LENGTH_LONG).show()
             return cancel()
@@ -91,10 +92,11 @@ class OrbitCxfExportActivity : ComponentActivity() {
         finish()
     }
 
-    /** The logins and passkeys of the kinds asked for. */
+    /** The logins, passkeys and two-step keys of the kinds asked for. */
     private fun pick(entries: List<OrbitVault.Entry>, types: Set<String>): List<OrbitVault.Entry> = entries.filter {
         it.kind == OrbitVault.LOGIN && OrbitCxf.BASIC_AUTH in types ||
-            it.kind == OrbitVault.PASSKEY && it.passkey != null && OrbitCxf.PASSKEY in types
+            it.kind == OrbitVault.PASSKEY && it.passkey != null && OrbitCxf.PASSKEY in types ||
+            it.kind == OrbitVault.TOTP && OrbitCxf.TOTP in types
     }
 
     /** Opened by Play services, the copy that came with the phone (or its update). */
@@ -102,13 +104,14 @@ class OrbitCxfExportActivity : ComponentActivity() {
         packageManager.getApplicationInfo(PLAY_SERVICES, 0).flags and ApplicationInfo.FLAG_SYSTEM != 0
     }.getOrDefault(false)
 
-    private suspend fun ask(importer: String, importerPackage: String, orbitName: String, logins: Int, passkeys: Int): Boolean =
+    private suspend fun ask(importer: String, importerPackage: String, orbitName: String, logins: Int, passkeys: Int,
+        totps: Int): Boolean =
         suspendCancellableCoroutine { done ->
             val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
             val dialog = AlertDialog.Builder(this,
                 if (night) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
                 .setTitle(getString(R.string.orbit_cxf_export_title, importer))
-                .setMessage(getString(R.string.orbit_cxf_export_message, importer, importerPackage, orbitName, logins, passkeys))
+                .setMessage(getString(R.string.orbit_cxf_export_message, importer, importerPackage, orbitName, logins, passkeys, totps))
                 .setPositiveButton(R.string.orbit_cxf_export_ok) { _, _ -> if (done.isActive) done.resume(true) }
                 .setNegativeButton(android.R.string.cancel) { _, _ -> if (done.isActive) done.resume(false) }
                 .setOnCancelListener { if (done.isActive) done.resume(false) }

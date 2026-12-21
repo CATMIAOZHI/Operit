@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.features.orbit.credentials
 
 import com.ai.assistance.operit.features.orbit.OrbitVault
+import com.ai.assistance.operit.features.orbit.OrbitTotp
 import java.security.KeyPairGenerator
 import java.security.spec.ECGenParameterSpec
 import java.util.Base64
@@ -25,7 +26,8 @@ class OrbitCxfTest {
             source = OrbitVault.SOURCE_USER, appPackage = "com.example.app", appSigners = listOf(signer)),
         OrbitVault.Entry("c", OrbitVault.PASSKEY, "login.example.org", "me@x", privateKey, emptyList(), "", 3_000_000,
             source = OrbitVault.SOURCE_USER, passkey = OrbitVault.Passkey("Y3JlZA", "dXNlcg", "Me")),
-        OrbitVault.Entry("d", OrbitVault.TOTP, "Example", "me", "JBSWY3DPEHPK3PXP", emptyList(), "", 4_000_000),
+        OrbitVault.Entry("d", OrbitVault.TOTP, "Example", "me", "JBSWY3DPEHPK3PXP", listOf("example.com"), "SHA256:8:60", 4_000_000),
+        OrbitVault.Entry("e", OrbitVault.API_KEY, "openai", "", "sk-secret", listOf("api.openai.com"), "bearer", 5_000_000),
     )
 
     @Test
@@ -34,7 +36,8 @@ class OrbitCxfTest {
         val json = OrbitCxf.build(entries(privateKey), OrbitCxf.TYPES, "orbit", "Rain", "com.rainy.orbit", 42)
         val root = JSONObject(json)
         assertEquals(1, root.getJSONObject("version").getInt("major"))
-        assertEquals(3, root.getJSONArray("accounts").getJSONObject(0).getJSONArray("items").length())
+        // An API key is not one of the kinds a transfer carries.
+        assertEquals(4, root.getJSONArray("accounts").getJSONObject(0).getJSONArray("items").length())
 
         val batch = OrbitCxf.parse(json)
         assertEquals(0, batch.skipped)
@@ -47,6 +50,8 @@ class OrbitCxfTest {
         assertEquals("me@x", passkey.username)
         assertEquals(OrbitVault.Passkey("Y3JlZA", "dXNlcg", "Me"), passkey.passkey)
         assertEquals(privateKey, passkey.privateKey)
+        assertEquals(listOf(OrbitCxf.Totp("Example", "me", "JBSWY3DPEHPK3PXP", OrbitTotp.Params("SHA256", 8, 60),
+            listOf("example.com"))), batch.totps)
     }
 
     @Test
@@ -54,7 +59,29 @@ class OrbitCxfTest {
         val json = OrbitCxf.build(entries(key()), setOf(OrbitCxf.PASSKEY), "orbit", "Rain", "com.rainy.orbit", 42)
         val batch = OrbitCxf.parse(json)
         assertTrue(batch.logins.isEmpty())
+        assertTrue(batch.totps.isEmpty())
         assertEquals(1, batch.passkeys.size)
+    }
+
+    @Test
+    fun twoStepKeysOrbitCannotRunAreLeftOut() {
+        fun totp(algorithm: String, digits: Int = 6, period: Int = 30) = JSONObject().put("type", "totp")
+            .put("secret", "jbsw y3dp ehpk 3pxp").put("algorithm", algorithm).put("digits", digits).put("period", period)
+        val json = JSONObject().put("version", JSONObject().put("major", 1).put("minor", 0))
+            .put("accounts", JSONArray().put(JSONObject().put("items", JSONArray().put(JSONObject().put("id", "x")
+                .put("title", "GitHub").put("scope", JSONObject().put("urls",
+                    // Only an https site is linked for filling codes.
+                    JSONArray().put("http://plain.example.com").put("https://github.com/login")))
+                .put("credentials", JSONArray()
+                    // Kept, named by the item's title since it has no issuer.
+                    .put(totp("sha1"))
+                    // Another algorithm (the standard says to leave it out), a 4-digit code, a 1-second period.
+                    .put(totp("md5")).put(totp("sha1", digits = 4)).put(totp("sha1", period = 1))
+                    // A name carrying the key past where it is cut short.
+                    .put(totp("sha1").put("issuer", "x".repeat(90) + "JBSWY3DPEHPK3PXP"))))))).toString()
+        val batch = OrbitCxf.parse(json)
+        assertEquals(listOf(OrbitCxf.Totp("GitHub", "", "JBSWY3DPEHPK3PXP", OrbitTotp.Params(), listOf("github.com"))), batch.totps)
+        assertEquals(4, batch.skipped)
     }
 
     private fun exchange(vararg credentials: JSONObject, scope: JSONObject = JSONObject()) = JSONObject()

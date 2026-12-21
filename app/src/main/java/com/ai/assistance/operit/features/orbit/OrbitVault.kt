@@ -859,10 +859,11 @@ internal object OrbitVault {
 
     /**
      * Saves what another password manager handed over through the phone's credential transfer
-     * ([com.ai.assistance.operit.features.orbit.credentials.OrbitCxf]), all or none, as the user's
-     * own: Orbit may not use the passwords until allowed. One already saved is skipped, a passkey
-     * whose account holds a different key is counted [ImportResult.taken], and one this vault cannot
-     * keep is counted [ImportResult.invalid] with those the transfer already left out.
+     * ([com.ai.assistance.operit.features.orbit.credentials.OrbitCxf]), all or none: passwords and
+     * passkeys as the user's own (Orbit may not use the passwords until allowed), two-step keys as
+     * ones added on the phone. One already saved is skipped, one whose place holds a different value
+     * (a passkey's account, a two-step key's name and account) is counted [ImportResult.taken], and one
+     * this vault cannot keep is counted [ImportResult.invalid] with those the transfer already left out.
      */
     suspend fun importExchange(context: Context, orbitId: String, batch: com.ai.assistance.operit.features.orbit.credentials.OrbitCxf.Batch): ImportResult =
         withContext(Dispatchers.IO) {
@@ -872,6 +873,9 @@ internal object OrbitVault {
                     appPackage = it.appPackage, appSigners = it.appSigners)
             } + batch.passkeys.map {
                 Entry("new", PASSKEY, it.rpId, it.username, it.privateKey, emptyList(), "", now, source = SOURCE_USER, passkey = it.passkey)
+            } + batch.totps.map {
+                // Saved as a two-step key added on the phone: Orbit only ever gets its current code.
+                Entry("new", TOTP, it.name, it.account, it.secret, it.sites, it.params.encode(), now)
             }
             val incoming = made.filter(::restorable)
             val invalid = batch.skipped + made.size - incoming.size
@@ -882,19 +886,22 @@ internal object OrbitVault {
                 val ids = current.mapTo(HashSet()) { it.id }
                 val places = current.mapNotNullTo(HashSet(), ::placeKey)
                 val kept = current.mapTo(HashSet(), ::sameKey)
+                // A two-step key already saved under any name is the same key, as the two-step import counts it.
+                val totpKeys = current.filter { it.kind == TOTP }.mapTo(HashSet()) { it.secret }
                 var same = 0
                 var taken = 0
                 val added = mutableListOf<String>()
                 for (e in incoming) {
                     val place = placeKey(e)
                     when {
-                        sameKey(e) in kept -> same++
+                        sameKey(e) in kept || e.kind == TOTP && e.secret in totpKeys -> same++
                         place != null && place in places -> taken++
                         else -> {
                             if (all.size >= MAX_ENTRIES) throw VaultFull(MAX_ENTRIES - current.size)
                             val id = newId(ids).also { ids += it }
                             all += e.copy(id = id)
                             kept += sameKey(e)
+                            if (e.kind == TOTP) totpKeys += e.secret
                             place?.let { places += it }
                             added += id
                         }
