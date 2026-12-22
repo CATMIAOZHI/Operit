@@ -1364,6 +1364,9 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
 
         AppLogger.d(TAG, "发现新版本: $newVersion，当前版本: $currentVersion")
 
+        // A running Orbit offers it with a card in its main chat (AppUpdateOffer).
+        if (com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(this).loadedSnapshot()?.active != null) return
+
         // 显示更新提示
         Toast.makeText(
             this,

@@ -220,11 +220,18 @@ internal fun OrbitBackupSettingsPage(onBack: () -> Unit) {
 
 /** Version, updates, the update log, the project page and licenses; its dialogs follow Orbit's style. */
 @Composable
-internal fun OrbitAboutPage(onBack: () -> Unit, onOpenUpdateHistory: () -> Unit) {
+internal fun OrbitAboutPage(
+    onBack: () -> Unit,
+    startUpdate: Boolean,
+    onUpdateStarted: () -> Unit,
+    onOpenUpdateHistory: () -> Unit,
+) {
     OrbitEmbeddedSettingsPage(stringResource(R.string.nav_about), onBack) {
         com.ai.assistance.operit.ui.features.about.screens.AboutScreen(
             navigateToUpdateHistory = onOpenUpdateHistory,
             dialogStyle = SettingsDialogStyle.ORBIT,
+            startUpdate = startUpdate,
+            onUpdateStarted = onUpdateStarted,
         )
     }
 }

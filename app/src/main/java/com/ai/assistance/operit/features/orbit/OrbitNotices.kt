@@ -25,8 +25,6 @@ internal object OrbitNotices {
     /** Longer than a note may wait for a quiet chat (ten minutes). */
     private const val QUEUED_STALE_MS = 15 * 60_000L
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    /** Notes being handed to the chat right now: [withdraw] leaves them alone, their outcome decides the mark. */
-    private val handingOff = HashSet<String>()
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -71,17 +69,6 @@ internal object OrbitNotices {
         }
     }
 
-    /** Notes under [prefix] not yet told are no longer wanted; ones Orbit already got stay marked. */
-    fun withdraw(context: Context, orbitId: String, prefix: String) {
-        synchronized(this) {
-            val p = prefs(context)
-            val names = p.all.filter { (k, v) ->
-                k.startsWith("$orbitId|$prefix") && v != DELIVERED && k !in handingOff
-            }.keys
-            if (names.isNotEmpty()) p.edit().apply { names.forEach { remove(it) } }.apply()
-        }
-    }
-
     /**
      * A hidden note in Orbit's main chat, sent once the chat is quiet (waiting up to ten minutes).
      * Sent: the mark [name] becomes delivered. Not sent: it is dropped, so the next time the problem shows it is told.
@@ -110,10 +97,7 @@ internal object OrbitNotices {
                         // The last look before the hand-off, after the chat's own checks.
                         onSending = {
                             if (wanted?.invoke() == false) throw OrbitWake.Withdrawn()
-                            synchronized(this@OrbitNotices) {
-                                if (!stillQueued(app, name, token)) throw OrbitWake.Withdrawn()
-                                handingOff += name
-                            }
+                            if (!stillQueued(app, name, token)) throw OrbitWake.Withdrawn()
                         },
                     )
                     sent = told.sent
@@ -126,7 +110,6 @@ internal object OrbitNotices {
                 AppLogger.w("OrbitNotices", "Could not tell Orbit: ${e.message}")
             } finally {
                 synchronized(this@OrbitNotices) {
-                    handingOff -= name
                     val p = prefs(app)
                     // Cleared or queued again meanwhile: leave that mark alone.
                     if (p.all[name] as? Long == token) {

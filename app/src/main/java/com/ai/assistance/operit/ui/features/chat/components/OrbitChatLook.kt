@@ -90,6 +90,9 @@ data class OrbitCardSlot(
     val loadedFrom: Long = Long.MIN_VALUE,
     val loadedUntil: Long = Long.MAX_VALUE,
 )
+/** Drawn after everything else in an Orbit chat while Orbit is not replying: the app's update card. */
+val LocalOrbitChatEnd = compositionLocalOf<(@Composable (bubbleColor: androidx.compose.ui.graphics.Color) -> Unit)?> { null }
+
 /** Reply to one live browser card using the same composer as ordinary messages. */
 val LocalOrbitLiveCardReply = compositionLocalOf<((String, Long) -> Unit)?> { null }
 

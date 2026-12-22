@@ -11,7 +11,6 @@ import androidx.work.WorkerParameters
 import com.ai.assistance.operit.BuildConfig
 import com.ai.assistance.operit.core.application.OperitApplication
 import com.ai.assistance.operit.data.preferences.UserPreferencesManager
-import com.ai.assistance.operit.features.orbit.OrbitAppUpdate
 import com.ai.assistance.operit.util.AppLogger
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -25,8 +24,8 @@ import kotlinx.coroutines.sync.withLock
 
 /**
  * Looks for a new version about once a day while "check for updates automatically" is on (the
- * About page). A new version shows like a manual check does, and the running Orbit hears of it at
- * most once a day so it can tell the user. Turned off, nothing is scheduled.
+ * About page). A new version shows like a manual check does, and [AppUpdateOffer] offers it in the
+ * running Orbit's main chat. Turned off, nothing is scheduled and nothing is offered.
  */
 object AppUpdateAutoCheck {
     private const val TAG = "AppUpdateAutoCheck"
@@ -58,7 +57,7 @@ object AppUpdateAutoCheck {
         }
     }
 
-    /** The switch on the About page. On: it looks right away too. Off: a note Orbit has not got yet is dropped. */
+    /** The switch on the About page. On: it looks right away too. Off: a card already shown leaves. */
     fun setEnabled(context: Context, enabled: Boolean) {
         val app = context.applicationContext
         scope.launch {
@@ -66,7 +65,7 @@ object AppUpdateAutoCheck {
                 switching.withLock {
                     UserPreferencesManager.getInstance(app).saveAutoCheckUpdates(enabled)
                     applySchedule(app)
-                    if (!enabled) OrbitAppUpdate.withdrawAvailable(app)
+                    if (!enabled) AppUpdateOffer.hide()
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -79,14 +78,8 @@ object AppUpdateAutoCheck {
     private suspend fun run(context: Context) {
         val app = context.applicationContext
         if (!isOn(app)) return
-        val (version, url) = when (val status = UpdateManager.getInstance(app).checkForUpdates(BuildConfig.VERSION_NAME)) {
-            is UpdateStatus.Available -> status.newVersion to status.updateUrl
-            is UpdateStatus.PatchAvailable -> status.newVersion to status.updateUrl
-            else -> return
-        }
-        // Turned off while it looked.
-        if (!isOn(app)) return
-        OrbitAppUpdate.tellAvailable(app, version, url, stillOn = { isOn(app) })
+        // What it finds is kept by AppUpdateOffer.
+        UpdateManager.getInstance(app).checkForUpdates(BuildConfig.VERSION_NAME)
     }
 
     class CheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {

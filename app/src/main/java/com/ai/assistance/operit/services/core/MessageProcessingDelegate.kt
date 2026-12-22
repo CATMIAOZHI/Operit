@@ -2816,6 +2816,11 @@ class MessageProcessingDelegate(
             "回合完成: chatId=$activeChatId, nextWindow=$nextWindowSize, service=${service.javaClass.simpleName}"
         )
         onTurnComplete(activeChatId, service, nextWindowSize, turnOptions)
+        if (chatId != null && com.ai.assistance.operit.api.chat.prediction.isComposerPredictionCompletion(
+                EnhancedInputProcessingState.Completed, turnOptions, groupOrchestration = false)
+        ) {
+            com.ai.assistance.operit.data.updates.AppUpdateOffer.onUserTurnCompleted(context, chatId)
+        }
     }
 
     private suspend fun finalizeMessageAndNotify(
