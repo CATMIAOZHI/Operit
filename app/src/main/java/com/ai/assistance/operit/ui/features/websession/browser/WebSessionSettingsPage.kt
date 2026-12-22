@@ -495,9 +495,7 @@ private fun SiteCard(
                 }
                 if (entry.data.isNotEmpty()) {
                     RowDetail(stringResource(R.string.web_session_sites_clear_desc))
-                    TextButton(onClick = onClear) {
-                        Text(stringResource(R.string.web_session_sites_clear), color = MaterialTheme.colorScheme.error)
-                    }
+                    ClearSiteButton(onClear = onClear)
                     if (clearFailed) {
                         Text(
                             stringResource(R.string.web_session_clear_failed),
@@ -508,6 +506,36 @@ private fun SiteCard(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * "Clear data" of one site, which asks before it does. "Cancel" takes the button's place, so a quick
+ * second tap never confirms.
+ */
+@Composable
+internal fun ClearSiteButton(working: Boolean = false, onClear: () -> Unit) {
+    var asking by remember { mutableStateOf(false) }
+    val noPadding = PaddingValues(0.dp)
+    if (!asking) {
+        TextButton(onClick = { asking = true }, enabled = !working, contentPadding = noPadding) {
+            Text(
+                stringResource(if (working) R.string.web_session_clear_working else R.string.web_session_sites_clear),
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        return
+    }
+    Text(
+        stringResource(R.string.web_session_sites_clear_confirm),
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        TextButton(onClick = { asking = false }, contentPadding = noPadding) { Text(stringResource(R.string.cancel)) }
+        TextButton(onClick = { asking = false; onClear() }, contentPadding = noPadding) {
+            Text(stringResource(R.string.web_session_clear_action), color = MaterialTheme.colorScheme.error)
         }
     }
 }

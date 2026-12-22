@@ -10,6 +10,7 @@
     <string name="orbit_chats_pin">Pin</string>
     <string name="orbit_chats_unpin">Unpin</string>
     <string name="orbit_chats_pinned">Pinned</string>
+    <string name="orbit_chats_running">Running</string>
     <string name="orbit_chats_archive">Archive</string>
     <string name="orbit_chats_unarchive">Unarchive</string>
     <string name="orbit_chats_archived_open">Archived side chats</string>

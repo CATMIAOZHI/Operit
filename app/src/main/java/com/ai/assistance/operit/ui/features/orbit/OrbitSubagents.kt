@@ -7,6 +7,7 @@ import com.ai.assistance.operit.data.model.SubagentRunEntity
 import com.ai.assistance.operit.data.model.SubagentRunStatus
 import com.ai.assistance.operit.data.repository.ChatHistoryManager
 import com.ai.assistance.operit.ui.features.chat.components.OrbitSpeech
+import com.ai.assistance.operit.ui.features.chat.components.collaborationDisplayMessages
 import com.ai.assistance.operit.ui.features.chat.components.part.parsePersistedToolExecutions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -352,7 +353,8 @@ internal object OrbitSubagents {
 
     /** The words of an agent message (a task handed over) without its envelope. */
     fun payload(content: String): String =
-        envelope.find(content)?.let { content.substring(it.range.last + 1) } ?: content
+        collaborationDisplayMessages(content, "").joinToString("\n\n") { it.body }.takeIf { it != content }
+            ?: envelope.find(content)?.let { content.substring(it.range.last + 1) } ?: content
 
     private fun line(text: String): String =
         // Only the start of a long text can make the line; the rest is not cleaned up for nothing.

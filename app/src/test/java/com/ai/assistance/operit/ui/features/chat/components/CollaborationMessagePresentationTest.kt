@@ -171,10 +171,28 @@ class CollaborationMessagePresentationTest {
         assertTrue(rewritten.startsWith("Message ID: 11111111-1111-1111-1111-111111111111\n"))
         assertTrue(rewritten.contains("Message Type: MESSAGE\n"))
         assertTrue(rewritten.contains("Sender: /root/worker\n"))
-        assertEquals("改成这句话\n", rewritten.substringAfter("Payload:\n"))
+        // 「中途消息」提示只给代理看：编辑后仍在，卡片上不显示。
+        assertEquals("改成这句话" + content.substringAfter("halfway"), rewritten.substringAfter("Payload:\n"))
+        assertEquals("halfway", collaborationDisplayMessages(content, "/root/worker").single().body)
         val event = collaborationDisplayMessages(rewritten, "/root/worker").single()
         assertEquals("MESSAGE", event.kind)
         assertEquals("改成这句话", event.body)
+    }
+
+    @Test fun aBatchOfMailShowsEveryMessageOnItsOwnWithoutTheNotes() {
+        fun mail(sender: String, kind: AgentMessageKind, text: String) =
+            AgentMessage("11111111-1111-1111-1111-111111111111", sender, "/root/worker", kind, text).render(orbit = true)
+        val first = mail("/root/worker/a", AgentMessageKind.MESSAGE, "half\n\nmore")
+        val second = mail("/root", AgentMessageKind.NEW_TASK, "go on")
+        val batch = "Collaboration message batch (2):\n\n$first\n\n$second"
+        assertEquals(
+            listOf(Triple("/root/worker/a", "MESSAGE", "half\n\nmore"), Triple("/root", "NEW_TASK", "go on")),
+            collaborationDisplayMessages(batch, "/root/worker/a, /root").map { Triple(it.sender, it.kind, it.body) },
+        )
+        // 数目对不上（正文里引用了信封）就原样显示；记忆编辑也不拆开整批。
+        val odd = batch.replace("(2)", "(3)")
+        assertEquals(odd, collaborationDisplayMessages(odd, "x").single().body)
+        assertEquals(batch, collaborationRowMessage(batch, "x").body)
     }
 
     @Test fun aRowThatNeverCarriedAnEnvelopeIsOnlyItsText() {

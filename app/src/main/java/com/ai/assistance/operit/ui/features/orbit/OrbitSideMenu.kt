@@ -47,6 +47,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -272,10 +273,15 @@ internal fun OrbitSideMenu(
 
     // The menu's rows and its archive list, the same in the overlay and the sidebar.
     val panelContent: @Composable () -> Unit = {
+        // Followed only while the menu is there to show it.
+        val runtimes = remember(context) { com.ai.assistance.operit.api.chat.ChatRuntimeHolder.getInstance(context.applicationContext) }
+        val running by remember(runtimes) { runtimes.streamingChatIds }.collectAsState(runtimes.streamingChatIdsNow())
         // Under the archive list or the search page, the menu is not read out.
         Box(Modifier.fillMaxSize().then(if (archiveOpen || searching) Modifier.clearAndSetSemantics { } else Modifier)) {
             MenuContent(
                 orbit = orbit, currentChatId = currentChatId, unread = unread, busy = busy,
+                // No circle keeps turning under the page that covers the menu.
+                running = if (archiveOpen || searching) emptySet() else running,
                 channelChatId = channelChatId,
                 channelRead = channelRead,
                 selectedTab = if (docked) selectedTab else null,
@@ -308,7 +314,7 @@ internal fun OrbitSideMenu(
             ArchivePage(
                 sides = if (!channelRead) emptyList()
                     else orbit.sideChats.filter { it.archived && it.chatId != channelChatId }.sortedByDescending { it.createdAt },
-                currentChatId = currentChatId, unread = unread,
+                currentChatId = currentChatId, unread = unread, running = running,
                 onBack = { archiveOpen = false },
                 onOpen = ::open,
                 onUnarchive = { setArchived(it, false) },
@@ -470,6 +476,8 @@ private fun MenuContent(
     orbit: OrbitProfile,
     currentChatId: String,
     unread: Set<String>,
+    /** The chats Orbit is answering or working in right now. */
+    running: Set<String>,
     busy: Boolean,
     /** The WeChat channel's chat, shown under "Channels" instead of with the side chats; null when not linked. */
     channelChatId: String?,
@@ -526,6 +534,7 @@ private fun MenuContent(
                     ChatRow(
                         icon = "message-circle", title = stringResource(R.string.orbit_weixin),
                         selected = onChat && currentChatId == channelChatId, unread = channelChatId in unread,
+                        running = channelChatId in running,
                         compact = sidebar,
                         onClick = { onOpen(channelChatId) },
                         leading = { OrbitWeixinMark(20.dp) },
@@ -552,6 +561,7 @@ private fun MenuContent(
                         title = stringResource(if (tab == OrbitTab.CHAT) R.string.orbit_chats_main else tab.label),
                         selected = selectedTab == tab && (tab != OrbitTab.CHAT || currentChatId == orbit.chatId),
                         unread = tab == OrbitTab.CHAT && orbit.chatId in unread,
+                        running = tab == OrbitTab.CHAT && orbit.chatId in running,
                         compact = true,
                         onClick = { onSelectTab(tab) },
                     )
@@ -598,6 +608,7 @@ private fun MenuContent(
                     ChatRow(
                         icon = "message-circle", title = side.title, selected = onChat && currentChatId == side.chatId,
                         unread = side.chatId in unread, pinned = side.pinned, highlighted = menu,
+                        running = side.chatId in running,
                         compact = sidebar,
                         onClick = { onOpen(side.chatId) }, onLongClick = { menu = true },
                         longClickLabel = stringResource(R.string.orbit_library_more_actions),
@@ -622,6 +633,7 @@ private fun MenuContent(
                     ChatRow(
                         icon = "house", title = stringResource(R.string.orbit_chats_main),
                         selected = currentChatId == orbit.chatId, unread = orbit.chatId in unread,
+                        running = orbit.chatId in running,
                         onClick = { onOpen(orbit.chatId) },
                     )
                 }
@@ -684,6 +696,7 @@ private fun ArchivePage(
     sides: List<OrbitSideChat>,
     currentChatId: String,
     unread: Set<String>,
+    running: Set<String>,
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
     onUnarchive: (OrbitSideChat) -> Unit,
@@ -725,6 +738,7 @@ private fun ArchivePage(
                         ChatRow(
                             icon = "message-circle", title = side.title, selected = currentChatId == side.chatId,
                             unread = side.chatId in unread, highlighted = menu,
+                            running = side.chatId in running,
                             onClick = { onOpen(side.chatId) }, onLongClick = { menu = true },
                             longClickLabel = stringResource(R.string.orbit_library_more_actions),
                         )
@@ -909,6 +923,8 @@ private fun ChatRow(
     title: String,
     selected: Boolean,
     unread: Boolean,
+    /** A turn of the chat is going on. */
+    running: Boolean = false,
     pinned: Boolean = false,
     highlighted: Boolean = false,
     /** The tablet sidebar's denser rows, like Muse's. */
@@ -920,6 +936,7 @@ private fun ChatRow(
     leading: (@Composable () -> Unit)? = null,
 ) {
     val unreadLabel = stringResource(R.string.orbit_chats_unread)
+    val runningLabel = stringResource(R.string.orbit_chats_running)
     val pinnedLabel = stringResource(R.string.orbit_chats_pinned)
     Row(
         Modifier.fillMaxWidth().heightIn(min = if (compact) 40.dp else 48.dp).clip(RoundedCornerShape(50))
@@ -944,6 +961,12 @@ private fun ChatRow(
             Box(
                 Modifier.padding(start = 8.dp).size(10.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
                     .semantics { contentDescription = unreadLabel },
+            )
+        }
+        if (running) {
+            CircularProgressIndicator(
+                Modifier.padding(start = 8.dp).size(16.dp).semantics { contentDescription = runningLabel },
+                strokeWidth = 2.dp,
             )
         }
     }

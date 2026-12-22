@@ -2064,10 +2064,12 @@ data class ChatServiceStartResultData(
 @Serializable
 data class ChatCreationResultData(
     val chatId: String,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    /** What is still open although the chat is created. */
+    val note: String? = null
 ) : ToolResultData() {
     override fun toString(): String {
-        return "Created new chat\nChat ID: $chatId"
+        return "Created new chat\nChat ID: $chatId" + (note?.let { "\n$it" } ?: "")
     }
 }
 

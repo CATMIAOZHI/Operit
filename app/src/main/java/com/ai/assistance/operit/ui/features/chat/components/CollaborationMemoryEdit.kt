@@ -26,7 +26,7 @@ internal data class MemoryEditFragment(
 ) {
     /** Nothing to write back while the fragment still says what it said. */
     val changed: Boolean
-        get() = !deleted && body != if (isAssistant) content else collaborationDisplayMessages(content, sender).first().body
+        get() = !deleted && body != if (isAssistant) content else collaborationRowMessage(content, sender).body
 }
 
 /**
@@ -107,7 +107,7 @@ internal fun collaborationMemoryFragments(
                 isProcess = row.displayMode == ChatMessageDisplayMode.ASSISTANT_INTERMEDIATE,
             )
         }
-        val event = collaborationDisplayMessages(row.content, row.roleName).first()
+        val event = collaborationRowMessage(row.content, row.roleName)
         MemoryEditFragment(
             messageIndex = rowIndex,
             timestamp = row.timestamp,

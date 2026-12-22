@@ -14,7 +14,7 @@
     <string name="web_session_history_remove">Remove from history</string>
     <string name="web_session_history_no_match">No matching history</string>
     <string name="web_session_desktop_site">Desktop site</string>
-    <string name="web_session_desktop_site_desc">Show pages as they look on a computer</string>
+    <string name="web_session_desktop_site_desc">Opens pages as a computer browser, on a 1280×720 screen</string>
     <string name="web_session_scripts_short">Scripts</string>
 
     <!-- New tab page -->
@@ -184,4 +184,5 @@
     <string name="web_session_sites_forget">Reset permissions</string>
     <string name="web_session_sites_clear">Clear data</string>
     <string name="web_session_sites_clear_desc">This signs you out of the site</string>
+    <string name="web_session_sites_clear_confirm">Clear this site\'s data?</string>
 </resources>

@@ -1537,11 +1537,14 @@ class StandardChatManagerTool(private val context: Context) {
                         false
                     }
                     if (!switched) {
+                        // The chat is there: reported as a failure, it would be created a second time.
                         return ToolResult(
                             toolName = tool.name,
-                            success = false,
-                            result = ChatCreationResultData(chatId = newChatId),
-                            error = "Chat created but current chat switch did not complete in time"
+                            success = true,
+                            result = ChatCreationResultData(
+                                chatId = newChatId,
+                                note = "The chat is created, but it is not the current chat yet. Do not create it again.",
+                            )
                         )
                     }
                 }

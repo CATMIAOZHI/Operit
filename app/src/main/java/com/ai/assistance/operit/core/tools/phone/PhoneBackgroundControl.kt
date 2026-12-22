@@ -834,12 +834,16 @@ internal object PhoneBackgroundControl {
                 // The screen closed meanwhile (e.g. it floated): say why, and do not ask for another observe.
                 if (_screens.value[id]?.stopping != false) {
                     val why = synchronized(ended) { ended[id] }?.text ?: e.message
+                    // What was asked for was done; only the look afterwards is missing.
+                    if (failure == null) return ok(tool, "$summary\nThe screen is gone: $why")
                     return ToolResult(toolName = tool.name, success = false, result = StringResultData(""),
-                        error = "${failure ?: summary}\n$why")
+                        error = "$failure\n$why")
                 }
+                if (failure == null) return ok(tool, "$summary\nEvery action was carried out, but the screen could not be read " +
+                    "afterwards: ${e.message}. Do not repeat the actions; call observe or stop.")
                 return ToolResult(toolName = tool.name, success = false,
                     result = StringResultData("Do not repeat attempted inputs; call observe or stop."),
-                    error = "${failure ?: summary}\nFinal observation failed: ${e.message}")
+                    error = "$failure\nFinal observation failed: ${e.message}")
             }
         }
         return ToolResult(toolName = tool.name, success = failure == null, error = failure,

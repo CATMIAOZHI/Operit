@@ -368,7 +368,7 @@ const codeRunner = (function () {
     }
 
     const setup = await executeTerminalCommand(`python3 -m venv ${venvDir}`);
-    if (setup.exitCode !== 0 || hasError(setup.output)) {
+    if (!succeeded(setup)) {
       throw new Error(`创建持久 venv 失败：\n${setup.output}`);
     }
     return { pythonBin, pipBin };
@@ -388,7 +388,7 @@ const codeRunner = (function () {
 
     // Fallback: use python -m pip to avoid missing pip executable shims
     const r2 = await executeTerminalCommand(`${pythonBin} -m pip install ${upgradeFlag} ${pkgs.join(" ")}`.trim());
-    if (r2.exitCode !== 0 || hasError(r2.output)) {
+    if (!succeeded(r2)) {
       throw new Error(`安装依赖失败：\n${r2.output}`);
     }
     return `Installed with pip:\n${r2.output}`.trim();
@@ -396,7 +396,7 @@ const codeRunner = (function () {
 
   async function ensureNodeAvailable() {
     const nodeCheckResult = await executeTerminalCommand("node --version");
-    if (nodeCheckResult.exitCode !== 0 || hasError(nodeCheckResult.output)) {
+    if (!succeeded(nodeCheckResult)) {
       throw new Error("Node.js 不可用，请确保已安装 Node.js");
     }
   }
@@ -405,7 +405,7 @@ const codeRunner = (function () {
     await ensureNodeAvailable();
 
     const createDirResult = await executeTerminalCommand(`mkdir -p ${NODE_WORKSPACE_DIR}`);
-    if (createDirResult.exitCode !== 0 || hasError(createDirResult.output)) {
+    if (!succeeded(createDirResult)) {
       throw new Error(`创建 Node 工作目录失败:\n${createDirResult.output}`);
     }
 
@@ -419,7 +419,7 @@ const codeRunner = (function () {
 }
 EOF`
       );
-      if (initResult.exitCode !== 0 || hasError(initResult.output)) {
+      if (!succeeded(initResult)) {
         throw new Error(`初始化 Node 工作目录失败:\n${initResult.output}`);
       }
     }
@@ -439,7 +439,7 @@ EOF`
     const saveFlag = params.save_dev ? "-D" : "--save";
     const packageArgs = pkgs.map(p => `'${escapeForShell(p)}'`).join(" ");
     const result = await executeTerminalCommand(`cd ${workspaceDir} && pnpm add ${saveFlag} ${packageArgs}`);
-    if (result.exitCode !== 0 || hasError(result.output)) {
+    if (!succeeded(result)) {
       throw new Error(`安装 pnpm 依赖失败:\n${result.output}`);
     }
     return `Installed with pnpm in ${workspaceDir}:\n${result.output}`.trim();
@@ -550,20 +550,9 @@ EOF`
     }
   }
 
-  // Helper function to check for errors in command output when exit code is unreliable
-  function hasError(output: string): boolean {
-    const errorPatterns = [
-      "command not found",
-      "No such file or directory",
-      "error:",
-      "Error:",
-      "failed",
-      "Failed",
-      "unable",
-      "Unable"
-    ];
-    const lowercasedOutput = output.toLowerCase();
-    return errorPatterns.some(pattern => lowercasedOutput.includes(pattern));
+  // Only the exit code tells: a program may well print "0 failed" or "error:" and have done its work.
+  function succeeded(result: { exitCode: number; timedOut?: boolean }): boolean {
+    return result.exitCode === 0 && !result.timedOut;
   }
 
   async function main() {
@@ -611,7 +600,7 @@ EOF`
     try {
       // 检查Python是否可用
       const pythonCheckResult = await executeTerminalCommand("python3 --version");
-      if (pythonCheckResult.exitCode !== 0 || hasError(pythonCheckResult.output)) {
+      if (!succeeded(pythonCheckResult)) {
         return { success: false, message: "Python不可用，请确保已安装Python" };
       }
 
@@ -622,7 +611,7 @@ EOF`
       const runResult = await executeTerminalCommand(`python3 ${tempPyFile}`);
       await executeTerminalCommand(`rm -f ${tempPyFile}`);
 
-      if (runResult.exitCode !== 0 || hasError(runResult.output) || !runResult.output.includes("Python运行正常")) {
+      if (!succeeded(runResult) || !runResult.output.includes("Python运行正常")) {
         return { success: false, message: `Python执行器测试失败: ${runResult.output}` };
       }
       return { success: true, message: "Python执行器测试成功" };
@@ -636,7 +625,7 @@ EOF`
     try {
       // 检查Ruby是否可用
       const rubyCheckResult = await executeTerminalCommand("ruby --version");
-      if (rubyCheckResult.exitCode !== 0 || hasError(rubyCheckResult.output)) {
+      if (!succeeded(rubyCheckResult)) {
         return { success: false, message: "Ruby不可用，请确保已安装Ruby" };
       }
 
@@ -647,7 +636,7 @@ EOF`
       const runResult = await executeTerminalCommand(`ruby ${tempRbFile}`);
       await executeTerminalCommand(`rm -f ${tempRbFile}`);
 
-      if (runResult.exitCode !== 0 || hasError(runResult.output) || !runResult.output.includes("Ruby运行正常")) {
+      if (!succeeded(runResult) || !runResult.output.includes("Ruby运行正常")) {
         return { success: false, message: `Ruby执行器测试失败: ${runResult.output}` };
       }
       return { success: true, message: "Ruby执行器测试成功" };
@@ -661,7 +650,7 @@ EOF`
     try {
       // 检查Go是否可用
       const goCheckResult = await executeTerminalCommand("go version");
-      if (goCheckResult.exitCode !== 0 || hasError(goCheckResult.output)) {
+      if (!succeeded(goCheckResult)) {
         return { success: false, message: "Go不可用，请确保已安装Go" };
       }
 
@@ -679,7 +668,7 @@ func main() {
       await executeTerminalCommand(`cat <<'EOF' > ${tempGoFile}\n${script}\nEOF`);
 
       const compileResult = await executeTerminalCommand(`cd ${tempGoDir} && go build -o main main.go`);
-      if (compileResult.exitCode !== 0 || hasError(compileResult.output)) {
+      if (!succeeded(compileResult)) {
         await executeTerminalCommand(`rm -rf ${tempGoDir}`);
         return { success: false, message: `Go 编译失败: ${compileResult.output}` };
       }
@@ -687,7 +676,7 @@ func main() {
       const runResult = await executeTerminalCommand(tempGoExec);
       await executeTerminalCommand(`rm -rf ${tempGoDir}`);
 
-      if (runResult.exitCode !== 0 || hasError(runResult.output) || !runResult.output.includes("Go运行正常")) {
+      if (!succeeded(runResult) || !runResult.output.includes("Go运行正常")) {
         return { success: false, message: `Go 执行失败: ${runResult.output}` };
       }
 
@@ -702,20 +691,20 @@ func main() {
     // 在有效目录中运行，避免 "Could not locate working directory" 错误
     let rustCheckResult = await executeTerminalCommand("cd /tmp && rustc --version");
 
-    if (rustCheckResult.exitCode === 0 && !hasError(rustCheckResult.output)) {
+    if (succeeded(rustCheckResult)) {
       return { success: true, message: "Rust环境已配置" };
     }
 
     // 如果未配置默认工具链，则尝试设置
     if (rustCheckResult.output.includes("no default is configured")) {
       const setupResult = await executeTerminalCommand('export RUSTUP_DIST_SERVER="https://mirrors.ustc.edu.cn/rust-static" && export RUSTUP_UPDATE_ROOT="https://mirrors.ustc.edu.cn/rust-static/rustup" && rustup default stable');
-      if (setupResult.exitCode !== 0 || hasError(setupResult.output)) {
+      if (!succeeded(setupResult)) {
         return { success: false, message: `运行 'rustup default stable' 失败: ${setupResult.output}` };
       }
 
       // 再次检查
       rustCheckResult = await executeTerminalCommand("cd /tmp && rustc --version");
-      if (rustCheckResult.exitCode === 0 && !hasError(rustCheckResult.output)) {
+      if (succeeded(rustCheckResult)) {
         return { success: true, message: "Rust环境已自动配置" };
       }
     }
@@ -752,7 +741,7 @@ edition = "2021"
 
       // 在有效目录中运行 cargo
       const compileResult = await executeTerminalCommand(`cd ${tempRustDir} && ${CARGO_MIRROR_ENV} && cargo build --release`);
-      if (compileResult.exitCode !== 0 || hasError(compileResult.output)) {
+      if (!succeeded(compileResult)) {
         await executeTerminalCommand(`rm -rf ${tempRustDir}`);
         return { success: false, message: `Rust 编译失败: ${compileResult.output}` };
       }
@@ -761,7 +750,7 @@ edition = "2021"
       const runResult = await executeTerminalCommand(execPath);
       await executeTerminalCommand(`rm -rf ${tempRustDir}`);
 
-      if (runResult.exitCode !== 0 || hasError(runResult.output) || !runResult.output.includes("Rust运行正常")) {
+      if (!succeeded(runResult) || !runResult.output.includes("Rust运行正常")) {
         return { success: false, message: `Rust 执行失败: ${runResult.output}` };
       }
 
@@ -776,7 +765,7 @@ edition = "2021"
     try {
       // 检查gcc是否可用
       const gccCheckResult = await executeTerminalCommand("gcc --version");
-      if (gccCheckResult.exitCode !== 0 || hasError(gccCheckResult.output)) {
+      if (!succeeded(gccCheckResult)) {
         return { success: false, message: "GCC不可用，请确保已安装gcc" };
       }
 
@@ -792,7 +781,7 @@ int main() {
       await executeTerminalCommand(`cat <<'EOF' > ${tempCFile}\n${script}\nEOF`);
 
       const compileResult = await executeTerminalCommand(`gcc -O3 -march=native -fopenmp ${tempCFile} -o ${tempCExec}`);
-      if (compileResult.exitCode !== 0 || hasError(compileResult.output)) {
+      if (!succeeded(compileResult)) {
         await executeTerminalCommand(`rm -f ${tempCFile} ${tempCExec}`);
         return { success: false, message: `C 编译失败: ${compileResult.output}` };
       }
@@ -800,7 +789,7 @@ int main() {
       const runResult = await executeTerminalCommand(tempCExec);
       await executeTerminalCommand(`rm -f ${tempCFile} ${tempCExec}`);
 
-      if (runResult.exitCode !== 0 || hasError(runResult.output) || !runResult.output.includes("C运行正常")) {
+      if (!succeeded(runResult) || !runResult.output.includes("C运行正常")) {
         return { success: false, message: `C 执行失败: ${runResult.output}` };
       }
 
@@ -815,7 +804,7 @@ int main() {
     try {
       // 检查g++是否可用
       const gppCheckResult = await executeTerminalCommand("g++ --version");
-      if (gppCheckResult.exitCode !== 0 || hasError(gppCheckResult.output)) {
+      if (!succeeded(gppCheckResult)) {
         return { success: false, message: "G++不可用，请确保已安装g++" };
       }
 
@@ -831,7 +820,7 @@ int main() {
       await executeTerminalCommand(`cat <<'EOF' > ${tempCppFile}\n${script}\nEOF`);
 
       const compileResult = await executeTerminalCommand(`g++ -O3 -march=native -fopenmp ${tempCppFile} -o ${tempCppExec}`);
-      if (compileResult.exitCode !== 0 || hasError(compileResult.output)) {
+      if (!succeeded(compileResult)) {
         await executeTerminalCommand(`rm -f ${tempCppFile} ${tempCppExec}`);
         return { success: false, message: `C++ 编译失败: ${compileResult.output}` };
       }
@@ -839,7 +828,7 @@ int main() {
       const runResult = await executeTerminalCommand(tempCppExec);
       await executeTerminalCommand(`rm -f ${tempCppFile} ${tempCppExec}`);
 
-      if (runResult.exitCode !== 0 || hasError(runResult.output) || !runResult.output.includes("C++运行正常")) {
+      if (!succeeded(runResult) || !runResult.output.includes("C++运行正常")) {
         return { success: false, message: `C++ 执行失败: ${runResult.output}` };
       }
 
@@ -886,7 +875,7 @@ int main() {
     try {
       await executeTerminalCommand(`cat <<'EOF' > ${tempFilePath}\n${script}\nEOF`);
       const result = await executeTerminalCommand(`cd ${workspaceDir} && NODE_PATH=${workspaceDir}/node_modules node ${nodeFlags} ${tempFileName}`.trim());
-      if (result.exitCode === 0 && !hasError(result.output)) {
+      if (succeeded(result)) {
         return result.output.trim();
       } else {
         throw new Error(`JavaScript (Node.js) 脚本执行失败:\n${result.output}`);
@@ -905,13 +894,13 @@ int main() {
     const { workspaceDir } = await ensurePersistentNodeWorkspace();
     const escapedPath = escapeForShell(filePath);
     const fileExistsResult = await executeTerminalCommand(`test -f '${escapedPath}'`);
-    if (fileExistsResult.exitCode !== 0 || hasError(fileExistsResult.output)) {
+    if (!succeeded(fileExistsResult)) {
       throw new Error(`JavaScript 文件不存在或路径错误: ${filePath}`);
     }
 
     const nodeFlags = params.node_flags || "";
     const result = await executeTerminalCommand(`cd ${workspaceDir} && NODE_PATH=${workspaceDir}/node_modules node ${nodeFlags} '${escapedPath}'`.trim());
-    if (result.exitCode === 0 && !hasError(result.output)) {
+    if (succeeded(result)) {
       return result.output.trim();
     } else {
       throw new Error(`JavaScript (Node.js) 文件执行失败:\n${result.output}`);
@@ -934,7 +923,7 @@ int main() {
     try {
       await executeTerminalCommand(`cat <<'EOF' > ${tempFilePath}\n${script}\nEOF`);
       const result = await executeTerminalCommand(`${pythonBin} ${pythonFlags} '${escapedTempFilePath}' ${scriptArgs}`.trim());
-      if (result.exitCode === 0 && !hasError(result.output)) {
+      if (succeeded(result)) {
         return result.output.trim();
       } else {
         throw new Error(`Python 脚本执行失败:\n${result.output}`);
@@ -953,7 +942,7 @@ int main() {
 
     const escapedPath = escapeForShell(filePath);
     const fileExistsResult = await executeTerminalCommand(`test -f '${escapedPath}'`);
-    if (fileExistsResult.exitCode !== 0 || hasError(fileExistsResult.output)) {
+    if (!succeeded(fileExistsResult)) {
       throw new Error(`Python 文件不存在或路径错误: ${filePath}`);
     }
 
@@ -962,7 +951,7 @@ int main() {
     const pythonFlags = params.python_flags || "";
     const scriptArgs = buildPipeSeparatedShellArgs(params.script_args);
     const result = await executeTerminalCommand(`${pythonBin} ${pythonFlags} '${escapedPath}' ${scriptArgs}`.trim());
-    if (result.exitCode === 0 && !hasError(result.output)) {
+    if (succeeded(result)) {
       return result.output.trim();
     } else {
       throw new Error(`Python 文件执行失败:\n${result.output}`);
@@ -980,7 +969,7 @@ int main() {
     try {
       await executeTerminalCommand(`cat <<'EOF' > ${tempFilePath}\n${script}\nEOF`);
       const result = await executeTerminalCommand(`ruby ${rubyFlags} ${tempFilePath}`);
-      if (result.exitCode === 0 && !hasError(result.output)) {
+      if (succeeded(result)) {
         return result.output.trim();
       } else {
         throw new Error(`Ruby 脚本执行失败:\n${result.output}`);
@@ -997,13 +986,13 @@ int main() {
     }
 
     const fileExistsResult = await executeTerminalCommand(`test -f ${filePath}`);
-    if (fileExistsResult.exitCode !== 0 || hasError(fileExistsResult.output)) {
+    if (!succeeded(fileExistsResult)) {
       throw new Error(`Ruby 文件不存在或路径错误: ${filePath}`);
     }
 
     const rubyFlags = params.ruby_flags || "";
     const result = await executeTerminalCommand(`ruby ${rubyFlags} ${filePath}`);
-    if (result.exitCode === 0 && !hasError(result.output)) {
+    if (succeeded(result)) {
       return result.output.trim();
     } else {
       throw new Error(`Ruby 文件执行失败:\n${result.output}`);
@@ -1026,13 +1015,13 @@ int main() {
       await executeTerminalCommand(`cat <<'EOF' > ${tempFilePath}\n${script}\nEOF`);
 
       const compileResult = await executeTerminalCommand(`cd ${tempDirPath} && go build ${buildFlags} -o main main.go`);
-      if (compileResult.exitCode !== 0 || hasError(compileResult.output)) {
+      if (!succeeded(compileResult)) {
         throw new Error(`Go 代码编译失败:\n${compileResult.output}`);
       }
 
       const result = await executeTerminalCommand(`${tempDirPath}/main`);
 
-      if (result.exitCode === 0 && !hasError(result.output)) {
+      if (succeeded(result)) {
         return result.output.trim();
       } else {
         throw new Error(`Go 代码执行失败:\n${result.output}`);
@@ -1049,7 +1038,7 @@ int main() {
     }
 
     const fileExistsResult = await executeTerminalCommand(`test -f ${filePath}`);
-    if (fileExistsResult.exitCode !== 0 || hasError(fileExistsResult.output)) {
+    if (!succeeded(fileExistsResult)) {
       throw new Error(`Go 文件不存在或路径错误: ${filePath}`);
     }
 
@@ -1057,13 +1046,13 @@ int main() {
     const tempExecPath = "/tmp/temp_go_exec";
     try {
       const compileResult = await executeTerminalCommand(`go build ${buildFlags} -o ${tempExecPath} ${filePath}`);
-      if (compileResult.exitCode !== 0 || hasError(compileResult.output)) {
+      if (!succeeded(compileResult)) {
         throw new Error(`Go 文件编译失败:\n${compileResult.output}`);
       }
 
       const result = await executeTerminalCommand(tempExecPath);
 
-      if (result.exitCode === 0 && !hasError(result.output)) {
+      if (succeeded(result)) {
         return result.output.trim();
       } else {
         throw new Error(`Go 文件执行失败:\n${result.output}`);
@@ -1101,13 +1090,13 @@ edition = "2021"
       await executeTerminalCommand(`cat <<'EOF' > ${tempDirPath}/src/main.rs\n${script}\nEOF`);
 
       const compileResult = await executeTerminalCommand(`cd ${tempDirPath} && ${CARGO_MIRROR_ENV} && cargo build ${cargoFlags}`);
-      if (compileResult.exitCode !== 0 || hasError(compileResult.output)) {
+      if (!succeeded(compileResult)) {
         throw new Error(`Rust 代码编译失败:\n${compileResult.output}`);
       }
 
       const execPath = `${tempDirPath}/target/${buildMode}/temp_rust_script`;
       const result = await executeTerminalCommand(execPath, 30000);
-      if (result.exitCode === 0 && !hasError(result.output)) {
+      if (succeeded(result)) {
         return result.output.trim();
       } else {
         throw new Error(`Rust 代码执行失败:\n${result.output}`);
@@ -1123,7 +1112,7 @@ edition = "2021"
       throw new Error("请提供要执行的 Rust 文件路径");
     }
     const fileExistsResult = await executeTerminalCommand(`test -f ${filePath}`);
-    if (fileExistsResult.exitCode !== 0 || hasError(fileExistsResult.output)) {
+    if (!succeeded(fileExistsResult)) {
       throw new Error(`Rust 文件不存在或路径错误: ${filePath}`);
     }
 
@@ -1148,20 +1137,20 @@ edition = "2021"
       await executeTerminalCommand(`cat <<'EOF' > ${tempDirPath}/Cargo.toml\n${cargoToml}\nEOF`);
 
       const readResult = await executeTerminalCommand(`cat ${filePath}`);
-      if (readResult.exitCode !== 0 || hasError(readResult.output)) {
+      if (!succeeded(readResult)) {
         throw new Error(`无法读取文件: ${filePath}`);
       }
       const fileContent = readResult.output;
       await executeTerminalCommand(`cat <<'EOF' > ${tempDirPath}/src/main.rs\n${fileContent}\nEOF`);
 
       const compileResult = await executeTerminalCommand(`cd ${tempDirPath} && ${CARGO_MIRROR_ENV} && cargo build ${cargoFlags}`);
-      if (compileResult.exitCode !== 0 || hasError(compileResult.output)) {
+      if (!succeeded(compileResult)) {
         throw new Error(`Rust 文件编译失败:\n${compileResult.output}`);
       }
 
       const execPath = `${tempDirPath}/target/${buildMode}/temp_rust_script`;
       const result = await executeTerminalCommand(execPath, 30000);
-      if (result.exitCode === 0 && !hasError(result.output)) {
+      if (succeeded(result)) {
         return result.output.trim();
       } else {
         throw new Error(`Rust 项目执行失败:\n${result.output}`);
@@ -1184,12 +1173,12 @@ edition = "2021"
       await executeTerminalCommand(`cat <<'EOF' > ${tempFilePath}\n${script}\nEOF`);
 
       const compileResult = await executeTerminalCommand(`gcc ${compileFlags} ${tempFilePath} -o ${tempExecPath}`);
-      if (compileResult.exitCode !== 0 || hasError(compileResult.output)) {
+      if (!succeeded(compileResult)) {
         throw new Error(`C 代码编译失败:\n${compileResult.output}`);
       }
 
       const result = await executeTerminalCommand(tempExecPath);
-      if (result.exitCode === 0 && !hasError(result.output)) {
+      if (succeeded(result)) {
         return result.output.trim();
       } else {
         throw new Error(`C 代码执行失败:\n${result.output}`);
@@ -1206,7 +1195,7 @@ edition = "2021"
     }
 
     const fileExistsResult = await executeTerminalCommand(`test -f ${filePath}`);
-    if (fileExistsResult.exitCode !== 0 || hasError(fileExistsResult.output)) {
+    if (!succeeded(fileExistsResult)) {
       throw new Error(`C 文件不存在或路径错误: ${filePath}`);
     }
 
@@ -1214,12 +1203,12 @@ edition = "2021"
     const tempExecPath = "/tmp/temp_c_exec";
     try {
       const compileResult = await executeTerminalCommand(`gcc ${compileFlags} ${filePath} -o ${tempExecPath}`);
-      if (compileResult.exitCode !== 0 || hasError(compileResult.output)) {
+      if (!succeeded(compileResult)) {
         throw new Error(`C 文件编译失败:\n${compileResult.output}`);
       }
 
       const result = await executeTerminalCommand(tempExecPath);
-      if (result.exitCode === 0 && !hasError(result.output)) {
+      if (succeeded(result)) {
         return result.output.trim();
       } else {
         throw new Error(`C 文件执行失败:\n${result.output}`);
@@ -1242,12 +1231,12 @@ edition = "2021"
       await executeTerminalCommand(`cat <<'EOF' > ${tempFilePath}\n${script}\nEOF`);
 
       const compileResult = await executeTerminalCommand(`g++ ${compileFlags} ${tempFilePath} -o ${tempExecPath}`);
-      if (compileResult.exitCode !== 0 || hasError(compileResult.output)) {
+      if (!succeeded(compileResult)) {
         throw new Error(`C++ 代码编译失败:\n${compileResult.output}`);
       }
 
       const result = await executeTerminalCommand(tempExecPath);
-      if (result.exitCode === 0 && !hasError(result.output)) {
+      if (succeeded(result)) {
         return result.output.trim();
       } else {
         throw new Error(`C++ 代码执行失败:\n${result.output}`);
@@ -1264,7 +1253,7 @@ edition = "2021"
     }
 
     const fileExistsResult = await executeTerminalCommand(`test -f ${filePath}`);
-    if (fileExistsResult.exitCode !== 0 || hasError(fileExistsResult.output)) {
+    if (!succeeded(fileExistsResult)) {
       throw new Error(`C++ 文件不存在或路径错误: ${filePath}`);
     }
 
@@ -1272,12 +1261,12 @@ edition = "2021"
     const tempExecPath = "/tmp/temp_cpp_exec";
     try {
       const compileResult = await executeTerminalCommand(`g++ ${compileFlags} ${filePath} -o ${tempExecPath}`);
-      if (compileResult.exitCode !== 0 || hasError(compileResult.output)) {
+      if (!succeeded(compileResult)) {
         throw new Error(`C++ 文件编译失败:\n${compileResult.output}`);
       }
 
       const result = await executeTerminalCommand(tempExecPath);
-      if (result.exitCode === 0 && !hasError(result.output)) {
+      if (succeeded(result)) {
         return result.output.trim();
       } else {
         throw new Error(`C++ 文件执行失败:\n${result.output}`);
