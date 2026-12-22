@@ -312,6 +312,20 @@ internal class WebSessionBrowserHost(
                                     composeBackTargetKey = null
                                     backDismiss = { closeFind() }
                                 }
+                                watch == null && hostState.showsDevTools -> {
+                                    composeBackTarget = BrowserBackTarget.NONE
+                                    composeBackTargetKey = null
+                                    backDismiss = { updateHostState { it.copy(devTools = false) } }
+                                }
+                                // Back from the private new tab page goes to the other tabs, not out of the browser.
+                                watch == null && hostState.browserState.incognito &&
+                                    com.ai.assistance.operit.ui.features.websession.browser.isBlankPage(
+                                        hostState.browserState.currentUrl
+                                    ) -> {
+                                    composeBackTarget = BrowserBackTarget.NONE
+                                    composeBackTargetKey = null
+                                    backDismiss = { callbacks.own.showRegular() }
+                                }
                                 else -> {
                                     composeBackTarget = BrowserBackTarget.NONE
                                     composeBackTargetKey = null
@@ -741,9 +755,10 @@ internal class WebSessionBrowserHost(
         isExpanded = expanded
         hostState =
             if (expanded) {
-                hostState
+                hostState.copy(onScreen = true)
             } else {
                 hostState.copy(
+                    onScreen = false,
                     sheetRoute = WebSessionBrowserSheetRoute.NONE,
                     isEditingUrl = false,
                     urlDraft = hostState.browserState.currentUrl
@@ -1157,7 +1172,11 @@ internal class WebSessionBrowserHost(
     }
 
     fun showSheet(route: WebSessionBrowserSheetRoute) {
-        updateHostState { it.copy(sheetRoute = route) }
+        updateHostState {
+            // The settings' own page of the scripts shows them already.
+            if (route == WebSessionBrowserSheetRoute.USERSCRIPTS && it.sheetRoute == WebSessionBrowserSheetRoute.SETTINGS_SCRIPTS) it
+            else it.copy(sheetRoute = route)
+        }
     }
 
     /** Opens the browser ready to type: the address bar is focused, empty, with suggestions under it. */

@@ -33,7 +33,71 @@
     <string name="web_session_incognito_short">Incognito</string>
     <string name="web_session_incognito_failed">The incognito page could not open. Try again.</string>
     <string name="web_session_incognito_note_title">Pages you view here leave no record</string>
-    <string name="web_session_incognito_note">Nothing goes into your history. Closing all incognito tabs also clears their sign-ins and site data.\n\nDownloaded files and bookmarks stay. The sites you visit and your network provider may still see your visits.</string>
+    <string name="web_session_incognito_note">Nothing goes into your history. Leaving incognito closes all incognito tabs and clears their sign-ins and site data.\n\nDownloaded files and bookmarks stay. The sites you visit and your network provider may still see your visits.</string>
+    <string name="web_session_incognito_leave">Leave incognito</string>
+    <string name="web_session_incognito_leave_short">Leave</string>
+    <string name="web_session_incognito_leave_title">Leave incognito?</string>
+    <string name="web_session_incognito_leave_desc">This closes all incognito tabs and clears their sign-ins and site data.</string>
+    <string name="web_session_incognito_leave_confirm">Close and leave</string>
+    <string name="web_session_incognito_keep">Keep them and go to regular tabs</string>
+
+    <!-- The site's information, from the lock in the address bar -->
+    <string name="web_session_site_info">Site information</string>
+    <string name="web_session_site_secure">Connection is secure</string>
+    <string name="web_session_site_secure_desc">What you and this site send each other is encrypted</string>
+    <string name="web_session_site_insecure">Connection is not secure</string>
+    <string name="web_session_site_insecure_desc">Nothing is encrypted. Do not enter passwords or card numbers here.</string>
+    <string name="web_session_site_cert_bad">Problem with the site certificate</string>
+    <string name="web_session_site_cert_bad_desc">This may not be the real site. Do not enter passwords or card numbers here.</string>
+    <string name="web_session_site_local">Not a page from a site</string>
+    <string name="web_session_site_local_desc">This page was not opened from a website</string>
+    <string name="web_session_site_certificate">Certificate</string>
+    <string name="web_session_site_cert_subject">Site: %1$s</string>
+    <string name="web_session_site_cert_issuer">Issued by: %1$s</string>
+    <string name="web_session_site_cert_until">Valid until: %1$s</string>
+    <string name="web_session_site_permissions">Permissions</string>
+    <string name="web_session_site_no_permissions">You have not allowed or blocked anything for this site</string>
+    <string name="web_session_site_allowed">Allowed</string>
+    <string name="web_session_site_blocked">Not allowed</string>
+    <string name="web_session_site_data">Cookies and site data</string>
+    <string name="web_session_site_no_cookies">No cookies</string>
+    <string name="web_session_site_cleared">Cleared. Refresh the page to see it.</string>
+
+    <!-- Developer tools -->
+    <string name="web_session_dev_tools">Developer tools</string>
+    <string name="web_session_dev_tools_desc">The console, elements, network requests and storage of a page</string>
+    <string name="web_session_dev_tools_later_desc">Tap to turn on. They show under the page once you open one.</string>
+    <string name="web_session_dev_console">Console</string>
+    <string name="web_session_dev_elements">Elements</string>
+    <string name="web_session_dev_network">Network</string>
+    <string name="web_session_dev_storage">Storage</string>
+    <string name="web_session_dev_clear">Clear console</string>
+    <string name="web_session_dev_reload">Read again</string>
+    <string name="web_session_dev_taller">Make the panel taller</string>
+    <string name="web_session_dev_shorter">Make the panel shorter</string>
+    <string name="web_session_dev_close">Close developer tools</string>
+    <string name="web_session_dev_console_empty">The page has not written anything yet</string>
+    <string name="web_session_dev_console_input">Type JavaScript to run</string>
+    <string name="web_session_dev_run">Run</string>
+    <string name="web_session_dev_no_answer">The page did not answer. Try again in a moment.</string>
+    <string name="web_session_dev_copy">Copy</string>
+    <string name="web_session_dev_copied">Copied</string>
+    <string name="web_session_dev_copied_part">Copied the first %1$d characters</string>
+    <string name="web_session_dev_value_cut">Too long: only the first %1$d characters are shown and copied</string>
+    <string name="web_session_dev_copy_html">Copy HTML</string>
+    <string name="web_session_dev_copy_url">Copy address</string>
+    <string name="web_session_dev_more_nodes">%1$d more not shown</string>
+    <string name="web_session_dev_unfold">Expand</string>
+    <string name="web_session_dev_fold">Collapse</string>
+    <string name="web_session_dev_comment">Comment</string>
+    <string name="web_session_dev_text">Text</string>
+    <string name="web_session_dev_close_details">Close details</string>
+    <string name="web_session_dev_size">Size</string>
+    <string name="web_session_dev_network_empty">No requests yet. Try refreshing the page.</string>
+    <string name="web_session_dev_failed">Failed</string>
+    <string name="web_session_dev_body">View response</string>
+    <string name="web_session_dev_body_gone">No longer available. Refresh the page and look again.</string>
+    <string name="web_session_dev_body_not_text">There is no text to show</string>
 
     <!-- Menu -->
     <string name="web_session_find">Find in page</string>

@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.Alignment
@@ -353,6 +354,23 @@ internal fun WebSessionBrowserScreen(
         dismissSheet()
         own.showIncognito(newTab = false)
     }
+    // Closing the private tabs clears what they kept and brings the other tabs back.
+    val closeIncognito = {
+        dismissSheet()
+        own.closeIncognito()
+    }
+    // With pages open the user is told first what goes.
+    val leaveIncognito = {
+        if (browserState.tabs.all { isBlankPage(it.url) }) closeIncognito()
+        else openRoute(WebSessionBrowserSheetRoute.LEAVE_INCOGNITO)
+    }
+    val devToolsPlaces = rememberSaveableStateHolder()
+    val inspectedElements = remember(browserState.activeSessionId, hostState.devTools) {
+        browserState.activeSessionId?.takeIf { hostState.devTools }?.let { ElementsState(own.inspector, it) }
+    }
+    val openDevTools = {
+        onHostStateChange { it.copy(sheetRoute = WebSessionBrowserSheetRoute.NONE, isEditingUrl = false, devTools = true) }
+    }
 
     Box(
         modifier =
@@ -391,6 +409,8 @@ internal fun WebSessionBrowserScreen(
                 isEditing = hostState.isEditingUrl,
                 urlDraft = hostState.urlDraft,
                 isBookmarked = isBookmarked,
+                hasSslError = browserState.hasSslError,
+                onSiteInfo = { openRoute(WebSessionBrowserSheetRoute.SITE_INFO) },
                 onStartEditing = {
                     onHostStateChange { current ->
                         current.copy(
@@ -601,6 +621,7 @@ internal fun WebSessionBrowserScreen(
                         onOpenBookmarks = { openRoute(WebSessionBrowserSheetRoute.BOOKMARKS) },
                         onOpenHistory = { openRoute(WebSessionBrowserSheetRoute.HISTORY) },
                         onIncognito = goIncognito,
+                        onLeaveIncognito = leaveIncognito,
                         onOpenUrl = openTyped,
                         onAddShortcut = { openRoute(WebSessionBrowserSheetRoute.SHORTCUT) },
                         scroll = homeScroll,
@@ -624,6 +645,20 @@ internal fun WebSessionBrowserScreen(
                     if (backMotion.committing && backMotion.target == BrowserBackTarget.URL_EDIT) {
                         BrowserCommitTouchShield()
                     }
+                }
+            }
+            val inspected = browserState.activeSessionId
+            if (inspected != null && inspectedElements != null && hostState.showsDevTools) {
+                devToolsPlaces.SaveableStateProvider(inspected) {
+                    WebSessionDevTools(
+                        inspector = own.inspector,
+                        sessionId = inspected,
+                        url = browserState.currentUrl,
+                        isLoading = browserState.isLoading,
+                        onScreen = hostState.onScreen,
+                        elements = inspectedElements,
+                        onClose = { onHostStateChange { it.copy(devTools = false) } },
+                    )
                 }
             }
             } },
@@ -674,11 +709,9 @@ internal fun WebSessionBrowserScreen(
                 incognito = browserState.incognito,
                 isDesktopMode = browserState.isDesktopMode,
                 onToggleDesktopMode = onToggleDesktopMode,
+                hasPage = browserState.activeSessionId != null && !isBlankPage(browserState.currentUrl),
                 onOpen = openRoute,
-                onOpenUserscripts = {
-                    openRoute(WebSessionBrowserSheetRoute.USERSCRIPTS)
-                    onOpenUserscripts()
-                },
+                onOpenDevTools = openDevTools,
                 onBack = toParent,
                 modifier = if (activeSheetRoute == WebSessionBrowserSheetRoute.SETTINGS) {
                     moving
@@ -693,6 +726,21 @@ internal fun WebSessionBrowserScreen(
                     WebSessionClearDataPage(own, browserState.incognito, toParent, moving)
                 WebSessionBrowserSheetRoute.SETTINGS_SITES ->
                     WebSessionSitesPage(own, browserState.incognito, toParent, moving)
+                WebSessionBrowserSheetRoute.SETTINGS_SCRIPTS ->
+                    WebSessionScriptsPage(toParent, moving) {
+                        WebSessionUserscriptContent(
+                            state = userscriptUiState,
+                            currentPageMenuCommands = browserState.userscriptMenuCommands,
+                            onInstallFromUrl = onInstallUserscriptFromUrl,
+                            onImportLocal = onImportUserscript,
+                            onConfirmInstall = onConfirmUserscriptInstall,
+                            onCancelInstall = onCancelUserscriptInstall,
+                            onSetScriptEnabled = onSetUserscriptEnabled,
+                            onDeleteScript = onDeleteUserscript,
+                            onCheckUpdate = onCheckUserscriptUpdate,
+                            onInvokeMenuCommand = onInvokeUserscriptMenu,
+                        )
+                    }
                 else -> Unit
             }
             if (backMotion.committing && backMotion.target == BrowserBackTarget.SHEET) {
@@ -736,6 +784,9 @@ internal fun WebSessionBrowserScreen(
                     browserState = browserState,
                     own = own,
                     onIncognito = goIncognito,
+                    onLeaveIncognito = leaveIncognito,
+                    onCloseIncognito = closeIncognito,
+                    onOpenDevTools = openDevTools,
                     canCreateTab = canCreateTab,
                     bookmarks = bookmarks,
                     globalHistory = globalHistory,
@@ -930,6 +981,9 @@ private fun WebSessionOverlaySheetContent(
     browserState: com.ai.assistance.operit.core.tools.defaultTool.websession.browser.WebSessionBrowserState,
     own: BrowserOwnActions,
     onIncognito: () -> Unit,
+    onLeaveIncognito: () -> Unit,
+    onCloseIncognito: () -> Unit,
+    onOpenDevTools: () -> Unit,
     canCreateTab: Boolean,
     bookmarks: List<WebSessionBookmark>,
     globalHistory: List<WebSessionHistoryEntry>,
@@ -993,6 +1047,9 @@ private fun WebSessionOverlaySheetContent(
                 activeDownloadCount = browserState.activeDownloadCount,
                 hasPage = browserState.activeSessionId != null && !isBlankPage(browserState.currentUrl),
                 canGoIncognito = own.hasEngine && !browserState.incognito,
+                incognito = browserState.incognito,
+                onLeaveIncognito = onLeaveIncognito,
+                onOpenDevTools = onOpenDevTools,
                 onIncognito = onIncognito,
                 onFind = {
                     onHostStateChange { current ->
@@ -1118,11 +1175,29 @@ private fun WebSessionOverlaySheetContent(
         WebSessionBrowserSheetRoute.SHORTCUT ->
             WebSessionShortcutSheet(browserState.currentUrl, browserState.pageTitle, onDone = onDismiss)
 
+        WebSessionBrowserSheetRoute.LEAVE_INCOGNITO -> {
+            // The last private tab may close by itself meanwhile: nothing is left to ask.
+            LaunchedEffect(browserState.incognito) { if (!browserState.incognito) onDismiss() }
+            WebSessionLeaveIncognitoSheet(
+                onLeave = onCloseIncognito,
+                onKeep = {
+                    onDismiss()
+                    own.showRegular()
+                },
+            )
+        }
+
+        WebSessionBrowserSheetRoute.SITE_INFO ->
+            browserState.activeSessionId?.let {
+                WebSessionSiteInfoSheet(it, browserState.currentUrl, browserState.hasSslError, own)
+            }
+
         // The settings show over the whole window instead.
         WebSessionBrowserSheetRoute.SETTINGS,
         WebSessionBrowserSheetRoute.SETTINGS_SEARCH,
         WebSessionBrowserSheetRoute.SETTINGS_CLEAR,
         WebSessionBrowserSheetRoute.SETTINGS_SITES,
+        WebSessionBrowserSheetRoute.SETTINGS_SCRIPTS,
         WebSessionBrowserSheetRoute.NONE -> Unit
     }
 }
