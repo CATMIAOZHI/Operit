@@ -38,10 +38,13 @@ internal object OrbitMijiaHome {
     /** What a card may tell. */
     private val GLANCE = listOf("status", "mode", "target-temperature", "brightness", "current-position", "target-position",
         "temperature", "relative-humidity", "contact-state", "occupancy-status", "motion-state", "submersion-state",
-        "illumination", "pm2.5-density", "electric-power")
+        "illumination", "pm2.5-density", "electric-power", "connected-device-number", "download-speed",
+        "storage-used-space", "storage-total-space", "playing-state", "volume")
     private const val MAX_GLANCE = 7
     /** Parts of a device, whose switches are never the device's own. */
     private val PARTS = setOf("indicator-light", "screen", "alarm", "physical-controls-locked", "battery", "speaker", "ambient-light")
+    /** Services other than the device's own whose switch is the whole device's. An alarm clock's or a lamp's in it is not. */
+    private val WHOLE = setOf("camera-control", "switch")
     private val CHILD = Regex("(.+)\\.s(\\d+)")
 
     private fun mine(spec: OrbitMijiaSpec, p: OrbitMijiaSpec.Prop) = p.serviceKey == spec.kind || (spec.kind in SWITCHES && p.serviceKey in SWITCHES)
@@ -52,7 +55,7 @@ internal object OrbitMijiaHome {
         val all = spec.props.filter { it.key == "on" && it.format == "bool" && it.read && it.write && it.standard }
         val own = all.filter { mine(spec, it) }
         if (own.isNotEmpty()) return if (spec.kind in SWITCHES) own.distinctBy { it.siid } else own.take(1)
-        return all.filter { it.serviceKey !in PARTS }.take(1)
+        return all.filter { it.serviceKey in WHOLE }.take(1)
     }
 
     private fun glanceOf(spec: OrbitMijiaSpec): List<OrbitMijiaSpec.Prop> = GLANCE.mapNotNull { key ->
@@ -124,6 +127,36 @@ internal object OrbitMijiaHome {
     }
 
     // ---- values ----
+
+    /** [bytes] as people say it: "349 KB", "4.4 TB". */
+    fun size(bytes: Double): String {
+        var left = bytes
+        var unit = 0
+        while (left >= 999.5 && unit < SIZES.lastIndex) {
+            left /= 1000
+            unit++
+        }
+        val digits = if (unit == 0 || left >= 99.95) 0 else 1
+        return BigDecimal(left).setScale(digits, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() + " " + SIZES[unit]
+    }
+    private val SIZES = listOf("B", "KB", "MB", "GB", "TB", "PB")
+
+    /** The value of [prop] in bytes (or bytes per second), by its unit; routers often leave out that it is bytes. */
+    fun bytes(prop: OrbitMijiaSpec.Prop, value: Any): Double? = (value as? Number)?.toDouble()?.let {
+        when (prop.unit.lowercase()) {
+            "", "byte", "b/s" -> it
+            "kbyte", "kbyte/s", "kb/s" -> it * 1e3
+            "mbyte", "mbyte/s", "mb/s" -> it * 1e6
+            "gbyte" -> it * 1e9
+            else -> null
+        }
+    }?.takeIf { it >= 0 }
+
+    /** A name without the maker's remarks: "设定位置（窗帘备注：0全遮住，100全拉开）" is "设定位置". */
+    fun brief(name: String): String {
+        val head = name.split('（', '(', '，', '。', '；', '\n', limit = 2).first().trim()
+        return if (head.length >= 2) head else name
+    }
 
     /** A reading without the noise of its last digits: 21.299999 is 21.3. */
     fun rounded(value: Any): Any = when (value) {

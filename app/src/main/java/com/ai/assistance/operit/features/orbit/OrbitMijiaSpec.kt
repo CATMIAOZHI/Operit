@@ -28,24 +28,37 @@ internal class OrbitMijiaSpec(val type: String, val props: List<Prop>, val actio
     ) {
         val id: String get() = "$siid.$piid"
         val whole: Boolean get() = format.startsWith("int") || format.startsWith("uint")
+        /**
+         * What 100% is, for a brightness said to be a percentage but told on a scale of the lamp's own:
+         * Bluetooth Mesh lamps go to 65535. Null for a real percentage.
+         */
+        val hundred: BigDecimal? get() = range?.get(1)?.takeIf { unit == "percentage" && "brightness" in key && it > BigDecimal(100) }
 
         /** [value] in the user's words, for a confirmation card. */
         fun show(value: Any, english: Boolean): String = when {
             value is Boolean -> if (english) (if (value) "on" else "off") else if (value) "开" else "关"
+            hundred != null && value is Number -> "${percent(value)}%"
             else -> options.firstOrNull { it.value == (value as? Number)?.toLong() }?.name
                 ?: (value.toString() + when (unit) {
                     "percentage" -> "%"
                     "celsius" -> "℃"
                     "kelvin" -> "K"
+                    "arcdegrees" -> "°"
                     "lux" -> " lx"
                     "watt" -> " W"
                     "seconds" -> if (english) " s" else " 秒"
                     "minutes" -> if (english) " min" else " 分钟"
                     "hours" -> if (english) " h" else " 小时"
                     "days" -> if (english) " d" else " 天"
-                    "ppm", "μg/m3" -> " $unit"
+                    "ppm", "ppb", "μg/m3", "mg/m3", "kWh", "V", "A", "mV", "mA", "L", "mL", "B/s" -> " $unit"
                     else -> ""
                 })
+        }
+
+        /** [value] on a scale to 100; what is lit at all is at least 1. */
+        private fun percent(value: Number): Int {
+            val share = Math.round(value.toDouble() * 100 / hundred!!.toDouble()).toInt()
+            return if (value.toDouble() > 0) share.coerceIn(1, 100) else 0
         }
 
         /** [raw] as the value the device takes; fails saying what it may be. */
@@ -157,8 +170,11 @@ internal class OrbitMijiaSpec(val type: String, val props: List<Prop>, val actio
         fun validType(type: String): Boolean = type.length <= 200 && TYPE.matches(type)
         fun kindOf(type: String): String = type.split(':').getOrElse(3) { "" }
 
-        /** Reads a description; [words] are Xiaomi's names for its parts in the user's language. */
-        fun parse(json: JSONObject, words: JSONObject?): OrbitMijiaSpec {
+        /**
+         * Reads a description; [words] are Xiaomi's names for its parts in the user's language. For
+         * [chinese], what those lack is named from [OrbitMijiaWords] or the description's own notes.
+         */
+        fun parse(json: JSONObject, words: JSONObject?, chinese: Boolean = false): OrbitMijiaSpec {
             val translated = HashMap<String, String>()
             words?.keys()?.forEach { translated[it.lowercase()] = words.optString(it).trim() }
             fun key(type: String) = type.split(':').getOrElse(3) { type }
@@ -173,14 +189,21 @@ internal class OrbitMijiaSpec(val type: String, val props: List<Prop>, val actio
                 if (serviceKey == "device-information") continue
                 val at = "service:${n(siid)}"
                 fun name(path: String, fallback: String) = translated[path]?.takeIf { it.isNotEmpty() } ?: fallback
-                val serviceName = name(at, service.optString("description").ifBlank { serviceKey })
+                /** The name of [part], a service, property or action. */
+                fun named(path: String, part: JSONObject): String {
+                    val given = name(path, part.optString("description").trim().ifEmpty { key(part.getString("type")) })
+                    if (!chinese || OrbitMijiaWords.chinese(given)) return given
+                    return (if (standard(part.getString("type"))) OrbitMijiaWords.key(key(part.getString("type"))) else null)
+                        ?: part.optString("comment").trim().takeIf { OrbitMijiaWords.chinese(it) } ?: given
+                }
+                val serviceName = named(at, service)
                 val own = service.optJSONArray("properties").objects().map { p ->
                     val piid = p.getInt("iid")
                     val access = p.optJSONArray("access")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
                     val path = "$at:property:${n(piid)}"
                     Prop(
                         siid = siid, piid = piid, key = key(p.getString("type")),
-                        name = name(path, p.optString("description").ifBlank { key(p.getString("type")) }),
+                        name = named(path, p),
                         serviceKey = serviceKey, service = serviceName, format = p.optString("format"),
                         read = "read" in access, write = "write" in access,
                         unit = p.optString("unit").takeIf { it != "none" }.orEmpty(),
@@ -189,7 +212,9 @@ internal class OrbitMijiaSpec(val type: String, val props: List<Prop>, val actio
                         },
                         options = p.optJSONArray("value-list").objects().mapIndexed { i, o ->
                             val english = o.optString("description")
-                            Option(o.getLong("value"), name("$path:valuelist:${n(i)}", english), english)
+                            val given = name("$path:valuelist:${n(i)}", english)
+                            val own = if (chinese && !OrbitMijiaWords.chinese(given)) OrbitMijiaWords.option(english) else null
+                            Option(o.getLong("value"), own ?: given, english)
                         },
                         standard = known && standard(p.getString("type")),
                     )
@@ -200,7 +225,7 @@ internal class OrbitMijiaSpec(val type: String, val props: List<Prop>, val actio
                     val wanted = a.optJSONArray("in")?.let { i -> (0 until i.length()).map { i.getInt(it) } }.orEmpty()
                     actions += Action(
                         siid = siid, aiid = aiid, key = key(a.getString("type")),
-                        name = name("$at:action:${n(aiid)}", a.optString("description").ifBlank { key(a.getString("type")) }),
+                        name = named("$at:action:${n(aiid)}", a),
                         serviceKey = serviceKey, service = serviceName,
                         inputs = wanted.map { piid -> own.firstOrNull { it.piid == piid } ?: error("The device description is incomplete") },
                         standard = known && standard(a.getString("type")),

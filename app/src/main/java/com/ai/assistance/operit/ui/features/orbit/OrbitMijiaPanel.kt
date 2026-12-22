@@ -6,12 +6,14 @@ import android.widget.Toast
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.features.orbit.OrbitMijiaBox
 import com.ai.assistance.operit.features.orbit.OrbitMijiaHome
+import com.ai.assistance.operit.features.orbit.OrbitMijiaRouter
 import com.ai.assistance.operit.features.orbit.OrbitMijiaSpec
 import com.ai.assistance.operit.features.orbit.OrbitServiceAccount
 import com.ai.assistance.operit.features.orbit.OrbitServiceSignInNeeded
@@ -68,6 +70,8 @@ internal class OrbitMijiaPanel(
         private set
     /** By did, then property number. */
     val values = mutableStateMapOf<String, Map<String, Any>>()
+    /** What is connected to each router looked at, by the router's did. */
+    val peers = mutableStateMapOf<String, List<OrbitMijiaRouter.Peer>>()
     var scenes by mutableStateOf<List<OrbitMijiaBox.Scene>?>(null)
         private set
     /** Why the last reading failed, as a text of the app. */
@@ -75,7 +79,9 @@ internal class OrbitMijiaPanel(
         private set
     var scenesProblem by mutableStateOf<Int?>(null)
         private set
-    var asking by mutableStateOf<Asking?>(null)
+    /** In the order they were made: a later one never takes the place of the one being read. */
+    private val askings = mutableStateListOf<Asking>()
+    val asking: Asking? get() = askings.firstOrNull()
     /** Scenes and actions on their way, by their keys. */
     var running by mutableStateOf<Set<String>>(emptySet())
         private set
@@ -250,6 +256,30 @@ internal class OrbitMijiaPanel(
         }
     }
 
+    /** Reads what is connected to [router]. True once it is read. */
+    suspend fun readPeers(router: OrbitMijiaBox.Device): Boolean = try {
+        val client = client()
+        val known = listing?.devices.orEmpty()
+        peers[router.did] = withContext(Dispatchers.IO) { OrbitMijiaRouter.peers(client, router, known) }
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        AppLogger.w(TAG, "A router's devices were not read: ${e.javaClass.simpleName}")
+        false
+    }
+
+    /** Reads one text of [device]; null when it could not be read. */
+    suspend fun readText(device: OrbitMijiaBox.Device, prop: OrbitMijiaSpec.Prop): String? = try {
+        read(listOf(device.did to prop))
+        values[device.did]?.get(prop.id) as? String
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        AppLogger.w(TAG, "A Mi Home reading failed: ${e.javaClass.simpleName}")
+        null
+    }
+
     /** Reads [dids] again once their devices have had time to follow. */
     private fun readAgain(dids: Collection<String>) {
         due += dids
@@ -271,6 +301,15 @@ internal class OrbitMijiaPanel(
 
     // ---- changes ----
 
+    private fun ask(lines: List<String>, go: () -> Unit) {
+        if (askings.none { it.lines == lines }) askings += Asking(lines, go)
+    }
+
+    /** The user's answer to [asked]. */
+    fun answer(asked: Asking, yes: Boolean) {
+        if (askings.remove(asked) && yes) asked.go()
+    }
+
     /** Switches [tiles] on or off together. */
     fun switch(tiles: List<OrbitMijiaHome.Tile>, on: Boolean) = set(tiles.mapNotNull { t ->
         val spec = t.spec ?: return@mapNotNull null
@@ -287,7 +326,7 @@ internal class OrbitMijiaPanel(
         if (changes.isEmpty()) return
         val plan = OrbitMijiaBox.planOf(changes, english)
         val go = { onSend(); send(plan, changes) }
-        if (plan.guarded) asking = Asking(plan.lines, go) else go()
+        if (plan.guarded) ask(plan.lines, go) else go()
     }
 
     private fun send(plan: OrbitMijiaBox.Plan, changes: List<OrbitMijiaBox.Change>) {
@@ -364,12 +403,12 @@ internal class OrbitMijiaPanel(
                 toast(if (taken(code)) context.getString(R.string.orbit_mijia_sent) else reasonOf(code))
             }
         }
-        if (plan.guarded) asking = Asking(plan.lines, go) else go()
+        if (plan.guarded) ask(plan.lines, go) else go()
     }
 
     /** Always asks first: Xiaomi tells only a scene's name, and it may well unlock a door. */
     fun run(scene: OrbitMijiaBox.Scene) {
-        asking = Asking(listOf(context.getString(R.string.orbit_mijia_scene_ask, scene.home.name, scene.name))) {
+        ask(listOf(context.getString(R.string.orbit_mijia_scene_ask, scene.home.name, scene.name))) {
             once("scene/${scene.id}", tiles.map { it.device.did }, inOrder = false) {
                 val client = client()
                 withContext(Dispatchers.IO) { OrbitMijiaBox.runScene(client, scene) }
