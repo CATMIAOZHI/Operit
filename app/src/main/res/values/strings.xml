@@ -9297,6 +9297,7 @@
     <string name="memory_legacy_read_only">旧记忆只能查看，不能再新增或修改。新的记忆会自动整理到新记忆里。</string>
     <string name="orbit_settings">Orbit 设置</string>
     <string name="orbit_models_title">模型</string>
+    <string name="orbit_current_model_title">当前模型</string>
     <string name="orbit_models_entry_note">主模型、辅助模型与各用途的选择</string>
     <string name="orbit_models_note">%1$s 独立选择模型；API 地址、密钥和模型列表仍使用应用的模型配置。</string>
     <string name="orbit_models_advanced">高级模式</string>

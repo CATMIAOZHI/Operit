@@ -42,6 +42,8 @@ internal object OrbitExtraTools {
             Spec(OrbitApprovalTools.prompt, false, OrbitApprovalTools::execute),
             Spec(OrbitPackageTools.prompt, false, OrbitPackageTools::execute),
             Spec(OrbitModelTools.prompt, false, OrbitModelTools::execute),
+            // Tasks and subagents may run on another model than the chat, so each can ask for its own.
+            Spec(OrbitCurrentModelTools.prompt, true, OrbitCurrentModelTools::execute, inSubagents = true),
             Spec(OrbitNetworkTools.prompt, false, OrbitNetworkTools::execute),
             Spec(OrbitComponentTools.prompt, false, OrbitComponentTools::execute),
             Spec(OrbitTerminalSourceTools.prompt, true, OrbitTerminalSourceTools::execute),

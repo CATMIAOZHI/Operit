@@ -9321,6 +9321,7 @@
     <string name="memory_legacy_read_only">Legacy memory is read-only. New memories are organized automatically into the new memory.</string>
     <string name="orbit_settings">Orbit settings</string>
     <string name="orbit_models_title">Models</string>
+    <string name="orbit_current_model_title">Current model</string>
     <string name="orbit_models_entry_note">Main, assistant and purpose-specific models</string>
     <string name="orbit_models_note">%1$s chooses models independently. API endpoints, keys and model lists come from the app’s shared model configurations.</string>
     <string name="orbit_models_advanced">Advanced mode</string>
