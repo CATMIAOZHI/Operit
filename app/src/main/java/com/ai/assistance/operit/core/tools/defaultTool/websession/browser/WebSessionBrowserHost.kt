@@ -824,6 +824,8 @@ internal class WebSessionBrowserHost(
     private var stoppedOwnProfile: String? = null
     /** Whether the URL bar was actively being edited when the user's own window left for another app. */
     private var stoppedOwnEditingUrl: Boolean = false
+    /** The settings page the window showed when it was left for another app, to come back to; null otherwise. */
+    private var stoppedSettingsRoute: WebSessionBrowserSheetRoute? = null
 
     /** True when the user's own browser window is parked in Recents waiting to reopen. */
     internal fun hasPendingRecentsOwnWindow(): Boolean = stoppedOwnProfile != null
@@ -871,10 +873,31 @@ internal class WebSessionBrowserHost(
         }, ACTIVITY_OPEN_TIMEOUT_MS)
     }
 
+    /**
+     * The browser is about to open over another screen (a link from another app): whatever window
+     * it shows in, maybe beside or behind that screen, no longer counts, so opening it next starts
+     * a new window there and the old one closes ([onActivityCreated]). The page shows bare, without
+     * a settings page or a sheet left open over it.
+     */
+    internal fun leaveWindowForNewOne() {
+        backMotion.finishPendingOrReset()
+        clearBackGesture()
+        hideTextSelectionActionsOverlay()
+        closeFind()
+        browserActivity = null
+        launchToken++
+        launching = false
+        overlayFallback = false
+        updateHostState { it.copy(sheetRoute = WebSessionBrowserSheetRoute.NONE, isEditingUrl = false) }
+    }
+
     internal fun onActivityCreated(activity: WebSessionBrowserActivity) {
         val previous = createdActivity?.get()
         createdActivity = java.lang.ref.WeakReference(activity)
-        if (previous != null && previous !== activity && !previous.isFinishing) previous.close()
+        if (previous != null && previous !== activity && !previous.isFinishing) {
+            // Under the new window in one task (a link opened over it): closing the task would take both.
+            if (previous.taskId == activity.taskId) previous.finish() else previous.close()
+        }
     }
 
     /**
@@ -885,8 +908,10 @@ internal class WebSessionBrowserHost(
         if (activity.isFinishing) return
         val own = stoppedOwnProfile
         val wasEditing = stoppedOwnEditingUrl
+        val settingsRoute = stoppedSettingsRoute
         stoppedOwnProfile = null
         stoppedOwnEditingUrl = false
+        stoppedSettingsRoute = null
         if (createdActivity?.get() !== activity) onActivityCreated(activity)
         if (!isExpanded && firstStart) {
             activity.close()
@@ -902,6 +927,7 @@ internal class WebSessionBrowserHost(
         } else {
             // Back from the recent apps: the browser opens again, on the user's own logins if it showed them.
             if (own != null) callbacks.onReopenOwn(own, startEditing = wasEditing) else callbacks.onSetExpanded(true)
+            if (own != null && settingsRoute != null) showSheet(settingsRoute)
         }
     }
 
@@ -924,6 +950,7 @@ internal class WebSessionBrowserHost(
         // Tabs of other logins may come to the front meanwhile; the window remembers its own.
         stoppedOwnProfile = ownWindowProfile()
         stoppedOwnEditingUrl = hostState.isEditingUrl
+        stoppedSettingsRoute = hostState.sheetRoute.takeIf { it.isSettings }
         leavingActivity = true
         try {
             callbacks.onSetExpanded(false)
@@ -954,6 +981,7 @@ internal class WebSessionBrowserHost(
             createdActivity = null
             stoppedOwnProfile = null
             stoppedOwnEditingUrl = false
+            stoppedSettingsRoute = null
         }
     }
 

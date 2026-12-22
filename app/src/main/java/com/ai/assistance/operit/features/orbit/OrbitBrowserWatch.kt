@@ -688,7 +688,7 @@ internal object OrbitBrowserWatch {
         }
     }
 
-    /** The browser tools for sign-in tabs: one instance, so tabs open and close through the same one. */
+    /** The browser tools for sign-in tabs and links: one instance, so tabs open and close through the same one. */
     private val signInBrowser by lazy { StandardBrowserSessionTools(app) }
 
     /** [signInBrowser], built off the main thread: its first start reads saved settings from disk. */
@@ -705,6 +705,32 @@ internal object OrbitBrowserWatch {
             OrbitPermissionCards.openSettings(context, OrbitPermissionCards.OVERLAY)
             return false
         }
+        openOwnTab(context, orbitId, url, tabId)
+        return true
+    }
+
+    /**
+     * Opens [url], a link another app handed over, in a new tab of the user's own browser window,
+     * with the Orbit's logins as [openOwn] has them. The caller has the overlay permission;
+     * [beforeShow] runs last before the window opens, always a new one over the caller's screen.
+     */
+    suspend fun openLink(context: Context, url: String, beforeShow: suspend () -> Unit) {
+        val orbitId = withContext(Dispatchers.IO) {
+            val settings = OrbitPreferences.getInstance(context.applicationContext).loadedSettingsBlocking()
+            (settings.active ?: settings.orbits.firstOrNull())?.id
+        }
+        // Without an Orbit yet, the page uses the main logins.
+        openOwnTab(context, orbitId.orEmpty(), url, java.util.UUID.randomUUID().toString(), newWindow = true, beforeShow)
+    }
+
+    private suspend fun openOwnTab(
+        context: Context,
+        orbitId: String,
+        url: String,
+        tabId: String,
+        newWindow: Boolean = false,
+        beforeShow: suspend () -> Unit = {},
+    ) {
         overlayWait?.cancel()
         val app = context.applicationContext
         BrowserEngines.current?.warmLibrary(app)
@@ -717,8 +743,10 @@ internal object OrbitBrowserWatch {
                 tools to resolvedProfile
             }
         }
-        withContext(Dispatchers.Main) {
+        beforeShow()
+        withContext(Dispatchers.Main.immediate) {
             unwatch()
+            if (newWindow) StandardBrowserSessionTools.browserHost?.leaveWindowForNewOne()
             BrowserProfiles.withScope(profile) { BrowserTaskScope.withScope(null) {
                 StandardBrowserSessionTools.clearPendingOwnOnMain()
                 browser.ensureOverlayOnMain(app, initialExpanded = true)
@@ -727,7 +755,6 @@ internal object OrbitBrowserWatch {
                 browser.setExpandedOnMain(true)
             } }
         }
-        return true
     }
 
     /**

@@ -24,6 +24,12 @@
         <item name="android:windowDisablePreview">true</item>
     </style>
 
+    <!-- Between a tapped link and the browser window: plain background at once, without Orbit's mark. -->
+    <style name="Theme.Operit.BrowserLink" parent="Theme.Operit">
+        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@android:color/transparent</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/rainy_background</item>
+    </style>
+
     <style name="Theme.Operit.Launch" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/orbit_launch_background</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/orbit_launch_logo</item>

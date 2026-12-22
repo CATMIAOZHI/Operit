@@ -116,6 +116,17 @@
 
     <!-- Settings -->
     <string name="web_session_settings">Browser settings</string>
+    <string name="web_session_default_browser">Set as default browser</string>
+    <string name="web_session_default_browser_desc">Links in other apps open here too</string>
+    <string name="web_session_default_browser_on">Orbit is the default browser</string>
+    <string name="web_session_default_browser_on_desc">Tap to choose another browser</string>
+    <string name="web_session_default_browser_done">Orbit is now the default browser</string>
+    <string name="web_session_default_browser_pick">Not set yet. Tap again to choose Orbit as the browser app in system settings.</string>
+    <string name="web_session_default_browser_unavailable">Could not open the system settings. Choose the browser in your phone\'s default apps settings.</string>
+    <string name="web_session_link_overlay_title">One permission needed</string>
+    <string name="web_session_link_overlay_body">Orbit\'s browser needs to display over other apps. Allow it, then come back here and the link opens by itself.</string>
+    <string name="web_session_link_overlay_allow">Allow</string>
+    <string name="web_session_link_failed">The link could not be opened. Try again.</string>
     <string name="web_session_settings_search_group">Search</string>
     <string name="web_session_settings_engine">Search engine</string>
     <string name="web_session_settings_privacy_group">Privacy and security</string>
