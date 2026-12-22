@@ -808,7 +808,8 @@ internal enum class OrbitShortcut(val key: String, val icon: String, val label: 
     USAGE("usage", "chart-column", R.string.orbit_shortcut_usage),
     APPROVALS("approvals", "clipboard-check", R.string.orbit_shortcut_approvals),
     MODULES("modules", "puzzle", R.string.orbit_shortcut_modules),
-    BACKUP("backup", "database-backup", R.string.orbit_shortcut_backup);
+    BACKUP("backup", "database-backup", R.string.orbit_shortcut_backup),
+    MIJIA("mijia", "house-plug", R.string.orbit_shortcut_mijia);
 
     companion object {
         fun of(key: String): OrbitShortcut? = entries.firstOrNull { it.key == key }

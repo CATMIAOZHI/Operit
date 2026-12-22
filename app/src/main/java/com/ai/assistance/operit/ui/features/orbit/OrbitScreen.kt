@@ -614,6 +614,8 @@ private fun OrbitChatPage(
     var openSystemTasks by rememberSaveable(orbit.id) { mutableStateOf(false) }
     // Bumped by the tasks shortcut so the page drops a task or group it still had open.
     var tasksReset by rememberSaveable(orbit.id) { mutableStateOf(0) }
+    // The account the Mi Home page opens with; null: the first that works.
+    var openMijiaAccount by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
 
     /** The page a shortcut at the top of the menu stands for. */
     fun shortcutPage(shortcut: OrbitShortcut): OrbitSubPage =
@@ -633,6 +635,10 @@ private fun OrbitChatPage(
             OrbitShortcut.APPROVALS -> OrbitSubPage.APPROVAL_RECORDS
             OrbitShortcut.MODULES -> OrbitSubPage.MODULES
             OrbitShortcut.BACKUP -> OrbitSubPage.BACKUP
+            OrbitShortcut.MIJIA -> {
+                openMijiaAccount = null
+                OrbitSubPage.MIJIA
+            }
         }
     var openVaultEntryId by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
     // One check of the vault holds for its pages and entries until the user leaves them all.
@@ -1172,7 +1178,9 @@ private fun OrbitChatPage(
                     openConnectorAccount = null
                     openConnectorAccountId = null
                     openConnectorChat = null
-                })
+                },
+                onOpenMijia = { openMijiaAccount = it; push(OrbitSubPage.MIJIA) })
+            OrbitSubPage.MIJIA -> OrbitMijiaPage(orbit, openMijiaAccount, onBack = back)
             OrbitSubPage.WEIXIN -> OrbitWeixinPage(orbit, onBack = back, onOpenChat = { chat ->
                 talkChatId = chat
                 tab = OrbitTab.CHAT
@@ -1939,7 +1947,7 @@ private fun OrbitChatPage(
     }
 }
 
-private enum class OrbitSubPage { SETTINGS, TASK, PROCESS, SOUL, MEMORY, MEMORY_LIBRARY, IDENTITY, USER, PROMPTS, PROMPT, ALIGNMENT, FILES, PACKAGES, TOOL_PERMISSIONS, TOOL_ACCESS, VAULT, VAULT_ENTRY, USAGE, USAGE_TRENDS, APPEARANCE, PET, MODELS, CONTEXT, MODEL_CONFIG, PHONE_PERMISSIONS, DEVICE_ACCESS, NOTIFICATION_SETTINGS, SPEECH_SETTINGS, CHANNELS, CONNECTORS, WEIXIN, TEXT_SETTINGS, AUTOMATION_SETTINGS, BACKUP, ABOUT, UPDATE_HISTORY, LANGUAGE, STORAGE, COMPONENTS, MCP_CONFIG, TERMINAL_STARTUP, HELP, AGREEMENT, APP_COSTS, APP_PRICING, APP_GROUPS, ROLE_CARDS, LESSONS, KEY_USE, APPROVAL_RECORDS, MODULES, PROXY, TOTP, DEVICES }
+private enum class OrbitSubPage { SETTINGS, TASK, PROCESS, SOUL, MEMORY, MEMORY_LIBRARY, IDENTITY, USER, PROMPTS, PROMPT, ALIGNMENT, FILES, PACKAGES, TOOL_PERMISSIONS, TOOL_ACCESS, VAULT, VAULT_ENTRY, USAGE, USAGE_TRENDS, APPEARANCE, PET, MODELS, CONTEXT, MODEL_CONFIG, PHONE_PERMISSIONS, DEVICE_ACCESS, NOTIFICATION_SETTINGS, SPEECH_SETTINGS, CHANNELS, CONNECTORS, WEIXIN, TEXT_SETTINGS, AUTOMATION_SETTINGS, BACKUP, ABOUT, UPDATE_HISTORY, LANGUAGE, STORAGE, COMPONENTS, MCP_CONFIG, TERMINAL_STARTUP, HELP, AGREEMENT, APP_COSTS, APP_PRICING, APP_GROUPS, ROLE_CARDS, LESSONS, KEY_USE, APPROVAL_RECORDS, MODULES, PROXY, TOTP, DEVICES, MIJIA }
 
 /** iOS-like timing: a quick start that settles softly (UIKit's default presentation curve). */
 internal object OrbitMotion {

@@ -9999,6 +9999,7 @@
     <string name="orbit_shortcut_approvals">Approvals</string>
     <string name="orbit_shortcut_modules">Modules</string>
     <string name="orbit_shortcut_backup">Backup</string>
+    <string name="orbit_shortcut_mijia">Mi Home</string>
     <string name="orbit_chats_empty_title">Start a side chat</string>
     <string name="orbit_chats_search_label">Search messages</string>
     <string name="orbit_chats_empty_hint">Use a side chat for one topic. It shares memory with the main chat.</string>

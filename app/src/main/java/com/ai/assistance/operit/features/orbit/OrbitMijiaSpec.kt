@@ -23,6 +23,8 @@ internal class OrbitMijiaSpec(val type: String, val props: List<Prop>, val actio
         /** Lowest, highest and step. */
         val range: List<BigDecimal>?,
         val options: List<Option>,
+        /** From the public MIoT standard, not something the maker made up for this model. */
+        val standard: Boolean = true,
     ) {
         val id: String get() = "$siid.$piid"
         val whole: Boolean get() = format.startsWith("int") || format.startsWith("uint")
@@ -35,6 +37,13 @@ internal class OrbitMijiaSpec(val type: String, val props: List<Prop>, val actio
                     "percentage" -> "%"
                     "celsius" -> "℃"
                     "kelvin" -> "K"
+                    "lux" -> " lx"
+                    "watt" -> " W"
+                    "seconds" -> if (english) " s" else " 秒"
+                    "minutes" -> if (english) " min" else " 分钟"
+                    "hours" -> if (english) " h" else " 小时"
+                    "days" -> if (english) " d" else " 天"
+                    "ppm", "μg/m3" -> " $unit"
                     else -> ""
                 })
         }
@@ -92,6 +101,7 @@ internal class OrbitMijiaSpec(val type: String, val props: List<Prop>, val actio
         val serviceKey: String, val service: String,
         /** What it asks for, in order. */
         val inputs: List<Prop>,
+        val standard: Boolean = true,
     ) {
         val id: String get() = "$siid.$aiid"
     }
@@ -152,12 +162,14 @@ internal class OrbitMijiaSpec(val type: String, val props: List<Prop>, val actio
             val translated = HashMap<String, String>()
             words?.keys()?.forEach { translated[it.lowercase()] = words.optString(it).trim() }
             fun key(type: String) = type.split(':').getOrElse(3) { type }
+            fun standard(type: String) = type.startsWith("urn:miot-spec-v2:")
             fun n(number: Int) = number.toString().padStart(3, '0')
             val props = mutableListOf<Prop>()
             val actions = mutableListOf<Action>()
             for (service in json.getJSONArray("services").objects()) {
                 val siid = service.getInt("iid")
                 val serviceKey = key(service.getString("type"))
+                val known = standard(service.getString("type"))
                 if (serviceKey == "device-information") continue
                 val at = "service:${n(siid)}"
                 fun name(path: String, fallback: String) = translated[path]?.takeIf { it.isNotEmpty() } ?: fallback
@@ -179,6 +191,7 @@ internal class OrbitMijiaSpec(val type: String, val props: List<Prop>, val actio
                             val english = o.optString("description")
                             Option(o.getLong("value"), name("$path:valuelist:${n(i)}", english), english)
                         },
+                        standard = known && standard(p.getString("type")),
                     )
                 }
                 props += own
@@ -190,6 +203,7 @@ internal class OrbitMijiaSpec(val type: String, val props: List<Prop>, val actio
                         name = name("$at:action:${n(aiid)}", a.optString("description").ifBlank { key(a.getString("type")) }),
                         serviceKey = serviceKey, service = serviceName,
                         inputs = wanted.map { piid -> own.firstOrNull { it.piid == piid } ?: error("The device description is incomplete") },
+                        standard = known && standard(a.getString("type")),
                     )
                 }
             }

@@ -111,6 +111,8 @@ internal fun OrbitConnectorsPage(
     startChat: String? = null,
     isOnTop: () -> Boolean = { true },
     onStarted: () -> Unit = {},
+    /** Opens the Mi Home page for the account with this id. */
+    onOpenMijia: (String) -> Unit = {},
 ) {
     OrbitPageBack(onBack = onBack)
     val context = LocalContext.current
@@ -380,6 +382,9 @@ internal fun OrbitConnectorsPage(
                                 connector = connector,
                                 onReconnect = { if (connector != null) connect(connector, account.label, account) },
                                 onDisconnect = { disconnect = DisconnectTarget.Service(account) },
+                                onOpenPage = { onOpenMijia(account.id) }.takeIf {
+                                    account.connectorId == com.ai.assistance.operit.features.orbit.OrbitMijiaBox.CONNECTOR_ID && !account.needsSignIn
+                                },
                             )
                         }
                     }
@@ -741,6 +746,8 @@ private fun ServiceAccountRow(
     connector: OrbitConnectorCatalog.Connector?,
     onReconnect: () -> Unit,
     onDisconnect: () -> Unit,
+    /** Opens the connector's own page; null when it has none. */
+    onOpenPage: (() -> Unit)? = null,
 ) {
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
@@ -766,6 +773,11 @@ private fun ServiceAccountRow(
             if (account.needsSignIn) {
                 TextButton(onClick = onReconnect, contentPadding = PaddingValues(0.dp)) {
                     Text(stringResource(R.string.orbit_connectors_reconnect_btn))
+                }
+            }
+            if (onOpenPage != null) {
+                TextButton(onClick = onOpenPage, contentPadding = PaddingValues(0.dp)) {
+                    Text(stringResource(R.string.orbit_mijia_open_page))
                 }
             }
         }
