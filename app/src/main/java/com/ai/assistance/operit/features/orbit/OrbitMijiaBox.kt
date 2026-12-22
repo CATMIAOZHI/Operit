@@ -418,7 +418,7 @@ internal object OrbitMijiaBox {
             }
         }
         val props = listed(asked) { p ->
-            shown(p).apply { values[p.id]?.let { put("value", if (it is String && it.length > MAX_VALUE) it.take(MAX_VALUE) + "…" else it) } }
+            shown(p).apply { values[p.id]?.let { put("value", short(it)) } }
         }
         val does = listed(actions) { a ->
             JSONObject().put("id", a.id).put("key", a.key).put("name", a.name).put("service", a.service)
@@ -437,6 +437,7 @@ internal object OrbitMijiaBox {
     /** About 5,000 tokens. */
     private const val MAX_TEXT = 14_000
     private const val MAX_VALUE = 200
+    private fun short(value: Any, limit: Int = MAX_VALUE): Any = if (value is String && value.length > limit) value.take(limit) + "…" else value
 
     private fun shown(p: OrbitMijiaSpec.Prop) = JSONObject().put("id", p.id).put("key", p.key).put("name", p.name)
         .put("service", p.service).put("rw", (if (p.read) "r" else "") + (if (p.write) "w" else "")).put("type", p.format)
@@ -512,12 +513,16 @@ internal object OrbitMijiaBox {
     }
 
     /**
-     * Sends [plan] once and says for each change whether the device took it. Bulbs behind a gateway and
-     * the like answer only that the change is on its way, so those are watched until they have changed.
+     * Sends [plan] once and says for each change what became of it. Where Mi Home's answer leaves that
+     * open (bulbs behind a gateway say only that it is on its way), the device is watched for a while.
      */
     suspend fun carryOut(client: Client, plan: Plan): JSONObject {
-        val codes = codes(plan, send(client, plan))
-        if (plan.action) return outcome(plan, codes)
+        val codes = try {
+            codes(client, plan)
+        } catch (e: Uncertain) {
+            List(plan.requests.length()) { null }
+        }
+        if (plan.action) return outcome(plan, codes.map { State(it) })
         return outcome(plan, watched(plan, codes) { parts ->
             try {
                 readParts(client, parts.map { Part(it.getString("did"), it.getInt("siid"), it.getInt("piid")) })
@@ -531,11 +536,17 @@ internal object OrbitMijiaBox {
         })
     }
 
-    /** [codes] with a 0 for each change on its way that [read] shows done within [limit]; [read] gives null when it cannot tell. */
+    /** How a change stands: the code it got, 0 once the device shows it; [reads] is what the device last showed instead. */
+    internal class State(val code: Long?, val reads: Any? = null)
+
+    /** Whether [code] leaves open what the device did. */
+    private fun open(code: Long?) = code == 1L || code in NO_ANSWER
+
+    /** Follows the changes [codes] leave open for up to [limit]; [read] gives null when it cannot tell. */
     internal suspend fun watched(plan: Plan, codes: List<Long?>, limit: Long = WATCH_FOR_MS,
-        read: suspend (List<JSONObject>) -> Map<String, Map<String, Any>>?): List<Long?> {
-        val now = codes.toMutableList()
-        var left = codes.indices.filter { codes[it] == 1L }
+        read: suspend (List<JSONObject>) -> Map<String, Map<String, Any>>?): List<State> {
+        val now = codes.map { State(it) }.toMutableList()
+        var left = codes.indices.filter { open(codes[it]) }
         // Slow readings count too, and what was seen before the time ran out stays.
         withTimeoutOrNull(limit) {
             for (pause in WATCH_MS) {
@@ -547,7 +558,7 @@ internal object OrbitMijiaBox {
                     // What cannot be read will not show either.
                     val value = values[sent.getString("did")]?.get("${sent.getInt("siid")}.${sent.getInt("piid")}") ?: return@filter false
                     val done = same(sent.get("value"), value)
-                    if (done) now[i] = 0L
+                    now[i] = if (done) State(0L) else State(codes[i], value)
                     !done
                 }
             }
@@ -577,23 +588,27 @@ internal object OrbitMijiaBox {
         answer?.let(OrbitMijiaCloud::codeOf)
     }
 
-    /** What became of each change, by its code. */
-    internal fun outcome(plan: Plan, codes: List<Long?>): JSONObject {
-        val done = JSONArray()
-        val failed = JSONArray()
-        val pending = JSONArray()
-        codes.forEachIndexed { i, code ->
-            when (code) {
-                0L -> done.put(plan.lines[i])
-                // A gateway took it for a device that has not answered yet.
-                1L -> pending.put(plan.lines[i])
-                else -> failed.put(JSONObject().put("change", plan.lines[i]).put("reason", reason(code)))
+    /** What became of each change of [plan], under one of five states (explained in the control tool's prompt). */
+    internal fun outcome(plan: Plan, states: List<State>): JSONObject {
+        val told = JSONObject()
+        states.forEachIndexed { i, state ->
+            val change = JSONObject().put("change", short(plan.lines[i], 2 * MAX_VALUE))
+            val name = when {
+                state.code == 0L -> "done"
+                state.reads != null -> {
+                    change.put("wanted", short(plan.requests.getJSONObject(i).get("value"))).put("reads", short(state.reads))
+                    "unchanged"
+                }
+                // A gateway took it for a device that cannot be asked.
+                state.code == 1L -> "sent"
+                else -> {
+                    change.put("reason", reason(state.code))
+                    if (open(state.code)) "unknown" else "failed"
+                }
             }
+            told.put(name, (told.optJSONArray(name) ?: JSONArray()).put(change))
         }
-        return JSONObject().put("done", done).apply {
-            if (failed.length() > 0) put("failed", failed)
-            if (pending.length() > 0) put("pending", pending)
-        }
+        return told
     }
 
     val OFFLINE = setOf(-704042011L, -10007L)
@@ -602,9 +617,9 @@ internal object OrbitMijiaBox {
     val NOT_ALLOWED = setOf(-704010000L, -10005L)
 
     private fun reason(code: Long?): String = when (code) {
-        null -> "Mi Home did not say whether it worked; read the device before trying again"
+        null -> "Mi Home did not say whether it worked"
         in OFFLINE -> "The device is offline"
-        in NO_ANSWER -> "The device did not answer in time; read it before trying again"
+        in NO_ANSWER -> "The device did not answer in time"
         -704053100L -> "The device cannot do this in its present state"
         -704030023L, -705201023L, -706012023L -> "This property cannot be changed"
         -704220043L, -706012043L -> "The device refused this value"

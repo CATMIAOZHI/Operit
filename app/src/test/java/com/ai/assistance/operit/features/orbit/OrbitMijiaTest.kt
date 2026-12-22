@@ -145,27 +145,26 @@ class OrbitMijiaTest {
 
     @Test
     fun `each change is reported as the device answered it`() {
-        fun told(plan: OrbitMijiaBox.Plan, answers: List<JSONObject>) = OrbitMijiaBox.outcome(plan, OrbitMijiaBox.codes(plan, answers))
+        fun told(plan: OrbitMijiaBox.Plan, answers: List<JSONObject>) = OrbitMijiaBox.outcome(plan, OrbitMijiaBox.codes(plan, answers).map { OrbitMijiaBox.State(it) })
         val plan = OrbitMijiaBox.planSet(listOf(device("1", "a") to spec("light"), device("2", "b") to spec("light"), device("3", "c") to spec("light")),
             JSONObject("{\"on\":true}"), false)
         val restored = OrbitMijiaBox.Plan.from(plan.toJson())
         val outcome = told(restored, listOf(
             JSONObject("""{"did":"2","siid":2,"piid":1,"code":-704042011}"""), JSONObject("""{"did":"1","siid":2,"piid":1,"code":0}""")))
         assertEquals(1, outcome.getJSONArray("done").length())
-        val failed = outcome.getJSONArray("failed")
-        assertEquals("The device is offline", failed.getJSONObject(0).getString("reason"))
-        // Silence is not success.
-        assertTrue(failed.getJSONObject(1).getString("reason").contains("did not say"))
+        assertEquals("The device is offline", outcome.getJSONArray("failed").getJSONObject(0).getString("reason"))
+        // Silence is neither success nor failure.
+        assertTrue(outcome.getJSONArray("unknown").getJSONObject(0).getString("change").contains("c"))
         // What only the gateway took is told apart, by device.
         val half = told(restored, listOf(
             JSONObject("""{"did":"1","siid":2,"piid":1,"code":0}"""), JSONObject("""{"did":"2","siid":2,"piid":1,"code":1}""")))
         assertEquals(1, half.getJSONArray("done").length())
-        assertTrue(half.getJSONArray("pending").getString(0).contains("b"))
+        assertTrue(half.getJSONArray("sent").getJSONObject(0).getString("change").contains("b"))
         // Nor is an answer without a code, for a property or an action.
         val vague = told(restored, listOf(JSONObject("""{"did":"1","siid":2,"piid":1}""")))
-        assertEquals(0, vague.getJSONArray("done").length())
+        assertEquals(3, vague.getJSONArray("unknown").length())
         val action = OrbitMijiaBox.planRun(device("1", "a"), spec("light"), "stop", JSONArray(), false)
-        assertEquals(0, told(action, listOf(JSONObject())).getJSONArray("done").length())
+        assertEquals(1, told(action, listOf(JSONObject())).getJSONArray("unknown").length())
         assertNull(OrbitMijiaCloud.codeOf(JSONObject("{\"code\":0.5}")))
         assertNull(OrbitMijiaCloud.codeOf(JSONObject("{\"code\":null}")))
         assertEquals(0L, OrbitMijiaCloud.codeOf(JSONObject("{\"code\":\"0\"}")))
@@ -177,23 +176,35 @@ class OrbitMijiaTest {
     fun `a change on its way is told as done once the device shows it`() = runBlocking {
         val plan = OrbitMijiaBox.planSet(listOf(device("1", "a") to spec("light"), device("2", "b") to spec("light"), device("3", "c") to spec("light")),
             JSONObject("{\"on\":true}"), false)
+        fun names(states: List<OrbitMijiaBox.State>): List<String> = OrbitMijiaBox.outcome(plan, states).let { told ->
+            listOf("a", "b", "c").map { name ->
+                told.keys().asSequence().single { key -> told.getJSONArray(key).let { all ->
+                    (0 until all.length()).any { all.getJSONObject(it).getString("change").contains(" · $name：") }
+                } }
+            }
+        }
         val asked = mutableListOf<List<String>>()
-        val codes = OrbitMijiaBox.watched(plan, listOf(1L, 1L, -704042011L)) { left ->
+        // One on its way, one that gave no answer in time, one offline.
+        val states = OrbitMijiaBox.watched(plan, listOf(1L, -704053036L, -704042011L)) { left ->
             asked += left.map { it.getString("did") }
             // The second bulb still tells its old state at first.
             mapOf("1" to mapOf("2.1" to true), "2" to mapOf("2.1" to (asked.size > 1)))
         }
-        assertEquals(listOf(0L, 0L, -704042011L), codes)
+        assertEquals(listOf("done", "done", "failed"), names(states))
         assertEquals(listOf(listOf("1", "2"), listOf("2")), asked)
-        // Not readable, or the connection gone: it stays open, and is no failure.
-        assertEquals(listOf(1L, 1L, 0L), OrbitMijiaBox.watched(plan, listOf(1L, 1L, 0L)) { emptyMap() })
-        assertEquals(listOf(1L, 1L, 0L), OrbitMijiaBox.watched(plan, listOf(1L, 1L, 0L)) { null })
+        // Not readable, or the connection gone.
+        assertEquals(listOf("sent", "unknown", "done"), names(OrbitMijiaBox.watched(plan, listOf(1L, null, 0L)) { emptyMap() }))
+        assertEquals(listOf("sent", "unknown", "done"), names(OrbitMijiaBox.watched(plan, listOf(1L, null, 0L)) { null }))
         // A slow reading does not hold the answer up, and what was seen before it stays.
         var readings = 0
-        assertEquals(listOf(0L, 1L, 0L), OrbitMijiaBox.watched(plan, listOf(1L, 1L, 0L), limit = 1_000) {
+        val slow = OrbitMijiaBox.watched(plan, listOf(1L, 1L, 0L), limit = 1_000) {
             if (readings++ > 0) kotlinx.coroutines.delay(60_000)
             mapOf("1" to mapOf("2.1" to true), "2" to mapOf("2.1" to false))
-        })
+        }
+        assertEquals(listOf("done", "unchanged", "done"), names(slow))
+        val still = OrbitMijiaBox.outcome(plan, slow).getJSONArray("unchanged").getJSONObject(0)
+        assertTrue(still.getBoolean("wanted"))
+        assertFalse(still.getBoolean("reads"))
     }
 
     @Test
