@@ -35,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -56,6 +57,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.features.orbit.proxy.OrbitProxyData
 import com.ai.assistance.operit.features.orbit.proxy.OrbitProxyManager
@@ -373,6 +376,16 @@ private fun durationText(millis: Long): String {
     }
 }
 
+/**
+ * On screen: Orbit in front and this page not under another Orbit page. What a page reads again
+ * and again waits meanwhile, keeping what it last showed.
+ */
+@Composable
+internal fun proxyPageOnScreen(): Boolean {
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    return lifecycle.isAtLeast(Lifecycle.State.STARTED) && LocalOrbitPageActive.current
+}
+
 /** A connection as FlClash's requests page shows it. */
 private data class Conn(val o: JsonObject, val closedAt: Long = 0L) {
     val id: Long get() = o.n("id")
@@ -395,8 +408,9 @@ internal fun ConnectionsScreen(env: ProxyEnv) {
     var detail by remember { mutableStateOf<Conn?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(env.ready, paused) {
-        while (env.ready && !paused) {
+    val onScreen = proxyPageOnScreen()
+    LaunchedEffect(env.ready, paused, onScreen) {
+        while (env.ready && !paused && onScreen) {
             OrbitProxyManager.call("connection.watch", JsonObject(emptyMap()), 8_000).onSuccess { result ->
                 val snapshot = (result as? JsonObject)?.get("snapshot") as? JsonObject ?: result as? JsonObject
                 val next = snapshot?.get("connections").arr().filterIsInstance<JsonObject>().map { Conn(it) }
@@ -489,15 +503,19 @@ internal fun LogsScreen(env: ProxyEnv) {
     var level by remember { mutableStateOf("all") }
     var query by remember { mutableStateOf("") }
     var paused by remember { mutableStateOf(false) }
-    LaunchedEffect(env.ready, paused) {
-        while (env.ready && !paused) {
+    val onScreen = proxyPageOnScreen()
+    LaunchedEffect(env.ready, paused, onScreen) {
+        while (env.ready && !paused && onScreen) {
+            var more = false
             OrbitProxyManager.call("orbit.logs", buildJsonObject { put("after", seq) }, 8_000).onSuccess { result ->
                 val o = result as? JsonObject ?: return@onSuccess
                 val fresh = o["entries"].arr().filterIsInstance<JsonObject>()
                 if (fresh.isNotEmpty()) entries = (entries + fresh).takeLast(1500)
                 seq = o.n("seq").coerceAtLeast(seq)
+                more = (o["more"] as? JsonPrimitive)?.contentOrNull == "true"
             }
-            delay(1000)
+            // Back after a while: what came meanwhile is read to its end at once.
+            if (!more) delay(1000)
         }
     }
     fun rank(l: String?) = when (l?.lowercase()) { "debug" -> 0; "info" -> 1; "warning", "warn" -> 2; "error" -> 3; else -> 1 }

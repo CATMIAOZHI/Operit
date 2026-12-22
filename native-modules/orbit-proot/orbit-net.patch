@@ -321,10 +321,10 @@ index 0000000..db0be87
 +}
 diff --git a/src/extension/orbit_net/lan.c b/src/extension/orbit_net/lan.c
 new file mode 100644
-index 0000000..c055e19
+index 0000000..7d755cb
 --- /dev/null
 +++ b/src/extension/orbit_net/lan.c
-@@ -0,0 +1,607 @@
+@@ -0,0 +1,616 @@
 +/* -*- c-set-style: "K&R"; c-basic-offset: 8 -*-
 + *
 + * Orbit network guard for PRoot: the local network reaches the guest's
@@ -524,6 +524,7 @@ index 0000000..c055e19
 +	const ino_t *inos;
 +	bool *alive;
 +	int count;
++	int left;	/* not seen yet */
 +} Alive;
 +
 +static bool mark_alive(ino_t ino, pid_t pid, int fd, void *data)
@@ -532,9 +533,12 @@ index 0000000..c055e19
 +	(void) pid;
 +	(void) fd;
 +	for (int i = 0; i < a->count; i++)
-+		if (a->inos[i] == ino)
++		if (a->inos[i] == ino && !a->alive[i]) {
 +			a->alive[i] = true;
-+	return false;
++			a->left--;
++		}
++	/* All seen: the other processes need not be looked at.  */
++	return a->left == 0;
 +}
 +
 +/* Which of the @count sockets @inos a process of this user still holds
@@ -542,7 +546,7 @@ index 0000000..c055e19
 + * when that can't be told now.  */
 +static bool sockets_alive(const ino_t *inos, bool *alive, int count)
 +{
-+	Alive a = { inos, alive, count };
++	Alive a = { inos, alive, count, count };
 +	for (int i = 0; i < count; i++)
 +		alive[i] = false;
 +	return count == 0 || each_socket(mark_alive, &a);
@@ -806,7 +810,12 @@ index 0000000..c055e19
 +			last = t;
 +			woken = false;
 +		}
++		/* With no server left there is nothing to look after until
++		 * on_lan_serve() tells of a new one.  */
++		bool any = false;
 +		pthread_mutex_lock(&lan_lock);
++		for (int i = 0; i < MAX_SERVED && !any; i++)
++			any = served[i].used;
 +		p[0].fd = lan_wake[0];
 +		p[0].events = POLLIN;
 +		for (int i = 0; i < MAX_SERVED; i++)
@@ -819,7 +828,7 @@ index 0000000..c055e19
 +				}
 +		pthread_mutex_unlock(&lan_lock);
 +
-+		if (poll(p, n, REFRESH_MS) <= 0)
++		if (poll(p, n, any ? REFRESH_MS : -1) <= 0)
 +			continue;
 +		if (p[0].revents & POLLIN) {
 +			char junk[64];
@@ -2665,10 +2674,10 @@ index 0000000..2428089
 +#endif /* ORBIT_NET_H */
 diff --git a/src/extension/orbit_net/relay.c b/src/extension/orbit_net/relay.c
 new file mode 100644
-index 0000000..e80c1aa
+index 0000000..60a1fca
 --- /dev/null
 +++ b/src/extension/orbit_net/relay.c
-@@ -0,0 +1,1488 @@
+@@ -0,0 +1,1522 @@
 +/* -*- c-set-style: "K&R"; c-basic-offset: 8 -*-
 + *
 + * Orbit network guard for PRoot: the relay to Orbit Proxy.
@@ -2711,6 +2720,7 @@ index 0000000..e80c1aa
 +#include <string.h>
 +#include <sys/socket.h>
 +#include <sys/time.h>
++#include <sys/uio.h>
 +#include <sys/inotify.h>
 +#include <limits.h>
 +#include <time.h>
@@ -2731,6 +2741,9 @@ index 0000000..e80c1aa
 +#define DATAGRAM	65536
 +#define WATCH_PERIOD_US	250000
 +#define WATCH_SAFETY_MS	30000	/* looked at even when nothing was told */
++#define WATCH_AGAIN	4	/* looks without a watch before trying for one again, */
++#define WATCH_AGAIN_MAX	240	/* twice as many each time, up to these */
++#define PUMP_BURST	8	/* buffers one way copies before the other has its turn */
 +
 +static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 +
@@ -3025,6 +3038,7 @@ index 0000000..e80c1aa
 +		bool eof, shut;
 +		uint8_t buffer[16384];
 +	} *d = malloc(2 * sizeof(*d));
++	bool hung[2] = { false, false };	/* closed both ways, by index in p */
 +	int k;
 +
 +	if (d == NULL)
@@ -3048,6 +3062,11 @@ index 0000000..e80c1aa
 +			if (d[k].length > 0)
 +				p[to].events |= POLLOUT;
 +		}
++		/* Not asked again and again while its last bytes wait for
++		 * the other side to take them.  */
++		for (k = 0; k < 2; k++)
++			if (hung[k] && p[k].events == 0 && d[k].length > 0)
++				p[k].fd = -1;
 +		if (poll(p, 2, -1) < 0) {
 +			if (errno == EINTR)
 +				continue;
@@ -3055,34 +3074,54 @@ index 0000000..e80c1aa
 +		}
 +		if ((p[0].revents | p[1].revents) & POLLNVAL)
 +			break;
-+		/* Gone both ways with nothing asked of it: done.  */
-+		if (((p[0].revents & (POLLERR | POLLHUP)) && p[0].events == 0)
-+		    || ((p[1].revents & (POLLERR | POLLHUP)) && p[1].events == 0))
-+			break;
++		/* Gone both ways with nothing asked of it: done, unless it
++		 * closed in order and what it sent is still on its way.  */
++		for (k = 0; k < 2; k++) {
++			if (p[k].events != 0 || (p[k].revents & (POLLERR | POLLHUP)) == 0)
++				continue;
++			if ((p[k].revents & POLLERR) || d[k].length == 0)
++				goto done;
++			hung[k] = true;
++		}
 +
 +		for (k = 0; k < 2; k++) {
 +			int from = k, to = 1 - k;
-+			if (d[k].length == 0 && !d[k].eof && (p[from].revents & (POLLIN | POLLHUP | POLLERR))) {
-+				ssize_t n = recv(d[k].from, d[k].buffer, sizeof(d[k].buffer), MSG_DONTWAIT);
-+				if (n > 0) {
-+					d[k].length = n;
-+					d[k].offset = 0;
++			bool readable = (p[from].revents & (POLLIN | POLLHUP | POLLERR)) != 0;
++			bool writable = (p[to].revents & (POLLOUT | POLLERR | POLLHUP)) != 0;
++
++			for (int burst = 0; burst < PUMP_BURST; burst++) {
++				bool more = false;
++
++				if (d[k].length == 0 && !d[k].eof && readable) {
++					ssize_t n = recv(d[k].from, d[k].buffer, sizeof(d[k].buffer), MSG_DONTWAIT);
++					if (n > 0) {
++						d[k].length = n;
++						d[k].offset = 0;
++						/* Sent on at once: there mostly is
++						 * room.  POLLOUT is waited for only
++						 * when there was none.  */
++						writable = true;
++						more = (size_t) n == sizeof(d[k].buffer);
++					}
++					else if (n == 0)
++						d[k].eof = true;
++					else if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
++						goto done;
 +				}
-+				else if (n == 0)
-+					d[k].eof = true;
-+				else if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
-+					goto done;
-+			}
-+			if (d[k].length > 0 && (p[to].revents & (POLLOUT | POLLERR | POLLHUP))) {
-+				ssize_t n = send(d[k].to, d[k].buffer + d[k].offset, d[k].length - d[k].offset,
-+						 MSG_DONTWAIT | MSG_NOSIGNAL);
-+				if (n > 0) {
-+					d[k].offset += n;
-+					if (d[k].offset == d[k].length)
-+						d[k].length = d[k].offset = 0;
++				if (d[k].length > 0 && writable) {
++					ssize_t n = send(d[k].to, d[k].buffer + d[k].offset, d[k].length - d[k].offset,
++							 MSG_DONTWAIT | MSG_NOSIGNAL);
++					if (n > 0) {
++						d[k].offset += n;
++						if (d[k].offset == d[k].length)
++							d[k].length = d[k].offset = 0;
++					}
++					else if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
++						goto done;
 +				}
-+				else if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
-+					goto done;
++				/* A full buffer sent whole: likely more waits.  */
++				if (!more || d[k].length > 0)
++					break;
 +			}
 +			if (d[k].eof && d[k].length == 0 && !d[k].shut) {
 +				shutdown(d[k].to, SHUT_WR);
@@ -3489,27 +3528,21 @@ index 0000000..e80c1aa
 +	oldest->at = now();
 +}
 +
-+/* A SOCKS5 UDP request header plus @data, at @out.  */
-+static size_t wrap(const OnAddress *target, const uint8_t *data, size_t length, uint8_t *out)
-+{
-+	size_t at;
-+	out[0] = out[1] = out[2] = 0;
-+	at = socks_address(target, out + 3);
-+	if (at == 0)
-+		return 0;
-+	at += 3;
-+	memcpy(out + at, data, length);
-+	return at + length;
-+}
-+
-+/* With the lock held.  */
++/* With the lock held: @data to @target, after its SOCKS5 UDP request
++ * header, in one datagram.  */
 +static void assoc_send(Assoc *a, const OnAddress *target, const uint8_t *data, size_t length)
 +{
-+	static uint8_t packet[DATAGRAM + 300];
-+	size_t size = wrap(target, data, length, packet);
++	uint8_t header[300] = { 0, 0, 0 };
++	size_t size = socks_address(target, header + 3);
 +
-+	if (size > 0)
-+		send(a->udp, packet, size, MSG_DONTWAIT);
++	if (size > 0) {
++		struct iovec parts[2] = {
++			{ .iov_base = header, .iov_len = 3 + size },
++			{ .iov_base = (void *) data, .iov_len = length },
++		};
++		struct msghdr message = { .msg_iov = parts, .msg_iovlen = 2 };
++		sendmsg(a->udp, &message, MSG_DONTWAIT | MSG_NOSIGNAL);
++	}
 +	for (int i = 0; i < 8; i++)
 +		if (same_address(&a->recent[i], target))
 +			return;
@@ -4056,7 +4089,7 @@ index 0000000..e80c1aa
 + * A watch on the folder of the status file: Orbit replaces the file by
 + * a rename, or removes it, and either wakes the watcher at once.  -1
 + * when there is none; the file is then looked at every
-+ * WATCH_PERIOD_US instead.
++ * WATCH_PERIOD_US instead, until there is one again.
 + */
 +static int watch_status(void)
 +{
@@ -4087,7 +4120,7 @@ index 0000000..e80c1aa
 +/**
 + * Wait until the status file may have changed: told by @watch, or
 + * WATCH_SAFETY_MS at most.  Returns @watch, or -1 once it stopped
-+ * working (its folder went), so the caller polls from then on.
++ * working (its folder went), so the caller polls until it has another.
 + */
 +static int wait_status(int watch)
 +{
@@ -4125,6 +4158,7 @@ index 0000000..e80c1aa
 +	bool had = false;
 +	/* Made before the first look, so no change after it goes untold.  */
 +	int watch = watch_status();
++	int gap = WATCH_AGAIN, left = gap;
 +
 +	(void) argument;
 +	for (;;) {
@@ -4139,10 +4173,19 @@ index 0000000..e80c1aa
 +		had = ready;
 +		if (ready)
 +			last = current;
-+		if (watch >= 0)
++		if (watch >= 0) {
 +			watch = wait_status(watch);
-+		else
-+			usleep(WATCH_PERIOD_US);
++			if (watch < 0)
++				left = gap = WATCH_AGAIN;
++			continue;
++		}
++		usleep(WATCH_PERIOD_US);
++		if (--left <= 0) {
++			/* As at the start: looked at once more before waiting.  */
++			watch = watch_status();
++			gap = gap < WATCH_AGAIN_MAX / 2 ? gap * 2 : WATCH_AGAIN_MAX;
++			left = gap;
++		}
 +	}
 +	return NULL;
 +}

@@ -102,9 +102,19 @@ object OrbitNet {
         synchronized(webWaiting) {
             if (next !is Mode.Ready && active) webOpen = false
             _mode.value = next
+            if (next is Mode.Ready) routesChanged()
         }
         modeListener?.invoke(next)
     }
+
+    /**
+     * Changes whenever new requests may go another way than before (the proxy ready again, a node
+     * picked): a connection kept open from before still goes the old way, so it is not used again.
+     */
+    val routeEpoch: Int get() = _routeEpoch.get()
+    private val _routeEpoch = java.util.concurrent.atomic.AtomicInteger()
+
+    fun routesChanged() { _routeEpoch.incrementAndGet() }
 
     /** Told of every change of [mode], on the thread that made it, before anything else is. */
     @Volatile var modeListener: ((Mode) -> Unit)? = null
@@ -330,7 +340,9 @@ object OrbitNet {
         return a.port == port && (a.address?.isLoopbackAddress == true || a.hostString == "127.0.0.1")
     }
 
-    private class Selector(private val feature: Feature) : ProxySelector() {
+    // Equal for the same feature: clients made one by one can then share connections (OkHttp
+    // compares these), while two features never do, each having its own login.
+    private data class Selector(private val feature: Feature) : ProxySelector() {
         override fun select(uri: URI?): List<Proxy> = when (val m = mode) {
             Mode.Off -> systemSelector?.select(uri)?.takeIf { it.isNotEmpty() } ?: listOf(Proxy.NO_PROXY)
             else -> listOf(javaProxy()!!)
@@ -341,7 +353,7 @@ object OrbitNet {
         }
     }
 
-    private class Login(private val feature: Feature) : Authenticator {
+    private data class Login(private val feature: Feature) : Authenticator {
         override fun authenticate(route: Route?, response: Response): Request? {
             val m = mode as? Mode.Ready ?: return null
             if (route == null || !isOurs(route.proxy.address(), m.port)) return null

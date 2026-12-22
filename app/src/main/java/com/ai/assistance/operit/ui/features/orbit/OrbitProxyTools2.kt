@@ -43,7 +43,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import java.io.File
 import java.text.DateFormat
@@ -66,15 +68,18 @@ internal fun DnsScreen(env: ProxyEnv) {
     var answer by remember { mutableStateOf<String?>(null) }
     var records by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
     var seq by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(env.ready) {
-        while (env.ready) {
+    val onScreen = proxyPageOnScreen()
+    LaunchedEffect(env.ready, onScreen) {
+        while (env.ready && onScreen) {
+            var more = false
             OrbitProxyManager.call("orbit.dns", buildJsonObject { put("after", seq) }, 8_000).onSuccess { result ->
                 val o = result as? JsonObject ?: return@onSuccess
                 val fresh = o["entries"].arr().filterIsInstance<JsonObject>()
                 if (fresh.isNotEmpty()) records = (records + fresh).takeLast(300)
                 seq = o.n("seq").coerceAtLeast(seq)
+                more = (o["more"] as? JsonPrimitive)?.contentOrNull == "true"
             }
-            delay(1500)
+            if (!more) delay(1500)
         }
     }
     fun save() {
@@ -457,8 +462,9 @@ internal fun MitmScreen(env: ProxyEnv) {
     var ca by remember { mutableStateOf(mitm.caPem to mitm.caFingerprint) }
     var exchanges by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
     var detail by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(env.ready, mitm.enabled, mitm.capture) {
-        while (env.ready && mitm.enabled && mitm.capture) {
+    val onScreen = proxyPageOnScreen()
+    LaunchedEffect(env.ready, mitm.enabled, mitm.capture, onScreen) {
+        while (env.ready && mitm.enabled && mitm.capture && onScreen) {
             OrbitProxyManager.call("mitm.query", buildJsonObject { put("limit", 64) }, 10_000)
                 .onSuccess { exchanges = (it as? JsonObject)?.get("exchanges").arr().filterIsInstance<JsonObject>() }
             delay(2000)
