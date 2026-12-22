@@ -17,6 +17,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -118,10 +119,15 @@ internal fun WebSessionSiteInfoSheet(sessionId: String, url: String, hasSslError
                         ) { Text(stringResource(R.string.web_session_sites_forget)) }
                     }
                 }
-                SettingsCard { DataRows(cookies, own.hasEngine, clear) {
-                    clear = ClearState.WORKING
-                    scope.launch { clear = if (inspector.clearSite(sessionId, url)) ClearState.DONE else ClearState.FAILED }
-                } }
+                SettingsCard {
+                    // The page may move on while the sheet is open: what was asked about one site never clears another.
+                    key(sessionId, url) {
+                        DataRows(cookies, own.hasEngine, clear) {
+                            clear = ClearState.WORKING
+                            scope.launch { clear = if (inspector.clearSite(sessionId, url)) ClearState.DONE else ClearState.FAILED }
+                        }
+                    }
+                }
             }
         }
     }
@@ -159,12 +165,7 @@ private fun ColumnScope.DataRows(cookies: Int?, canClear: Boolean, state: ClearS
     if (!canClear) return
     Column(Modifier.fillMaxWidth().padding(start = 56.dp, end = 18.dp, bottom = 8.dp)) {
         RowDetail(stringResource(R.string.web_session_sites_clear_desc))
-        TextButton(onClick = onClear, enabled = state != ClearState.WORKING, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-            Text(
-                stringResource(if (state == ClearState.WORKING) R.string.web_session_clear_working else R.string.web_session_sites_clear),
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
+        ClearSiteButton(working = state == ClearState.WORKING, onClear = onClear)
         if (state == ClearState.DONE || state == ClearState.FAILED) {
             Text(
                 stringResource(if (state == ClearState.DONE) R.string.web_session_site_cleared else R.string.web_session_clear_failed),

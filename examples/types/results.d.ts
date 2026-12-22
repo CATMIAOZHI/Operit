@@ -1536,6 +1536,8 @@ export interface ChatCreationResultData {
     chatId: string;
     /** Creation timestamp */
     createdAt: number;
+    /** What is still open although the chat is created, e.g. it is not the current chat yet */
+    note?: string | null;
     /** Returns a formatted string representation */
     toString(): string;
 }

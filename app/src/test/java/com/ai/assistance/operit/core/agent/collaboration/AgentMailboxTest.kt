@@ -13,7 +13,20 @@ class AgentMailboxTest {
     @Test fun aSenderIdIsWrittenBetweenTheSenderAndThePayload() {
         val message = AgentMessage("id", "/root/worker", "/root", AgentMessageKind.MESSAGE, "hi", senderId = "child-7")
         assertTrue(message.render().contains("Sender: /root/worker\nSender ID: child-7\nPayload:"))
-        assertTrue(message.render().endsWith("Payload:\nhi"))
+        assertTrue(message.render().contains("Payload:\nhi\n\n[Midway message: subagent /root/worker was still running when it sent this."))
+    }
+
+    @Test fun onlyAMessageGoingUpSaysItsSenderIsStillRunning() {
+        fun ended(sender: String, recipient: String, kind: AgentMessageKind) =
+            AgentMessage("id", sender, recipient, kind, "text").render(orbit = true).endsWith("]")
+        assertTrue(ended("/root/worker", "/root", AgentMessageKind.MESSAGE))
+        assertTrue(ended("/root/worker/child", "/root/worker", AgentMessageKind.MESSAGE))
+        // The end of a grandchild goes to its own parent, and the note says so.
+        assertTrue(AgentMessage("id", "/root/a/b", "/root", AgentMessageKind.MESSAGE, "text").render().endsWith("reaches /root/a.]"))
+        assertFalse(ended("/root/worker", "/root", AgentMessageKind.FINAL_ANSWER))
+        assertFalse(ended("/root/worker", "/root", AgentMessageKind.STATUS))
+        assertFalse(ended("/root", "/root/worker", AgentMessageKind.MESSAGE))
+        assertFalse(ended("/root/a", "/root/b", AgentMessageKind.MESSAGE))
     }
 
     @Test fun onlyOrbitEnvelopeSaysWhenItWasSentAndWhoIsWho() {

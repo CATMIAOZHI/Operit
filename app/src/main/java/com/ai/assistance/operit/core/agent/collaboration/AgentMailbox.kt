@@ -31,7 +31,7 @@ data class AgentMessage(
         "Message ID: $id\nMessage Type: $kind\nTask name: $recipient\n" +
             "Sender: $sender\n" + (senderId?.let { "Sender ID: $it\n" } ?: "") +
             (if (orbit) (sentAt?.let { "Sent at: ${sentAtLabel(it)}\n" } ?: "") +
-                "Roles: ${roles()}\n" else "") + "Payload:\n$text"
+                "Roles: ${roles()}\n" else "") + "Payload:\n$text" + midwayNote(kind.name, sender, recipient)
 
     /** Who sent it and who reads it, so an agent never mistakes itself for the main agent. */
     fun roles(): String {
@@ -51,6 +51,16 @@ data class AgentMessage(
         return com.ai.assistance.operit.features.orbit.OrbitMessageTime.label(at, zone)
     }
 }
+
+/**
+ * Closes a message a subagent sends up while it works, so the reader does not take it for the result;
+ * empty for all other mail. It says what held when it was sent (the end may arrive along with it) and
+ * whom the end is reported to, which is the parent only. What the user sees leaves it out.
+ */
+internal fun midwayNote(kind: String, sender: String, recipient: String): String =
+    if (kind != AgentMessageKind.MESSAGE.name || !sender.startsWith("$recipient/")) "" else
+        "\n\n[Midway message: subagent $sender was still running when it sent this. It has ended only once its " +
+            "FINAL_ANSWER, or a STATUS saying it stopped, reaches ${sender.substringBeforeLast('/')}.]"
 
 private val legacyOrbitEnvelopeInstructions = Regex(
     """(You are the subagent /root(?:/[a-z0-9_]+)+, not the main agent /root\.)\s+""" +

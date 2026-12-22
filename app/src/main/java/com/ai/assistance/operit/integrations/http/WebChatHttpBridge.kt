@@ -47,6 +47,7 @@ import com.ai.assistance.operit.services.core.resolveDisplayPageRanges
 import com.ai.assistance.operit.util.AppLogger
 import com.ai.assistance.operit.util.ChatMarkupRegex
 import com.ai.assistance.operit.util.StructuredAssistantContentParser
+import com.ai.assistance.operit.ui.features.chat.components.collaborationDisplayMessages
 import com.ai.assistance.operit.ui.features.chat.components.collaborationStatusDisplayText
 import com.ai.assistance.operit.ui.features.chat.components.part.permissionDenialDisplayText
 import com.ai.assistance.operit.ui.theme.resolveThemeColorScheme
@@ -1858,10 +1859,14 @@ class WebChatHttpBridge(
             return UserMessageRenderResult(displayContent = reported)
         }
 
-        var cleanedContent = content.replace(ChatMarkupRegex.memoryTag, "").trim()
+        // Agents' mail is shown as what they said, under their names, without its envelope.
+        val mail = collaborationDisplayMessages(content, "").filter { it.sender.isNotBlank() }
+        val spoken = if (mail.isEmpty()) content else mail.joinToString("\n\n") { it.body }
+        var cleanedContent = spoken.replace(ChatMarkupRegex.memoryTag, "").trim()
 
         val proxySenderMatch = ChatMarkupRegex.proxySenderTag.find(cleanedContent)
         val proxySenderName = proxySenderMatch?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotBlank() }
+        val agentNames = mail.map { it.sender }.distinct().joinToString(", ").ifBlank { null }
         if (proxySenderMatch != null) {
             cleanedContent = cleanedContent.replace(proxySenderMatch.value, "").trim()
         }
@@ -1931,7 +1936,7 @@ class WebChatHttpBridge(
         if (!cleanedContent.contains("<attachment")) {
             return UserMessageRenderResult(
                 displayContent = cleanedContent,
-                displayName = proxySenderName,
+                displayName = proxySenderName ?: agentNames,
                 displayNameIsProxy = !proxySenderName.isNullOrBlank(),
                 replyPreview = replyPreview,
                 imageLinks = imageLinks,
@@ -1955,7 +1960,7 @@ class WebChatHttpBridge(
         if (matches.isEmpty()) {
             return UserMessageRenderResult(
                 displayContent = cleanedContent,
-                displayName = proxySenderName,
+                displayName = proxySenderName ?: agentNames,
                 displayNameIsProxy = !proxySenderName.isNullOrBlank(),
                 replyPreview = replyPreview,
                 imageLinks = imageLinks,
@@ -2020,7 +2025,7 @@ class WebChatHttpBridge(
 
         return UserMessageRenderResult(
             displayContent = messageText.toString().trim(),
-            displayName = proxySenderName,
+            displayName = proxySenderName ?: agentNames,
             displayNameIsProxy = !proxySenderName.isNullOrBlank(),
             replyPreview = replyPreview,
             imageLinks = imageLinks,

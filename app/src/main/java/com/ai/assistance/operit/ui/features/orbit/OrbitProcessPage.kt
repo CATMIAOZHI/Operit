@@ -12,6 +12,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.ai.assistance.operit.ui.features.chat.components.LocalSubagentChatHost
 import com.ai.assistance.operit.ui.features.chat.components.SubagentChatHost
+import com.ai.assistance.operit.ui.features.chat.components.collaborationDisplayMessages
+import com.ai.assistance.operit.ui.features.chat.components.collaborationKindLabelRes
+import com.ai.assistance.operit.ui.features.chat.components.collaborationReportedStatusText
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -348,6 +351,10 @@ private fun ProcessMessages(
                     if (developer && message.sender == "user") {
                         // Developers see the whole prompt the run was given, not just the request.
                         OrbitRawMessage(message)
+                    } else if (message.sender == "user" &&
+                        message.displayMode == com.ai.assistance.operit.data.model.ChatMessageDisplayMode.COLLABORATION_EVENT) {
+                        // Another agent's words, slipped into the work; not the user speaking.
+                        AgentsSaid(message)
                     } else if (message.sender == "user") {
                         if (assigned) {
                             YouSaid(OrbitSubagents.payload(message.content).trim(), stringResource(R.string.orbit_process_subagent_task))
@@ -619,6 +626,21 @@ private fun SubagentStatus(sub: OrbitSubagentRecord) {
     Surface(shape = RoundedCornerShape(50), color = tint.copy(alpha = 0.12f)) {
         Text(stringResource(label), style = MaterialTheme.typography.labelMedium, color = tint,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+    }
+}
+
+/** The mail of other agents, each message under its sender's name and what kind of message it is. */
+@Composable
+private fun AgentsSaid(message: ChatMessage) {
+    val context = LocalContext.current
+    val mail = remember(message.content, message.roleName) { collaborationDisplayMessages(message.content, message.roleName) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        mail.forEach { said ->
+            YouSaid(
+                if (said.kind == "STATUS") collaborationReportedStatusText(context, said.body) else said.body,
+                "${said.sender.substringAfterLast('/')} · ${stringResource(collaborationKindLabelRes(said.kind))}",
+            )
+        }
     }
 }
 

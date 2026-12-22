@@ -1066,12 +1066,13 @@ open class DebuggerFileSystemTools(context: Context) : AccessibilityFileSystemTo
                 }
             }
 
-            // 验证写入是否成功
+            // 验证写入是否成功。写入命令已经成功，所以只有明确查到文件不存在或为空才算失败；
+            // 验证命令自己没跑成（没有输出）不算
             val verifyResult =
                     AndroidShellExecutor.executeShellCommand(
                             "test -f '$path' && echo 'exists' || echo 'not exists'"
                     )
-            if (verifyResult.stdout.trim() != "exists") {
+            if (verifyResult.stdout.trim() == "not exists") {
                 return ToolResult(
                         toolName = tool.name,
                         success = false,
@@ -1090,11 +1091,8 @@ open class DebuggerFileSystemTools(context: Context) : AccessibilityFileSystemTo
 
             // 检查文件大小确认内容被写入
             val sizeResult =
-                    AndroidShellExecutor.executeShellCommand(
-                            "stat -c %s '$path' 2>/dev/null || echo '0'"
-                    )
-            val size = sizeResult.stdout.trim().toLongOrNull() ?: 0
-            if (size == 0L && content.isNotEmpty()) {
+                    AndroidShellExecutor.executeShellCommand("stat -c %s '$path' 2>/dev/null")
+            if (sizeResult.stdout.trim() == "0" && content.isNotEmpty()) {
                 // 文件存在但是大小为0，可能写入失败
                 return ToolResult(
                         toolName = tool.name,
@@ -1585,12 +1583,12 @@ open class DebuggerFileSystemTools(context: Context) : AccessibilityFileSystemTo
             val result = AndroidShellExecutor.executeShellCommand(copyCommand)
 
             if (result.success) {
-                // 验证复制是否成功
+                // 复制命令已经成功，只有明确查到目标不存在才算失败
                 val verifyResult =
                         AndroidShellExecutor.executeShellCommand(
                                 "test -e '$destPath' && echo 'exists' || echo 'not exists'"
                         )
-                if (verifyResult.stdout.trim() != "exists") {
+                if (verifyResult.stdout.trim() == "not exists") {
                     return ToolResult(
                             toolName = tool.name,
                             success = false,

@@ -552,10 +552,15 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
                 "$it\nDo not repeat the actions that ran (done or attempted); go on from the page shown in this " +
                     "reply, or read it again with browser:snapshot if it is missing."
             }
+            // The page could not be shown again; that alone does not make actions that all ran a failure.
+            fun unseen(why: String): ToolResult =
+                if (failure == null) ToolResult(toolName = tool.name, success = true,
+                    result = StringResultData("$summary\nEvery action was carried out. $why Do not repeat them."))
+                else error(tool.name, "$failure\n$summary\n$why")
             return try {
                 call {
                     val session = getSession(null) ?: sessionById(start.sessionId)
-                        ?: return@call error(tool.name, listOfNotNull(failure, summary, "No browser tab is open now.").joinToString("\n"))
+                        ?: return@call unseen("No browser tab is open now.")
                     runOnMainSync<Unit> { ensureSessionAttachedOnMain(session.id) }
                     val (snapshot, note) =
                         if (session.pendingDialog == null && session.pendingFileChooserCallback == null) snapshotForReply(session)
@@ -575,7 +580,7 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
-                error(tool.name, listOfNotNull(failure, summary, "The page could not be read afterwards: ${e.message}").joinToString("\n"))
+                unseen("The page could not be read afterwards: ${e.message}.")
             }
         } finally {
             mainHandler.post { scheduleIdleRestOnMain() }
