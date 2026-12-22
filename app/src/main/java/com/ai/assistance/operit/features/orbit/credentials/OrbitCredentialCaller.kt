@@ -22,7 +22,8 @@ internal class OrbitCredentialCaller(
     companion object {
         /** Null for Orbit itself, a browser not trusted (listed or by the user), or an address that is not https. */
         fun of(context: Context, info: CallingAppInfo): OrbitCredentialCaller? {
-            // Orbit's own pages (its browser, used by the AI too) never get the phone's credentials.
+            // Orbit's own pages (its browser, used by the AI too) never get them this way: the browser
+            // brings their passkey requests to the vault itself ([OrbitPagePasskeys]).
             if (info.packageName == context.packageName) return null
             // A browser claiming a page while not trusted is not believed at all.
             val origin = if (info.isOriginPopulated()) pageOrigin(context, info) ?: return null else null

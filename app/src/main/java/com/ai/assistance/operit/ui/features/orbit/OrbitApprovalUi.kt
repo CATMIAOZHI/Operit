@@ -128,14 +128,16 @@ internal fun OrbitApprovalCard(card: JSONObject) {
     var busy by remember { mutableStateOf(false) }
     // The request a fingerprint check was started for, if one is showing.
     var checkingId by remember(orbitId, id) { mutableStateOf<String?>(null) }
+    // Which button started that check: "always allow" rather than "allow once".
+    var checkingAlways by remember(orbitId, id) { mutableStateOf(false) }
     var cut by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val a = approval
     val title = a?.title ?: card.optString("title")
-    val detail = a?.detail ?: if (loading) card.optString("detail") else ""
+    val detail = a?.let { detailForUser(orbit, it) } ?: if (loading) card.optString("detail") else ""
     // While the list is read the card is laid out as a waiting request, which it nearly always is.
     val waiting = a?.pending ?: loading
-    // A sending tool's call or a hook loading keys: allow once, or always allow.
+    // A sending tool's call, a hook loading keys or a passkey: allow once, or always allow.
     val offersAlways = a?.let { OrbitApprovals.offersAlways(it.action) } == true
     Column(
         Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(16.dp))
@@ -190,7 +192,9 @@ internal fun OrbitApprovalCard(card: JSONObject) {
                 busy = false
                 val target = a
                 val owner = orbit
-                if (ok && wanted != null && target != null && owner != null && target.id == wanted) send(target, owner, always = false)
+                if (ok && wanted != null && target != null && owner != null && target.id == wanted) {
+                    send(target, owner, always = checkingAlways)
+                }
             }
             fun approve(always: Boolean) {
                 // A second tap before the buttons turn off does nothing.
@@ -206,6 +210,7 @@ internal fun OrbitApprovalCard(card: JSONObject) {
                         Toast.makeText(context, R.string.orbit_vault_orbit_allowed_lock_needed, Toast.LENGTH_LONG).show()
                     } else {
                         checkingId = target.id
+                        checkingAlways = always
                         busy = true
                         deviceCheck(target.title)
                     }
@@ -220,10 +225,11 @@ internal fun OrbitApprovalCard(card: JSONObject) {
                     enabled = ready,
                     shape = RoundedCornerShape(50),
                     color = colors.surface,
-                    modifier = Modifier.weight(1f).height(46.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 46.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(stringResource(R.string.orbit_approval_deny), style = MaterialTheme.typography.titleMedium)
+                    Box(CARD_BUTTON_PADDING, contentAlignment = Alignment.Center) {
+                        Text(stringResource(R.string.orbit_approval_deny), style = MaterialTheme.typography.titleMedium,
+                            textAlign = TextAlign.Center)
                     }
                 }
                 Surface(
@@ -232,11 +238,11 @@ internal fun OrbitApprovalCard(card: JSONObject) {
                     shape = RoundedCornerShape(50),
                     color = colors.primary,
                     contentColor = colors.onPrimary,
-                    modifier = Modifier.weight(1f).height(46.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 46.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    Box(CARD_BUTTON_PADDING, contentAlignment = Alignment.Center) {
                         Text(stringResource(if (offersAlways) R.string.orbit_approval_allow_once else R.string.orbit_approval_approve),
-                            style = MaterialTheme.typography.titleMedium)
+                            style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
                     }
                 }
             }
@@ -247,10 +253,11 @@ internal fun OrbitApprovalCard(card: JSONObject) {
                     enabled = ready,
                     shape = RoundedCornerShape(50),
                     color = colors.surface,
-                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(stringResource(R.string.orbit_approval_allow_always), style = MaterialTheme.typography.titleMedium)
+                    Box(CARD_BUTTON_PADDING, contentAlignment = Alignment.Center) {
+                        Text(stringResource(R.string.orbit_approval_allow_always), style = MaterialTheme.typography.titleMedium,
+                            textAlign = TextAlign.Center)
                     }
                 }
             }
@@ -363,12 +370,14 @@ internal fun OrbitApprovalSheet(
         }
     }
     var checking by remember(approval.id) { mutableStateOf(false) }
+    // Which button started that check: "always allow" rather than "allow once".
+    var checkingAlways by remember(approval.id) { mutableStateOf(false) }
     // The fingerprint answer counts only for this request, asked from this sheet.
     val deviceCheck = rememberOrbitDeviceCheck { ok ->
         val asked = checking
         checking = false
         busy = false
-        if (ok && asked) send(approve = true, always = false)
+        if (ok && asked) send(approve = true, always = checkingAlways)
     }
     fun answer(approve: Boolean, always: Boolean = false) {
         // Letting Orbit use the user's own password: only they can say yes, with their fingerprint or screen lock.
@@ -377,6 +386,7 @@ internal fun OrbitApprovalSheet(
                 Toast.makeText(context, R.string.orbit_vault_orbit_allowed_lock_needed, Toast.LENGTH_LONG).show()
             } else if (!checking) {
                 checking = true
+                checkingAlways = always
                 busy = true
                 deviceCheck(approval.title)
             }
@@ -425,7 +435,7 @@ internal fun OrbitApprovalSheet(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        if (approval.kind == OrbitApprovals.VAULT_SAVED) approval.title else approval.detail,
+                        if (approval.kind == OrbitApprovals.VAULT_SAVED) approval.title else detailForUser(orbit, approval),
                         style = MaterialTheme.typography.bodyLarge,
                     )
                 }
@@ -558,34 +568,35 @@ internal fun OrbitApprovalSheet(
                         onClick = { answer(true) },
                         enabled = !busy && (!needsKey || key.isNotBlank()) && (modelRequest == null || picked.isNotEmpty()),
                         shape = RoundedCornerShape(50),
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     ) {
                         if (busy) {
                             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.onPrimary)
                             Spacer(Modifier.width(8.dp))
                         }
                         Text(stringResource(if (offersAlways) R.string.orbit_approval_allow_once else R.string.orbit_approval_approve),
-                            style = MaterialTheme.typography.titleMedium)
+                            style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
                     }
                     if (offersAlways) {
                         Spacer(Modifier.height(8.dp))
                         Surface(
                             onClick = { answer(true, always = true) }, enabled = !busy, shape = RoundedCornerShape(50),
-                            color = colors.surface, modifier = Modifier.fillMaxWidth().height(52.dp),
+                            color = colors.surface, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(stringResource(R.string.orbit_approval_allow_always), style = MaterialTheme.typography.titleMedium)
+                            Box(CARD_BUTTON_PADDING, contentAlignment = Alignment.Center) {
+                                Text(stringResource(R.string.orbit_approval_allow_always), style = MaterialTheme.typography.titleMedium,
+                                    textAlign = TextAlign.Center)
                             }
                         }
                     }
                     Spacer(Modifier.height(8.dp))
                     Surface(
                         onClick = { declining = true }, enabled = !busy, shape = RoundedCornerShape(50),
-                        color = colors.surface, modifier = Modifier.fillMaxWidth().height(52.dp),
+                        color = colors.surface, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
+                        Box(CARD_BUTTON_PADDING, contentAlignment = Alignment.Center) {
                             Text(stringResource(R.string.orbit_approval_deny), style = MaterialTheme.typography.titleMedium,
-                                color = colors.error)
+                                color = colors.error, textAlign = TextAlign.Center)
                         }
                     }
                 }
@@ -599,6 +610,24 @@ internal fun OrbitApprovalSheet(
             }
         }
     }
+}
+
+private val CARD_BUTTON_PADDING = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+
+/** What [approval] asks, as the user reads it: a passkey's account is in full, which Orbit's own text masks. */
+@Composable
+private fun detailForUser(orbit: OrbitProfile?, approval: OrbitApprovals.Approval): String {
+    val context = LocalContext.current
+    val full by produceState<String?>(null, orbit?.id, approval.id, approval.state) {
+        value = if (orbit == null) null else try {
+            com.ai.assistance.operit.features.orbit.OrbitVaultAllow.detailForUser(context, orbit, approval)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+    return full ?: approval.detail
 }
 
 /** Tells the user an approval failed: why and what to do when the app knows, else to try again. */

@@ -126,6 +126,7 @@ Cefrium 维护者在 [orbit#1](https://github.com/CATMIAOZHI/orbit/issues/1)（�
 
 ## 通行密钥（第二版）
 
+- 内置浏览器的通行密钥请求先交给 Orbit 自己的保险箱（`BrowserPasskeys.kt` 接住网页顶层框架的 `navigator.credentials`，`OrbitPagePasskeys.kt` 决定），不经过系统的 Credential Manager：用户操作的页面弹出 Orbit 的面板并验证指纹，新建的默认存进保险箱；Orbit 操作的页面只能用用户批准过的（一次或始终），不能新建。保险箱里没有、用户选「用其他密码管理器」、内嵌框架和输入框联想（conditional）才走下面的系统通路。
 - 现状：两个版本都声明了 `CREDENTIAL_MANAGER_SET_ORIGIN` 和 `CREDENTIAL_MANAGER_QUERY_CANDIDATE_CREDENTIALS`（App 清单里写了；带浏览器版 Cefrium SDK 也会自动加入），不要用 `tools:node="remove"` 删掉它们（Cefrium 实测：删掉前者通行密钥报 `NotAllowedError`，删掉后者遇到带通行密钥的登录框会崩）。只在 Android 14 及以上生效。普通版的浏览器标签页在 WebView 支持 `WEB_AUTHENTICATION` 时打开浏览器模式通行密钥（`WEB_AUTHENTICATION_SUPPORT_FOR_BROWSER`，`configureWebView`），手机 WebView 太旧就保持原样。
 - 浏览器代表网站请求通行密钥时，密码管理器会自己判断 App 是否可信，光有权限不够：
   - Google 密码管理器只认官方白名单 [apps.json](https://www.gstatic.com/gpm-passkeys-privileged-apps/apps.json)，用户不能自己加。Operit 不在名单里，所以存在 Google 密码管理器里的通行密钥用不了。

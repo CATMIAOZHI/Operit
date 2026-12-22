@@ -2100,6 +2100,7 @@ internal fun StandardBrowserSessionTools.renderPageState(session: BrowserToolSes
             )
         }
         session.lastPermissionNote?.let { appendLine("- Site permission: $it (change with browser_permissions)") }
+        session.passkeyNote?.let { appendLine("- Passkey: $it") }
         append("- Viewport: ${viewport.first}x${viewport.second}")
     }
 }

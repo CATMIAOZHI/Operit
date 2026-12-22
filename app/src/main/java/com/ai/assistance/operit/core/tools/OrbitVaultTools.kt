@@ -39,9 +39,9 @@ internal object OrbitVaultTools {
 
     val prompt = ToolPrompt(
         name = NAME,
-        description = "密码凭据保险箱：保存和使用登录密码、API 密钥、公开客户端 OAuth 登录、两步验证。你永远看不到保存的值；两步验证只给你当前验证码。",
+        description = "密码凭据保险箱：保存和使用登录密码、API 密钥、公开客户端 OAuth 登录、两步验证、通行密钥。你永远看不到保存的值；两步验证只给你当前验证码。",
         parametersStructured = listOf(
-            ToolParameterSchema("action", description = "request_login/request_new_password/request_api_key/request_oauth/request_update/request_totp/request_chatgpt_login/request_account_login/list/fill/totp_code/show_totp/http_request/terminal/env/delete", required = true),
+            ToolParameterSchema("action", description = "request_login/request_new_password/request_api_key/request_oauth/request_update/request_totp/request_chatgpt_login/request_account_login/list/fill/totp_code/show_totp/use_passkey/http_request/terminal/env/delete", required = true),
             ToolParameterSchema("page_url", description = "request_login / request_new_password：网站登录页（或注册、重设密码页）的 https 地址。request_totp：可选，正在开启两步验证的网站页面，保存后可以在这个网站上自动填验证码", required = false),
             ToolParameterSchema("username_hint", description = "request_login / request_new_password / request_totp：可选，预填的用户名或账号", required = false),
             ToolParameterSchema("provider", description = "request_api_key / request_oauth：服务名，比如 OpenWeather。request_totp：可选，网站名，比如 GitHub；不知道就不填。request_account_login：claude / grok / antigravity / command_code", required = false),
@@ -57,8 +57,9 @@ internal object OrbitVaultTools {
             ToolParameterSchema("env_name", description = "request_api_key / request_update：可选，代理做不到时（要签名、SDK、多把密钥、脚本登录）请求载入终端的变量名，大写，比如 ALIYUN_ACCESS_KEY_SECRET；用户在卡片上决定是否允许。配 package_name 时必填，是该工具包读的变量名，不授予终端访问，也不需要 env_reason", required = false),
             ToolParameterSchema("env_reason", description = "request_api_key：给了 env_name 且没有 package_name 时必填；工具包密钥不需要。request_update：可选。一句话告诉用户为什么需要在终端里用", required = false),
             ToolParameterSchema("domain", description = "list：可选，只列这个网站的", required = false),
-            ToolParameterSchema("credential_id", description = "request_update/fill/totp_code/show_totp/http_request/terminal/env/delete：保险箱条目编号（来自 list）。fill 验证码时可省略", required = false),
+            ToolParameterSchema("credential_id", description = "request_update/fill/totp_code/show_totp/use_passkey/http_request/terminal/env/delete：保险箱条目编号（来自 list）。fill 验证码时可省略", required = false),
             ToolParameterSchema("field", description = "fill：username、password 或 totp_code", required = false),
+            ToolParameterSchema("user_check", description = "use_passkey：可选，默认 false。true：放卡片请用户验证身份、确认下一次登录；浏览器返回的 Passkey 一行叫你用时才用", required = false),
             ToolParameterSchema("ref", description = "fill：浏览器快照里输入框的 ref；填 totp_code 时可省略，自动找验证码输入框", required = false),
             ToolParameterSchema("submit", description = "fill：填完后是否按回车，默认 false", required = false),
             ToolParameterSchema("url", description = "http_request：https 地址，主机必须在这个密钥的 api_hosts 里", required = false),
@@ -85,12 +86,13 @@ internal object OrbitVaultTools {
     · 删除两步验证：delete 会放一张确认卡片，用户确认了才删，你不会收到结果。删之前提醒用户先在网站上关掉或换绑两步验证。
     · 你永远拿不到两步验证的密钥本身；验证码只在当下用，不要存进记忆或文件。短信、邮件验证码不归这里管。
   - 登录：先用浏览器打开该网站的登录页、拿快照，再用 fill 把用户名或密码填进对应输入框。只能填到同一网站的 https 页面。
+  - 通行密钥（passkey，list 里 kind=passkey）：网站支持用通行密钥登录、list 里又有这个网站的，每次登录都先调 use_passkey 加 credential_id 选好账号，再在当前标签页点“用通行密钥登录”，App 会自动完成签名，不用填任何东西。带 needs_user_permission 的，use_passkey 会放一张批准卡片：用户可以只允许这一次（30 分钟内、一次登录），也可以始终允许；放完就结束这一轮，同意后你会收到隐藏通知，再去点网页上的按钮。只允许一次的用完就没了，下次登录要再请求。始终允许的平时直接用，但有的网站要用户本人确认这次登录，Passkey 一行会说，这时再调 use_passkey 并加 user_check=true。网页要通行密钥时发生了什么，看浏览器返回里的 Passkey 一行。你不能创建通行密钥：网站提示创建、用户也想要时，用 orbit_browser_handoff 请用户自己点，创建后默认存进保险箱；用户没提就跳过。
   - list 里带 needs_user_permission 的登录或两步验证是用户自己存的（自己添加、导入，或在别的 App 里登录时存的）。第一次用它 fill、totp_code 或 env，会自动在聊天里放一张批准卡片并返回，不会填；这时结束这一轮，简单说一句“要你点一下同意”。用户验证指纹同意后你会收到隐藏通知，再调一次就行，以后不用再问。用户拒绝就别再要，换别的办法或请用户自己登录（验证码可以用 show_totp 让用户自己看，这个不用批准）。你自己通过卡片存的密码和两步验证不用批准。
   - API：用 http_request，宿主会把密钥加到请求里，只发往存密钥时登记的主机，返回里的密钥会被打码。
   - 终端里用 API 密钥（脚本、curl、python）：先 terminal 拿这个密钥的替身值（surrogate）和本机代理地址。脚本把替身值放在密钥原本的位置：Authorization 头、Basic 认证的“用户名:密钥”（比如 curl -u 'api:<替身值>'）、自定义头、查询参数或网址路径（比如 Telegram 的 /bot<替身值>/sendMessage），再把请求地址里的 https:// 换成代理地址，比如 https://api.github.com/user 改成 <proxy_base>api.github.com/user。代理核对替身值和主机，只在请求发出的那一刻换成真密钥，返回里的密钥会被打码。替身值不是密钥，可以写进脚本；密钥重新保存或删除后它就失效，代理地址在 App 重启后也可能变，连不上或提示过期就再调一次 terminal。只支持 API 密钥，登录密码不能在终端用。
   - 用户允许载入终端的密钥或密码（list 里有 env_name）：调 env 拿一行载入命令，在同一条终端命令里先执行它再跑脚本，比如 `<命令> && python sign.py`，脚本从环境变量读取。登录密码还会把用户名载入成 <env_name>_USERNAME。不要 echo、打印、写进文件或记忆，也不要把值放进命令行参数；工具输出里出现会被打码。值更新后旧命令会失效，再调一次 env。
   - 汇报时只说用没用成，不要说出任何保存的值。
-  - 子代理只能用已经存好的条目：list、fill 用户名或验证码、totp_code、http_request、terminal、env；不能填密码，不能放卡片（各种 request_），也不能 delete。网站要登录时，用 orbit_browser_handoff 请用户在这个页面登录；做不到就写上登录页网址和要接着做的页面、步骤，交给主代理登录（同一个 Orbit 的浏览器通常共享登录，之后重新打开页面确认）。其他需要也停下来，在结果开头写清楚要哪个动作和参数，交给主代理。
+  - 子代理只能用已经存好的条目：list、fill 用户名或验证码、totp_code、use_passkey（用户已允许的）、http_request、terminal、env；不能填密码，不能放卡片（各种 request_），也不能 delete。网站要登录时，用 orbit_browser_handoff 请用户在这个页面登录；做不到就写上登录页网址和要接着做的页面、步骤，交给主代理登录（同一个 Orbit 的浏览器通常共享登录，之后重新打开页面确认）。其他需要也停下来，在结果开头写清楚要哪个动作和参数，交给主代理。
   - 工具包要 API 密钥（use_package 或 orbit_packages list 提示缺环境变量）：用 request_api_key 加 package_name 和 env_name（那个包要的变量名，原样大写），provider 写服务名，不传 api_hosts，不需要 env_reason。用户保存后，这个包运行时会读到它，别的包和终端都拿不到；不用把它填进主程序的环境变量。
   - 要用 ChatGPT 账号的功能（Codex 模型、codex_draw 绘图、codex_search 搜索）还没登录时，用 request_chatgpt_login 放一张登录卡片，用户点它登录，成功后你会收到隐藏通知。已经登录会直接告诉你。
   - “已经登录”只表示 App 里存着账号，不保证还能用。用这个账号时明确报登录已失效、需要重新登录，就再调一次并加 relogin=true，放一张重新登录卡片；只是报 HTTP 错误码或让稍后再试的，先过一会儿重试，别急着让用户重新登录。
@@ -126,17 +128,34 @@ internal object OrbitVaultTools {
             // asks once with a card, and the user allows it with their fingerprint.
             suspend fun askToUse(e: OrbitVault.Entry): JSONObject {
                 val totp = e.kind == OrbitVault.TOTP
-                val what = if (totp) "two-step key" else "login"
+                val passkey = e.kind == OrbitVault.PASSKEY
+                val what = if (totp) "two-step key" else if (passkey) "passkey" else "login"
+                // Always allowed already, but the next sign-in is to be confirmed by the user themselves.
+                val confirmOnly = passkey && OrbitVault.usableByOrbit(e)
+                val again = if (totp) "totp_code" else if (passkey) "use_passkey" else "fill or env"
+                if (confirmOnly && !inUserChat()) error("The user has to confirm this passkey sign-in to ${e.site}, and only the chat with " +
+                    "the user can ask. " + if (inSubagent()) "Stop here and put at the top of your final result that the main agent has to sign " +
+                    "in there itself: use_passkey with credential_id ${e.id} and user_check=true, then the page's passkey button in its own browser page."
+                    else "Tell the user there.")
                 if (!inUserChat()) error(if (inSubagent()) "The user saved this $what for ${e.site} themselves and has not " +
                     "let Orbit use it yet; a subagent cannot ask. Stop here and put at the top of your final result that " +
-                    "credential_id ${e.id} (${e.site}) needs the user's OK: the main agent calls ${if (totp) "totp_code" else "fill or env"} with it in the " +
-                    "chat, which puts up an approval card."
+                    "credential_id ${e.id} (${e.site}) needs the user's OK: the main agent calls $again with it in the " +
+                    "chat, which puts up an approval card." +
+                    (if (passkey) " A yes for one sign-in counts only for the main agent's own browser page, so it signs in there itself."
+                    else "")
                     else "The user saved this $what for ${e.site} themselves and has not let Orbit use it yet. Only the chat " +
                         "with the user can ask; tell the user there.")
                 val approval = com.ai.assistance.operit.features.orbit.OrbitVaultAllow.ask(context, orbit, caller!!, e)
                 return JSONObject().put("approval_id", approval.id).put("state", approval.state)
                     .put("needs_user_permission", true)
-                    .put("note", "The user saved this $what themselves, so it needs their OK once. An approval card is now " +
+                    .put("note", if (confirmOnly) "A card asking the user to confirm this sign-in is now in the chat. " +
+                        "End this turn now with one short line. When they confirm you get a hidden note; then press the page's passkey " +
+                        "sign-in button again within 30 minutes."
+                        else if (passkey) "This passkey is the user's, so using it needs their OK. An approval card is now " +
+                        "in the chat, where they allow it for one sign-in or always. End this turn now with one short line. " +
+                        "When they allow it you get a hidden note; then press the page's passkey sign-in button (again), within " +
+                        "30 minutes if it was for one sign-in."
+                        else "The user saved this $what themselves, so it needs their OK once. An approval card is now " +
                         "in the chat. End this turn now with one short line. When the user allows it you get a hidden note; " +
                         "then call this again. After that you can use it without asking. Never ask for the ${if (totp) "code" else "password"} in chat.")
                     .put(com.ai.assistance.operit.features.orbit.OrbitChatCards.KEY,
@@ -317,7 +336,7 @@ internal object OrbitVaultTools {
                                     OrbitVault.LOGIN -> listOf("username", "password")
                                     OrbitVault.OAUTH -> listOf("oauth_login")
                                     OrbitVault.TOTP -> listOf("totp_code")
-                                    // Used only by the phone's own sign-in screen.
+                                    // Signs by itself when a page asks; see use_passkey.
                                     OrbitVault.PASSKEY -> listOf("passkey")
                                     else -> listOf("api_key")
                                 }))
@@ -339,8 +358,12 @@ internal object OrbitVaultTools {
                                 .apply { if (it.packageName.isNotEmpty()) put("package_name", it.packageName).put("package_env", it.slot) }
                                 // A password set from a new-password card, which the site may not have taken yet.
                                 .apply { if (it.kind == OrbitVault.LOGIN && it.card != 0L) put("new_password", true) }
-                                // The user's own login or two-step key, which they have not let Orbit use.
-                                .apply { if (!OrbitVault.usableByOrbit(it)) put("needs_user_permission", true) }
+                                // The user's own login, two-step key or passkey, which they have not let Orbit use.
+                                .apply { if (!OrbitVault.usableByOrbit(it)) {
+                                    if (caller != null && com.ai.assistance.operit.features.orbit.OrbitPasskeyGrants.allowedOnce(orbit.id, caller, it))
+                                        put("allowed_for_one_sign_in", true)
+                                    else put("needs_user_permission", true)
+                                } }
                                 .put("saved_at", it.savedAt)
                         })
                     if (found.size <= LIST_LIMIT) list
@@ -404,6 +427,23 @@ internal object OrbitVaultTools {
                             else "Type it in now; it changes in $left s. Do not save it to memory or files.")
                 }
                 "terminal" -> terminal(context, orbit.id, entry())
+                "use_passkey" -> {
+                    val e = entry()
+                    check(e.kind == OrbitVault.PASSKEY) { "use_passkey only works with a saved passkey (kind passkey); see list" }
+                    val chat = checkNotNull(caller) { "This is not an Orbit chat" }
+                    val always = OrbitVault.usableByOrbit(e)
+                    val confirmed = com.ai.assistance.operit.features.orbit.OrbitPasskeyGrants.allowedOnce(orbit.id, chat, e)
+                    if (!confirmed && (!always || arg("user_check").equals("true", ignoreCase = true))) {
+                        // Nothing is signed in with there until the user says yes, which picks this account.
+                        com.ai.assistance.operit.features.orbit.OrbitPasskeyGrants.unpick(orbit.id, chat, e.site)
+                        return@runBlockingIoPreservingToolRuntimeContext ToolResult(NAME, true, StringResultData(askToUse(e).toString()))
+                    }
+                    com.ai.assistance.operit.features.orbit.OrbitPasskeyGrants.pick(orbit.id, chat, e)
+                    JSONObject().put("credential_id", e.id).put("site", e.site).put("ready", true)
+                        .put("note", "Now press the site's passkey sign-in button in the browser; the app signs with this passkey by " +
+                            "itself and nothing is typed. The Passkey line of the next browser result says what happened." +
+                            if (always) "" else " The user allowed one sign-in only.")
+                }
                 "show_totp" -> {
                     requireUserChat("The verification code card")
                     val e = entry()
@@ -479,7 +519,7 @@ internal object OrbitVaultTools {
                         .apply { e?.let { put("kind", it.kind).put("site", it.site) } }
                         .apply { if (!deleted) put("note", "No vault entry with that credential_id; nothing was deleted. Use list.") }
                 }
-                else -> error("Unknown action \"${arg("action")}\". Use request_login, request_new_password, request_api_key, request_oauth, request_update, request_totp, request_chatgpt_login, request_account_login, list, fill, totp_code, show_totp, http_request, terminal, env or delete.")
+                else -> error("Unknown action \"${arg("action")}\". Use request_login, request_new_password, request_api_key, request_oauth, request_update, request_totp, request_chatgpt_login, request_account_login, list, fill, totp_code, show_totp, use_passkey, http_request, terminal, env or delete.")
             }
             ToolResult(NAME, true, StringResultData(result.toString()))
         } catch (e: kotlinx.coroutines.CancellationException) {

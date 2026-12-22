@@ -41,6 +41,7 @@ internal fun StandardBrowserSessionTools.sessionPageStarted(session: BrowserTool
         session.sslErrorUrl = null
     }
     session.lastPermissionNote = null
+    session.passkeyNote = null
     session.lastSnapshot = null
     clearEventLogs(session)
     session.pendingDialog = null
@@ -252,6 +253,7 @@ internal fun StandardBrowserSessionTools.createEngineSessionOnMain(
     applySessionUserAgent(session, resolveUserAgent(customUserAgent, desktopModeOf(browserTaskId)))
     BrowserCdp.attachEngineOnMain(this, session, page)
     if (session.runsUserscripts) userscriptManager.attachSession(session.id, session.page)
+    attachPasskeysOnMain(session)
     applyOwnLookOnMain(session)
     return session
 }

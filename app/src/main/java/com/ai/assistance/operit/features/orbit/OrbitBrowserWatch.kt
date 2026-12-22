@@ -879,6 +879,7 @@ internal object OrbitBrowserWatch {
     fun stop(talkChatId: String) {
         val work = _works.value[talkChatId] ?: return
         if (work.stopping) return
+        OrbitPasskeyGrants.forgetChat(talkChatId)
         // Orbit already stopped here: only the page goes. Its chat may be on something else by now.
         if (work.finished) {
             closeFinished(work)
@@ -952,6 +953,7 @@ internal object OrbitBrowserWatch {
     fun stopForRestart(orbitId: String): List<kotlinx.coroutines.Job> {
         val english = LocaleUtils.usesEnglishPrompt(app)
         return _works.value.values.filter { it.orbitId == orbitId && !it.stopping }.map { work ->
+            OrbitPasskeyGrants.forgetChat(work.executorChatId)
             val cancelled = !work.finished
             if (cancelled) OrbitBrowserControl.cancelTask(work.executorChatId, OrbitBrowserNotice.stoppedCall(english))
             // The note is only for calls that were waiting; once they are gone the next call starts clean.

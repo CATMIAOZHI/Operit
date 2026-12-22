@@ -89,6 +89,7 @@ internal fun StandardBrowserSessionTools.createSessionOnMain(
     }
     configureWebView(session, webView, resolveUserAgent(customUserAgent, desktopModeOf(browserTaskId)))
     if (session.runsUserscripts) userscriptManager.attachSession(session.id, session.page)
+    attachPasskeysOnMain(session)
     applyOwnLookOnMain(session)
     return session
 }

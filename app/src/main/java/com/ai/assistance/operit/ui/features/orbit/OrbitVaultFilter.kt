@@ -18,6 +18,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,7 +33,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
+import com.ai.assistance.operit.features.orbit.OrbitPasskeyGrants
 import com.ai.assistance.operit.features.orbit.OrbitVault
+import kotlinx.coroutines.delay
 
 /**
  * What a vault page can be narrowed to. [tab] is the page that offers it (null: every page), only
@@ -48,9 +52,9 @@ internal enum class VaultFilter(
     WEBSITE(VaultTab.PASSWORDS, R.string.orbit_vault_filter_website, matches = { it.kind == OrbitVault.LOGIN && it.appPackage.isEmpty() }),
     APP(VaultTab.PASSWORDS, R.string.orbit_vault_filter_app, matches = { it.appPackage.isNotEmpty() }),
     PASSKEY(VaultTab.PASSWORDS, R.string.orbit_vault_passkey, matches = { it.kind == OrbitVault.PASSKEY }),
-    /** Passkeys are in neither of these two: Orbit never uses them. */
-    ALLOWED(VaultTab.PASSWORDS, R.string.orbit_vault_orbit_allowed, matches = { it.kind == OrbitVault.LOGIN && OrbitVault.usableByOrbit(it) }),
-    NOT_ALLOWED(VaultTab.PASSWORDS, R.string.orbit_vault_needs_permission, matches = { !OrbitVault.usableByOrbit(it) }),
+    /** A passkey allowed for one sign-in counts as allowed while that lasts. */
+    ALLOWED(VaultTab.PASSWORDS, R.string.orbit_vault_orbit_allowed, matches = { usableNow(it) }),
+    NOT_ALLOWED(VaultTab.PASSWORDS, R.string.orbit_vault_needs_permission, matches = { !usableNow(it) }),
     PASSWORD_TERMINAL(VaultTab.PASSWORDS, R.string.orbit_vault_filter_terminal, matches = { it.envName.isNotEmpty() }),
 
     TOTP_ALLOWED(VaultTab.TOTP, R.string.orbit_vault_orbit_allowed, matches = { OrbitVault.usableByOrbit(it) }),
@@ -69,6 +73,21 @@ internal enum class VaultFilter(
         fun offered(tab: VaultTab, all: List<OrbitVault.Entry>): List<VaultFilter> =
             entries.filter { (it.tab == null || it.tab == tab) && (it.always || all.any(it.matches)) }
     }
+}
+
+private fun usableNow(entry: OrbitVault.Entry) = OrbitVault.usableByOrbit(entry) || OrbitPasskeyGrants.openOnce(entry) > 0
+
+/** Changes when a passkey's yes for one sign-in is given, used or runs out: what shows it is worked out again. */
+@Composable
+internal fun rememberPasskeyGrants(): Int {
+    val version by OrbitPasskeyGrants.version.collectAsState()
+    LaunchedEffect(version) {
+        OrbitPasskeyGrants.untilNextEnd()?.let {
+            delay(it)
+            OrbitPasskeyGrants.dropEnded()
+        }
+    }
+    return version
 }
 
 /**
@@ -108,6 +127,7 @@ private fun FilterButton(
 ) {
     val colors = MaterialTheme.colorScheme
     val on = selected != VaultFilter.ALL
+    val grants = rememberPasskeyGrants()
     var open by remember { mutableStateOf(false) }
     Box {
         Surface(
@@ -124,7 +144,7 @@ private fun FilterButton(
         }
         OrbitDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             filters.forEach { option ->
-                val count = remember(found, option) { found.count(option.matches) }
+                val count = remember(found, option, grants) { found.count(option.matches) }
                 DropdownMenuItem(
                     text = {
                         Row(verticalAlignment = Alignment.CenterVertically) {

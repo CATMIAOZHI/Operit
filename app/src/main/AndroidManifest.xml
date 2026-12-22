@@ -405,6 +405,13 @@
             android:exported="false"
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- A page in Orbit's own browser asks for a passkey; opens over the browser. -->
+        <activity
+            android:name=".features.orbit.credentials.OrbitPagePasskeyActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|screenLayout|smallestScreenSize|uiMode|density"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <!-- Another password manager taking Orbit's passwords and passkeys (FIDO credential exchange). -->
         <activity
             android:name=".features.orbit.credentials.OrbitCxfExportActivity"
