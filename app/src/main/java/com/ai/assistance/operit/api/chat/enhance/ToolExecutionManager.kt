@@ -209,6 +209,8 @@ object ToolExecutionManager {
         val turnInputInbox: com.ai.assistance.operit.core.chat.TurnInputInbox? = null,
         /** The host started this turn for a message the user sent; automatic and delivered turns are not. */
         val userTurn: Boolean = false,
+        /** The model that wrote this call, as the turn holds it: settings changed meanwhile do not show here. */
+        val callerModel: com.ai.assistance.operit.core.agent.AgentModelIdentity? = null,
     )
 
     internal class BoundedToolResultAccumulator(
@@ -988,6 +990,7 @@ object ToolExecutionManager {
         parentModelAcceptsToolAudio: Boolean = false,
         turnInputInbox: com.ai.assistance.operit.core.chat.TurnInputInbox? = null,
         userTurn: Boolean = false,
+        callerModel: com.ai.assistance.operit.core.agent.AgentModelIdentity? = null,
     ): List<ToolResult> = coroutineScope {
         // Marks of calls let through by Orbit's lookup default live only as long as their batch.
         val batchTargetIds = invocations.map { it.callId ?: "$timingScopeId:${it.invocationIndex}" }
@@ -1070,6 +1073,7 @@ object ToolExecutionManager {
                         dynamicUiRunId = dynamicUiRunId,
                         turnInputInbox = turnInputInbox,
                         userTurn = userTurn,
+                        callerModel = callerModel,
                     )
                 val reviewedSuffixResults =
                     executeInvocations(
@@ -1097,6 +1101,7 @@ object ToolExecutionManager {
                         dynamicUiRunId = dynamicUiRunId,
                         turnInputInbox = turnInputInbox,
                         userTurn = userTurn,
+                        callerModel = callerModel,
                     )
                 return@coroutineScope commonPrefixResults + reviewedSuffixResults
             }
@@ -1277,6 +1282,7 @@ object ToolExecutionManager {
                 dynamicUiRunId = dynamicUiRunId,
                 turnInputInbox = turnInputInbox,
                 userTurn = userTurn,
+                callerModel = callerModel,
             )
 
         // 1. 顶层工具暴露模式拦截
