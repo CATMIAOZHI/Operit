@@ -35,6 +35,14 @@ Do not echo passwords in a terminal or try to read vault contents to “check”
 Verify the page and available permissions after login.
 See [browser.md](browser.md) for takeover.
 
+### Passkeys
+
+A passkey the user creates in the built-in browser is saved in the vault by default; their own sign-ins check their fingerprint or screen lock each time.
+To use one yourself, first call `use_passkey` of `orbit_vault`: if it is not allowed yet, an approval card lets the user allow this one sign-in or always allow it. Once allowed, press the page's passkey button.
+A yes for one sign-in counts only on the browser page of the chat that asked, and ends when the user stops that browser task. Only the account you picked is used, never another one.
+An always-allowed passkey needs no approval, but call `use_passkey` before each sign-in to pick the account. If the site wants the user to confirm, it is refused; call it again with `user_check=true` so they confirm on a card.
+You cannot create passkeys; have the user take over the browser and create it themselves.
+
 ## API keys
 
 Before requesting a key, verify the provider's official authentication scheme and required API hosts.

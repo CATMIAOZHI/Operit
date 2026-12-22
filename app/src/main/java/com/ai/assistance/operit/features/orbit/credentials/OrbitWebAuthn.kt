@@ -17,7 +17,8 @@ import java.util.Base64
 
 /**
  * Passkeys as a platform authenticator (W3C WebAuthn level 3): ES256 keys, "none" attestation and a
- * sign counter that stays 0, as synced passkeys do. Every use is checked by the user (UV). The keys
+ * sign counter that stays 0, as synced passkeys do. A use is said to be checked by the user (UV) only when
+ * their fingerprint or screen lock was asked for it: always, but for Orbit's own sign-ins under a standing yes. The keys
  * can be backed up (BE) with the vault's own backup, but are not said to be backed up (BS): that
  * happens only when the user makes one.
  */
@@ -52,11 +53,19 @@ internal object OrbitWebAuthn {
 
     /**
      * What the caller signs over: a browser hands its own hash of the page's client data, an app
-     * gets client data built here for its signing key ([origin] `android:apk-key-hash:…`).
+     * gets client data built here for its signing key ([origin] `android:apk-key-hash:…`), and so does
+     * a page in Orbit's own browser (no [packageName] and no hash), for its https [origin].
      */
     private fun clientData(type: String, requestJson: String, origin: String, packageName: String?,
         browserHash: ByteArray?): Pair<ByteArray, String> {
         val challenge = JSONObject(requestJson).getString("challenge")
+        if (packageName == null && browserHash == null) {
+            // Written exactly as browsers do: some sites compare the text instead of reading the JSON.
+            require(origin.none { it == '"' || it == '\\' || it.code !in 0x21..0x7e }) { "Bad origin" }
+            val text = "{\"type\":\"$type\",\"challenge\":\"${b64(unb64(challenge))}\",\"origin\":\"$origin\",\"crossOrigin\":false}"
+            val bytes = text.toByteArray(Charsets.UTF_8)
+            return sha256(bytes) to b64(bytes)
+        }
         val json = JSONObject().put("type", type).put("challenge", challenge).put("origin", origin)
             .apply { if (packageName != null) put("androidPackageName", packageName) }.toString()
         val bytes = json.toByteArray(Charsets.UTF_8)
@@ -112,10 +121,20 @@ internal object OrbitWebAuthn {
         return Created(OrbitVault.Passkey(id, userHandle, displayName.take(200)), b64(pair.private.encoded), username, response.toString())
     }
 
-    /** Signs a sign-in request with [entry]'s passkey and returns the assertion response for the caller. */
-    fun assert(requestJson: String, entry: OrbitVault.Entry, origin: String, packageName: String?, browserHash: ByteArray?): String {
+    /** Whether a sign-in request takes nothing but a use the user is checked for. */
+    fun needsUserCheck(requestJson: String): Boolean = JSONObject(requestJson).optString("userVerification") == "required"
+
+    /**
+     * Signs a sign-in request with [entry]'s passkey and returns the assertion response for the caller.
+     * [userChecked]: the user proved it is them for this sign-in. Without it the user may not even be
+     * there, yet UP is still set, against the standard: sites must refuse a sign-in without it, and the
+     * user chose this by always allowing Orbit, on a card and a switch that say so.
+     */
+    fun assert(requestJson: String, entry: OrbitVault.Entry, origin: String, packageName: String?, browserHash: ByteArray?,
+        userChecked: Boolean = true): String {
         val passkey = checkNotNull(entry.passkey)
-        val authData = sha256(entry.site.toByteArray(Charsets.UTF_8)) + byteArrayOf((UP or UV or BE).toByte()) + ByteArray(4)
+        val flags = UP or BE or (if (userChecked) UV else 0)
+        val authData = sha256(entry.site.toByteArray(Charsets.UTF_8)) + byteArrayOf(flags.toByte()) + ByteArray(4)
         val (hash, clientDataJson) = clientData("webauthn.get", requestJson, origin, packageName, browserHash)
         val key = KeyFactory.getInstance("EC").generatePrivate(PKCS8EncodedKeySpec(unb64(entry.secret)))
         val signature = Signature.getInstance("SHA256withECDSA").apply {

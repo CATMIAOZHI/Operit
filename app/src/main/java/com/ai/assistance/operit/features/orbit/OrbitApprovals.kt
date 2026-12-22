@@ -124,11 +124,11 @@ internal object OrbitApprovals {
 
     /**
      * Approvals that offer "always allow" next to "allow once": a sending tool (except mail and the
-     * calendar, where every message and change is confirmed), or a hook loading keys.
+     * calendar, where every message and change is confirmed), a hook loading keys, or a passkey.
      */
     fun offersAlways(action: String): Boolean =
         OrbitConnectorSend.toolOf(action).let { it != null && !OrbitConnectorSend.confirmsEach(it) } ||
-            OrbitApprovalActions.type(action) == OrbitHookVault.ACTION
+            OrbitApprovalActions.type(action) == OrbitHookVault.ACTION || OrbitVaultAllow.offersAlways(action)
 
     fun observe(context: Context, orbitId: String): Flow<List<Approval>> =
         version.map { list(context, orbitId) }.flowOn(Dispatchers.IO)

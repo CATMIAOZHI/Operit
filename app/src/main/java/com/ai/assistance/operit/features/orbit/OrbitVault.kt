@@ -32,9 +32,10 @@ internal object OrbitVault {
      */
     const val TOTP = "totp"
     /**
-     * A passkey made by a site or app through the phone's Credential Manager: [Entry.site] is its
-     * relying party (rpId), [Entry.username] the account, [Entry.secret] the private key (PKCS#8,
-     * base64url) and [Entry.passkey] the rest. Only the phone's sign-in screen uses it; Orbit never does.
+     * A passkey made by a site or app, in Orbit's browser or through the phone's Credential Manager:
+     * [Entry.site] is its relying party (rpId), [Entry.username] the account, [Entry.secret] the
+     * private key (PKCS#8, base64url) and [Entry.passkey] the rest. It only signs; Orbit never sees
+     * the key, and signs in with it only when the user allows it, once or always ([OrbitPasskeyGrants]).
      */
     const val PASSKEY = "passkey"
     const val MAX_ENTRIES = 2000
@@ -44,7 +45,8 @@ internal object OrbitVault {
     /** A login or two-step key saved from Orbit's own card in the chat. Orbit may use it. */
     const val SOURCE_ORBIT = ""
     /**
-     * A login or two-step key the user brought: added by hand, imported or saved from another app.
+     * A login or two-step key the user brought (added by hand, imported or saved from another app),
+     * and every passkey: only the user makes one.
      * Orbit may use it only once the user allows it ([Entry.orbitAllowed]).
      */
     const val SOURCE_USER = "user"
@@ -89,7 +91,7 @@ internal object OrbitVault {
         val pinned: Boolean = false,
         /** Login or two-step key: [SOURCE_ORBIT] or [SOURCE_USER]. */
         val source: String = SOURCE_ORBIT,
-        /** A [SOURCE_USER] login or two-step key the user let Orbit use. */
+        /** A [SOURCE_USER] login, two-step key or passkey the user let Orbit use from then on. */
         val orbitAllowed: Boolean = false,
         /**
          * A login saved from another app (not a website): that app's package, with [appSigners] the
@@ -109,8 +111,9 @@ internal object OrbitVault {
         val alg: Int = -7,
     )
 
-    /** The user's own login or two-step key, which Orbit uses only with their OK. */
-    fun needsConsent(e: Entry): Boolean = e.source == SOURCE_USER && (e.kind == LOGIN || e.kind == TOTP)
+    /** The user's own login, two-step key or passkey, which Orbit uses only with their OK. */
+    fun needsConsent(e: Entry): Boolean =
+        e.source == SOURCE_USER && (e.kind == LOGIN || e.kind == TOTP || e.kind == PASSKEY)
 
     /** Whether Orbit itself may use [e] (type it, get its code, load it into the terminal or a hook). */
     fun usableByOrbit(e: Entry): Boolean = !needsConsent(e) || e.orbitAllowed
@@ -455,7 +458,7 @@ internal object OrbitVault {
         }
     }
 
-    /** Lets Orbit use a login or two-step key the user saved, or stops it; false when it is gone or not one. */
+    /** Lets Orbit use a login, two-step key or passkey the user saved, or stops it; false when it is gone or not one. */
     suspend fun setOrbitAllowed(context: Context, orbitId: String, id: String, on: Boolean): Boolean = withContext(Dispatchers.IO) {
         lock(orbitId).withLock {
             requireActiveOrbit(context, orbitId)
@@ -463,12 +466,14 @@ internal object OrbitVault {
             if (current.none { it.id == id && needsConsent(it) }) return@withLock false
             write(context, orbitId, current.map { if (it.id == id) it.copy(orbitAllowed = on) else it })
             changes.value++
+            // Stopped, a yes for one use still open ends too.
+            if (!on) OrbitPasskeyGrants.forget(orbitId, id)
             true
         }
     }
 
     /**
-     * Lets Orbit use the user's own login or two-step key [id] from an approval card, only if it is still exactly the
+     * Lets Orbit use the user's own login, two-step key or passkey [id] from an approval card, only if it is still exactly the
      * one the card showed: saved at [savedAt] (editing it or a new password from the phone changes
      * that). Checked and written under one lock. False when it changed or is gone.
      */
@@ -773,8 +778,8 @@ internal object OrbitVault {
             (e.envName.isEmpty() || e.envName.matches(ENV_NAME) && (e.kind == LOGIN || e.kind == API_KEY) &&
                 e.packageName.isEmpty() && e.secret.length >= MIN_ENV_SECRET) &&
             (e.packageName.isEmpty() || e.kind == API_KEY && e.packageName.matches(PACKAGE_NAME)) &&
-            // Only a login, a two-step key or a passkey can be the user's own, and only the first two can be let in for Orbit.
-            (e.source == SOURCE_ORBIT && e.kind != PASSKEY || needsConsent(e) || e.source == SOURCE_USER && e.kind == PASSKEY) &&
+            // Only a login, a two-step key or a passkey (which always is) can be the user's own and be let in for Orbit.
+            (e.source == SOURCE_ORBIT && e.kind != PASSKEY || needsConsent(e)) &&
             (!e.orbitAllowed || needsConsent(e)) &&
             // Another app's login: the user's own, bound to that app's package and signers.
             (e.appPackage.isEmpty() && e.appSigners.isEmpty() ||
@@ -998,10 +1003,10 @@ internal object OrbitVault {
     /**
      * True when [text] carries any saved value, so it must not be sent or stored. A login the user
      * has not let Orbit use is left out, so Orbit cannot test guesses of it here; a two-step key is
-     * too long to guess.
+     * too long to guess, and so is a passkey's.
      */
     suspend fun containsSecret(context: Context, orbitId: String, text: String): Boolean =
-        entries(context, orbitId).filter { it.kind == TOTP || usableByOrbit(it) }.any { e ->
+        entries(context, orbitId).filter { it.kind != LOGIN || usableByOrbit(it) }.any { e ->
             listOf(e.secret, e.oauth?.refreshToken.orEmpty()).any { it.length >= 4 && text.contains(it) }
         }
 

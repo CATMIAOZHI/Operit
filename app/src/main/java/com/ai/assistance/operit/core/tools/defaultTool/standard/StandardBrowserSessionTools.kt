@@ -291,6 +291,8 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
         @Volatile var pendingFileChooserCapture: Boolean = false
         /** The latest camera/microphone/location request and its answer, shown to the AI. */
         @Volatile var lastPermissionNote: String? = null
+        /** The page's latest passkey request and what came of it, shown to the AI. */
+        @Volatile var passkeyNote: String? = null
         /** A site's permission question waiting in this tab's bar; null when none waits. Main thread. */
         @Volatile var pendingSitePermission: com.ai.assistance.operit.core.tools.defaultTool.websession.browser.PendingSitePermission? = null
         /** One site question per tab at a time: a later request waits for the answer to the one before. */
