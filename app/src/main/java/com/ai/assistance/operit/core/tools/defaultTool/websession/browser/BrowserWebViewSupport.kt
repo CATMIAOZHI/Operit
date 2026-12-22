@@ -88,8 +88,8 @@ internal fun StandardBrowserSessionTools.createSessionOnMain(
         session.viewportHeightPx = StandardBrowserSessionTools.DEFAULT_DESKTOP_VIEWPORT_HEIGHT
     }
     configureWebView(session, webView, resolveUserAgent(customUserAgent, desktopModeOf(browserTaskId)))
-    // A sign-in page runs no userscripts: they could read the password typed there.
-    if (!BrowserSignInCatch.isSignInTab(session.id)) userscriptManager.attachSession(session.id, session.page)
+    if (session.runsUserscripts) userscriptManager.attachSession(session.id, session.page)
+    applyOwnLookOnMain(session)
     return session
 }
 
@@ -440,6 +440,8 @@ internal fun StandardBrowserSessionTools.createBrowserHostCallbacks(
     appContext: Context
 ): WebSessionBrowserHost.Callbacks =
     object : WebSessionBrowserHost.Callbacks {
+        override val own: BrowserOwnActions = createBrowserOwnActions(appContext)
+
         override fun onNavigate(url: String) {
             runOnMainSync<Unit> {
                 openUrlOnMain(appContext, url)
@@ -507,7 +509,7 @@ internal fun StandardBrowserSessionTools.createBrowserHostCallbacks(
                     if (StandardBrowserSessionTools.pendingOwnProfile != null &&
                         com.ai.assistance.operit.features.orbit.OrbitBrowserWatch.watching.value == null
                     ) {
-                        setExpandedOnMain(false)
+                        closePendingOwnTabOnMain(appContext)
                     }
                 }
                 return
@@ -529,6 +531,10 @@ internal fun StandardBrowserSessionTools.createBrowserHostCallbacks(
                 val profile = work?.let { BrowserProfiles.forOrbit(appContext, it.orbitId) }
                     ?: ownWindowProfile()
                     ?: getActiveSessionOnMain()?.profileName
+                if (watched == null && profile == BrowserProfiles.INCOGNITO) {
+                    openIncognitoTabOnMain(appContext)
+                    return@runOnMainSync
+                }
                 BrowserProfiles.withScope(profile) { BrowserTaskScope.withScope(watched) {
                     createSessionTabOnMain(appContext, initialUrl = "about:blank")
                 } }
@@ -550,35 +556,15 @@ internal fun StandardBrowserSessionTools.createBrowserHostCallbacks(
         override fun onOpenMainTabs() {
             runOnMainSync<Unit> {
                 val main = BrowserProfiles.MAIN
-                val own = { id: String? -> id?.let(::sessionById)?.takeIf { it.isOwnTabOf(main) } }
-                val tab = own(StandardBrowserSessionTools.lastOwnByProfile[main])
-                    ?: BrowserProfiles.withScope(null) { BrowserTaskScope.withScope(null) { orderedSessionIds() } }
-                        .firstNotNullOfOrNull { own(it) }
-                StandardBrowserSessionTools.clearPendingOwnOnMain()
+                val left = { profile: String -> StandardBrowserSessionTools.sessions.values.any { it.isOwnTabOf(profile) } }
                 com.ai.assistance.operit.features.orbit.OrbitBrowserWatch.unwatch()
-                tab?.let { ensureSessionAttachedOnMain(it.id, explicit = true) }
-                setExpandedOnMain(true)
+                // Only private tabs left behind: the button stands for them too.
+                showOwnTabsOnMain(appContext, if (!left(main) && left(BrowserProfiles.INCOGNITO)) BrowserProfiles.INCOGNITO else main)
             }
         }
 
         override fun onReopenOwn(profile: String, startEditing: Boolean) {
-            runOnMainSync<Unit> {
-                val own = { id: String? -> id?.let(::sessionById)?.takeIf { it.isOwnTabOf(profile) } }
-                // The tab last shown first; a page of the same logins put in front meanwhile was never seen.
-                val tab = own(StandardBrowserSessionTools.lastOwnByProfile[profile])
-                    ?: own(StandardBrowserSessionTools.activeSessionId)
-                    ?: BrowserProfiles.withScope(null) { BrowserTaskScope.withScope(null) { orderedSessionIds() } }
-                        .firstNotNullOfOrNull { own(it) }
-                if (tab == null) {
-                    // Its tabs all closed meanwhile: reopen the blank start page on the same logins.
-                    BrowserEngines.current?.warmLibrary(appContext)
-                    openPendingBlankOwnOnMain(appContext, profile, startEditing = startEditing)
-                    return@runOnMainSync
-                }
-                StandardBrowserSessionTools.clearPendingOwnOnMain()
-                if (StandardBrowserSessionTools.activeSessionId != tab.id) ensureSessionAttachedOnMain(tab.id, explicit = true)
-                setExpandedOnMain(true)
-            }
+            runOnMainSync<Unit> { showOwnTabsOnMain(appContext, profile, startEditing) }
         }
 
         override fun onCloseCurrentTab() {
@@ -586,7 +572,7 @@ internal fun StandardBrowserSessionTools.createBrowserHostCallbacks(
                 if (StandardBrowserSessionTools.pendingOwnProfile != null &&
                     com.ai.assistance.operit.features.orbit.OrbitBrowserWatch.watching.value == null
                 ) {
-                    setExpandedOnMain(false)
+                    closePendingOwnTabOnMain(appContext)
                     return@runOnMainSync
                 }
                 val targetId = resolvePreferredSessionId() ?: return@runOnMainSync
@@ -603,7 +589,7 @@ internal fun StandardBrowserSessionTools.createBrowserHostCallbacks(
                     own == null || StandardBrowserSessionTools.sessions[id]?.isOwnTabOf(own) == true
                 }
                 if (ids.isEmpty() && watched == null && StandardBrowserSessionTools.pendingOwnProfile != null) {
-                    setExpandedOnMain(false)
+                    closePendingOwnTabOnMain(appContext)
                     return@runOnMainSync
                 }
                 ids.forEach { closeSession(it) }
@@ -989,10 +975,19 @@ internal fun StandardBrowserSessionTools.navigateSessionOnMain(
     refreshNavigationStateAsync(session)
 }
 
+/** Closes the new tab page no tab stands behind yet: private ones go back to the other tabs. */
+private fun StandardBrowserSessionTools.closePendingOwnTabOnMain(appContext: Context) {
+    if (StandardBrowserSessionTools.pendingOwnProfile == BrowserProfiles.INCOGNITO) {
+        showOwnTabsOnMain(appContext, regularOwnProfile())
+    } else {
+        setExpandedOnMain(false)
+    }
+}
+
 internal fun StandardBrowserSessionTools.openPendingBlankOwnOnMain(
     appContext: Context,
     profile: String,
-    startEditing: Boolean = true
+    startEditing: Boolean = false
 ) {
     StandardBrowserSessionTools.clearPendingOwnLaunchOnMain()
     StandardBrowserSessionTools.pendingOwnProfile = profile
@@ -1044,7 +1039,11 @@ private fun StandardBrowserSessionTools.launchPendingOwnUrlOnMain(
                     StandardBrowserSessionTools.clearPendingOwnLaunchOnMain()
                 }
                 syncProjectedBrowserStateOnMain()
-                e.message?.takeIf { it.isNotBlank() }?.let(::showToast)
+                if (profile == BrowserProfiles.INCOGNITO) {
+                    showToast(context.getString(R.string.web_session_incognito_failed))
+                } else {
+                    e.message?.takeIf { it.isNotBlank() }?.let(::showToast)
+                }
             }
         }
     }
@@ -1234,7 +1233,7 @@ private fun StandardBrowserSessionTools.syncProjectedBrowserStateUnscoped() {
         val orbits =
             com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(context).snapshot.orbits
         val ownerLabel =
-            pendingProfile.takeIf { it != BrowserProfiles.MAIN }?.let { profile ->
+            pendingProfile.takeIf { it != BrowserProfiles.MAIN && it != BrowserProfiles.INCOGNITO }?.let { profile ->
                 orbits.firstOrNull { BrowserProfiles.orbitProfileName(it.id) == profile }?.name
                     ?.ifBlank { null } ?: "Orbit"
             }
@@ -1283,8 +1282,8 @@ private fun StandardBrowserSessionTools.syncProjectedBrowserStateUnscoped() {
         activeSession?.viewportHeightPx
     )
     activeSession?.let(::applyViewportOverride)
-    // A sign-in tab runs no userscripts, so it has no userscript state to show.
-    val scriptTab = resolvedActiveId?.takeUnless(BrowserSignInCatch::isSignInTab)
+    // A tab that runs no userscripts has no userscript state to show.
+    val scriptTab = activeSession?.takeIf { it.runsUserscripts }?.id
     userscriptManager.updateVisibleSession(
         sessionId = scriptTab,
         pageUrl = activeSession?.currentUrl?.takeIf { scriptTab != null }
@@ -1306,9 +1305,13 @@ internal fun StandardBrowserSessionTools.buildBrowserState(
     val orbits by lazy {
         com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(context).snapshot.orbits
     }
+    val regular = regularOwnProfile()
 
     return WebSessionBrowserState(
         activeSessionId = activeId,
+        incognito = ownWindowProfile() == BrowserProfiles.INCOGNITO,
+        incognitoTabCount = StandardBrowserSessionTools.sessions.values.count { it.isIncognito },
+        regularTabCount = StandardBrowserSessionTools.sessions.values.count { it.isOwnTabOf(regular) },
         pageTitle = activeSession?.pageTitle.orEmpty(),
         currentUrl = activeSession?.currentUrl?.ifBlank { "about:blank" } ?: "about:blank",
         canGoBack = activeSession?.canGoBack == true,
@@ -1350,7 +1353,7 @@ internal fun StandardBrowserSessionTools.buildBrowserState(
                         isActive = session.id == activeId,
                         hasSslError = session.hasSslError,
                         ownerLabel =
-                            session.profileName.takeIf { it != BrowserProfiles.MAIN }?.let { profile ->
+                            session.profileName.takeIf { it != BrowserProfiles.MAIN && !session.isIncognito }?.let { profile ->
                                 orbits.firstOrNull { BrowserProfiles.orbitProfileName(it.id) == profile }?.name
                                     ?.ifBlank { null } ?: "Orbit"
                             }
@@ -1947,6 +1950,7 @@ internal fun StandardBrowserSessionTools.forgetOrbitBrowser(orbitId: String) {
     val profile = BrowserProfiles.orbitProfileName(orbitId)
     // First, in this same step: a window of its logins left in the recent apps comes back on the main ones.
     StandardBrowserSessionTools.lastOwnByProfile.remove(profile)
+    if (StandardBrowserSessionTools.regularOwnProfile == profile) StandardBrowserSessionTools.regularOwnProfile = BrowserProfiles.MAIN
     StandardBrowserSessionTools.browserHost?.forgetOwnWindow(profile)
     if (StandardBrowserSessionTools.pendingOwnProfile == profile) {
         if (StandardBrowserSessionTools.browserHost?.isExpanded() == true) {
@@ -2014,6 +2018,11 @@ internal fun StandardBrowserSessionTools.closeSession(sessionId: String): Boolea
     endSitePermissionQuestion(session)
     notifySessionStateChanged(session)
     session.webView?.let { cleanupWebViewOnMain(it) } ?: session.page.destroy()
+    // The engine drops a private set with its last tab; the answers given to its sites go too.
+    if (session.isIncognito && StandardBrowserSessionTools.sessions.values.none { it.isIncognito }) {
+        BrowserSitePermissions.clearProfile(context, BrowserProfiles.INCOGNITO)
+        StandardBrowserSessionTools.lastActiveByProfile.remove(BrowserProfiles.INCOGNITO)
+    }
 
     BrowserProfiles.withScope(null) { BrowserTaskScope.withScope(null) {
         val allRemaining = orderedSessionIds().filter { sessionById(it) != null }
@@ -2049,6 +2058,9 @@ internal fun StandardBrowserSessionTools.closeSession(sessionId: String): Boolea
             } else {
                 refreshSessionUiOnMain(nextSessionId)
             }
+        } else if (ownOnly == BrowserProfiles.INCOGNITO && StandardBrowserSessionTools.browserHost?.isExpanded() == true) {
+            // The last private tab closed: the window goes back to the other tabs.
+            showOwnTabsOnMain(context.applicationContext, StandardBrowserSessionTools.regularOwnProfile)
         } else if (allRemaining.isEmpty() && !keepPendingOwn) {
             destroyOverlayOnMain()
         } else if (allRemaining.isEmpty()) {

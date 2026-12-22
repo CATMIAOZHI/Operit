@@ -1,8 +1,8 @@
 package com.ai.assistance.operit.ui.features.websession.browser
 
 import android.net.Uri
-import android.graphics.Color as AndroidColor
 import android.widget.FrameLayout
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -54,6 +55,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -62,12 +64,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
 import com.ai.assistance.operit.R
+import com.ai.assistance.operit.core.tools.defaultTool.standard.StandardBrowserSessionTools
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserBackMotion
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserBackTarget
+import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserFindState
+import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserOwnActions
+import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserSettings
+import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserSettingsStore
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.WebSessionBookmark
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.WebSessionBrowserHostState
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.WebSessionBrowserSheetRoute
@@ -85,6 +93,8 @@ internal fun WebSessionBrowserScreen(
     backMotion: BrowserBackMotion = remember { BrowserBackMotion() },
     bookmarks: List<WebSessionBookmark>,
     globalHistory: List<WebSessionHistoryEntry>,
+    settings: BrowserSettings,
+    own: BrowserOwnActions,
     userscriptUiState: WebSessionUserscriptUiState,
     webViewHost: WebSessionWebViewHost,
     onHostStateChange: ((WebSessionBrowserHostState) -> WebSessionBrowserHostState) -> Unit,
@@ -317,14 +327,31 @@ internal fun WebSessionBrowserScreen(
         }
     }
     val canCreateTab = browserState.activeSessionId != null
-    // A new tab opens ready to type, as in other browsers.
+    // A new tab opens on the new tab page.
     val newTabReady = {
         if (canCreateTab) {
             onNewTab()
             onHostStateChange { current ->
-                current.copy(isEditingUrl = true, urlDraft = "", sheetRoute = WebSessionBrowserSheetRoute.NONE)
+                current.copy(isEditingUrl = false, urlDraft = "", sheetRoute = WebSessionBrowserSheetRoute.NONE)
             }
         }
+    }
+    val openRoute: (WebSessionBrowserSheetRoute) -> Unit = { route ->
+        onHostStateChange { it.copy(sheetRoute = route) }
+    }
+    // The new tab page has its own search box, so the address bar stays away until the user types.
+    val showHome = !hostState.isEditingUrl && isBlankPage(browserState.currentUrl)
+    // Kept here for each tab, so cancelling a search or coming back to a tab finds its page where it was.
+    val homeKey = browserState.activeSessionId ?: "new-${browserState.incognito}"
+    val homeScrolls = remember { HashMap<String, Pair<ScrollState, LazyListState>>() }
+    val (homeScroll, homeSites) = remember(homeKey, browserState.tabs) {
+        // The state lists only the shown group; the other group's open tabs keep their place too.
+        homeScrolls.keys.retainAll { it == homeKey || StandardBrowserSessionTools.sessions.containsKey(it) }
+        homeScrolls.getOrPut(homeKey) { ScrollState(0) to LazyListState() }
+    }
+    val goIncognito = {
+        dismissSheet()
+        own.showIncognito(newTab = false)
     }
 
     Box(
@@ -340,7 +367,24 @@ internal fun WebSessionBrowserScreen(
                         .fillMaxSize()
                         .onSizeChanged { totalHeightPx = it.height },
                 body = { Column(Modifier.fillMaxSize()) {
-            WebSessionTopUrlBar(
+            val find = hostState.find
+            if (showHome) {
+                Spacer(Modifier.statusBarsPadding())
+            } else if (find != null && !hostState.isEditingUrl) {
+                WebSessionFindBar(
+                    find = find,
+                    onQueryChange = { query ->
+                        onHostStateChange { it.copy(find = it.find?.copy(query = query, current = 0, total = null)) }
+                        own.find(query)
+                    },
+                    onNext = own::findNext,
+                    onClose = {
+                        own.stopFinding()
+                        onHostStateChange { it.copy(find = null) }
+                    },
+                    modifier = Modifier.statusBarsPadding(),
+                )
+            } else WebSessionTopUrlBar(
                 url = browserState.currentUrl.ifBlank { "about:blank" },
                 pageTitle = browserState.pageTitle,
                 isLoading = browserState.isLoading,
@@ -418,7 +462,7 @@ internal fun WebSessionBrowserScreen(
                 )
             }
 
-            Spacer(
+            if (!showHome) Spacer(
                 modifier =
                     Modifier
                         .fillMaxWidth()
@@ -516,6 +560,8 @@ internal fun WebSessionBrowserScreen(
                         }
                     }
                 } else {
+                    // Shows above and below a desktop page, which is a wide picture in a tall window.
+                    val bands = MaterialTheme.colorScheme.background.toArgb()
                     Box(
                         modifier =
                             Modifier
@@ -527,11 +573,11 @@ internal fun WebSessionBrowserScreen(
                         AndroidView(
                             factory = { context ->
                                 FrameLayout(context).apply {
-                                    setBackgroundColor(AndroidColor.WHITE)
                                     webViewHost.attachContainer(this)
                                 }
                             },
                             update = { container ->
+                                container.setBackgroundColor(bands)
                                 webViewHost.attachContainer(container)
                             },
                             modifier = Modifier.fillMaxSize()
@@ -543,15 +589,33 @@ internal fun WebSessionBrowserScreen(
                     SitePermissionBar(prompt, onAction = { onSitePermission(prompt.id, it) },
                         modifier = Modifier.align(Alignment.TopCenter))
                 }
-                // Typing an address, or a tab with nothing in it yet: suggestions and sites over the page.
-                if (hostState.isEditingUrl || isBlankPage(browserState.currentUrl)) {
-                    WebSessionStartPanel(
-                        query = if (hostState.isEditingUrl) hostState.urlDraft else "",
+                if (showHome) {
+                    WebSessionHomePage(
                         history = globalHistory,
+                        settings = settings,
+                        incognito = browserState.incognito,
+                        canGoIncognito = own.hasEngine,
+                        onSearch = { onHostStateChange { it.copy(isEditingUrl = true, urlDraft = "") } },
+                        onMinimize = onMinimize,
+                        onOpenSettings = { openRoute(WebSessionBrowserSheetRoute.SETTINGS) },
+                        onOpenBookmarks = { openRoute(WebSessionBrowserSheetRoute.BOOKMARKS) },
+                        onOpenHistory = { openRoute(WebSessionBrowserSheetRoute.HISTORY) },
+                        onIncognito = goIncognito,
+                        onOpenUrl = openTyped,
+                        onAddShortcut = { openRoute(WebSessionBrowserSheetRoute.SHORTCUT) },
+                        scroll = homeScroll,
+                        sitesScroll = homeSites,
+                    )
+                } else if (hostState.isEditingUrl) {
+                    // Typing an address: suggestions and sites over the page.
+                    WebSessionStartPanel(
+                        query = hostState.urlDraft,
+                        // What was looked at outside stays out of the private window.
+                        history = if (browserState.incognito) emptyList() else globalHistory,
                         bookmarks = bookmarks,
                         onSubmit = submitDraft,
                         onOpenUrl = openTyped,
-                        modifier = if (hostState.isEditingUrl && !isBlankPage(browserState.currentUrl)) {
+                        modifier = if (!isBlankPage(browserState.currentUrl)) {
                             Modifier.browserBackLayer(backMotion, BrowserBackTarget.URL_EDIT)
                         } else {
                             Modifier
@@ -596,7 +660,45 @@ internal fun WebSessionBrowserScreen(
             )
         }
 
-        if (activeSheetRoute != WebSessionBrowserSheetRoute.NONE) {
+        if (activeSheetRoute.isSettings) {
+            val toParent = {
+                if (!backMotion.isExiting(BrowserBackTarget.SHEET)) {
+                    onHostStateChange { it.copy(sheetRoute = it.sheetRoute.parent) }
+                }
+            }
+            val moving = Modifier.browserBackLayer(backMotion, BrowserBackTarget.SHEET)
+            // The main page stays under its details, so going back finds it as it was.
+            WebSessionSettingsPage(
+                settings = settings,
+                own = own,
+                incognito = browserState.incognito,
+                isDesktopMode = browserState.isDesktopMode,
+                onToggleDesktopMode = onToggleDesktopMode,
+                onOpen = openRoute,
+                onOpenUserscripts = {
+                    openRoute(WebSessionBrowserSheetRoute.USERSCRIPTS)
+                    onOpenUserscripts()
+                },
+                onBack = toParent,
+                modifier = if (activeSheetRoute == WebSessionBrowserSheetRoute.SETTINGS) {
+                    moving
+                } else {
+                    // Covered: a screen reader reads only the page on top.
+                    Modifier.clearAndSetSemantics { }
+                },
+            )
+            when (activeSheetRoute) {
+                WebSessionBrowserSheetRoute.SETTINGS_SEARCH -> WebSessionSearchEnginePage(settings, toParent, moving)
+                WebSessionBrowserSheetRoute.SETTINGS_CLEAR ->
+                    WebSessionClearDataPage(own, browserState.incognito, toParent, moving)
+                WebSessionBrowserSheetRoute.SETTINGS_SITES ->
+                    WebSessionSitesPage(own, browserState.incognito, toParent, moving)
+                else -> Unit
+            }
+            if (backMotion.committing && backMotion.target == BrowserBackTarget.SHEET) {
+                BrowserCommitTouchShield()
+            }
+        } else if (activeSheetRoute != WebSessionBrowserSheetRoute.NONE) {
             val scrimInteractionSource = remember { MutableInteractionSource() }
 
             Box(
@@ -632,6 +734,8 @@ internal fun WebSessionBrowserScreen(
                 WebSessionOverlaySheetContent(
                     sheetRoute = activeSheetRoute,
                     browserState = browserState,
+                    own = own,
+                    onIncognito = goIncognito,
                     canCreateTab = canCreateTab,
                     bookmarks = bookmarks,
                     globalHistory = globalHistory,
@@ -824,6 +928,8 @@ private fun PendingDialogOverlay(
 private fun WebSessionOverlaySheetContent(
     sheetRoute: WebSessionBrowserSheetRoute,
     browserState: com.ai.assistance.operit.core.tools.defaultTool.websession.browser.WebSessionBrowserState,
+    own: BrowserOwnActions,
+    onIncognito: () -> Unit,
     canCreateTab: Boolean,
     bookmarks: List<WebSessionBookmark>,
     globalHistory: List<WebSessionHistoryEntry>,
@@ -874,13 +980,41 @@ private fun WebSessionOverlaySheetContent(
                         onNewTab()
                         onDismiss()
                     }
-                }
+                },
+                incognito = browserState.incognito.takeIf { own.hasEngine },
+                regularCount = browserState.regularTabCount,
+                incognitoCount = browserState.incognitoTabCount,
+                onShowIncognito = { if (it) own.showIncognito(newTab = false) else own.showRegular() },
             )
 
         WebSessionBrowserSheetRoute.MENU ->
             WebSessionMenuSheet(
                 isDesktopMode = browserState.isDesktopMode,
                 activeDownloadCount = browserState.activeDownloadCount,
+                hasPage = browserState.activeSessionId != null && !isBlankPage(browserState.currentUrl),
+                canGoIncognito = own.hasEngine && !browserState.incognito,
+                onIncognito = onIncognito,
+                onFind = {
+                    onHostStateChange { current ->
+                        val tab = current.browserState
+                        current.copy(
+                            sheetRoute = WebSessionBrowserSheetRoute.NONE,
+                            isEditingUrl = false,
+                            // Already looking in this page: the search goes on.
+                            find = current.find ?: tab.activeSessionId?.let { BrowserFindState(it, tab.currentUrl) },
+                        )
+                    }
+                },
+                onShare = {
+                    onDismiss()
+                    own.share(browserState.currentUrl, browserState.pageTitle)
+                },
+                onCopyLink = {
+                    onDismiss()
+                    own.copyLink(browserState.currentUrl)
+                },
+                onAddToHome = { onHostStateChange { it.copy(sheetRoute = WebSessionBrowserSheetRoute.SHORTCUT) } },
+                onOpenSettings = { onHostStateChange { it.copy(sheetRoute = WebSessionBrowserSheetRoute.SETTINGS) } },
                 onOpenHistory = {
                     onHostStateChange { current ->
                         current.copy(sheetRoute = WebSessionBrowserSheetRoute.HISTORY)
@@ -981,6 +1115,14 @@ private fun WebSessionOverlaySheetContent(
                 onInvokeMenuCommand = onInvokeUserscriptMenu
             )
 
+        WebSessionBrowserSheetRoute.SHORTCUT ->
+            WebSessionShortcutSheet(browserState.currentUrl, browserState.pageTitle, onDone = onDismiss)
+
+        // The settings show over the whole window instead.
+        WebSessionBrowserSheetRoute.SETTINGS,
+        WebSessionBrowserSheetRoute.SETTINGS_SEARCH,
+        WebSessionBrowserSheetRoute.SETTINGS_CLEAR,
+        WebSessionBrowserSheetRoute.SETTINGS_SITES,
         WebSessionBrowserSheetRoute.NONE -> Unit
     }
 }
@@ -999,16 +1141,7 @@ internal fun SitePermissionBar(
     modifier: Modifier = Modifier,
 ) {
     val separator = stringResource(R.string.web_session_site_permission_separator)
-    val kindNames = state.kinds.map { kind ->
-        when (kind) {
-            "camera" -> stringResource(R.string.web_session_site_permission_camera)
-            "microphone" -> stringResource(R.string.web_session_site_permission_microphone)
-            "location" -> stringResource(R.string.web_session_site_permission_location)
-            "protected_media" -> stringResource(R.string.web_session_site_permission_protected_media)
-            "midi" -> stringResource(R.string.web_session_site_permission_midi)
-            else -> kind
-        }
-    }.joinToString(separator)
+    val kindNames = state.kinds.map { sitePermissionName(it) }.joinToString(separator)
     // The address without its scheme reads as the site's name; a non-https one keeps it, as a warning.
     val site = state.origin?.let { if (it.startsWith("https://")) it.removePrefix("https://") else it }
         ?: stringResource(R.string.web_session_site_permission_this_page)
@@ -1181,9 +1314,6 @@ private fun BrowserDownloadSummaryBar(
     }
 }
 
-/** Where words typed in the address bar are searched. */
-private const val SEARCH_URL = "https://www.bing.com/search?q="
-
 private val URI_SCHEME = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*):(.*)$", RegexOption.DOT_MATCHES_ALL)
 
 /** Schemes written without "//" that still name something to open, never words to search for. */
@@ -1244,7 +1374,7 @@ internal fun normalizeNavigationUrl(raw: String): String {
     return when (typedTarget(trimmed)) {
         TypedTarget.AS_IS -> trimmed
         TypedTarget.WEB_HOST -> "https://$trimmed"
-        TypedTarget.SEARCH -> SEARCH_URL + Uri.encode(trimmed)
+        TypedTarget.SEARCH -> BrowserSettingsStore.current.searchAddress(trimmed)
     }
 }
 

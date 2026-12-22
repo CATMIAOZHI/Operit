@@ -22,6 +22,11 @@ import com.ai.assistance.operit.util.AppLogger
 internal object BrowserProfiles {
     private const val TAG = "BrowserProfiles"
     const val MAIN: String = Profile.DEFAULT_PROFILE_NAME
+    /**
+     * The user's private tabs: kept in memory only and gone with the last of them. Built-in engine
+     * only. No tool call ever runs under it, so the AI cannot reach these tabs.
+     */
+    const val INCOGNITO: String = "incognito"
 
     /** The profile of the AI tool call running on this thread; null for the user's own taps. */
     private val callScope = ThreadLocal<String?>()
@@ -81,6 +86,8 @@ internal object BrowserProfiles {
      * Fails instead of quietly falling back, so an Orbit tab never runs on the main app's logins.
      */
     fun applyTo(webView: WebView, profile: String) {
+        // The WebView would keep this set on disk.
+        check(profile != INCOGNITO) { "Private tabs need the built-in browser" }
         if (profile == MAIN || !webViewSupportsProfiles()) {
             // A tab that fell back from the engine must not take the main app's logins for an Orbit.
             check(profile == MAIN || BrowserEngines.current == null) { "This WebView cannot keep the Orbit's logins apart" }
@@ -157,14 +164,17 @@ internal object BrowserProfiles {
      * without profiles that is the main app's browser. Main thread only; [onDone] gets whether it
      * worked. With the engine, the WebView's logins go too: a tab the engine could not open ran there.
      */
-    fun clearOrbitLogins(orbitId: String, onDone: (Boolean) -> Unit) {
-        val profile = if (!isSupported()) MAIN else orbitProfileName(orbitId)
+    fun clearOrbitLogins(orbitId: String, onDone: (Boolean) -> Unit) =
+        clearLogins(if (!isSupported()) MAIN else orbitProfileName(orbitId), onDone)
+
+    /** Signs [profile] out of every site, as [clearOrbitLogins] does for an Orbit's. Main thread only. */
+    fun clearLogins(profile: String, onDone: (Boolean) -> Unit) {
         val engine = BrowserEngines.current
         if (engine == null) {
             clearWebViewLogins(profile, onDone = onDone)
             return
         }
-        val clearWebView = profile == MAIN || webViewSupportsProfiles()
+        val clearWebView = profile == MAIN || (profile != INCOGNITO && webViewSupportsProfiles())
         try {
             engine.clearLogins(profile) { engineOk ->
                 if (clearWebView) clearWebViewLogins(profile, existingOnly = true) { onDone(engineOk && it) } else onDone(engineOk)
