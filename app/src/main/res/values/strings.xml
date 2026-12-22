@@ -10011,7 +10011,7 @@
     <string name="orbit_oauth_connect">连接账号</string>
     <string name="orbit_oauth_reconnect">重新连接</string>
     <string name="orbit_oauth_title">连接 %1$s</string>
-    <string name="orbit_oauth_desc">你会在系统浏览器中登录并授权。登录凭据直接存入保险箱，%1$s 看不到原值。取消不会发送消息。</string>
+    <string name="orbit_oauth_desc">你会在浏览器中登录并授权。登录凭据直接存入保险箱，%1$s 看不到原值。取消不会发送消息。</string>
     <string name="orbit_oauth_authorize_at">授权网站：%1$s</string>
     <string name="orbit_oauth_token_at">授权码接收网站：%1$s</string>
     <string name="orbit_oauth_scope">申请权限：%1$s</string>

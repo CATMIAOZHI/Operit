@@ -10036,7 +10036,7 @@
     <string name="orbit_oauth_connect">Connect account</string>
     <string name="orbit_oauth_reconnect">Reconnect</string>
     <string name="orbit_oauth_title">Connect %1$s</string>
-    <string name="orbit_oauth_desc">Sign in and authorize in your system browser. Credentials go straight into the vault; %1$s cannot see their values. Cancelling sends no message.</string>
+    <string name="orbit_oauth_desc">Sign in and authorize in a browser. Credentials go straight into the vault; %1$s cannot see their values. Cancelling sends no message.</string>
     <string name="orbit_oauth_authorize_at">Authorization website: %1$s</string>
     <string name="orbit_oauth_token_at">Authorization code recipient: %1$s</string>
     <string name="orbit_oauth_scope">Requested access: %1$s</string>

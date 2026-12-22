@@ -58,6 +58,17 @@
 
     <!-- Settings -->
     <string name="web_session_settings">浏览器设置</string>
+    <string name="web_session_default_browser">设为默认浏览器</string>
+    <string name="web_session_default_browser_desc">其他应用里的链接，也在这里打开</string>
+    <string name="web_session_default_browser_on">Orbit 是默认浏览器</string>
+    <string name="web_session_default_browser_on_desc">点一下可以换成别的浏览器</string>
+    <string name="web_session_default_browser_done">Orbit 已设为默认浏览器</string>
+    <string name="web_session_default_browser_pick">还没设成。再点一下，去系统设置的「浏览器」里选 Orbit</string>
+    <string name="web_session_default_browser_unavailable">没能打开系统设置，请到手机的「默认应用设置」里选择浏览器</string>
+    <string name="web_session_link_overlay_title">还差一个权限</string>
+    <string name="web_session_link_overlay_body">Orbit 的浏览器需要「显示在其他应用上层」权限。允许后回到这里，链接会自动打开。</string>
+    <string name="web_session_link_overlay_allow">去允许</string>
+    <string name="web_session_link_failed">链接没能打开，请再试一次</string>
     <string name="web_session_settings_search_group">搜索</string>
     <string name="web_session_settings_engine">搜索引擎</string>
     <string name="web_session_settings_privacy_group">隐私和安全</string>

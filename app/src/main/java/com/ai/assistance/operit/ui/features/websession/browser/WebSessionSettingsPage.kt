@@ -78,6 +78,7 @@ import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.Browse
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserSettingsStore
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserSiteAnswer
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserSiteData
+import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.DefaultBrowser
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.WebSessionBrowserSheetRoute
 import com.ai.assistance.operit.ui.features.orbit.OrbitCircleButton
 import com.ai.assistance.operit.ui.features.orbit.orbitIcon
@@ -118,6 +119,22 @@ internal fun WebSessionSettingsPage(
     val change: ((BrowserSettings) -> BrowserSettings) -> Unit = { BrowserSettingsStore.update(context, it) }
     SettingsFrame(stringResource(R.string.web_session_settings), onBack, modifier) {
         ScrollingSettings {
+            SettingsGroup(null) {
+                val isDefault by DefaultBrowser.isDefault.collectAsState()
+                val declined by DefaultBrowser.declined.collectAsState()
+                LaunchedEffect(Unit) { DefaultBrowser.refresh(context) }
+                LinkRow(
+                    "compass",
+                    stringResource(if (isDefault) R.string.web_session_default_browser_on else R.string.web_session_default_browser),
+                    stringResource(
+                        when {
+                            isDefault -> R.string.web_session_default_browser_on_desc
+                            declined -> R.string.web_session_default_browser_pick
+                            else -> R.string.web_session_default_browser_desc
+                        }
+                    ),
+                ) { DefaultBrowser.openRequest(context) }
+            }
             SettingsGroup(stringResource(R.string.web_session_settings_search_group)) {
                 LinkRow("search", stringResource(R.string.web_session_settings_engine), stringResource(settings.searchEngine.nameRes())) {
                     onOpen(WebSessionBrowserSheetRoute.SETTINGS_SEARCH)

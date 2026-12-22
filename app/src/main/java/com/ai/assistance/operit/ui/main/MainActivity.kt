@@ -678,13 +678,8 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
             Intent.ACTION_VIEW -> {
                 // Handle "Open with" action
                 intent.data?.let { uri ->
-                    if (uri.scheme == "http" || uri.scheme == "https") {
-                        pendingSharedText = uri.toString()
-                        AppLogger.d(TAG, "Received link to open: $uri")
-                    } else {
-                        pendingSharedFileUris = listOf(uri)
-                        AppLogger.d(TAG, "Received file to open: $uri")
-                    }
+                    pendingSharedFileUris = listOf(uri)
+                    AppLogger.d(TAG, "Received file to open: $uri")
                 }
             }
             Intent.ACTION_SEND -> {

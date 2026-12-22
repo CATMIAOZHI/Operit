@@ -5,7 +5,9 @@ import android.content.Intent
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.browser.customtabs.CustomTabsService
 import com.ai.assistance.operit.data.preferences.OrbitPreferences
+import com.ai.assistance.operit.features.orbit.credentials.OrbitCredentialTrust
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -59,14 +61,24 @@ internal object OrbitOAuth {
         return Started(url, state)
     }
 
-    /** Opens a prepared authorization in a Custom Tab; throws when there is no browser for it. */
-    fun open(context: Context, started: Started) {
-        val browser = CustomTabsClient.getPackageName(context, null)
-            ?: error("No browser with Custom Tabs")
+    /**
+     * Opens a prepared authorization in a Custom Tab: of the default browser, else of another that
+     * has them (Orbit's own, when it is the default, has none), else as a page of Orbit's browser.
+     */
+    suspend fun open(context: Context, started: Started) {
+        val url = Uri.parse(started.url)
+        val browser = withContext(Dispatchers.IO) {
+            CustomTabsClient.getPackageName(context, null)
+                ?: context.packageManager.queryIntentServices(Intent(CustomTabsService.ACTION_CUSTOM_TABS_CONNECTION), 0)
+                    .mapNotNull { it.serviceInfo?.packageName }.distinct()
+                    // A real browser, not an app that opens only its own site's links.
+                    .firstOrNull { OrbitCredentialTrust.isBrowserApp(context, it) }
+                ?: context.packageName
+        }
         CustomTabsIntent.Builder().setShowTitle(true).build().apply {
             intent.setPackage(browser)
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }.launchUrl(context, Uri.parse(started.url))
+        }.launchUrl(context, url)
     }
 
     /** null is a user cancellation. Invalid, expired and already-used callbacks never exchange a code. */

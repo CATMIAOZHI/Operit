@@ -24,6 +24,16 @@ internal fun appLanguageContext(base: Context): Context {
 }
 
 /**
+ * [base] in the language the application context already has (it takes the saved one at start-up and
+ * follows changes): for small screens that must open at once, nothing is read from storage.
+ */
+internal fun loadedLanguageContext(base: Context): Context {
+    val config = android.content.res.Configuration(base.resources.configuration)
+    config.setLocales(base.applicationContext.resources.configuration.locales)
+    return base.createConfigurationContext(config)
+}
+
+/**
  * The window the open browser shows in. Its pages live in the browser's background overlay so
  * the AI can use them at any time; while the user looks at the browser, its screen moves in here.
  * Being an ordinary app window, swiping home, the recent apps and back all work as in any app:
