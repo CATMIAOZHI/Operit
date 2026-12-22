@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.data.updates
 
 import android.content.Context
+import com.ai.assistance.operit.BuildConfig
 import com.ai.assistance.operit.util.AppLogger
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
@@ -18,6 +19,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -155,26 +157,50 @@ class UpdateManager private constructor(private val context: Context) {
         return check.await()
     }
 
+    /** 渠道切换过几次。检查途中变了，那次的结果就作废，见 [runCheck]。只在主线程读写。 */
+    private var channelChanges = 0
+
+    /** 切换 Beta 渠道：丢掉旧渠道的结果，按新渠道重新检查。 */
+    fun setBetaPlan(enabled: Boolean) {
+        checkScope.launch {
+            UserPreferencesManager.getInstance(context).saveBetaPlanEnabled(enabled)
+            channelChanges++
+            if (_updateStatus.value !is UpdateStatus.Checking) _updateStatus.value = UpdateStatus.Initial
+            withContext(Dispatchers.IO) { AppUpdateOffer.forget(context) }
+            checkForUpdates(BuildConfig.VERSION_NAME)
+        }
+    }
+
     private suspend fun runCheck(currentVersion: String): UpdateStatus {
         AppLogger.d(TAG, "checkForUpdates() start: currentVersion=$currentVersion")
         val previous = _updateStatus.value?.takeUnless { it is UpdateStatus.Checking } ?: UpdateStatus.Initial
         _updateStatus.value = UpdateStatus.Checking
         try {
-            val result =
-                try {
-                    withTimeoutOrNull(checkTimeoutMs) { checkForUpdatesInternal(currentVersion) }
-                        ?: UpdateStatus.Error(
-                            context.getString(R.string.update_check_failed, context.getString(R.string.request_timeout))
-                        ).also { AppLogger.w(TAG, "Update check timed out after ${checkTimeoutMs}ms") }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    AppLogger.e(TAG, "Update check failed", e)
-                    UpdateStatus.Error(context.getString(R.string.update_check_failed, e.message))
+            while (true) {
+                val channel = channelChanges
+                val result =
+                    try {
+                        withTimeoutOrNull(checkTimeoutMs) { checkForUpdatesInternal(currentVersion) }
+                            ?: UpdateStatus.Error(
+                                context.getString(R.string.update_check_failed, context.getString(R.string.request_timeout))
+                            ).also { AppLogger.w(TAG, "Update check timed out after ${checkTimeoutMs}ms") }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        AppLogger.e(TAG, "Update check failed", e)
+                        UpdateStatus.Error(context.getString(R.string.update_check_failed, e.message))
+                    }
+                AppLogger.d(TAG, "checkForUpdates() done: status=${result::class.java.simpleName}")
+                // 查的时候换了渠道：这次不算，等着的人都拿新渠道的结果。
+                if (channel != channelChanges) continue
+                withContext(Dispatchers.IO) { AppUpdateOffer.onChecked(context, result) }
+                if (channel == channelChanges) {
+                    _updateStatus.value = result
+                    return result
                 }
-            AppLogger.d(TAG, "checkForUpdates() done: status=${result::class.java.simpleName}")
-            _updateStatus.value = result
-            return result
+                // 刚写下就换了渠道：写下的也不算。
+                withContext(Dispatchers.IO) { AppUpdateOffer.forget(context) }
+            }
         } finally {
             // 正常不会走到这里还是 Checking；万一被取消，也别留在 Checking。
             if (_updateStatus.value is UpdateStatus.Checking) _updateStatus.value = previous
@@ -193,10 +219,20 @@ class UpdateManager private constructor(private val context: Context) {
 
                 AppLogger.d(TAG, "checkForUpdatesInternal(): currentVersion=$currentVersion betaEnabled=$betaEnabled")
 
+                // Beta 渠道没查成：正式版有新版本照样给，没有就不能说“已是最新”。
+                var patchError: Exception? = null
                 val patchUpdate: UpdateStatus? =
                     if (betaEnabled) {
-                        AppLogger.d(TAG, "beta enabled, trying patch update releases...")
-                        val patch = tryFetchLatestPatchUpdate(currentVersion)
+                        AppLogger.d(TAG, "patch channel enabled, trying patch update releases...")
+                        val patch =
+                            try {
+                                tryFetchLatestPatchUpdate(currentVersion)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                patchError = e
+                                null
+                            }
                         if (patch != null) {
                             val p = patch as? UpdateStatus.PatchAvailable
                             AppLogger.i(
@@ -261,6 +297,7 @@ class UpdateManager private constructor(private val context: Context) {
                         return@withContext finalStatus
                     }
 
+                    patchError?.takeIf { normalUpdate is UpdateStatus.UpToDate }?.let { throw it }
                     val finalStatus = patchUpdate ?: normalUpdate
                     finalStatus
                 } else {
@@ -326,6 +363,8 @@ class UpdateManager private constructor(private val context: Context) {
 
         result.exceptionOrNull()?.let { e ->
             AppLogger.w(TAG, "tryFetchLatestPatchUpdate(): api getRepositoryReleases failed", e)
+            // 拿不到就是没查成，不能当成没有新版本。
+            throw e as? Exception ?: IllegalStateException(e)
         }
 
         val releases = result.getOrNull() ?: return null

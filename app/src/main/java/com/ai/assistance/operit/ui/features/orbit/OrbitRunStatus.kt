@@ -327,6 +327,7 @@ internal fun orbitToolNameRes(name: String): Int? = when {
     name == "orbit_voice" -> R.string.orbit_find_voice
     name == "orbit_models" -> R.string.orbit_models_title
     name == "orbit_current_model" -> R.string.orbit_current_model_title
+    name == "orbit_app_version" -> R.string.orbit_app_version_title
     name.startsWith("orbit_calendar") -> R.string.orbit_phone_calendar
     name.startsWith("orbit_mail") || name.startsWith("orbit_imap_mail") -> R.string.token_activity_email
     else -> null

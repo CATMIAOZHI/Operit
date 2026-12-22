@@ -616,6 +616,8 @@ private fun OrbitChatPage(
     var tasksReset by rememberSaveable(orbit.id) { mutableStateOf(0) }
     // The account the Mi Home page opens with; null: the first that works.
     var openMijiaAccount by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
+    // The about page was opened by "update now" on the chat's update card: it starts the update.
+    var aboutUpdates by remember(orbit.id) { mutableStateOf(false) }
 
     /** The page a shortcut at the top of the menu stands for. */
     fun shortcutPage(shortcut: OrbitShortcut): OrbitSubPage =
@@ -1152,7 +1154,7 @@ private fun OrbitChatPage(
                 onOpenText = { push(OrbitSubPage.TEXT_SETTINGS) },
                 onOpenAutomation = { push(OrbitSubPage.AUTOMATION_SETTINGS) },
                 onOpenBackup = { push(OrbitSubPage.BACKUP) },
-                onOpenAbout = { push(OrbitSubPage.ABOUT) },
+                onOpenAbout = { aboutUpdates = false; push(OrbitSubPage.ABOUT) },
                 onOpenLanguage = { push(OrbitSubPage.LANGUAGE) },
                 onOpenStorage = { push(OrbitSubPage.STORAGE) },
                 onOpenComponents = { push(OrbitSubPage.COMPONENTS) },
@@ -1198,7 +1200,8 @@ private fun OrbitChatPage(
             OrbitSubPage.TEXT_SETTINGS -> OrbitTextSettingsPage(onBack = back)
             OrbitSubPage.AUTOMATION_SETTINGS -> OrbitAutomationSettingsPage(onBack = back)
             OrbitSubPage.BACKUP -> OrbitBackupSettingsPage(onBack = back)
-            OrbitSubPage.ABOUT -> OrbitAboutPage(onBack = back,
+            OrbitSubPage.ABOUT -> OrbitAboutPage(onBack = back, startUpdate = aboutUpdates,
+                onUpdateStarted = { aboutUpdates = false },
                 onOpenUpdateHistory = { push(OrbitSubPage.UPDATE_HISTORY) })
             OrbitSubPage.UPDATE_HISTORY -> OrbitUpdateHistoryPage(onBack = back)
             OrbitSubPage.LANGUAGE -> OrbitLanguagePage(onBack = back)
@@ -1502,6 +1505,15 @@ private fun OrbitChatPage(
                         if (chatCardsIndex == null) null else remember(chatCardsIndex) {
                             { color: androidx.compose.ui.graphics.Color, slot: com.ai.assistance.operit.ui.features.chat.components.OrbitCardSlot ->
                                 OrbitChatCardsSlot(chatCardsIndex, color, cardVisibleState, slot)
+                            }
+                        },
+                    com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatEnd provides
+                        if (devView || currentChatId != orbit.chatId) null else remember(orbit.id, currentChatId) {
+                            { color: androidx.compose.ui.graphics.Color ->
+                                OrbitUpdateCard(currentChatId, color, onUpdate = {
+                                    aboutUpdates = true
+                                    openOver(OrbitSubPage.ABOUT)
+                                })
                             }
                         },
                     // In the developer view a subagent row opens that subagent's chat right here.

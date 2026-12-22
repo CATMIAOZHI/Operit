@@ -809,6 +809,9 @@ fun ChatArea(
                         }
                         OrbitRunIndicator.NONE -> Unit
                     }
+                    if (!isLoading && !orbitUserWaiting && !isMultiSelectMode && heldMessage == null && steeringShown.isEmpty()) {
+                        LocalOrbitChatEnd.current?.invoke(aiMessageColor)
+                    }
                 }
             } else {
                 heldBubble()

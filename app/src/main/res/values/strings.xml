@@ -1590,7 +1590,7 @@
     <string name="beta_plan">Beta 计划</string>
     <string name="beta_plan_desc">加入后也会收到测试版，通常用 30MB 左右的补丁更新。</string>
     <string name="auto_check_updates">自动检查更新</string>
-    <string name="auto_check_updates_desc">每天自动查一次新版本。有新版本时，Orbit 会在聊天里告诉你。</string>
+    <string name="auto_check_updates_desc">每天自动查一次新版本。有新版本时，主聊天里会出现一张更新卡片。</string>
     <string name="main_github_login_success">登录成功，欢迎 %1$s！</string>
     <string name="main_github_get_user_failed">获取用户信息失败: %1$s</string>
     <string name="main_github_login_failed">登录失败: %1$s</string>
@@ -9298,6 +9298,11 @@
     <string name="orbit_settings">Orbit 设置</string>
     <string name="orbit_models_title">模型</string>
     <string name="orbit_current_model_title">当前模型</string>
+    <string name="orbit_app_version_title">应用版本</string>
+    <string name="orbit_update_card_title">Orbit 有新版本了</string>
+    <string name="orbit_update_card_text">%1$s，包含最新的安全修复和功能更新</string>
+    <string name="orbit_update_card_now">立即更新</string>
+    <string name="orbit_update_card_later">以后再说</string>
     <string name="orbit_models_entry_note">主模型、辅助模型与各用途的选择</string>
     <string name="orbit_models_note">%1$s 独立选择模型；API 地址、密钥和模型列表仍使用应用的模型配置。</string>
     <string name="orbit_models_advanced">高级模式</string>
