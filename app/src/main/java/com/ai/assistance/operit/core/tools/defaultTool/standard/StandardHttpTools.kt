@@ -16,7 +16,9 @@ import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 import kotlinx.coroutines.CoroutineStart
@@ -29,6 +31,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import okhttp3.Call
+import okhttp3.ConnectionPool
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.FormBody
@@ -68,31 +71,65 @@ class StandardHttpTools(private val context: Context) {
         internal fun clearSharedCookies() {
             cookieStore.clear()
         }
-    }
 
-    // 自定义CookieJar实现
-    private val cookieJar =
-            object : CookieJar {
-                override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-                    cookieStore[url.host] = cookies
+        // 自定义CookieJar实现
+        private val cookieJar =
+                object : CookieJar {
+                    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+                        cookieStore[url.host] = cookies
+                    }
+
+                    override fun loadForRequest(url: HttpUrl): List<Cookie> {
+                        return cookieStore[url.host] ?: emptyList()
+                    }
                 }
 
-                override fun loadForRequest(url: HttpUrl): List<Cookie> {
-                    return cookieStore[url.host] ?: emptyList()
-                }
+        // 所有请求从同一个基础客户端派生：TLS 配置和线程只有一份，连接才能复用。
+        private val baseClient by lazy { OkHttpClient() }
+
+        // 可以安全重发的请求共用的连接，按 Orbit 代理的路由代次更换：换节点后不再沿用旧节点上的连接。
+        private var pooled: Pair<Int, ConnectionPool>? = null
+
+        @Synchronized
+        private fun sharedPool(): ConnectionPool {
+            val epoch = com.ai.assistance.operit.features.orbit.proxy.OrbitNet.routeEpoch
+            pooled?.let { (made, pool) ->
+                if (made == epoch) return pool
+                pool.evictAll()
             }
+            return ConnectionPool(5, 60, TimeUnit.SECONDS).also { pooled = epoch to it }
+        }
 
-    // 默认OkHttpClient实例，配置基本超时和Cookie支持
-    private val defaultClient =
-            OkHttpClient.Builder()
-                    .connectTimeout(15, TimeUnit.SECONDS)
-                    .readTimeout(20, TimeUnit.SECONDS)
-                    .followRedirects(true)
-                    .cookieJar(cookieJar)
-                    .build()
+        // POST、PATCH 每次用自己的连接：旧连接刚好断开时 OkHttp 会自动重发，可能重复提交。
+        // 池也要每次新建：共用一个池时，同时进行的 HTTP/2 请求仍会合用一条连接。
+        private fun singleUse() = ConnectionPool(0, 1, TimeUnit.SECONDS)
+        private val REPEATABLE = setOf("GET", "HEAD", "OPTIONS", "TRACE", "PUT", "DELETE")
+
+        private val unsafeTrust: Pair<SSLSocketFactory, X509TrustManager> by lazy {
+            val trustManager =
+                    object : X509TrustManager {
+                        override fun checkClientTrusted(
+                                chain: Array<out X509Certificate>?,
+                                authType: String?
+                        ) {}
+
+                        override fun checkServerTrusted(
+                                chain: Array<out X509Certificate>?,
+                                authType: String?
+                        ) {}
+
+                        override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+                    }
+            val sslContext = SSLContext.getInstance("TLS")
+            sslContext.init(null, arrayOf<TrustManager>(trustManager), SecureRandom())
+            sslContext.socketFactory to trustManager
+        }
+        private val anyHostname = HostnameVerifier { _, _ -> true }
+    }
 
     // 创建可配置的OkHttpClient
     private fun buildConfigurableClient(
+            method: String,
             connectTimeout: Long = 15,
             readTimeout: Long = 20,
             writeTimeout: Long = 15,
@@ -104,7 +141,8 @@ class StandardHttpTools(private val context: Context) {
             ignoreSsl: Boolean = false
     ): OkHttpClient {
         val builder =
-                OkHttpClient.Builder()
+                baseClient.newBuilder()
+                        .connectionPool(if (method in REPEATABLE) sharedPool() else singleUse())
                         .connectTimeout(connectTimeout, TimeUnit.SECONDS)
                         .readTimeout(readTimeout, TimeUnit.SECONDS)
                         .writeTimeout(writeTimeout, TimeUnit.SECONDS)
@@ -127,33 +165,12 @@ class StandardHttpTools(private val context: Context) {
         }
 
         if (ignoreSsl) {
-            applyUnsafeSsl(builder)
+            // 证书不校验的连接只会和同样不校验的请求共用。
+            unsafeTrust.let { (factory, trustManager) -> builder.sslSocketFactory(factory, trustManager) }
+            builder.hostnameVerifier(anyHostname)
         }
 
         return builder.build()
-    }
-
-    private fun applyUnsafeSsl(builder: OkHttpClient.Builder) {
-        val trustManager =
-                object : X509TrustManager {
-                    override fun checkClientTrusted(
-                            chain: Array<out X509Certificate>?,
-                            authType: String?
-                    ) {}
-
-                    override fun checkServerTrusted(
-                            chain: Array<out X509Certificate>?,
-                            authType: String?
-                    ) {}
-
-                    override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-                }
-
-        val sslContext = SSLContext.getInstance("TLS")
-        sslContext.init(null, arrayOf<TrustManager>(trustManager), SecureRandom())
-
-        builder.sslSocketFactory(sslContext.socketFactory, trustManager)
-        builder.hostnameVerifier { _, _ -> true }
     }
 
     /** 读取响应体内容，处理编码问题 */
@@ -250,6 +267,7 @@ class StandardHttpTools(private val context: Context) {
         val useCookies = useCookiesParam?.lowercase() != "false"
         val client =
                 buildConfigurableClient(
+                        method = method,
                         connectTimeout = connectTimeoutParam?.toLongOrNull() ?: 15,
                         readTimeout = readTimeoutParam?.toLongOrNull() ?: 20,
                         writeTimeout = writeTimeoutParam?.toLongOrNull() ?: 15,
@@ -713,6 +731,7 @@ class StandardHttpTools(private val context: Context) {
             // 配置客户端
             val client =
                     buildConfigurableClient(
+                            method = method,
                             connectTimeout = connectTimeoutParam?.toLongOrNull() ?: 15,
                             readTimeout = readTimeoutParam?.toLongOrNull() ?: 20,
                             writeTimeout = writeTimeoutParam?.toLongOrNull() ?: 15,
