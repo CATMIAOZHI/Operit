@@ -242,6 +242,13 @@ internal object OrbitMijiaCloud {
      * [change] it is sent at most once, and only an answer that says it worked counts.
      */
     suspend fun call(session: Session, path: String, data: JSONObject, change: Boolean = false): Any? {
+        val json = whole(session, path, data, change)
+        if (codeOf(json) == null && (change || !json.has("result"))) throw Unclear()
+        return json.opt("result").takeUnless { it == JSONObject.NULL }
+    }
+
+    /** As [call], but the whole answer: Xiaomi's router service puts what it tells beside the "code". */
+    suspend fun whole(session: Session, path: String, data: JSONObject, change: Boolean = false): JSONObject {
         val nonce = nonce()
         val key = signedNonce(session.ssecurity, nonce)
         val form = FormBody.Builder().apply {
@@ -267,8 +274,7 @@ internal object OrbitMijiaCloud {
             throw CloudError(code)
         }
         if (reply.status !in 200..299) throw CloudError(reply.status.toLong())
-        if (code == null && (change || !json.has("result"))) throw Unclear()
-        return json.opt("result").takeUnless { it == JSONObject.NULL }
+        return json
     }
 
     /** The "code" of an answer, or null when it has none that is a whole number. */

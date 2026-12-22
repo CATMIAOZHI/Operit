@@ -43,6 +43,10 @@ internal object OrbitMijiaBox {
         val twin: Boolean = false,
         /** Empty for a device someone shared by itself. */
         val homeId: String = "",
+        /** Its network address, which tells it among what a router reports. */
+        val mac: String = "",
+        /** A router's name in Xiaomi's router service. */
+        val partner: String = "",
     ) {
         /** What the user is told is being controlled: enough to tell it from every other device. */
         val full: String get() = listOf(home, room, name).filter { it.isNotBlank() }.joinToString(" · ") + if (twin) " ($did)" else ""
@@ -61,16 +65,22 @@ internal object OrbitMijiaBox {
         internal val cacheKey get() = "$orbitId/${account.id}/${account.revision}"
 
         /** A refused request did nothing, so it is safe to send again once the session is renewed. */
-        suspend fun call(path: String, data: JSONObject, change: Boolean = false): Any? {
+        suspend fun call(path: String, data: JSONObject, change: Boolean = false): Any? =
+            asked(change) { OrbitMijiaCloud.call(it, path, data, change) }
+
+        /** As [call], but the whole answer ([OrbitMijiaCloud.whole]). */
+        suspend fun whole(path: String, data: JSONObject): JSONObject = asked(false) { OrbitMijiaCloud.whole(it, path, data) }
+
+        private suspend fun <T> asked(change: Boolean, ask: suspend (OrbitMijiaCloud.Session) -> T): T {
             // Working out a change takes a while; the user may have disconnected the account meanwhile.
             if (change) check(!stored().account.needsSignIn) { "${account.label} needs to be connected again in Orbit settings → Connectors" }
             val used = session
             return try {
-                OrbitMijiaCloud.call(used, path, data, change)
+                ask(used)
             } catch (e: OrbitMijiaCloud.SessionRefused) {
                 renew(used)
                 try {
-                    OrbitMijiaCloud.call(session, path, data, change)
+                    ask(session)
                 } catch (e: OrbitMijiaCloud.SessionRefused) {
                     signInNeeded()
                 }
@@ -141,7 +151,7 @@ internal object OrbitMijiaBox {
         did = json.optString("did"), name = json.optString("name"), model = json.optString("model"),
         type = json.optString("spec_type"),
         online = if (json.has("isOnline")) json.optBoolean("isOnline") else null,
-        home = home, room = room, homeId = homeId,
+        home = home, room = room, homeId = homeId, mac = json.optString("mac"), partner = json.optString("partner_id"),
     )
 
     private suspend fun homeDevices(client: Client, home: Home): List<Device> {
@@ -315,9 +325,9 @@ internal object OrbitMijiaBox {
                     part.writeText(json.toString())
                     if (!part.renameTo(file)) part.delete()
                 }
-                if (words == null) return@withContext OrbitMijiaSpec.parse(body, null)
+                if (words == null) return@withContext OrbitMijiaSpec.parse(body, null, chinese = !english)
             }
-            val spec = OrbitMijiaSpec.parse(json.getJSONObject("spec"), json.getJSONObject("words").optJSONObject(if (english) "en" else "zh"))
+            val spec = OrbitMijiaSpec.parse(json.getJSONObject("spec"), json.getJSONObject("words").optJSONObject(if (english) "en" else "zh"), chinese = !english)
             synchronized(specs) { specs[key] = spec }
             spec
         }
@@ -423,7 +433,7 @@ internal object OrbitMijiaBox {
     private fun shown(p: OrbitMijiaSpec.Prop) = JSONObject().put("id", p.id).put("key", p.key).put("name", p.name)
         .put("service", p.service).put("rw", (if (p.read) "r" else "") + (if (p.write) "w" else "")).put("type", p.format)
         .apply {
-            if (p.unit.isNotEmpty()) put("unit", p.unit)
+            if (p.unit.isNotEmpty()) put("unit", p.hundred?.let { "none; ${it.toPlainString()} is 100%" } ?: p.unit)
             p.range?.let { r -> put("range", r.joinToString(",") { it.toPlainString() }) }
             if (p.options.isNotEmpty()) put("options", p.options.joinToString(", ") { "${it.value}=${it.name}" })
         }

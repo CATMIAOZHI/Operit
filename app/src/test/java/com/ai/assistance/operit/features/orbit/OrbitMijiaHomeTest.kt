@@ -143,4 +143,66 @@ class OrbitMijiaHomeTest {
         assertEquals(2, plan.requests.length())
         assertEquals(listOf(0L, null), OrbitMijiaBox.codes(plan, listOf(JSONObject("""{"did":"1","siid":2,"piid":1,"code":0}"""))))
     }
+
+    @Test
+    fun `a lamp with a scale of its own still shows a percentage`() {
+        val mesh = spec("light", service(2, "light", prop(2, "brightness", "uint16", ""","unit":"percentage","value-range":[1,65535,1]"""))).props.single()
+        assertEquals("100%", mesh.show(65535, false))
+        assertEquals("50%", mesh.show(32768L, false))
+        // Lit, however little, is not 0.
+        assertEquals("1%", mesh.show(1, false))
+        assertEquals("60%", light.prop("brightness").show(60, false))
+    }
+
+    @Test
+    fun `an alarm clock or a lamp inside is not the device's switch`() {
+        val speaker = spec("speaker", service(2, "speaker"), service(6, "clock", prop(1, "on")))
+        assertNull(tile(speaker, device("1", "speaker", "音箱")).switch)
+        val airer = spec("airer", service(2, "airer"), service(3, "light", prop(1, "on")))
+        assertNull(tile(airer, device("1", "airer", "晾衣机")).switch)
+    }
+
+    @Test
+    fun `names Xiaomi left untranslated are Chinese all the same`() {
+        val body = JSONObject("""{"type":"${type("curtain")}","services":[{"iid":2,"type":"urn:miot-spec-v2:service:curtain:00007816:x-1:1","description":"","properties":[
+            {"iid":1,"type":"urn:miot-spec-v2:property:motor-control:00000038:x-1:1","description":"Motor Control","format":"uint8","access":["write"],"value-list":[{"value":1,"description":"Open"},{"value":2,"description":"Level3"},{"value":3,"description":"Odd One"}]},
+            {"iid":2,"type":"urn:x-spec:property:odd:00000001:x-1:1","description":"Odd","comment":"厂家备注","format":"bool","access":["read"]},
+            {"iid":3,"type":"urn:miot-spec-v2:property:mode:00000008:x-1:1","description":"Mode","format":"bool","access":["read"]}]}]}""")
+        val words = JSONObject("""{"service:002:property:003":"窗帘模式"}""")
+        val zh = OrbitMijiaSpec.parse(body, words, chinese = true)
+        assertEquals("窗帘", zh.props[0].service)
+        assertEquals(listOf("窗帘控制", "厂家备注", "窗帘模式"), zh.props.map { it.name })
+        assertEquals(listOf("打开", "3 档", "Odd One"), zh.props[0].options.map { it.name })
+        // The English of an option is kept for telling what it does.
+        assertEquals("Open", zh.props[0].options[0].english)
+        assertEquals("Motor Control", OrbitMijiaSpec.parse(body, null).props[0].name)
+        assertEquals("设定位置", OrbitMijiaHome.brief("设定位置（窗帘备注：0全遮住，100全拉开）"))
+    }
+
+    @Test
+    fun `what is connected to a router is told by the best name known`() {
+        val answer = JSONObject("""{"code":0,"devices":[
+            {"mac":"AA:01","name":"lumi-acpartner","originName":"lumi-acpartner","connectionType":1,"ip":"192.168.31.20","online":1},
+            {"mac":"aa:02","name":"我的电脑","originName":"DESKTOP-1","connectionType":0,"ip":"192.168.31.9","dSpeed":692051,"uSpeed":5,"online":1},
+            {"mac":"aa:03","name":"","originName":"","connectionType":2,"online":1},
+            {"mac":"aa:04","name":"gone","online":0}]}""")
+        val known = listOf(device("5", "air-conditioner", "空调伴侣").copy(mac = "aa:01"))
+        val peers = OrbitMijiaRouter.parse(answer, known)
+        assertEquals(listOf("我的电脑", "", "空调伴侣"), peers.map { it.name })
+        assertEquals(listOf(OrbitMijiaRouter.Link.WIRED, OrbitMijiaRouter.Link.WIFI_5, OrbitMijiaRouter.Link.WIFI_2_4), peers.map { it.link })
+        assertEquals(692051L, peers[0].down)
+        // Without the list, the addresses still tell the Mi Home devices.
+        assertEquals(listOf("", "空调伴侣"), OrbitMijiaRouter.addresses("""[ "aa:01", "aa:09" ]""", known)!!.map { it.name })
+        assertNull(OrbitMijiaRouter.addresses("none", known))
+        // An older list still names them, but tells nothing of how they are connected now.
+        val named = OrbitMijiaRouter.addresses("""["AA:02"]""", known, peers)!!.single()
+        assertEquals("我的电脑", named.name)
+        assertNull(named.link)
+        assertEquals(0L, named.down)
+    }
+
+    @Test
+    fun `sizes read as people say them`() {
+        assertEquals(listOf("0 B", "38.4 KB", "349 KB", "1 MB", "4.4 TB"), listOf(0.0, 38438.0, 349179.0, 999_900.0, 4.420633e12).map(OrbitMijiaHome::size))
+    }
 }

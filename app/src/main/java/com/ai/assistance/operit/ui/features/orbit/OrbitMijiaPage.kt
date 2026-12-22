@@ -48,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -91,8 +92,6 @@ private const val ROOM = "room:"
 private const val REFRESH_MS = 30_000L
 
 /** A lamp that is on; dark ink on it stays readable in both themes. */
-private val LampOn = Color(0xFFF6BD45)
-private val LampInk = Color(0xFF3B2A00)
 
 /**
  * The user's Mi Home, laid out as Xiaomi's app: the rooms, the sums on top, all lights together, and
@@ -258,13 +257,15 @@ private fun HomePanel(orbit: OrbitProfile, panel: OrbitMijiaPanel, accounts: Lis
         else OrbitMijiaDeviceSheet(orbit, panel, tile, visible) { opened = null }
     }
     panel.asking?.let { asking ->
-        OrbitConfirmDialog(
-            title = stringResource(R.string.orbit_mijia_confirm_title),
-            message = asking.lines.joinToString("\n"),
-            confirmLabel = stringResource(R.string.orbit_mijia_confirm),
-            onDismiss = { panel.asking = null },
-            onConfirm = { panel.asking = null; asking.go() },
-        )
+        key(asking) {
+            OrbitConfirmDialog(
+                title = stringResource(R.string.orbit_mijia_confirm_title),
+                message = asking.lines.joinToString("\n"),
+                confirmLabel = stringResource(R.string.orbit_mijia_confirm),
+                onDismiss = { panel.answer(asking, false) },
+                onConfirm = { panel.answer(asking, true) },
+            )
+        }
     }
 }
 
@@ -486,15 +487,16 @@ private fun Lights(panel: OrbitMijiaPanel, lights: List<OrbitMijiaHome.Tile>, ro
     }
 }
 
-/** [button] opens a choice between all on and all off. */
+/** [button] opens a choice between on and off; by default of all lights. */
 @Composable
-private fun BothWays(onChoose: (Boolean) -> Unit, button: @Composable (open: () -> Unit) -> Unit) {
+internal fun BothWays(onChoose: (Boolean) -> Unit, on: Int = R.string.orbit_mijia_lights_turn_on, off: Int = R.string.orbit_mijia_lights_turn_off,
+    button: @Composable (open: () -> Unit) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         button { open = true }
         OrbitDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            listOf(true to R.string.orbit_mijia_lights_turn_on, false to R.string.orbit_mijia_lights_turn_off).forEach { (on, label) ->
-                DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { open = false; onChoose(on) })
+            listOf(true to on, false to off).forEach { (choice, label) ->
+                DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { open = false; onChoose(choice) })
             }
         }
     }
@@ -508,11 +510,11 @@ private fun LampDot(on: Boolean) = Box(
 
 /** The round switch of a card. */
 @Composable
-private fun RoundSwitch(on: Boolean, icon: String, label: String, lamp: Boolean, onChange: (Boolean) -> Unit) {
+internal fun RoundSwitch(on: Boolean, icon: String, label: String, lamp: Boolean, size: Int = 48, onChange: (Boolean) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val back by animateColorAsState(if (!on) colors.onSurface.copy(alpha = 0.08f) else if (lamp) LampOn else colors.primary, label = "switch")
     Box(
-        Modifier.size(48.dp).clip(CircleShape).background(back)
+        Modifier.size(size.dp).clip(CircleShape).background(back)
             .toggleable(on, role = Role.Switch, onValueChange = onChange).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
@@ -522,7 +524,7 @@ private fun RoundSwitch(on: Boolean, icon: String, label: String, lamp: Boolean,
 }
 
 @Composable
-private fun RoundButton(icon: String, label: String, onClick: () -> Unit) = Box(
+internal fun RoundButton(icon: String, label: String, onClick: () -> Unit) = Box(
     Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
         .clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label },
     contentAlignment = Alignment.Center,
@@ -647,6 +649,16 @@ internal fun mijiaState(context: Context, tile: OrbitMijiaHome.Tile, values: Map
     val parts = when {
         tile.light -> listOf(shown("brightness")?.let { text(R.string.orbit_mijia_brightness, it) })
         on == true -> listOf(shown("mode"), shown("target-temperature"), shown("electric-power"))
+        tile.kind == "router" -> listOf(
+            (tile.value("connected-device-number", values)?.second as? Number)?.let { text(R.string.orbit_mijia_peers_card, it.toInt()) },
+            tile.value("download-speed", values)?.let { (p, v) -> OrbitMijiaHome.bytes(p, v) }?.let { "↓ " + OrbitMijiaHome.size(it) + "/s" })
+        tile.kind == "nas" -> {
+            fun size(key: String) = tile.value(key, values)?.let { (p, v) -> OrbitMijiaHome.bytes(p, v) }?.let(OrbitMijiaHome::size)
+            val used = size("storage-used-space")
+            val all = size("storage-total-space")
+            listOf(if (used != null && all != null) text(R.string.orbit_mijia_space_card, used, all) else null)
+        }
+        tile.kind == "speaker" -> listOf(shown("playing-state"), shown("volume")?.let { text(R.string.orbit_mijia_volume, it) })
         else -> listOf(shown("contact-state"), shown("occupancy-status"), shown("motion-state"), shown("submersion-state"),
             shown("temperature"), shown("relative-humidity"), shown("pm2.5-density"), shown("status"), shown("illumination"))
     }.filterNotNull().filter { it.isNotBlank() }.take(2)
@@ -668,6 +680,8 @@ internal fun mijiaIcon(kind: String): String = when (kind) {
     "lock" -> "lock-keyhole"
     "camera", "video-doorbell" -> "cctv"
     "router", "repeater", "gateway" -> "router"
+    "nas" -> "hard-drive"
+    "remote-control" -> "circle-dot"
     "speaker" -> "speaker"
     "television", "tv-box" -> "tv"
     "washer", "dryer" -> "washing-machine"
