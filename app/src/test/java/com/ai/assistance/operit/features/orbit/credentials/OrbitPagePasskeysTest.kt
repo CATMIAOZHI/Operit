@@ -48,21 +48,6 @@ class OrbitPagePasskeysTest {
         }.verify(OrbitWebAuthn.unb64(response.getString("signature"))))
     }
 
-    @Test fun `a site is told whether the user was checked for this sign-in`() {
-        val create = JSONObject().put("challenge", "Yw").put("rp", JSONObject().put("name", "Example"))
-            .put("user", JSONObject().put("id", "dQ").put("name", "me")).toString()
-        val created = OrbitWebAuthn.create(create, "example.com", "https://example.com", null, null, emptySet())
-        val saved = entry("a").copy(secret = created.privateKey, passkey = created.passkey)
-        fun flags(checked: Boolean) = OrbitWebAuthn.unb64(
-            JSONObject(OrbitWebAuthn.assert("{\"challenge\":\"Yw\"}", saved, "https://example.com", null, null, checked))
-                .getJSONObject("response").getString("authenticatorData"))[32].toInt()
-        assertEquals(0x0d, flags(checked = true))
-        assertEquals(0x09, flags(checked = false))
-        assertTrue(OrbitWebAuthn.needsUserCheck("{\"userVerification\":\"required\"}"))
-        assertFalse(OrbitWebAuthn.needsUserCheck("{\"userVerification\":\"preferred\"}"))
-        assertFalse(OrbitWebAuthn.needsUserCheck("{}"))
-    }
-
     @Test fun `only the site's own and requested passkeys match`() {
         val all = listOf(entry("a", savedAt = 1), entry("b", savedAt = 2), entry("c", site = "other.com"))
         assertEquals(listOf("b", "a"), OrbitPagePasskeys.matching(all, "example.com", emptySet()).map { it.id })
@@ -75,12 +60,12 @@ class OrbitPagePasskeysTest {
         assertTrue(OrbitVault.usableByOrbit(entry("a", allowed = true)))
     }
 
-    private fun takes(orbit: String, chat: String, e: OrbitVault.Entry, now: Long, always: Boolean = false, confirm: Boolean = false) =
-        OrbitPasskeyGrants.take(orbit, chat, e, always, confirm, now)
+    private fun takes(orbit: String, chat: String, e: OrbitVault.Entry, now: Long, always: Boolean = false) =
+        OrbitPasskeyGrants.take(orbit, chat, e, always, now)
 
     @Test fun `a yes for one sign-in works once, for that chat and passkey and for a while`() {
         val e = entry("once")
-        val yes = OrbitPasskeyGrants.Taken.CONFIRMED
+        val yes = OrbitPasskeyGrants.Taken.SIGN
         val no = OrbitPasskeyGrants.Taken.NOT_PICKED
         OrbitPasskeyGrants.allowOnce("o1", "chat", e, now = 1_000)
         assertEquals(no, takes("o2", "chat", e, now = 1_000))
@@ -116,20 +101,14 @@ class OrbitPagePasskeysTest {
         assertNull(OrbitPasskeyGrants.picked("o3", "other task", listOf(a, b), now = 5))
     }
 
-    @Test fun `always allowed, each sign-in still takes a pick and a site can want the user`() {
+    @Test fun `always allowed, each sign-in still takes a pick of its own`() {
         val e = entry("always", allowed = true)
         OrbitPasskeyGrants.pick("o4", "chat", e, now = 1)
-        assertEquals(OrbitPasskeyGrants.Taken.STANDING, takes("o4", "chat", e, now = 1, always = true))
+        assertEquals(OrbitPasskeyGrants.Taken.SIGN, takes("o4", "chat", e, now = 1, always = true))
         assertEquals(OrbitPasskeyGrants.Taken.NOT_PICKED, takes("o4", "chat", e, now = 1, always = true))
-        // Refused for want of the user: the page cannot come back with a weaker request.
-        OrbitPasskeyGrants.pick("o4", "chat", e, now = 2)
-        assertEquals(OrbitPasskeyGrants.Taken.NEEDS_CONFIRMING, takes("o4", "chat", e, now = 2, always = true, confirm = true))
-        assertEquals(OrbitPasskeyGrants.Taken.NOT_PICKED, takes("o4", "chat", e, now = 2, always = true))
         OrbitPasskeyGrants.pick("o4", "chat", e, now = 3)
         OrbitPasskeyGrants.unpick("o4", "chat", e.site)
         assertEquals(OrbitPasskeyGrants.Taken.NOT_PICKED, takes("o4", "chat", e, now = 3, always = true))
-        OrbitPasskeyGrants.allowOnce("o4", "chat", e, now = 4)
-        assertEquals(OrbitPasskeyGrants.Taken.CONFIRMED, takes("o4", "chat", e, now = 4, always = true, confirm = true))
     }
 
     @Test fun `Orbit never signs in with another account than the one it picked`() {

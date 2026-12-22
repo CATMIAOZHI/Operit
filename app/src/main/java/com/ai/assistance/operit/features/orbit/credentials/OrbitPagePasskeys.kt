@@ -162,26 +162,18 @@ internal object OrbitPagePasskeys {
         }
         if (!stillWanted()) return refused(MOVED_ON)
         val always = OrbitVault.usableByOrbit(entry)
-        // Used up before signing. With a yes for one sign-in came the user's fingerprint or screen lock;
-        // a standing yes alone says nothing of them being here now.
-        val checked = when (OrbitPasskeyGrants.take(orbit.id, chatId, entry, always, OrbitWebAuthn.needsUserCheck(request))) {
-            OrbitPasskeyGrants.Taken.CONFIRMED -> true
-            OrbitPasskeyGrants.Taken.STANDING -> false
+        // Used up before signing, so each sign-in was meant by Orbit and a yes for one is never shared.
+        when (OrbitPasskeyGrants.take(orbit.id, chatId, entry, always)) {
+            OrbitPasskeyGrants.Taken.SIGN -> Unit
             OrbitPasskeyGrants.Taken.NOT_PICKED -> return refused("$site asked for a passkey again before you picked the account again; refused. " +
                 "If it still needs one, call orbit_vault use_passkey with credential_id ${entry.id} first")
             OrbitPasskeyGrants.Taken.NOT_ALLOWED -> return refused("$site: the user's permission for one passkey sign-in " +
                 "is already used; call orbit_vault use_passkey with credential_id ${entry.id} to ask again")
-            OrbitPasskeyGrants.Taken.NEEDS_CONFIRMING -> return refused("$site wants the user to confirm this sign-in themselves; refused. " +
-                "Call orbit_vault use_passkey with credential_id ${entry.id} and user_check=true; once they confirm, press the page's passkey button again")
         }
-        val signed = withContext(Dispatchers.Default) { OrbitWebAuthn.assert(request, entry, page.origin, null, null, checked) }
+        val signed = withContext(Dispatchers.Default) { OrbitWebAuthn.assert(request, entry, page.origin, null, null) }
         OrbitVaultUsage.record(context, orbit.id, entry, if (subagent) OrbitVaultUsage.SUBAGENT else OrbitVaultUsage.BROWSER)
         return ForOrbit(Answer.Done(signed), "$site was given the vault's passkey (credential_id ${entry.id})" +
-            when {
-                !always -> "; the user's permission was for this one sign-in and is now used"
-                checked -> ""
-                else -> ", without the user confirming it. If the site turns it down, call orbit_vault use_passkey with user_check=true and try again"
-            })
+            if (always) "" else "; the user's permission was for this one sign-in and is now used")
     }
 
     private const val MAX_LISTED = 5

@@ -293,7 +293,6 @@ private val PASSKEYS_SCRIPT = """
             var asked = options.publicKey;
             request = { challenge: encode(asked.challenge), allowCredentials: ids(asked.allowCredentials) };
             if (asked.rpId) request.rpId = String(asked.rpId);
-            if (asked.userVerification) request.userVerification = String(asked.userVerification);
         } catch (e) { return native(); }
         return run('get', request, options.signal, native);
     });

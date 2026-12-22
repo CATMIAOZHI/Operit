@@ -57,31 +57,26 @@ internal object OrbitPasskeyGrants {
         once.count { it.isFor(entry) && it.open(now) }
 
     enum class Taken {
-        /** Sign: the user confirmed this one. */
-        CONFIRMED,
-        /** Sign, on the user's standing yes alone. */
-        STANDING,
+        SIGN,
         /** The pick was already used by another request, or taken back. */
         NOT_PICKED,
         NOT_ALLOWED,
-        /** The site wants the user to confirm, and they have not. */
-        NEEDS_CONFIRMING,
     }
 
     /**
      * Settles one sign-in of [chatId] with [entry] in one step: its pick and the yes for one use are used up
      * together, so requests at the same time never share or split them, and each sign-in was meant by the
-     * chat. [always]: the user's standing yes; [confirm]: the site takes only a sign-in the user confirmed.
+     * chat. [always]: the user's standing yes.
      */
-    @Synchronized fun take(orbitId: String, chatId: String, entry: OrbitVault.Entry, always: Boolean, confirm: Boolean,
+    @Synchronized fun take(orbitId: String, chatId: String, entry: OrbitVault.Entry, always: Boolean,
         now: Long = System.currentTimeMillis()): Taken {
         if (!picks.removeAll { it.by(orbitId, chatId) && it.isFor(entry) && it.open(now) }) return Taken.NOT_PICKED
         if (allowedOnce(orbitId, chatId, entry, now)) {
             once.removeAll { it.by(orbitId, chatId) && it.isFor(entry) }
             changes.value++
-            return Taken.CONFIRMED
+            return Taken.SIGN
         }
-        return if (!always) Taken.NOT_ALLOWED else if (confirm) Taken.NEEDS_CONFIRMING else Taken.STANDING
+        return if (always) Taken.SIGN else Taken.NOT_ALLOWED
     }
 
     /** [chatId] means no account on [site] until it picks again or the user says yes. */
