@@ -59,7 +59,6 @@ internal object OrbitVaultTools {
             ToolParameterSchema("domain", description = "list：可选，只列这个网站的", required = false),
             ToolParameterSchema("credential_id", description = "request_update/fill/totp_code/show_totp/use_passkey/http_request/terminal/env/delete：保险箱条目编号（来自 list）。fill 验证码时可省略", required = false),
             ToolParameterSchema("field", description = "fill：username、password 或 totp_code", required = false),
-            ToolParameterSchema("user_check", description = "use_passkey：可选，默认 false。true：放卡片请用户验证身份、确认下一次登录；浏览器返回的 Passkey 一行叫你用时才用", required = false),
             ToolParameterSchema("ref", description = "fill：浏览器快照里输入框的 ref；填 totp_code 时可省略，自动找验证码输入框", required = false),
             ToolParameterSchema("submit", description = "fill：填完后是否按回车，默认 false", required = false),
             ToolParameterSchema("url", description = "http_request：https 地址，主机必须在这个密钥的 api_hosts 里", required = false),
@@ -86,7 +85,7 @@ internal object OrbitVaultTools {
     · 删除两步验证：delete 会放一张确认卡片，用户确认了才删，你不会收到结果。删之前提醒用户先在网站上关掉或换绑两步验证。
     · 你永远拿不到两步验证的密钥本身；验证码只在当下用，不要存进记忆或文件。短信、邮件验证码不归这里管。
   - 登录：先用浏览器打开该网站的登录页、拿快照，再用 fill 把用户名或密码填进对应输入框。只能填到同一网站的 https 页面。
-  - 通行密钥（passkey，list 里 kind=passkey）：网站支持用通行密钥登录、list 里又有这个网站的，每次登录都先调 use_passkey 加 credential_id 选好账号，再在当前标签页点“用通行密钥登录”，App 会自动完成签名，不用填任何东西。带 needs_user_permission 的，use_passkey 会放一张批准卡片：用户可以只允许这一次（30 分钟内、一次登录），也可以始终允许；放完就结束这一轮，同意后你会收到隐藏通知，再去点网页上的按钮。只允许一次的用完就没了，下次登录要再请求。始终允许的平时直接用，但有的网站要用户本人确认这次登录，Passkey 一行会说，这时再调 use_passkey 并加 user_check=true。网页要通行密钥时发生了什么，看浏览器返回里的 Passkey 一行。你不能创建通行密钥：网站提示创建、用户也想要时，用 orbit_browser_handoff 请用户自己点，创建后默认存进保险箱；用户没提就跳过。
+  - 通行密钥（passkey，list 里 kind=passkey）：网站支持用通行密钥登录、list 里又有这个网站的，每次登录都先调 use_passkey 加 credential_id 选好账号，再在当前标签页点“用通行密钥登录”，App 会自动完成签名，不用填任何东西。带 needs_user_permission 的，use_passkey 会放一张批准卡片：用户可以只允许这一次（30 分钟内、一次登录），也可以始终允许；放完就结束这一轮，同意后你会收到隐藏通知，再去点网页上的按钮。只允许一次的用完就没了，下次登录要再请求；始终允许的不用再问。网页要通行密钥时发生了什么，看浏览器返回里的 Passkey 一行。你不能创建通行密钥：网站提示创建、用户也想要时，用 orbit_browser_handoff 请用户自己点，创建后默认存进保险箱；用户没提就跳过。
   - list 里带 needs_user_permission 的登录或两步验证是用户自己存的（自己添加、导入，或在别的 App 里登录时存的）。第一次用它 fill、totp_code 或 env，会自动在聊天里放一张批准卡片并返回，不会填；这时结束这一轮，简单说一句“要你点一下同意”。用户验证指纹同意后你会收到隐藏通知，再调一次就行，以后不用再问。用户拒绝就别再要，换别的办法或请用户自己登录（验证码可以用 show_totp 让用户自己看，这个不用批准）。你自己通过卡片存的密码和两步验证不用批准。
   - API：用 http_request，宿主会把密钥加到请求里，只发往存密钥时登记的主机，返回里的密钥会被打码。
   - 终端里用 API 密钥（脚本、curl、python）：先 terminal 拿这个密钥的替身值（surrogate）和本机代理地址。脚本把替身值放在密钥原本的位置：Authorization 头、Basic 认证的“用户名:密钥”（比如 curl -u 'api:<替身值>'）、自定义头、查询参数或网址路径（比如 Telegram 的 /bot<替身值>/sendMessage），再把请求地址里的 https:// 换成代理地址，比如 https://api.github.com/user 改成 <proxy_base>api.github.com/user。代理核对替身值和主机，只在请求发出的那一刻换成真密钥，返回里的密钥会被打码。替身值不是密钥，可以写进脚本；密钥重新保存或删除后它就失效，代理地址在 App 重启后也可能变，连不上或提示过期就再调一次 terminal。只支持 API 密钥，登录密码不能在终端用。
@@ -130,13 +129,7 @@ internal object OrbitVaultTools {
                 val totp = e.kind == OrbitVault.TOTP
                 val passkey = e.kind == OrbitVault.PASSKEY
                 val what = if (totp) "two-step key" else if (passkey) "passkey" else "login"
-                // Always allowed already, but the next sign-in is to be confirmed by the user themselves.
-                val confirmOnly = passkey && OrbitVault.usableByOrbit(e)
                 val again = if (totp) "totp_code" else if (passkey) "use_passkey" else "fill or env"
-                if (confirmOnly && !inUserChat()) error("The user has to confirm this passkey sign-in to ${e.site}, and only the chat with " +
-                    "the user can ask. " + if (inSubagent()) "Stop here and put at the top of your final result that the main agent has to sign " +
-                    "in there itself: use_passkey with credential_id ${e.id} and user_check=true, then the page's passkey button in its own browser page."
-                    else "Tell the user there.")
                 if (!inUserChat()) error(if (inSubagent()) "The user saved this $what for ${e.site} themselves and has not " +
                     "let Orbit use it yet; a subagent cannot ask. Stop here and put at the top of your final result that " +
                     "credential_id ${e.id} (${e.site}) needs the user's OK: the main agent calls $again with it in the " +
@@ -148,10 +141,7 @@ internal object OrbitVaultTools {
                 val approval = com.ai.assistance.operit.features.orbit.OrbitVaultAllow.ask(context, orbit, caller!!, e)
                 return JSONObject().put("approval_id", approval.id).put("state", approval.state)
                     .put("needs_user_permission", true)
-                    .put("note", if (confirmOnly) "A card asking the user to confirm this sign-in is now in the chat. " +
-                        "End this turn now with one short line. When they confirm you get a hidden note; then press the page's passkey " +
-                        "sign-in button again within 30 minutes."
-                        else if (passkey) "This passkey is the user's, so using it needs their OK. An approval card is now " +
+                    .put("note", if (passkey) "This passkey is the user's, so using it needs their OK. An approval card is now " +
                         "in the chat, where they allow it for one sign-in or always. End this turn now with one short line. " +
                         "When they allow it you get a hidden note; then press the page's passkey sign-in button (again), within " +
                         "30 minutes if it was for one sign-in."
@@ -432,8 +422,7 @@ internal object OrbitVaultTools {
                     check(e.kind == OrbitVault.PASSKEY) { "use_passkey only works with a saved passkey (kind passkey); see list" }
                     val chat = checkNotNull(caller) { "This is not an Orbit chat" }
                     val always = OrbitVault.usableByOrbit(e)
-                    val confirmed = com.ai.assistance.operit.features.orbit.OrbitPasskeyGrants.allowedOnce(orbit.id, chat, e)
-                    if (!confirmed && (!always || arg("user_check").equals("true", ignoreCase = true))) {
+                    if (!always && !com.ai.assistance.operit.features.orbit.OrbitPasskeyGrants.allowedOnce(orbit.id, chat, e)) {
                         // Nothing is signed in with there until the user says yes, which picks this account.
                         com.ai.assistance.operit.features.orbit.OrbitPasskeyGrants.unpick(orbit.id, chat, e.site)
                         return@runBlockingIoPreservingToolRuntimeContext ToolResult(NAME, true, StringResultData(askToUse(e).toString()))

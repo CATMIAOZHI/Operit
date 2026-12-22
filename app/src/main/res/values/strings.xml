@@ -10621,7 +10621,7 @@
     <string name="orbit_vault_passkey">通行密钥</string>
     <string name="orbit_vault_passkey_value">已保存，密钥不会显示出来</string>
     <string name="orbit_vault_passkey_note">你自己登录时，每次都要验证是你本人。没打开上面的开关时，%1$s 要用会先问你，可以只允许一次。</string>
-    <string name="orbit_vault_orbit_allowed_desc_passkey">打开后，%1$s 通常可以直接用它登录，网站会当作是你在操作。有时仍需你确认</string>
+    <string name="orbit_vault_orbit_allowed_desc_passkey">打开后，%1$s 可以代表你直接登录，不用再问你。网站会当作你本人已验证</string>
     <string name="orbit_vault_allowed_once">已允许登录一次</string>
     <string name="orbit_vault_allowed_once_desc">%1$s 用过一次，或批准满 30 分钟后失效</string>
     <string name="orbit_vault_allowed_once_revoke">撤销</string>
@@ -10630,9 +10630,7 @@
     <string name="orbit_vault_allowed_several_revoke">全部撤销</string>
     <string name="orbit_vault_orbit_allowed_check_passkey">允许 %1$s 使用这个通行密钥</string>
     <string name="orbit_vault_allow_title_passkey">让 %1$s 用你的 %2$s 通行密钥</string>
-    <string name="orbit_vault_allow_detail_passkey">网站：%1$s\n账号：%2$s\n始终允许后通常直接登录，网站会当作是你在操作，有时仍需你确认</string>
-    <string name="orbit_vault_allow_title_passkey_check">%1$s 登录 %2$s 需要你确认</string>
-    <string name="orbit_vault_allow_detail_passkey_check">网站：%1$s\n账号：%2$s\n请验证身份，确认这次登录。30 分钟内能用一次</string>
+    <string name="orbit_vault_allow_detail_passkey">网站：%1$s\n账号：%2$s\n始终允许后不再问你，网站会当作你本人已验证。可在保险箱里关掉</string>
     <string name="orbit_vault_allow_done_passkey">已允许 %1$s 一直使用这个通行密钥</string>
     <string name="orbit_vault_allow_done_passkey_once">已允许 %1$s 用这个通行密钥登录一次，30 分钟内有效</string>
     <string name="orbit_vault_allow_changed_passkey">没有生效：这个通行密钥在请求发出后被删掉了，需要重新请求</string>
