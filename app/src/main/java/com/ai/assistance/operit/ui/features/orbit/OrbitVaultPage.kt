@@ -662,22 +662,27 @@ internal fun EntryIcon(entry: OrbitVault.Entry, size: androidx.compose.ui.unit.D
     // The name is next to it, so it is not read out.
     Box(Modifier.size(size).clip(CircleShape).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
         val shown = bitmap
-        if (shown == null) {
-            TotpBadge(entry.site, size)
-        } else {
-            val image = remember(shown) { shown.asImageBitmap() }
-            // An app-style icon with its own background fills the circle; a bare logo sits on white,
-            // which sites draw it for, in the dark theme too.
-            val fills = remember(shown) {
-                val right = shown.width - 1
-                val bottom = shown.height - 1
-                shown.width >= 96 && shown.width == shown.height &&
-                    listOf(0 to 0, right to 0, 0 to bottom, right to bottom).all { (x, y) -> shown.getPixel(x, y) ushr 24 == 255 }
-            }
-            Box(Modifier.size(size).background(androidx.compose.ui.graphics.Color.White), contentAlignment = Alignment.Center) {
-                Image(image, contentDescription = null, modifier = Modifier.size(if (fills) size else size * 0.6f))
-            }
-        }
+        if (shown == null) TotpBadge(entry.site, size) else SiteIconImage(shown, size)
+    }
+}
+
+/** A website's own icon in a circle. */
+@Composable
+internal fun SiteIconImage(icon: android.graphics.Bitmap, size: androidx.compose.ui.unit.Dp) {
+    val image = remember(icon) { icon.asImageBitmap() }
+    // An app-style icon with its own background fills the circle; a bare logo sits on white,
+    // which sites draw it for, in the dark theme too.
+    val fills = remember(icon) {
+        val right = icon.width - 1
+        val bottom = icon.height - 1
+        icon.width >= 96 && icon.width == icon.height &&
+            listOf(0 to 0, right to 0, 0 to bottom, right to bottom).all { (x, y) -> icon.getPixel(x, y) ushr 24 == 255 }
+    }
+    Box(
+        Modifier.size(size).clip(CircleShape).background(androidx.compose.ui.graphics.Color.White),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(image, contentDescription = null, modifier = Modifier.size(if (fills) size else size * 0.6f))
     }
 }
 

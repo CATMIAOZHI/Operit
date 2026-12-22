@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,12 +36,31 @@ internal fun WebSessionTabSheet(
     onSelectTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
     onNewTab: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Which of the two groups shows; null when there are no private tabs to switch to. */
+    incognito: Boolean? = null,
+    regularCount: Int = 0,
+    incognitoCount: Int = 0,
+    onShowIncognito: (Boolean) -> Unit = {},
 ) {
     WebSessionSheetScaffold(
         title = stringResource(R.string.web_session_tabs),
         modifier = modifier
     ) {
+        if (incognito != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = !incognito,
+                    onClick = { if (incognito) onShowIncognito(false) },
+                    label = { Text(stringResource(R.string.web_session_tabs_regular, regularCount)) },
+                )
+                FilterChip(
+                    selected = incognito,
+                    onClick = { if (!incognito) onShowIncognito(true) },
+                    label = { Text(stringResource(R.string.web_session_tabs_incognito, incognitoCount)) },
+                )
+            }
+        }
         if (tabs.isEmpty()) {
             WebSessionEmptyState(
                 icon = Icons.Filled.Add,
@@ -49,7 +69,8 @@ internal fun WebSessionTabSheet(
             )
         } else {
             LazyColumn(
-                modifier = Modifier.fillMaxWidth(),
+                // Leaves room for the button below, however many tabs there are.
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = PaddingValues(vertical = 2.dp)
             ) {
@@ -111,14 +132,15 @@ internal fun WebSessionTabSheet(
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 }
+                                val blank = isBlankPage(tab.url)
                                 Text(
-                                    text = tab.title,
+                                    text = if (blank) stringResource(R.string.web_session_blank_tab) else tab.title,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.Medium
                                 )
-                                Text(
+                                if (!blank) Text(
                                     text = tab.url,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,

@@ -161,6 +161,8 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
         internal val lastActiveByTask = ConcurrentHashMap<String, String>()
         /** The user's own tab last in front, per login set; opening their window again goes back to it. */
         internal val lastOwnByProfile = ConcurrentHashMap<String, String>()
+        /** The login set the user's window had before it went to private tabs, to go back to. */
+        @Volatile internal var regularOwnProfile: String = BrowserProfiles.MAIN
         /** Virtual tab id projected while the user's blank own start page has not initialized the engine yet. */
         internal const val PENDING_OWN_TAB_ID = "__pending_own_blank_tab__"
         /** User's own window opened on a blank start page before initializing the browser engine. Main thread. */
@@ -192,7 +194,7 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
                 field = value
                 value?.let { id -> sessions[id]?.let { lastActiveByProfile[it.profileName] = id } }
             }
-        @Volatile internal var desktopModeEnabled: Boolean = true
+        @Volatile internal var desktopModeEnabled: Boolean = false
         @Volatile internal var desktopModeInitialized: Boolean = false
         @Volatile internal var pendingExternalOpenRequest: PendingExternalOpenRequest? = null
         /** Tabs whose page process died, newest last, so they can be reopened instead of silently lost. */
@@ -309,6 +311,9 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
         @Volatile var viewportWidthPx: Int? = null
         @Volatile var viewportHeightPx: Int? = null
         @Volatile var hasExplicitViewportSize: Boolean = false
+        /** The page zoom from the browser settings, and the script that gives it to new pages. Main thread. */
+        var zoomPercent: Int = 100
+        var zoomScript: com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserScriptHandle? = null
         @Volatile var lastSnapshot: BrowserSnapshot? = null
         /** The newest snapshot whose Page ID a browser:act already used; each is used once. */
         @Volatile var actUsedGeneration: Long = 0L

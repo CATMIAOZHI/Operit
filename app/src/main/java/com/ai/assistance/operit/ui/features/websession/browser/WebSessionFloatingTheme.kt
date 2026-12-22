@@ -3,11 +3,16 @@ package com.ai.assistance.operit.ui.features.websession.browser
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import com.ai.assistance.operit.data.model.SerializableColorScheme
 import com.ai.assistance.operit.data.model.SerializableTypography
@@ -99,6 +104,23 @@ private object FloatingThemeStore {
 internal suspend fun warmFloatingThemeBriefly(context: Context, maxWaitMs: Long = 30L) {
     val job = FloatingThemeStore.warmAsync(context.applicationContext)
     withTimeoutOrNull(maxWaitMs) { job.await() }
+}
+
+/** Private tabs show in dark colours, whatever the app's are, so they are never taken for the others. */
+@Composable
+internal fun BrowserIncognitoTheme(incognito: Boolean, content: @Composable () -> Unit) {
+    val dark = remember { darkColorScheme() }
+    // Always the same wrappers: going private and back keeps the page's view.
+    MaterialTheme(
+        colorScheme = if (incognito) dark else MaterialTheme.colorScheme,
+        shapes = MaterialTheme.shapes,
+        typography = MaterialTheme.typography,
+    ) {
+        CompositionLocalProvider(
+            LocalContentColor provides if (incognito) dark.onBackground else LocalContentColor.current,
+            content = content,
+        )
+    }
 }
 
 @Composable

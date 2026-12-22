@@ -684,10 +684,6 @@ internal object OrbitBrowserWatch {
                 browser.ensureSessionAttachedOnMain(session.id, explicit = true)
                 browser.ensureOverlayOnMain(app, initialExpanded = true)
                 browser.setExpandedOnMain(true)
-                // A blank tab opens ready to type an address or a search.
-                if (session.currentUrl.isNullOrBlank() || session.currentUrl == "about:blank") {
-                    StandardBrowserSessionTools.browserHost?.startUrlEditing()
-                }
             } }
         }
     }

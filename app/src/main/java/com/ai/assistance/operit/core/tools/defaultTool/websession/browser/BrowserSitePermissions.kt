@@ -67,9 +67,13 @@ internal object BrowserSitePermissions {
         return "$scheme://$host" + (port?.let { ":$it" } ?: "")
     }
 
+    /** Private tabs' answers: never written down. */
+    private val incognito = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
     private fun key(profile: String, origin: String, kind: String) = "$profile\u0001$origin\u0001$kind"
 
     fun decision(context: Context, profile: String, origin: String, kind: String): Boolean? {
+        if (profile == BrowserProfiles.INCOGNITO) return incognito[key(profile, origin, kind)]
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return when (prefs.getString(key(profile, origin, kind), null)) {
             ALLOWED -> true
@@ -80,8 +84,14 @@ internal object BrowserSitePermissions {
 
     /** [allow] null forgets the answer; kind "all" covers every kind. Allow only on the user's word. */
     fun set(context: Context, profile: String, origin: String, kind: String, allow: Boolean?) {
-        val editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
         val kinds = if (kind == "all") KINDS else listOf(kind)
+        if (profile == BrowserProfiles.INCOGNITO) {
+            kinds.forEach { k ->
+                if (allow == null) incognito.remove(key(profile, origin, k)) else incognito[key(profile, origin, k)] = allow
+            }
+            return
+        }
+        val editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
         kinds.forEach { k ->
             if (allow == null) {
                 editor.remove(key(profile, origin, k))
@@ -105,6 +115,7 @@ internal object BrowserSitePermissions {
 
     /** Drops every saved answer of a deleted Orbit's profile. */
     fun clearProfile(context: Context, profile: String) {
+        if (profile == BrowserProfiles.INCOGNITO) return incognito.clear()
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val editor = prefs.edit()
         prefs.all.keys.filter { it.startsWith("$profile\u0001") }.forEach(editor::remove)

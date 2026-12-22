@@ -16,4 +16,108 @@
     <string name="web_session_desktop_site">Desktop site</string>
     <string name="web_session_desktop_site_desc">Show pages as they look on a computer</string>
     <string name="web_session_scripts_short">Scripts</string>
+
+    <!-- New tab page -->
+    <string name="web_session_home_name">Orbit Browser</string>
+    <string name="web_session_home_continue">Recently viewed</string>
+    <string name="web_session_home_all">All</string>
+    <string name="web_session_home_edit">Edit sites</string>
+    <string name="web_session_home_edit_hint">Tap a site to take it off this page</string>
+    <string name="web_session_home_edit_done">Done</string>
+    <string name="web_session_home_remove">Remove %1$s</string>
+    <string name="web_session_home_add">Add site</string>
+    <string name="web_session_home_add_url">Address</string>
+    <string name="web_session_home_add_name">Name (optional)</string>
+    <string name="web_session_home_add_save">Add to new tab page</string>
+    <string name="web_session_incognito">Incognito</string>
+    <string name="web_session_incognito_short">Incognito</string>
+    <string name="web_session_incognito_failed">The incognito page could not open. Try again.</string>
+    <string name="web_session_incognito_note_title">Pages you view here leave no record</string>
+    <string name="web_session_incognito_note">Nothing goes into your history. Closing all incognito tabs also clears their sign-ins and site data.\n\nDownloaded files and bookmarks stay. The sites you visit and your network provider may still see your visits.</string>
+
+    <!-- Menu -->
+    <string name="web_session_find">Find in page</string>
+    <string name="web_session_find_short">Find</string>
+    <string name="web_session_find_none">Not found</string>
+    <string name="web_session_find_previous">Previous</string>
+    <string name="web_session_find_next">Next</string>
+    <string name="web_session_find_close">Close find</string>
+    <string name="web_session_share">Share</string>
+    <string name="web_session_copy_link">Copy link</string>
+    <string name="web_session_link_copied">Link copied</string>
+    <string name="web_session_add_to_home">Pin</string>
+    <string name="web_session_tabs_regular">Tabs %1$d</string>
+    <string name="web_session_blank_tab">New tab page</string>
+    <string name="web_session_tabs_incognito">Incognito %1$d</string>
+
+    <!-- Settings -->
+    <string name="web_session_settings">Browser settings</string>
+    <string name="web_session_settings_search_group">Search</string>
+    <string name="web_session_settings_engine">Search engine</string>
+    <string name="web_session_settings_privacy_group">Privacy and security</string>
+    <string name="web_session_settings_clear">Clear browsing data</string>
+    <string name="web_session_settings_clear_desc">History, cache, sign-ins</string>
+    <string name="web_session_settings_sites">Site data and permissions</string>
+    <string name="web_session_settings_sites_desc">See what each site keeps and may use</string>
+    <string name="web_session_settings_ads">Block ads</string>
+    <string name="web_session_settings_ads_desc">Keep common ads out of pages</string>
+    <string name="web_session_settings_ads_ready">On. Reload a page to see it work.</string>
+    <string name="web_session_settings_ads_loading">Downloading the blocking rules…</string>
+    <string name="web_session_settings_ads_failed">The blocking rules could not be downloaded. Check the network, then turn this on again.</string>
+    <string name="web_session_settings_autoplay">Stop autoplay</string>
+    <string name="web_session_settings_autoplay_desc">Video and sound play only after you tap the page</string>
+    <string name="web_session_settings_look_group">Page display</string>
+    <string name="web_session_settings_dark">Dark pages</string>
+    <string name="web_session_settings_dark_desc">Show light pages in dark colors; a few sites stay light</string>
+    <string name="web_session_settings_dark_off">Off</string>
+    <string name="web_session_settings_dark_on">On</string>
+    <string name="web_session_settings_dark_system">System</string>
+    <string name="web_session_settings_zoom">Page zoom</string>
+    <string name="web_session_settings_zoom_out">Zoom out</string>
+    <string name="web_session_settings_zoom_in">Zoom in</string>
+    <string name="web_session_settings_more_group">More</string>
+    <string name="web_session_settings_javascript">JavaScript</string>
+    <string name="web_session_settings_javascript_desc">Many pages stop working without it</string>
+    <string name="web_session_settings_scripts">Userscripts</string>
+    <string name="web_session_settings_scripts_desc">Install and manage scripts that add to pages</string>
+    <string name="web_session_settings_scripts_incognito">Scripts do not run in incognito tabs</string>
+    <string name="web_session_settings_reset">Restore defaults</string>
+    <string name="web_session_settings_reset_confirm">Tap again to restore</string>
+    <string name="web_session_settings_reset_desc">Sites on the new tab page and browsing data stay</string>
+    <string name="web_session_settings_engine_version">Browser engine</string>
+    <string name="web_session_settings_scope_note">Page display and blocking apply only to pages you open yourself. Pages Orbit works on are not affected.</string>
+    <string name="web_session_settings_regular_note">This is the data of your regular tabs. Incognito data clears itself once all incognito tabs are closed.</string>
+
+    <string name="web_session_engine_bing">Bing</string>
+    <string name="web_session_engine_google">Google</string>
+    <string name="web_session_engine_baidu">Baidu</string>
+    <string name="web_session_engine_sogou">Sogou</string>
+    <string name="web_session_engine_duckduckgo">DuckDuckGo</string>
+    <string name="web_session_engine_custom">Custom</string>
+    <string name="web_session_engine_custom_address">Search address</string>
+    <string name="web_session_engine_custom_hint" formatted="false">Put %s where the words go, such as https://example.com/search?q=%s</string>
+
+    <string name="web_session_clear_history_desc">The list of pages you viewed</string>
+    <string name="web_session_clear_cache">Cached images and files</string>
+    <string name="web_session_clear_cache_desc">Frees space; pages open a little slower next time</string>
+    <string name="web_session_clear_site_data">Sign-ins and site data</string>
+    <string name="web_session_clear_site_data_desc">Signs you out of every site</string>
+    <string name="web_session_clear_site_data_orbit_desc">Signs you out of every site; Orbit has to sign in again too</string>
+    <string name="web_session_clear_permissions">Site permissions</string>
+    <string name="web_session_clear_permissions_desc">Sites ask again before using the camera, location and more</string>
+    <string name="web_session_clear_action">Clear</string>
+    <string name="web_session_clear_working">Clearing…</string>
+    <string name="web_session_clear_done">Cleared</string>
+    <string name="web_session_clear_failed">Some data could not be cleared. Try again.</string>
+
+    <string name="web_session_sites_none">No site has kept any data yet</string>
+    <string name="web_session_sites_failed">Site data could not be read</string>
+    <string name="web_session_sites_retry">Retry</string>
+    <string name="web_session_sites_cookies">%1$d cookies</string>
+    <string name="web_session_sites_permissions">%1$d permissions</string>
+    <string name="web_session_sites_allowed">%1$s: allowed</string>
+    <string name="web_session_sites_blocked">%1$s: not allowed</string>
+    <string name="web_session_sites_forget">Reset permissions</string>
+    <string name="web_session_sites_clear">Clear data</string>
+    <string name="web_session_sites_clear_desc">This signs you out of the site</string>
 </resources>

@@ -43,9 +43,24 @@ internal interface BrowserEngine {
     /** Signs [profileName] out of every site: its cookies and site storage. [onDone] gets whether it worked. */
     fun clearLogins(profileName: String, onDone: (Boolean) -> Unit)
 
+    /** What each site keeps in [profileName]: its storage and cookies. */
+    fun listSiteData(profileName: String, onDone: (List<BrowserSiteData>) -> Unit)
+
+    /** Deletes what [site] (as [listSiteData] names it) keeps in [profileName], its sign-in included. */
+    fun clearSiteData(profileName: String, site: String, onDone: () -> Unit)
+
+    /** Empties [profileName]'s cache of page files; sign-ins stay. */
+    fun clearCache(context: Context, profileName: String, onDone: () -> Unit)
+
+    /** Takes the ad rules in [file]; how many it understood. Off the main thread. */
+    fun loadAdBlockRules(file: java.io.File): Int
+
     /** Deletes [profileName]'s data now, or at the next start when the engine still holds it. */
     fun deleteProfile(profileName: String)
 }
+
+/** What one site keeps in a login set. */
+internal data class BrowserSiteData(val site: String, val storageBytes: Long, val cookies: Long)
 
 internal object BrowserEngines {
     /** The engine built into this version, or null when tabs use the system WebView. */

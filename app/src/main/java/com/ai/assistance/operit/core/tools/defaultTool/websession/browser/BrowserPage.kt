@@ -81,6 +81,17 @@ internal interface BrowserPage {
      */
     fun captureVisible(): Bitmap?
 
+    /** Shows pages as [look] says. Main thread. */
+    fun applyLook(look: BrowserPageLook)
+
+    /**
+     * Marks [text] in the page and goes to a match; [next] false starts the search. The matches
+     * come to [onFind] as the current one (from 1) and how many there are.
+     */
+    fun find(text: String, forward: Boolean, next: Boolean)
+    fun stopFinding()
+    var onFind: ((current: Int, total: Int) -> Unit)?
+
     fun onPause()
     fun onResume()
     fun destroy()
@@ -176,6 +187,23 @@ internal class WebViewBrowserPage(val webView: WebView) : BrowserPage {
         webView.draw(android.graphics.Canvas(bitmap))
         return bitmap
     }
+
+    @android.annotation.SuppressLint("SetJavaScriptEnabled")
+    override fun applyLook(look: BrowserPageLook) {
+        webView.settings.javaScriptEnabled = look.javaScript
+    }
+
+    override fun find(text: String, forward: Boolean, next: Boolean) {
+        if (next) webView.findNext(forward) else webView.findAllAsync(text)
+    }
+    override fun stopFinding() = webView.clearMatches()
+    override var onFind: ((current: Int, total: Int) -> Unit)? = null
+        set(value) {
+            field = value
+            webView.setFindListener(value?.let { told ->
+                WebView.FindListener { current, total, _ -> told(if (total == 0) 0 else current + 1, total) }
+            })
+        }
 
     override fun onPause() = webView.onPause()
     override fun onResume() = webView.onResume()

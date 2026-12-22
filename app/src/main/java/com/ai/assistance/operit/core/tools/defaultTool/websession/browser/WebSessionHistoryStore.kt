@@ -59,7 +59,7 @@ internal class WebSessionHistoryStore private constructor(private val context: C
 
     val desktopModeFlow: Flow<Boolean> =
         context.webSessionHistoryDataStore.data.map { preferences ->
-            preferences[KEY_DESKTOP_MODE] ?: true
+            preferences[KEY_DESKTOP_MODE] ?: false
         }
 
     suspend fun recordVisit(url: String, title: String, isReload: Boolean) {
