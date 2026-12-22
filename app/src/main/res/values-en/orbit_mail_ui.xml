@@ -138,4 +138,89 @@
     <string name="orbit_connectors_mijia_qr_image">Xiaomi sign-in QR code</string>
     <string name="orbit_connectors_mijia_qr_failed">The QR code could not be made; hide it and sign in on this phone</string>
     <string name="orbit_connectors_mijia_unfinished">The Xiaomi sign-in did not finish; try again</string>
+    <string name="orbit_mijia_title">Mi Home</string>
+    <string name="orbit_mijia_open_page">Open the Mi Home page</string>
+    <string name="orbit_mijia_connect_title">Mi Home is not connected</string>
+    <string name="orbit_mijia_connect_text">Sign in with your Xiaomi account to see and control your devices here.</string>
+    <string name="orbit_mijia_connect">Connect Mi Home</string>
+    <string name="orbit_mijia_relogin_title">The Mi Home sign-in ran out</string>
+    <string name="orbit_mijia_relogin_text">Sign in to %1$s again to go on.</string>
+    <string name="orbit_mijia_relogin">Sign in again</string>
+    <string name="orbit_mijia_refresh">Refresh</string>
+    <string name="orbit_mijia_retry">Try again</string>
+    <string name="orbit_mijia_choose_home">Switch home</string>
+    <string name="orbit_mijia_shared">Shared with you</string>
+    <string name="orbit_mijia_shared_unread">Devices shared with you one by one could not be read; refresh to try again</string>
+    <string name="orbit_mijia_stale">Not refreshed; this is how things were before. %1$s</string>
+    <string name="orbit_mijia_tab_scenes">Scenes</string>
+    <string name="orbit_mijia_tab_all">All</string>
+    <string name="orbit_mijia_no_room">No room</string>
+    <string name="orbit_mijia_no_devices">No devices here yet</string>
+    <string name="orbit_mijia_no_scenes">No manual scenes yet; add one in the Mi Home app first</string>
+    <string name="orbit_mijia_run_scene">Run</string>
+    <string name="orbit_mijia_scene_ask">Run the scene \"%2$s\" in \"%1$s\". Every device in it will act, which may include locks or cameras.</string>
+    <string name="orbit_mijia_scene_done">Ran \"%1$s\"</string>
+    <string name="orbit_mijia_sum_lights">Lights on %1$d</string>
+    <string name="orbit_mijia_sum_curtains_shut">Curtains shut</string>
+    <string name="orbit_mijia_sum_curtains">Open curtains %1$d</string>
+    <string name="orbit_mijia_sum_running">Running %1$d</string>
+    <string name="orbit_mijia_lights">Lights</string>
+    <string name="orbit_mijia_lights_off">All off</string>
+    <string name="orbit_mijia_lights_unknown">State unknown: %1$d</string>
+    <string name="orbit_mijia_unknown">State unknown</string>
+    <string name="orbit_mijia_unknown_open">%1$s: state unknown, open to see</string>
+    <string name="orbit_mijia_unknown_choose">%1$s: state unknown, choose on or off</string>
+    <string name="orbit_mijia_lights_turn_on">Turn all on</string>
+    <string name="orbit_mijia_lights_turn_off">Turn all off</string>
+    <string name="orbit_mijia_reading">Reading…</string>
+    <string name="orbit_mijia_use_account">Use %1$s instead</string>
+    <string name="orbit_mijia_lights_rooms">Rooms lit: %1$d</string>
+    <string name="orbit_mijia_lights_all">All lights</string>
+    <string name="orbit_mijia_lights_room">Lights in %1$s</string>
+    <string name="orbit_mijia_offline">Offline</string>
+    <string name="orbit_mijia_on">On</string>
+    <string name="orbit_mijia_off">Off</string>
+    <string name="orbit_mijia_yes">Yes</string>
+    <string name="orbit_mijia_no">No</string>
+    <string name="orbit_mijia_brightness">Brightness %1$s</string>
+    <string name="orbit_mijia_opened">%1$d%% open</string>
+    <string name="orbit_mijia_opening">Opening</string>
+    <string name="orbit_mijia_closing">Closing</string>
+    <string name="orbit_mijia_contact_open">Open</string>
+    <string name="orbit_mijia_contact_shut">Closed</string>
+    <string name="orbit_mijia_someone">Someone there</string>
+    <string name="orbit_mijia_no_one">No one there</string>
+    <string name="orbit_mijia_motion">Motion</string>
+    <string name="orbit_mijia_still">No motion</string>
+    <string name="orbit_mijia_wet">Water found</string>
+    <string name="orbit_mijia_dry">Dry</string>
+    <string name="orbit_mijia_open_curtain">Open %1$s</string>
+    <string name="orbit_mijia_close_curtain">Close %1$s</string>
+    <string name="orbit_mijia_details">See and set</string>
+    <string name="orbit_mijia_confirm_title">Do this?</string>
+    <string name="orbit_mijia_confirm">Yes, do it</string>
+    <string name="orbit_mijia_sent">Sent to the device</string>
+    <string name="orbit_mijia_detail_offline">The device is offline and cannot be controlled now</string>
+    <string name="orbit_mijia_detail_unknown">What this device can do could not be read; for now, control it in the Mi Home app</string>
+    <string name="orbit_mijia_detail_empty">This device has nothing to see or control here</string>
+    <string name="orbit_mijia_detail_unread">The latest state could not be read; trying again shortly</string>
+    <string name="orbit_mijia_more">Show more functions</string>
+    <string name="orbit_mijia_less">Show fewer functions</string>
+    <string name="orbit_mijia_ask_orbit">Some functions need more details; just tell %1$s in the chat</string>
+    <string name="orbit_mijia_choose">Choose</string>
+    <string name="orbit_mijia_err_offline">The device is offline</string>
+    <string name="orbit_mijia_err_uncertain">No answer came; reading the state again</string>
+    <string name="orbit_mijia_err_not_allowed">This account may not control the device</string>
+    <string name="orbit_mijia_err_refused">The device did not accept this</string>
+    <string name="orbit_mijia_err_other">Mi Home did not answer properly; try again later</string>
+    <string-array name="orbit_mijia_colors">
+        <item>White</item>
+        <item>Red</item>
+        <item>Orange</item>
+        <item>Yellow</item>
+        <item>Green</item>
+        <item>Blue</item>
+        <item>Purple</item>
+        <item>Pink</item>
+    </string-array>
 </resources>

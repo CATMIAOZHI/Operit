@@ -33,12 +33,16 @@ internal object OrbitMijiaBox {
     /** How long the device list serves to find a device by name; its online state is always read anew. */
     private const val LIST_MS = 5 * 60_000L
 
-    class Home(val id: String, val owner: Long, val name: String, val rooms: Map<String, String>)
+    class Home(val id: String, val owner: Long, val name: String, val rooms: Map<String, String>,
+        /** The room names in the user's own order. */
+        val roomNames: List<String> = emptyList())
     data class Device(
         val did: String, val name: String, val model: String, val type: String,
         val online: Boolean?, val home: String, val room: String,
         /** Another device has the same name in the same room of a home of the same name. */
         val twin: Boolean = false,
+        /** Empty for a device someone shared by itself. */
+        val homeId: String = "",
     ) {
         /** What the user is told is being controlled: enough to tell it from every other device. */
         val full: String get() = listOf(home, room, name).filter { it.isNotBlank() }.joinToString(" · ") + if (twin) " ($did)" else ""
@@ -124,18 +128,20 @@ internal object OrbitMijiaBox {
         (result.optJSONArray("homelist").objects() + result.optJSONArray("share_home_list").objects()).mapNotNull { h ->
             val id = h.optString("id").ifEmpty { return@mapNotNull null }
             val rooms = HashMap<String, String>()
+            val names = LinkedHashSet<String>()
             h.optJSONArray("roomlist").objects().forEach { room ->
                 val dids = room.optJSONArray("dids") ?: return@forEach
+                room.optString("name").takeIf { it.isNotEmpty() }?.let(names::add)
                 for (i in 0 until dids.length()) rooms[dids.optString(i)] = room.optString("name")
             }
-            Home(id, h.optLong("uid"), h.optString("name"), rooms)
+            Home(id, h.optLong("uid"), h.optString("name"), rooms, names.toList())
         }.distinctBy { it.id }
 
-    private fun device(json: JSONObject, home: String, room: String) = Device(
+    private fun device(json: JSONObject, home: String, room: String, homeId: String = "") = Device(
         did = json.optString("did"), name = json.optString("name"), model = json.optString("model"),
         type = json.optString("spec_type"),
         online = if (json.has("isOnline")) json.optBoolean("isOnline") else null,
-        home = home, room = room,
+        home = home, room = room, homeId = homeId,
     )
 
     private suspend fun homeDevices(client: Client, home: Home): List<Device> {
@@ -149,7 +155,7 @@ internal object OrbitMijiaBox {
             devices += result.optJSONArray("device_info").objects().map {
                 val did = it.optString("did")
                 // One channel of a device ("123.s2") is in its device's room when it has none itself.
-                device(it, home.name, (home.rooms[did] ?: home.rooms[did.substringBefore(".s")]).orEmpty())
+                device(it, home.name, (home.rooms[did] ?: home.rooms[did.substringBefore(".s")]).orEmpty(), home.id)
             }
             val next = result.optString("max_did")
             if (!result.optBoolean("has_more") || next.isEmpty() || next == start) break
@@ -257,13 +263,17 @@ internal object OrbitMijiaBox {
         val scene = matches.singleOrNull() ?: throw IllegalArgumentException(
             if (matches.isEmpty()) "No scene matches \"$word\"; list them with home action=scenes"
             else "Several scenes are called \"$word\": " + matches.joinToString { "${it.id} (${it.home.name})" } + ". Give the id")
+        runScene(client, scene)
+        return scene
+    }
+
+    suspend fun runScene(client: Client, scene: Scene) {
         val result = acting {
             client.call("/appgateway/miot/appsceneservice/AppSceneService/NewRunScene", JSONObject()
                 .put("scene_id", scene.id).put("scene_type", 2).put("phone_id", "null")
                 .put("home_id", scene.home.id).put("owner_uid", scene.home.owner), change = true)
         }
         check(result != false) { "Mi Home did not run the scene" }
-        return scene
     }
 
     // ---- what a device can do ----
@@ -350,21 +360,35 @@ internal object OrbitMijiaBox {
         return items.filter { it in chosen }
     }
 
+    /** How the properties [wanted], each of the device with that did, stand now; what cannot be read is left out. */
+    suspend fun read(client: Client, wanted: List<Pair<String, OrbitMijiaSpec.Prop>>): Map<String, Map<String, Any>> = coroutineScope {
+        val slots = Semaphore(4)
+        val values = HashMap<String, HashMap<String, Any>>()
+        wanted.chunked(READ_BATCH).map { batch ->
+            async {
+                slots.withPermit {
+                    val params = JSONArray()
+                    batch.forEach { (did, p) -> params.put(JSONObject().put("did", did).put("siid", p.siid).put("piid", p.piid)) }
+                    client.call("/miotspec/prop/get", JSONObject().put("params", params).put("datasource", 1)) as? JSONArray
+                }
+            }
+        }.awaitAll().forEach { got ->
+            got.objects().forEach { r ->
+                if (OrbitMijiaCloud.codeOf(r) == 0L && !r.isNull("value")) {
+                    values.getOrPut(r.optString("did")) { HashMap() }["${r.optInt("siid")}.${r.optInt("piid")}"] = r.get("value")
+                }
+            }
+        }
+        values
+    }
+
     /** What [device] has and how it stands now; [wanted] narrows it to some numbers, names or words. */
     suspend fun describe(client: Client, device: Device, spec: OrbitMijiaSpec, wanted: String?): JSONObject {
         val words = wanted?.split(',', '，')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
         val matching = narrowed(spec.props.filter { it.read || it.write }, words) { listOf(it.id, it.key, it.name, it.service) }
         val actions = narrowed(spec.actions, words) { listOf(it.id, it.key, it.name, it.service) }
         val asked = matching.take(MAX_PROPS)
-        val values = HashMap<String, Any>()
-        for (batch in asked.filter { it.read }.chunked(READ_BATCH)) {
-            val params = JSONArray()
-            batch.forEach { params.put(JSONObject().put("did", device.did).put("siid", it.siid).put("piid", it.piid)) }
-            val got = client.call("/miotspec/prop/get", JSONObject().put("params", params).put("datasource", 1)) as? JSONArray
-            got.objects().forEach { r ->
-                if (OrbitMijiaCloud.codeOf(r) == 0L && !r.isNull("value")) values["${r.optInt("siid")}.${r.optInt("piid")}"] = r.get("value")
-            }
-        }
+        val values = read(client, asked.filter { it.read }.map { device.did to it })[device.did].orEmpty()
         var room = MAX_TEXT
         /** Adds [items] until the answer is as long as it may be. */
         fun <T> listed(items: List<T>, show: (T) -> JSONObject) = JSONArray().apply {
@@ -422,10 +446,7 @@ internal object OrbitMijiaBox {
     /** [values] by property number or name, as JSON, for each of [devices]. */
     internal fun planSet(devices: List<Pair<Device, OrbitMijiaSpec>>, values: JSONObject, english: Boolean): Plan {
         require(values.length() in 1..20) { "values must have 1 to 20 properties" }
-        val requests = JSONArray()
-        val lines = mutableListOf<String>()
-        var guarded = false
-        for ((device, spec) in devices) {
+        return planOf(devices.map { (device, spec) ->
             val changes = values.keys().asSequence().toList().map { key ->
                 val prop = try {
                     spec.prop(key)
@@ -436,14 +457,25 @@ internal object OrbitMijiaBox {
                 prop to prop.value(values.get(key))
             }
             require(changes.distinctBy { it.first.id }.size == changes.size) { "The same property is set twice" }
-            guarded = guarded || spec.guarded(changes)
-            changes.forEach { (prop, value) ->
+            Change(device, spec, changes)
+        }, english)
+    }
+
+    /** What one device's properties are to become; the values as the device takes them ([OrbitMijiaSpec.Prop.value]). */
+    class Change(val device: Device, val spec: OrbitMijiaSpec, val values: List<Pair<OrbitMijiaSpec.Prop, Any>>)
+
+    internal fun planOf(all: List<Change>, english: Boolean): Plan {
+        val requests = JSONArray()
+        val lines = mutableListOf<String>()
+        for (change in all) {
+            val device = change.device
+            change.values.forEach { (prop, value) ->
                 requests.put(JSONObject().put("did", device.did).put("siid", prop.siid).put("piid", prop.piid).put("value", value))
                 val name = if (prop.service == prop.name) prop.name else "${prop.service} ${prop.name}"
                 lines += device.full + (if (english) ": " else "：") + "$name → ${prop.show(value, english)}"
             }
         }
-        return Plan(requests, false, lines, guarded, devices.map { it.first.full })
+        return Plan(requests, false, lines, all.any { it.spec.guarded(it.values) }, all.map { it.device.full })
     }
 
     /** Running [wanted] on one device with [inputs] in the order it asks for them. */
@@ -462,24 +494,29 @@ internal object OrbitMijiaBox {
     }
 
     /** Sends [plan] once and says for each change whether the device took it. */
-    suspend fun carryOut(client: Client, plan: Plan): JSONObject {
-        val answers: List<JSONObject> = acting {
-            if (plan.action) listOfNotNull(client.call("/miotspec/action", JSONObject().put("params", plan.requests.getJSONObject(0)), change = true) as? JSONObject)
-            else (client.call("/miotspec/prop/set", JSONObject().put("params", plan.requests), change = true) as? JSONArray).objects()
+    suspend fun carryOut(client: Client, plan: Plan): JSONObject = outcome(plan, send(client, plan))
+
+    /** The code each change of [plan] got, in its order; null where Mi Home said nothing of it. */
+    suspend fun codes(client: Client, plan: Plan): List<Long?> = codes(plan, send(client, plan))
+
+    private suspend fun send(client: Client, plan: Plan): List<JSONObject> = acting {
+        if (plan.action) listOfNotNull(client.call("/miotspec/action", JSONObject().put("params", plan.requests.getJSONObject(0)), change = true) as? JSONObject)
+        else (client.call("/miotspec/prop/set", JSONObject().put("params", plan.requests), change = true) as? JSONArray).objects()
+    }
+
+    internal fun codes(plan: Plan, answers: List<JSONObject>): List<Long?> = (0 until plan.requests.length()).map { i ->
+        val sent = plan.requests.getJSONObject(i)
+        val answer = if (plan.action) answers.firstOrNull() else answers.firstOrNull {
+            it.optString("did") == sent.optString("did") && it.optInt("siid") == sent.optInt("siid") && it.optInt("piid") == sent.optInt("piid")
         }
-        return outcome(plan, answers)
+        answer?.let(OrbitMijiaCloud::codeOf)
     }
 
     internal fun outcome(plan: Plan, answers: List<JSONObject>): JSONObject {
         val done = JSONArray()
         val failed = JSONArray()
         val pending = JSONArray()
-        for (i in 0 until plan.requests.length()) {
-            val sent = plan.requests.getJSONObject(i)
-            val answer = if (plan.action) answers.firstOrNull() else answers.firstOrNull {
-                it.optString("did") == sent.optString("did") && it.optInt("siid") == sent.optInt("siid") && it.optInt("piid") == sent.optInt("piid")
-            }
-            val code = answer?.let(OrbitMijiaCloud::codeOf)
+        codes(plan, answers).forEachIndexed { i, code ->
             when (code) {
                 0L -> done.put(plan.lines[i])
                 // A gateway took it for a device that has not answered yet.
@@ -493,27 +530,34 @@ internal object OrbitMijiaBox {
         }
     }
 
+    val OFFLINE = setOf(-704042011L, -10007L)
+    /** The device may have done it all the same. */
+    val NO_ANSWER = setOf(null, -704053036L, -704083036L, -10006L)
+    val NOT_ALLOWED = setOf(-704010000L, -10005L)
+
     private fun reason(code: Long?): String = when (code) {
         null -> "Mi Home did not say whether it worked; read the device before trying again"
-        -704042011L, -10007L -> "The device is offline"
-        -704053036L, -704083036L, -10006L -> "The device did not answer in time; read it before trying again"
+        in OFFLINE -> "The device is offline"
+        in NO_ANSWER -> "The device did not answer in time; read it before trying again"
         -704053100L -> "The device cannot do this in its present state"
         -704030023L, -705201023L, -706012023L -> "This property cannot be changed"
         -704220043L, -706012043L -> "The device refused this value"
-        -704010000L, -10005L -> "This account may not control the device"
+        in NOT_ALLOWED -> "This account may not control the device"
         -704042001L, -704090001L -> "The device is no longer there"
         else -> "Mi Home error $code"
     }
 
     /** A change whose answer got lost may have happened, so it must not simply be sent again. */
+    class Uncertain(message: String) : IllegalStateException(message)
+
     private suspend fun <T> acting(block: suspend () -> T): T = try {
         block()
     } catch (e: OrbitNet.BlockedException) {
         throw e
     } catch (e: OrbitMijiaCloud.Unclear) {
-        throw IllegalStateException("Mi Home did not say whether this was done. Read the device before trying again")
+        throw Uncertain("Mi Home did not say whether this was done. Read the device before trying again")
     } catch (e: IOException) {
-        throw IllegalStateException("The connection to Mi Home dropped, so it is unknown whether this was done. Read the device before trying again")
+        throw Uncertain("The connection to Mi Home dropped, so it is unknown whether this was done. Read the device before trying again")
     }
 
     private fun JSONArray?.objects(): List<JSONObject> =

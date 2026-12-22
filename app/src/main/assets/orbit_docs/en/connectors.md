@@ -39,6 +39,7 @@ Connectors are outside services that work once the user signs in (currently Gmai
 - When it is not connected, `request_connect` places that connector's card so the user signs in; for an account that must sign in again, also give `account`.
 - Sending mail and changing the calendar always show a confirmation card first, so they happen only in the main chat with the user; subagents and background tasks cannot send mail or change the calendar.
 - Mi Home (`orbit_mijia`) takes mainland China Xiaomi accounts only; the user signs in on Xiaomi's own page or scans a code with another phone. Lights, air conditioners, plugs, vacuums and the like are controlled right away, by background tasks too; locks, cameras, gateways, stoves, ovens, treadmills and the like always show a confirmation card first, in the main chat only (just switching off, stopping or pausing a stove, oven or treadmill needs none). Manual scenes run right away. It uses Mi Home's own cloud interface, not one Xiaomi officially offers to other apps, so it may stop working.
+- The user can control Mi Home directly too: once connected, by tapping "Open the Mi Home page" on the Mi Home account in Settings → Connectors, or by adding "Mi Home" to the side menu's shortcuts. The page shows devices by room, switches and adjusts them, and runs manual scenes. On the page the same devices ask to confirm first as above; only manual scenes differ: tapped there, they ask the user first.
 
 ## Inspect and import
 

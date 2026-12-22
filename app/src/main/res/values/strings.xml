@@ -9974,6 +9974,7 @@
     <string name="orbit_shortcut_approvals">批准记录</string>
     <string name="orbit_shortcut_modules">模块</string>
     <string name="orbit_shortcut_backup">备份</string>
+    <string name="orbit_shortcut_mijia">米家</string>
     <string name="orbit_chats_empty_title">发起侧聊</string>
     <string name="orbit_chats_search_label">搜索聊天记录</string>
     <string name="orbit_chats_empty_hint">侧聊用来单独聊一件事，和主聊天共用同一份记忆。</string>

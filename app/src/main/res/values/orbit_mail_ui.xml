@@ -138,4 +138,89 @@
     <string name="orbit_connectors_mijia_qr_image">小米登录二维码</string>
     <string name="orbit_connectors_mijia_qr_failed">二维码没生成出来，请收起后在这台手机上登录</string>
     <string name="orbit_connectors_mijia_unfinished">小米登录没有完成，请再试一次</string>
+    <string name="orbit_mijia_title">米家</string>
+    <string name="orbit_mijia_open_page">打开米家页面</string>
+    <string name="orbit_mijia_connect_title">还没有连接米家</string>
+    <string name="orbit_mijia_connect_text">用小米账号登录后，就能在这里看和控制家里的设备。</string>
+    <string name="orbit_mijia_connect">连接米家</string>
+    <string name="orbit_mijia_relogin_title">米家登录过期了</string>
+    <string name="orbit_mijia_relogin_text">重新登录 %1$s 后就能继续用。</string>
+    <string name="orbit_mijia_relogin">重新登录</string>
+    <string name="orbit_mijia_refresh">刷新</string>
+    <string name="orbit_mijia_retry">再试一次</string>
+    <string name="orbit_mijia_choose_home">切换家庭</string>
+    <string name="orbit_mijia_shared">别人共享的设备</string>
+    <string name="orbit_mijia_shared_unread">别人单独共享给你的设备没读出来，刷新可以再试</string>
+    <string name="orbit_mijia_stale">没刷新成功，下面是之前的状态。%1$s</string>
+    <string name="orbit_mijia_tab_scenes">场景</string>
+    <string name="orbit_mijia_tab_all">全屋</string>
+    <string name="orbit_mijia_no_room">没分房间</string>
+    <string name="orbit_mijia_no_devices">这里还没有设备</string>
+    <string name="orbit_mijia_no_scenes">还没有手动场景，可以先在米家 App 里添加</string>
+    <string name="orbit_mijia_run_scene">运行</string>
+    <string name="orbit_mijia_scene_ask">运行「%1$s」的场景「%2$s」。场景里的设备会一起动作，可能包括门锁、摄像头这类设备。</string>
+    <string name="orbit_mijia_scene_done">已运行「%1$s」</string>
+    <string name="orbit_mijia_sum_lights">亮灯 %1$d</string>
+    <string name="orbit_mijia_sum_curtains_shut">窗帘全关</string>
+    <string name="orbit_mijia_sum_curtains">窗帘开着 %1$d</string>
+    <string name="orbit_mijia_sum_running">运行中 %1$d</string>
+    <string name="orbit_mijia_lights">灯光</string>
+    <string name="orbit_mijia_lights_off">灯都关着</string>
+    <string name="orbit_mijia_lights_unknown">%1$d 盏灯状态未知</string>
+    <string name="orbit_mijia_unknown">状态未知</string>
+    <string name="orbit_mijia_unknown_open">%1$s状态未知，打开查看</string>
+    <string name="orbit_mijia_unknown_choose">%1$s状态未知，选择打开或关闭</string>
+    <string name="orbit_mijia_lights_turn_on">全部打开</string>
+    <string name="orbit_mijia_lights_turn_off">全部关闭</string>
+    <string name="orbit_mijia_reading">正在读取…</string>
+    <string name="orbit_mijia_use_account">改用 %1$s</string>
+    <string name="orbit_mijia_lights_rooms">%1$d 个房间亮灯</string>
+    <string name="orbit_mijia_lights_all">全屋的灯</string>
+    <string name="orbit_mijia_lights_room">%1$s的灯</string>
+    <string name="orbit_mijia_offline">离线</string>
+    <string name="orbit_mijia_on">开着</string>
+    <string name="orbit_mijia_off">关着</string>
+    <string name="orbit_mijia_yes">是</string>
+    <string name="orbit_mijia_no">否</string>
+    <string name="orbit_mijia_brightness">亮度 %1$s</string>
+    <string name="orbit_mijia_opened">打开 %1$d%%</string>
+    <string name="orbit_mijia_opening">正在打开</string>
+    <string name="orbit_mijia_closing">正在关上</string>
+    <string name="orbit_mijia_contact_open">开着</string>
+    <string name="orbit_mijia_contact_shut">关着</string>
+    <string name="orbit_mijia_someone">有人</string>
+    <string name="orbit_mijia_no_one">没人</string>
+    <string name="orbit_mijia_motion">有动静</string>
+    <string name="orbit_mijia_still">没动静</string>
+    <string name="orbit_mijia_wet">有水</string>
+    <string name="orbit_mijia_dry">没有水</string>
+    <string name="orbit_mijia_open_curtain">打开%1$s</string>
+    <string name="orbit_mijia_close_curtain">关上%1$s</string>
+    <string name="orbit_mijia_details">查看和设置</string>
+    <string name="orbit_mijia_confirm_title">确定要这样做吗？</string>
+    <string name="orbit_mijia_confirm">确定</string>
+    <string name="orbit_mijia_sent">已发送给设备</string>
+    <string name="orbit_mijia_detail_offline">设备离线，现在不能控制</string>
+    <string name="orbit_mijia_detail_unknown">没读到这个设备的功能说明，暂时只能在米家 App 里控制</string>
+    <string name="orbit_mijia_detail_empty">这个设备没有能在这里看或控制的内容</string>
+    <string name="orbit_mijia_detail_unread">没读到最新状态，稍后会自动再试</string>
+    <string name="orbit_mijia_more">显示更多功能</string>
+    <string name="orbit_mijia_less">收起更多功能</string>
+    <string name="orbit_mijia_ask_orbit">还有些功能要填参数，直接在聊天里告诉 %1$s 就行</string>
+    <string name="orbit_mijia_choose">选择</string>
+    <string name="orbit_mijia_err_offline">设备离线了</string>
+    <string name="orbit_mijia_err_uncertain">没收到结果，正在重新读取状态</string>
+    <string name="orbit_mijia_err_not_allowed">这个账号不能控制该设备</string>
+    <string name="orbit_mijia_err_refused">设备没有接受这个操作</string>
+    <string name="orbit_mijia_err_other">米家没有正常回应，请稍后再试</string>
+    <string-array name="orbit_mijia_colors">
+        <item>白色</item>
+        <item>红色</item>
+        <item>橙色</item>
+        <item>黄色</item>
+        <item>绿色</item>
+        <item>蓝色</item>
+        <item>紫色</item>
+        <item>粉色</item>
+    </string-array>
 </resources>
