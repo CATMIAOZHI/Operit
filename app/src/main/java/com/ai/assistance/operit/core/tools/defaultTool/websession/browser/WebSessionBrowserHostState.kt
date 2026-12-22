@@ -235,14 +235,20 @@ internal enum class WebSessionBrowserSheetRoute {
     USERSCRIPTS,
     /** Puts a site on the new tab page. */
     SHORTCUT,
+    /** Asks before the private tabs are closed. */
+    LEAVE_INCOGNITO,
     SETTINGS,
     SETTINGS_SEARCH,
     SETTINGS_CLEAR,
-    SETTINGS_SITES;
+    SETTINGS_SITES,
+    SETTINGS_SCRIPTS,
+    /** The page's connection, permissions and data. */
+    SITE_INFO;
 
     /** The settings take the whole window; the others are sheets over the page. */
     val isSettings: Boolean get() = this == SETTINGS || isSettingsDetail
-    val isSettingsDetail: Boolean get() = this == SETTINGS_SEARCH || this == SETTINGS_CLEAR || this == SETTINGS_SITES
+    val isSettingsDetail: Boolean get() = this == SETTINGS_SEARCH || this == SETTINGS_CLEAR ||
+        this == SETTINGS_SITES || this == SETTINGS_SCRIPTS
 
     /** What shows once this one is closed. */
     val parent: WebSessionBrowserSheetRoute get() = if (isSettingsDetail) SETTINGS else NONE
@@ -392,12 +398,21 @@ internal data class WebSessionBrowserHostState(
     val externalOpenPrompt: ExternalOpenPromptState? = null,
     val downloadUiState: BrowserDownloadUiState = BrowserDownloadUiState(),
     val find: BrowserFindState? = null,
+    /** The browser is on the screen, not put away or behind another app. */
+    val onScreen: Boolean = false,
+    /** The developer tools show under the page. */
+    val devTools: Boolean = false,
     val viewportWidthPx: Int? = null,
     val viewportHeightPx: Int? = null,
     val chromeHeightPx: Int = 0,
     val browserAreaWidthPx: Int = 0,
     val browserAreaHeightPx: Int = 0
-)
+) {
+    /** They wait while there is no page to look into, or an address is being typed. */
+    val showsDevTools: Boolean
+        get() = devTools && !isEditingUrl && browserState.activeSessionId != null &&
+            browserState.currentUrl.isNotBlank() && browserState.currentUrl != "about:blank"
+}
 
 @Serializable
 internal data class WebSessionBookmark(

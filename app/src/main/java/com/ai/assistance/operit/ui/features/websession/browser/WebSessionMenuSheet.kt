@@ -23,9 +23,11 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -54,6 +56,10 @@ internal fun WebSessionMenuSheet(
     hasPage: Boolean,
     /** Private tabs can be opened and are not what shows now. */
     canGoIncognito: Boolean,
+    /** Private tabs show: the way out takes the place of the scripts, which do not run there. */
+    incognito: Boolean,
+    onLeaveIncognito: () -> Unit,
+    onOpenDevTools: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenBookmarks: () -> Unit,
@@ -82,6 +88,8 @@ internal fun WebSessionMenuSheet(
                 MenuTile(Icons.Filled.Download, stringResource(R.string.web_session_downloads), onOpenDownloads, badge = activeDownloadCount)
                 if (canGoIncognito) {
                     MenuTile(orbitIcon("venetian-mask"), stringResource(R.string.web_session_incognito_short), onIncognito)
+                } else if (incognito) {
+                    MenuTile(orbitIcon("log-out"), stringResource(R.string.web_session_incognito_leave_short), onLeaveIncognito)
                 } else {
                     MenuTile(Icons.Filled.Extension, stringResource(R.string.web_session_scripts_short), onOpenUserscripts)
                 }
@@ -114,6 +122,7 @@ internal fun WebSessionMenuSheet(
                     onClick = onToggleDesktopMode,
                     trailing = { Switch(checked = isDesktopMode, onCheckedChange = { onToggleDesktopMode() }) },
                 )
+                if (hasPage) MenuRow(orbitIcon("code-xml"), stringResource(R.string.web_session_dev_tools), onClick = onOpenDevTools)
                 MenuRow(orbitIcon("settings"), stringResource(R.string.web_session_settings), onClick = onOpenSettings)
                 MenuRow(Icons.Filled.Close, stringResource(R.string.web_session_close_current_tab), onClick = onCloseCurrentTab)
                 MenuRow(
@@ -123,6 +132,23 @@ internal fun WebSessionMenuSheet(
                     tint = MaterialTheme.colorScheme.error,
                 )
             }
+        }
+    }
+}
+
+/** Leaving clears what the private tabs kept; they can also stay open for later. */
+@Composable
+internal fun WebSessionLeaveIncognitoSheet(onLeave: () -> Unit, onKeep: () -> Unit) {
+    WebSessionSheetScaffold(
+        title = stringResource(R.string.web_session_incognito_leave_title),
+        subtitle = stringResource(R.string.web_session_incognito_leave_desc),
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+    ) {
+        Button(onClick = onLeave, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.web_session_incognito_leave_confirm))
+        }
+        OutlinedButton(onClick = onKeep, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.web_session_incognito_keep))
         }
     }
 }

@@ -33,7 +33,13 @@
     <string name="web_session_incognito_short">无痕</string>
     <string name="web_session_incognito_failed">无痕网页没能打开，请再试一次</string>
     <string name="web_session_incognito_note_title">在这里看的网页不留记录</string>
-    <string name="web_session_incognito_note">不会记下历史记录。关掉所有无痕标签页后，登录状态和网站数据会一起清除。\n\n下载的文件、收藏的网页会保留。你访问的网站和网络提供方仍可能看到你的访问。</string>
+    <string name="web_session_incognito_note">不会记下历史记录。退出无痕模式会关掉所有无痕标签页，并清除登录状态和网站数据。\n\n下载的文件、收藏的网页会保留。你访问的网站和网络提供方仍可能看到你的访问。</string>
+    <string name="web_session_incognito_leave">退出无痕模式</string>
+    <string name="web_session_incognito_leave_short">退出无痕</string>
+    <string name="web_session_incognito_leave_title">要退出无痕模式吗？</string>
+    <string name="web_session_incognito_leave_desc">会关掉所有无痕标签页，并清除这里的登录状态和网站数据</string>
+    <string name="web_session_incognito_leave_confirm">关闭并退出</string>
+    <string name="web_session_incognito_keep">先留着，回到普通标签页</string>
 
     <!-- Menu -->
     <string name="web_session_find">在网页中查找</string>
@@ -120,4 +126,62 @@
     <string name="web_session_sites_forget">重置权限</string>
     <string name="web_session_sites_clear">清除数据</string>
     <string name="web_session_sites_clear_desc">清除后会退出这个网站的登录</string>
+
+    <!-- The site's information, from the lock in the address bar -->
+    <string name="web_session_site_info">查看网站信息</string>
+    <string name="web_session_site_secure">连接安全</string>
+    <string name="web_session_site_secure_desc">你和这个网站之间传的内容已加密</string>
+    <string name="web_session_site_insecure">连接不安全</string>
+    <string name="web_session_site_insecure_desc">内容没有加密，别在这里输入密码或银行卡号</string>
+    <string name="web_session_site_cert_bad">网站证书有问题</string>
+    <string name="web_session_site_cert_bad_desc">没法确认这是真的网站，别在这里输入密码或银行卡号</string>
+    <string name="web_session_site_local">不是网站上的网页</string>
+    <string name="web_session_site_local_desc">这个页面不是从网站打开的</string>
+    <string name="web_session_site_certificate">证书</string>
+    <string name="web_session_site_cert_subject">网站：%1$s</string>
+    <string name="web_session_site_cert_issuer">颁发者：%1$s</string>
+    <string name="web_session_site_cert_until">有效期至：%1$s</string>
+    <string name="web_session_site_permissions">权限</string>
+    <string name="web_session_site_no_permissions">你还没有允许或拒绝过这个网站的权限</string>
+    <string name="web_session_site_allowed">已允许</string>
+    <string name="web_session_site_blocked">不允许</string>
+    <string name="web_session_site_data">Cookie 和网站数据</string>
+    <string name="web_session_site_no_cookies">没有 Cookie</string>
+    <string name="web_session_site_cleared">已清除，刷新网页后生效</string>
+
+    <!-- Developer tools -->
+    <string name="web_session_dev_tools">开发者工具</string>
+    <string name="web_session_dev_tools_desc">看网页的控制台、元素、网络请求和存储</string>
+    <string name="web_session_dev_tools_later_desc">点一下打开，等你打开网页后，会显示在网页下方</string>
+    <string name="web_session_dev_console">控制台</string>
+    <string name="web_session_dev_elements">元素</string>
+    <string name="web_session_dev_network">网络</string>
+    <string name="web_session_dev_storage">存储</string>
+    <string name="web_session_dev_clear">清空控制台</string>
+    <string name="web_session_dev_reload">重新读取</string>
+    <string name="web_session_dev_taller">展开面板</string>
+    <string name="web_session_dev_shorter">缩小面板</string>
+    <string name="web_session_dev_close">关闭开发者工具</string>
+    <string name="web_session_dev_console_empty">网页还没有输出内容</string>
+    <string name="web_session_dev_console_input">输入 JavaScript 运行</string>
+    <string name="web_session_dev_run">运行</string>
+    <string name="web_session_dev_no_answer">网页没有回应，请稍后再试</string>
+    <string name="web_session_dev_copy">复制</string>
+    <string name="web_session_dev_copied">已复制</string>
+    <string name="web_session_dev_copied_part">已复制前 %1$d 个字</string>
+    <string name="web_session_dev_value_cut">内容太长，只显示和复制前 %1$d 个字</string>
+    <string name="web_session_dev_copy_html">复制 HTML</string>
+    <string name="web_session_dev_copy_url">复制网址</string>
+    <string name="web_session_dev_more_nodes">还有 %1$d 个没显示</string>
+    <string name="web_session_dev_unfold">展开</string>
+    <string name="web_session_dev_fold">收起</string>
+    <string name="web_session_dev_comment">注释</string>
+    <string name="web_session_dev_text">文字</string>
+    <string name="web_session_dev_close_details">关闭详情</string>
+    <string name="web_session_dev_size">大小</string>
+    <string name="web_session_dev_network_empty">还没有网络请求，刷新网页试试</string>
+    <string name="web_session_dev_failed">失败</string>
+    <string name="web_session_dev_body">查看返回内容</string>
+    <string name="web_session_dev_body_gone">读不到了，刷新网页后再看</string>
+    <string name="web_session_dev_body_not_text">没有可以显示的文字内容</string>
 </resources>

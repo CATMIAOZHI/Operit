@@ -148,6 +148,12 @@ internal interface BrowserOwnActions {
     /** Shows the private tabs; [newTab] opens one more. */
     fun showIncognito(newTab: Boolean)
     fun showRegular()
+
+    /** Closes the private tabs, which clears what they kept, and shows the others. Nothing once those show already. */
+    fun closeIncognito()
+
+    /** Reads the page in front for the developer tools and the site's information. */
+    val inspector: BrowserInspector
     fun share(url: String, title: String)
     fun copyLink(url: String)
 
@@ -175,6 +181,7 @@ internal fun StandardBrowserSessionTools.createBrowserOwnActions(appContext: Con
     object : BrowserOwnActions {
         override val hasEngine: Boolean get() = BrowserEngines.current != null
         override val engineVersion: String get() = StandardBrowserSessionTools.chromeFullVersion
+        override val inspector = BrowserInspector(appContext)
         override val orbitUsesLogins: Boolean get() = regularOwnProfile() != BrowserProfiles.MAIN
 
         override fun showIncognito(newTab: Boolean) {
@@ -197,6 +204,14 @@ internal fun StandardBrowserSessionTools.createBrowserOwnActions(appContext: Con
         override fun showRegular() {
             runOnMainSync<Unit> {
                 if (ownWindowProfile() == BrowserProfiles.INCOGNITO) showOwnTabsOnMain(appContext, regularOwnProfile())
+            }
+        }
+
+        override fun closeIncognito() {
+            runOnMainSync<Unit> {
+                if (ownWindowProfile() != BrowserProfiles.INCOGNITO) return@runOnMainSync
+                val ids = StandardBrowserSessionTools.sessions.values.filter { it.isOwnTabOf(BrowserProfiles.INCOGNITO) }.map { it.id }
+                if (ids.isEmpty()) showOwnTabsOnMain(appContext, regularOwnProfile()) else ids.forEach { closeSession(it) }
             }
         }
 

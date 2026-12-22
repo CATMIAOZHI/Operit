@@ -107,8 +107,10 @@ internal fun WebSessionSettingsPage(
     incognito: Boolean,
     isDesktopMode: Boolean,
     onToggleDesktopMode: () -> Unit,
+    /** A page shows, so the developer tools have something to look into. */
+    hasPage: Boolean,
     onOpen: (WebSessionBrowserSheetRoute) -> Unit,
-    onOpenUserscripts: () -> Unit,
+    onOpenDevTools: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -177,7 +179,12 @@ internal fun WebSessionSettingsPage(
                     stringResource(
                         if (incognito) R.string.web_session_settings_scripts_incognito else R.string.web_session_settings_scripts_desc
                     ),
-                    onClick = onOpenUserscripts,
+                ) { onOpen(WebSessionBrowserSheetRoute.SETTINGS_SCRIPTS) }
+                LinkRow(
+                    "code-xml",
+                    stringResource(R.string.web_session_dev_tools),
+                    stringResource(if (hasPage) R.string.web_session_dev_tools_desc else R.string.web_session_dev_tools_later_desc),
+                    onClick = onOpenDevTools,
                 )
                 ResetRow {
                     // The sites on the new tab page are the user's own list, not a setting.
@@ -244,6 +251,14 @@ internal fun WebSessionSearchEnginePage(settings: BrowserSettings, onBack: () ->
                 )
             }
         }
+    }
+}
+
+/** The scripts, as a page of the settings: going back returns to them. */
+@Composable
+internal fun WebSessionScriptsPage(onBack: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    SettingsFrame(stringResource(R.string.web_session_settings_scripts), onBack, modifier) {
+        ScrollingSettings { content() }
     }
 }
 
@@ -562,7 +577,7 @@ private fun SettingsGroup(title: String?, modifier: Modifier = Modifier, content
 }
 
 @Composable
-private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
     Surface(
         shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -575,12 +590,12 @@ private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun RowDetail(text: String) {
+internal fun RowDetail(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
-private fun SettingsRow(
+internal fun SettingsRow(
     icon: String?,
     title: String,
     detail: String? = null,

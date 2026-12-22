@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -66,6 +67,8 @@ internal fun WebSessionTopUrlBar(
     isEditing: Boolean,
     urlDraft: String,
     isBookmarked: Boolean,
+    hasSslError: Boolean,
+    onSiteInfo: () -> Unit,
     onStartEditing: () -> Unit,
     onUrlDraftChange: (String) -> Unit,
     onSubmitUrl: () -> Unit,
@@ -114,20 +117,27 @@ internal fun WebSessionTopUrlBar(
                     modifier = Modifier.weight(1f).height(44.dp).semantics { contentDescription = addressBar },
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxHeight().padding(start = 14.dp, end = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxHeight().padding(start = 1.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = when {
-                                isEditing || blank -> Icons.Filled.Search
-                                url.startsWith("https://") -> Icons.Filled.Lock
-                                else -> Icons.Filled.Language
-                            },
-                            contentDescription = null,
-                            tint = colors.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        if (isEditing || blank) {
+                            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Filled.Search, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                            }
+                        } else {
+                            IconButton(onClick = onSiteInfo, modifier = Modifier.size(44.dp)) {
+                                Icon(
+                                    imageVector = when {
+                                        hasSslError -> Icons.Filled.Warning
+                                        url.startsWith("https://") -> Icons.Filled.Lock
+                                        else -> Icons.Filled.Language
+                                    },
+                                    contentDescription = stringResource(R.string.web_session_site_info),
+                                    tint = if (hasSslError) colors.error else colors.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                         if (isEditing) {
                             val inputLabel = stringResource(R.string.web_session_address_input)
                             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {

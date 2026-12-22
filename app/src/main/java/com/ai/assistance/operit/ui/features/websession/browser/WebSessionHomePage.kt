@@ -108,6 +108,7 @@ internal fun WebSessionHomePage(
     onOpenBookmarks: () -> Unit,
     onOpenHistory: () -> Unit,
     onIncognito: () -> Unit,
+    onLeaveIncognito: () -> Unit,
     onOpenUrl: (String) -> Unit,
     onAddShortcut: () -> Unit,
     scroll: ScrollState,
@@ -179,6 +180,7 @@ internal fun WebSessionHomePage(
                     }
                 }
                 if (incognito) {
+                    HomePill("log-out", stringResource(R.string.web_session_incognito_leave), onLeaveIncognito, Modifier.fillMaxWidth())
                     HomeCard {
                         Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
