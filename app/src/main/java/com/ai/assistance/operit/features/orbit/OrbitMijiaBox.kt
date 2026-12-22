@@ -9,11 +9,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import org.json.JSONArray
@@ -371,14 +373,20 @@ internal object OrbitMijiaBox {
     }
 
     /** How the properties [wanted], each of the device with that did, stand now; what cannot be read is left out. */
-    suspend fun read(client: Client, wanted: List<Pair<String, OrbitMijiaSpec.Prop>>): Map<String, Map<String, Any>> = coroutineScope {
+    suspend fun read(client: Client, wanted: List<Pair<String, OrbitMijiaSpec.Prop>>): Map<String, Map<String, Any>> =
+        readParts(client, wanted.map { (did, p) -> Part(did, p.siid, p.piid) })
+
+    /** One property of one device. */
+    private class Part(val did: String, val siid: Int, val piid: Int)
+
+    private suspend fun readParts(client: Client, wanted: List<Part>): Map<String, Map<String, Any>> = coroutineScope {
         val slots = Semaphore(4)
         val values = HashMap<String, HashMap<String, Any>>()
         wanted.chunked(READ_BATCH).map { batch ->
             async {
                 slots.withPermit {
                     val params = JSONArray()
-                    batch.forEach { (did, p) -> params.put(JSONObject().put("did", did).put("siid", p.siid).put("piid", p.piid)) }
+                    batch.forEach { params.put(JSONObject().put("did", it.did).put("siid", it.siid).put("piid", it.piid)) }
                     client.call("/miotspec/prop/get", JSONObject().put("params", params).put("datasource", 1)) as? JSONArray
                 }
             }
@@ -503,8 +511,55 @@ internal object OrbitMijiaBox {
         return Plan(JSONArray().put(request), true, listOf(line), spec.guarded(action), listOf(device.full))
     }
 
-    /** Sends [plan] once and says for each change whether the device took it. */
-    suspend fun carryOut(client: Client, plan: Plan): JSONObject = outcome(plan, send(client, plan))
+    /**
+     * Sends [plan] once and says for each change whether the device took it. Bulbs behind a gateway and
+     * the like answer only that the change is on its way, so those are watched until they have changed.
+     */
+    suspend fun carryOut(client: Client, plan: Plan): JSONObject {
+        val codes = codes(plan, send(client, plan))
+        if (plan.action) return outcome(plan, codes)
+        return outcome(plan, watched(plan, codes) { parts ->
+            try {
+                readParts(client, parts.map { Part(it.getString("did"), it.getInt("siid"), it.getInt("piid")) })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // It was sent all the same; only how it ended stays open.
+                AppLogger.w(TAG, "A Mi Home change was not read back: ${e.javaClass.simpleName}")
+                null
+            }
+        })
+    }
+
+    /** [codes] with a 0 for each change on its way that [read] shows done within [limit]; [read] gives null when it cannot tell. */
+    internal suspend fun watched(plan: Plan, codes: List<Long?>, limit: Long = WATCH_FOR_MS,
+        read: suspend (List<JSONObject>) -> Map<String, Map<String, Any>>?): List<Long?> {
+        val now = codes.toMutableList()
+        var left = codes.indices.filter { codes[it] == 1L }
+        // Slow readings count too, and what was seen before the time ran out stays.
+        withTimeoutOrNull(limit) {
+            for (pause in WATCH_MS) {
+                if (left.isEmpty()) break
+                delay(pause)
+                val values = read(left.map { plan.requests.getJSONObject(it) }) ?: break
+                left = left.filter { i ->
+                    val sent = plan.requests.getJSONObject(i)
+                    // What cannot be read will not show either.
+                    val value = values[sent.getString("did")]?.get("${sent.getInt("siid")}.${sent.getInt("piid")}") ?: return@filter false
+                    val done = same(sent.get("value"), value)
+                    if (done) now[i] = 0L
+                    !done
+                }
+            }
+        }
+        return now
+    }
+    /** Between readings. */
+    private val WATCH_MS = listOf(300L, 400L, 600L, 800L, 1_000L)
+    private const val WATCH_FOR_MS = 4_000L
+
+    private fun same(sent: Any, read: Any): Boolean =
+        if (sent is Number && read is Number) Math.abs(sent.toDouble() - read.toDouble()) < 1e-6 else sent == read
 
     /** The code each change of [plan] got, in its order; null where Mi Home said nothing of it. */
     suspend fun codes(client: Client, plan: Plan): List<Long?> = codes(plan, send(client, plan))
@@ -522,11 +577,12 @@ internal object OrbitMijiaBox {
         answer?.let(OrbitMijiaCloud::codeOf)
     }
 
-    internal fun outcome(plan: Plan, answers: List<JSONObject>): JSONObject {
+    /** What became of each change, by its code. */
+    internal fun outcome(plan: Plan, codes: List<Long?>): JSONObject {
         val done = JSONArray()
         val failed = JSONArray()
         val pending = JSONArray()
-        codes(plan, answers).forEachIndexed { i, code ->
+        codes.forEachIndexed { i, code ->
             when (code) {
                 0L -> done.put(plan.lines[i])
                 // A gateway took it for a device that has not answered yet.

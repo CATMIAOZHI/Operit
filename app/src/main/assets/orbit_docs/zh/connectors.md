@@ -34,7 +34,8 @@ Ubuntu 终端（`terminal`、`terminal_wait` 等）是应用内置工具，不�
 
 连接器是用户登录授权后才能用的外部服务（目前支持 Gmail、Outlook、IMAP/SMTP 通用邮箱、GitHub、WebDAV 网盘、Cloudflare、Notion、米家）。每个连接器就是一个内置工具包，不出现在 `orbit_packages` 的清单里，也不用导入：
 
-- 用 `orbit_connectors action=search` 按名字或用途找，结果给出 `package`（如 `orbit_gmail`）、是否已连接和账号。
+- 清楚要用哪个服务时，直接 `use_package`（如 `orbit_mijia`）；没连接时它会说明怎么请用户连接。
+- 不清楚时，用 `orbit_connectors action=search` 按名字或用途找，结果给出 `package`（如 `orbit_gmail`）、是否已连接和账号。
 - 已连接的，用 `use_package` 加载这个包，再按返回的说明调用里面的工具（如 `orbit_gmail:mail`）。
 - 没连接时，用 `request_connect` 放这个连接器的卡片，用户点它自己登录；账号要重新登录时，再填上 `account`。
 - 发邮件和改日程每次都会先放确认卡片，只能在和用户的主聊天里做；子代理和后台任务不能发邮件或改日程。

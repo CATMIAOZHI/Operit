@@ -3,6 +3,7 @@ package com.ai.assistance.operit.features.orbit
 import com.ai.assistance.operit.core.tools.OrbitConnectorPackages
 import com.ai.assistance.operit.ui.permissions.PermissionLevel
 import com.ai.assistance.operit.ui.permissions.orbitDefaultPermissionLevel
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -144,10 +145,11 @@ class OrbitMijiaTest {
 
     @Test
     fun `each change is reported as the device answered it`() {
+        fun told(plan: OrbitMijiaBox.Plan, answers: List<JSONObject>) = OrbitMijiaBox.outcome(plan, OrbitMijiaBox.codes(plan, answers))
         val plan = OrbitMijiaBox.planSet(listOf(device("1", "a") to spec("light"), device("2", "b") to spec("light"), device("3", "c") to spec("light")),
             JSONObject("{\"on\":true}"), false)
         val restored = OrbitMijiaBox.Plan.from(plan.toJson())
-        val outcome = OrbitMijiaBox.outcome(restored, listOf(
+        val outcome = told(restored, listOf(
             JSONObject("""{"did":"2","siid":2,"piid":1,"code":-704042011}"""), JSONObject("""{"did":"1","siid":2,"piid":1,"code":0}""")))
         assertEquals(1, outcome.getJSONArray("done").length())
         val failed = outcome.getJSONArray("failed")
@@ -155,20 +157,43 @@ class OrbitMijiaTest {
         // Silence is not success.
         assertTrue(failed.getJSONObject(1).getString("reason").contains("did not say"))
         // What only the gateway took is told apart, by device.
-        val half = OrbitMijiaBox.outcome(restored, listOf(
+        val half = told(restored, listOf(
             JSONObject("""{"did":"1","siid":2,"piid":1,"code":0}"""), JSONObject("""{"did":"2","siid":2,"piid":1,"code":1}""")))
         assertEquals(1, half.getJSONArray("done").length())
         assertTrue(half.getJSONArray("pending").getString(0).contains("b"))
         // Nor is an answer without a code, for a property or an action.
-        val vague = OrbitMijiaBox.outcome(restored, listOf(JSONObject("""{"did":"1","siid":2,"piid":1}""")))
+        val vague = told(restored, listOf(JSONObject("""{"did":"1","siid":2,"piid":1}""")))
         assertEquals(0, vague.getJSONArray("done").length())
         val action = OrbitMijiaBox.planRun(device("1", "a"), spec("light"), "stop", JSONArray(), false)
-        assertEquals(0, OrbitMijiaBox.outcome(action, listOf(JSONObject())).getJSONArray("done").length())
+        assertEquals(0, told(action, listOf(JSONObject())).getJSONArray("done").length())
         assertNull(OrbitMijiaCloud.codeOf(JSONObject("{\"code\":0.5}")))
         assertNull(OrbitMijiaCloud.codeOf(JSONObject("{\"code\":null}")))
         assertEquals(0L, OrbitMijiaCloud.codeOf(JSONObject("{\"code\":\"0\"}")))
         // The HTTP client may not send a command again by itself.
         assertTrue(OrbitMijiaCloud.Once(okhttp3.FormBody.Builder().add("a", "b").build()).isOneShot())
+    }
+
+    @Test
+    fun `a change on its way is told as done once the device shows it`() = runBlocking {
+        val plan = OrbitMijiaBox.planSet(listOf(device("1", "a") to spec("light"), device("2", "b") to spec("light"), device("3", "c") to spec("light")),
+            JSONObject("{\"on\":true}"), false)
+        val asked = mutableListOf<List<String>>()
+        val codes = OrbitMijiaBox.watched(plan, listOf(1L, 1L, -704042011L)) { left ->
+            asked += left.map { it.getString("did") }
+            // The second bulb still tells its old state at first.
+            mapOf("1" to mapOf("2.1" to true), "2" to mapOf("2.1" to (asked.size > 1)))
+        }
+        assertEquals(listOf(0L, 0L, -704042011L), codes)
+        assertEquals(listOf(listOf("1", "2"), listOf("2")), asked)
+        // Not readable, or the connection gone: it stays open, and is no failure.
+        assertEquals(listOf(1L, 1L, 0L), OrbitMijiaBox.watched(plan, listOf(1L, 1L, 0L)) { emptyMap() })
+        assertEquals(listOf(1L, 1L, 0L), OrbitMijiaBox.watched(plan, listOf(1L, 1L, 0L)) { null })
+        // A slow reading does not hold the answer up, and what was seen before it stays.
+        var readings = 0
+        assertEquals(listOf(0L, 1L, 0L), OrbitMijiaBox.watched(plan, listOf(1L, 1L, 0L), limit = 1_000) {
+            if (readings++ > 0) kotlinx.coroutines.delay(60_000)
+            mapOf("1" to mapOf("2.1" to true), "2" to mapOf("2.1" to false))
+        })
     }
 
     @Test
