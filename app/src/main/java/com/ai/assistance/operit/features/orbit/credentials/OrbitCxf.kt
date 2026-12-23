@@ -54,8 +54,10 @@ internal object OrbitCxf {
         NO_PASSWORD,
         /** A password or user name longer than the vault takes. */
         TOO_LONG,
-        /** A passkey Orbit cannot sign with, or holding data it cannot keep. */
+        /** A passkey Orbit cannot sign with. */
         PASSKEY,
+        /** A passkey carrying more data than Orbit keeps. */
+        PASSKEY_DATA,
         /** A two-step key Orbit cannot make codes for. */
         TOTP,
         /** A kind Orbit does not keep here (cards, notes). */
@@ -89,8 +91,6 @@ internal object OrbitCxf {
     private val ANDROID_URL = Regex("android://([^@/]*)@([^@/]+)/?", RegexOption.IGNORE_CASE)
     private val ANDROID_APP_URL = Regex("androidapp://([^@/]+)/?", RegexOption.IGNORE_CASE)
     private val B64URL = Regex("[A-Za-z0-9_-]{1,4000}")
-    /** Passkey extensions holding data Orbit cannot keep (PRF secrets, blobs); one with any of them is skipped. */
-    private val HELD_EXTENSIONS = listOf("hmacCredentials", "credBlob", "largeBlob")
 
     fun parse(json: String): Batch {
         val root = runCatching { JSONObject(json) }.getOrNull() ?: throw NotExchange()
@@ -132,7 +132,9 @@ internal object OrbitCxf {
                         }
                         PASSKEY -> passkey(credential)?.let {
                             if (count() >= OrbitVault.MAX_ENTRIES) throw TooMany()
-                            passkeys += it
+                            val extensions = extensions(credential.optJSONObject("fido2Extensions"))
+                            if (extensions == null) skip(Skip.PASSKEY_DATA)
+                            else passkeys += it.copy(passkey = it.passkey.copy(extensions = extensions))
                         } ?: skip(Skip.PASSKEY)
                         TOTP -> totp(credential, totpTitle, totpSites)?.let {
                             if (count() >= OrbitVault.MAX_ENTRIES) throw TooMany()
@@ -238,12 +240,11 @@ internal object OrbitCxf {
     }
 
     private fun passkey(credential: JSONObject): Key? {
-        credential.optJSONObject("fido2Extensions")?.let { ext -> if (HELD_EXTENSIONS.any { ext.has(it) && !ext.isNull(it) }) return null }
         val rpId = text(credential, "rpId").trim().lowercase()
         if (rpId.isEmpty() || OrbitVault.loginSite(rpId) != rpId.removePrefix("www.")) return null
         val credentialId = b64url(text(credential, "credentialId")) ?: return null
         val userHandle = b64url(text(credential, "userHandle")) ?: return null
-        val key = b64url(text(credential, "key")) ?: return null
+        val key = b64url(text(credential, "key"))?.let { encode(readableKey(Base64.getUrlDecoder().decode(it))) } ?: return null
         // Orbit signs with ES256 only: the key must be a P-256 one.
         val p256 = runCatching {
             val k = KeyFactory.getInstance("EC").generatePrivate(PKCS8EncodedKeySpec(Base64.getUrlDecoder().decode(key)))
@@ -254,6 +255,72 @@ internal object OrbitCxf {
         if (username.length > MAX_NAME) return null
         val displayName = text(credential, "userDisplayName").trim().take(MAX_NAME)
         return Key(rpId, username, OrbitVault.Passkey(credentialId, userHandle, displayName, -7), key)
+    }
+
+    /**
+     * What a passkey carries besides its key (PRF secrets and the like), kept with it since some sites
+     * encrypt data with it; empty when nothing, null when too much. Names are put in order, so the
+     * same data always reads the same. Measured while copied: too much is never written out whole.
+     */
+    private fun extensions(held: JSONObject?): String? {
+        if (held == null || held.length() == 0) return ""
+        var room = OrbitVault.MAX_PASSKEY_EXTENSIONS
+        fun take(size: Int) { room -= size; check(room >= 0) }
+        fun copy(value: Any?): Any? = when (value) {
+            // Each container costs enough that nesting stays shallow.
+            is JSONObject -> {
+                take(100)
+                check(value.length() <= OrbitVault.MAX_PASSKEY_EXTENSIONS / 10)
+                JSONObject().also { out ->
+                    value.keys().asSequence().sorted().forEach { name ->
+                        take(name.length)
+                        out.put(name, copy(value.opt(name)))
+                    }
+                }
+            }
+            is JSONArray -> {
+                take(100)
+                JSONArray().also { out -> for (i in 0 until value.length()) out.put(copy(value.opt(i))) }
+            }
+            is String -> value.also { take(it.length + 2) }
+            else -> value.also { take(20) }
+        }
+        return runCatching { copy(held).toString() }.getOrNull()?.takeIf { it.length <= OrbitVault.MAX_PASSKEY_EXTENSIONS }
+    }
+
+    /**
+     * PKCS#8 has a second version (RFC 5958) that adds the public key at its end, which Android
+     * refuses. Written as the first version: the algorithm and the private key, without the rest.
+     * Anything else is given back as it is.
+     */
+    private fun readableKey(der: ByteArray): ByteArray {
+        fun byte(at: Int) = der[at].toInt() and 0xff
+        /** Where the value of the element at [at] begins and ends, inside [end]; its length takes at most two more bytes. */
+        fun span(at: Int, end: Int): IntRange {
+            check(byte(at + 1) != 0x80)
+            val more = byte(at + 1).let { if (it < 0x80) 0 else it and 0x7f }
+            check(more <= 2)
+            val length = if (more == 0) byte(at + 1) else (0 until more).fold(0) { n, i -> (n shl 8) or byte(at + 2 + i) }
+            val start = at + 2 + more
+            check(start + length <= end)
+            return start until start + length
+        }
+        return runCatching {
+            val whole = span(0, der.size)
+            check(whole.last + 1 == der.size)
+            val version = whole.first
+            if (byte(0) != 0x30 || byte(version) != 0x02 || byte(version + 1) != 1 || byte(version + 2) != 1) return der
+            val algorithm = version + 3
+            val key = span(algorithm, der.size).last + 1
+            check(byte(algorithm) == 0x30 && byte(key) == 0x04)
+            val body = byteArrayOf(2, 1, 0) + der.copyOfRange(algorithm, span(key, der.size).last + 1)
+            val length = when {
+                body.size < 0x80 -> byteArrayOf(body.size.toByte())
+                body.size < 0x100 -> byteArrayOf(0x81.toByte(), body.size.toByte())
+                else -> byteArrayOf(0x82.toByte(), (body.size shr 8).toByte(), body.size.toByte())
+            }
+            byteArrayOf(0x30) + length + body
+        }.getOrDefault(der)
     }
 
     private val P256: ECParameterSpec by lazy {
@@ -301,7 +368,8 @@ internal object OrbitCxf {
                         .put("credentials", JSONArray().put(JSONObject().put("type", PASSKEY)
                             .put("credentialId", p.credentialId).put("rpId", e.site).put("username", e.username)
                             .put("userDisplayName", p.displayName.ifEmpty { e.username }).put("userHandle", p.userHandle)
-                            .put("key", e.secret)))
+                            .put("key", e.secret)
+                            .apply { if (p.extensions.isNotEmpty()) put("fido2Extensions", JSONObject(p.extensions)) }))
                 }
                 e.kind == OrbitVault.TOTP && TOTP in types -> {
                     val p = OrbitTotp.decodeParams(e.placement)

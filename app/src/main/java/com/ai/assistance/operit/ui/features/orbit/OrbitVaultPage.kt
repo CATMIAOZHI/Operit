@@ -1102,7 +1102,8 @@ internal fun OrbitVaultEntryPage(
             icon = "trash-2",
             title = stringResource(R.string.orbit_vault_delete_title),
             message = if (entry.kind == OrbitVault.TOTP) stringResource(R.string.orbit_totp_delete_confirm, totpLabel(entry))
-                else if (entry.kind == OrbitVault.PASSKEY) stringResource(R.string.orbit_vault_passkey_delete_confirm, entry.site)
+                else if (entry.kind == OrbitVault.PASSKEY) stringResource(if (entry.passkey?.unlocksData == true)
+                    R.string.orbit_vault_passkey_delete_confirm_data else R.string.orbit_vault_passkey_delete_confirm, entry.site)
                 else stringResource(R.string.orbit_vault_delete_confirm, entry.site),
             confirmText = stringResource(R.string.delete),
             dismissText = stringResource(R.string.cancel),

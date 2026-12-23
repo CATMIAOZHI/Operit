@@ -123,8 +123,13 @@ internal object OrbitWebAuthn {
         return Created(OrbitVault.Passkey(id, userHandle, displayName.take(200)), b64(pair.private.encoded), username, response.toString())
     }
 
-    /** Signs a sign-in request with [entry]'s passkey and returns the assertion response for the caller. */
-    fun assert(requestJson: String, entry: OrbitVault.Entry, origin: String, packageName: String?, browserHash: ByteArray?): String {
+    /**
+     * Signs a sign-in request with [entry]'s passkey and returns the assertion response for the caller.
+     * [dataKeys]: also answers the PRF extension when the site asks; never on a page of Orbit's,
+     * where it could read them.
+     */
+    fun assert(requestJson: String, entry: OrbitVault.Entry, origin: String, packageName: String?, browserHash: ByteArray?,
+        dataKeys: Boolean = true): String {
         val passkey = checkNotNull(entry.passkey)
         val authData = sha256(entry.site.toByteArray(Charsets.UTF_8)) + byteArrayOf((UP or UV or BE).toByte()) + ByteArray(4)
         val (hash, clientDataJson) = clientData("webauthn.get", requestJson, origin, packageName, browserHash)
@@ -138,8 +143,46 @@ internal object OrbitWebAuthn {
             .put("authenticatorAttachment", "platform")
             .put("response", JSONObject().put("clientDataJSON", clientDataJson).put("authenticatorData", b64(authData))
                 .put("signature", b64(signature)).put("userHandle", passkey.userHandle))
-            .put("clientExtensionResults", JSONObject()).toString()
+            .put("clientExtensionResults", JSONObject().apply {
+                if (dataKeys) prf(requestJson, passkey)?.let { put("prf", it) }
+            }).toString()
     }
+
+    /** Whether the site asks for the keys it locks data with (the PRF extension) and [entry] could make them. */
+    fun asksDataKeys(requestJson: String, entry: OrbitVault.Entry): Boolean = entry.passkey?.let { prf(requestJson, it) } != null
+
+    /**
+     * The PRF extension's answer: for each salt the site gives, the HMAC the passkey's secret makes of
+     * it, always the same, which some sites encrypt data with. Null when the site did not ask, the
+     * passkey has no such secret (only imported ones may), or the request cannot be read: the
+     * sign-in itself goes on either way.
+     */
+    private fun prf(requestJson: String, passkey: OrbitVault.Passkey): JSONObject? = runCatching {
+        if (passkey.extensions.isEmpty()) return null
+        val asked = JSONObject(requestJson).optJSONObject("extensions")?.optJSONObject("prf") ?: return null
+        // Salts for single passkeys only count when the site lists every one of those as allowed.
+        val each = asked.optJSONObject("evalByCredential")
+        if (each != null && each.length() > 0) {
+            val allowed = credentialIds(requestJson, "allowCredentials")
+            if (each.keys().asSequence().any { it !in allowed }) return null
+        }
+        val salts = each?.optJSONObject(passkey.credentialId) ?: asked.optJSONObject("eval") ?: return null
+        val held = JSONObject(passkey.extensions).optJSONObject("hmacCredentials") ?: return null
+        if (!held.optString("algorithm").equals("hmac-sha256", ignoreCase = true)) return null
+        // Only real text counts: a JSON null must not be read as the word "null".
+        fun text(o: JSONObject, name: String): String? = if (o.has(name) && !o.isNull(name)) o.get(name) as String else null
+        // Every use here counts as one with the user checked, so it is that one of the two secrets.
+        val secret = unb64(text(held, "credWithUV") ?: return null)
+        // Data locked with a broken secret could never be opened elsewhere: no answer is better.
+        if (secret.size != 32) return null
+        fun answer(salt: String): String = b64(javax.crypto.Mac.getInstance("HmacSHA256").run {
+            init(javax.crypto.spec.SecretKeySpec(secret, "HmacSHA256"))
+            doFinal(sha256("WebAuthn PRF".toByteArray(Charsets.UTF_8) + byteArrayOf(0) + unb64(salt)))
+        })
+        val results = JSONObject().put("first", answer(text(salts, "first") ?: return null))
+        text(salts, "second")?.let { results.put("second", answer(it)) }
+        JSONObject().put("results", results)
+    }.getOrNull()
 
     /** A P-256 coordinate as exactly 32 big-endian bytes. */
     private fun coordinate(value: BigInteger): ByteArray {

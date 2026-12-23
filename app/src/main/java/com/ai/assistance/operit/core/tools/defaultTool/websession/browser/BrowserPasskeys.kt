@@ -138,7 +138,8 @@ private suspend fun StandardBrowserSessionTools.answerPasskeyRequest(
     }
     val answer = when (route) {
         PasskeyRoute.USER ->
-            if (orbit == null) Answer.Elsewhere else OrbitPagePasskeys.forUser(app, orbit, page, request, create, stillWanted)
+            if (orbit == null) Answer.Elsewhere
+            else OrbitPagePasskeys.forUser(app, orbit, page, request, create, ownTab = task == null, stillWanted)
         PasskeyRoute.ORBIT ->
             if (orbit == null || task == null) notAllowed else {
                 val subagent = CollaborationCoordinator.getInstance(app).isAgent(task)
@@ -267,9 +268,41 @@ private val PASSKEYS_SCRIPT = """
         return shaped(Key, {
             id: json.id, rawId: decode(json.rawId), type: json.type,
             authenticatorAttachment: json.authenticatorAttachment, response: response,
-            getClientExtensionResults: function () { return JSON.parse(JSON.stringify(json.clientExtensionResults)); },
+            getClientExtensionResults: function () {
+                var results = JSON.parse(JSON.stringify(json.clientExtensionResults)), made = results.prf && results.prf.results;
+                if (made) Object.keys(made).forEach(function (name) { made[name] = decode(made[name]); });
+                return results;
+            },
             toJSON: function () { return JSON.parse(JSON.stringify(json)); }
         });
+    }
+    // The one extension a sign-in here answers: values a site encrypts data with, made from its salts.
+    // Null when they are too long to send, counted before any is encoded.
+    function prfOf(asked, allowed) {
+        var out = {}, room = $MAX_REQUEST_CHARS;
+        function salt(value) {
+            if (!ArrayBuffer.isView(value) && Object.prototype.toString.call(value) !== '[object ArrayBuffer]') throw new TypeError('Not a buffer');
+            room -= value.byteLength * 4 / 3 + 20;
+            return room < 0 ? '' : encode(value);
+        }
+        function salts(values) {
+            var pair = { first: salt(values.first) };
+            if (values.second != null) pair.second = salt(values.second);
+            return pair;
+        }
+        if (asked.eval) out.eval = salts(asked.eval);
+        var each = asked.evalByCredential, names = each ? Object.keys(each) : [];
+        if (names.length) {
+            if (!allowed.length) throw new DOMException('evalByCredential needs allowCredentials.', 'NotSupportedError');
+            var known = new Set(allowed.map(function (item) { return item.id; }));
+            out.evalByCredential = {};
+            for (var i = 0; i < names.length && room >= 0; i++) {
+                if (!known.has(names[i])) throw new DOMException('evalByCredential names an unknown credential.', 'SyntaxError');
+                room -= names[i].length;
+                out.evalByCredential[names[i]] = salts(each[names[i]]);
+            }
+        }
+        return room < 0 ? null : out;
     }
     function handled(options) {
         var mediation = options && options.mediation;
@@ -293,7 +326,15 @@ private val PASSKEYS_SCRIPT = """
             var asked = options.publicKey;
             request = { challenge: encode(asked.challenge), allowCredentials: ids(asked.allowCredentials) };
             if (asked.rpId) request.rpId = String(asked.rpId);
-        } catch (e) { return native(); }
+            if (asked.extensions && asked.extensions.prf) {
+                var prf = prfOf(asked.extensions.prf, request.allowCredentials);
+                // Sent without the request, like any other too long: the app says who answers it.
+                if (prf) request.extensions = { prf: prf }; else request = null;
+            }
+        } catch (e) {
+            // What the engine itself would say to it; anything else it is left to say.
+            return e instanceof DOMException ? Promise.reject(e) : native();
+        }
         return run('get', request, options.signal, native);
     });
     replace(Container.prototype, 'create', function create(options) {

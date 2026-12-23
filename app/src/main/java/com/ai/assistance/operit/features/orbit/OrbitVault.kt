@@ -111,7 +111,23 @@ internal object OrbitVault {
         val displayName: String,
         /** COSE algorithm; -7 is ES256. */
         val alg: Int = -7,
-    )
+        /**
+         * What an imported passkey carries besides its key, as the credential exchange's
+         * `fido2Extensions` JSON; empty when nothing. Its PRF secrets are used where a site asks for
+         * them ([com.ai.assistance.operit.features.orbit.credentials.OrbitWebAuthn]); the rest is only
+         * kept, to leave with the passkey again. Secret like the key: never shown or logged.
+         */
+        val extensions: String = "",
+    ) {
+        /** It can make the keys some sites lock data with (the WebAuthn PRF extension), not only sign in. */
+        val unlocksData get() = extensions.contains("\"hmacCredentials\"")
+
+        // Kept out of any text made of an entry.
+        override fun toString() = "Passkey($credentialId)"
+    }
+
+    /** Longest [Passkey.extensions] kept. */
+    const val MAX_PASSKEY_EXTENSIONS = 16_000
 
     /** The user's own login, two-step key or passkey, which Orbit uses only with their OK. */
     fun needsConsent(e: Entry): Boolean =
@@ -256,7 +272,8 @@ internal object OrbitVault {
                 o.optBoolean("orbitAllowed"), o.optString("appPackage"),
                 o.optJSONArray("appSigners")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
                 o.optJSONObject("passkey")?.let { p ->
-                    Passkey(p.getString("credentialId"), p.optString("userHandle"), p.optString("displayName"), p.optInt("alg", -7))
+                    Passkey(p.getString("credentialId"), p.optString("userHandle"), p.optString("displayName"), p.optInt("alg", -7),
+                        p.optString("extensions"))
                 })
         }
     }
@@ -275,7 +292,8 @@ internal object OrbitVault {
                     .apply { if (it.appPackage.isNotEmpty()) put("appPackage", it.appPackage).put("appSigners", JSONArray(it.appSigners)) }
                     .apply { it.passkey?.let { p ->
                         put("passkey", JSONObject().put("credentialId", p.credentialId).put("userHandle", p.userHandle)
-                            .put("displayName", p.displayName).put("alg", p.alg))
+                            .put("displayName", p.displayName).put("alg", p.alg)
+                            .apply { if (p.extensions.isNotEmpty()) put("extensions", p.extensions) })
                     } }
                     .apply { it.oauth?.let { auth ->
                         put("oauth", JSONObject().put("tokenUrl", auth.tokenUrl).put("clientId", auth.clientId)
@@ -801,7 +819,9 @@ internal object OrbitVault {
             when (e.kind) {
                 LOGIN -> e.oauth == null
                 PASSKEY -> e.oauth == null && e.passkey!!.let { p ->
-                    p.credentialId.matches(B64URL) && p.userHandle.matches(B64URL) && p.alg == -7 && p.displayName.length <= 200
+                    p.credentialId.matches(B64URL) && p.userHandle.matches(B64URL) && p.alg == -7 && p.displayName.length <= 200 &&
+                        (p.extensions.isEmpty() || p.extensions.length <= MAX_PASSKEY_EXTENSIONS &&
+                            runCatching { JSONObject(p.extensions) }.isSuccess)
                 } && e.secret.matches(B64URL) && loginSite(e.site) == e.site.removePrefix("www.")
                 API_KEY -> e.oauth == null && (e.placement == "bearer" || e.placement.matches(PLACEMENT)) &&
                     !e.placement.equals("header:host", true) &&
@@ -831,7 +851,26 @@ internal object OrbitVault {
 
     /** Equal when restoring [e] would bring nothing new: the same value, saved in the same place. */
     private fun sameKey(e: Entry): List<Any?> =
-        listOf(e.kind, e.site, e.username, e.secret, e.appPackage, e.appSigners.sorted(), placeKey(e))
+        listOf(e.kind, e.site, e.username, e.secret, e.appPackage, e.appSigners.sorted(), placeKey(e), e.passkey?.extensions)
+
+    /**
+     * What saving the passkey [new] over [old], the same credential, comes to: [old] itself when it
+     * brings nothing new, [old] with the extra data it lacked, or null when the two disagree.
+     */
+    internal fun passkeyAgain(old: Entry, new: Entry): Entry? {
+        val had = old.passkey?.extensions.orEmpty()
+        val has = new.passkey?.extensions.orEmpty()
+        return when {
+            old.secret != new.secret -> null
+            has.isEmpty() || has == had -> old
+            had.isEmpty() -> old.copy(passkey = old.passkey?.copy(extensions = has))
+            else -> null
+        }
+    }
+
+    /** Where in [entries] the passkey [e] is already saved, or -1. */
+    private fun passkeyAt(entries: List<Entry>, e: Entry): Int = if (e.kind != PASSKEY) -1 else
+        entries.indexOfFirst { it.kind == PASSKEY && it.passkey?.credentialId == e.passkey?.credentialId && it.site == e.site }
 
     /**
      * Restores a backup from [exportBackup] into this Orbit's vault, all or none. An entry already
@@ -860,7 +899,18 @@ internal object OrbitVault {
                     val place = placeKey(e)
                     when {
                         sameKey(e) in kept -> same++
-                        place != null && place in places -> taken++
+                        place != null && place in places -> {
+                            val at = passkeyAt(all, e)
+                            val merged = if (at < 0) null else passkeyAgain(all[at], e)
+                            when {
+                                merged == null -> taken++
+                                merged == all[at] -> same++
+                                else -> {
+                                    all[at] = merged
+                                    added++
+                                }
+                            }
+                        }
                         else -> {
                             if (all.size >= MAX_ENTRIES) throw VaultFull(MAX_ENTRIES - current.size)
                             val id = e.id.takeIf { it !in ids } ?: newId(ids)
@@ -921,7 +971,18 @@ internal object OrbitVault {
                     val place = placeKey(e)
                     when {
                         sameKey(e) in kept || e.kind == TOTP && e.secret in totpKeys -> same++
-                        place != null && place in places -> taken++
+                        place != null && place in places -> {
+                            val at = passkeyAt(all, e)
+                            val merged = if (at < 0) null else passkeyAgain(all[at], e)
+                            when {
+                                merged == null -> taken++
+                                merged == all[at] -> same++
+                                else -> {
+                                    all[at] = merged
+                                    added += merged.id
+                                }
+                            }
+                        }
                         else -> {
                             if (all.size >= MAX_ENTRIES) throw VaultFull(MAX_ENTRIES - current.size)
                             val id = newId(ids).also { ids += it }
