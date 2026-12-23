@@ -173,8 +173,7 @@ class OrbitCxfTest {
         val batch = OrbitCxf.parse(exchange(
             // A passkey Orbit can use; padded base64 is taken too.
             passkey(key()),
-            // A passkey with a PRF secret, one on another curve and an RSA one: Orbit could not sign with them.
-            passkey(key(), JSONObject().put("hmacCredentials", JSONObject())),
+            // A passkey on another curve and an RSA one: Orbit could not sign with them.
             passkey(key("secp384r1")),
             passkey(key(alg = "RSA")),
             // A password written as plain strings, and one without a password.
@@ -187,7 +186,79 @@ class OrbitCxfTest {
         assertEquals(listOf(OrbitCxf.Login("example.org", "me", "pw")), batch.logins)
         assertEquals("example.org", batch.passkeys.single().rpId)
         assertEquals("Y3JlZA", batch.passkeys.single().passkey.credentialId)
-        assertEquals(5, batch.skipped)
+        assertEquals(4, batch.skipped)
+    }
+
+    @Test
+    fun aPasskeyKeepsWhatItCarriesAndSignsWithIt() {
+        // The CTAP/WebAuthn PRF answer: HMAC-SHA256(secret, SHA-256("WebAuthn PRF" || 0x00 || salt)).
+        val secret = ByteArray(32) { it.toByte() }
+        val other = ByteArray(32) { 9 }
+        val b64 = Base64.getUrlEncoder().withoutPadding()
+        val extensions = JSONObject().put("hmacCredentials", JSONObject().put("algorithm", "hmac-sha256")
+            .put("credWithUV", b64.encodeToString(secret)).put("credWithoutUV", b64.encodeToString(other)))
+            .put("credBlob", "YmxvYg")
+        val key = OrbitCxf.parse(exchange(passkey(key(), extensions))).passkeys.single()
+        assertEquals("YmxvYg", JSONObject(key.passkey.extensions).getString("credBlob"))
+        assertTrue(key.passkey.unlocksData)
+
+        val entry = OrbitVault.Entry("a", OrbitVault.PASSKEY, key.rpId, key.username, key.privateKey, emptyList(), "", 1_000,
+            source = OrbitVault.SOURCE_USER, passkey = key.passkey)
+        // It is saved, and leaves again, with everything it came with.
+        assertEquals(listOf(entry), OrbitVault.fromJson(OrbitVault.toJson(listOf(entry))))
+        assertEquals(key, OrbitCxf.parse(OrbitCxf.build(listOf(entry), OrbitCxf.TYPES, "orbit", "Rain", "com.rainy.orbit", 42)).passkeys.single())
+
+        val salt = "salt".toByteArray()
+        fun results(prf: JSONObject?, of: OrbitVault.Entry = entry, listed: Boolean = false, dataKeys: Boolean = true): JSONObject {
+            val request = JSONObject().put("challenge", "Y2hhbGxlbmdl").apply { prf?.let { put("extensions", JSONObject().put("prf", it)) } }
+            if (listed) request.put("allowCredentials", JSONArray().put(JSONObject().put("type", "public-key").put("id", key.passkey.credentialId)))
+            return JSONObject(OrbitWebAuthn.assert(request.toString(), of, "https://example.org", null, null, dataKeys))
+                .getJSONObject("clientExtensionResults")
+        }
+        val expected = javax.crypto.Mac.getInstance("HmacSHA256").run {
+            init(javax.crypto.spec.SecretKeySpec(secret, "HmacSHA256"))
+            doFinal(java.security.MessageDigest.getInstance("SHA-256").digest("WebAuthn PRF\u0000".toByteArray() + salt))
+        }
+        val eval = JSONObject().put("first", b64.encodeToString(salt))
+        assertEquals(b64.encodeToString(expected),
+            results(JSONObject().put("eval", eval)).getJSONObject("prf").getJSONObject("results").getString("first"))
+        // Salts for this very passkey go before the general ones, when the site lists it.
+        val both = JSONObject().put("eval", JSONObject().put("first", "AAAA"))
+            .put("evalByCredential", JSONObject().put(key.passkey.credentialId, eval))
+        assertEquals(b64.encodeToString(expected), results(both, listed = true).getJSONObject("prf").getJSONObject("results").getString("first"))
+        // Salts for a passkey the site does not list make the whole request a wrong one.
+        assertEquals(0, results(both).length())
+        // A secret of the wrong length would lock data nothing else could open.
+        val short = JSONObject().put("hmacCredentials", JSONObject().put("algorithm", "hmac-sha256").put("credWithUV", "AAAA")).toString()
+        assertEquals(0, results(JSONObject().put("eval", eval), entry.copy(passkey = key.passkey.copy(extensions = short))).length())
+        // Never where Orbit itself drives the page.
+        assertEquals(0, results(JSONObject().put("eval", eval), dataKeys = false).length())
+        // Not asked, nothing to answer with, or a request that cannot be read: the sign-in still works.
+        assertEquals(0, results(null).length())
+        assertEquals(0, results(JSONObject().put("eval", eval), entry.copy(passkey = key.passkey.copy(extensions = ""))).length())
+        assertEquals(0, results(JSONObject().put("eval", JSONObject().put("first", "*"))).length())
+        assertEquals(0, results(JSONObject().put("eval", JSONObject().put("first", JSONObject.NULL))).length())
+
+        // Brought again: nothing new, the data an earlier copy lacked, or a different one that is not taken.
+        val bare = entry.copy(passkey = key.passkey.copy(extensions = ""))
+        assertEquals(entry, OrbitVault.passkeyAgain(entry, bare))
+        assertEquals(entry, OrbitVault.passkeyAgain(bare, entry))
+        assertEquals(null, OrbitVault.passkeyAgain(entry, entry.copy(passkey = key.passkey.copy(extensions = "{}"))))
+
+        // More than is kept is told apart, not cut.
+        assertEquals(mapOf(OrbitCxf.Skip.PASSKEY_DATA to 1), OrbitCxf.parse(exchange(
+            passkey(key(), JSONObject().put("credBlob", "x".repeat(OrbitVault.MAX_PASSKEY_EXTENSIONS))))).skips)
+    }
+
+    @Test
+    fun aNewerKeyFormIsKeptInTheOneAndroidReads() {
+        val first = Base64.getUrlDecoder().decode(key())
+        // The version follows the outer sequence's header; the newer form ends with the public key, [1].
+        val at = if (first[1] >= 0) 2 else 2 + (first[1].toInt() and 0x7f)
+        val body = first.copyOfRange(at, first.size).also { it[2] = 1 } + byteArrayOf(0x81.toByte(), 66, 0, 4) + ByteArray(64) { 7 }
+        val second = byteArrayOf(0x30, 0x81.toByte(), body.size.toByte()) + body
+        val encoder = Base64.getUrlEncoder().withoutPadding()
+        assertEquals(encoder.encodeToString(first), OrbitCxf.parse(exchange(passkey(encoder.encodeToString(second)))).passkeys.single().privateKey)
     }
 
     @Test(expected = OrbitCxf.NotExchange::class)

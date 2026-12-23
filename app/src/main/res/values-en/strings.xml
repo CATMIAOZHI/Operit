@@ -10606,6 +10606,7 @@
     <string name="orbit_cxf_skip_no_password">no password inside (%1$d)</string>
     <string name="orbit_cxf_skip_too_long">username or password too long (%1$d)</string>
     <string name="orbit_cxf_skip_passkey">passkeys Orbit can\'t use (%1$d)</string>
+    <string name="orbit_cxf_skip_passkey_data">passkeys carrying too much data (%1$d)</string>
     <string name="orbit_cxf_skip_totp">two-step keys Orbit can\'t make codes for (%1$d)</string>
     <string name="orbit_cxf_skip_other">cards, notes and other kinds (%1$d)</string>
     <string name="orbit_cxf_import_done">Imported %1$d, %2$d were already here, %3$d couldn\'t be imported</string>
@@ -10680,6 +10681,8 @@
     <string name="orbit_page_passkey_exists">This account\'s passkey is already in the vault</string>
     <string name="orbit_page_passkey_failed">The passkey wasn\'t saved. Please try again</string>
     <string name="orbit_vault_passkey_delete_confirm">Delete the passkey for %1$s? First make sure you can still sign in to this site another way.</string>
+    <string name="orbit_vault_passkey_delete_confirm_data">Delete the passkey for %1$s? First make sure you can still sign in to this site another way. Some sites also use it to unlock encrypted data, which may not open without it, so check that this passkey is saved somewhere else or that you have another way to recover the data.</string>
+    <string name="orbit_page_passkey_data_locked">To open this site\'s encrypted data, sign in from a new tab you open</string>
     <string name="orbit_credential_service_label">Orbit Vault</string>
     <string name="orbit_credential_account">%1$s\'s vault</string>
     <string name="orbit_credential_create_desc">Saved in %1$s\'s vault</string>

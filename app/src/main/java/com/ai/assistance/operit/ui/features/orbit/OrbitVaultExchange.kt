@@ -177,6 +177,7 @@ private fun skipReasons(resources: android.content.res.Resources, batch: OrbitCx
             OrbitCxf.Skip.NO_PASSWORD -> R.string.orbit_cxf_skip_no_password
             OrbitCxf.Skip.TOO_LONG -> R.string.orbit_cxf_skip_too_long
             OrbitCxf.Skip.PASSKEY -> R.string.orbit_cxf_skip_passkey
+            OrbitCxf.Skip.PASSKEY_DATA -> R.string.orbit_cxf_skip_passkey_data
             OrbitCxf.Skip.TOTP -> R.string.orbit_cxf_skip_totp
             OrbitCxf.Skip.OTHER -> R.string.orbit_cxf_skip_other
         }, count)

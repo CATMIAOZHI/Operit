@@ -64,17 +64,21 @@ internal object OrbitPagePasskeys {
         runCatching { OrbitWebAuthn.rpIdOf(request, create, page.host) }.getOrNull()
             ?.takeIf { OrbitCredentialTrust.rpIdFits(it, page.host) }
 
-    /** A request on a page the user drives and sees; [stillWanted] is false once the page moved on. */
+    /**
+     * A request on a page the user drives and sees; [stillWanted] is false once the page moved on.
+     * [ownTab]: a tab the user opened. One Orbit opened and handed over may still hold what Orbit put
+     * into it, so the keys a site locks data with are not given there.
+     */
     suspend fun forUser(context: Context, orbit: OrbitProfile, page: Page, request: String, create: Boolean,
-        stillWanted: () -> Boolean): Answer {
+        ownTab: Boolean, stillWanted: () -> Boolean): Answer {
         if (!userCanBeChecked(context)) return Answer.Elsewhere
         val site = siteOf(request, create, page) ?: return Answer.Elsewhere
         return if (create) createForUser(context, orbit, page, site, request, stillWanted)
-        else signInForUser(context, orbit, page, site, request, stillWanted)
+        else signInForUser(context, orbit, page, site, request, ownTab, stillWanted)
     }
 
     private suspend fun signInForUser(context: Context, orbit: OrbitProfile, page: Page, site: String, request: String,
-        stillWanted: () -> Boolean): Answer {
+        ownTab: Boolean, stillWanted: () -> Boolean): Answer {
         val allowed = runCatching { OrbitWebAuthn.credentialIds(request, "allowCredentials") }.getOrNull() ?: return Answer.Elsewhere
         val matches = matching(OrbitVault.entries(context, orbit.id), site, allowed)
         if (matches.isEmpty()) return Answer.Elsewhere
@@ -86,7 +90,13 @@ internal object OrbitPagePasskeys {
         }
         // Read again after the check: the entry may have gone meanwhile.
         if (!stillWanted() || !stillThere(context, orbit, entry)) return notAllowed
-        return Answer.Done(withContext(Dispatchers.Default) { OrbitWebAuthn.assert(request, entry, page.origin, null, null) })
+        val (signed, locked) = withContext(Dispatchers.Default) {
+            OrbitWebAuthn.assert(request, entry, page.origin, null, null, dataKeys = ownTab) to
+                (!ownTab && OrbitWebAuthn.asksDataKeys(request, entry))
+        }
+        // Signed in, yet the site's locked data stays shut here: the user is told what does open it.
+        if (locked) toast(context, context.getString(R.string.orbit_page_passkey_data_locked), Toast.LENGTH_LONG)
+        return Answer.Done(signed)
     }
 
     private suspend fun createForUser(context: Context, orbit: OrbitProfile, page: Page, site: String, request: String,
@@ -170,10 +180,15 @@ internal object OrbitPagePasskeys {
             OrbitPasskeyGrants.Taken.NOT_ALLOWED -> return refused("$site: the user's permission for one passkey sign-in " +
                 "is already used; call orbit_vault use_passkey with credential_id ${entry.id} to ask again")
         }
-        val signed = withContext(Dispatchers.Default) { OrbitWebAuthn.assert(request, entry, page.origin, null, null) }
+        // Being let in to sign in is not being let in to the keys a site locks the user's data with.
+        val (signed, locked) = withContext(Dispatchers.Default) {
+            OrbitWebAuthn.assert(request, entry, page.origin, null, null, dataKeys = false) to OrbitWebAuthn.asksDataKeys(request, entry)
+        }
         OrbitVaultUsage.record(context, orbit.id, entry, if (subagent) OrbitVaultUsage.SUBAGENT else OrbitVaultUsage.BROWSER)
         return ForOrbit(Answer.Done(signed), "$site was given the vault's passkey (credential_id ${entry.id})" +
-            if (always) "" else "; the user's permission was for this one sign-in and is now used")
+            (if (always) "" else "; the user's permission was for this one sign-in and is now used") +
+            (if (locked) "; it also asked for the key that unlocks the user's encrypted data, which is never given in your tabs, " +
+                "handed over or not. If the page needs it, the user has to sign in to $site in a browser tab they open themselves" else ""))
     }
 
     private const val MAX_LISTED = 5
@@ -203,7 +218,7 @@ internal object OrbitPagePasskeys {
             it.id == entry.id && it.savedAt == entry.savedAt && it.passkey == entry.passkey && it.site == entry.site
         }
 
-    private suspend fun toast(context: Context, text: String) = withContext(Dispatchers.Main) {
-        Toast.makeText(context.applicationContext, text, Toast.LENGTH_SHORT).show()
+    private suspend fun toast(context: Context, text: String, length: Int = Toast.LENGTH_SHORT) = withContext(Dispatchers.Main) {
+        Toast.makeText(context.applicationContext, text, length).show()
     }
 }

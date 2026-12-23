@@ -10581,6 +10581,7 @@
     <string name="orbit_cxf_skip_no_password">%1$d 个里面没有密码</string>
     <string name="orbit_cxf_skip_too_long">%1$d 个账号或密码太长</string>
     <string name="orbit_cxf_skip_passkey">%1$d 个通行密钥 Orbit 用不了</string>
+    <string name="orbit_cxf_skip_passkey_data">%1$d 个通行密钥附带的数据太大</string>
     <string name="orbit_cxf_skip_totp">%1$d 个两步验证 Orbit 算不出验证码</string>
     <string name="orbit_cxf_skip_other">%1$d 个是银行卡、备注等其他内容</string>
     <string name="orbit_cxf_import_done">导入了 %1$d 项，%2$d 项之前就有，%3$d 项没法导入</string>
@@ -10655,6 +10656,8 @@
     <string name="orbit_page_passkey_exists">这个账号的通行密钥已经在保险箱里了</string>
     <string name="orbit_page_passkey_failed">通行密钥没有存成功，请再试一次</string>
     <string name="orbit_vault_passkey_delete_confirm">删除 %1$s 的通行密钥？删除前先确认还能用其他方式登录这个网站。</string>
+    <string name="orbit_vault_passkey_delete_confirm_data">删除 %1$s 的通行密钥？删除前先确认还能用其他方式登录这个网站。有些网站还用它解锁加密的数据，删了可能打不开，请先确认别处还存着这把密钥，或有其他恢复方法。</string>
+    <string name="orbit_page_passkey_data_locked">要打开网站里的加密数据，请自己新开标签页登录</string>
     <string name="orbit_credential_service_label">Orbit 保险箱</string>
     <string name="orbit_credential_account">%1$s 的保险箱</string>
     <string name="orbit_credential_create_desc">存进 %1$s 的保险箱</string>
