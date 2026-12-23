@@ -5,6 +5,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.CancellationException
 
 import com.ai.assistance.operit.data.model.toChatHistory
+import com.ai.assistance.operit.data.model.toChatHistories
 import com.ai.assistance.operit.data.model.fromChatHistory
 import com.ai.assistance.operit.data.model.toChatMessage
 import com.ai.assistance.operit.data.model.fromChatMessage
@@ -76,6 +77,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
@@ -1885,11 +1887,11 @@ class ChatHistoryManager private constructor(private val context: Context) {
     private val historyFlowScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     private fun Flow<List<ChatEntity>>.toHistoryFlow(): Flow<List<ChatHistory>> =
-        map { chatEntities ->
-            withContext(Dispatchers.IO) {
-                chatEntities.map {
-                    it.toChatHistory().copy(folderId = normalizeChatFolderId(it.folderId))
-                }
+        flow {
+            var kept = emptyList<ChatHistory>()
+            collect { chatEntities ->
+                kept = withContext(Dispatchers.IO) { chatEntities.toChatHistories(kept, ::normalizeChatFolderId) }
+                emit(kept)
             }
         }
 
@@ -1950,7 +1952,9 @@ class ChatHistoryManager private constructor(private val context: Context) {
         }
 
     suspend fun getVisibleChatHistoriesSnapshot(): List<ChatHistory> =
-        getChatHistoriesSnapshot().filterNot { it.isHidden }
+        withContext(Dispatchers.IO) {
+            chatDao.getUnhiddenChatsDirectly().toChatHistories(emptyList(), ::normalizeChatFolderId)
+        }
 
     suspend fun getChatMetadata(chatId: String): ChatHistory? =
         withContext(Dispatchers.IO) {

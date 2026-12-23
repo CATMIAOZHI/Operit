@@ -958,6 +958,11 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
         if (!mainApplicationInitialized) {
             return
         }
+        // The phone itself is short of memory. TRIM_MEMORY_UI_HIDDEN only says the user left the app.
+        @Suppress("DEPRECATION")
+        if (level in TRIM_MEMORY_RUNNING_LOW until TRIM_MEMORY_UI_HIDDEN || level >= TRIM_MEMORY_BACKGROUND) {
+            applicationScope.launch { ImagePoolManager.releaseMemory() }
+        }
         AppLifecycleHookPluginRegistry.dispatchAsync(
             event = AppLifecycleEvent.APPLICATION_TRIM_MEMORY,
             params =
