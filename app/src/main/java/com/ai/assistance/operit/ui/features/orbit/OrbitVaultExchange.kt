@@ -30,6 +30,32 @@ import kotlinx.coroutines.withContext
 private const val MAX_EXCHANGE_CHARS = 16 * 1024 * 1024
 
 /**
+ * [counts] with what else the user should know of an import, for [ImportDoneSheet]; null when all of
+ * it went in as it was, which a toast of [counts] says.
+ */
+internal fun importDetails(resources: android.content.res.Resources, counts: String, result: OrbitVault.ImportResult): String? {
+    if (result.renamed + result.lostNotes + result.taken + result.invalid == 0) return null
+    return listOfNotNull(
+        counts,
+        if (result.renamed > 0) resources.getString(R.string.orbit_totp_import_renamed, result.renamed) else null,
+        if (result.lostNotes > 0) resources.getString(R.string.orbit_vault_import_lost_notes, result.lostNotes) else null,
+    ).joinToString("\n")
+}
+
+/** How an import went, when it takes more than a toast to say. */
+@Composable
+internal fun ImportDoneSheet(message: String, onClose: () -> Unit) = TaskConfirmSheet(
+    icon = "check",
+    title = stringResource(R.string.orbit_vault_import_done_title),
+    message = message,
+    confirmText = stringResource(R.string.orbit_cxf_import_none_ok),
+    dismissText = null,
+    destructive = false,
+    onDismiss = onClose,
+    onConfirm = onClose,
+)
+
+/**
  * Importing straight from another password manager on the phone (Google Password Manager, Bitwarden
  * and others) through the FIDO credential exchange: the returned function opens the phone's list of
  * apps to import from. What comes back is shown for the user to agree to before anything is saved.
@@ -48,6 +74,8 @@ internal fun rememberExchangeImport(orbit: OrbitProfile, locked: Boolean = false
     var unsupported by remember { mutableStateOf(false) }
     // Everything that came over was left out: how many, and why.
     var nothingKept by remember { mutableStateOf<OrbitCxf.Batch?>(null) }
+    var done by remember { mutableStateOf<String?>(null) }
+    if (!locked) done?.let { ImportDoneSheet(it) { done = null } }
     if (!locked) nothingKept?.let { batch ->
         TaskConfirmSheet(
             icon = "info",
@@ -75,6 +103,7 @@ internal fun rememberExchangeImport(orbit: OrbitProfile, locked: Boolean = false
             },
         )
     }
+    val hasNotes = remember(found) { found?.hasNotes == true }
     if (!locked) found?.let { batch ->
         TaskConfirmSheet(
             icon = "upload",
@@ -83,6 +112,9 @@ internal fun rememberExchangeImport(orbit: OrbitProfile, locked: Boolean = false
                 // What Orbit may do with each kind: passwords and two-step codes only after the user's OK.
                 (if (batch.logins.isNotEmpty()) "\n" + stringResource(R.string.orbit_cxf_import_password_note, orbit.name) else "") +
                 (if (batch.totps.isNotEmpty()) "\n" + stringResource(R.string.orbit_totp_promise_user, orbit.name) else "") +
+                (if (hasNotes) "\n" + stringResource(R.string.orbit_vault_import_notes, orbit.name) else "") +
+                (if (batch.longNotes > 0) "\n" + stringResource(R.string.orbit_vault_import_long_notes, batch.longNotes, OrbitVault.MAX_NOTE) else "") +
+                (if (batch.trimmedKeys > 0) "\n" + stringResource(R.string.orbit_cxf_import_trimmed, batch.trimmedKeys) else "") +
                 (if (batch.skipped > 0) "\n" + stringResource(R.string.orbit_cxf_import_skipped, batch.skipped,
                     skipReasons(resources, batch)) else ""),
             confirmText = stringResource(R.string.orbit_vault_import_action),
@@ -100,13 +132,17 @@ internal fun rememberExchangeImport(orbit: OrbitProfile, locked: Boolean = false
                 importing = true
                 val app = context.applicationContext
                 scope.launch {
+                    var details: String? = null
                     val message = try {
                         val result = OrbitVault.importExchange(app, orbit.id, batch)
                         resources.getString(R.string.orbit_cxf_import_done, result.added, result.same, result.taken + result.invalid)
+                            .also { details = importDetails(resources, it, result) }
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: OrbitVault.VaultFull) {
                         resources.getString(R.string.orbit_totp_import_full, OrbitVault.MAX_ENTRIES, e.room)
+                    } catch (e: OrbitVault.VaultTooBig) {
+                        resources.getString(R.string.orbit_vault_too_big)
                     } catch (e: Exception) {
                         resources.getString(R.string.orbit_cxf_import_failed)
                     } finally {
@@ -114,7 +150,7 @@ internal fun rememberExchangeImport(orbit: OrbitProfile, locked: Boolean = false
                         found = null
                         busy = false
                     }
-                    Toast.makeText(app, message, Toast.LENGTH_LONG).show()
+                    if (details != null) done = details else Toast.makeText(app, message, Toast.LENGTH_LONG).show()
                 }
             },
         )
@@ -154,7 +190,7 @@ internal fun rememberExchangeImport(orbit: OrbitProfile, locked: Boolean = false
                 } catch (e: ImportCredentialsNoExportOptionException) {
                     resources.getString(R.string.orbit_cxf_import_no_source)
                 } catch (e: OrbitCxf.TooMany) {
-                    resources.getString(R.string.orbit_cxf_import_too_many, OrbitVault.MAX_ENTRIES)
+                    resources.getString(R.string.orbit_cxf_import_too_many, OrbitVault.MAX_FOUND)
                 } catch (e: Exception) {
                     resources.getString(R.string.orbit_cxf_import_failed)
                 }
@@ -177,7 +213,6 @@ private fun skipReasons(resources: android.content.res.Resources, batch: OrbitCx
             OrbitCxf.Skip.NO_PASSWORD -> R.string.orbit_cxf_skip_no_password
             OrbitCxf.Skip.TOO_LONG -> R.string.orbit_cxf_skip_too_long
             OrbitCxf.Skip.PASSKEY -> R.string.orbit_cxf_skip_passkey
-            OrbitCxf.Skip.PASSKEY_DATA -> R.string.orbit_cxf_skip_passkey_data
             OrbitCxf.Skip.TOTP -> R.string.orbit_cxf_skip_totp
             OrbitCxf.Skip.OTHER -> R.string.orbit_cxf_skip_other
         }, count)

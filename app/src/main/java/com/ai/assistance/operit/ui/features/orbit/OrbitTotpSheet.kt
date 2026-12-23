@@ -111,6 +111,8 @@ internal fun OrbitTotpAddSheet(
     var saving by remember(request) { mutableStateOf(false) }
     var closing by remember(request) { mutableStateOf(false) }
     var finishing by remember(request) { mutableStateOf(false) }
+    // What an authenticator export came to, when the user should read it before the sheet closes.
+    var outcome by remember(request) { mutableStateOf<String?>(null) }
     // Another key is saved under this name and account: replace it only once the user says so.
     var confirmReplace by remember(request) { mutableStateOf(false) }
     val busy = saving || reading || closing || scanning
@@ -118,7 +120,7 @@ internal fun OrbitTotpAddSheet(
         skipPartiallyExpanded = true,
         confirmValueChange = remember(request) {
             { value: androidx.compose.material3.SheetValue ->
-                value != androidx.compose.material3.SheetValue.Hidden || !saving || finishing
+                value != androidx.compose.material3.SheetValue.Hidden || !saving || finishing || outcome != null
             }
         },
     )
@@ -227,20 +229,27 @@ internal fun OrbitTotpAddSheet(
                     val clip = clipboard.getText()?.text?.trim().orEmpty()
                     if (clip in current.texts) clipboard.setText(AnnotatedString(""))
                 }
-                Toast.makeText(context, resources.getString(R.string.orbit_totp_import_done, result.added, result.same, result.taken) +
-                    (if (result.invalid > 0) resources.getString(R.string.orbit_totp_import_invalid, result.invalid) else ""),
-                    Toast.LENGTH_LONG).show()
+                // Orbit's card hears exactly which keys were added.
+                if (request != null) OrbitVaultNotice.sendTotpImport(context, orbit, request, result.ids)
+                val message = resources.getString(R.string.orbit_totp_import_done, result.added, result.same)
+                val details = importDetails(resources, message, result)
+                if (details != null) {
+                    outcome = details + (if (result.invalid > 0) "\n" + resources.getString(R.string.orbit_totp_import_invalid, result.invalid) else "")
+                    return@launch
+                }
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                 finishing = true
                 runCatching { sheetState.hide() }
                 close()
-                // Orbit's card hears exactly which keys were added.
-                if (request != null) OrbitVaultNotice.sendTotpImport(context, orbit, request, result.ids)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: OrbitVault.VaultFull) {
                 saving = false
                 Toast.makeText(context, resources.getString(R.string.orbit_totp_import_full, OrbitVault.MAX_ENTRIES, e.room),
                     Toast.LENGTH_LONG).show()
+            } catch (e: OrbitVault.VaultTooBig) {
+                saving = false
+                Toast.makeText(context, resources.getString(R.string.orbit_vault_too_big), Toast.LENGTH_LONG).show()
             } catch (e: Exception) {
                 saving = false
                 Toast.makeText(context, resources.getString(R.string.orbit_vault_save_failed, OrbitVault.MAX_ENTRIES),
@@ -284,6 +293,9 @@ internal fun OrbitTotpAddSheet(
             } catch (e: OrbitVault.TotpNameHasKey) {
                 saving = false
                 Toast.makeText(context, resources.getString(R.string.orbit_totp_err_name_has_key), Toast.LENGTH_LONG).show()
+            } catch (e: OrbitVault.VaultTooBig) {
+                saving = false
+                Toast.makeText(context, resources.getString(R.string.orbit_vault_too_big), Toast.LENGTH_LONG).show()
             } catch (e: Exception) {
                 finishing = false
                 saving = false
@@ -293,9 +305,20 @@ internal fun OrbitTotpAddSheet(
         }
     }
     val colors = MaterialTheme.colorScheme
+    if (!locked) outcome?.let { message ->
+        ImportDoneSheet(message) {
+            outcome = null
+            finishing = true
+            scope.launch {
+                runCatching { sheetState.hide() }
+                close()
+            }
+        }
+    }
     OrbitModalBottomSheet(
-        onDismissRequest = { if (!saving) close() },
-        dismissEnabled = !saving,
+        // Imported already, it may close even locked, with the result unread.
+        onDismissRequest = { if (!saving || outcome != null) close() },
+        dismissEnabled = !saving || outcome != null,
         sheetState = sheetState,
         containerColor = colors.surfaceContainerHigh,
     ) {

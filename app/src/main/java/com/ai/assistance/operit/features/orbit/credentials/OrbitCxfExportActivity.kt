@@ -66,7 +66,8 @@ class OrbitCxfExportActivity : ComponentActivity() {
         }.filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }.trim().take(40).ifEmpty { importerPackage }
         val logins = shown.count { it.kind == OrbitVault.LOGIN }
         val totps = shown.count { it.kind == OrbitVault.TOTP }
-        if (!ask(importer, importerPackage, orbit.name.ifBlank { "Orbit" }, logins, shown.size - logins - totps, totps)) return cancel()
+        val notes = OrbitCxf.NOTE in types && shown.any { it.note.isNotEmpty() }
+        if (!ask(importer, importerPackage, orbit.name.ifBlank { "Orbit" }, logins, shown.size - logins - totps, totps, notes)) return cancel()
         if (!OrbitAppLock.deviceSecure(this)) {
             Toast.makeText(this, R.string.orbit_credential_no_lock, Toast.LENGTH_LONG).show()
             return cancel()
@@ -105,13 +106,14 @@ class OrbitCxfExportActivity : ComponentActivity() {
     }.getOrDefault(false)
 
     private suspend fun ask(importer: String, importerPackage: String, orbitName: String, logins: Int, passkeys: Int,
-        totps: Int): Boolean =
+        totps: Int, notes: Boolean): Boolean =
         suspendCancellableCoroutine { done ->
             val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
             val dialog = AlertDialog.Builder(this,
                 if (night) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
                 .setTitle(getString(R.string.orbit_cxf_export_title, importer))
-                .setMessage(getString(R.string.orbit_cxf_export_message, importer, importerPackage, orbitName, logins, passkeys, totps))
+                .setMessage(getString(R.string.orbit_cxf_export_message, importer, importerPackage, orbitName, logins, passkeys, totps) +
+                    if (notes) "\n\n" + getString(R.string.orbit_cxf_export_notes) else "")
                 .setPositiveButton(R.string.orbit_cxf_export_ok) { _, _ -> if (done.isActive) done.resume(true) }
                 .setNegativeButton(android.R.string.cancel) { _, _ -> if (done.isActive) done.resume(false) }
                 .setOnCancelListener { if (done.isActive) done.resume(false) }

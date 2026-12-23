@@ -74,13 +74,14 @@ internal object OrbitCxfExport {
     }
 
     /** The kinds of item a transfer can take from [entries]. */
-    fun typesOf(entries: List<OrbitVault.Entry>): Set<String> = entries.mapNotNullTo(HashSet()) {
-        when (it.kind) {
+    fun typesOf(entries: List<OrbitVault.Entry>): Set<String> = entries.flatMapTo(HashSet()) {
+        val kind = when (it.kind) {
             OrbitVault.LOGIN -> OrbitCxf.BASIC_AUTH
             OrbitVault.PASSKEY -> OrbitCxf.PASSKEY
             OrbitVault.TOTP -> OrbitCxf.TOTP
-            else -> null
+            else -> return@flatMapTo emptyList()
         }
+        if (it.note.isEmpty()) listOf(kind) else listOf(kind, OrbitCxf.NOTE)
     }
 
     private suspend fun sync(context: Context, orbit: Pair<String, String>?) {

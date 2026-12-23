@@ -14,7 +14,7 @@ import org.junit.Test
 class OrbitCxfTest {
     private fun key(curve: String = "secp256r1", alg: String = "EC"): String {
         val gen = KeyPairGenerator.getInstance(alg)
-        if (alg == "EC") gen.initialize(ECGenParameterSpec(curve)) else gen.initialize(2048)
+        if (alg == "EC") gen.initialize(ECGenParameterSpec(curve)) else if (alg == "RSA") gen.initialize(2048)
         return Base64.getUrlEncoder().withoutPadding().encodeToString(gen.generateKeyPair().private.encoded)
     }
 
@@ -173,9 +173,8 @@ class OrbitCxfTest {
         val batch = OrbitCxf.parse(exchange(
             // A passkey Orbit can use; padded base64 is taken too.
             passkey(key()),
-            // A passkey on another curve and an RSA one: Orbit could not sign with them.
-            passkey(key("secp384r1")),
-            passkey(key(alg = "RSA")),
+            // Android has nothing to sign with an Ed25519 key.
+            passkey(key(alg = "Ed25519")),
             // A password written as plain strings, and one without a password.
             JSONObject().put("type", "basic-auth").put("username", "me").put("password", "pw"),
             JSONObject().put("type", "basic-auth").put("username", "me"),
@@ -186,7 +185,65 @@ class OrbitCxfTest {
         assertEquals(listOf(OrbitCxf.Login("example.org", "me", "pw")), batch.logins)
         assertEquals("example.org", batch.passkeys.single().rpId)
         assertEquals("Y3JlZA", batch.passkeys.single().passkey.credentialId)
-        assertEquals(4, batch.skipped)
+        assertEquals(mapOf(OrbitCxf.Skip.PASSKEY to 1, OrbitCxf.Skip.NO_PASSWORD to 1, OrbitCxf.Skip.OTHER to 1), batch.skips)
+    }
+
+    @Test
+    fun otherKindsOfPasskeySignAsTheirSitesExpect() {
+        val kinds = listOf(
+            Triple("EC" to "secp384r1", -35, "SHA384withECDSA"),
+            Triple("EC" to "secp521r1", -36, "SHA512withECDSA"),
+            Triple("RSA" to "", -257, "SHA256withRSA"),
+        )
+        for ((kind, alg, signature) in kinds) {
+            val gen = KeyPairGenerator.getInstance(kind.first)
+            if (kind.first == "EC") gen.initialize(ECGenParameterSpec(kind.second)) else gen.initialize(2048)
+            val pair = gen.generateKeyPair()
+            val key = OrbitCxf.parse(exchange(passkey(OrbitWebAuthn.b64(pair.private.encoded)))).passkeys.single()
+            assertEquals(alg, key.passkey.alg)
+            val entry = OrbitVault.Entry("a", OrbitVault.PASSKEY, key.rpId, key.username, key.privateKey, emptyList(), "", 1_000,
+                source = OrbitVault.SOURCE_USER, passkey = key.passkey)
+            val hash = ByteArray(32) { 5 }
+            val response = JSONObject(OrbitWebAuthn.assert("""{"challenge":"Y2hhbGxlbmdl"}""", entry, "https://example.org", null, hash))
+                .getJSONObject("response")
+            assertTrue(java.security.Signature.getInstance(signature).run {
+                initVerify(pair.public)
+                update(OrbitWebAuthn.unb64(response.getString("authenticatorData")))
+                update(hash)
+                verify(OrbitWebAuthn.unb64(response.getString("signature")))
+            })
+        }
+        // Too weak for any site to have taken it.
+        val weak = KeyPairGenerator.getInstance("RSA").apply { initialize(1024) }.generateKeyPair().private.encoded
+        assertEquals(null, OrbitWebAuthn.algorithmOf(weak))
+    }
+
+    @Test
+    fun aNoteStaysWithWhatItWasWrittenBeside() {
+        val site = JSONObject().put("urls", JSONArray().put("https://example.org"))
+        val login = JSONObject().put("type", "basic-auth").put("username", "me").put("password", "pw")
+        fun note(text: String) = JSONObject().put("type", "note").put("content", JSONObject().put("fieldType", "string").put("value", text))
+
+        // Written before or after the password, one or several; the passkey in the item is left without it.
+        val both = OrbitCxf.parse(exchange(note("codes: 1 2"), login, passkey(key()), note("second"), scope = site))
+        assertEquals("codes: 1 2\n\nsecond", both.logins.single().note)
+        assertEquals("", both.passkeys.single().note)
+        assertEquals(0, both.skipped)
+        assertEquals("only", OrbitCxf.parse(exchange(passkey(key()), note("only"))).passkeys.single().note)
+
+        // Too long: the password still comes. Beside nothing Orbit keeps: told about.
+        val long = OrbitCxf.parse(exchange(login, note("x".repeat(OrbitVault.MAX_NOTE + 1)), scope = site))
+        assertEquals("", long.logins.single().note)
+        assertEquals(1, long.longNotes)
+        assertEquals(mapOf(OrbitCxf.Skip.OTHER to 1), OrbitCxf.parse(exchange(note("alone"))).skips)
+
+        // It is saved, and leaves only when asked for.
+        val entry = OrbitVault.Entry("a", OrbitVault.LOGIN, "example.org", "me", "pw", emptyList(), "", 1_000,
+            source = OrbitVault.SOURCE_USER, note = "codes")
+        assertEquals(listOf(entry), OrbitVault.fromJson(OrbitVault.toJson(listOf(entry))))
+        fun given(types: Set<String>) = OrbitCxf.build(listOf(entry), types, "orbit", "Rain", "com.rainy.orbit", 42)
+        assertEquals("codes", OrbitCxf.parse(given(OrbitCxf.TYPES)).logins.single().note)
+        assertTrue("codes" !in given(OrbitCxf.TYPES - OrbitCxf.NOTE))
     }
 
     @Test
@@ -241,13 +298,20 @@ class OrbitCxfTest {
 
         // Brought again: nothing new, the data an earlier copy lacked, or a different one that is not taken.
         val bare = entry.copy(passkey = key.passkey.copy(extensions = ""))
-        assertEquals(entry, OrbitVault.passkeyAgain(entry, bare))
-        assertEquals(entry, OrbitVault.passkeyAgain(bare, entry))
-        assertEquals(null, OrbitVault.passkeyAgain(entry, entry.copy(passkey = key.passkey.copy(extensions = "{}"))))
+        assertEquals(entry, OrbitVault.again(entry, bare))
+        assertEquals(entry, OrbitVault.again(bare, entry))
+        assertEquals(null, OrbitVault.again(entry, entry.copy(passkey = key.passkey.copy(extensions = "{}"))))
 
-        // More than is kept is told apart, not cut.
-        assertEquals(mapOf(OrbitCxf.Skip.PASSKEY_DATA to 1), OrbitCxf.parse(exchange(
-            passkey(key(), JSONObject().put("credBlob", "x".repeat(OrbitVault.MAX_PASSKEY_EXTENSIONS))))).skips)
+        // More than is kept costs only that data: the passkey and its PRF secrets stay.
+        val fits = JSONObject().put("largeBlob", JSONObject().put("data", "x".repeat(OrbitVault.MAX_PASSKEY_EXTENSIONS - 100)))
+        assertEquals(0, OrbitCxf.parse(exchange(passkey(key(), fits))).trimmedKeys)
+        val big = OrbitCxf.parse(exchange(passkey(key(), JSONObject(extensions.toString())
+            .put("largeBlob", JSONObject().put("data", "x".repeat(OrbitVault.MAX_PASSKEY_EXTENSIONS))))))
+        assertEquals(1, big.trimmedKeys)
+        assertEquals(0, big.skipped)
+        val kept = JSONObject(big.passkeys.single().passkey.extensions)
+        assertEquals(setOf("hmacCredentials"), kept.keys().asSequence().toSet())
+        assertEquals(b64.encodeToString(secret), kept.getJSONObject("hmacCredentials").getString("credWithUV"))
     }
 
     @Test

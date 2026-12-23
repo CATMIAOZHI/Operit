@@ -4,17 +4,20 @@ package com.ai.assistance.operit.features.orbit
  * Reads the passwords out of a CSV export from another password manager: Chrome, Google Password
  * Manager and Edge (`name,url,username,password`), Bitwarden (`login_uri,login_username,login_password`,
  * logins only), 1Password (`Title,Url,Username,Password`) and Safari (`Title,URL,Username,Password`).
- * Other columns (notes, one-time codes) are left out. Rows are read one at a time, so a large file
+ * A login's note comes along; other columns (one-time codes) are left out. Rows are read one at a time, so a large file
  * never holds more than one row besides the logins found.
  */
 internal object OrbitPasswordCsv {
-    /** Most logins one file may hold; far more than the vault does. */
-    const val MAX_LOGINS = 4 * OrbitVault.MAX_ENTRIES
+    /** Most logins one file may hold; far more than the vault does, since some may be saved already. */
+    const val MAX_LOGINS = OrbitVault.MAX_FOUND
     /** Cells past this many in a row are not read. */
     private const val MAX_CELLS = 64
 
-    /** What the file held: its [logins], and rows that are not logins or lack an address or password. */
-    data class Parsed(val logins: List<OrbitVault.UserLogin>, val skipped: Int)
+    /**
+     * What the file held: its [logins], and rows that are not logins or lack an address or password.
+     * [longNotes] logins had a note too long to keep, and come without it.
+     */
+    data class Parsed(val logins: List<OrbitVault.UserLogin>, val skipped: Int, val longNotes: Int = 0)
 
     /** Not a password export, or a broken one (a quote left open). */
     class NotPasswords : IllegalArgumentException("Not a password export")
@@ -24,15 +27,18 @@ internal object OrbitPasswordCsv {
     private val URL = listOf("url", "login_uri", "website", "web site", "login url")
     private val USER = listOf("username", "login_username", "user name", "login", "email")
     private val PASSWORD = listOf("password", "login_password")
+    private val NOTE = listOf("note", "notes")
 
     fun parse(text: String): Parsed {
         var url = -1
         var password = -1
         var user: Int? = null
+        var note: Int? = null
         var type: Int? = null
         var header = true
         val logins = mutableListOf<OrbitVault.UserLogin>()
         var skipped = 0
+        var longNotes = 0
         rows(text.removePrefix("\uFEFF")) { row ->
             if (header) {
                 header = false
@@ -41,6 +47,7 @@ internal object OrbitPasswordCsv {
                 url = column(URL) ?: throw NotPasswords()
                 password = column(PASSWORD) ?: throw NotPasswords()
                 user = column(USER)
+                note = column(NOTE)
                 // Bitwarden puts cards, notes and identities in the same file.
                 type = names.indexOf("type").takeIf { it >= 0 && "login_uri" in names }
                 return@rows
@@ -56,10 +63,15 @@ internal object OrbitPasswordCsv {
                 return@rows
             }
             if (logins.size >= MAX_LOGINS) throw TooMany()
-            logins += OrbitVault.UserLogin(address, user?.let { row.getOrNull(it) }.orEmpty().trim(), secret)
+            var written = note?.let { row.getOrNull(it) }.orEmpty().trim()
+            if (written.length > OrbitVault.MAX_NOTE) {
+                written = ""
+                longNotes++
+            }
+            logins += OrbitVault.UserLogin(address, user?.let { row.getOrNull(it) }.orEmpty().trim(), secret, written)
         }
         if (header) throw NotPasswords()
-        return Parsed(logins, skipped)
+        return Parsed(logins, skipped, longNotes)
     }
 
     /**

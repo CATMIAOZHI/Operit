@@ -83,6 +83,58 @@ internal fun copySensitive(context: Context, text: String) {
     runCatching { manager.setPrimaryClip(clip) }
 }
 
+/**
+ * Whatever is copied or cut from [content], by its buttons or by selecting text, is marked as
+ * sensitive like [copySensitive], so Orbit's browser does not read it either.
+ */
+@Suppress("DEPRECATION")
+@Composable
+internal fun SensitiveCopies(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboard.current
+    val manager = androidx.compose.ui.platform.LocalClipboardManager.current
+    val marked = remember(clipboard) {
+        object : androidx.compose.ui.platform.Clipboard by clipboard {
+            override suspend fun setClipEntry(clipEntry: androidx.compose.ui.platform.ClipEntry?) {
+                clipEntry?.clipData?.description?.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+                clipboard.setClipEntry(clipEntry)
+            }
+        }
+    }
+    val markedManager = remember(manager, context) {
+        object : androidx.compose.ui.platform.ClipboardManager by manager {
+            override fun setText(annotatedString: androidx.compose.ui.text.AnnotatedString) = copySensitive(context, annotatedString.text)
+        }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalClipboard provides marked,
+        androidx.compose.ui.platform.LocalClipboardManager provides markedManager,
+        content = content,
+    )
+}
+
+/** The note beside a login or two-step key, in its edit sheet. Orbit never sees it. */
+@Composable
+internal fun VaultNoteField(note: String, orbitName: String, enabled: Boolean, onChange: (String) -> Unit) {
+    val tooLong = noteTooLong(note)
+    SensitiveCopies {
+        OutlinedTextField(
+            note, onChange,
+            label = { Text(stringResource(R.string.orbit_vault_note)) },
+            enabled = enabled, modifier = Modifier.fillMaxWidth(), maxLines = 5,
+            // It may hold recovery codes: the keyboard does not correct them.
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+            isError = tooLong,
+            supportingText = {
+                Text(if (tooLong) stringResource(R.string.orbit_vault_login_too_long, OrbitVault.MAX_NOTE)
+                    else stringResource(R.string.orbit_vault_note_private, orbitName))
+            },
+        )
+    }
+}
+
+internal fun noteTooLong(note: String): Boolean = note.length > OrbitVault.MAX_NOTE && note.trim().length > OrbitVault.MAX_NOTE
+
 /** Copies the current code of [entry] and says so. */
 internal fun copyTotpCode(context: Context, entry: OrbitVault.Entry) {
     val code = runCatching { OrbitVault.totpCode(entry).first }.getOrNull() ?: return
@@ -223,8 +275,8 @@ internal fun TotpSitesField(text: String, enabled: Boolean, onChange: (String) -
 }
 
 /**
- * Edits a saved two-step key on the phone: name, account, linked sites, the key and how it makes
- * codes. The key can be shown and copied here. It keeps its id, so Orbit's cards still find it.
+ * Edits a saved two-step key on the phone: name, account, linked sites, the key, how it makes codes
+ * and its note. The key can be shown and copied here. It keeps its id, so Orbit's cards still find it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -242,12 +294,13 @@ internal fun OrbitTotpEditSheet(orbit: OrbitProfile, entry: OrbitVault.Entry, on
     var sites by remember(entry.id) { mutableStateOf(entry.apiHosts.joinToString(", ")) }
     var key by remember(entry.id) { mutableStateOf(entry.secret) }
     var params by remember(entry.id) { mutableStateOf(OrbitTotp.decodeParams(entry.placement)) }
+    var note by remember(entry.id) { mutableStateOf(entry.note) }
     var visible by remember(entry.id) { mutableStateOf(false) }
     var saving by remember(entry.id) { mutableStateOf(false) }
     var confirmKey by remember(entry.id) { mutableStateOf(false) }
     val normalized = remember(key) { OrbitTotp.normalizeKey(key) }
     val siteList = sitesOf(sites)
-    val canSave = !saving && name.isNotBlank() && normalized != null && siteList != null
+    val canSave = !saving && name.isNotBlank() && normalized != null && siteList != null && !noteTooLong(note)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     fun save() {
         val secret = normalized ?: return
@@ -256,7 +309,7 @@ internal fun OrbitTotpEditSheet(orbit: OrbitProfile, entry: OrbitVault.Entry, on
         saving = true
         scope.launch {
             try {
-                val saved = OrbitVault.updateTotp(context, orbit.id, entry.id, name, account, secret, params, linked)
+                val saved = OrbitVault.updateTotp(context, orbit.id, entry.id, name, account, secret, params, linked, note)
                 Toast.makeText(context, resources.getString(if (saved == null) R.string.orbit_vault_entry_gone
                     else R.string.orbit_totp_edit_saved), Toast.LENGTH_SHORT).show()
                 runCatching { sheetState.hide() }
@@ -269,6 +322,9 @@ internal fun OrbitTotpEditSheet(orbit: OrbitProfile, entry: OrbitVault.Entry, on
             } catch (e: OrbitVault.TotpNameHasKey) {
                 saving = false
                 Toast.makeText(context, resources.getString(R.string.orbit_totp_err_name_has_key), Toast.LENGTH_LONG).show()
+            } catch (e: OrbitVault.VaultTooBig) {
+                saving = false
+                Toast.makeText(context, resources.getString(R.string.orbit_vault_too_big), Toast.LENGTH_LONG).show()
             } catch (e: Exception) {
                 saving = false
                 Toast.makeText(context, resources.getString(R.string.orbit_totp_edit_failed), Toast.LENGTH_SHORT).show()
@@ -320,6 +376,7 @@ internal fun OrbitTotpEditSheet(orbit: OrbitProfile, entry: OrbitVault.Entry, on
             if (key.isNotBlank() && normalized == null) Text(stringResource(R.string.orbit_totp_err_import_key),
                 style = MaterialTheme.typography.bodySmall, color = colors.error)
             TotpAdvanced(params, !saving) { params = it }
+            VaultNoteField(note, orbit.name, !saving) { note = it }
             normalized?.let { secret ->
                 val preview = remember(secret, params) {
                     OrbitVault.Entry("", OrbitVault.TOTP, "", "", secret, emptyList(), params.encode(), 0)
