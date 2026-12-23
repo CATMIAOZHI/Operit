@@ -43,6 +43,10 @@ interface ChatDao {
     @Query("SELECT * FROM chats ORDER BY pinned DESC, displayOrder ASC")
     suspend fun getAllChatsDirectly(): List<ChatEntity>
 
+    /** 获取所有未隐藏的聊天，含对话内的子代理聊天。 */
+    @Query("SELECT * FROM chats WHERE isHidden = 0 ORDER BY pinned DESC, displayOrder ASC")
+    suspend fun getUnhiddenChatsDirectly(): List<ChatEntity>
+
     /** 仅查询层级关系与可见性相关字段，用于 Orbit 范围计算与删除联动。 */
     @Query("SELECT id, parentChatId, isHidden, chatKind, hiddenReason FROM chats")
     suspend fun getChatHierarchyRowsDirectly(): List<ChatHierarchyRow>

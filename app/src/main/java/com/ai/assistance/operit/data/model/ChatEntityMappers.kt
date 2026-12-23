@@ -4,7 +4,7 @@ import java.time.Instant
 import java.time.ZoneId
 
 /** 转换为ChatHistory对象（供UI层使用） */
-fun ChatEntity.toChatHistory(messages: List<ChatMessage>): ChatHistory {
+fun ChatEntity.toChatHistory(messages: List<ChatMessage>, folderId: String? = this.folderId): ChatHistory {
     val createdAt = Instant.ofEpochMilli(this.createdAt)
         .atZone(ZoneId.systemDefault())
         .toLocalDateTime()
@@ -49,6 +49,44 @@ fun ChatEntity.toChatHistory(messages: List<ChatMessage>): ChatHistory {
     )
 }
 
+/**
+ * [toChatHistory] for a list kept in memory, thousands of rows long and read again on every change:
+ * rows unchanged since [previous] stay the same objects, and text many rows repeat (kind, parent,
+ * folder, role card) is held once.
+ */
+internal fun List<ChatEntity>.toChatHistories(
+    previous: List<ChatHistory>,
+    folderIdOf: (String?) -> String?,
+): List<ChatHistory> {
+    // Most changes leave most rows as and where they were: both maps are only for the others.
+    val previousById by lazy(LazyThreadSafetyMode.NONE) { previous.associateBy { it.id } }
+    val texts by lazy(LazyThreadSafetyMode.NONE) {
+        HashMap<String, String>().apply {
+            fun keep(text: String?) { if (text != null) putIfAbsent(text, text) }
+            previous.forEach {
+                keep(it.folderId); keep(it.workspace); keep(it.workspaceEnv); keep(it.parentChatId)
+                keep(it.chatKind); keep(it.characterCardName); keep(it.characterGroupId)
+                keep(it.hiddenReason); keep(it.contextPolicyJson)
+            }
+        }
+    }
+    fun shared(text: String?): String? = text?.let { texts.getOrPut(it) { it } }
+    return mapIndexed { index, entity ->
+        val read = entity.toChatHistory(emptyList(), folderIdOf(entity.folderId))
+        val old = previous.getOrNull(index)?.takeIf { it.id == read.id } ?: previousById[read.id]
+        if (old == read) old else read.copy(
+            folderId = shared(read.folderId),
+            workspace = shared(read.workspace),
+            workspaceEnv = shared(read.workspaceEnv),
+            parentChatId = shared(read.parentChatId),
+            chatKind = texts.getOrPut(read.chatKind) { read.chatKind },
+            characterCardName = shared(read.characterCardName),
+            characterGroupId = shared(read.characterGroupId),
+            hiddenReason = shared(read.hiddenReason),
+            contextPolicyJson = shared(read.contextPolicyJson),
+        )
+    }
+}
 
 /** 从ChatHistory创建ChatEntity */
 fun ChatEntity.Companion.fromChatHistory(chatHistory: ChatHistory): ChatEntity {

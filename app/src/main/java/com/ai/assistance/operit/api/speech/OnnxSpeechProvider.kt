@@ -194,14 +194,14 @@ internal class OnnxSpeechProvider(private val context: Context, private val mode
                 true
             } catch (e: CancellationException) {
                 if (captureJob == null) vad?.close()
-                withContext(NonCancellable) { releaseCapture(); discardDecoder() }
+                withContext(NonCancellable) { releaseCapture(); discardDecoder(); dropSamples() }
                 epoch.publish(session) {
                     recognitionStateFlow.value = SpeechService.RecognitionState.IDLE
                 }
                 throw e
             } catch (e: Exception) {
                 if (captureJob == null) vad?.close()
-                releaseCapture(); discardDecoder(); failure(e); false
+                releaseCapture(); discardDecoder(); dropSamples(); failure(e); false
             }
         }
 
@@ -221,8 +221,7 @@ internal class OnnxSpeechProvider(private val context: Context, private val mode
                 (0 until length).sumOf { samples[it].toDouble() * samples[it] } / length >
                 1e-6 * SpeechLoudness.MAX_GAIN * SpeechLoudness.MAX_GAIN
             val pcm = if (decoder == null || segmentHasSpeech || audibleTail) samples.copyOf(length) else null
-            samples = FloatArray(0)
-            length = 0
+            dropSamples()
             Triple(session, pcm, decoder)
         }
         val decoder = captured.third
@@ -262,7 +261,7 @@ internal class OnnxSpeechProvider(private val context: Context, private val mode
             if (session != epoch.current()) return
             releaseCapture()
             discardDecoder()
-            samples = FloatArray(0)
+            dropSamples()
             epoch.publish(session) {
                 recognitionResultFlow.value = SpeechService.RecognitionResult("")
                 recognitionStateFlow.value = SpeechService.RecognitionState.IDLE
@@ -274,6 +273,12 @@ internal class OnnxSpeechProvider(private val context: Context, private val mode
         continuousDecoder = null
     }
 
+    /** Frees the minute of audio held while recording; only once capture has stopped writing to it. */
+    private fun dropSamples() {
+        samples = FloatArray(0)
+        length = 0
+    }
+
     private fun failCapture(session: Long, error: Exception) {
         scope.launch {
             lifecycle.withLock {
@@ -281,8 +286,7 @@ internal class OnnxSpeechProvider(private val context: Context, private val mode
                     (isRecognizing || currentState == SpeechService.RecognitionState.PROCESSING)) {
                     releaseCapture()
                     discardDecoder()
-                    samples = FloatArray(0)
-                    length = 0
+                    dropSamples()
                     failure(error)
                 }
             }
