@@ -89,6 +89,81 @@ class OrbitCxfTest {
         .put("accounts", JSONArray().put(JSONObject().put("items", JSONArray().put(
             JSONObject().put("id", "x").put("scope", scope).put("credentials", JSONArray(credentials.toList())))))).toString()
 
+    @Test
+    fun appPasswordsAreKeptHoweverTheAppIsNamed() {
+        val hash512 = ByteArray(64) { (it * 3).toByte() }
+        val signer512 = hash512.joinToString(":") { "%02X".format(it) }
+        val b64 = Base64.getUrlEncoder().encodeToString(hash512)
+        fun login(scope: JSONObject) = OrbitCxf.parse(exchange(
+            JSONObject().put("type", "basic-auth").put("username", "me").put("password", "pw"), scope = scope))
+        fun app(pkg: String, alg: String?, print: String = b64) = JSONObject().put("urls", JSONArray())
+            .put("androidApps", JSONArray().put(JSONObject().put("bundleId", pkg).apply {
+                alg?.let { put("certificate", JSONObject().put("hashAlg", it).put("fingerprint", print)) }
+            }))
+        fun url(url: String) = JSONObject().put("urls", JSONArray().put(url))
+        val signed = listOf(OrbitCxf.Login("com.a", "me", "pw", "com.a", listOf(signer512)))
+        val unsigned = listOf(OrbitCxf.Login("com.a", "me", "pw", "com.a"))
+        assertEquals(signed, login(app("com.a", "sha512")).logins)
+        assertEquals(signed, login(url("android://$b64@com.a/")).logins)
+        // Without a usable certificate the password is still kept, only with no app to trust.
+        assertEquals(unsigned, login(app("com.a", null)).logins)
+        assertEquals(unsigned, login(app("com.a", "sha256")).logins)
+        assertEquals(unsigned, login(url("androidapp://com.a")).logins)
+        // Nothing says where it belongs.
+        assertEquals(mapOf(OrbitCxf.Skip.NO_PLACE to 1), login(JSONObject()).skips)
+
+        // Both kinds leave as they came.
+        val saved = listOf(listOf(signer512), emptyList()).mapIndexed { i, signers ->
+            OrbitVault.Entry("$i", OrbitVault.LOGIN, "com.a", "me", "pw", emptyList(), "", 1_000,
+                source = OrbitVault.SOURCE_USER, appPackage = "com.a", appSigners = signers)
+        }
+        assertEquals(signed + unsigned,
+            OrbitCxf.parse(OrbitCxf.build(saved, OrbitCxf.TYPES, "orbit", "Rain", "com.rainy.orbit", 42)).logins)
+
+        // Offered only in the app with that very certificate, never on the package name alone.
+        val place = OrbitVault.LoginPlace("com.a", "com.a", listOf(signer), listOf(signer512))
+        assertEquals(listOf("0"), OrbitVault.loginsAt(saved, place).map { it.id })
+        assertTrue(OrbitVault.loginsAt(saved, place.copy(appSigners512 = listOf(signer512.reversed()))).isEmpty())
+        assertTrue(OrbitVault.loginsAt(saved, OrbitVault.LoginPlace("com.a", "com.a")).isEmpty())
+    }
+
+    @Test
+    fun anAppWithOnlySomeOfTheCertificatesGetsNothing() {
+        fun print(size: Int, seed: Int) = ByteArray(size) { (it * seed).toByte() }
+        fun hex(bytes: ByteArray) = bytes.joinToString(":") { "%02X".format(it) }
+        fun certificate(bytes: ByteArray) = JSONObject().put("bundleId", "com.a").put("certificate", JSONObject()
+            .put("hashAlg", "sha${bytes.size * 8}").put("fingerprint", Base64.getUrlEncoder().encodeToString(bytes)))
+        // Certificate a named by its SHA-256, b by its SHA-512: both are kept.
+        val a256 = print(32, 3)
+        val a512 = print(64, 5)
+        val b256 = print(32, 7)
+        val b512 = print(64, 11)
+        fun signers(vararg prints: ByteArray) = OrbitCxf.parse(exchange(
+            JSONObject().put("type", "basic-auth").put("username", "me").put("password", "pw"),
+            scope = JSONObject().put("androidApps", JSONArray(prints.map(::certificate))))).logins.single().appSigners
+        assertEquals(setOf(hex(a256), hex(b512)), signers(a256, b512).toSet())
+
+        fun offered(signers: List<String>, place: OrbitVault.LoginPlace) = OrbitVault.loginsAt(listOf(
+            OrbitVault.Entry("x", OrbitVault.LOGIN, "com.a", "me", "pw", emptyList(), "", 1_000,
+                source = OrbitVault.SOURCE_USER, appPackage = "com.a", appSigners = signers)), place).isNotEmpty()
+        val onlyA = OrbitVault.LoginPlace("com.a", "com.a", listOf(hex(a256)), listOf(hex(a512)))
+        val both = OrbitVault.LoginPlace("com.a", "com.a", listOf(hex(a256), hex(b256)), listOf(hex(a512), hex(b512)))
+        assertEquals(false, offered(signers(a256, b512), onlyA))
+        assertEquals(false, offered(signers(a256), both))
+        // One certificate named both ways is still that one certificate.
+        assertTrue(offered(signers(a256, a512), onlyA))
+        assertTrue(offered(signers(a512, b512), both))
+    }
+
+    @Test
+    fun aPasswordTooLongIsToldAsThat() {
+        val batch = OrbitCxf.parse(exchange(
+            JSONObject().put("type", "basic-auth").put("username", "me").put("password", "x".repeat(4001)),
+            scope = JSONObject().put("urls", JSONArray().put("https://example.org")),
+        ))
+        assertEquals(mapOf(OrbitCxf.Skip.TOO_LONG to 1), batch.skips)
+    }
+
     private fun passkey(key: String, extensions: JSONObject? = null) = JSONObject().put("type", "passkey")
         .put("credentialId", "Y3JlZA==").put("rpId", "Example.ORG").put("username", "me").put("userDisplayName", "Me")
         .put("userHandle", "dXNlcg").put("key", key).apply { extensions?.let { put("fido2Extensions", it) } }

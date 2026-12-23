@@ -24,7 +24,10 @@ internal object OrbitCxf {
     const val TOTP = "totp"
     val TYPES = setOf(BASIC_AUTH, PASSKEY, TOTP)
 
-    /** A password for a website ([site], a host) or for an app ([appPackage] signed by [appSigners]). */
+    /**
+     * A password for a website ([site], a host) or for an app ([appPackage] signed by [appSigners];
+     * none when the other side did not say, see [OrbitVault.Entry.appSigners]).
+     */
     data class Login(
         val site: String,
         val username: String,
@@ -43,8 +46,25 @@ internal object OrbitCxf {
     data class Totp(val name: String, val account: String, val secret: String, val params: OrbitTotp.Params,
         val sites: List<String>)
 
-    /** What one transfer brought. [skipped] counts items Orbit cannot keep. */
-    data class Batch(val logins: List<Login>, val passkeys: List<Key>, val skipped: Int, val totps: List<Totp> = emptyList()) {
+    /** Why an item is left out: what the user is told about it. */
+    enum class Skip {
+        /** A password naming no website or app Orbit can recognize. */
+        NO_PLACE,
+        /** A password item with no usable password in it. */
+        NO_PASSWORD,
+        /** A password or user name longer than the vault takes. */
+        TOO_LONG,
+        /** A passkey Orbit cannot sign with, or holding data it cannot keep. */
+        PASSKEY,
+        /** A two-step key Orbit cannot make codes for. */
+        TOTP,
+        /** A kind Orbit does not keep here (cards, notes). */
+        OTHER,
+    }
+
+    /** What one transfer brought. [skips] counts the items Orbit cannot keep, by reason. */
+    data class Batch(val logins: List<Login>, val passkeys: List<Key>, val skips: Map<Skip, Int>, val totps: List<Totp> = emptyList()) {
+        val skipped get() = skips.values.sum()
         val isEmpty get() = logins.isEmpty() && passkeys.isEmpty() && totps.isEmpty()
         val size get() = logins.size + passkeys.size + totps.size
     }
@@ -61,6 +81,13 @@ internal object OrbitCxf {
     private const val MAX_SIGNERS = 8
     /** A two-step key's name or account longer than this is broken data, not a name to shorten. */
     private const val MAX_TOTP_TEXT = 400
+    /** The same limit [OrbitVault.loginSite] has for an address. */
+    private const val MAX_URL = 2000
+    /** A SHA-512 hash in base64 is 88 characters; anything much longer is not decoded at all. */
+    private const val MAX_HASH_TEXT = 100
+    /** An app written as an address: Google's `android://<certificate hash>@<package>/`, and `androidapp://<package>`. */
+    private val ANDROID_URL = Regex("android://([^@/]*)@([^@/]+)/?", RegexOption.IGNORE_CASE)
+    private val ANDROID_APP_URL = Regex("androidapp://([^@/]+)/?", RegexOption.IGNORE_CASE)
     private val B64URL = Regex("[A-Za-z0-9_-]{1,4000}")
     /** Passkey extensions holding data Orbit cannot keep (PRF secrets, blobs); one with any of them is skipped. */
     private val HELD_EXTENSIONS = listOf("hmacCredentials", "credBlob", "largeBlob")
@@ -73,7 +100,8 @@ internal object OrbitCxf {
         val logins = mutableListOf<Login>()
         val passkeys = mutableListOf<Key>()
         val totps = mutableListOf<Totp>()
-        var skipped = 0
+        val skips = java.util.EnumMap<Skip, Int>(Skip::class.java)
+        fun skip(why: Skip) { skips[why] = (skips[why] ?: 0) + 1 }
         fun count() = logins.size + passkeys.size + totps.size
         for (account in objects(accounts)) {
             for (item in objects(account.optJSONArray("items"))) {
@@ -93,7 +121,11 @@ internal object OrbitCxf {
                     when (text(credential, "type")) {
                         BASIC_AUTH -> {
                             val found = logins(credential, places)
-                            if (found.isEmpty()) skipped++
+                            if (found.isEmpty()) skip(when {
+                                field(credential, "password").isEmpty() -> Skip.NO_PASSWORD
+                                places.size == 0 -> Skip.NO_PLACE
+                                else -> Skip.TOO_LONG
+                            })
                             // Checked before adding: one item for thousands of sites cannot fill memory.
                             if (count() + found.size > OrbitVault.MAX_ENTRIES) throw TooMany()
                             logins += found
@@ -101,18 +133,18 @@ internal object OrbitCxf {
                         PASSKEY -> passkey(credential)?.let {
                             if (count() >= OrbitVault.MAX_ENTRIES) throw TooMany()
                             passkeys += it
-                        } ?: skipped++
+                        } ?: skip(Skip.PASSKEY)
                         TOTP -> totp(credential, totpTitle, totpSites)?.let {
                             if (count() >= OrbitVault.MAX_ENTRIES) throw TooMany()
                             totps += it
-                        } ?: skipped++
+                        } ?: skip(Skip.TOTP)
                         // Kinds Orbit does not keep here (cards, notes) are told about, not lost quietly.
-                        else -> skipped++
+                        else -> skip(Skip.OTHER)
                     }
                 }
             }
         }
-        return Batch(logins, passkeys, skipped, totps)
+        return Batch(logins, passkeys, skips, totps)
     }
 
     /**
@@ -149,7 +181,10 @@ internal object OrbitCxf {
         else -> null
     }
 
-    /** Where an item's passwords belong: website hosts, and apps with the certificates they are signed by. */
+    /**
+     * Where an item's passwords belong: website hosts, and apps with the certificates they are signed
+     * by. The certificate is optional in the standard: an app without a usable one has none here.
+     */
     private class Places(val sites: List<String>, val apps: Map<String, List<String>>) {
         val size get() = sites.size + apps.size
     }
@@ -160,18 +195,37 @@ internal object OrbitCxf {
         // Far more places than a vault holds means the data is broken; nothing is expanded.
         if (urls.size + androidApps.size > OrbitVault.MAX_ENTRIES * 4) throw TooMany()
         val sites = urls.mapNotNull(OrbitVault::loginSite).distinct()
-        // An app is kept only with the certificates it is signed by; a package name alone could be anyone's.
-        val apps = androidApps.mapNotNull { app ->
-            val pkg = text(app, "bundleId").trim()
-            val certificate = app.optJSONObject("certificate") ?: return@mapNotNull null
-            if (!text(certificate, "hashAlg").equals("sha256", ignoreCase = true)) return@mapNotNull null
-            val bytes = decode(text(certificate, "fingerprint"))?.takeIf { it.size == 32 } ?: return@mapNotNull null
-            if (!pkg.matches(OrbitVault.PACKAGE_NAME)) return@mapNotNull null
-            pkg to bytes.joinToString(":") { "%02X".format(it) }
-        }.groupBy({ it.first }, { it.second }).mapValues { (_, signers) -> signers.distinct().sorted() }
+        val named = androidApps.map { app ->
+            val certificate = app.optJSONObject("certificate")
+            val algorithm = certificate?.let { text(it, "hashAlg") }.orEmpty()
+            val size = when {
+                algorithm.equals("sha256", ignoreCase = true) || algorithm.equals("sha-256", ignoreCase = true) -> SHA256_BYTES
+                algorithm.equals("sha512", ignoreCase = true) || algorithm.equals("sha-512", ignoreCase = true) -> SHA512_BYTES
+                else -> null
+            }
+            text(app, "bundleId").trim() to
+                if (certificate == null || size == null) null else signer(text(certificate, "fingerprint"), size)
+        } + urls.filter { it.length <= MAX_URL }.mapNotNull { url ->
+            ANDROID_URL.matchEntire(url.trim())?.destructured?.let { (hash, pkg) ->
+                pkg to signer(hash, SHA512_BYTES, SHA256_BYTES)
+            } ?: ANDROID_APP_URL.matchEntire(url.trim())?.let { it.groupValues[1] to null }
+        }
+        val apps = named.filter { (pkg, _) -> pkg.matches(OrbitVault.PACKAGE_NAME) }
+            .groupBy({ it.first }, { it.second })
+            // Every certificate named is kept, whichever way it is hashed: leaving one out would let an
+            // app signed by only the others have the password.
+            .mapValues { (_, found) -> found.filterNotNull().distinct().sorted() }
             .filterValues { it.size <= MAX_SIGNERS }
         return Places(sites, apps)
     }
+
+    private const val SHA256_BYTES = 32
+    private const val SHA512_BYTES = 64
+
+    /** A certificate hash of one of [sizes] bytes as [OrbitVault.SIGNER] writes it; null when it is not one. */
+    private fun signer(hash: String, vararg sizes: Int): String? =
+        hash.takeIf { it.length <= MAX_HASH_TEXT }?.let(::decode)?.takeIf { it.size in sizes }
+            ?.joinToString(":") { "%02X".format(it) }
 
     /** One password, kept once for each website and app it is for; empty when it fits none. */
     private fun logins(credential: JSONObject, places: Places): List<Login> {
@@ -231,8 +285,10 @@ internal object OrbitCxf {
                         e.appSigners.forEach { signer ->
                             val bytes = signer.split(':').map { it.toInt(16).toByte() }.toByteArray()
                             apps.put(JSONObject().put("bundleId", e.appPackage).put("name", e.appPackage)
-                                .put("certificate", JSONObject().put("fingerprint", encode(bytes)).put("hashAlg", "sha256")))
+                                .put("certificate", JSONObject().put("fingerprint", encode(bytes))
+                                    .put("hashAlg", if (bytes.size == SHA512_BYTES) "sha512" else "sha256")))
                         }
+                        if (e.appSigners.isEmpty()) apps.put(JSONObject().put("bundleId", e.appPackage).put("name", e.appPackage))
                         scope.put("urls", JSONArray()).put("androidApps", apps)
                     }
                     item.put("scope", scope).put("credentials", JSONArray().put(JSONObject().put("type", BASIC_AUTH)

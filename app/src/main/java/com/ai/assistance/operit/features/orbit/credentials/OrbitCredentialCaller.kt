@@ -38,8 +38,9 @@ internal class OrbitCredentialCaller(
             val certificates = currentCertificates(info)
             val current = certificates.lastOrNull() ?: return null
             val signers = certificates.map(OrbitCredentialTrust::fingerprint).distinct().sorted()
+            val signers512 = certificates.map(OrbitCredentialTrust::fingerprint512).distinct().sorted()
             val keyHash = OrbitWebAuthn.b64(MessageDigest.getInstance("SHA-256").digest(current.toByteArray()))
-            return OrbitCredentialCaller(OrbitVault.LoginPlace(info.packageName, info.packageName, signers), null,
+            return OrbitCredentialCaller(OrbitVault.LoginPlace(info.packageName, info.packageName, signers, signers512), null,
                 "android:apk-key-hash:$keyHash", info.packageName)
         }
 
