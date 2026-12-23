@@ -123,24 +123,36 @@ internal object OrbitCredentialTrust {
         packageName != context.packageName && signers.isNotEmpty() && !isTrustedBrowser(context, packageName, signers) &&
             isBrowserApp(context, packageName)
 
-    fun fingerprint(signature: Signature): String =
-        MessageDigest.getInstance("SHA-256").digest(signature.toByteArray()).joinToString(":") { "%02X".format(it) }
+    fun fingerprint(signature: Signature): String = hash(signature, "SHA-256")
+
+    /** The SHA-512 one, which some password managers name an app's certificate by; see [OrbitVault.LoginPlace.appSigners512]. */
+    fun fingerprint512(signature: Signature): String = hash(signature, "SHA-512")
+
+    private fun hash(signature: Signature, algorithm: String): String =
+        MessageDigest.getInstance(algorithm).digest(signature.toByteArray()).joinToString(":") { "%02X".format(it) }
 
     /**
      * The SHA-256 fingerprints of the certificates [packageName] is signed with now: all of them for
      * an app with several signers, else its current one. Empty when it is not installed.
      */
-    fun signers(context: Context, packageName: String): List<String> = runCatching {
+    fun signers(context: Context, packageName: String): List<String> =
+        certificates(context, packageName).map(::fingerprint).distinct().sorted()
+
+    /** The same certificates as [signers], as SHA-512 fingerprints. */
+    fun signers512(context: Context, packageName: String): List<String> =
+        certificates(context, packageName).map(::fingerprint512).distinct().sorted()
+
+    private fun certificates(context: Context, packageName: String): List<Signature> = runCatching {
         val pm = context.packageManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val info = pm.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo ?: return@runCatching emptyList()
-            if (info.hasMultipleSigners()) info.apkContentsSigners.map(::fingerprint)
-            else listOfNotNull(info.signingCertificateHistory?.lastOrNull()?.let(::fingerprint))
+            if (info.hasMultipleSigners()) info.apkContentsSigners.toList()
+            else listOfNotNull(info.signingCertificateHistory?.lastOrNull())
         } else {
             @Suppress("DEPRECATION")
-            pm.getPackageInfo(packageName, PackageManager.GET_SIGNATURES).signatures?.map(::fingerprint).orEmpty()
+            pm.getPackageInfo(packageName, PackageManager.GET_SIGNATURES).signatures?.toList().orEmpty()
         }
-    }.getOrDefault(emptyList()).distinct().sorted()
+    }.getOrDefault(emptyList())
 
     /**
      * Whether [packageName] is a trusted browser, so its web addresses can be believed: signed only by

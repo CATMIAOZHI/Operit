@@ -1028,8 +1028,11 @@ internal fun OrbitVaultEntryPage(
                 Text(
                     when (entry.kind) {
                         OrbitVault.TOTP -> stringResource(R.string.orbit_totp_entry_note, orbit.name)
-                        OrbitVault.LOGIN -> stringResource(if (entry.appPackage.isNotEmpty()) R.string.orbit_vault_login_note_app
-                            else R.string.orbit_vault_login_note)
+                        OrbitVault.LOGIN -> stringResource(when {
+                            entry.appPackage.isEmpty() -> R.string.orbit_vault_login_note
+                            entry.appSigners.isEmpty() -> R.string.orbit_vault_login_note_app_unsigned
+                            else -> R.string.orbit_vault_login_note_app
+                        })
                         OrbitVault.PASSKEY -> stringResource(R.string.orbit_vault_passkey_note, orbit.name)
                         else -> stringResource(R.string.orbit_vault_readonly_note, orbit.name)
                     },

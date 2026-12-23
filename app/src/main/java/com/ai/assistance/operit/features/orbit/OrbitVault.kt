@@ -95,7 +95,9 @@ internal object OrbitVault {
         val orbitAllowed: Boolean = false,
         /**
          * A login saved from another app (not a website): that app's package, with [appSigners] the
-         * SHA-256 fingerprints of its signing certificates. [site] is then the package name too.
+         * fingerprints of its signing certificates: SHA-256, or SHA-512 when imported that way. Empty
+         * when the import did not bring them: a package name alone could be anyone's, so the phone never
+         * offers such a login in an app. [site] is then the package name too.
          */
         val appPackage: String = "",
         val appSigners: List<String> = emptyList(),
@@ -526,7 +528,9 @@ internal object OrbitVault {
         }
 
     /** Where a login from the phone's sign-in screens belongs: a website's host, or an app and its signers. */
-    data class LoginPlace(val site: String, val appPackage: String = "", val appSigners: List<String> = emptyList()) {
+    data class LoginPlace(val site: String, val appPackage: String = "", val appSigners: List<String> = emptyList(),
+        /** The same certificates as [appSigners], hashed with SHA-512: some imported logins only have those. */
+        val appSigners512: List<String> = emptyList()) {
         val isApp get() = appPackage.isNotEmpty()
     }
 
@@ -538,8 +542,16 @@ internal object OrbitVault {
         it.kind == LOGIN && if (place.isApp) sameApp(it, place) else it.appPackage.isEmpty() && matchesHost(place.site, it.site)
     }
 
-    private fun sameApp(e: Entry, place: LoginPlace) =
-        e.appPackage == place.appPackage && e.appSigners.toSet() == place.appSigners.toSet()
+    /**
+     * The login names every certificate the app has (all of them in one of the two hashes) and no
+     * other. One certificate may be named in both; a set only partly covered never matches.
+     */
+    private fun sameApp(e: Entry, place: LoginPlace): Boolean {
+        if (e.appPackage != place.appPackage || e.appSigners.isEmpty()) return false
+        fun covers(all: List<String>) = all.isNotEmpty() && e.appSigners.containsAll(all)
+        return (covers(place.appSigners) || covers(place.appSigners512)) &&
+            e.appSigners.all { it in place.appSigners || it in place.appSigners512 }
+    }
 
     /**
      * Saves a login the user signed in with in another app or browser, offered by the phone's save
@@ -762,8 +774,8 @@ internal object OrbitVault {
     }
 
     private val PLACEMENT = Regex("(header|query):[A-Za-z0-9_-]{1,60}")
-    /** A certificate's SHA-256 fingerprint, as Android and asset links write it. */
-    val SIGNER = Regex("([0-9A-F]{2}:){31}[0-9A-F]{2}")
+    /** A certificate's SHA-256 fingerprint, as Android and asset links write it, or its SHA-512 one in the same form. */
+    val SIGNER = Regex("([0-9A-F]{2}:){31}(([0-9A-F]{2}:){32})?[0-9A-F]{2}")
     private val B64URL = Regex("[A-Za-z0-9_-]{1,4000}")
 
     /**
@@ -781,10 +793,10 @@ internal object OrbitVault {
             // Only a login, a two-step key or a passkey (which always is) can be the user's own and be let in for Orbit.
             (e.source == SOURCE_ORBIT && e.kind != PASSKEY || needsConsent(e)) &&
             (!e.orbitAllowed || needsConsent(e)) &&
-            // Another app's login: the user's own, bound to that app's package and signers.
+            // Another app's login: the user's own, bound to that app's package and signers (none known for some imported ones).
             (e.appPackage.isEmpty() && e.appSigners.isEmpty() ||
                 e.kind == LOGIN && e.source == SOURCE_USER && e.appPackage.matches(PACKAGE_NAME) && e.site == e.appPackage &&
-                e.appSigners.isNotEmpty() && e.appSigners.all { it.matches(SIGNER) }) &&
+                e.appSigners.all { it.matches(SIGNER) }) &&
             (e.passkey == null) == (e.kind != PASSKEY) &&
             when (e.kind) {
                 LOGIN -> e.oauth == null

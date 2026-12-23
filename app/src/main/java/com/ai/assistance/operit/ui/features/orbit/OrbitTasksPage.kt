@@ -622,7 +622,8 @@ internal fun TaskConfirmSheet(
     title: String,
     message: String,
     confirmText: String,
-    dismissText: String,
+    /** Null for a notice with nothing to choose: only the confirm button. */
+    dismissText: String?,
     destructive: Boolean,
     /** Extra controls between the message and the buttons, such as a choice of range. */
     extra: (@Composable ColumnScope.() -> Unit)? = null,
@@ -654,7 +655,7 @@ internal fun TaskConfirmSheet(
                 }
             } else {
                 TaskButton(confirmText, icon, primary = !destructive, destructive = destructive, onClick = onConfirm)
-                TaskButton(dismissText, "x", onClick = onDismiss)
+                dismissText?.let { TaskButton(it, "x", onClick = onDismiss) }
             }
         }
     }

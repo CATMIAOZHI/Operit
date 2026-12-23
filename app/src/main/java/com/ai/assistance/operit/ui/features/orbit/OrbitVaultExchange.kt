@@ -46,6 +46,20 @@ internal fun rememberExchangeImport(orbit: OrbitProfile, locked: Boolean = false
     var busy by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     var unsupported by remember { mutableStateOf(false) }
+    // Everything that came over was left out: how many, and why.
+    var nothingKept by remember { mutableStateOf<OrbitCxf.Batch?>(null) }
+    if (!locked) nothingKept?.let { batch ->
+        TaskConfirmSheet(
+            icon = "info",
+            title = stringResource(R.string.orbit_cxf_import_none_title),
+            message = stringResource(R.string.orbit_cxf_import_all_skipped, batch.skipped, skipReasons(resources, batch)),
+            confirmText = stringResource(R.string.orbit_cxf_import_none_ok),
+            dismissText = null,
+            destructive = false,
+            onDismiss = { nothingKept = null },
+            onConfirm = { nothingKept = null },
+        )
+    }
     if (unsupported && !locked) {
         TaskConfirmSheet(
             icon = "smartphone",
@@ -69,7 +83,8 @@ internal fun rememberExchangeImport(orbit: OrbitProfile, locked: Boolean = false
                 // What Orbit may do with each kind: passwords and two-step codes only after the user's OK.
                 (if (batch.logins.isNotEmpty()) "\n" + stringResource(R.string.orbit_cxf_import_password_note, orbit.name) else "") +
                 (if (batch.totps.isNotEmpty()) "\n" + stringResource(R.string.orbit_totp_promise_user, orbit.name) else "") +
-                (if (batch.skipped > 0) "\n" + stringResource(R.string.orbit_cxf_import_skipped, batch.skipped) else ""),
+                (if (batch.skipped > 0) "\n" + stringResource(R.string.orbit_cxf_import_skipped, batch.skipped,
+                    skipReasons(resources, batch)) else ""),
             confirmText = stringResource(R.string.orbit_vault_import_action),
             dismissText = stringResource(R.string.cancel),
             destructive = false,
@@ -122,7 +137,10 @@ internal fun rememberExchangeImport(orbit: OrbitProfile, locked: Boolean = false
                     batch = parsed
                     when {
                         !parsed.isEmpty -> null
-                        parsed.skipped > 0 -> resources.getString(R.string.orbit_cxf_import_all_skipped, parsed.skipped)
+                        parsed.skipped > 0 -> {
+                            nothingKept = parsed
+                            null
+                        }
                         else -> resources.getString(R.string.orbit_cxf_import_empty)
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -150,6 +168,19 @@ internal fun rememberExchangeImport(orbit: OrbitProfile, locked: Boolean = false
         }
     }
 }
+
+/** What is left out and why, each reason with its count. */
+private fun skipReasons(resources: android.content.res.Resources, batch: OrbitCxf.Batch): String =
+    batch.skips.entries.joinToString(resources.getString(R.string.orbit_cxf_skip_separator)) { (why, count) ->
+        resources.getString(when (why) {
+            OrbitCxf.Skip.NO_PLACE -> R.string.orbit_cxf_skip_no_place
+            OrbitCxf.Skip.NO_PASSWORD -> R.string.orbit_cxf_skip_no_password
+            OrbitCxf.Skip.TOO_LONG -> R.string.orbit_cxf_skip_too_long
+            OrbitCxf.Skip.PASSKEY -> R.string.orbit_cxf_skip_passkey
+            OrbitCxf.Skip.TOTP -> R.string.orbit_cxf_skip_totp
+            OrbitCxf.Skip.OTHER -> R.string.orbit_cxf_skip_other
+        }, count)
+    }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
