@@ -1,0 +1,290 @@
+package com.ai.assistance.operit.features.orbit.credentials
+
+import com.ai.assistance.operit.features.orbit.OrbitVault
+import com.ai.assistance.operit.features.orbit.OrbitTotp
+import java.security.AlgorithmParameters
+import java.security.KeyFactory
+import java.security.interfaces.ECPrivateKey
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.ECParameterSpec
+import java.security.spec.PKCS8EncodedKeySpec
+import java.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * The FIDO Credential Exchange Format (CXF 1.0) for what Orbit's vault holds: website and app
+ * passwords ("basic-auth") and passkeys. Another password manager on the phone hands Orbit its
+ * credentials in this form, and Orbit hands its own over in it. See
+ * https://fidoalliance.org/specs/cx/cxf-v1.0-ps-errata-20260309.html
+ */
+internal object OrbitCxf {
+    const val BASIC_AUTH = "basic-auth"
+    const val PASSKEY = "passkey"
+    const val TOTP = "totp"
+    val TYPES = setOf(BASIC_AUTH, PASSKEY, TOTP)
+
+    /** A password for a website ([site], a host) or for an app ([appPackage] signed by [appSigners]). */
+    data class Login(
+        val site: String,
+        val username: String,
+        val password: String,
+        val appPackage: String = "",
+        val appSigners: List<String> = emptyList(),
+    )
+
+    /** A passkey: [rpId] as the site gave it, its private key [privateKey] (PKCS#8, base64url). */
+    data class Key(val rpId: String, val username: String, val passkey: OrbitVault.Passkey, val privateKey: String)
+
+    /**
+     * A two-step key: [name] the service it is for, the [account], its Base32 [secret], how its codes
+     * are made, and the [sites] it may fill codes into.
+     */
+    data class Totp(val name: String, val account: String, val secret: String, val params: OrbitTotp.Params,
+        val sites: List<String>)
+
+    /** What one transfer brought. [skipped] counts items Orbit cannot keep. */
+    data class Batch(val logins: List<Login>, val passkeys: List<Key>, val skipped: Int, val totps: List<Totp> = emptyList()) {
+        val isEmpty get() = logins.isEmpty() && passkeys.isEmpty() && totps.isEmpty()
+        val size get() = logins.size + passkeys.size + totps.size
+    }
+
+    /** The data is not a credential exchange at all. */
+    class NotExchange : IllegalArgumentException("Not a credential exchange")
+
+    /** More passwords and passkeys than one vault holds; nothing is taken. */
+    class TooMany : IllegalArgumentException("Too many credentials")
+
+    private const val MAX_NAME = 200
+    private const val MAX_SECRET = 4000
+    /** An app is signed by one certificate, a few after key rotation; more means the data is broken. */
+    private const val MAX_SIGNERS = 8
+    /** A two-step key's name or account longer than this is broken data, not a name to shorten. */
+    private const val MAX_TOTP_TEXT = 400
+    private val B64URL = Regex("[A-Za-z0-9_-]{1,4000}")
+    /** Passkey extensions holding data Orbit cannot keep (PRF secrets, blobs); one with any of them is skipped. */
+    private val HELD_EXTENSIONS = listOf("hmacCredentials", "credBlob", "largeBlob")
+
+    fun parse(json: String): Batch {
+        val root = runCatching { JSONObject(json) }.getOrNull() ?: throw NotExchange()
+        // Version 1.0 is the standard; 0.0 is what some exporters wrote before it, laid out the same.
+        root.optJSONObject("version")?.let { if (it.optInt("major", 1) !in 0..1) throw NotExchange() }
+        val accounts = root.optJSONArray("accounts") ?: throw NotExchange()
+        val logins = mutableListOf<Login>()
+        val passkeys = mutableListOf<Key>()
+        val totps = mutableListOf<Totp>()
+        var skipped = 0
+        fun count() = logins.size + passkeys.size + totps.size
+        for (account in objects(accounts)) {
+            for (item in objects(account.optJSONArray("items"))) {
+                // The sites and apps an item is for, read once for all its credentials.
+                val places by lazy(LazyThreadSafetyMode.NONE) { places(item.optJSONObject("scope")) }
+                // A two-step key fills codes only into https sites, as one added by hand; at most a few.
+                val totpSites by lazy(LazyThreadSafetyMode.NONE) {
+                    strings(item.optJSONObject("scope")?.optJSONArray("urls")).asSequence()
+                        .filter { it.startsWith("https://", ignoreCase = true) }
+                        // The real host, as a browser reads it (user info and ports left out), then the two-step rules.
+                        .mapNotNull(OrbitVault::loginSite)
+                        .filter { OrbitTotp.siteHosts(it) == listOf(it) }
+                        .distinct().take(OrbitTotp.MAX_SITES).toList()
+                }
+                val totpTitle by lazy(LazyThreadSafetyMode.NONE) { text(item, "title").trim().takeIf { it.length <= MAX_TOTP_TEXT }.orEmpty() }
+                for (credential in objects(item.optJSONArray("credentials"))) {
+                    when (text(credential, "type")) {
+                        BASIC_AUTH -> {
+                            val found = logins(credential, places)
+                            if (found.isEmpty()) skipped++
+                            // Checked before adding: one item for thousands of sites cannot fill memory.
+                            if (count() + found.size > OrbitVault.MAX_ENTRIES) throw TooMany()
+                            logins += found
+                        }
+                        PASSKEY -> passkey(credential)?.let {
+                            if (count() >= OrbitVault.MAX_ENTRIES) throw TooMany()
+                            passkeys += it
+                        } ?: skipped++
+                        TOTP -> totp(credential, totpTitle, totpSites)?.let {
+                            if (count() >= OrbitVault.MAX_ENTRIES) throw TooMany()
+                            totps += it
+                        } ?: skipped++
+                        // Kinds Orbit does not keep here (cards, notes) are told about, not lost quietly.
+                        else -> skipped++
+                    }
+                }
+            }
+        }
+        return Batch(logins, passkeys, skipped, totps)
+    }
+
+    /**
+     * A two-step key Orbit can make codes for; null for another algorithm (the standard says to leave
+     * those out), code length or period, or a key that is not Base32. Named by its issuer, else the
+     * item's title, else its first site.
+     */
+    private fun totp(credential: JSONObject, title: String, sites: List<String>): Totp? {
+        val secret = OrbitTotp.normalizeKey(text(credential, "secret")) ?: return null
+        val algorithm = when (text(credential, "algorithm").lowercase()) {
+            "sha1" -> "SHA1"
+            "sha256" -> "SHA256"
+            "sha512" -> "SHA512"
+            else -> return null
+        }
+        val digits = number(credential, "digits", 6)?.takeIf { it in 6..8 } ?: return null
+        val period = number(credential, "period", 30)?.takeIf { it in 10..300 } ?: return null
+        val issuer = text(credential, "issuer").trim()
+        val name = listOf(issuer.takeIf { it.length <= MAX_TOTP_TEXT }.orEmpty(), title, sites.firstOrNull().orEmpty())
+            .firstOrNull { it.isNotEmpty() } ?: return null
+        val account = text(credential, "username").trim()
+        if (account.length > MAX_TOTP_TEXT) return null
+        // Checked whole, before shortening: a cut-off key in the name would no longer be found.
+        if (listOf(name, account).any { OrbitTotp.containsKey(it, secret) || it.contains("otpauth", true) }) return null
+        return Totp(name.take(OrbitTotp.MAX_NAME), account.take(OrbitTotp.MAX_NAME), secret,
+            OrbitTotp.Params(algorithm, digits, period), sites)
+    }
+
+    /** A whole number; [default] when absent, null when it is something else. */
+    private fun number(o: JSONObject, name: String, default: Int): Int? = when (val v = o.opt(name)) {
+        null -> default
+        is Int -> v
+        is Long -> v.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt()
+        else -> null
+    }
+
+    /** Where an item's passwords belong: website hosts, and apps with the certificates they are signed by. */
+    private class Places(val sites: List<String>, val apps: Map<String, List<String>>) {
+        val size get() = sites.size + apps.size
+    }
+
+    private fun places(scope: JSONObject?): Places {
+        val urls = strings(scope?.optJSONArray("urls"))
+        val androidApps = objects(scope?.optJSONArray("androidApps"))
+        // Far more places than a vault holds means the data is broken; nothing is expanded.
+        if (urls.size + androidApps.size > OrbitVault.MAX_ENTRIES * 4) throw TooMany()
+        val sites = urls.mapNotNull(OrbitVault::loginSite).distinct()
+        // An app is kept only with the certificates it is signed by; a package name alone could be anyone's.
+        val apps = androidApps.mapNotNull { app ->
+            val pkg = text(app, "bundleId").trim()
+            val certificate = app.optJSONObject("certificate") ?: return@mapNotNull null
+            if (!text(certificate, "hashAlg").equals("sha256", ignoreCase = true)) return@mapNotNull null
+            val bytes = decode(text(certificate, "fingerprint"))?.takeIf { it.size == 32 } ?: return@mapNotNull null
+            if (!pkg.matches(OrbitVault.PACKAGE_NAME)) return@mapNotNull null
+            pkg to bytes.joinToString(":") { "%02X".format(it) }
+        }.groupBy({ it.first }, { it.second }).mapValues { (_, signers) -> signers.distinct().sorted() }
+            .filterValues { it.size <= MAX_SIGNERS }
+        return Places(sites, apps)
+    }
+
+    /** One password, kept once for each website and app it is for; empty when it fits none. */
+    private fun logins(credential: JSONObject, places: Places): List<Login> {
+        val username = field(credential, "username").trim()
+        val password = field(credential, "password")
+        if (password.isEmpty() || password.length > MAX_SECRET || username.length > MAX_NAME) return emptyList()
+        if (places.size > OrbitVault.MAX_ENTRIES) throw TooMany()
+        return places.sites.map { Login(it, username, password) } +
+            places.apps.map { (pkg, signers) -> Login(pkg, username, password, pkg, signers) }
+    }
+
+    private fun passkey(credential: JSONObject): Key? {
+        credential.optJSONObject("fido2Extensions")?.let { ext -> if (HELD_EXTENSIONS.any { ext.has(it) && !ext.isNull(it) }) return null }
+        val rpId = text(credential, "rpId").trim().lowercase()
+        if (rpId.isEmpty() || OrbitVault.loginSite(rpId) != rpId.removePrefix("www.")) return null
+        val credentialId = b64url(text(credential, "credentialId")) ?: return null
+        val userHandle = b64url(text(credential, "userHandle")) ?: return null
+        val key = b64url(text(credential, "key")) ?: return null
+        // Orbit signs with ES256 only: the key must be a P-256 one.
+        val p256 = runCatching {
+            val k = KeyFactory.getInstance("EC").generatePrivate(PKCS8EncodedKeySpec(Base64.getUrlDecoder().decode(key)))
+            isP256((k as ECPrivateKey).params)
+        }.getOrDefault(false)
+        if (!p256) return null
+        val username = text(credential, "username").trim()
+        if (username.length > MAX_NAME) return null
+        val displayName = text(credential, "userDisplayName").trim().take(MAX_NAME)
+        return Key(rpId, username, OrbitVault.Passkey(credentialId, userHandle, displayName, -7), key)
+    }
+
+    private val P256: ECParameterSpec by lazy {
+        AlgorithmParameters.getInstance("EC").apply { init(ECGenParameterSpec("secp256r1")) }
+            .getParameterSpec(ECParameterSpec::class.java)
+    }
+
+    /** The standard P-256 curve, compared part by part: another 256-bit curve would sign wrongly. */
+    private fun isP256(p: ECParameterSpec): Boolean =
+        p.curve == P256.curve && p.generator == P256.generator && p.order == P256.order && p.cofactor == P256.cofactor
+
+    /**
+     * The vault [entries] of the requested [types], as one CXF account named [accountName]. Website
+     * passwords carry their site, app passwords their app and its certificates.
+     */
+    fun build(entries: List<OrbitVault.Entry>, types: Set<String>, accountId: String, accountName: String,
+        exporterRpId: String, nowSeconds: Long): String {
+        val items = JSONArray()
+        for (e in entries) {
+            val item = JSONObject().put("id", encode(e.id.toByteArray())).put("title", e.site)
+                .put("creationAt", e.savedAt / 1000).put("modifiedAt", e.savedAt / 1000)
+            when {
+                e.kind == OrbitVault.LOGIN && BASIC_AUTH in types -> {
+                    val scope = JSONObject()
+                    if (e.appPackage.isEmpty()) {
+                        scope.put("urls", JSONArray().put("https://${e.site}")).put("androidApps", JSONArray())
+                    } else {
+                        val apps = JSONArray()
+                        e.appSigners.forEach { signer ->
+                            val bytes = signer.split(':').map { it.toInt(16).toByte() }.toByteArray()
+                            apps.put(JSONObject().put("bundleId", e.appPackage).put("name", e.appPackage)
+                                .put("certificate", JSONObject().put("fingerprint", encode(bytes)).put("hashAlg", "sha256")))
+                        }
+                        scope.put("urls", JSONArray()).put("androidApps", apps)
+                    }
+                    item.put("scope", scope).put("credentials", JSONArray().put(JSONObject().put("type", BASIC_AUTH)
+                        .put("username", JSONObject().put("fieldType", "string").put("value", e.username))
+                        .put("password", JSONObject().put("fieldType", "concealed-string").put("value", e.secret))))
+                }
+                e.kind == OrbitVault.PASSKEY && PASSKEY in types && e.passkey != null -> {
+                    val p = e.passkey
+                    item.put("scope", JSONObject().put("urls", JSONArray().put("https://${e.site}")).put("androidApps", JSONArray()))
+                        .put("credentials", JSONArray().put(JSONObject().put("type", PASSKEY)
+                            .put("credentialId", p.credentialId).put("rpId", e.site).put("username", e.username)
+                            .put("userDisplayName", p.displayName.ifEmpty { e.username }).put("userHandle", p.userHandle)
+                            .put("key", e.secret)))
+                }
+                e.kind == OrbitVault.TOTP && TOTP in types -> {
+                    val p = OrbitTotp.decodeParams(e.placement)
+                    item.put("scope", JSONObject().put("urls", JSONArray(e.apiHosts.map { "https://$it" })).put("androidApps", JSONArray()))
+                        .put("credentials", JSONArray().put(JSONObject().put("type", TOTP)
+                            .put("secret", e.secret).put("period", p.period).put("digits", p.digits)
+                            .put("algorithm", p.algorithm.lowercase()).put("issuer", e.site).put("username", e.username)))
+                }
+                else -> continue
+            }
+            items.put(item)
+        }
+        val account = JSONObject().put("id", encode(accountId.toByteArray())).put("username", "").put("email", "")
+            .put("fullName", accountName).put("collections", JSONArray()).put("items", items)
+        return JSONObject().put("version", JSONObject().put("major", 1).put("minor", 0))
+            .put("exporterRpId", exporterRpId).put("exporterDisplayName", "Orbit").put("timestamp", nowSeconds)
+            .put("accounts", JSONArray().put(account)).toString()
+    }
+
+    /** A field as CXF writes it ({"fieldType", "value"}), or a plain string; anything else is empty. */
+    private fun field(o: JSONObject, name: String): String = when (val v = o.opt(name)) {
+        is JSONObject -> v.opt("value") as? String ?: ""
+        else -> v as? String ?: ""
+    }
+
+    /** A string value; a JSON null or a number is empty, never the text "null". */
+    private fun text(o: JSONObject, name: String): String = o.opt(name) as? String ?: ""
+
+    private fun objects(array: JSONArray?): List<JSONObject> =
+        if (array == null) emptyList() else (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+
+    private fun strings(array: JSONArray?): List<String> =
+        if (array == null) emptyList() else (0 until array.length()).mapNotNull { (array.opt(it) as? String)?.takeIf(String::isNotBlank) }
+
+    private fun decode(text: String): ByteArray? =
+        runCatching { Base64.getUrlDecoder().decode(text.trim().replace('+', '-').replace('/', '_').trimEnd('=')) }.getOrNull()
+
+    private fun encode(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+
+    /** [text] as unpadded base64url, whichever base64 it came in; null when it is not base64 or empty. */
+    private fun b64url(text: String): String? = decode(text)?.takeIf { it.isNotEmpty() }?.let(::encode)?.takeIf { it.matches(B64URL) }
+}

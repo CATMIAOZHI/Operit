@@ -367,8 +367,27 @@ object OrbitProxyEngine {
             "orbit.clearLogs" -> { OrbitProxyFeeds.clearLogs(); JsonObject(emptyMap()) }
             "orbit.clearDns" -> { OrbitProxyFeeds.clearDns(); JsonObject(emptyMap()) }
             "orbit.usage" -> { OrbitProxyFeeds.collectUsage(); JsonObject(emptyMap()) }
+            // How many connections are open: a number for the dashboard, not the whole list.
+            "orbit.connectionCount" -> JsonPrimitive(
+                ((client.snapshot("connection.watch", timeoutMs = 8_000) as? JsonObject)?.get("snapshot") as? JsonObject)
+                    ?.let { (it["connections"] as? JsonArray).orEmpty().size } ?: throw IllegalStateException("No connections")
+            )
+            "orbit.groups" -> groups(client, (params["known"] as? JsonPrimitive)?.contentOrNull)
+            OrbitProxyPicks.GUARD, OrbitProxyPicks.CHECK ->
+                OrbitProxyPicks.answer(method, params) { m, p -> client.call(m, p, 15_000) }
             "orbit.preview" -> preview(client, home(appContext ?: throw IllegalStateException("The proxy is not running")))
             else -> throw IllegalArgumentException("Unknown $method")
+        }
+    }
+
+    /** `proxy.groups` with an `id` of its content; only the id when the page already has it ([known]). */
+    private fun groups(client: ConcordClient, known: String?): JsonObject {
+        val groups = client.call("proxy.groups")
+        val id = java.security.MessageDigest.getInstance("SHA-256").digest(groups.toString().encodeToByteArray())
+            .joinToString("") { "%02x".format(it) }
+        return buildJsonObject {
+            put("id", id)
+            if (id != known) put("groups", groups)
         }
     }
 

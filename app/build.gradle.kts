@@ -213,8 +213,8 @@ android {
         targetSdk = 34
         // Every stable release increments versionCode by one, including a baseline update.
         // Stable and dev must agree; see docs/agent/dev-to-main-promotion.md.
-        versionCode = 100226
-        versionName = "1.12.2-ry.46"
+        versionCode = 100227
+        versionName = "1.12.2-ry.47"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -440,6 +440,9 @@ dependencies {
     implementation(project(":chat-parser"))
     // Orbit as the phone's password and passkey provider (Android 14+ Credential Manager).
     implementation("androidx.credentials:credentials:1.6.0")
+    // Moving passwords and passkeys between password managers on the phone (FIDO Credential Exchange).
+    implementation("androidx.credentials.providerevents:providerevents:1.0.0-beta01")
+    implementation("androidx.credentials.providerevents:providerevents-play-services:1.0.0-beta01")
     implementation(project(":chat-storage"))
     implementation(project(":memory-storage"))
     val objectBoxTestPlatform = when {

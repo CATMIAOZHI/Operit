@@ -31,28 +31,53 @@ object OrbitProxyFeeds {
     private const val USAGE_DAYS = 90
     const val USAGE_DIR = "usage"
 
-    private class Ring(private val max: Int) {
-        private val items = ArrayDeque<Pair<Long, JsonObject>>()
-        private var seq = 0L
+    /**
+     * How long the core gathers log lines or DNS answers into one batch (its own default is 16 ms):
+     * while much goes on, several times fewer batches wake this process. Well within what the core
+     * keeps meanwhile (1024 of each), so none is lost for it.
+     */
+    private const val BATCH_MS = 100
 
-        @Synchronized fun add(entries: List<JsonObject>) {
+    private class Ring(private val name: String, private val max: Int) {
+        private val items = ArrayDeque<Pair<Long, JsonObject>>()
+        /** Goes on from the time since boot, so a page that saw an earlier process's entries takes the new ones too. */
+        private var seq = android.os.SystemClock.elapsedRealtimeNanos()
+
+        /** A batch of the core's; [dropped] did not fit in the core's own buffer before it. */
+        fun take(entries: List<JsonObject>, dropped: Int) {
+            if (dropped > 0) Log.w(TAG, "The core dropped $dropped of its $name entries")
+            add(entries)
+        }
+
+        @Synchronized private fun add(entries: List<JsonObject>) {
             entries.forEach { items.addLast(++seq to it) }
             while (items.size > max) items.removeFirst()
         }
 
+        /**
+         * The entries after [after], [PAGE] at most: the oldest ones not seen yet, with `more` when
+         * others follow. From 0 (nothing seen) the newest ones.
+         */
         @Synchronized fun after(after: Long): JsonObject {
-            val fresh = items.filter { it.first > after }.takeLast(PAGE)
+            val from = if (after <= 0L) (items.size - PAGE).coerceAtLeast(0) else newer(after)
+            val to = minOf(items.size, from + PAGE)
+            val fresh = items.subList(from, to).toList()
             return buildJsonObject {
-                put("seq", seq)
+                put("seq", if (to < items.size) items[to - 1].first else seq)
+                put("more", to < items.size)
                 put("entries", JsonArray(fresh.map { (n, e) -> JsonObject(e + ("seq" to JsonPrimitive(n))) }))
             }
         }
 
+        /** Where the entries after [after] begin: they are numbered in order without gaps. */
+        private fun newer(after: Long): Int =
+            items.firstOrNull()?.let { (after + 1 - it.first).coerceIn(0L, items.size.toLong()).toInt() } ?: 0
+
         @Synchronized fun clear() = items.clear()
     }
 
-    private val logs = Ring(MAX_LOGS)
-    private val dns = Ring(MAX_DNS)
+    private val logs = Ring("log", MAX_LOGS)
+    private val dns = Ring("DNS", MAX_DNS)
     @Volatile private var client: ConcordClient? = null
     private var watches: List<ConcordClient.Watch> = emptyList()
     @Volatile private var home: File? = null
@@ -67,9 +92,9 @@ object OrbitProxyFeeds {
         this.client = client
         // Every line from info up, whatever level the profile logs at; an older core that does not
         // take the switch gets the profile's level.
-        val log = client.watch("log.watch", buildJsonObject { put("level", "info"); put("ignoreLogLevel", true) }) { e, _ -> logs.add(e) }
-            ?: client.watch("log.watch", buildJsonObject { put("level", "info") }) { e, _ -> logs.add(e) }
-        val answers = client.watch("dns.watch") { e, _ -> dns.add(e) }
+        val log = client.watch("log.watch", buildJsonObject { put("level", "info"); put("ignoreLogLevel", true); put("maxBatchMs", BATCH_MS) }, logs::take)
+            ?: client.watch("log.watch", buildJsonObject { put("level", "info"); put("maxBatchMs", BATCH_MS) }, logs::take)
+        val answers = client.watch("dns.watch", buildJsonObject { put("maxBatchMs", BATCH_MS) }, dns::take)
         watches = listOfNotNull(log, answers)
         if (timer == null) {
             timer = Executors.newSingleThreadScheduledExecutor { Thread(it, "orbit-usage").apply { isDaemon = true } }.also {

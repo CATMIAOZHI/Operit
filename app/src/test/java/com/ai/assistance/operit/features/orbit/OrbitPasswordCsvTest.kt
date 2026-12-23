@@ -58,4 +58,17 @@ class OrbitPasswordCsvTest {
         assertFalse(OrbitVault.usableByOrbit(login.copy(source = OrbitVault.SOURCE_USER)))
         assertTrue(OrbitVault.usableByOrbit(login.copy(source = OrbitVault.SOURCE_USER, orbitAllowed = true)))
     }
+
+    @Test fun `two-step keys added by hand need permission, those from Orbit's card do not`() {
+        fun old(card: Long) = OrbitVault.fromJson(
+            """{"entries":[{"id":"a","kind":"totp","site":"GitHub","secret":"JBSWY3DPEHPK3PXP","card":$card}]}""").single()
+        // Saved before the source was kept: only a card tells them apart.
+        assertFalse(OrbitVault.usableByOrbit(old(0)))
+        assertTrue(OrbitVault.usableByOrbit(old(5)))
+        assertTrue(OrbitVault.usableByOrbit(old(0).copy(orbitAllowed = true)))
+        // A restored backup drops the card number; the kept source still tells them apart.
+        fun again(e: OrbitVault.Entry) = OrbitVault.fromJson(OrbitVault.toJson(listOf(e))).single()
+        assertTrue(OrbitVault.usableByOrbit(again(old(5).copy(card = 0))))
+        assertFalse(OrbitVault.usableByOrbit(again(old(0))))
+    }
 }

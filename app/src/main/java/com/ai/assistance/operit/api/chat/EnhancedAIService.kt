@@ -527,6 +527,23 @@ class EnhancedAIService private constructor(
             get() = lease.modelConfig
         val modelParameters: List<ModelParameter<*>>
             get() = lease.modelParameters
+
+        fun identity(): com.ai.assistance.operit.core.agent.AgentModelIdentity {
+            val (provider, model) = com.ai.assistance.operit.api.chat.llmprovider.resolveTokenStatIdentity(service)
+            return com.ai.assistance.operit.core.agent.AgentModelIdentity(
+                config.id, config.name, lease.modelIndex, provider, model,
+            )
+        }
+
+        /** [identity] by the names the user sees: a plugin's display name may hold a colon, which splits wrong. */
+        fun chosenModel(): com.ai.assistance.operit.core.agent.AgentModelIdentity {
+            val chosen = config.modelName
+            val ending = ":$chosen"
+            val full = service.providerModel
+            return identity().let {
+                it.copy(provider = if (full.endsWith(ending)) full.removeSuffix(ending) else it.provider, model = chosen)
+            }
+        }
     }
 
     private data class MessageExecutionContext(
@@ -2954,13 +2971,7 @@ class EnhancedAIService private constructor(
      * persists its rounds, so it is skipped here.
      */
     private suspend fun notifyModelRequestStarted(chatId: String?, isSubTask: Boolean, snapshot: ModelExecutionSnapshot) {
-        val identity = com.ai.assistance.operit.api.chat.llmprovider.resolveTokenStatIdentity(snapshot.service)
-        com.ai.assistance.operit.core.agent.AgentRunObservers.forChat(chatId)?.onModelRequest(
-            com.ai.assistance.operit.core.agent.AgentModelIdentity(
-                snapshot.config.id, snapshot.config.name, snapshot.lease.modelIndex,
-                identity.first, identity.second,
-            )
-        )
+        com.ai.assistance.operit.core.agent.AgentRunObservers.forChat(chatId)?.onModelRequest(snapshot.identity())
         val childChatId = chatId?.takeIf { it.isNotBlank() }
         if (!isSubTask || childChatId == null) return
         if (com.ai.assistance.operit.core.agent.AgentRunObservers.hasObserver(childChatId)) return
@@ -3325,6 +3336,7 @@ class EnhancedAIService private constructor(
                 workspaceEnv = context.workspaceEnv,
                 turnInputInbox = context.turnInputInbox,
                 userTurn = context.userTurn,
+                callerModel = modelSnapshot.chosenModel(),
                 isSubagent = isSubTask,
                 subagentToolLoopGuard =
                     context.subagentToolLoopGuard.takeIf {

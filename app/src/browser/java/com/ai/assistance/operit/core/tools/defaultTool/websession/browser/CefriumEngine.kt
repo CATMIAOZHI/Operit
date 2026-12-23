@@ -193,8 +193,11 @@ internal object CefriumEngine : BrowserEngine {
     }
 
     fun profile(name: String): CefriumProfile =
-        (if (name == BrowserProfiles.MAIN) CefriumProfile.getDefault() else CefriumProfile.get(name))
-            .also { followOrbitProxy(name, it) }
+        when (name) {
+            BrowserProfiles.MAIN -> CefriumProfile.getDefault()
+            BrowserProfiles.INCOGNITO -> CefriumProfile.incognito()
+            else -> CefriumProfile.get(name)
+        }.also { followOrbitProxy(name, it) }
 
     /** The proxy each profile was last given in this process ("" for none). */
     private val proxyApplied = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -208,12 +211,15 @@ internal object CefriumEngine : BrowserEngine {
     private fun followOrbitProxy(name: String, profile: CefriumProfile) {
         val net = com.ai.assistance.operit.features.orbit.proxy.OrbitNet
         val wanted = if (net.active) net.browserProxy().orEmpty() else ""
-        if (proxyApplied[name] == wanted) return
+        // The private set is thrown away with its last tab, its proxy too: it is told again each time.
+        val forgets = profile.isIncognito
+        if (!forgets && proxyApplied[name] == wanted) return
         try {
             if (wanted.isEmpty()) {
-                profile.clearProxy()
+                if (!forgets || !proxyApplied[name].isNullOrEmpty()) profile.clearProxy()
             } else {
-                profile.setProxy(com.cefrium.CefriumProxyMode.FIXED, wanted)
+                val taken = profile.setProxy(com.cefrium.CefriumProxyMode.FIXED, wanted)
+                check(taken || !forgets) { "the engine refused the proxy" }
                 profile.setWebRtcIpHandlingPolicy(com.cefrium.CefriumWebRtcIpPolicy.DISABLE_NON_PROXIED_UDP)
             }
             proxyApplied[name] = wanted
@@ -235,7 +241,13 @@ internal object CefriumEngine : BrowserEngine {
     override fun createPage(context: Context, profileName: String, desktop: Boolean): EngineBrowserPage {
         engineStarting.set(true)
         return CefriumBrowserPage.create(context, profile(profileName), desktop)
-            .also { engineStarted.set(true) }
+            .also { page ->
+                engineStarted.set(true)
+                // The first private tab may only now have made its set: the proxy goes on before it loads anything.
+                if (profileName == BrowserProfiles.INCOGNITO) {
+                    runCatching { profile(profileName) }.onFailure { page.destroy(); throw it }
+                }
+            }
     }
 
     override fun cookieFor(profileName: String, url: String): String? {
@@ -298,8 +310,44 @@ internal object CefriumEngine : BrowserEngine {
         }
     }
 
+    override fun listSiteData(profileName: String, onDone: (List<BrowserSiteData>) -> Unit) {
+        engineStarting.set(true)
+        profile(profileName).listSiteData { sites ->
+            engineStarted.set(true)
+            val list = sites.map { BrowserSiteData(it.site, it.storageBytes, it.cookieCount) }
+            main.post { onDone(list) }
+        }
+    }
+
+    override fun clearSiteData(profileName: String, site: String, onDone: () -> Unit) {
+        val profile = profile(profileName)
+        profile.clearSiteData(site) { profile.cookieManager.flush { main.post(onDone) } }
+    }
+
+    /** How long the page made only to empty the cache stays: the engine says nothing when it is done. */
+    private const val CACHE_CLEAR_MS = 1_500L
+
+    override fun clearCache(context: Context, profileName: String, onDone: () -> Unit) {
+        engineStarting.set(true)
+        // The engine clears through a tab; any of the set's will do.
+        val page = CefriumBrowserPage.create(context.applicationContext, profile(profileName), desktop = false)
+        engineStarted.set(true)
+        try {
+            page.clearCache()
+        } catch (e: Throwable) {
+            page.destroy()
+            throw e
+        }
+        main.postDelayed({
+            page.destroy()
+            onDone()
+        }, CACHE_CLEAR_MS)
+    }
+
+    override fun loadAdBlockRules(file: File): Int = Cefrium.loadAdBlockList(file.path)
+
     override fun deleteProfile(profileName: String) {
-        if (profileName == BrowserProfiles.MAIN) return
+        if (profileName == BrowserProfiles.MAIN || profileName == BrowserProfiles.INCOGNITO) return
         engineStarting.set(true)
         // Deleted now, or at the next start when this run already used it.
         CefriumProfile.delete(profileName)

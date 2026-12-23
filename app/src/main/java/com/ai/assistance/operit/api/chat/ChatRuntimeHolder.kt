@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -55,6 +56,12 @@ class ChatRuntimeHolder private constructor(context: Context) {
 
     fun streamingChatIdsNow(): Set<String> =
         mainCore.activeStreamingChatIds.value + floatingCore.value?.activeStreamingChatIds?.value.orEmpty()
+
+    /** The chats with a turn going on, in the app or the floating window. */
+    val streamingChatIds: Flow<Set<String>> get() =
+        combine(mainCore.activeStreamingChatIds, observeFloating(emptySet()) { it.activeStreamingChatIds }) { main, floating ->
+            main + floating
+        }.distinctUntilChanged()
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun <T> observeFloating(empty: T, select: (ChatServiceCore) -> Flow<T>): Flow<T> =

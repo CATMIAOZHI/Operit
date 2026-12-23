@@ -541,7 +541,7 @@ internal fun PasteScreen(env: ProxyEnv, initial: String = "") {
 /** A link as a QR code to scan from another phone (FlClash's share). */
 @Composable
 internal fun QrDialog(text: String, title: String, onDismiss: () -> Unit) {
-    val bitmap = remember(text) { runCatching { qrBitmap(text, 720) }.getOrNull() }
+    val bitmap = remember(text) { runCatching { linkQrBitmap(text, 720) }.getOrNull() }
     OrbitDialog(onDismissRequest = onDismiss, title = title,
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
@@ -553,7 +553,7 @@ internal fun QrDialog(text: String, title: String, onDismiss: () -> Unit) {
         confirmButton = { OrbitDialogAction(onClick = onDismiss) { Text(stringResource(R.string.close)) } })
 }
 
-private fun qrBitmap(text: String, size: Int): Bitmap {
+internal fun linkQrBitmap(text: String, size: Int): Bitmap {
     val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.MARGIN to 1, EncodeHintType.CHARACTER_SET to "UTF-8"))
     val pixels = IntArray(size * size) { i -> if (matrix[i % size, i / size]) 0xFF000000.toInt() else 0xFFFFFFFF.toInt() }
     return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)

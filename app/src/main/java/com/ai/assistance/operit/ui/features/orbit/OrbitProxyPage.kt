@@ -89,8 +89,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.features.orbit.modules.NativeModuleStore
 import com.ai.assistance.operit.features.orbit.modules.NativeModuleTrust
@@ -206,6 +204,7 @@ private enum class NodeSort(val label: Int) {
 
 private const val GROUPS_REFRESH_MS = 5_000L
 private const val DELAY_TESTS_AT_ONCE = 8
+private const val DELAYS_SHOWN_EVERY_MS = 120L
 
 /** Bytes per second now, and since the proxy started.  */
 private data class Speed(val up: Long, val down: Long, val totalUp: Long, val totalDown: Long)
@@ -392,17 +391,29 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
     var exitIp by remember { mutableStateOf<ExitIp?>(null) }
     var exitChecking by remember { mutableStateOf(false) }
     var exitRefresh by remember { mutableIntStateOf(0) }
+    // What [exitIp] was checked for, so coming back to the page does not check the same again.
+    var exitFor by remember { mutableStateOf<List<Any?>>(emptyList()) }
     var clock by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     val ready = enabled && status.state == OrbitProxyManager.State.READY
-    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     // On screen: Orbit in front, this page not under another Orbit page, and none of its own pushed
     // pages over it. The polls below wait meanwhile, keeping what they last showed.
-    val visible = lifecycle.isAtLeast(Lifecycle.State.STARTED) && LocalOrbitPageActive.current && stack.isEmpty()
+    val visible = proxyPageOnScreen() && stack.isEmpty()
     val listStates = ProxyTab.entries.associateWith { rememberLazyListState() }
 
+    // The core's own mark of the groups shown: unchanged ones are not sent and read again.
+    val groupsId = remember { mutableStateOf<String?>(null) }
+    val groupsAt = remember { mutableLongStateOf(0L) }
     suspend fun loadGroups() {
-        OrbitProxyManager.call("proxy.groups")
-            .onSuccess { groups = parseGroups(it); groupsError = null }
+        groupsAt.longValue = SystemClock.elapsedRealtime()
+        OrbitProxyManager.call("orbit.groups", JsonObject(groupsId.value?.let { mapOf("known" to JsonPrimitive(it)) }.orEmpty()))
+            .onSuccess { answer ->
+                val o = answer as? JsonObject
+                o?.get("groups")?.let { fresh ->
+                    groups = withContext(Dispatchers.Default) { parseGroups(fresh) }
+                    groupsId.value = (o["id"] as? JsonPrimitive)?.contentOrNull
+                }
+                groupsError = null
+            }
             .onFailure { groupsError = it.message.orEmpty() }
     }
     LaunchedEffect(status.state) {
@@ -413,7 +424,8 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
     LaunchedEffect(ready, visible, tab) {
         if (!ready || !visible || (tab != ProxyTab.OVERVIEW && tab != ProxyTab.NODES)) return@LaunchedEffect
         while (true) {
-            delay(GROUPS_REFRESH_MS)
+            // Since they were last read, not since the page came back: at once when that is long ago.
+            delay(groupsAt.longValue + GROUPS_REFRESH_MS - SystemClock.elapsedRealtime())
             loadGroups()
         }
     }
@@ -450,8 +462,14 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
     }
 
     // One limit for the whole page, and each node tested once at a time however many groups list
-    // it; each result shows as soon as it comes.
+    // it; the results show as they come, those of the same moment together.
     val delayGate = remember { Semaphore(DELAY_TESTS_AT_ONCE) }
+    val delaysMeasured = remember { HashMap<String, Int>() }
+    fun showDelays() {
+        if (delaysMeasured.isEmpty()) return
+        delays = delays + delaysMeasured
+        delaysMeasured.clear()
+    }
     val delayJobs = remember { HashMap<String, kotlinx.coroutines.Deferred<Unit>>() }
     fun testDelays(key: String, nodes: List<String>) {
         if (key in testing || nodes.isEmpty()) return
@@ -471,9 +489,11 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                         (OrbitProxyManager.call("delay.test", JsonObject(params), timeout + 5_000L).getOrNull() as? JsonObject)
                             ?.get("value")?.let { (it as? JsonPrimitive)?.intOrNull }
                     }
-                    delays = delays + (node to (value ?: -2))
+                    if (delaysMeasured.isEmpty()) scope.launch { delay(DELAYS_SHOWN_EVERY_MS); showDelays() }
+                    delaysMeasured[node] = value ?: -2
                 }.also { delayJobs[node] = it }
             }.awaitAll()
+            showDelays()
             testing = testing - key
         }
     }
@@ -536,28 +556,35 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
         exitIp = s("url")?.let { found -> s("body")?.let { parseExitIp(found, it) } }
         exitChecking = false
     }
-    // Again whenever the way out changes, or on a tap; a newer check cancels an older one.
-    LaunchedEffect(ready, mainGroup?.name, mainNode, plan.mode, status.since, exitRefresh) {
-        exitIp = null
+    // Again whenever the way out changes, or on a tap; a newer check cancels an older one. Only
+    // while the dashboard shows it: it asks sites on the internet.
+    val exitKey = listOf(ready, mainGroup?.name, mainNode, plan.mode, status.since, exitRefresh)
+    val exitShown = visible && tab == ProxyTab.OVERVIEW
+    LaunchedEffect(exitKey, exitShown) {
         exitChecking = false
-        if (ready) checkExit()
+        if (exitFor == exitKey) return@LaunchedEffect
+        exitIp = null
+        exitFor = emptyList()
+        if (!ready || !exitShown) return@LaunchedEffect
+        checkExit()
+        exitFor = exitKey
     }
     // The run time, once a second while it runs.
-    LaunchedEffect(ready, visible) {
-        while (ready && visible) {
+    LaunchedEffect(ready, visible, tab) {
+        while (ready && visible && tab == ProxyTab.OVERVIEW) {
             clock = SystemClock.elapsedRealtime()
             delay(1000)
         }
     }
     // The speed, while the dashboard shows it: the core's counters once a second, the last
     // SPEED_HISTORY kept for the curves. Not while Orbit is in the background.
-    LaunchedEffect(ready, tab, visible) {
+    LaunchedEffect(ready, tab, visible, cardOrder) {
         if (!ready) {
             speed = null
             history = emptyList()
             return@LaunchedEffect
         }
-        if (tab != ProxyTab.OVERVIEW || !visible) return@LaunchedEffect
+        if (tab != ProxyTab.OVERVIEW || !visible || "speed" !in cardOrder) return@LaunchedEffect
         var last: Pair<Long, Speed>? = null
         while (true) {
             val answer = OrbitProxyManager.call("traffic.watch", JsonObject(emptyMap()), 5_000).getOrNull() as? JsonObject
@@ -668,10 +695,7 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
         if (!ready || "connections" !in cardOrder) connCount = null
         if (!ready || tab != ProxyTab.OVERVIEW || !visible || "connections" !in cardOrder) return@LaunchedEffect
         while (true) {
-            OrbitProxyManager.call("connection.watch", JsonObject(emptyMap()), 8_000).onSuccess { result ->
-                val snapshot = (result as? JsonObject)?.get("snapshot") as? JsonObject ?: result as? JsonObject
-                connCount = (snapshot?.get("connections") as? JsonArray)?.size ?: 0
-            }
+            OrbitProxyManager.call("orbit.connectionCount", null, 8_000).onSuccess { connCount = (it as? JsonPrimitive)?.intOrNull ?: 0 }
             delay(2_000)
         }
     }

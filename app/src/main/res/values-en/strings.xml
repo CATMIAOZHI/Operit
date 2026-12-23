@@ -1128,7 +1128,7 @@
     <string name="agreement_serious_title">Formal Legal Agreement</string>
     <string name="agreement_serious_content"><![CDATA[
         <p><b>Orbit (Operit personal branch) User Agreement and Privacy Policy</b><br>Version: 2026-11-20; effective date: November 20, 2026.</p>
-        <p><b>1. Open-source project and scope</b><br>This app is an open-source personal branch of AAswordman / Operit, maintained and released by CATMIAOZHI, and is not an official upstream release. All of its source code is public at https://github.com/CATMIAOZHI/orbit and licensed under the license in the repository\'s root <code>LICENSE</code> file (based on the GNU Lesser General Public License version 3, LGPLv3); anyone may read, audit, build and modify it. This agreement covers the Android client released from that repository and its optional online features, and does not exclude or reduce any right given to you by applicable law or the open-source license.</p>
+        <p><b>1. Open-source project and scope</b><br>This app is an open-source personal branch of AAswordman / Operit, maintained and released by CATMIAOZHI, and is not an official upstream release. All of its source code is public at https://github.com/CATMIAOZHI/orbit and licensed under the license in the repository\'s root <code>COPYING.LESSER</code> file (based on the GNU Lesser General Public License version 3, LGPLv3); anyone may read, audit, build and modify it. This agreement covers the Android client released from that repository and its optional online features, and does not exclude or reduce any right given to you by applicable law or the open-source license.</p>
         <p><b>2. What the product is</b><br>This app is client software that runs on your device and is provided free of charge. The maintainers run no model inference, request relay or cloud storage service, provide no shared API keys, and offer no online service to the public. You can manage Orbit\'s settings and data; Orbit\'s name, personality and memories may form or change during use, as Orbit picks them up from your conversations.</p>
         <p><b>3. Third-party services and costs</b><br>Cloud models, voice, search, image generation, MCP, the WeChat channel, plugins and other online features are chosen, set up and turned on by you; the data they need (including the conversation sent to the model and prompt content such as Orbit\'s profile and memories) is sent directly from your device to the provider concerned and is governed by its terms and privacy policy. You bear any resulting costs, including those of paid models or services Orbit calls in the background under your settings. In-app usage and cost figures are only a guide; the provider\'s bill is what counts.</p>
         <p><b>4. Data and privacy</b><br>Chats, Orbit\'s memories and user profile, credentials in the vault, model settings and API keys are stored by default in the app\'s data on your device; the maintainers can neither access nor collect them. If system backup or device transfer is on, app data other than the vault may be backed up or transferred by the system. When you export, back up, upload, share or use online features, the data concerned is copied or sent as you direct. Update checks, the price catalog and similar features access GitHub or related third-party resources; they do not send your chats.</p>
@@ -6135,7 +6135,7 @@
     <string name="beta_plan">Beta Program</string>
     <string name="beta_plan_desc">After joining you also get test versions, usually as patch updates of about 30MB.</string>
     <string name="auto_check_updates">Check for updates automatically</string>
-    <string name="auto_check_updates_desc">Looks for a new version once a day. When one is out, Orbit tells you in the chat.</string>
+    <string name="auto_check_updates_desc">Looks for a new version once a day. When one is out, a card shows up in the main chat.</string>
     <string name="beta_plan_enabled">Joined Beta Program</string>
     <string name="beta_plan_disabled">Not in Beta Program</string>
     <string name="beta_plan_join">Join</string>
@@ -9321,6 +9321,12 @@
     <string name="memory_legacy_read_only">Legacy memory is read-only. New memories are organized automatically into the new memory.</string>
     <string name="orbit_settings">Orbit settings</string>
     <string name="orbit_models_title">Models</string>
+    <string name="orbit_current_model_title">Current model</string>
+    <string name="orbit_app_version_title">App version</string>
+    <string name="orbit_update_card_title">A new version of Orbit is out</string>
+    <string name="orbit_update_card_text">%1$s, with the latest security fixes and new features</string>
+    <string name="orbit_update_card_now">Update now</string>
+    <string name="orbit_update_card_later">Later</string>
     <string name="orbit_models_entry_note">Main, assistant and purpose-specific models</string>
     <string name="orbit_models_note">%1$s chooses models independently. API endpoints, keys and model lists come from the app’s shared model configurations.</string>
     <string name="orbit_models_advanced">Advanced mode</string>
@@ -9999,6 +10005,7 @@
     <string name="orbit_shortcut_approvals">Approvals</string>
     <string name="orbit_shortcut_modules">Modules</string>
     <string name="orbit_shortcut_backup">Backup</string>
+    <string name="orbit_shortcut_mijia">Mi Home</string>
     <string name="orbit_chats_empty_title">Start a side chat</string>
     <string name="orbit_chats_search_label">Search messages</string>
     <string name="orbit_chats_empty_hint">Use a side chat for one topic. It shares memory with the main chat.</string>
@@ -10029,7 +10036,7 @@
     <string name="orbit_oauth_connect">Connect account</string>
     <string name="orbit_oauth_reconnect">Reconnect</string>
     <string name="orbit_oauth_title">Connect %1$s</string>
-    <string name="orbit_oauth_desc">Sign in and authorize in your system browser. Credentials go straight into the vault; %1$s cannot see their values. Cancelling sends no message.</string>
+    <string name="orbit_oauth_desc">Sign in and authorize in a browser. Credentials go straight into the vault; %1$s cannot see their values. Cancelling sends no message.</string>
     <string name="orbit_oauth_authorize_at">Authorization website: %1$s</string>
     <string name="orbit_oauth_token_at">Authorization code recipient: %1$s</string>
     <string name="orbit_oauth_scope">Requested access: %1$s</string>
@@ -10060,10 +10067,21 @@
     <string name="orbit_access_full">Full access</string>
     <string name="orbit_access_review">Auto review (fast)</string>
     <string name="orbit_access_help">The difference is whether a quick automatic review checks each call first. Either way, sending messages out through a connector asks you with a card in the chat. Tools you set individually in developer mode keep their own setting.</string>
-    <string name="orbit_access_full_desc">Tools run right away with no review. Fastest; only use it if you trust Orbit. Sending mail through a connector, changing calendar events, and writing to GitHub, WebDAV, Cloudflare, or Notion still ask you on a card in the chat every time.</string>
+    <string name="orbit_access_full_desc">Tools run right away with no review. Fastest; only use it if you trust Orbit. Sending mail through a connector, changing calendar events, writing to GitHub, WebDAV, Cloudflare, or Notion, and controlling Mi Home locks, cameras, stoves and the like still ask you on a card in the chat every time (except for switching off or stopping a stove, and running Mi Home manual scenes).</string>
     <string name="orbit_access_review_desc">Orbit\'s own tools run right away; general tools like terminal, files and browser get a quick automatic review first.</string>
     <string name="orbit_vault_search_hint">Search sites, accounts or key names</string>
     <string name="orbit_vault_no_match">No matching entries</string>
+    <string name="orbit_vault_filter_current">Filter: %1$s</string>
+    <string name="orbit_vault_filter_clear">Clear filter</string>
+    <string name="orbit_vault_filter_all">All</string>
+    <string name="orbit_vault_filter_terminal">Usable in the terminal</string>
+    <string name="orbit_vault_filter_no_terminal">Not in the terminal</string>
+    <string name="orbit_vault_filter_package">Tool packages only</string>
+    <string name="orbit_vault_filter_website">Website passwords</string>
+    <string name="orbit_vault_filter_app">App passwords</string>
+    <string name="orbit_vault_filter_linked">Linked to a site</string>
+    <string name="orbit_vault_filter_not_linked">Not linked to a site</string>
+    <string name="orbit_vault_filter_no_match">Nothing matches. Try another filter.</string>
     <string name="orbit_vault_delete_title">Delete this sign-in or key?</string>
     <string name="orbit_vault_delete_confirm">This item for %1$s will be deleted for good.</string>
     <string name="orbit_section_privacy">Privacy and data</string>
@@ -10367,10 +10385,10 @@
     <string name="orbit_vault_row_desc">See, change and delete saved passwords and keys</string>
     <string name="orbit_totp_title">Two-step verification</string>
     <string name="orbit_totp_row_desc">Sign-in codes for sites, like an authenticator app</string>
-    <string name="orbit_totp_desc">The changing codes sites ask for at sign-in, worked out on this phone. %1$s can get a code when it needs one, but never sees the key.</string>
+    <string name="orbit_totp_desc">The changing codes sites ask for at sign-in, worked out on this phone. %1$s needs your OK before it can get codes you added yourself, and never sees the key.</string>
     <string name="orbit_totp_add">Add</string>
     <string name="orbit_totp_empty">No two-step verification yet. Tap Add, then scan the site\'s QR code, paste the link or type the key. You can also bring over accounts exported from Google Authenticator.</string>
-    <string name="orbit_totp_hint">Tap to copy a code. Long press to pin, edit, copy the key or delete.</string>
+    <string name="orbit_totp_hint">Tap to copy a code. Long press to pin, edit, copy the key or delete, and to choose whether %1$s can use one you added yourself.</string>
     <string name="orbit_totp_copy">Copy code</string>
     <string name="orbit_totp_copied">Code copied</string>
     <string name="orbit_totp_delete_title">Delete this two-step verification?</string>
@@ -10399,7 +10417,7 @@
     <string name="orbit_totp_promise">The key is kept encrypted in the vault. %1$s cannot see it; it only gets the current code.</string>
     <string name="orbit_totp_saved">Two-step verification saved</string>
     <string name="orbit_totp_current">Current code</string>
-    <string name="orbit_totp_entry_note">Codes are worked out on this phone. %1$s can get the current code, never the key. Tap Edit to change the name, account, linked sites or key.</string>
+    <string name="orbit_totp_entry_note">Codes are worked out on this phone. %1$s can get the current code at most, never the key. Tap Edit to change the name, account, linked sites or key.</string>
     <string name="orbit_totp_err_no_qr">No QR code found in the picture; try a clearer screenshot</string>
     <string name="orbit_totp_err_clipboard">The clipboard is empty</string>
     <string name="orbit_totp_err_link">This is not a two-step verification link</string>
@@ -10439,7 +10457,7 @@
     <string name="orbit_totp_algorithm">Algorithm</string>
     <string name="orbit_totp_sites">Linked sites (optional)</string>
     <string name="orbit_totp_sites_hint">e.g. github.com</string>
-    <string name="orbit_totp_sites_desc">Then Orbit can fill the code itself when signing in there. Separate several sites with commas.</string>
+    <string name="orbit_totp_sites_desc">Then Orbit can fill the code itself when signing in there (for one you added yourself, once you allow it). Separate several sites with commas.</string>
     <string name="orbit_totp_sites_bad">Enter site addresses such as github.com, separated by commas (up to 5)</string>
     <string name="orbit_totp_edit_title">Edit two-step verification</string>
     <string name="orbit_totp_edit_save">Save</string>
@@ -10577,6 +10595,26 @@
     <string name="orbit_vault_import_not_csv">This file is not a password export (CSV)</string>
     <string name="orbit_vault_import_empty">The file has no website passwords to import</string>
     <string name="orbit_vault_import_failed">Import failed. Nothing was saved.</string>
+    <string name="orbit_cxf_import_row">Import from another password manager</string>
+    <string name="orbit_cxf_import_row_desc">Bring passwords, passkeys and two-step keys straight from Google Password Manager, Bitwarden and others</string>
+    <string name="orbit_cxf_import_title">Import from another password manager</string>
+    <string name="orbit_cxf_import_confirm">Found %1$d passwords, %2$d passkeys and %3$d two-step keys.</string>
+    <string name="orbit_cxf_import_password_note">Once imported, %1$s asks you before using these passwords.</string>
+    <string name="orbit_cxf_import_skipped">%1$d more items can\'t be kept in Orbit and will be skipped.</string>
+    <string name="orbit_cxf_import_done">Imported %1$d, %2$d were already here, %3$d couldn\'t be imported</string>
+    <string name="orbit_cxf_import_empty">No passwords, passkeys or two-step keys came over</string>
+    <string name="orbit_cxf_import_all_skipped">%1$d items came over, but Orbit can\'t keep any of them (such as cards, notes or passkeys Orbit can\'t use). Nothing was imported.</string>
+    <string name="orbit_cxf_import_too_many">At most %1$d items can be imported at once. This was too many, so nothing was imported.</string>
+    <string name="orbit_cxf_import_unsupported_title">This phone can\'t import directly</string>
+    <string name="orbit_cxf_import_unsupported">Importing directly needs a newer Google Play services. You can export a CSV file from your old password manager and import that instead. A CSV file carries passwords only, not passkeys or two-step keys.</string>
+    <string name="orbit_cxf_import_use_csv">Import a CSV file</string>
+    <string name="orbit_cxf_import_no_source">No password manager on this phone can hand its passwords to Orbit yet</string>
+    <string name="orbit_cxf_import_failed">Couldn\'t import. Nothing was saved.</string>
+    <string name="orbit_cxf_export_title">Give your sign-ins to %1$s?</string>
+    <string name="orbit_cxf_export_message">%1$s (%2$s) wants to import %4$d passwords, %5$d passkeys and %6$d two-step keys from %3$s\'s vault. Orbit keeps its own copy too.</string>
+    <string name="orbit_cxf_export_ok">Give them</string>
+    <string name="orbit_cxf_export_check">Confirm giving your sign-ins to %1$s</string>
+    <string name="orbit_cxf_export_done">Gave %1$d items to %2$s</string>
     <string name="orbit_vault_source_user">Added by you</string>
     <string name="orbit_vault_needs_permission">%1$s may not use it</string>
     <string name="orbit_vault_orbit_allowed">%1$s can use it</string>
@@ -10606,8 +10644,32 @@
     <string name="orbit_browser_trust_no_logins">This browser is trusted. The vault has no password for this site yet.</string>
     <string name="orbit_credential_settings_fallback">If there is no switch here, find Orbit Vault in Settings and turn it on, usually under other services.</string>
     <string name="orbit_vault_passkey">Passkey</string>
-    <string name="orbit_vault_passkey_value">Saved. Used only on the phone\'s sign-in screen</string>
-    <string name="orbit_vault_passkey_note">A passkey is used only on the phone\'s sign-in screen; %1$s never uses it.</string>
+    <string name="orbit_vault_passkey_value">Saved. The key itself is never shown</string>
+    <string name="orbit_vault_passkey_note">When you sign in yourself, you confirm it\'s you each time. While the switch above is off, %1$s asks you first, and you can allow just one use.</string>
+    <string name="orbit_vault_orbit_allowed_desc_passkey">When on, %1$s can sign in for you without asking. The site is told it was you, verified</string>
+    <string name="orbit_vault_allowed_once">Allowed for one sign-in</string>
+    <string name="orbit_vault_allowed_once_desc">Ends once %1$s uses it, or 30 minutes after you allowed it</string>
+    <string name="orbit_vault_allowed_once_revoke">Revoke</string>
+    <string name="orbit_vault_allowed_several">Allowed for %1$d sign-ins</string>
+    <string name="orbit_vault_allowed_several_desc">%1$d chats can each use it once, within 30 minutes of your OK</string>
+    <string name="orbit_vault_allowed_several_revoke">Revoke all</string>
+    <string name="orbit_vault_orbit_allowed_check_passkey">Let %1$s use this passkey</string>
+    <string name="orbit_vault_allow_title_passkey">Let %1$s use your %2$s passkey</string>
+    <string name="orbit_vault_allow_detail_passkey">Website: %1$s\nAccount: %2$s\n\"Always allow\" stops asking, and the site is told it was you, verified. Turn it off in the vault</string>
+    <string name="orbit_vault_allow_done_passkey">%1$s can now always use this passkey</string>
+    <string name="orbit_vault_allow_done_passkey_once">%1$s can sign in with this passkey once, within 30 minutes</string>
+    <string name="orbit_vault_allow_changed_passkey">Nothing changed: this passkey was deleted after the request. Orbit needs to ask again.</string>
+    <string name="orbit_page_passkey_use_title">Sign in to %1$s</string>
+    <string name="orbit_page_passkey_use_desc">With the passkey in %1$s\'s vault</string>
+    <string name="orbit_page_passkey_use_desc_several">Choose an account to sign in with a passkey from %1$s\'s vault</string>
+    <string name="orbit_page_passkey_use">Sign in</string>
+    <string name="orbit_page_passkey_create_desc">It is saved in %1$s\'s vault. Next time, just confirm it\'s you to sign in</string>
+    <string name="orbit_page_passkey_create">Create</string>
+    <string name="orbit_page_passkey_elsewhere">Use another password manager</string>
+    <string name="orbit_page_passkey_unnamed">Unnamed account</string>
+    <string name="orbit_page_passkey_saved">Passkey saved in %1$s\'s vault</string>
+    <string name="orbit_page_passkey_exists">This account\'s passkey is already in the vault</string>
+    <string name="orbit_page_passkey_failed">The passkey wasn\'t saved. Please try again</string>
     <string name="orbit_vault_passkey_delete_confirm">Delete the passkey for %1$s? First make sure you can still sign in to this site another way.</string>
     <string name="orbit_credential_service_label">Orbit Vault</string>
     <string name="orbit_credential_account">%1$s\'s vault</string>
@@ -10616,6 +10678,17 @@
     <string name="orbit_credential_create_title">Create a passkey for %1$s</string>
     <string name="orbit_credential_prompt_note">Confirm it\'s you to continue</string>
     <string name="orbit_autofill_save_failed">Couldn\'t save to the Orbit vault</string>
+    <string name="orbit_totp_export_consent">Once imported, %1$s can get the current codes of all accounts added this time without asking, but never sees the keys.</string>
+    <string name="orbit_totp_export_consent_user">The keys are kept encrypted in the vault, where %1$s cannot see them. It asks you before using each account for the first time.</string>
+    <string name="orbit_totp_promise_user">The key is kept encrypted in the vault, where %1$s cannot see it. It asks you before using the code for the first time.</string>
+    <string name="orbit_totp_allow">Let %1$s use it</string>
+    <string name="orbit_totp_disallow">Stop %1$s from using it</string>
+    <string name="orbit_vault_orbit_allowed_desc_totp">When on, %1$s can get the current code to sign in, but never sees the key</string>
+    <string name="orbit_vault_orbit_allowed_check_totp">Let %1$s use this code</string>
+    <string name="orbit_vault_allow_title_totp">Let %1$s use your %2$s code</string>
+    <string name="orbit_vault_allow_detail_totp">Once you allow it, %1$s can get the current code of this two-step key without asking again, but never sees the key. Turn it off in the vault any time.\nWebsite: %2$s\nAccount: %3$s</string>
+    <string name="orbit_vault_allow_done_totp">%1$s can now use this code</string>
+    <string name="orbit_vault_allow_changed_totp">Nothing changed: this two-step key was edited or deleted after the request. Orbit needs to ask again.</string>
     <string name="orbit_vault_allow_title">Let %1$s use your %2$s password</string>
     <string name="orbit_vault_allow_detail">Once you allow it, %1$s signs in with this password without asking again. Turn it off in the vault any time.\nWebsite: %2$s\nAccount: %3$s</string>
     <string name="orbit_vault_allow_detail_app">Once you allow it, %1$s uses this password without asking again. Turn it off in the vault any time.\nApp: %2$s\nAccount: %3$s</string>

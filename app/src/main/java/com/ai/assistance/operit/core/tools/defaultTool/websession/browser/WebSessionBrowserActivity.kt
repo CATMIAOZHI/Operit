@@ -9,6 +9,30 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import com.ai.assistance.operit.core.tools.defaultTool.standard.StandardBrowserSessionTools
 
+/** [base] in the app's own language, as the main window has it, also when the phone's differs. */
+internal fun appLanguageContext(base: Context): Context {
+    val code =
+        if (com.ai.assistance.operit.data.backup.MigrationStateStore.isMainDataAccessAllowed(base)) {
+            com.ai.assistance.operit.util.LocaleUtils.getCurrentLanguage(base)
+        } else {
+            com.ai.assistance.operit.util.LocaleUtils.LanguageCodes.AUTO
+        }
+    val locale = com.ai.assistance.operit.util.LocaleUtils.getLocaleForLanguageCode(code, base)
+    val config = android.content.res.Configuration(base.resources.configuration)
+    config.setLocales(android.os.LocaleList(locale))
+    return base.createConfigurationContext(config)
+}
+
+/**
+ * [base] in the language the application context already has (it takes the saved one at start-up and
+ * follows changes): for small screens that must open at once, nothing is read from storage.
+ */
+internal fun loadedLanguageContext(base: Context): Context {
+    val config = android.content.res.Configuration(base.resources.configuration)
+    config.setLocales(base.applicationContext.resources.configuration.locales)
+    return base.createConfigurationContext(config)
+}
+
 /**
  * The window the open browser shows in. Its pages live in the browser's background overlay so
  * the AI can use them at any time; while the user looks at the browser, its screen moves in here.
@@ -117,19 +141,7 @@ class WebSessionBrowserActivity : ComponentActivity() {
             }
         }
 
-    /** The app's own language, as the main window has it, also when the phone's differs. */
-    override fun attachBaseContext(newBase: Context) {
-        val code =
-            if (com.ai.assistance.operit.data.backup.MigrationStateStore.isMainDataAccessAllowed(newBase)) {
-                com.ai.assistance.operit.util.LocaleUtils.getCurrentLanguage(newBase)
-            } else {
-                com.ai.assistance.operit.util.LocaleUtils.LanguageCodes.AUTO
-            }
-        val locale = com.ai.assistance.operit.util.LocaleUtils.getLocaleForLanguageCode(code, newBase)
-        val config = android.content.res.Configuration(newBase.resources.configuration)
-        config.setLocales(android.os.LocaleList(locale))
-        super.attachBaseContext(newBase.createConfigurationContext(config))
-    }
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(appLanguageContext(newBase))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

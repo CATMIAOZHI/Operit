@@ -157,7 +157,9 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
         // of the upstream project the terminal module names by default.
         com.ai.assistance.operit.terminal.utils.TerminalProjectInfo.configure(
             com.ai.assistance.operit.core.config.DistributionConfig.TERMINAL_OWNER,
-            com.ai.assistance.operit.core.config.DistributionConfig.TERMINAL_REPOSITORY
+            com.ai.assistance.operit.core.config.DistributionConfig.TERMINAL_REPOSITORY,
+            // The build's own version: the browser engine rewrites the cached PackageInfo.versionName.
+            appVersion = BuildConfig.VERSION_NAME,
         )
         com.ai.assistance.operit.util.AppActivityTracker.register(this)
         com.ai.assistance.operit.features.orbit.OrbitAppLock.register(this)
@@ -626,6 +628,12 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
         if (isMainAppProcess()) applicationScope.launch {
             runCatching { com.ai.assistance.operit.features.orbit.OrbitTaskFiles.follow(applicationContext) }
                 .onFailure { if (it !is kotlinx.coroutines.CancellationException) AppLogger.e(TAG, "Orbit task copies stopped", it) }
+        }
+
+        // Other password managers can take the active Orbit's passwords and passkeys when the user moves.
+        if (isMainAppProcess()) applicationScope.launch {
+            runCatching { com.ai.assistance.operit.features.orbit.credentials.OrbitCxfExport.follow(applicationContext) }
+                .onFailure { if (it !is kotlinx.coroutines.CancellationException) AppLogger.e(TAG, "Credential transfer listing stopped", it) }
         }
 
         // Recover interrupted work and pending mail from the lightweight collaboration index.

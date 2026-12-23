@@ -678,13 +678,8 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
             Intent.ACTION_VIEW -> {
                 // Handle "Open with" action
                 intent.data?.let { uri ->
-                    if (uri.scheme == "http" || uri.scheme == "https") {
-                        pendingSharedText = uri.toString()
-                        AppLogger.d(TAG, "Received link to open: $uri")
-                    } else {
-                        pendingSharedFileUris = listOf(uri)
-                        AppLogger.d(TAG, "Received file to open: $uri")
-                    }
+                    pendingSharedFileUris = listOf(uri)
+                    AppLogger.d(TAG, "Received file to open: $uri")
                 }
             }
             Intent.ACTION_SEND -> {
@@ -1359,15 +1354,13 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
     }
 
     private fun showUpdateNotification(newVersion: String) {
-        val currentVersion =
-            try {
-                packageManager.getPackageInfo(packageName, 0).versionName
-                    ?: getString(R.string.unknown_value)
-            } catch (e: Exception) {
-                getString(R.string.unknown_value)
-            }
+        // The build's own version: the browser engine rewrites the cached PackageInfo.versionName.
+        val currentVersion = com.ai.assistance.operit.BuildConfig.VERSION_NAME
 
         AppLogger.d(TAG, "发现新版本: $newVersion，当前版本: $currentVersion")
+
+        // A running Orbit offers it with a card in its main chat (AppUpdateOffer).
+        if (com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(this).loadedSnapshot()?.active != null) return
 
         // 显示更新提示
         Toast.makeText(

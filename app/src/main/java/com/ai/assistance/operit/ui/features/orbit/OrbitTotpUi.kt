@@ -199,15 +199,40 @@ internal fun OrbitTotpTab(
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
+    fun setAllowed(id: String, on: Boolean) {
+        scope.launch {
+            val ok = try {
+                OrbitVault.setOrbitAllowed(context, orbit.id, id, on)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                false
+            }
+            if (!ok) Toast.makeText(context, resources.getString(R.string.orbit_vault_orbit_allowed_failed), Toast.LENGTH_SHORT).show()
+        }
+    }
+    // Letting Orbit use a key asks for the user's fingerprint or screen lock; stopping it does not.
+    var allowing by remember { mutableStateOf<String?>(null) }
+    val allowCheck = rememberOrbitDeviceCheck { ok ->
+        allowing?.let { if (ok) setAllowed(it, true) }
+        allowing = null
+    }
+    val allowTitle = stringResource(R.string.orbit_vault_orbit_allowed_check_totp, orbit.name)
     val clock = rememberTotpClock()
     val all = loaded?.getOrNull()
-    val list = remember(all, query) {
+    var pickedFilter by androidx.compose.runtime.saveable.rememberSaveable(orbit.id) { mutableStateOf(VaultFilter.ALL) }
+    val filters = remember(all) { VaultFilter.offered(VaultTab.TOTP, all.orEmpty()) }
+    val filter = pickedFilter.takeIf { it in filters } ?: VaultFilter.ALL
+    // Its last entry is gone: the filter is off for good, not back when another entry matches.
+    androidx.compose.runtime.LaunchedEffect(all, filter) { if (all != null) pickedFilter = filter }
+    val found = remember(all, query) {
         query.trim().let { q ->
             if (q.isEmpty()) all else all?.filter { e ->
                 e.site.contains(q, true) || e.username.contains(q, true) || e.apiHosts.any { it.contains(q, true) }
             }
         }
     }
+    val list = remember(found, filter) { if (filter == VaultFilter.ALL) found else found?.filter(filter.matches) }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
@@ -242,13 +267,13 @@ internal fun OrbitTotpTab(
             }
             else -> {
                 item(key = "search") {
-                    OrbitSearchField(query, onChange = { query = it }, stringResource(R.string.orbit_totp_search_hint),
-                        Modifier.padding(bottom = 16.dp))
+                    VaultSearchRow(query, { query = it }, stringResource(R.string.orbit_totp_search_hint), orbit.name,
+                        found.orEmpty(), filters, filter, list.orEmpty().size) { pickedFilter = it }
                 }
                 val shown = list.orEmpty()
                 if (shown.isEmpty()) item(key = "no_match") {
                     Text(
-                        stringResource(R.string.orbit_vault_no_match),
+                        stringResource(if (found.isNullOrEmpty()) R.string.orbit_vault_no_match else R.string.orbit_vault_filter_no_match),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -273,7 +298,7 @@ internal fun OrbitTotpTab(
                                 .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            TotpBadge(entry.site)
+                            EntryIcon(entry)
                             Spacer(Modifier.width(14.dp))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -291,6 +316,12 @@ internal fun OrbitTotpTab(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
+                                if (!OrbitVault.usableByOrbit(entry)) Text(
+                                    stringResource(R.string.orbit_vault_needs_permission, orbit.name),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
                                 TotpCode(entry, clock)
                             }
                         }
@@ -298,7 +329,7 @@ internal fun OrbitTotpTab(
                 }
                 item(key = "hint") {
                     Text(
-                        stringResource(R.string.orbit_totp_hint),
+                        stringResource(R.string.orbit_totp_hint, orbit.name),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 4.dp, top = 10.dp),
@@ -335,7 +366,20 @@ internal fun OrbitTotpTab(
     if (!locked) menu?.let { entry ->
         TotpActionsSheet(
             entry = entry,
+            orbitName = orbit.name,
             onDismiss = { menu = null },
+            onAllow = { on ->
+                menu = null
+                when {
+                    !on -> setAllowed(entry.id, false)
+                    com.ai.assistance.operit.features.orbit.OrbitAppLock.deviceSecure(context) -> {
+                        allowing = entry.id
+                        allowCheck(allowTitle)
+                    }
+                    // Without a screen lock nothing proves it is the user; it stays off.
+                    else -> Toast.makeText(context, resources.getString(R.string.orbit_vault_orbit_allowed_lock_needed), Toast.LENGTH_LONG).show()
+                }
+            },
             onPin = {
                 menu = null
                 scope.launch {

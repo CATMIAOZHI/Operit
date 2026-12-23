@@ -32,20 +32,22 @@ internal object OrbitVault {
      */
     const val TOTP = "totp"
     /**
-     * A passkey made by a site or app through the phone's Credential Manager: [Entry.site] is its
-     * relying party (rpId), [Entry.username] the account, [Entry.secret] the private key (PKCS#8,
-     * base64url) and [Entry.passkey] the rest. Only the phone's sign-in screen uses it; Orbit never does.
+     * A passkey made by a site or app, in Orbit's browser or through the phone's Credential Manager:
+     * [Entry.site] is its relying party (rpId), [Entry.username] the account, [Entry.secret] the
+     * private key (PKCS#8, base64url) and [Entry.passkey] the rest. It only signs; Orbit never sees
+     * the key, and signs in with it only when the user allows it, once or always ([OrbitPasskeyGrants]).
      */
     const val PASSKEY = "passkey"
     const val MAX_ENTRIES = 2000
     /** Plain-text size of one Orbit's vault file; an import of a whole password manager fits. */
     private const val MAX_STORE_BYTES = 8_000_000
 
-    /** A login Orbit saved itself, from its own card in the chat. Orbit may use it. */
+    /** A login or two-step key saved from Orbit's own card in the chat. Orbit may use it. */
     const val SOURCE_ORBIT = ""
     /**
-     * A login the user brought: added by hand, imported or saved from another app. Orbit may use it
-     * only once the user allows it ([Entry.orbitAllowed]).
+     * A login or two-step key the user brought (added by hand, imported or saved from another app),
+     * and every passkey: only the user makes one.
+     * Orbit may use it only once the user allows it ([Entry.orbitAllowed]).
      */
     const val SOURCE_USER = "user"
 
@@ -87,9 +89,9 @@ internal object OrbitVault {
         val hookAlways: Boolean = false,
         /** Two-step key: kept at the top of the two-step page. */
         val pinned: Boolean = false,
-        /** Login: [SOURCE_ORBIT] or [SOURCE_USER]. */
+        /** Login or two-step key: [SOURCE_ORBIT] or [SOURCE_USER]. */
         val source: String = SOURCE_ORBIT,
-        /** A [SOURCE_USER] login the user let Orbit use. */
+        /** A [SOURCE_USER] login, two-step key or passkey the user let Orbit use from then on. */
         val orbitAllowed: Boolean = false,
         /**
          * A login saved from another app (not a website): that app's package, with [appSigners] the
@@ -109,8 +111,12 @@ internal object OrbitVault {
         val alg: Int = -7,
     )
 
-    /** Whether Orbit itself may use [e] (type it, load it into the terminal or a hook). */
-    fun usableByOrbit(e: Entry): Boolean = e.kind != LOGIN || e.source != SOURCE_USER || e.orbitAllowed
+    /** The user's own login, two-step key or passkey, which Orbit uses only with their OK. */
+    fun needsConsent(e: Entry): Boolean =
+        e.source == SOURCE_USER && (e.kind == LOGIN || e.kind == TOTP || e.kind == PASSKEY)
+
+    /** Whether Orbit itself may use [e] (type it, get its code, load it into the terminal or a hook). */
+    fun usableByOrbit(e: Entry): Boolean = !needsConsent(e) || e.orbitAllowed
 
     /** Thrown to Orbit for a login the user saved but has not let it use. */
     class NotAllowed(site: String) : IllegalStateException(
@@ -229,7 +235,7 @@ internal object OrbitVault {
         return parsed
     }
 
-    private fun fromJson(text: String): List<Entry> =
+    internal fun fromJson(text: String): List<Entry> =
         JSONObject(text).optJSONArray("entries")?.let(::fromArray) ?: emptyList()
 
     private fun fromArray(array: JSONArray): List<Entry> {
@@ -243,7 +249,9 @@ internal object OrbitVault {
                     OAuth(auth.getString("tokenUrl"), auth.getString("clientId"), auth.optString("scope"),
                         auth.optString("refreshToken"), auth.optLong("expiresAt"), auth.optString("authorizationUrl"))
                 }, o.optString("packageName"), o.optBoolean("hookAlways"), o.optBoolean("pinned"),
-                o.optString("source"), o.optBoolean("orbitAllowed"), o.optString("appPackage"),
+                // Two-step keys saved before their source was kept: one without a card was added by hand.
+                if (o.getString("kind") == TOTP && !o.has("source") && o.optLong("card") == 0L) SOURCE_USER else o.optString("source"),
+                o.optBoolean("orbitAllowed"), o.optString("appPackage"),
                 o.optJSONArray("appSigners")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
                 o.optJSONObject("passkey")?.let { p ->
                     Passkey(p.getString("credentialId"), p.optString("userHandle"), p.optString("displayName"), p.optInt("alg", -7))
@@ -251,7 +259,7 @@ internal object OrbitVault {
         }
     }
 
-    private fun toJson(entries: List<Entry>): String =
+    internal fun toJson(entries: List<Entry>): String =
         JSONObject().put("entries", JSONArray().apply {
             entries.forEach {
                 put(JSONObject().put("id", it.id).put("kind", it.kind).put("site", it.site).put("username", it.username)
@@ -260,7 +268,7 @@ internal object OrbitVault {
                     .apply { if (it.packageName.isNotEmpty()) put("packageName", it.packageName) }
                     .apply { if (it.hookAlways) put("hookAlways", true) }
                     .apply { if (it.pinned) put("pinned", true) }
-                    .apply { if (it.source.isNotEmpty()) put("source", it.source) }
+                    .apply { if (it.source.isNotEmpty() || it.kind == TOTP) put("source", it.source) }
                     .apply { if (it.orbitAllowed) put("orbitAllowed", true) }
                     .apply { if (it.appPackage.isNotEmpty()) put("appPackage", it.appPackage).put("appSigners", JSONArray(it.appSigners)) }
                     .apply { it.passkey?.let { p ->
@@ -450,20 +458,22 @@ internal object OrbitVault {
         }
     }
 
-    /** Lets Orbit use a login the user saved, or stops it; false when it is gone or not one. */
+    /** Lets Orbit use a login, two-step key or passkey the user saved, or stops it; false when it is gone or not one. */
     suspend fun setOrbitAllowed(context: Context, orbitId: String, id: String, on: Boolean): Boolean = withContext(Dispatchers.IO) {
         lock(orbitId).withLock {
             requireActiveOrbit(context, orbitId)
             val current = read(context, orbitId)
-            if (current.none { it.id == id && it.kind == LOGIN && it.source == SOURCE_USER }) return@withLock false
+            if (current.none { it.id == id && needsConsent(it) }) return@withLock false
             write(context, orbitId, current.map { if (it.id == id) it.copy(orbitAllowed = on) else it })
             changes.value++
+            // Stopped, a yes for one use still open ends too.
+            if (!on) OrbitPasskeyGrants.forget(orbitId, id)
             true
         }
     }
 
     /**
-     * Lets Orbit use the user's own login [id] from an approval card, only if it is still exactly the
+     * Lets Orbit use the user's own login, two-step key or passkey [id] from an approval card, only if it is still exactly the
      * one the card showed: saved at [savedAt] (editing it or a new password from the phone changes
      * that). Checked and written under one lock. False when it changed or is gone.
      */
@@ -472,7 +482,7 @@ internal object OrbitVault {
             requireActiveOrbit(context, orbitId)
             val current = read(context, orbitId)
             val entry = current.firstOrNull { it.id == id }
-            if (entry == null || entry.kind != LOGIN || entry.source != SOURCE_USER || entry.savedAt != savedAt) return@withLock false
+            if (entry == null || !needsConsent(entry) || entry.savedAt != savedAt) return@withLock false
             if (!entry.orbitAllowed) {
                 write(context, orbitId, current.map { if (it.id == id) it.copy(orbitAllowed = true) else it })
                 changes.value++
@@ -617,6 +627,7 @@ internal object OrbitVault {
      * Saves a two-step key the user added, from the two-step page or from Orbit's card ([card] is
      * that card's [Request.requestedAt], 0 otherwise). A different key already saved under the same
      * name and account is replaced only with [replace]; otherwise [TotpExists] lets the user decide.
+     * One added without a card is the user's own, so Orbit asks before using it.
      */
     suspend fun saveTotp(context: Context, orbitId: String, name: String, account: String, parsed: OrbitTotp.Parsed,
         card: Long = 0, replace: Boolean = false, sites: List<String> = emptyList()): String = withContext(Dispatchers.IO) {
@@ -626,10 +637,13 @@ internal object OrbitVault {
             val current = read(context, orbitId)
             val same = current.firstOrNull { it.kind == TOTP && it.site.equals(site, true) && it.username == user }
             if (same != null && !replace && (same.secret != key || same.placement != parsed.params.encode())) throw TotpExists()
+            // Added by hand again with the same key: nothing changes about who may use it.
+            val kept = same?.takeIf { card == 0L && it.secret == key }
             // Saving again keeps the sites it was linked to and its place at the top.
             val entry = Entry(same?.id ?: UUID.randomUUID().toString().take(8), TOTP, site, user, key,
                 sites.ifEmpty { same?.apiHosts.orEmpty() }, parsed.params.encode(), System.currentTimeMillis(), card = card,
-                pinned = same?.pinned == true)
+                pinned = same?.pinned == true,
+                source = kept?.source ?: if (card == 0L) SOURCE_USER else SOURCE_ORBIT, orbitAllowed = kept?.orbitAllowed == true)
             val next = current.filterNot { it.id == entry.id } + entry
             require(next.size <= MAX_ENTRIES) { "The vault is full" }
             write(context, orbitId, next)
@@ -698,7 +712,7 @@ internal object OrbitVault {
     /**
      * Saves many two-step keys at once (an export from another authenticator), all or none. A key
      * already saved is skipped, and so is one whose name and account another key already uses.
-     * [card] is Orbit's add card the import came from, 0 otherwise.
+     * [card] is Orbit's add card the import came from, 0 otherwise: then the keys are the user's own.
      */
     suspend fun saveTotps(context: Context, orbitId: String, items: List<TotpImport>, card: Long = 0): ImportResult =
         withContext(Dispatchers.IO) {
@@ -726,7 +740,7 @@ internal object OrbitVault {
                             keys += key
                             names += site.lowercase() to user
                             added += Entry(UUID.randomUUID().toString().take(8), TOTP, site, user, key, emptyList(),
-                                params.encode(), now, card = card)
+                                params.encode(), now, card = card, source = if (card == 0L) SOURCE_USER else SOURCE_ORBIT)
                         }
                     }
                 }
@@ -764,9 +778,9 @@ internal object OrbitVault {
             (e.envName.isEmpty() || e.envName.matches(ENV_NAME) && (e.kind == LOGIN || e.kind == API_KEY) &&
                 e.packageName.isEmpty() && e.secret.length >= MIN_ENV_SECRET) &&
             (e.packageName.isEmpty() || e.kind == API_KEY && e.packageName.matches(PACKAGE_NAME)) &&
-            // Only a login or a passkey can be the user's own, and only the user's own login can be let in for Orbit.
-            (e.source == SOURCE_ORBIT && e.kind != PASSKEY || e.source == SOURCE_USER && (e.kind == LOGIN || e.kind == PASSKEY)) &&
-            (!e.orbitAllowed || e.source == SOURCE_USER && e.kind == LOGIN) &&
+            // Only a login, a two-step key or a passkey (which always is) can be the user's own and be let in for Orbit.
+            (e.source == SOURCE_ORBIT && e.kind != PASSKEY || needsConsent(e)) &&
+            (!e.orbitAllowed || needsConsent(e)) &&
             // Another app's login: the user's own, bound to that app's package and signers.
             (e.appPackage.isEmpty() && e.appSigners.isEmpty() ||
                 e.kind == LOGIN && e.source == SOURCE_USER && e.appPackage.matches(PACKAGE_NAME) && e.site == e.appPackage &&
@@ -856,6 +870,64 @@ internal object OrbitVault {
 
     /** Another key is saved under this name and account; saving would make its codes stop working. */
     class TotpExists : IllegalStateException("A different key is saved under this name")
+
+    /**
+     * Saves what another password manager handed over through the phone's credential transfer
+     * ([com.ai.assistance.operit.features.orbit.credentials.OrbitCxf]), all or none: passwords and
+     * passkeys and two-step keys as the user's own (Orbit may not use the passwords and codes until
+     * allowed). One already saved is skipped, one whose place holds a different value
+     * (a passkey's account, a two-step key's name and account) is counted [ImportResult.taken], and one
+     * this vault cannot keep is counted [ImportResult.invalid] with those the transfer already left out.
+     */
+    suspend fun importExchange(context: Context, orbitId: String, batch: com.ai.assistance.operit.features.orbit.credentials.OrbitCxf.Batch): ImportResult =
+        withContext(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
+            val made = batch.logins.map {
+                Entry("new", LOGIN, it.site, it.username, it.password, emptyList(), "", now, source = SOURCE_USER,
+                    appPackage = it.appPackage, appSigners = it.appSigners)
+            } + batch.passkeys.map {
+                Entry("new", PASSKEY, it.rpId, it.username, it.privateKey, emptyList(), "", now, source = SOURCE_USER, passkey = it.passkey)
+            } + batch.totps.map {
+                // Even allowed, Orbit only ever gets its current code.
+                Entry("new", TOTP, it.name, it.account, it.secret, it.sites, it.params.encode(), now, source = SOURCE_USER)
+            }
+            val incoming = made.filter(::restorable)
+            val invalid = batch.skipped + made.size - incoming.size
+            lock(orbitId).withLock {
+                requireActiveOrbit(context, orbitId)
+                val current = read(context, orbitId)
+                val all = current.toMutableList()
+                val ids = current.mapTo(HashSet()) { it.id }
+                val places = current.mapNotNullTo(HashSet(), ::placeKey)
+                val kept = current.mapTo(HashSet(), ::sameKey)
+                // A two-step key already saved under any name is the same key, as the two-step import counts it.
+                val totpKeys = current.filter { it.kind == TOTP }.mapTo(HashSet()) { it.secret }
+                var same = 0
+                var taken = 0
+                val added = mutableListOf<String>()
+                for (e in incoming) {
+                    val place = placeKey(e)
+                    when {
+                        sameKey(e) in kept || e.kind == TOTP && e.secret in totpKeys -> same++
+                        place != null && place in places -> taken++
+                        else -> {
+                            if (all.size >= MAX_ENTRIES) throw VaultFull(MAX_ENTRIES - current.size)
+                            val id = newId(ids).also { ids += it }
+                            all += e.copy(id = id)
+                            kept += sameKey(e)
+                            if (e.kind == TOTP) totpKeys += e.secret
+                            place?.let { places += it }
+                            added += id
+                        }
+                    }
+                }
+                if (added.isNotEmpty()) {
+                    write(context, orbitId, all)
+                    changes.value++
+                }
+                ImportResult(added.size, same, taken, invalid, added)
+            }
+        }
     class TotpNameHasKey : IllegalArgumentException("The name or account contains the key")
 
     /** The current code of a two-step key and the seconds it stays valid. */
@@ -930,10 +1002,11 @@ internal object OrbitVault {
 
     /**
      * True when [text] carries any saved value, so it must not be sent or stored. A login the user
-     * has not let Orbit use is left out, so Orbit cannot test guesses of it here.
+     * has not let Orbit use is left out, so Orbit cannot test guesses of it here; a two-step key is
+     * too long to guess, and so is a passkey's.
      */
     suspend fun containsSecret(context: Context, orbitId: String, text: String): Boolean =
-        entries(context, orbitId).filter(::usableByOrbit).any { e ->
+        entries(context, orbitId).filter { it.kind != LOGIN || usableByOrbit(it) }.any { e ->
             listOf(e.secret, e.oauth?.refreshToken.orEmpty()).any { it.length >= 4 && text.contains(it) }
         }
 

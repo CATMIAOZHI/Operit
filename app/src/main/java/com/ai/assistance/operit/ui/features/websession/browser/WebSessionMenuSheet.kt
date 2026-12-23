@@ -7,9 +7,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
@@ -20,9 +23,11 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -37,19 +42,34 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.tools.defaultTool.websession.userscript.UserscriptPageMenuCommand
+import com.ai.assistance.operit.ui.features.orbit.orbitIcon
 
 /**
- * The browser menu: the four places (history, bookmarks, downloads, scripts) as tiles on top, then
- * the page's settings and the closing actions as plain rows.
+ * The browser menu: the places to go as tiles on top, what can be done with the page below them,
+ * then the settings and the closing actions as plain rows.
  */
 @Composable
 internal fun WebSessionMenuSheet(
     isDesktopMode: Boolean,
     activeDownloadCount: Int,
+    /** False on the new tab page, which has nothing to search, share or keep. */
+    hasPage: Boolean,
+    /** Private tabs can be opened and are not what shows now. */
+    canGoIncognito: Boolean,
+    /** Private tabs show: the way out takes the place of the scripts, which do not run there. */
+    incognito: Boolean,
+    onLeaveIncognito: () -> Unit,
+    onOpenDevTools: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenBookmarks: () -> Unit,
     onOpenUserscripts: () -> Unit,
+    onIncognito: () -> Unit,
+    onFind: () -> Unit,
+    onShare: () -> Unit,
+    onCopyLink: () -> Unit,
+    onAddToHome: () -> Unit,
+    onOpenSettings: () -> Unit,
     userscriptMenuCommands: List<UserscriptPageMenuCommand>,
     onInvokeUserscriptMenu: (String) -> Unit,
     onToggleDesktopMode: () -> Unit,
@@ -58,39 +78,77 @@ internal fun WebSessionMenuSheet(
     modifier: Modifier = Modifier
 ) {
     WebSessionSheetScaffold(title = null, modifier = modifier) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MenuTile(Icons.Filled.History, stringResource(R.string.web_session_history), onOpenHistory)
-            MenuTile(Icons.Filled.Bookmark, stringResource(R.string.web_session_bookmarks), onOpenBookmarks)
-            MenuTile(Icons.Filled.Download, stringResource(R.string.web_session_downloads), onOpenDownloads, badge = activeDownloadCount)
-            MenuTile(Icons.Filled.Extension, stringResource(R.string.web_session_scripts_short), onOpenUserscripts)
-        }
-        if (userscriptMenuCommands.isNotEmpty()) {
-            WebSessionSectionLabel(
-                text = stringResource(R.string.web_session_userscript_page_menu),
-                modifier = Modifier.padding(top = 4.dp)
-            )
-            Column {
-                userscriptMenuCommands.forEach { command ->
-                    MenuRow(Icons.Filled.Extension, command.title, onClick = { onInvokeUserscriptMenu(command.commandId) })
+        Column(
+            Modifier.heightIn(max = 560.dp).weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MenuTile(Icons.Filled.History, stringResource(R.string.web_session_history), onOpenHistory)
+                MenuTile(Icons.Filled.Bookmark, stringResource(R.string.web_session_bookmarks), onOpenBookmarks)
+                MenuTile(Icons.Filled.Download, stringResource(R.string.web_session_downloads), onOpenDownloads, badge = activeDownloadCount)
+                if (canGoIncognito) {
+                    MenuTile(orbitIcon("venetian-mask"), stringResource(R.string.web_session_incognito_short), onIncognito)
+                } else if (incognito) {
+                    MenuTile(orbitIcon("log-out"), stringResource(R.string.web_session_incognito_leave_short), onLeaveIncognito)
+                } else {
+                    MenuTile(Icons.Filled.Extension, stringResource(R.string.web_session_scripts_short), onOpenUserscripts)
                 }
             }
+            if (hasPage) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MenuTile(orbitIcon("search"), stringResource(R.string.web_session_find_short), onFind)
+                    MenuTile(orbitIcon("share-2"), stringResource(R.string.web_session_share), onShare)
+                    MenuTile(orbitIcon("link"), stringResource(R.string.web_session_copy_link), onCopyLink)
+                    MenuTile(orbitIcon("pin"), stringResource(R.string.web_session_add_to_home), onAddToHome)
+                }
+            }
+            if (userscriptMenuCommands.isNotEmpty()) {
+                WebSessionSectionLabel(
+                    text = stringResource(R.string.web_session_userscript_page_menu),
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+                Column {
+                    userscriptMenuCommands.forEach { command ->
+                        MenuRow(Icons.Filled.Extension, command.title, onClick = { onInvokeUserscriptMenu(command.commandId) })
+                    }
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            Column {
+                MenuRow(
+                    icon = Icons.Filled.DesktopWindows,
+                    title = stringResource(R.string.web_session_desktop_site),
+                    subtitle = stringResource(R.string.web_session_desktop_site_desc),
+                    onClick = onToggleDesktopMode,
+                    trailing = { Switch(checked = isDesktopMode, onCheckedChange = { onToggleDesktopMode() }) },
+                )
+                if (hasPage) MenuRow(orbitIcon("code-xml"), stringResource(R.string.web_session_dev_tools), onClick = onOpenDevTools)
+                MenuRow(orbitIcon("settings"), stringResource(R.string.web_session_settings), onClick = onOpenSettings)
+                MenuRow(Icons.Filled.Close, stringResource(R.string.web_session_close_current_tab), onClick = onCloseCurrentTab)
+                MenuRow(
+                    Icons.Filled.DeleteSweep,
+                    stringResource(R.string.web_session_close_all_tabs),
+                    onClick = onCloseAllTabs,
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-        Column {
-            MenuRow(
-                icon = Icons.Filled.DesktopWindows,
-                title = stringResource(R.string.web_session_desktop_site),
-                subtitle = stringResource(R.string.web_session_desktop_site_desc),
-                onClick = onToggleDesktopMode,
-                trailing = { Switch(checked = isDesktopMode, onCheckedChange = { onToggleDesktopMode() }) },
-            )
-            MenuRow(Icons.Filled.Close, stringResource(R.string.web_session_close_current_tab), onClick = onCloseCurrentTab)
-            MenuRow(
-                Icons.Filled.DeleteSweep,
-                stringResource(R.string.web_session_close_all_tabs),
-                onClick = onCloseAllTabs,
-                tint = MaterialTheme.colorScheme.error,
-            )
+    }
+}
+
+/** Leaving clears what the private tabs kept; they can also stay open for later. */
+@Composable
+internal fun WebSessionLeaveIncognitoSheet(onLeave: () -> Unit, onKeep: () -> Unit) {
+    WebSessionSheetScaffold(
+        title = stringResource(R.string.web_session_incognito_leave_title),
+        subtitle = stringResource(R.string.web_session_incognito_leave_desc),
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+    ) {
+        Button(onClick = onLeave, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.web_session_incognito_leave_confirm))
+        }
+        OutlinedButton(onClick = onKeep, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.web_session_incognito_keep))
         }
     }
 }

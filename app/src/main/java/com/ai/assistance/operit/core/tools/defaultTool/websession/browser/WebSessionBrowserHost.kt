@@ -52,6 +52,7 @@ import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.preferences.OrbitPreferences
 import com.ai.assistance.operit.ui.features.orbit.OrbitAppearanceTheme
 import com.ai.assistance.operit.core.tools.defaultTool.websession.userscript.ui.WebSessionUserscriptUiStateStore
+import com.ai.assistance.operit.ui.features.websession.browser.BrowserIncognitoTheme
 import com.ai.assistance.operit.ui.features.websession.browser.WebSessionBrowserScreen
 import com.ai.assistance.operit.ui.features.websession.browser.WebSessionFloatingTheme
 import com.ai.assistance.operit.ui.features.websession.browser.WebSessionMinimizedIndicator
@@ -112,6 +113,8 @@ internal class WebSessionBrowserHost(
     private val callbacks: Callbacks
 ) {
     interface Callbacks {
+        /** The menu's and settings' actions on the user's own window. */
+        val own: BrowserOwnActions
         fun onNavigate(url: String)
         fun onBack()
         fun onForward()
@@ -155,7 +158,7 @@ internal class WebSessionBrowserHost(
         /** The floating button: opens the main app's own tabs, on the one last in front. */
         fun onOpenMainTabs()
         /** Back from the recent apps to the user's own window: it opens again on a tab of [profile]. */
-        fun onReopenOwn(profile: String, startEditing: Boolean = true)
+        fun onReopenOwn(profile: String, startEditing: Boolean)
         /** Called once the loading UI frame for a pending blank own launch is about to draw. */
         fun onPendingLaunchFrameDrawn(launchId: Long)
     }
@@ -239,6 +242,10 @@ internal class WebSessionBrowserHost(
                     val bookmarks by store.bookmarksFlow.collectAsState(initial = emptyList())
                     val history by store.historyFlow.collectAsState(initial = emptyList())
                     val userscriptUiState by userscriptStore.state.collectAsState()
+                    val settings by BrowserSettingsStore.flow(appContext).collectAsState()
+                    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+                    // Open tabs follow a changed setting, and the phone's dark mode, at once.
+                    androidx.compose.runtime.LaunchedEffect(settings, systemDark) { callbacks.own.applySettings() }
                     val orbitWorks by com.ai.assistance.operit.features.orbit.OrbitBrowserWatch.works.collectAsState()
                     val watchingTalk by com.ai.assistance.operit.features.orbit.OrbitBrowserWatch.watching.collectAsState()
                     val watchWork = orbitWatchWork(orbitWorks, watchingTalk, hostState.browserState)
@@ -280,7 +287,7 @@ internal class WebSessionBrowserHost(
                                 sheetShown -> {
                                     composeBackTarget = BrowserBackTarget.SHEET
                                     composeBackTargetKey = hostState.sheetRoute
-                                    backDismiss = { updateHostState { it.copy(sheetRoute = WebSessionBrowserSheetRoute.NONE) } }
+                                    backDismiss = { updateHostState { it.copy(sheetRoute = it.sheetRoute.parent) } }
                                 }
                                 prompt != null -> {
                                     val id = prompt.requestId
@@ -299,6 +306,25 @@ internal class WebSessionBrowserHost(
                                     backDismiss = {
                                         updateHostState { it.copy(isEditingUrl = false, urlDraft = it.browserState.currentUrl) }
                                     }
+                                }
+                                watch == null && hostState.find != null -> {
+                                    composeBackTarget = BrowserBackTarget.NONE
+                                    composeBackTargetKey = null
+                                    backDismiss = { closeFind() }
+                                }
+                                watch == null && hostState.showsDevTools -> {
+                                    composeBackTarget = BrowserBackTarget.NONE
+                                    composeBackTargetKey = null
+                                    backDismiss = { updateHostState { it.copy(devTools = false) } }
+                                }
+                                // Back from the private new tab page goes to the other tabs, not out of the browser.
+                                watch == null && hostState.browserState.incognito &&
+                                    com.ai.assistance.operit.ui.features.websession.browser.isBlankPage(
+                                        hostState.browserState.currentUrl
+                                    ) -> {
+                                    composeBackTarget = BrowserBackTarget.NONE
+                                    composeBackTargetKey = null
+                                    backDismiss = { callbacks.own.showRegular() }
                                 }
                                 else -> {
                                     composeBackTarget = BrowserBackTarget.NONE
@@ -343,7 +369,7 @@ internal class WebSessionBrowserHost(
                         }
                     }
 
-                    BrowserAppearanceTheme(watchWork?.orbitId) {
+                    BrowserAppearanceTheme(watchWork?.orbitId) { BrowserIncognitoTheme(hostState.browserState.incognito) {
                         val background = androidx.compose.material3.MaterialTheme.colorScheme.background.toArgb()
                         androidx.compose.runtime.SideEffect { reportBrowserBackground(background) }
                         // In its activity the window draws behind the keyboard: the page ends at the
@@ -376,6 +402,8 @@ internal class WebSessionBrowserHost(
                             backMotion = backMotion,
                             bookmarks = bookmarks,
                             globalHistory = history,
+                            settings = settings,
+                            own = callbacks.own,
                             userscriptUiState = userscriptUiState,
                             webViewHost = webViewHost,
                             onHostStateChange = { transform ->
@@ -421,7 +449,7 @@ internal class WebSessionBrowserHost(
                             onPendingLaunchFrameDrawn = callbacks::onPendingLaunchFrameDrawn
                         )
                         }
-                    }
+                    } }
                   }
                 }
             }
@@ -489,11 +517,19 @@ internal class WebSessionBrowserHost(
         downloadUiState: BrowserDownloadUiState,
         externalOpenPrompt: ExternalOpenPromptState?
     ) {
-        // Another tab in front ends typing: the draft was for the tab it started on.
-        val editing = hostState.isEditingUrl && browserState.activeSessionId == hostState.browserState.activeSessionId
+        // Another tab in front ends typing: the draft was for the tab it started on. New tab pages
+        // have no tab yet, so what was typed in a private one is told apart by the window's kind.
+        val editing = hostState.isEditingUrl && browserState.activeSessionId == hostState.browserState.activeSessionId &&
+            browserState.incognito == hostState.browserState.incognito
+        // The bar for finding text belongs to the page it was opened on.
+        val find = hostState.find?.takeIf {
+            it.sessionId == browserState.activeSessionId && it.url == browserState.currentUrl
+        }
+        if (find == null) unmarkFound()
         hostState =
             hostState.copy(
                 browserState = browserState,
+                find = find,
                 downloadUiState =
                     downloadUiState.copy(
                         selectedFilter = hostState.downloadUiState.selectedFilter
@@ -511,14 +547,38 @@ internal class WebSessionBrowserHost(
         updateIndicatorLayoutForCurrentState()
     }
 
+    private fun unmarkFound() {
+        val old = hostState.find ?: return
+        com.ai.assistance.operit.core.tools.defaultTool.standard.StandardBrowserSessionTools.sessions[old.sessionId]
+            ?.page?.stopFinding()
+    }
+
+    /** Puts away the bar for finding text, and its marks in the page. */
+    private fun closeFind() {
+        unmarkFound()
+        updateHostState { it.copy(find = null) }
+    }
+
+    fun findQuery(): String? = hostState.find?.query
+
+    /** Shows the matches of [query]; false when the user is no longer looking for it. */
+    fun showFindResult(sessionId: String, query: String, current: Int, total: Int): Boolean {
+        val find = hostState.find?.takeIf { it.sessionId == sessionId && it.query == query && query.isNotEmpty() } ?: return false
+        updateHostState { it.copy(find = find.copy(current = current, total = total)) }
+        return true
+    }
+
     /**
      * Orbit puts nothing on the screen: its pages open from the card in its chat. The floating
-     * button is only for the main app's own tabs (no Orbit task, the main app's logins); the user's
-     * own Orbit window opens again from the Orbit's browser page.
+     * button is only for the main app's own tabs (no Orbit task, the main app's logins) and private
+     * tabs opened from them; the user's own Orbit window opens again from the Orbit's browser page.
      */
     private fun wantsIndicator(): Boolean =
         com.ai.assistance.operit.core.tools.defaultTool.standard.StandardBrowserSessionTools.sessions.values
-            .any { it.browserTaskId == null && it.profileName == BrowserProfiles.MAIN }
+            .any {
+                it.isOwnTabOf(BrowserProfiles.MAIN) || (it.isIncognito &&
+                    com.ai.assistance.operit.core.tools.defaultTool.standard.StandardBrowserSessionTools.regularOwnProfile == BrowserProfiles.MAIN)
+            }
 
     private fun syncIndicatorWithPages() {
         if (isExpanded || rootView == null) return
@@ -682,6 +742,7 @@ internal class WebSessionBrowserHost(
             backMotion.finishPendingOrReset()
             clearBackGesture()
             hideTextSelectionActionsOverlay()
+            closeFind()
             // Put away, the browser is no longer Orbit's watch screen; the card opens it again.
             com.ai.assistance.operit.features.orbit.OrbitBrowserWatch.unwatch()
         } else if (com.ai.assistance.operit.features.orbit.OrbitBrowserWatch.watching.value == null &&
@@ -694,9 +755,10 @@ internal class WebSessionBrowserHost(
         isExpanded = expanded
         hostState =
             if (expanded) {
-                hostState
+                hostState.copy(onScreen = true)
             } else {
                 hostState.copy(
+                    onScreen = false,
                     sheetRoute = WebSessionBrowserSheetRoute.NONE,
                     isEditingUrl = false,
                     urlDraft = hostState.browserState.currentUrl
@@ -762,6 +824,8 @@ internal class WebSessionBrowserHost(
     private var stoppedOwnProfile: String? = null
     /** Whether the URL bar was actively being edited when the user's own window left for another app. */
     private var stoppedOwnEditingUrl: Boolean = false
+    /** The settings page the window showed when it was left for another app, to come back to; null otherwise. */
+    private var stoppedSettingsRoute: WebSessionBrowserSheetRoute? = null
 
     /** True when the user's own browser window is parked in Recents waiting to reopen. */
     internal fun hasPendingRecentsOwnWindow(): Boolean = stoppedOwnProfile != null
@@ -809,10 +873,31 @@ internal class WebSessionBrowserHost(
         }, ACTIVITY_OPEN_TIMEOUT_MS)
     }
 
+    /**
+     * The browser is about to open over another screen (a link from another app): whatever window
+     * it shows in, maybe beside or behind that screen, no longer counts, so opening it next starts
+     * a new window there and the old one closes ([onActivityCreated]). The page shows bare, without
+     * a settings page or a sheet left open over it.
+     */
+    internal fun leaveWindowForNewOne() {
+        backMotion.finishPendingOrReset()
+        clearBackGesture()
+        hideTextSelectionActionsOverlay()
+        closeFind()
+        browserActivity = null
+        launchToken++
+        launching = false
+        overlayFallback = false
+        updateHostState { it.copy(sheetRoute = WebSessionBrowserSheetRoute.NONE, isEditingUrl = false) }
+    }
+
     internal fun onActivityCreated(activity: WebSessionBrowserActivity) {
         val previous = createdActivity?.get()
         createdActivity = java.lang.ref.WeakReference(activity)
-        if (previous != null && previous !== activity && !previous.isFinishing) previous.close()
+        if (previous != null && previous !== activity && !previous.isFinishing) {
+            // Under the new window in one task (a link opened over it): closing the task would take both.
+            if (previous.taskId == activity.taskId) previous.finish() else previous.close()
+        }
     }
 
     /**
@@ -823,8 +908,10 @@ internal class WebSessionBrowserHost(
         if (activity.isFinishing) return
         val own = stoppedOwnProfile
         val wasEditing = stoppedOwnEditingUrl
+        val settingsRoute = stoppedSettingsRoute
         stoppedOwnProfile = null
         stoppedOwnEditingUrl = false
+        stoppedSettingsRoute = null
         if (createdActivity?.get() !== activity) onActivityCreated(activity)
         if (!isExpanded && firstStart) {
             activity.close()
@@ -840,6 +927,7 @@ internal class WebSessionBrowserHost(
         } else {
             // Back from the recent apps: the browser opens again, on the user's own logins if it showed them.
             if (own != null) callbacks.onReopenOwn(own, startEditing = wasEditing) else callbacks.onSetExpanded(true)
+            if (own != null && settingsRoute != null) showSheet(settingsRoute)
         }
     }
 
@@ -862,6 +950,7 @@ internal class WebSessionBrowserHost(
         // Tabs of other logins may come to the front meanwhile; the window remembers its own.
         stoppedOwnProfile = ownWindowProfile()
         stoppedOwnEditingUrl = hostState.isEditingUrl
+        stoppedSettingsRoute = hostState.sheetRoute.takeIf { it.isSettings }
         leavingActivity = true
         try {
             callbacks.onSetExpanded(false)
@@ -892,6 +981,7 @@ internal class WebSessionBrowserHost(
             createdActivity = null
             stoppedOwnProfile = null
             stoppedOwnEditingUrl = false
+            stoppedSettingsRoute = null
         }
     }
 
@@ -1110,7 +1200,11 @@ internal class WebSessionBrowserHost(
     }
 
     fun showSheet(route: WebSessionBrowserSheetRoute) {
-        updateHostState { it.copy(sheetRoute = route) }
+        updateHostState {
+            // The settings' own page of the scripts shows them already.
+            if (route == WebSessionBrowserSheetRoute.USERSCRIPTS && it.sheetRoute == WebSessionBrowserSheetRoute.SETTINGS_SCRIPTS) it
+            else it.copy(sheetRoute = route)
+        }
     }
 
     /** Opens the browser ready to type: the address bar is focused, empty, with suggestions under it. */

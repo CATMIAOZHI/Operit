@@ -17,7 +17,10 @@ import java.util.Base64
 
 /**
  * Passkeys as a platform authenticator (W3C WebAuthn level 3): ES256 keys, "none" attestation and a
- * sign counter that stays 0, as synced passkeys do. Every use is checked by the user (UV). The keys
+ * sign counter that stays 0, as synced passkeys do. Every use is said to be by the user, checked (UP and
+ * UV): they give their fingerprint or screen lock right then, or gave it when they let Orbit sign in for
+ * them. Under a standing yes they may not be there; the user chose that Orbit then stands for them,
+ * also where a site requires the check, and the card and the switch for it say so. The keys
  * can be backed up (BE) with the vault's own backup, but are not said to be backed up (BS): that
  * happens only when the user makes one.
  */
@@ -52,11 +55,19 @@ internal object OrbitWebAuthn {
 
     /**
      * What the caller signs over: a browser hands its own hash of the page's client data, an app
-     * gets client data built here for its signing key ([origin] `android:apk-key-hash:…`).
+     * gets client data built here for its signing key ([origin] `android:apk-key-hash:…`), and so does
+     * a page in Orbit's own browser (no [packageName] and no hash), for its https [origin].
      */
     private fun clientData(type: String, requestJson: String, origin: String, packageName: String?,
         browserHash: ByteArray?): Pair<ByteArray, String> {
         val challenge = JSONObject(requestJson).getString("challenge")
+        if (packageName == null && browserHash == null) {
+            // Written exactly as browsers do: some sites compare the text instead of reading the JSON.
+            require(origin.none { it == '"' || it == '\\' || it.code !in 0x21..0x7e }) { "Bad origin" }
+            val text = "{\"type\":\"$type\",\"challenge\":\"${b64(unb64(challenge))}\",\"origin\":\"$origin\",\"crossOrigin\":false}"
+            val bytes = text.toByteArray(Charsets.UTF_8)
+            return sha256(bytes) to b64(bytes)
+        }
         val json = JSONObject().put("type", type).put("challenge", challenge).put("origin", origin)
             .apply { if (packageName != null) put("androidPackageName", packageName) }.toString()
         val bytes = json.toByteArray(Charsets.UTF_8)

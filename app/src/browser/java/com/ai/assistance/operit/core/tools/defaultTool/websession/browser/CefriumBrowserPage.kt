@@ -206,7 +206,8 @@ internal class CefriumBrowserPage private constructor(
          * went out in the new language). The setting is saved with the profile.
          */
         private fun applyPhoneLanguages(profile: CefriumProfile, languages: String = phoneLanguages().joinToString(",")) {
-            if (profileLanguages[profile] == languages) return
+            // The private set forgets them with its last tab, so it is told each time.
+            if (!profile.isIncognito && profileLanguages[profile] == languages) return
             // The selected languages too: Chrome's language settings rebuild the accepted ones
             // from them. Only through the private setter; the accepted ones go through the public one.
             val selected = runCatching {
@@ -629,6 +630,38 @@ internal class CefriumBrowserPage private constructor(
     }
 
     override fun captureVisible(): Bitmap? = view.copyFrame()
+
+    /** What the tab was last told; a new tab starts with the engine's defaults, which these are. */
+    private var look = BrowserPageLook()
+
+    override fun applyLook(look: BrowserPageLook) {
+        val old = this.look
+        if (closed || old == look) return
+        this.look = look
+        if (old.dark != look.dark) browser.setDarkMode(look.dark)
+        if (old.blockAds != look.blockAds) browser.setAdBlockEnabled(look.blockAds)
+        if (old.javaScript != look.javaScript) browser.setJavaScriptEnabled(look.javaScript)
+        if (old.blockAutoplay != look.blockAutoplay) browser.setMediaPlaybackRequiresUserGesture(look.blockAutoplay)
+    }
+
+    internal fun clearCache() {
+        if (!closed) browser.clearCache()
+    }
+
+    override fun find(text: String, forward: Boolean, next: Boolean) {
+        if (!closed) browser.find(text, forward, false, next)
+    }
+
+    override fun stopFinding() {
+        if (!closed) browser.stopFinding(true)
+    }
+
+    override var onFind: ((current: Int, total: Int) -> Unit)? = null
+        set(value) {
+            field = value
+            if (!closed) browser.setOnFindResultListener { a, b -> onMain { if (field === value) value?.invoke(a, b) } }
+        }
+
     override val hasPopupOverlay get() = view.hasPopupOverlay
 
     private var screenshotUsers = 0

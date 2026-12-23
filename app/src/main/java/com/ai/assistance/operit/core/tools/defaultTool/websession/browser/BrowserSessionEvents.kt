@@ -41,12 +41,13 @@ internal fun StandardBrowserSessionTools.sessionPageStarted(session: BrowserTool
         session.sslErrorUrl = null
     }
     session.lastPermissionNote = null
+    session.passkeyNote = null
     session.lastSnapshot = null
     clearEventLogs(session)
     session.pendingDialog = null
     endSitePermissionQuestion(session)
     notifySessionStateChanged(session)
-    if (!BrowserSignInCatch.isSignInTab(session.id)) userscriptManager.onPageChanged(session.id, url, forceReset = true)
+    if (session.runsUserscripts) userscriptManager.onPageChanged(session.id, url, forceReset = true)
     syncNavigationStateUi(session)
 }
 
@@ -54,13 +55,13 @@ internal fun StandardBrowserSessionTools.sessionPageCommitted(session: BrowserTo
     session.currentUrl = url
     session.lastSnapshot = null
     notifySessionStateChanged(session)
-    if (!BrowserSignInCatch.isSignInTab(session.id)) userscriptManager.onPageChanged(session.id, url)
+    if (session.runsUserscripts) userscriptManager.onPageChanged(session.id, url)
     refreshNavigationStateTwice(session)
 }
 
 internal fun StandardBrowserSessionTools.sessionPageFinished(session: BrowserToolSession, url: String) {
     session.currentUrl = url
-    if (!BrowserSignInCatch.isSignInTab(session.id)) userscriptManager.onPageChanged(session.id, url)
+    if (session.runsUserscripts) userscriptManager.onPageChanged(session.id, url)
     session.pageTitle = session.page.title ?: ""
     session.pageLoaded = true
     session.isLoading = false
@@ -69,8 +70,9 @@ internal fun StandardBrowserSessionTools.sessionPageFinished(session: BrowserToo
     refreshNavigationStateTwice(session)
     injectDownloadHelper(session.page)
     injectTextSelectionHelper(session.page)
+    zoomLoadedPage(session)
     // Titles only matter for the user's own history and bookmarks.
-    if (session.browserTaskId == null) ioScope.launch {
+    if (session.keepsHistory) ioScope.launch {
         historyStore.updateTitle(url, session.pageTitle)
     }
 }
@@ -80,8 +82,7 @@ internal fun StandardBrowserSessionTools.sessionHistoryUpdated(session: BrowserT
     val pageTitle = session.page.title.orEmpty()
     notifySessionStateChanged(session)
     refreshNavigationStateTwice(session)
-    // The history lists the user's own browsing: pages an Orbit task opens stay out of it.
-    if (session.browserTaskId == null) ioScope.launch {
+    if (session.keepsHistory) ioScope.launch {
         historyStore.recordVisit(url, pageTitle, isReload)
     }
 }
@@ -89,7 +90,7 @@ internal fun StandardBrowserSessionTools.sessionHistoryUpdated(session: BrowserT
 internal fun StandardBrowserSessionTools.sessionTitleChanged(session: BrowserToolSession, title: String?) {
     session.pageTitle = title.orEmpty()
     refreshSessionUiOnMain(session.id)
-    if (session.browserTaskId == null) ioScope.launch {
+    if (session.keepsHistory) ioScope.launch {
         historyStore.updateTitle(session.currentUrl, session.pageTitle)
     }
 }
@@ -173,7 +174,7 @@ internal fun StandardBrowserSessionTools.sessionRenderProcessGone(session: Brows
     session.pendingFileChooserCallback?.onReceiveValue(null)
     session.pendingFileChooserCallback = null
     notifySessionStateChanged(session)
-    session.currentUrl.takeIf { it.isNotBlank() && it != "about:blank" }?.let { url ->
+    session.currentUrl.takeIf { it.isNotBlank() && it != "about:blank" && !session.isIncognito }?.let { url ->
         StandardBrowserSessionTools.crashedTabs.add(
             StandardBrowserSessionTools.CrashedTab(
                 url = url,
@@ -251,8 +252,9 @@ internal fun StandardBrowserSessionTools.createEngineSessionOnMain(
     page.events = engineEvents(session)
     applySessionUserAgent(session, resolveUserAgent(customUserAgent, desktopModeOf(browserTaskId)))
     BrowserCdp.attachEngineOnMain(this, session, page)
-    // A sign-in page runs no userscripts: they could read the password typed there.
-    if (!BrowserSignInCatch.isSignInTab(session.id)) userscriptManager.attachSession(session.id, session.page)
+    if (session.runsUserscripts) userscriptManager.attachSession(session.id, session.page)
+    attachPasskeysOnMain(session)
+    applyOwnLookOnMain(session)
     return session
 }
 

@@ -618,9 +618,12 @@ object PhoneControlTools {
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) {
                 updateStatus(id, context.getString(R.string.phone_control_retry))
+                // What was asked for was done; only the look afterwards is missing.
+                if (failure == null) return result(tool, "$summary\nEvery action was carried out, but the screen could not be read " +
+                    "afterwards: ${error.message}. Do not repeat the actions; call observe or stop.")
                 return ToolResult(toolName = tool.name, success = false, result = StringResultData(
                     "Do not repeat attempted inputs; call observe or stop."),
-                    error = "${failure ?: summary}\nFinal observation failed: ${error.message}")
+                    error = "$failure\nFinal observation failed: ${error.message}")
             }
         }
         updateStatus(id, context.getString(R.string.phone_control_waiting))

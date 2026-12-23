@@ -232,8 +232,37 @@ internal enum class WebSessionBrowserSheetRoute {
     DOWNLOADS,
     HISTORY,
     BOOKMARKS,
-    USERSCRIPTS
+    USERSCRIPTS,
+    /** Puts a site on the new tab page. */
+    SHORTCUT,
+    /** Asks before the private tabs are closed. */
+    LEAVE_INCOGNITO,
+    SETTINGS,
+    SETTINGS_SEARCH,
+    SETTINGS_CLEAR,
+    SETTINGS_SITES,
+    SETTINGS_SCRIPTS,
+    /** The page's connection, permissions and data. */
+    SITE_INFO;
+
+    /** The settings take the whole window; the others are sheets over the page. */
+    val isSettings: Boolean get() = this == SETTINGS || isSettingsDetail
+    val isSettingsDetail: Boolean get() = this == SETTINGS_SEARCH || this == SETTINGS_CLEAR ||
+        this == SETTINGS_SITES || this == SETTINGS_SCRIPTS
+
+    /** What shows once this one is closed. */
+    val parent: WebSessionBrowserSheetRoute get() = if (isSettingsDetail) SETTINGS else NONE
 }
+
+/** Finding text in the page [url] of a tab; [total] null until the page answered. */
+@Immutable
+internal data class BrowserFindState(
+    val sessionId: String,
+    val url: String,
+    val query: String = "",
+    val current: Int = 0,
+    val total: Int? = null,
+)
 
 @Immutable
 internal data class WebSessionBrowserTab(
@@ -276,13 +305,18 @@ internal data class WebSessionSitePermissionState(
 internal data class WebSessionBrowserState(
     val activeSessionId: String? = null,
     val pendingLaunchId: Long = 0L,
+    /** The window shows the private tabs. */
+    val incognito: Boolean = false,
+    val incognitoTabCount: Int = 0,
+    /** The user's other tabs, of the window's logins. */
+    val regularTabCount: Int = 0,
     val pageTitle: String = "",
     val currentUrl: String = "about:blank",
     val canGoBack: Boolean = false,
     val canGoForward: Boolean = false,
     val isLoading: Boolean = false,
     val hasSslError: Boolean = false,
-    val isDesktopMode: Boolean = true,
+    val isDesktopMode: Boolean = false,
     val activeDownloadCount: Int = 0,
     val hasFailedDownloads: Boolean = false,
     val failedDownloadCount: Int = 0,
@@ -363,12 +397,22 @@ internal data class WebSessionBrowserHostState(
     val urlDraft: String = WebSessionBrowserState().currentUrl,
     val externalOpenPrompt: ExternalOpenPromptState? = null,
     val downloadUiState: BrowserDownloadUiState = BrowserDownloadUiState(),
+    val find: BrowserFindState? = null,
+    /** The browser is on the screen, not put away or behind another app. */
+    val onScreen: Boolean = false,
+    /** The developer tools show under the page. */
+    val devTools: Boolean = false,
     val viewportWidthPx: Int? = null,
     val viewportHeightPx: Int? = null,
     val chromeHeightPx: Int = 0,
     val browserAreaWidthPx: Int = 0,
     val browserAreaHeightPx: Int = 0
-)
+) {
+    /** They wait while there is no page to look into, or an address is being typed. */
+    val showsDevTools: Boolean
+        get() = devTools && !isEditingUrl && browserState.activeSessionId != null &&
+            browserState.currentUrl.isNotBlank() && browserState.currentUrl != "about:blank"
+}
 
 @Serializable
 internal data class WebSessionBookmark(

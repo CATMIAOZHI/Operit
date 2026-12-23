@@ -161,6 +161,8 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
         internal val lastActiveByTask = ConcurrentHashMap<String, String>()
         /** The user's own tab last in front, per login set; opening their window again goes back to it. */
         internal val lastOwnByProfile = ConcurrentHashMap<String, String>()
+        /** The login set the user's window had before it went to private tabs, to go back to. */
+        @Volatile internal var regularOwnProfile: String = BrowserProfiles.MAIN
         /** Virtual tab id projected while the user's blank own start page has not initialized the engine yet. */
         internal const val PENDING_OWN_TAB_ID = "__pending_own_blank_tab__"
         /** User's own window opened on a blank start page before initializing the browser engine. Main thread. */
@@ -192,7 +194,7 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
                 field = value
                 value?.let { id -> sessions[id]?.let { lastActiveByProfile[it.profileName] = id } }
             }
-        @Volatile internal var desktopModeEnabled: Boolean = true
+        @Volatile internal var desktopModeEnabled: Boolean = false
         @Volatile internal var desktopModeInitialized: Boolean = false
         @Volatile internal var pendingExternalOpenRequest: PendingExternalOpenRequest? = null
         /** Tabs whose page process died, newest last, so they can be reopened instead of silently lost. */
@@ -289,6 +291,8 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
         @Volatile var pendingFileChooserCapture: Boolean = false
         /** The latest camera/microphone/location request and its answer, shown to the AI. */
         @Volatile var lastPermissionNote: String? = null
+        /** The page's latest passkey request and what came of it, shown to the AI. */
+        @Volatile var passkeyNote: String? = null
         /** A site's permission question waiting in this tab's bar; null when none waits. Main thread. */
         @Volatile var pendingSitePermission: com.ai.assistance.operit.core.tools.defaultTool.websession.browser.PendingSitePermission? = null
         /** One site question per tab at a time: a later request waits for the answer to the one before. */
@@ -309,6 +313,9 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
         @Volatile var viewportWidthPx: Int? = null
         @Volatile var viewportHeightPx: Int? = null
         @Volatile var hasExplicitViewportSize: Boolean = false
+        /** The page zoom from the browser settings, and the script that gives it to new pages. Main thread. */
+        var zoomPercent: Int = 100
+        var zoomScript: com.ai.assistance.operit.core.tools.defaultTool.websession.browser.BrowserScriptHandle? = null
         @Volatile var lastSnapshot: BrowserSnapshot? = null
         /** The newest snapshot whose Page ID a browser:act already used; each is used once. */
         @Volatile var actUsedGeneration: Long = 0L
@@ -547,10 +554,15 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
                 "$it\nDo not repeat the actions that ran (done or attempted); go on from the page shown in this " +
                     "reply, or read it again with browser:snapshot if it is missing."
             }
+            // The page could not be shown again; that alone does not make actions that all ran a failure.
+            fun unseen(why: String): ToolResult =
+                if (failure == null) ToolResult(toolName = tool.name, success = true,
+                    result = StringResultData("$summary\nEvery action was carried out. $why Do not repeat them."))
+                else error(tool.name, "$failure\n$summary\n$why")
             return try {
                 call {
                     val session = getSession(null) ?: sessionById(start.sessionId)
-                        ?: return@call error(tool.name, listOfNotNull(failure, summary, "No browser tab is open now.").joinToString("\n"))
+                        ?: return@call unseen("No browser tab is open now.")
                     runOnMainSync<Unit> { ensureSessionAttachedOnMain(session.id) }
                     val (snapshot, note) =
                         if (session.pendingDialog == null && session.pendingFileChooserCallback == null) snapshotForReply(session)
@@ -570,7 +582,7 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
-                error(tool.name, listOfNotNull(failure, summary, "The page could not be read afterwards: ${e.message}").joinToString("\n"))
+                unseen("The page could not be read afterwards: ${e.message}.")
             }
         } finally {
             mainHandler.post { scheduleIdleRestOnMain() }

@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.features.orbit
 
 import com.ai.assistance.operit.core.agent.collaboration.AgentMessage
+import com.ai.assistance.operit.core.agent.collaboration.AgentMessageKind
 
 /**
  * The hidden note that brings a subagent's report back to Orbit after Orbit already ended its
@@ -17,7 +18,9 @@ object OrbitSubagentNotice {
         markerLine.find(content)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
 
     fun text(english: Boolean, reports: List<AgentMessage>): String {
-        val names = reports.map { it.sender.substringAfterLast('/') }.distinct().joinToString(", ").take(80)
+        // A midway message that came along is in the reports, but its sender has not come back.
+        val back = reports.filter { it.kind != AgentMessageKind.MESSAGE }.ifEmpty { reports }
+        val names = back.map { it.sender.substringAfterLast('/') }.distinct().joinToString(", ").take(80)
         val body = reports.joinToString("\n\n") { it.render(orbit = true) }
         val quiet = OrbitReactionNotice.NOTHING_TO_DO
         return if (english) buildString {

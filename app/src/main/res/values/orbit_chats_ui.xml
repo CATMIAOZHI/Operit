@@ -10,6 +10,7 @@
     <string name="orbit_chats_pin">置顶</string>
     <string name="orbit_chats_unpin">取消置顶</string>
     <string name="orbit_chats_pinned">已置顶</string>
+    <string name="orbit_chats_running">正在运行</string>
     <string name="orbit_chats_archive">归档</string>
     <string name="orbit_chats_unarchive">取消归档</string>
     <string name="orbit_chats_archived_open">查看已归档的侧聊</string>

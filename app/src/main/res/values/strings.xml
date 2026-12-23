@@ -1106,7 +1106,7 @@
     <string name="agreement_serious_title">严谨版法律协议</string>
     <string name="agreement_serious_content"><![CDATA[
         <p><b>Orbit（Operit 个人分支）用户协议与隐私政策</b><br>版本：2026-11-20；生效日期：2026 年 11 月 20 日。</p>
-        <p><b>1. 开源项目与适用范围</b><br>本应用是 CATMIAOZHI 基于 AAswordman / Operit 维护和发布的开源个人分支，不代表上游项目的官方发行。本应用的全部源代码公开于 https://github.com/CATMIAOZHI/orbit ，依据仓库根目录 <code>LICENSE</code> 所载许可证（基于 GNU 宽通用公共许可证第三版，LGPLv3）授权，任何人均可查看、审计、编译和修改。本协议适用于该仓库发布的 Android 客户端及其可选在线功能，不排除或缩减适用法律及开源许可证赋予您的权利。</p>
+        <p><b>1. 开源项目与适用范围</b><br>本应用是 CATMIAOZHI 基于 AAswordman / Operit 维护和发布的开源个人分支，不代表上游项目的官方发行。本应用的全部源代码公开于 https://github.com/CATMIAOZHI/orbit ，依据仓库根目录 <code>COPYING.LESSER</code> 所载许可证（基于 GNU 宽通用公共许可证第三版，LGPLv3）授权，任何人均可查看、审计、编译和修改。本协议适用于该仓库发布的 Android 客户端及其可选在线功能，不排除或缩减适用法律及开源许可证赋予您的权利。</p>
         <p><b>2. 产品性质</b><br>本应用是在您设备上运行的客户端软件，免费提供。维护者不运营模型推理、请求中转或云端存储服务，不提供共享 API Key，也不向公众提供任何在线服务。您可以管理 Orbit 的设置和数据；Orbit 的名字、性格和记忆可能在使用中由 Orbit 根据你们的对话形成或变化。</p>
         <p><b>3. 第三方服务与费用</b><br>云模型、语音、搜索、绘图、MCP、微信通道、插件等联网功能由您自行选择、配置和启用；所需数据（包括发给模型的对话内容，以及 Orbit 的设定、记忆等提示内容）由您的设备直接发送给对应服务商，适用其服务条款和隐私政策。由此可能产生的费用由您承担，包括 Orbit 按您的设置在后台调用收费模型或服务所产生的费用。应用内的用量和费用统计仅供参考，以服务商账单为准。</p>
         <p><b>4. 数据与隐私</b><br>聊天记录、Orbit 的记忆与用户资料、保险箱中的凭据、模型配置和 API Key 默认存储在您设备的应用数据中，维护者无法访问，也不收集。系统备份或换机迁移功能开启时，除保险箱外的应用数据可能由系统备份或迁移。您主动导出、备份、上传、分享或使用联网功能时，相关数据将依您的操作被复制或传输。更新检查、价格目录等功能会访问 GitHub 或相关第三方资源，这些功能不发送您的聊天内容。</p>
@@ -1590,7 +1590,7 @@
     <string name="beta_plan">Beta 计划</string>
     <string name="beta_plan_desc">加入后也会收到测试版，通常用 30MB 左右的补丁更新。</string>
     <string name="auto_check_updates">自动检查更新</string>
-    <string name="auto_check_updates_desc">每天自动查一次新版本。有新版本时，Orbit 会在聊天里告诉你。</string>
+    <string name="auto_check_updates_desc">每天自动查一次新版本。有新版本时，主聊天里会出现一张更新卡片。</string>
     <string name="main_github_login_success">登录成功，欢迎 %1$s！</string>
     <string name="main_github_get_user_failed">获取用户信息失败: %1$s</string>
     <string name="main_github_login_failed">登录失败: %1$s</string>
@@ -9297,6 +9297,12 @@
     <string name="memory_legacy_read_only">旧记忆只能查看，不能再新增或修改。新的记忆会自动整理到新记忆里。</string>
     <string name="orbit_settings">Orbit 设置</string>
     <string name="orbit_models_title">模型</string>
+    <string name="orbit_current_model_title">当前模型</string>
+    <string name="orbit_app_version_title">应用版本</string>
+    <string name="orbit_update_card_title">Orbit 有新版本了</string>
+    <string name="orbit_update_card_text">%1$s，包含最新的安全修复和功能更新</string>
+    <string name="orbit_update_card_now">立即更新</string>
+    <string name="orbit_update_card_later">以后再说</string>
     <string name="orbit_models_entry_note">主模型、辅助模型与各用途的选择</string>
     <string name="orbit_models_note">%1$s 独立选择模型；API 地址、密钥和模型列表仍使用应用的模型配置。</string>
     <string name="orbit_models_advanced">高级模式</string>
@@ -9974,6 +9980,7 @@
     <string name="orbit_shortcut_approvals">批准记录</string>
     <string name="orbit_shortcut_modules">模块</string>
     <string name="orbit_shortcut_backup">备份</string>
+    <string name="orbit_shortcut_mijia">米家</string>
     <string name="orbit_chats_empty_title">发起侧聊</string>
     <string name="orbit_chats_search_label">搜索聊天记录</string>
     <string name="orbit_chats_empty_hint">侧聊用来单独聊一件事，和主聊天共用同一份记忆。</string>
@@ -10004,7 +10011,7 @@
     <string name="orbit_oauth_connect">连接账号</string>
     <string name="orbit_oauth_reconnect">重新连接</string>
     <string name="orbit_oauth_title">连接 %1$s</string>
-    <string name="orbit_oauth_desc">你会在系统浏览器中登录并授权。登录凭据直接存入保险箱，%1$s 看不到原值。取消不会发送消息。</string>
+    <string name="orbit_oauth_desc">你会在浏览器中登录并授权。登录凭据直接存入保险箱，%1$s 看不到原值。取消不会发送消息。</string>
     <string name="orbit_oauth_authorize_at">授权网站：%1$s</string>
     <string name="orbit_oauth_token_at">授权码接收网站：%1$s</string>
     <string name="orbit_oauth_scope">申请权限：%1$s</string>
@@ -10035,10 +10042,21 @@
     <string name="orbit_access_full">完全访问</string>
     <string name="orbit_access_review">自动审核（快速）</string>
     <string name="orbit_access_help">两种档位的区别是要不要先让审核检查一下；用连接器对外发消息时，都会先在聊天里放卡片问你。在开发者模式里单独设过的工具，仍按单独的设置。</string>
-    <string name="orbit_access_full_desc">工具直接执行，不经过审核。最快，但请确认你信任它。连接器的发信、改日程，以及 GitHub、网盘、Cloudflare、Notion 的写入操作仍会每次在聊天里出卡确认。</string>
+    <string name="orbit_access_full_desc">工具直接执行，不经过审核。最快，但请确认你信任它。连接器的发信、改日程，以及 GitHub、网盘、Cloudflare、Notion 的写入操作，还有控制米家的门锁、摄像头、灶具这类设备，仍会每次在聊天里出卡确认（关掉或停下灶具、运行米家手动场景除外）。</string>
     <string name="orbit_access_review_desc">Orbit 自己的工具直接执行；终端、文件、浏览器等通用工具先自动审核再执行。</string>
     <string name="orbit_vault_search_hint">搜索网站、账号或密钥名称</string>
     <string name="orbit_vault_no_match">没有找到匹配的条目</string>
+    <string name="orbit_vault_filter_current">筛选：%1$s</string>
+    <string name="orbit_vault_filter_clear">清除筛选</string>
+    <string name="orbit_vault_filter_all">全部</string>
+    <string name="orbit_vault_filter_terminal">能在终端用</string>
+    <string name="orbit_vault_filter_no_terminal">不能在终端用</string>
+    <string name="orbit_vault_filter_package">工具包专用</string>
+    <string name="orbit_vault_filter_website">网站密码</string>
+    <string name="orbit_vault_filter_app">应用密码</string>
+    <string name="orbit_vault_filter_linked">已关联网站</string>
+    <string name="orbit_vault_filter_not_linked">没关联网站</string>
+    <string name="orbit_vault_filter_no_match">没有符合条件的条目，换个筛选试试。</string>
     <string name="orbit_vault_delete_title">删除这条登录信息或密钥？</string>
     <string name="orbit_vault_delete_confirm">%1$s 的这条内容会被永久删除。</string>
     <string name="orbit_section_privacy">隐私与数据</string>
@@ -10342,10 +10360,10 @@
     <string name="orbit_vault_row_desc">查看、修改和删除保存的密码和密钥</string>
     <string name="orbit_totp_title">两步验证</string>
     <string name="orbit_totp_row_desc">像身份验证器一样，看网站登录的动态验证码</string>
-    <string name="orbit_totp_desc">网站登录要的动态验证码，在这台手机上算出来。%1$s 需要时也能自己取用验证码，但永远看不到密钥。</string>
+    <string name="orbit_totp_desc">网站登录要的动态验证码，在这台手机上算出来。你自己添加的，要先经你同意，%1$s 才能取用验证码；它永远看不到密钥。</string>
     <string name="orbit_totp_add">添加</string>
     <string name="orbit_totp_empty">还没有两步验证。点「添加」，扫网站给的二维码、粘贴链接或输入密钥，也能一次导入 Google 验证器导出的账号。</string>
-    <string name="orbit_totp_hint">点一下复制验证码，长按可以置顶、编辑、复制密钥或删除。</string>
+    <string name="orbit_totp_hint">点一下复制验证码，长按可以置顶、编辑、复制密钥或删除；你自己添加的，还能选择让不让 %1$s 使用。</string>
     <string name="orbit_totp_copy">复制验证码</string>
     <string name="orbit_totp_copied">验证码已复制</string>
     <string name="orbit_totp_delete_title">删除这个两步验证？</string>
@@ -10374,7 +10392,7 @@
     <string name="orbit_totp_promise">密钥加密存在保险箱里，%1$s 看不到，只能拿到当前验证码。</string>
     <string name="orbit_totp_saved">两步验证已保存</string>
     <string name="orbit_totp_current">当前验证码</string>
-    <string name="orbit_totp_entry_note">验证码在本机算出，%1$s 需要时能拿到当前验证码，看不到密钥。点「修改」可以改名字、账号、关联网站和密钥。</string>
+    <string name="orbit_totp_entry_note">验证码在本机算出，%1$s 最多只能拿到当前验证码，看不到密钥。点「修改」可以改名字、账号、关联网站和密钥。</string>
     <string name="orbit_totp_err_no_qr">图片里没找到二维码，换一张清楚点的截图试试</string>
     <string name="orbit_totp_err_clipboard">剪贴板是空的</string>
     <string name="orbit_totp_err_link">这不是两步验证的链接</string>
@@ -10414,7 +10432,7 @@
     <string name="orbit_totp_algorithm">算法</string>
     <string name="orbit_totp_sites">关联网站（可不填）</string>
     <string name="orbit_totp_sites_hint">比如 github.com</string>
-    <string name="orbit_totp_sites_desc">填了以后，Orbit 在这个网站登录时能自己填验证码。多个网站用逗号隔开。</string>
+    <string name="orbit_totp_sites_desc">填了以后，Orbit 在这个网站登录时能自己填验证码（你自己添加的，要先同意它使用）。多个网站用逗号隔开。</string>
     <string name="orbit_totp_sites_bad">请填网站地址，比如 github.com，多个用逗号隔开（最多 5 个）</string>
     <string name="orbit_totp_edit_title">编辑两步验证</string>
     <string name="orbit_totp_edit_save">保存</string>
@@ -10552,6 +10570,26 @@
     <string name="orbit_vault_import_not_csv">这个文件不是密码导出文件（CSV）</string>
     <string name="orbit_vault_import_empty">文件里没有能导入的网站密码</string>
     <string name="orbit_vault_import_failed">导入失败，什么都没保存</string>
+    <string name="orbit_cxf_import_row">从其他密码管理器导入</string>
+    <string name="orbit_cxf_import_row_desc">直接从 Google 密码管理工具、Bitwarden 等导入密码、通行密钥和两步验证</string>
+    <string name="orbit_cxf_import_title">从其他密码管理器导入</string>
+    <string name="orbit_cxf_import_confirm">找到 %1$d 个密码、%2$d 个通行密钥、%3$d 个两步验证。</string>
+    <string name="orbit_cxf_import_password_note">导入后，%1$s 要先经过你同意才能用这些密码。</string>
+    <string name="orbit_cxf_import_skipped">另有 %1$d 项 Orbit 存不了，会跳过。</string>
+    <string name="orbit_cxf_import_done">导入了 %1$d 项，%2$d 项之前就有，%3$d 项没法导入</string>
+    <string name="orbit_cxf_import_empty">对方没有交来密码、通行密钥或两步验证</string>
+    <string name="orbit_cxf_import_all_skipped">收到 %1$d 项，但 Orbit 都存不了（比如银行卡、备注，或 Orbit 用不了的通行密钥），什么都没导入</string>
+    <string name="orbit_cxf_import_too_many">一次最多导入 %1$d 项，这次太多了，什么都没导入</string>
+    <string name="orbit_cxf_import_unsupported_title">这台手机不能直接导入</string>
+    <string name="orbit_cxf_import_unsupported">直接导入需要较新的 Google Play 服务。可以先在原来的密码管理器里导出 CSV 文件，再导入进来；CSV 只带密码，不带通行密钥和两步验证。</string>
+    <string name="orbit_cxf_import_use_csv">导入 CSV 文件</string>
+    <string name="orbit_cxf_import_no_source">手机上还没有能把密码交给 Orbit 的密码管理器</string>
+    <string name="orbit_cxf_import_failed">没能导入，什么都没保存</string>
+    <string name="orbit_cxf_export_title">把登录信息交给 %1$s？</string>
+    <string name="orbit_cxf_export_message">%1$s（%2$s）想从 %3$s 的保险箱导入 %4$d 个密码、%5$d 个通行密钥、%6$d 个两步验证。Orbit 这里的也会留着。</string>
+    <string name="orbit_cxf_export_ok">交给它</string>
+    <string name="orbit_cxf_export_check">确认把登录信息交给 %1$s</string>
+    <string name="orbit_cxf_export_done">已把 %1$d 项交给 %2$s</string>
     <string name="orbit_vault_source_user">你自己添加的</string>
     <string name="orbit_vault_needs_permission">未允许 %1$s 使用</string>
     <string name="orbit_vault_orbit_allowed">%1$s 可以使用</string>
@@ -10581,8 +10619,32 @@
     <string name="orbit_browser_trust_no_logins">已信任这个浏览器。保险箱里还没有这个网站的密码。</string>
     <string name="orbit_credential_settings_fallback">如果这里没有开关，请在系统设置里找到并打开 Orbit 保险箱的开关，通常在「其他服务」下。</string>
     <string name="orbit_vault_passkey">通行密钥</string>
-    <string name="orbit_vault_passkey_value">已保存，只在手机的登录界面使用</string>
-    <string name="orbit_vault_passkey_note">通行密钥只在手机的登录界面使用，%1$s 不会用它。</string>
+    <string name="orbit_vault_passkey_value">已保存，密钥不会显示出来</string>
+    <string name="orbit_vault_passkey_note">你自己登录时，每次都要验证是你本人。没打开上面的开关时，%1$s 要用会先问你，可以只允许一次。</string>
+    <string name="orbit_vault_orbit_allowed_desc_passkey">打开后，%1$s 可以代表你直接登录，不用再问你。网站会当作你本人已验证</string>
+    <string name="orbit_vault_allowed_once">已允许登录一次</string>
+    <string name="orbit_vault_allowed_once_desc">%1$s 用过一次，或批准满 30 分钟后失效</string>
+    <string name="orbit_vault_allowed_once_revoke">撤销</string>
+    <string name="orbit_vault_allowed_several">已允许登录 %1$d 次</string>
+    <string name="orbit_vault_allowed_several_desc">%1$d 个聊天各能用一次，批准满 30 分钟后失效</string>
+    <string name="orbit_vault_allowed_several_revoke">全部撤销</string>
+    <string name="orbit_vault_orbit_allowed_check_passkey">允许 %1$s 使用这个通行密钥</string>
+    <string name="orbit_vault_allow_title_passkey">让 %1$s 用你的 %2$s 通行密钥</string>
+    <string name="orbit_vault_allow_detail_passkey">网站：%1$s\n账号：%2$s\n始终允许后不再问你，网站会当作你本人已验证。可在保险箱里关掉</string>
+    <string name="orbit_vault_allow_done_passkey">已允许 %1$s 一直使用这个通行密钥</string>
+    <string name="orbit_vault_allow_done_passkey_once">已允许 %1$s 用这个通行密钥登录一次，30 分钟内有效</string>
+    <string name="orbit_vault_allow_changed_passkey">没有生效：这个通行密钥在请求发出后被删掉了，需要重新请求</string>
+    <string name="orbit_page_passkey_use_title">登录 %1$s</string>
+    <string name="orbit_page_passkey_use_desc">用 %1$s 保险箱里的通行密钥</string>
+    <string name="orbit_page_passkey_use_desc_several">选一个账号，用 %1$s 保险箱里的通行密钥登录</string>
+    <string name="orbit_page_passkey_use">登录</string>
+    <string name="orbit_page_passkey_create_desc">会存进 %1$s 的保险箱，以后验证是你本人就能登录</string>
+    <string name="orbit_page_passkey_create">创建</string>
+    <string name="orbit_page_passkey_elsewhere">用其他密码管理器</string>
+    <string name="orbit_page_passkey_unnamed">未命名账号</string>
+    <string name="orbit_page_passkey_saved">通行密钥已存进 %1$s 的保险箱</string>
+    <string name="orbit_page_passkey_exists">这个账号的通行密钥已经在保险箱里了</string>
+    <string name="orbit_page_passkey_failed">通行密钥没有存成功，请再试一次</string>
     <string name="orbit_vault_passkey_delete_confirm">删除 %1$s 的通行密钥？删除前先确认还能用其他方式登录这个网站。</string>
     <string name="orbit_credential_service_label">Orbit 保险箱</string>
     <string name="orbit_credential_account">%1$s 的保险箱</string>
@@ -10591,6 +10653,17 @@
     <string name="orbit_credential_create_title">为 %1$s 创建通行密钥</string>
     <string name="orbit_credential_prompt_note">验证是你本人后继续</string>
     <string name="orbit_autofill_save_failed">没能存进 Orbit 保险箱</string>
+    <string name="orbit_totp_export_consent">导入后，%1$s 可以直接取用这次新增账号的当前验证码，看不到密钥。</string>
+    <string name="orbit_totp_export_consent_user">密钥加密存在保险箱里，%1$s 看不到。每个账号第一次要用验证码时，它会先请你同意。</string>
+    <string name="orbit_totp_promise_user">密钥加密存在保险箱里，%1$s 看不到。它第一次要用验证码时，会先请你同意。</string>
+    <string name="orbit_totp_allow">允许 %1$s 使用</string>
+    <string name="orbit_totp_disallow">不再允许 %1$s 使用</string>
+    <string name="orbit_vault_orbit_allowed_desc_totp">打开后，%1$s 登录时可以直接取用当前验证码，看不到密钥</string>
+    <string name="orbit_vault_orbit_allowed_check_totp">允许 %1$s 使用这个验证码</string>
+    <string name="orbit_vault_allow_title_totp">让 %1$s 用你的 %2$s 验证码</string>
+    <string name="orbit_vault_allow_detail_totp">同意后，%1$s 以后取用这个两步验证的当前验证码不用再问，但看不到密钥；可以随时在保险箱里关掉。\n网站：%2$s\n账号：%3$s</string>
+    <string name="orbit_vault_allow_done_totp">已允许 %1$s 使用这个验证码</string>
+    <string name="orbit_vault_allow_changed_totp">没有生效：这个两步验证在请求发出后被改过或删掉了，需要重新请求</string>
     <string name="orbit_vault_allow_title">让 %1$s 用你的 %2$s 密码</string>
     <string name="orbit_vault_allow_detail">同意后，%1$s 以后用这个密码登录不用再问，可以随时在保险箱里关掉。\n网站：%2$s\n账号：%3$s</string>
     <string name="orbit_vault_allow_detail_app">同意后，%1$s 以后用这个密码不用再问，可以随时在保险箱里关掉。\nApp：%2$s\n账号：%3$s</string>

@@ -614,6 +614,10 @@ private fun OrbitChatPage(
     var openSystemTasks by rememberSaveable(orbit.id) { mutableStateOf(false) }
     // Bumped by the tasks shortcut so the page drops a task or group it still had open.
     var tasksReset by rememberSaveable(orbit.id) { mutableStateOf(0) }
+    // The account the Mi Home page opens with; null: the first that works.
+    var openMijiaAccount by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
+    // The about page was opened by "update now" on the chat's update card: it starts the update.
+    var aboutUpdates by remember(orbit.id) { mutableStateOf(false) }
 
     /** The page a shortcut at the top of the menu stands for. */
     fun shortcutPage(shortcut: OrbitShortcut): OrbitSubPage =
@@ -633,6 +637,10 @@ private fun OrbitChatPage(
             OrbitShortcut.APPROVALS -> OrbitSubPage.APPROVAL_RECORDS
             OrbitShortcut.MODULES -> OrbitSubPage.MODULES
             OrbitShortcut.BACKUP -> OrbitSubPage.BACKUP
+            OrbitShortcut.MIJIA -> {
+                openMijiaAccount = null
+                OrbitSubPage.MIJIA
+            }
         }
     var openVaultEntryId by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
     // One check of the vault holds for its pages and entries until the user leaves them all.
@@ -1146,7 +1154,7 @@ private fun OrbitChatPage(
                 onOpenText = { push(OrbitSubPage.TEXT_SETTINGS) },
                 onOpenAutomation = { push(OrbitSubPage.AUTOMATION_SETTINGS) },
                 onOpenBackup = { push(OrbitSubPage.BACKUP) },
-                onOpenAbout = { push(OrbitSubPage.ABOUT) },
+                onOpenAbout = { aboutUpdates = false; push(OrbitSubPage.ABOUT) },
                 onOpenLanguage = { push(OrbitSubPage.LANGUAGE) },
                 onOpenStorage = { push(OrbitSubPage.STORAGE) },
                 onOpenComponents = { push(OrbitSubPage.COMPONENTS) },
@@ -1172,7 +1180,9 @@ private fun OrbitChatPage(
                     openConnectorAccount = null
                     openConnectorAccountId = null
                     openConnectorChat = null
-                })
+                },
+                onOpenMijia = { openMijiaAccount = it; push(OrbitSubPage.MIJIA) })
+            OrbitSubPage.MIJIA -> OrbitMijiaPage(orbit, openMijiaAccount, onBack = back)
             OrbitSubPage.WEIXIN -> OrbitWeixinPage(orbit, onBack = back, onOpenChat = { chat ->
                 talkChatId = chat
                 tab = OrbitTab.CHAT
@@ -1190,7 +1200,8 @@ private fun OrbitChatPage(
             OrbitSubPage.TEXT_SETTINGS -> OrbitTextSettingsPage(onBack = back)
             OrbitSubPage.AUTOMATION_SETTINGS -> OrbitAutomationSettingsPage(onBack = back)
             OrbitSubPage.BACKUP -> OrbitBackupSettingsPage(onBack = back)
-            OrbitSubPage.ABOUT -> OrbitAboutPage(onBack = back,
+            OrbitSubPage.ABOUT -> OrbitAboutPage(onBack = back, startUpdate = aboutUpdates,
+                onUpdateStarted = { aboutUpdates = false },
                 onOpenUpdateHistory = { push(OrbitSubPage.UPDATE_HISTORY) })
             OrbitSubPage.UPDATE_HISTORY -> OrbitUpdateHistoryPage(onBack = back)
             OrbitSubPage.LANGUAGE -> OrbitLanguagePage(onBack = back)
@@ -1494,6 +1505,15 @@ private fun OrbitChatPage(
                         if (chatCardsIndex == null) null else remember(chatCardsIndex) {
                             { color: androidx.compose.ui.graphics.Color, slot: com.ai.assistance.operit.ui.features.chat.components.OrbitCardSlot ->
                                 OrbitChatCardsSlot(chatCardsIndex, color, cardVisibleState, slot)
+                            }
+                        },
+                    com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatEnd provides
+                        if (devView || currentChatId != orbit.chatId) null else remember(orbit.id, currentChatId) {
+                            { color: androidx.compose.ui.graphics.Color ->
+                                OrbitUpdateCard(currentChatId, color, onUpdate = {
+                                    aboutUpdates = true
+                                    openOver(OrbitSubPage.ABOUT)
+                                })
                             }
                         },
                     // In the developer view a subagent row opens that subagent's chat right here.
@@ -1939,7 +1959,7 @@ private fun OrbitChatPage(
     }
 }
 
-private enum class OrbitSubPage { SETTINGS, TASK, PROCESS, SOUL, MEMORY, MEMORY_LIBRARY, IDENTITY, USER, PROMPTS, PROMPT, ALIGNMENT, FILES, PACKAGES, TOOL_PERMISSIONS, TOOL_ACCESS, VAULT, VAULT_ENTRY, USAGE, USAGE_TRENDS, APPEARANCE, PET, MODELS, CONTEXT, MODEL_CONFIG, PHONE_PERMISSIONS, DEVICE_ACCESS, NOTIFICATION_SETTINGS, SPEECH_SETTINGS, CHANNELS, CONNECTORS, WEIXIN, TEXT_SETTINGS, AUTOMATION_SETTINGS, BACKUP, ABOUT, UPDATE_HISTORY, LANGUAGE, STORAGE, COMPONENTS, MCP_CONFIG, TERMINAL_STARTUP, HELP, AGREEMENT, APP_COSTS, APP_PRICING, APP_GROUPS, ROLE_CARDS, LESSONS, KEY_USE, APPROVAL_RECORDS, MODULES, PROXY, TOTP, DEVICES }
+private enum class OrbitSubPage { SETTINGS, TASK, PROCESS, SOUL, MEMORY, MEMORY_LIBRARY, IDENTITY, USER, PROMPTS, PROMPT, ALIGNMENT, FILES, PACKAGES, TOOL_PERMISSIONS, TOOL_ACCESS, VAULT, VAULT_ENTRY, USAGE, USAGE_TRENDS, APPEARANCE, PET, MODELS, CONTEXT, MODEL_CONFIG, PHONE_PERMISSIONS, DEVICE_ACCESS, NOTIFICATION_SETTINGS, SPEECH_SETTINGS, CHANNELS, CONNECTORS, WEIXIN, TEXT_SETTINGS, AUTOMATION_SETTINGS, BACKUP, ABOUT, UPDATE_HISTORY, LANGUAGE, STORAGE, COMPONENTS, MCP_CONFIG, TERMINAL_STARTUP, HELP, AGREEMENT, APP_COSTS, APP_PRICING, APP_GROUPS, ROLE_CARDS, LESSONS, KEY_USE, APPROVAL_RECORDS, MODULES, PROXY, TOTP, DEVICES, MIJIA }
 
 /** iOS-like timing: a quick start that settles softly (UIKit's default presentation curve). */
 internal object OrbitMotion {

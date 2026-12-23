@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-private object ServiceToolHelper {
+internal object ServiceToolHelper {
     fun args(tool: AITool) = tool.parameters.associate { it.name to it.value.trim() }.filterValues { it.isNotEmpty() }
     fun flag(value: String?) = value?.lowercase()?.let { it == "true" || it == "1" || it == "yes" } ?: false
     fun int(value: String?, name: String): Int? =

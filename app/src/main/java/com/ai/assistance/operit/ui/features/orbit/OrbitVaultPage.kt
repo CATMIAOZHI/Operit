@@ -3,6 +3,7 @@ package com.ai.assistance.operit.ui.features.orbit
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -46,11 +47,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.text.AnnotatedString
@@ -61,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.preferences.OrbitProfile
+import com.ai.assistance.operit.features.orbit.OrbitSiteIcons
 import com.ai.assistance.operit.features.orbit.OrbitVault
 import java.text.DateFormat
 import java.util.Date
@@ -216,12 +220,20 @@ private fun VaultListTab(
     // Worked out once per load, so typing in the search box only filters (an import can bring thousands).
     val all = remember(loaded, keys) { loaded?.getOrNull()?.filter { it.kind in kinds }?.sortedByDescending { it.savedAt } }
     val searchText = remember(all) { all?.map { it.searchText() } }
-    val list = remember(all, query) {
-        query.trim().lowercase().let { q ->
-            if (q.isEmpty() || all == null || searchText == null) all
-            else all.filterIndexed { i, _ -> searchText[i].contains(q) }
-        }
+    // Kept while an entry is open.
+    var pickedFilter by androidx.compose.runtime.saveable.rememberSaveable(orbit.id, keys) { mutableStateOf(VaultFilter.ALL) }
+    val grants = rememberPasskeyGrants()
+    val filters = remember(all, keys, grants) { VaultFilter.offered(if (keys) VaultTab.KEYS else VaultTab.PASSWORDS, all.orEmpty()) }
+    val filter = pickedFilter.takeIf { it in filters } ?: VaultFilter.ALL
+    // Its last entry is gone: the filter is off for good, not back when another entry matches.
+    androidx.compose.runtime.LaunchedEffect(all, filter) { if (all != null) pickedFilter = filter }
+    // What the search finds; the filter menu counts these, so its numbers are what each choice will show.
+    val found = remember(all, query) {
+        val q = query.trim().lowercase()
+        if (q.isEmpty() || all == null || searchText == null) all
+        else all.filterIndexed { i, _ -> searchText[i].contains(q) }
     }
+    val list = remember(found, filter, grants) { if (filter == VaultFilter.ALL) found else found?.filter(filter.matches) }
     // A new password keeps the old one, so one user can have two rows; their save time tells them apart.
     val twins = remember(all) { all.orEmpty().groupingBy { Triple(it.kind, it.site, it.username) }.eachCount() }
     var adding by remember { mutableStateOf(false) }
@@ -245,8 +257,8 @@ private fun VaultListTab(
         }
         // The search shows once there is something to search.
         if (!all.isNullOrEmpty()) item(key = "search") {
-            OrbitSearchField(query, onChange = { query = it }, stringResource(R.string.orbit_vault_search_hint),
-                Modifier.padding(bottom = 16.dp))
+            VaultSearchRow(query, { query = it }, stringResource(R.string.orbit_vault_search_hint), orbit.name,
+                found.orEmpty(), filters, filter, list.orEmpty().size) { pickedFilter = it }
         }
         when {
             loaded == null -> item(key = "loading") { OrbitDelayedSpinner() }
@@ -261,7 +273,7 @@ private fun VaultListTab(
             }
             list.isEmpty() -> item(key = "no_match") {
                 Text(
-                    stringResource(R.string.orbit_vault_no_match),
+                    stringResource(if (found.isNullOrEmpty()) R.string.orbit_vault_no_match else R.string.orbit_vault_filter_no_match),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -274,7 +286,8 @@ private fun VaultListTab(
                         modifier = Modifier.padding(start = 70.dp, end = 16.dp),
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                     )
-                    VaultRow(entry, orbit.name, (twins[Triple(entry.kind, entry.site, entry.username)] ?: 0) > 1) { onOpenEntry(entry.id) }
+                    val once = remember(entry, grants) { com.ai.assistance.operit.features.orbit.OrbitPasskeyGrants.openOnce(entry) }
+                    VaultRow(entry, orbit.name, once, (twins[Triple(entry.kind, entry.site, entry.username)] ?: 0) > 1) { onOpenEntry(entry.id) }
                 }
             }
         }
@@ -371,6 +384,7 @@ private fun VaultSettingsTab(
     val exportCheck = rememberOrbitDeviceCheck { ok -> if (ok) askingExport = true }
     val exportCheckTitle = stringResource(R.string.orbit_vault_backup_title)
     val importPasswords = rememberPasswordImport(orbit, locked)
+    val importExchange = rememberExchangeImport(orbit, locked, onUseCsv = importPasswords)
     // Browsers the user trusted themselves (name, package), read off the main thread.
     val trustVersion by com.ai.assistance.operit.features.orbit.credentials.OrbitCredentialTrust.changes.collectAsState()
     val trustedBrowsers by produceState(emptyList<Pair<String, String>>(), trustVersion) {
@@ -429,6 +443,9 @@ private fun VaultSettingsTab(
         FolderSlice(first = true, last = true) {
             VaultActionRow("file-up", stringResource(R.string.orbit_vault_import_row),
                 stringResource(R.string.orbit_vault_import_row_desc), importPasswords)
+            HorizontalDivider(Modifier.padding(start = 70.dp, end = 16.dp), color = divider)
+            VaultActionRow("arrow-right-left", stringResource(R.string.orbit_cxf_import_row),
+                stringResource(R.string.orbit_cxf_import_row_desc), importExchange)
             // Filling other apps needs Android 11 (a strong fingerprint check); passkeys need Android 14.
             if (android.os.Build.VERSION.SDK_INT >= 30) {
                 HorizontalDivider(Modifier.padding(start = 70.dp, end = 16.dp), color = divider)
@@ -614,15 +631,72 @@ private fun VaultIcon(name: String, size: androidx.compose.ui.unit.Dp, iconSize:
     }
 }
 
+/**
+ * The picture in front of an entry: its website's or service's own icon, or the app's for a login
+ * saved from an app. Until that is there (or when there is none), the first letter of its name.
+ */
 @Composable
-private fun VaultRow(entry: OrbitVault.Entry, orbitName: String, showTime: Boolean, onClick: () -> Unit) {
+internal fun EntryIcon(entry: OrbitVault.Entry, size: androidx.compose.ui.unit.Dp = 40.dp, iconSize: androidx.compose.ui.unit.Dp = 20.dp) {
+    val context = LocalContext.current
+    if (entry.appPackage.isNotEmpty()) {
+        val app by produceState(OrbitSiteIcons.cachedApp(entry.appPackage), entry.appPackage) {
+            value = OrbitSiteIcons.loadApp(context, entry.appPackage)
+        }
+        val icon = app
+        // Not installed: its name is a package name, whose first letter says nothing.
+        if (icon == null) VaultIcon(entry.icon(), size, iconSize)
+        else Image(remember(icon) { icon.asImageBitmap() }, contentDescription = null, modifier = Modifier.size(size))
+        return
+    }
+    // A website login or passkey is named by its host; what is in that name is never taken for a service.
+    val byHost = entry.isLogin() || entry.kind == OrbitVault.PASSKEY
+    val name = if (byHost) "" else entry.site
+    val hosts = remember(entry) {
+        (if (byHost) listOf(entry.site) else entry.apiHosts) +
+            listOfNotNull(entry.oauth?.authorizationUrl, entry.oauth?.tokenUrl).filter { it.isNotBlank() }
+    }
+    // An entry renamed to another service drops the old icon at once.
+    val bitmap by androidx.compose.runtime.key(name, hosts) {
+        produceState(OrbitSiteIcons.cached(name, hosts)) {
+            if (value == null) value = OrbitSiteIcons.load(context, name, hosts)
+        }
+    }
+    // The name is next to it, so it is not read out.
+    Box(Modifier.size(size).clip(CircleShape).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
+        val shown = bitmap
+        if (shown == null) TotpBadge(entry.site, size) else SiteIconImage(shown, size)
+    }
+}
+
+/** A website's own icon in a circle. */
+@Composable
+internal fun SiteIconImage(icon: android.graphics.Bitmap, size: androidx.compose.ui.unit.Dp) {
+    val image = remember(icon) { icon.asImageBitmap() }
+    // An app-style icon with its own background fills the circle; a bare logo sits on white,
+    // which sites draw it for, in the dark theme too.
+    val fills = remember(icon) {
+        val right = icon.width - 1
+        val bottom = icon.height - 1
+        icon.width >= 96 && icon.width == icon.height &&
+            listOf(0 to 0, right to 0, 0 to bottom, right to bottom).all { (x, y) -> icon.getPixel(x, y) ushr 24 == 255 }
+    }
+    Box(
+        Modifier.size(size).clip(CircleShape).background(androidx.compose.ui.graphics.Color.White),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(image, contentDescription = null, modifier = Modifier.size(if (fills) size else size * 0.6f))
+    }
+}
+
+@Composable
+private fun VaultRow(entry: OrbitVault.Entry, orbitName: String, allowedOnce: Int, showTime: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 64.dp)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        VaultIcon(entry.icon(), 40.dp, 20.dp)
+        EntryIcon(entry, 40.dp, 20.dp)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(entry.site, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
@@ -638,7 +712,11 @@ private fun VaultRow(entry: OrbitVault.Entry, orbitName: String, showTime: Boole
                     else -> stringResource(R.string.orbit_vault_api_key)
                 }) +
                     (if (entry.envName.isNotEmpty()) " · " + stringResource(R.string.orbit_vault_env_badge) else "") +
-                    (if (!OrbitVault.usableByOrbit(entry)) " · " + stringResource(R.string.orbit_vault_needs_permission, orbitName) else "") +
+                    (when {
+                        OrbitVault.usableByOrbit(entry) -> ""
+                        allowedOnce > 0 -> " · " + allowedOnceText(allowedOnce)
+                        else -> " · " + stringResource(R.string.orbit_vault_needs_permission, orbitName)
+                    }) +
                     (if (showTime) " · " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM)
                         .format(Date(entry.savedAt)) else ""),
                 style = MaterialTheme.typography.bodySmall,
@@ -650,6 +728,11 @@ private fun VaultRow(entry: OrbitVault.Entry, orbitName: String, showTime: Boole
             tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+/** That a passkey may be used once by each of [chats] chats. */
+@Composable
+private fun allowedOnceText(chats: Int): String =
+    if (chats > 1) stringResource(R.string.orbit_vault_allowed_several, chats) else stringResource(R.string.orbit_vault_allowed_once)
 
 /**
  * One saved login or key, read-only. The user can see and copy what they typed, or delete it;
@@ -679,6 +762,7 @@ internal fun OrbitVaultEntryPage(
     val entryTab = entry?.vaultTab()
     val locked = entryTab != null && lock.locked(entryTab)
     val check = rememberVaultCheck(lock)
+    val grants = rememberPasskeyGrants()
     androidx.compose.runtime.LaunchedEffect(entryTab, lock.loading) {
         if (entryTab != null && !lock.loading && lock.locked(entryTab)) check.unlock(entryTab)
     }
@@ -706,7 +790,11 @@ internal fun OrbitVaultEntryPage(
     }
     // Letting Orbit use a password asks for the same check as the app lock; stopping it does not.
     val allowCheck = rememberOrbitDeviceCheck { ok -> if (ok) setAllowed(true) }
-    val allowCheckTitle = stringResource(R.string.orbit_vault_orbit_allowed_check, orbit.name)
+    val allowCheckTitle = stringResource(when (entry?.kind) {
+        OrbitVault.TOTP -> R.string.orbit_vault_orbit_allowed_check_totp
+        OrbitVault.PASSKEY -> R.string.orbit_vault_orbit_allowed_check_passkey
+        else -> R.string.orbit_vault_orbit_allowed_check
+    }, orbit.name)
     var deleting by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(locked) { if (locked && !deleting) confirming = false }
     // Going back is off while a delete runs; a finished delete leaves by itself. [onBack] only
@@ -747,7 +835,7 @@ internal fun OrbitVaultEntryPage(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    VaultIcon(entry.icon(), 64.dp, 28.dp)
+                    EntryIcon(entry, 64.dp, 28.dp)
                     Spacer(Modifier.height(4.dp))
                     Text(entry.site, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center)
@@ -803,7 +891,7 @@ internal fun OrbitVaultEntryPage(
                                 } ?: stringResource(R.string.orbit_oauth_expiry_unknown),
                             )
                         } else if (entry.kind == OrbitVault.PASSKEY) {
-                            // The private key never shows and is never copied; it only signs on the phone's sign-in screen.
+                            // The private key never shows and is never copied; it only signs.
                             VaultField(label = stringResource(R.string.orbit_vault_passkey),
                                 value = stringResource(R.string.orbit_vault_passkey_value))
                         } else {
@@ -873,8 +961,8 @@ internal fun OrbitVaultEntryPage(
                                 )
                             }
                         }
-                        // The user's own login: Orbit uses it only once they turn this on.
-                        if (entry.isLogin() && entry.source == OrbitVault.SOURCE_USER) {
+                        // The user's own login, two-step key or passkey: Orbit uses it only once they turn this on.
+                        if (OrbitVault.needsConsent(entry)) {
                             HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = divider)
                             val lockNeeded = stringResource(R.string.orbit_vault_orbit_allowed_lock_needed)
                             // One switch for the whole row, so TalkBack reads its name with its state.
@@ -895,8 +983,12 @@ internal fun OrbitVaultEntryPage(
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(stringResource(R.string.orbit_vault_orbit_allowed, orbit.name),
                                         style = MaterialTheme.typography.bodyLarge)
-                                    Text(stringResource(if (entry.appPackage.isNotEmpty()) R.string.orbit_vault_orbit_allowed_desc_app
-                                        else R.string.orbit_vault_orbit_allowed_desc, orbit.name),
+                                    Text(stringResource(when {
+                                        entry.kind == OrbitVault.TOTP -> R.string.orbit_vault_orbit_allowed_desc_totp
+                                        entry.kind == OrbitVault.PASSKEY -> R.string.orbit_vault_orbit_allowed_desc_passkey
+                                        entry.appPackage.isNotEmpty() -> R.string.orbit_vault_orbit_allowed_desc_app
+                                        else -> R.string.orbit_vault_orbit_allowed_desc
+                                    }, orbit.name),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
@@ -905,6 +997,30 @@ internal fun OrbitVaultEntryPage(
                                     enabled = !allowing && !deleting,
                                     onCheckedChange = null,
                                 )
+                            }
+                            // A yes for one sign-in from an approval card, until it is used or runs out.
+                            val once = remember(entry, grants) { com.ai.assistance.operit.features.orbit.OrbitPasskeyGrants.openOnce(entry) }
+                            if (!entry.orbitAllowed && once > 0) {
+                                HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = divider)
+                                Row(
+                                    Modifier.fillMaxWidth().heightIn(min = 60.dp)
+                                        .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(allowedOnceText(once), style = MaterialTheme.typography.bodyLarge)
+                                        Text(if (once > 1) stringResource(R.string.orbit_vault_allowed_several_desc, once)
+                                            else stringResource(R.string.orbit_vault_allowed_once_desc, orbit.name),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    androidx.compose.material3.TextButton(onClick = {
+                                        com.ai.assistance.operit.features.orbit.OrbitPasskeyGrants.forget(orbit.id, entry.id)
+                                    }) {
+                                        Text(stringResource(if (once > 1) R.string.orbit_vault_allowed_several_revoke
+                                            else R.string.orbit_vault_allowed_once_revoke))
+                                    }
+                                }
                             }
                         }
                     }

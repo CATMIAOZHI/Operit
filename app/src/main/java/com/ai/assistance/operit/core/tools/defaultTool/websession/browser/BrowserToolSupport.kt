@@ -57,7 +57,11 @@ internal data class BrowserNetworkRequestEntry(
     var failure: String? = null
     /** DevTools' ID for this request, usable with Network.getResponseBody. */
     var requestId: String? = null
+    /** Tells requests apart in a list. */
+    val number: Long = networkEntryCounter.incrementAndGet()
 }
+
+private val networkEntryCounter = java.util.concurrent.atomic.AtomicLong()
 
 private val pendingDialogIdCounter = java.util.concurrent.atomic.AtomicLong()
 
@@ -283,6 +287,8 @@ internal class BrowserConsoleLog {
     private var discarded = 0L
     @get:Synchronized var sequence = 0L
         private set
+    /** Counts every change, also a clear. */
+    private var version = 0L
 
     @Synchronized fun append(entry: BrowserConsoleEntry) {
         val bounded = entry.copy(
@@ -292,6 +298,7 @@ internal class BrowserConsoleLog {
         entries.addLast(bounded)
         chars += bounded.storedChars
         sequence++
+        version++
         while (chars > 256_000 || entries.size > StandardBrowserSessionTools.MAX_EVENT_LOG_ENTRIES) {
             chars -= entries.removeFirst().storedChars
             discarded++
@@ -302,6 +309,14 @@ internal class BrowserConsoleLog {
         entries.clear()
         chars = 0
         discarded = 0
+        version++
+    }
+
+    /** The entries for the developer tools; null while nothing changed since version [known]. */
+    @Synchronized fun inspect(known: Long?): InspectedConsole? {
+        if (version == known) return null
+        val first = sequence - entries.size + 1
+        return InspectedConsole(version, entries.mapIndexed { index, entry -> InspectedLine(first + index, entry) })
     }
 
     fun render(level: String? = null, after: Long = 0L): RenderedConsoleLog? {

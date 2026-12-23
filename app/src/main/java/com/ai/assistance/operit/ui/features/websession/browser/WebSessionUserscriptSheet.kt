@@ -61,147 +61,174 @@ internal fun WebSessionUserscriptSheet(
     onInvokeMenuCommand: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var installUrl by rememberSaveable { mutableStateOf("") }
-
     WebSessionSheetScaffold(
         title = stringResource(R.string.web_session_userscripts),
         subtitle = stringResource(R.string.web_session_userscripts_subtitle),
         modifier = modifier
     ) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (!state.supportState.isSupported) {
-                WebSessionEmptyState(
-                    icon = Icons.Filled.Warning,
-                    title = stringResource(R.string.web_session_userscript_unsupported),
-                    message =
-                        state.supportState.reason
-                            ?: stringResource(R.string.web_session_userscript_unsupported_summary)
-                )
-                return@Column
-            }
+        WebSessionUserscriptContent(
+            state = state,
+            currentPageMenuCommands = currentPageMenuCommands,
+            onInstallFromUrl = onInstallFromUrl,
+            onImportLocal = onImportLocal,
+            onConfirmInstall = onConfirmInstall,
+            onCancelInstall = onCancelInstall,
+            onSetScriptEnabled = onSetScriptEnabled,
+            onDeleteScript = onDeleteScript,
+            onCheckUpdate = onCheckUpdate,
+            onInvokeMenuCommand = onInvokeMenuCommand,
+            modifier = Modifier.verticalScroll(rememberScrollState())
+        )
+    }
+}
 
-            WebSessionSectionLabel(text = stringResource(R.string.web_session_userscript_install))
-            WebSessionItemCard {
-                Column(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+/** Installing scripts and the list of them, in the menu's sheet or a page of the settings. */
+@Composable
+internal fun WebSessionUserscriptContent(
+    state: WebSessionUserscriptUiState,
+    currentPageMenuCommands: List<UserscriptPageMenuCommand>,
+    onInstallFromUrl: (String) -> Unit,
+    onImportLocal: () -> Unit,
+    onConfirmInstall: () -> Unit,
+    onCancelInstall: () -> Unit,
+    onSetScriptEnabled: (Long, Boolean) -> Unit,
+    onDeleteScript: (Long) -> Unit,
+    onCheckUpdate: (Long) -> Unit,
+    onInvokeMenuCommand: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var installUrl by rememberSaveable { mutableStateOf("") }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (!state.supportState.isSupported) {
+            WebSessionEmptyState(
+                icon = Icons.Filled.Warning,
+                title = stringResource(R.string.web_session_userscript_unsupported),
+                message =
+                    state.supportState.reason
+                        ?: stringResource(R.string.web_session_userscript_unsupported_summary)
+            )
+            return@Column
+        }
+
+        WebSessionSectionLabel(text = stringResource(R.string.web_session_userscript_install))
+        WebSessionItemCard {
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = installUrl,
+                    onValueChange = { installUrl = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text(text = stringResource(R.string.web_session_userscript_install_from_url)) },
+                    placeholder = { Text(text = "https://example.com/script.user.js") }
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    OutlinedTextField(
-                        value = installUrl,
-                        onValueChange = { installUrl = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        label = { Text(text = stringResource(R.string.web_session_userscript_install_from_url)) },
-                        placeholder = { Text(text = "https://example.com/script.user.js") }
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    Button(
+                        onClick = { onInstallFromUrl(installUrl) },
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Button(
-                            onClick = { onInstallFromUrl(installUrl) },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(text = stringResource(R.string.web_session_userscript_install_action))
-                        }
-                        FilledTonalButton(
-                            onClick = onImportLocal,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(text = stringResource(R.string.web_session_userscript_import_local))
-                        }
+                        Text(text = stringResource(R.string.web_session_userscript_install_action))
+                    }
+                    FilledTonalButton(
+                        onClick = onImportLocal,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(text = stringResource(R.string.web_session_userscript_import_local))
                     }
                 }
             }
+        }
 
-            state.pendingInstall?.let { preview ->
-                WebSessionSectionLabel(
-                    text =
-                        stringResource(
-                            if (preview.isUpdate) {
-                                R.string.web_session_userscript_update_preview
-                            } else {
-                                R.string.web_session_userscript_install_preview
-                            }
-                        )
-                )
-                PendingInstallCard(
-                    preview = preview,
-                    onConfirmInstall = onConfirmInstall,
-                    onCancelInstall = onCancelInstall
-                )
-            }
-
-            if (currentPageMenuCommands.isNotEmpty()) {
-                WebSessionSectionLabel(text = stringResource(R.string.web_session_userscript_page_menu))
-                currentPageMenuCommands.forEach { command ->
-                    WebSessionItemCard(onClick = { onInvokeMenuCommand(command.commandId) }) {
-                        Row(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Extension,
-                                    contentDescription = null,
-                                    modifier = Modifier.padding(9.dp),
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            }
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = command.title,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    text = stringResource(R.string.web_session_userscript_page_menu_subtitle),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+        state.pendingInstall?.let { preview ->
+            WebSessionSectionLabel(
+                text =
+                    stringResource(
+                        if (preview.isUpdate) {
+                            R.string.web_session_userscript_update_preview
+                        } else {
+                            R.string.web_session_userscript_install_preview
                         }
-                    }
-                }
-            }
-
-            WebSessionSectionLabel(text = stringResource(R.string.web_session_userscript_library))
-            if (state.hasLoadError && state.installedScripts.isEmpty()) {
-                WebSessionEmptyState(
-                    icon = Icons.Filled.Description,
-                    title = stringResource(R.string.web_session_userscript_load_failed)
-                )
-            } else if (state.scriptsLoaded && state.installedScripts.isEmpty()) {
-                WebSessionEmptyState(
-                    icon = Icons.Filled.Description,
-                    title = stringResource(R.string.web_session_userscript_none)
-                )
-            } else if (state.installedScripts.isNotEmpty()) {
-                state.installedScripts.forEach { script ->
-                    InstalledUserscriptCard(
-                        script = script,
-                        runtimeStatus = state.currentPageStatuses[script.id],
-                        onSetScriptEnabled = onSetScriptEnabled,
-                        onDeleteScript = onDeleteScript,
-                        onCheckUpdate = onCheckUpdate
                     )
+            )
+            PendingInstallCard(
+                preview = preview,
+                onConfirmInstall = onConfirmInstall,
+                onCancelInstall = onCancelInstall
+            )
+        }
+
+        if (currentPageMenuCommands.isNotEmpty()) {
+            WebSessionSectionLabel(text = stringResource(R.string.web_session_userscript_page_menu))
+            currentPageMenuCommands.forEach { command ->
+                WebSessionItemCard(onClick = { onInvokeMenuCommand(command.commandId) }) {
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Extension,
+                                contentDescription = null,
+                                modifier = Modifier.padding(9.dp),
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = command.title,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = stringResource(R.string.web_session_userscript_page_menu_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
+            }
+        }
+
+        WebSessionSectionLabel(text = stringResource(R.string.web_session_userscript_library))
+        if (state.hasLoadError && state.installedScripts.isEmpty()) {
+            WebSessionEmptyState(
+                icon = Icons.Filled.Description,
+                title = stringResource(R.string.web_session_userscript_load_failed)
+            )
+        } else if (state.scriptsLoaded && state.installedScripts.isEmpty()) {
+            WebSessionEmptyState(
+                icon = Icons.Filled.Description,
+                title = stringResource(R.string.web_session_userscript_none)
+            )
+        } else if (state.installedScripts.isNotEmpty()) {
+            state.installedScripts.forEach { script ->
+                InstalledUserscriptCard(
+                    script = script,
+                    runtimeStatus = state.currentPageStatuses[script.id],
+                    onSetScriptEnabled = onSetScriptEnabled,
+                    onDeleteScript = onDeleteScript,
+                    onCheckUpdate = onCheckUpdate
+                )
             }
         }
     }

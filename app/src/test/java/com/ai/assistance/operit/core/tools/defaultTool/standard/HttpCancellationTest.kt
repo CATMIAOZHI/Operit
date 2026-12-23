@@ -19,6 +19,58 @@ import org.junit.Test
 import org.mockito.Mockito
 
 class HttpCancellationTest {
+    /** GETs of one site share a connection; a POST gets its own, so OkHttp never sends it twice. */
+    @Test
+    fun repeatableRequestsShareAConnectionAndPostsDoNot() = runBlocking {
+        for ((method, connections) in listOf("GET" to 1, "POST" to 2)) {
+            val accepted = java.util.concurrent.atomic.AtomicInteger()
+            ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).use { server ->
+                thread(isDaemon = true) {
+                    runCatching {
+                        while (true) {
+                            val socket = server.accept()
+                            accepted.incrementAndGet()
+                            thread(isDaemon = true) {
+                                runCatching {
+                                    val input = socket.getInputStream().bufferedReader()
+                                    while (true) {
+                                        var length = 0
+                                        var line = input.readLine() ?: break
+                                        while (line.isNotEmpty()) {
+                                            if (line.startsWith("Content-Length:", ignoreCase = true)) length = line.substringAfter(':').trim().toInt()
+                                            line = input.readLine() ?: break
+                                        }
+                                        repeat(length) { input.read() }
+                                        socket.getOutputStream().apply {
+                                            write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".toByteArray())
+                                            flush()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                repeat(2) {
+                    val tool = AITool(
+                        name = "http_request",
+                        parameters = listOf(
+                            ToolParameter("url", "http://127.0.0.1:${server.localPort}/"),
+                            ToolParameter("method", method),
+                            ToolParameter("body", "{}"),
+                        )
+                    )
+                    // A new instance each time, as the tools are made. The answer, read by then, is
+                    // turned into Android's Base64, which these tests do not have.
+                    withTimeout(5000) {
+                        runCatching { StandardHttpTools(Mockito.mock(Context::class.java)).httpRequest(tool) }
+                    }
+                }
+                org.junit.Assert.assertEquals(method, connections, accepted.get())
+            }
+        }
+    }
+
     @Test
     fun cancellingClosesTheSocketWhileWaitingForHeadersOrBody() = runBlocking {
         for (mode in listOf("ordinary", "streaming", "multipart")) {

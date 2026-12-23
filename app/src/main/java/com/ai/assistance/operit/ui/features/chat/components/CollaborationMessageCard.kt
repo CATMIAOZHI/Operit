@@ -12,6 +12,7 @@ import com.ai.assistance.operit.R
 import com.ai.assistance.operit.api.chat.ChatRuntimeHolder
 import com.ai.assistance.operit.api.chat.ChatRuntimeSlot
 import com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator
+import com.ai.assistance.operit.core.agent.collaboration.midwayNote
 import com.ai.assistance.operit.data.model.ActivePrompt
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.SubagentRunEntity
@@ -33,12 +34,23 @@ internal data class CollaborationDisplayMessage(
     val senderId: String? = null,
 )
 
+private const val ENVELOPE_HEADER =
+    "Message ID: [0-9a-f-]{36}\\nMessage Type: (MESSAGE|NEW_TASK|FINAL_ANSWER|STATUS)\\n" +
+        "Task name: ([^\\n]+)\\nSender: ([^\\n]+)\\n(?:Sender ID: ([^\\n]+)\\n)?(?:Sent at: [^\\n]+\\n)?" +
+        "(?:Roles: [^\\n]+\\n)?Payload:\\n"
+
 /** The envelope a collaboration row carries, anchored so quoted text cannot pose as one. */
-private val collaborationEnvelopeHeader = Regex(
-    "^Message ID: [0-9a-f-]{36}\\nMessage Type: (MESSAGE|NEW_TASK|FINAL_ANSWER|STATUS)\\n" +
-        "Task name: [^\\n]+\\nSender: ([^\\n]+)\\n(?:Sender ID: ([^\\n]+)\\n)?(?:Sent at: [^\\n]+\\n)?" +
-        "(?:Roles: [^\\n]+\\n)?Payload:\\n",
-)
+private val collaborationEnvelopeHeader = Regex("^$ENVELOPE_HEADER")
+
+/** Mail that waited for an idle agent starts its turn as one row: this title, then every envelope. */
+private val collaborationBatchTitle = Regex("^Collaboration message batch \\((\\d+)\\):(?=\\n\\n)")
+private val collaborationBatchedHeader = Regex("\\n\\n$ENVELOPE_HEADER")
+
+/** What the agent of the envelope [header] said in [payload], without the note meant for its reader. */
+private fun envelopeBody(header: MatchResult, payload: String): String {
+    val (kind, recipient, sender) = header.destructured
+    return payload.trimEnd().removeSuffix(midwayNote(kind, sender, recipient)).trimEnd()
+}
 
 /** The label [CollaborationCoordinator.finish] puts in front of a status line's reason. */
 private val collaborationStatusLabel = Regex("^[^\\n:]*: (?:FAILED|INTERRUPTED|COMPLETED): ")
@@ -75,16 +87,30 @@ internal fun collaborationStatusDisplayText(context: Context, content: String): 
 }
 
 internal fun collaborationDisplayMessages(content: String, sender: String): List<CollaborationDisplayMessage> {
-    val match = collaborationEnvelopeHeader.find(content)
-    if (match == null) {
-        return listOf(CollaborationDisplayMessage(sender, "NEW_TASK", content))
+    val batch = collaborationBatchTitle.find(content) ?: return listOf(collaborationRowMessage(content, sender))
+    val headers = collaborationBatchedHeader.findAll(content, batch.range.last + 1).toList()
+    // A body that quotes an envelope makes the count wrong; such a row is shown as it is.
+    if (headers.size != batch.groupValues[1].toIntOrNull() || headers.firstOrNull()?.range?.first != batch.range.last + 1) {
+        return listOf(collaborationRowMessage(content, sender))
     }
-    return listOf(
+    return headers.mapIndexed { index, header ->
+        val end = headers.getOrNull(index + 1)?.range?.first ?: content.length
         CollaborationDisplayMessage(
-            sender, match.groupValues[1],
-            content.substring(match.range.last + 1).trimEnd(),
-            senderId = match.groupValues[3].takeIf { it.isNotBlank() },
+            header.groupValues[3], header.groupValues[1],
+            envelopeBody(header, content.substring(header.range.last + 1, end)),
+            senderId = header.groupValues[4].takeIf { it.isNotBlank() },
         )
+    }
+}
+
+/** The row as the one message a memory edit works on; a batch stays whole, envelopes and all. */
+internal fun collaborationRowMessage(content: String, sender: String): CollaborationDisplayMessage {
+    val match = collaborationEnvelopeHeader.find(content)
+        ?: return CollaborationDisplayMessage(sender, "NEW_TASK", content)
+    return CollaborationDisplayMessage(
+        sender.ifBlank { match.groupValues[3] }, match.groupValues[1],
+        envelopeBody(match, content.substring(match.range.last + 1)),
+        senderId = match.groupValues[4].takeIf { it.isNotBlank() },
     )
 }
 
@@ -97,7 +123,9 @@ internal fun collaborationDisplayMessages(content: String, sender: String): List
  */
 internal fun collaborationBodyReplaced(content: String, body: String): String {
     val match = collaborationEnvelopeHeader.find(content) ?: return body
-    val trailing = content.substring(match.range.last + 1).takeLastWhile { it.isWhitespace() }
+    val payload = content.substring(match.range.last + 1)
+    // The note for the reading agent and the row's own line ends stay after the new words.
+    val trailing = payload.substring(envelopeBody(match, payload).length)
     return content.substring(0, match.range.last + 1) + body + trailing
 }
 
