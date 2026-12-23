@@ -519,6 +519,8 @@ private fun VaultSettingsTab(
             }
         },
     )
+    var restored by remember { mutableStateOf<String?>(null) }
+    if (!locked) restored?.let { ImportDoneSheet(it) { restored = null } }
     if (!locked) restoreFrom?.let { bytes ->
         VaultBackupPasswordSheet(
             restoring = true, busy = backupBusy, error = backupError,
@@ -529,8 +531,9 @@ private fun VaultSettingsTab(
                     try {
                         val result = OrbitVault.importBackup(context, orbit.id, bytes, password)
                         restoreFrom = null
-                        Toast.makeText(context, resources.getString(R.string.orbit_vault_restore_done, result.added, result.same, result.taken),
-                            Toast.LENGTH_LONG).show()
+                        val message = resources.getString(R.string.orbit_vault_restore_done, result.added, result.same, result.taken)
+                        restored = importDetails(resources, message, result)
+                        if (restored == null) Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: com.ai.assistance.operit.features.orbit.OrbitVaultBackup.WrongPassword) {
@@ -539,6 +542,8 @@ private fun VaultSettingsTab(
                         backupError = resources.getString(R.string.orbit_vault_restore_damaged)
                     } catch (e: OrbitVault.VaultFull) {
                         backupError = resources.getString(R.string.orbit_totp_import_full, OrbitVault.MAX_ENTRIES, e.room)
+                    } catch (e: OrbitVault.VaultTooBig) {
+                        backupError = resources.getString(R.string.orbit_vault_too_big)
                     } catch (e: Exception) {
                         backupError = resources.getString(R.string.orbit_vault_restore_failed)
                     } finally {
@@ -754,6 +759,7 @@ internal fun OrbitVaultEntryPage(
     val loaded = vaultEntries(orbit.id, reload)
     val entry = loaded?.getOrNull()?.firstOrNull { it.id == entryId }
     var revealed by remember(entryId) { mutableStateOf(false) }
+    var noteShown by remember(entryId) { mutableStateOf(false) }
     var confirming by remember { mutableStateOf(false) }
     var editingTotp by remember(entryId) { mutableStateOf(false) }
     var editingLogin by remember(entryId) { mutableStateOf(false) }
@@ -769,6 +775,7 @@ internal fun OrbitVaultEntryPage(
     androidx.compose.runtime.LaunchedEffect(locked) {
         if (locked) {
             revealed = false
+            noteShown = false
             editingTotp = false
             editingLogin = false
         }
@@ -910,6 +917,24 @@ internal fun OrbitVaultEntryPage(
                                 reveal = revealed,
                                 onToggleReveal = { revealed = !revealed },
                             )
+                        }
+                        // What the user wrote beside it; it may hold recovery codes, so it is covered like a password.
+                        if (entry.note.isNotEmpty()) {
+                            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = divider)
+                            SensitiveCopies {
+                                VaultField(
+                                    label = stringResource(R.string.orbit_vault_note),
+                                    value = if (noteShown) entry.note else "••••••••",
+                                    onCopy = {
+                                        copySensitive(context, entry.note)
+                                        Toast.makeText(context, copiedText, Toast.LENGTH_SHORT).show()
+                                    },
+                                    copyLabel = stringResource(R.string.orbit_vault_note_copy),
+                                    reveal = noteShown,
+                                    revealLabel = stringResource(if (noteShown) R.string.orbit_vault_note_hide else R.string.orbit_vault_note_show),
+                                    onToggleReveal = { noteShown = !noteShown },
+                                )
+                            }
                         }
                         if (entry.kind != OrbitVault.LOGIN && entry.kind != OrbitVault.TOTP && entry.apiHosts.isNotEmpty()) {
                             HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = divider)
@@ -1139,6 +1164,7 @@ private fun VaultField(
     onCopy: (() -> Unit)? = null,
     copyLabel: String? = null,
     reveal: Boolean? = null,
+    revealLabel: String? = null,
     onToggleReveal: (() -> Unit)? = null,
 ) {
     Row(
@@ -1159,7 +1185,7 @@ private fun VaultField(
             IconButton(onClick = onToggleReveal) {
                 Icon(
                     orbitIcon(if (reveal) "eye-off" else "eye"),
-                    contentDescription = stringResource(if (reveal) R.string.orbit_vault_hide else R.string.orbit_vault_show),
+                    contentDescription = revealLabel ?: stringResource(if (reveal) R.string.orbit_vault_hide else R.string.orbit_vault_show),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

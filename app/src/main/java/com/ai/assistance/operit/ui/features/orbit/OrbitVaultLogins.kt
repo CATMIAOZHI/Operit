@@ -54,7 +54,7 @@ import kotlinx.coroutines.withContext
 private const val MAX_CSV_BYTES = 8 * 1024 * 1024
 
 /**
- * Adds a login by hand ([entry] null) or changes a saved one: its site, user name and password.
+ * Adds a login by hand ([entry] null) or changes a saved one: its site, user name, password and note.
  * One the user adds is theirs, so Orbit asks before using it. Screenshots are blocked while it shows.
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -67,6 +67,7 @@ internal fun OrbitLoginSheet(orbit: OrbitProfile, entry: OrbitVault.Entry?, onCl
     var address by remember(entry?.id) { mutableStateOf(entry?.site.orEmpty()) }
     var username by remember(entry?.id) { mutableStateOf(entry?.username.orEmpty()) }
     var password by remember(entry?.id) { mutableStateOf(entry?.secret.orEmpty()) }
+    var note by remember(entry?.id) { mutableStateOf(entry?.note.orEmpty()) }
     var visible by remember(entry?.id) { mutableStateOf(false) }
     var saving by remember(entry?.id) { mutableStateOf(false) }
     // Another app's login stays bound to that app; only a website's address can change.
@@ -75,12 +76,12 @@ internal fun OrbitLoginSheet(orbit: OrbitProfile, entry: OrbitVault.Entry?, onCl
     // Too long is shown and refused, never cut short: a shortened password would not sign in.
     val userTooLong = username.trim().length > MAX_USERNAME
     val passwordTooLong = password.length > MAX_PASSWORD
-    val canSave = !saving && siteOk && password.isNotEmpty() && !userTooLong && !passwordTooLong
+    val canSave = !saving && siteOk && password.isNotEmpty() && !userTooLong && !passwordTooLong && !noteTooLong(note)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     fun save() {
         if (!canSave) return
         saving = true
-        val login = OrbitVault.UserLogin(address, username, password)
+        val login = OrbitVault.UserLogin(address, username, password, note)
         scope.launch {
             try {
                 val saved = if (entry == null) OrbitVault.saveUserLogin(context, orbit.id, login)
@@ -95,6 +96,12 @@ internal fun OrbitLoginSheet(orbit: OrbitProfile, entry: OrbitVault.Entry?, onCl
                 saving = false
                 Toast.makeText(context, resources.getString(R.string.orbit_vault_save_failed, OrbitVault.MAX_ENTRIES),
                     Toast.LENGTH_LONG).show()
+            } catch (e: OrbitVault.VaultTooBig) {
+                saving = false
+                Toast.makeText(context, resources.getString(R.string.orbit_vault_too_big), Toast.LENGTH_LONG).show()
+            } catch (e: OrbitVault.NoteTooLong) {
+                saving = false
+                Toast.makeText(context, resources.getString(R.string.orbit_vault_note_full), Toast.LENGTH_LONG).show()
             } catch (e: Exception) {
                 saving = false
                 Toast.makeText(context, resources.getString(R.string.orbit_vault_login_save_failed), Toast.LENGTH_SHORT).show()
@@ -154,6 +161,7 @@ internal fun OrbitLoginSheet(orbit: OrbitProfile, entry: OrbitVault.Entry?, onCl
                     }
                 },
             )
+            VaultNoteField(note, orbit.name, !saving) { note = it }
             Button(enabled = canSave, shape = RoundedCornerShape(50), modifier = Modifier.fillMaxWidth().height(52.dp),
                 onClick = ::save) {
                 if (saving) {
@@ -183,6 +191,8 @@ internal fun rememberPasswordImport(orbit: OrbitProfile, locked: Boolean = false
     // From picking a file until the import ends or is cancelled: a second file cannot replace the first.
     var busy by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
+    var done by remember { mutableStateOf<String?>(null) }
+    if (!locked) done?.let { ImportDoneSheet(it) { done = null } }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) {
             busy = false
@@ -240,6 +250,7 @@ internal fun rememberPasswordImport(orbit: OrbitProfile, locked: Boolean = false
             }
         }
     }
+    val hasNotes = remember(parsed) { parsed?.logins?.any { it.note.isNotEmpty() } == true }
     // Locked again while the file was picked: the confirm waits for the user's check; an import
     // already started still finishes.
     if (!locked) parsed?.let { found ->
@@ -247,6 +258,8 @@ internal fun rememberPasswordImport(orbit: OrbitProfile, locked: Boolean = false
             icon = "upload",
             title = stringResource(R.string.orbit_vault_import_title),
             message = stringResource(R.string.orbit_vault_import_confirm, found.logins.size, orbit.name) +
+                (if (hasNotes) "\n" + stringResource(R.string.orbit_vault_import_notes, orbit.name) else "") +
+                (if (found.longNotes > 0) "\n" + stringResource(R.string.orbit_vault_import_long_notes, found.longNotes, OrbitVault.MAX_NOTE) else "") +
                 (if (found.skipped > 0) "\n" + stringResource(R.string.orbit_vault_import_skipped, found.skipped) else ""),
             confirmText = stringResource(R.string.orbit_vault_import_action),
             dismissText = stringResource(R.string.cancel),
@@ -263,13 +276,17 @@ internal fun rememberPasswordImport(orbit: OrbitProfile, locked: Boolean = false
                 importing = true
                 val app = context.applicationContext
                 scope.launch {
+                    var details: String? = null
                     val message = try {
                         val result = OrbitVault.importLogins(app, orbit.id, found.logins)
                         resources.getString(R.string.orbit_vault_import_done, result.added, result.same, result.invalid)
+                            .also { details = importDetails(resources, it, result) }
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: OrbitVault.VaultFull) {
                         resources.getString(R.string.orbit_totp_import_full, OrbitVault.MAX_ENTRIES, e.room)
+                    } catch (e: OrbitVault.VaultTooBig) {
+                        resources.getString(R.string.orbit_vault_too_big)
                     } catch (e: Exception) {
                         resources.getString(R.string.orbit_vault_import_failed)
                     } finally {
@@ -277,7 +294,7 @@ internal fun rememberPasswordImport(orbit: OrbitProfile, locked: Boolean = false
                         parsed = null
                         busy = false
                     }
-                    Toast.makeText(app, message, Toast.LENGTH_LONG).show()
+                    if (details != null) done = details else Toast.makeText(app, message, Toast.LENGTH_LONG).show()
                 }
             },
         )

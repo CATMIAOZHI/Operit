@@ -5,18 +5,23 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.math.BigInteger
+import java.security.AlgorithmParameters
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.security.Signature
+import java.security.interfaces.ECPrivateKey
 import java.security.interfaces.ECPublicKey
+import java.security.interfaces.RSAPrivateKey
 import java.security.spec.ECGenParameterSpec
+import java.security.spec.ECParameterSpec
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Base64
 
 /**
- * Passkeys as a platform authenticator (W3C WebAuthn level 3): ES256 keys, "none" attestation and a
+ * Passkeys as a platform authenticator (W3C WebAuthn level 3): ES256 keys (imported ones may be of
+ * another kind Android can sign with, see [algorithmOf]), "none" attestation and a
  * sign counter that stays 0, as synced passkeys do. Every use is said to be by the user, checked (UP and
  * UV): they give their fingerprint or screen lock right then, or gave it when they let Orbit sign in for
  * them. Under a standing yes they may not be there; the user chose that Orbit then stands for them,
@@ -30,6 +35,45 @@ internal object OrbitWebAuthn {
     private const val BE = 0x08
     private const val AT = 0x40
     const val ES256 = -7
+
+    /** How one COSE algorithm signs; [curve] is null for RSA. */
+    private class Algorithm(val signature: String, val curve: String?)
+    private val ALGORITHMS = mapOf(
+        ES256 to Algorithm("SHA256withECDSA", "secp256r1"),
+        -35 to Algorithm("SHA384withECDSA", "secp384r1"),
+        -36 to Algorithm("SHA512withECDSA", "secp521r1"),
+        -257 to Algorithm("SHA256withRSA", null),
+    )
+    private const val RS256 = -257
+    private const val MIN_RSA_BITS = 2048
+    private val curves: Map<Int, ECParameterSpec> by lazy {
+        ALGORITHMS.mapNotNull { (alg, how) ->
+            how.curve?.let { name ->
+                alg to AlgorithmParameters.getInstance("EC").apply { init(ECGenParameterSpec(name)) }
+                    .getParameterSpec(ECParameterSpec::class.java)
+            }
+        }.toMap()
+    }
+
+    /** Whether a passkey of the COSE algorithm [alg] can sign here. */
+    fun signsWith(alg: Int): Boolean = alg in ALGORITHMS
+
+    /**
+     * The COSE algorithm a private key ([pkcs8]) signs with: ES256, ES384 or ES512 by its curve, or
+     * RS256, the one RSA algorithm sites register passkeys with. Null for a key Android has nothing
+     * to sign with (Ed25519 and others). Curves are compared part by part, since another curve of the
+     * same size would sign wrongly.
+     */
+    fun algorithmOf(pkcs8: ByteArray): Int? {
+        val spec = PKCS8EncodedKeySpec(pkcs8)
+        runCatching { (KeyFactory.getInstance("EC").generatePrivate(spec) as ECPrivateKey).params }.getOrNull()?.let { p ->
+            return curves.entries.firstOrNull { (_, c) ->
+                p.curve == c.curve && p.generator == c.generator && p.order == c.order && p.cofactor == c.cofactor
+            }?.key
+        }
+        return runCatching { (KeyFactory.getInstance("RSA").generatePrivate(spec) as RSAPrivateKey).modulus.bitLength() }
+            .getOrNull()?.takeIf { it >= MIN_RSA_BITS }?.let { RS256 }
+    }
 
     class Unsupported(message: String) : IllegalArgumentException(message)
     /** The site asked not to make a second passkey for an account this vault already has one for. */
@@ -133,8 +177,9 @@ internal object OrbitWebAuthn {
         val passkey = checkNotNull(entry.passkey)
         val authData = sha256(entry.site.toByteArray(Charsets.UTF_8)) + byteArrayOf((UP or UV or BE).toByte()) + ByteArray(4)
         val (hash, clientDataJson) = clientData("webauthn.get", requestJson, origin, packageName, browserHash)
-        val key = KeyFactory.getInstance("EC").generatePrivate(PKCS8EncodedKeySpec(unb64(entry.secret)))
-        val signature = Signature.getInstance("SHA256withECDSA").apply {
+        val how = ALGORITHMS[passkey.alg] ?: throw Unsupported("Cannot sign with this passkey")
+        val key = KeyFactory.getInstance(if (how.curve == null) "RSA" else "EC").generatePrivate(PKCS8EncodedKeySpec(unb64(entry.secret)))
+        val signature = Signature.getInstance(how.signature).apply {
             initSign(key)
             update(authData)
             update(hash)

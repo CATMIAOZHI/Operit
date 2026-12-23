@@ -404,6 +404,10 @@ internal fun OrbitVaultEntrySheet(orbit: OrbitProfile, request: OrbitVault.Reque
                             OrbitVaultNotice.send(context, orbit, request, id)
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
+                        } catch (e: OrbitVault.VaultTooBig) {
+                            finishing = false
+                            saving = false
+                            Toast.makeText(context, resources.getString(R.string.orbit_vault_too_big), Toast.LENGTH_LONG).show()
                         } catch (e: Exception) {
                             finishing = false
                             saving = false

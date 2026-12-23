@@ -15,17 +15,17 @@ class OrbitPasswordCsvTest {
             "Empty,https://e.com,u,,\r\n"
         val parsed = OrbitPasswordCsv.parse(csv)
         assertEquals(1, parsed.logins.size)
-        assertEquals(OrbitVault.UserLogin("https://github.com/login", "me@x.com", "p,a\"ss"), parsed.logins[0])
+        assertEquals(OrbitVault.UserLogin("https://github.com/login", "me@x.com", "p,a\"ss", "two\nlines"), parsed.logins[0])
         // The app login and the one without a password are counted as skipped before the user confirms.
         assertEquals(2, parsed.skipped)
     }
 
     @Test fun `reads Bitwarden logins only and 1Password`() {
         val bitwarden = "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n" +
-            ",,login,GitHub,,,,https://github.com,me,secret,\n" +
+            ",,login,GitHub,codes,,,https://github.com,me,secret,\n" +
             ",,card,Visa,,,,,,,\n"
         val bw = OrbitPasswordCsv.parse(bitwarden)
-        assertEquals(listOf(OrbitVault.UserLogin("https://github.com", "me", "secret")), bw.logins)
+        assertEquals(listOf(OrbitVault.UserLogin("https://github.com", "me", "secret", "codes")), bw.logins)
         assertEquals(1, bw.skipped)
         val onePassword = "Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\nX,https://www.x.com,a,b,,,,,\n"
         assertEquals(listOf(OrbitVault.UserLogin("https://www.x.com", "a", "b")), OrbitPasswordCsv.parse(onePassword).logins)
@@ -33,6 +33,12 @@ class OrbitPasswordCsvTest {
 
     @Test fun `a file without the columns is not a password export`() {
         assertThrows(OrbitPasswordCsv.NotPasswords::class.java) { OrbitPasswordCsv.parse("a,b\n1,2\n") }
+    }
+
+    @Test fun `a note too long is left out without its password`() {
+        val parsed = OrbitPasswordCsv.parse("name,url,username,password,note\nA,https://a.com,u,pw,${"x".repeat(OrbitVault.MAX_NOTE + 1)}\n")
+        assertEquals(listOf(OrbitVault.UserLogin("https://a.com", "u", "pw")), parsed.logins)
+        assertEquals(1, parsed.longNotes)
     }
 
     @Test fun `a quote left open or misplaced refuses the file`() {

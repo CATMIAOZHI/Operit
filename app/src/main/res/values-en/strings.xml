@@ -10496,7 +10496,8 @@
     <string name="orbit_totp_export_import">Import %1$d accounts</string>
     <string name="orbit_totp_export_import_partial">Import these %1$d accounts now</string>
     <string name="orbit_totp_export_cancel">Don\'t import</string>
-    <string name="orbit_totp_import_done">Imported %1$d; %2$d were already here, %3$d with a name already in use were skipped</string>
+    <string name="orbit_totp_import_done">Imported %1$d; %2$d were already here</string>
+    <string name="orbit_totp_import_renamed">Two-step keys whose name was already in use: %1$d. They got a number, such as \"GitHub (2)\".</string>
     <string name="orbit_totp_import_full">The vault is full: it holds %1$d entries and has room for %2$d more. Nothing was saved.</string>
     <string name="orbit_totp_delete_card_title">Delete two-step key?</string>
     <string name="orbit_totp_delete_card_button">Delete</string>
@@ -10525,7 +10526,7 @@
     <string name="orbit_vault_restore_damaged">The backup is incomplete or was changed; nothing was restored</string>
     <string name="orbit_vault_backup_working">Exporting the backup… it keeps going if you leave this page</string>
     <string name="orbit_totp_export_other">This QR code is not part of the export being imported. Keep scanning the same export, or tap Don\'t import to start another.</string>
-    <string name="orbit_totp_import_invalid">; %1$d more accounts have names that cannot be used and were not imported, so keep them in your old authenticator</string>
+    <string name="orbit_totp_import_invalid">Accounts not imported because their names can\'t be used: %1$d. Keep them in your old authenticator.</string>
     <string name="orbit_backup_vault_note">Note: the password &amp; credential vault (passwords, API keys, two-step keys) can only be opened on this phone and is not in these backups. Before changing phones, export an encrypted backup from Orbit settings → Password &amp; credential vault, and keep the recovery codes each site gave you somewhere safe.</string>
     <string name="orbit_browser_login">Browser logins</string>
     <string name="orbit_browser_login_separate">Kept apart</string>
@@ -10588,7 +10589,7 @@
     <string name="orbit_vault_login_save_failed">Couldn\'t save. Try again.</string>
     <string name="orbit_vault_login_note">You can edit it here. If you change the password, change it on the site too.</string>
     <string name="orbit_vault_import_title">Import passwords</string>
-    <string name="orbit_vault_import_confirm">Found %1$d website passwords. Once imported, %2$s needs your OK before it uses any of them. Delete the CSV file afterwards: the passwords in it are not encrypted.</string>
+    <string name="orbit_vault_import_confirm">Found %1$d website passwords. Once imported, %2$s needs your OK before it uses any of them. The CSV file is not encrypted: delete it once everything you need is saved.</string>
     <string name="orbit_vault_import_skipped">%1$d more rows are not website passwords (an app\'s login, or no password) and are skipped.</string>
     <string name="orbit_vault_import_action">Import</string>
     <string name="orbit_vault_import_done">Imported %1$d, %2$d were already here, %3$d are not website passwords</string>
@@ -10606,9 +10607,9 @@
     <string name="orbit_cxf_skip_no_password">no password inside (%1$d)</string>
     <string name="orbit_cxf_skip_too_long">username or password too long (%1$d)</string>
     <string name="orbit_cxf_skip_passkey">passkeys Orbit can\'t use (%1$d)</string>
-    <string name="orbit_cxf_skip_passkey_data">passkeys carrying too much data (%1$d)</string>
     <string name="orbit_cxf_skip_totp">two-step keys Orbit can\'t make codes for (%1$d)</string>
-    <string name="orbit_cxf_skip_other">cards, notes and other kinds (%1$d)</string>
+    <string name="orbit_cxf_skip_other">cards, separate notes and other kinds (%1$d)</string>
+    <string name="orbit_cxf_import_trimmed">Passkeys carrying too much extra data: %1$d. They keep only what signing in and unlocking data needs.</string>
     <string name="orbit_cxf_import_done">Imported %1$d, %2$d were already here, %3$d couldn\'t be imported</string>
     <string name="orbit_cxf_import_empty">No passwords, passkeys or two-step keys came over</string>
     <string name="orbit_cxf_import_none_title">Nothing to import</string>
@@ -10623,6 +10624,7 @@
     <string name="orbit_cxf_export_title">Give your sign-ins to %1$s?</string>
     <string name="orbit_cxf_export_message">%1$s (%2$s) wants to import %4$d passwords, %5$d passkeys and %6$d two-step keys from %3$s\'s vault. Orbit keeps its own copy too.</string>
     <string name="orbit_cxf_export_ok">Give them</string>
+    <string name="orbit_cxf_export_notes">The notes you wrote go along too.</string>
     <string name="orbit_cxf_export_check">Confirm giving your sign-ins to %1$s</string>
     <string name="orbit_cxf_export_done">Gave %1$d items to %2$s</string>
     <string name="orbit_vault_source_user">Added by you</string>
@@ -10637,6 +10639,17 @@
     <string name="orbit_vault_import_too_many">The file has too many passwords: at most %1$d at a time</string>
     <string name="orbit_vault_import_read_failed">Couldn\'t read this file. Try again.</string>
     <string name="orbit_vault_import_working">Importing…</string>
+    <string name="orbit_vault_import_notes">Notes come along too. %1$s can\'t see them.</string>
+    <string name="orbit_vault_import_long_notes">Notes over %2$d characters are left out (%1$d). Everything else is still imported.</string>
+    <string name="orbit_vault_import_lost_notes">Notes not saved because they don\'t fit with the ones already here: %1$d. Keep the originals for now.</string>
+    <string name="orbit_vault_import_done_title">Import finished</string>
+    <string name="orbit_vault_too_big">Too much for the vault to hold. Nothing was saved.</string>
+    <string name="orbit_vault_note">Note</string>
+    <string name="orbit_vault_note_private">Only for you. %1$s can\'t see it.</string>
+    <string name="orbit_vault_note_copy">Copy note</string>
+    <string name="orbit_vault_note_show">Show note</string>
+    <string name="orbit_vault_note_hide">Hide note</string>
+    <string name="orbit_vault_note_full">This password already has a note, and both together are too long. Nothing was saved.</string>
     <string name="orbit_vault_system_row">Use in other apps</string>
     <string name="orbit_vault_system_row_desc">On the settings page that opens, turn on Orbit Vault under other services, to sign in to other apps and websites with these passwords and passkeys</string>
     <string name="orbit_credential_service_subtitle">Passwords and passkeys</string>

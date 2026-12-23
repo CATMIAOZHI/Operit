@@ -44,11 +44,12 @@ internal class OrbitSecretFile(
     fun read(): String? = readRawBytes()?.let(::decryptBytes)
 
     fun write(text: String) {
-        require(text.toByteArray().size <= maxPlainBytes)
+        val plain = text.toByteArray(Charsets.UTF_8)
+        require(plain.size <= maxPlainBytes)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         cipher.updateAAD(file.name.toByteArray())
-        val bytes = byteArrayOf(1) + cipher.iv + cipher.doFinal(text.toByteArray(Charsets.UTF_8))
+        val bytes = byteArrayOf(1) + cipher.iv + cipher.doFinal(plain)
         check(file.parentFile!!.mkdirs() || file.parentFile!!.isDirectory)
         val temporary = File.createTempFile(".secret-", ".tmp", file.parentFile)
         try {
