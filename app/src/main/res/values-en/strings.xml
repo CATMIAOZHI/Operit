@@ -8939,8 +8939,9 @@
     <string name="model_limits_dialog_hint">1K = 1024 tokens. Leave empty to follow the chat settings.</string>
     <string name="model_limits_invalid">Enter a number above 0</string>
     <string name="model_compact_title">Auto-compaction threshold</string>
-    <string name="model_compact_desc">Chats with this model summarize earlier messages on reaching this size; a threshold set in a chat comes first</string>
+    <string name="model_compact_desc">A chat compacts at the size set for the model it uses, or earlier when the context budget is too small for it</string>
     <string name="model_compact_auto">Automatic</string>
+    <string name="model_compact_other">Set another model</string>
     <string name="model_compact_default">%1$sK (default)</string>
     <string name="model_compact_hint_default">1K = 1024 tokens. Leave empty for the default, %1$sK. Compaction starts earlier when the chat\'s context budget is too small for it.</string>
     <string name="model_compact_hint_auto">1K = 1024 tokens. Leave empty to let the app decide from the chat\'s context budget. Compaction starts earlier when that budget is too small for the number set.</string>

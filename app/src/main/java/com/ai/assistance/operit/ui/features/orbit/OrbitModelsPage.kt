@@ -231,10 +231,14 @@ private fun AssistantReasoning(level: Int, enabled: Boolean, onChange: (Int) -> 
 
 private class PickerGroup(val summary: ModelConfigSummary, val refs: List<OrbitModelRef>)
 
-/** Grouped by configuration like the main app: a configuration with several models opens to list them. */
+/**
+ * Grouped by configuration like the main app: a configuration with several models opens to list
+ * them. [namedOnly] leaves out a plugin's unnamed default model.
+ */
 @Composable
-private fun OrbitModelPicker(title: String, summaries: List<ModelConfigSummary>, current: OrbitModelRef?,
-    allowFollow: Boolean, imageOnly: Boolean, onDismiss: () -> Unit, onSelect: (OrbitModelRef?) -> Unit) {
+internal fun OrbitModelPicker(title: String, summaries: List<ModelConfigSummary>, current: OrbitModelRef?,
+    allowFollow: Boolean, imageOnly: Boolean, namedOnly: Boolean = false, onDismiss: () -> Unit,
+    onSelect: (OrbitModelRef?) -> Unit) {
     val context = LocalContext.current
     val manager = remember(context) { ModelConfigManager(context) }
     val pluginDefaultName = stringResource(R.string.orbit_model_plugin_default)
@@ -246,7 +250,7 @@ private fun OrbitModelPicker(title: String, summaries: List<ModelConfigSummary>,
             val config = if (imageOnly) manager.getModelConfig(summary.id) else null
             // A config may list one model twice; the list keys need each once.
             val refs = getModelList(summary.modelName).distinct().map { OrbitModelRef(summary.id, it) }
-                .ifEmpty { listOfNotNull(OrbitModelRef.fromSelection(summary, 0)) }
+                .ifEmpty { if (namedOnly) emptyList() else listOfNotNull(OrbitModelRef.fromSelection(summary, 0)) }
                 .filter { !imageOnly || config?.multimodalCapabilitiesForModel(it.modelName)?.image == true }
             refs.takeIf { it.isNotEmpty() }?.let { PickerGroup(summary, it) }
         }

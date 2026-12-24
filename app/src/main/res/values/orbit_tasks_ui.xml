@@ -61,4 +61,13 @@
     <string name="orbit_goal_resume_when">恢复条件：%1$s</string>
     <string name="orbit_goal_change_condition">授权条件：%1$s</string>
     <string name="orbit_goal_change_task_gone">已删除的任务</string>
+    <string name="orbit_agents_title">子代理</string>
+    <string name="orbit_agents_row_desc">看看每个子代理做了什么</string>
+    <plurals name="orbit_agents_busy">
+        <item quantity="other">%1$d 个正在干活</item>
+    </plurals>
+    <string name="orbit_agents_working">进行中 · %1$d</string>
+    <string name="orbit_agents_ended">已结束 · %1$d</string>
+    <string name="orbit_agents_more">再显示 %1$d 个</string>
+    <string name="orbit_agents_empty">还没有子代理。%1$s 把活儿分给子代理后，会列在这里</string>
 </resources>

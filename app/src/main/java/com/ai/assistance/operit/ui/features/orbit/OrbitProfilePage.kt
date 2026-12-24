@@ -142,6 +142,8 @@ internal fun OrbitProfilePage(
     /** Opens the page with Orbit's own built-in tasks (alignment review, patrol, Feed, Ideas...). */
     onOpenSystemTasks: () -> Unit,
     onOpenProcess: (OrbitProcess) -> Unit,
+    /** The list of every subagent. */
+    onOpenAgents: () -> Unit,
     /** The full list of saved keys and who used them. */
     onOpenKeyUse: () -> Unit,
     /** Every approval that has an answer. */
@@ -358,6 +360,21 @@ internal fun OrbitProfilePage(
                         iconTint = MaterialTheme.colorScheme.tertiary,
                         showChevron = true,
                         onClick = onOpenRawChat,
+                    )
+                }
+                item(key = "agents") {
+                    val busy = remember(liveAgents, orbit.id) {
+                        val owners = com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(context).snapshot
+                        liveAgents.count { owners.ownerForChat(it.chatId)?.id == orbit.id }
+                    }
+                    OrbitListRow(
+                        icon = orbitIcon("bot"),
+                        title = stringResource(R.string.orbit_agents_title),
+                        detail = if (busy > 0) pluralStringResource(R.plurals.orbit_agents_busy, busy, busy)
+                            else stringResource(R.string.orbit_agents_row_desc),
+                        meta = null,
+                        showChevron = true,
+                        onClick = onOpenAgents,
                     )
                 }
                 activitySection(
@@ -1348,7 +1365,7 @@ private fun LazyListScope.activitySection(
 
 /** A quiet centered text action closing a list, like Muse's "View all scheduled tasks". */
 @Composable
-private fun CenteredAction(
+internal fun CenteredAction(
     text: String,
     modifier: Modifier = Modifier,
     loading: Boolean = false,

@@ -16,8 +16,24 @@ private const val SELECT_SUMMARY =
         "FROM subagent_runs "
 private const val SUMMARIES_BY_PARENT =
     SELECT_SUMMARY + "WHERE parentChatId = :parentChatId ORDER BY createdAt ASC, id ASC"
+// The agents sent from some chats and from the background task runs but :skippedRuns, nested ones
+// included. Permission reviews and the runs other features own (reading, memory) are not among them.
+// The skipped chats are one text, their ids joined by commas: older SQLite takes 999 values at most.
+private const val AGENT_TREE = """
+    WITH RECURSIVE agents(chatId) AS (
+        SELECT childChatId FROM subagent_runs
+            WHERE (parentChatId IN (:chatIds)
+                OR (parentChatId GLOB 'orbit-task-*' AND INSTR(:skippedRuns, parentChatId) = 0))
+            AND (externalOwnerType IS NULL OR externalOwnerType = :ownerType) AND agentProfileId != :reviewerId
+        UNION
+        SELECT r.childChatId FROM subagent_runs r JOIN agents ON r.parentChatId = agents.chatId
+            WHERE (r.externalOwnerType IS NULL OR r.externalOwnerType = :ownerType) AND r.agentProfileId != :reviewerId
+    ) """
+private const val IS_LIVE = "status IN ('CREATED', 'QUEUED', 'RUNNING')"
 
 data class SubagentRunIdentifiers(val id: String, val parentToolCallId: String?)
+
+data class SubagentRunCounts(val total: Int, val live: Int)
 
 @Dao
 interface SubagentRunDao {
@@ -94,6 +110,26 @@ interface SubagentRunDao {
 
     @Query(SELECT_SUMMARY + "WHERE status IN (:statuses) ORDER BY createdAt ASC, id ASC")
     suspend fun getSummariesByStatuses(statuses: List<String>): List<SubagentRunEntity>
+
+    /** The chats of the background task runs that sent agents. */
+    @Query("SELECT DISTINCT parentChatId FROM subagent_runs WHERE parentChatId GLOB 'orbit-task-*'")
+    suspend fun getTaskRunChatIds(): List<String>
+
+    /** The agents of the tree: working ones first, then the latest to end. */
+    @Query(
+        AGENT_TREE + SELECT_SUMMARY + "WHERE childChatId IN (SELECT chatId FROM agents) " +
+            "ORDER BY $IS_LIVE DESC, COALESCE(completedAt, startedAt, createdAt) DESC, createdAt DESC, id DESC LIMIT :limit"
+    )
+    suspend fun getAgentTree(chatIds: List<String>, skippedRuns: String, ownerType: String, reviewerId: String,
+        limit: Int): List<SubagentRunEntity>
+
+    /** How many agents [getAgentTree] finds without a limit, and how many of them still work. */
+    @Query(
+        AGENT_TREE + "SELECT COUNT(*) AS total, COALESCE(SUM($IS_LIVE), 0) AS live FROM subagent_runs " +
+            "WHERE childChatId IN (SELECT chatId FROM agents)"
+    )
+    suspend fun countAgentTree(chatIds: List<String>, skippedRuns: String, ownerType: String,
+        reviewerId: String): SubagentRunCounts
 
     @Query("SELECT childChatId FROM subagent_runs WHERE parentChatId = :parentChatId")
     suspend fun getChildChatIds(parentChatId: String): List<String>
