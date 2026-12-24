@@ -78,7 +78,6 @@
     <string name="orbit_agents_from_task">后台任务「%1$s」</string>
     <string name="orbit_agents_asked_user">停下问你</string>
     <string name="orbit_agents_unconfirmed">结果没确认</string>
-    <string name="orbit_process_orbit_said">%1$s 说</string>
     <string name="orbit_origin_title">来源</string>
     <string name="orbit_origin_sender">谁派的</string>
     <string name="orbit_origin_through">经过的子代理</string>
@@ -95,4 +94,17 @@
     <string name="orbit_origin_by_answer">你回答后接着做</string>
     <string name="orbit_origin_after_task">「%1$s」做完后开始</string>
     <string name="orbit_origin_after_other">另一个任务做完后开始</string>
+    <string name="orbit_said_task">后台任务 · %1$s</string>
+    <string name="orbit_said_by_app">系统发送</string>
+    <string name="orbit_said_app">系统消息</string>
+    <string name="orbit_said_main">主代理</string>
+    <string name="orbit_said_original">查看原文</string>
+    <string name="orbit_said_original_hide">收起原文</string>
+    <string name="orbit_step_returned">返回的内容</string>
+    <string name="orbit_step_cut">内容太长，中间省略了。全文在下面的过程里，点对应的工具就能看</string>
+    <string name="orbit_step_exit">退出码 %1$d</string>
+    <string name="orbit_step_terminal_wait">等命令跑完</string>
+    <string name="orbit_step_terminal_screen">看终端画面</string>
+    <string name="orbit_step_terminal_input">在终端输入</string>
+    <string name="orbit_step_terminal_cancel">停止命令</string>
 </resources>
