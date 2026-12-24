@@ -10150,7 +10150,7 @@
     <string name="orbit_dev_view_raw">View raw</string>
     <string name="orbit_dev_view_raw_hint">This message exactly as stored, with its thinking, tool calls and hidden tags. Read-only.</string>
     <string name="orbit_dev_view_raw_copied">Raw text copied</string>
-    <string name="orbit_dev_chats_search">Search side chats</string>
+    <string name="orbit_dev_chats_search">Search chats and tasks</string>
     <string name="orbit_dev_chats_none">No chat found</string>
     <string name="orbit_approval_vault_login">Saved a login</string>
     <string name="orbit_approval_vault_key">Saved an API key</string>

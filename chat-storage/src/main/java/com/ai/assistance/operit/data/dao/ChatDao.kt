@@ -19,6 +19,9 @@ data class ChatHierarchyRow(
     val hiddenReason: String?,
 )
 
+/** When a chat last got a message. */
+data class ChatLastMessageRow(val id: String, val lastMessageAt: Long)
+
 /** 聊天DAO接口，定义对聊天表的数据访问方法 */
 @Dao
 interface ChatDao {
@@ -61,6 +64,10 @@ interface ChatDao {
     /** 给定 ID 中仍存在的聊天 ID */
     @Query("SELECT id FROM chats WHERE id IN (:chatIds)")
     suspend fun existingChatIds(chatIds: List<String>): List<String>
+
+    /** 给定聊天各自最后一条消息的时间；没有消息的聊天不在结果里 */
+    @Query("SELECT id, lastMessageAt FROM chats WHERE id IN (:chatIds) AND lastMessageAt IS NOT NULL")
+    suspend fun lastMessageTimes(chatIds: List<String>): List<ChatLastMessageRow>
 
     /** 根据ID获取单个聊天 */
     @Query("SELECT * FROM chats WHERE id = :chatId")

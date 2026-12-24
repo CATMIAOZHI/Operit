@@ -38,6 +38,9 @@
 
     <string name="orbit_dev_chats_reviews">Auto review</string>
     <string name="orbit_dev_chats_tasks">Background tasks</string>
+    <string name="orbit_dev_chats_seen">Viewed before</string>
+    <string name="orbit_dev_chats_from">From “%1$s”</string>
+    <string name="orbit_dev_chats_all">See all</string>
 
     <string name="orbit_dev_mark_summarized">Replaced by a summary · the model does not see it</string>
     <string name="orbit_dev_mark_summary_latest">The model reads from this summary on</string>
