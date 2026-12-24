@@ -269,6 +269,7 @@ data class ModelConfigSummary(
         val apiProviderTypeId: String = apiProviderType.name,
         val modelIndex: Int = 0, // 当modelName包含多个模型（逗号分隔）时，选择第几个模型（从0开始）
         val modelProtocolSettings: Map<String, ModelProtocolSettings> = emptyMap(),
+        val modelCompactAtK: Map<String, Float> = emptyMap(),
 )
 
 /** Configs that can still serve requests; retired local providers stay listed only for editing. */

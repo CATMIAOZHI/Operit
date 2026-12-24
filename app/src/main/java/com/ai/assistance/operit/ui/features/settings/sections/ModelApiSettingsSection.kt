@@ -392,7 +392,6 @@ fun ModelApiSettingsSection(
     }
     var modelProtocolSettingsInput by remember(config.id) { mutableStateOf(config.modelProtocolSettings) }
     var modelLimitsInput by remember(config.id) { mutableStateOf(config.modelLimits) }
-    var modelCompactAtKInput by remember(config.id) { mutableStateOf(config.modelCompactAtK) }
     // Models whose inputs are set by hand or by the catalog; matching leaves those alone.
     var settledModelsInput by remember(config.id) { mutableStateOf(config.settledModels()) }
     // The section as last saved or taken in; saving writes only what changed here since, so a field
@@ -430,7 +429,6 @@ fun ModelApiSettingsSection(
         capabilities = modelMultimodalCapabilitiesInput,
         limits = modelLimitsInput,
         settled = settledModelsInput,
-        compactAtK = modelCompactAtKInput,
     ).only(getModelList(modelNameInput))
 
     // Which models the catalogs know, for the note under a model; saving does the filling in. A
@@ -525,7 +523,6 @@ fun ModelApiSettingsSection(
         modelMultimodalCapabilitiesInput = shown.capabilities
         modelLimitsInput = shown.limits
         settledModelsInput = shown.settled
-        modelCompactAtKInput = shown.compactAtK
         savedPage = if (listKept) stored else stored.copy(modelName = sent.modelName)
         lastStored = stored
     }
@@ -621,9 +618,7 @@ fun ModelApiSettingsSection(
                             .withEdits(page.autoFields.only(getModelList(state.modelName)), state.autoFields)
                         with(ModelAutoConfig) { merged.withAutoFields(fields).filled(catalogs) }
                             .also {
-                                // Each request reads the compaction threshold itself, so changing
-                                // only that does not restart the services.
-                                changed = it.copy(modelCompactAtK = stored.modelCompactAtK) != stored
+                                changed = it != stored
                                 removed = getModelList(stored.modelName).toSet() - getModelList(it.modelName).toSet()
                             }
                     },
@@ -1516,14 +1511,6 @@ fun ModelApiSettingsSection(
                                 limits = modelLimitsInput[modelName],
                                 onChange = { change ->
                                     modelLimitsInput = modelLimitsInput + (modelName to change(modelLimitsInput[modelName]))
-                                },
-                            )
-                            ModelCompactEditor(
-                                modelName = modelName,
-                                compactAtK = modelCompactAtKInput[modelName],
-                                onChange = { value ->
-                                    modelCompactAtKInput = if (value == null) modelCompactAtKInput - modelName
-                                        else modelCompactAtKInput + (modelName to value)
                                 },
                             )
                             SettingsSwitchRow(

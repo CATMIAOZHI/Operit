@@ -8914,8 +8914,9 @@
     <string name="model_limits_dialog_hint">1K = 1024 token。留空沿用聊天设置。</string>
     <string name="model_limits_invalid">请输入大于 0 的数字</string>
     <string name="model_compact_title">自动压缩触发量</string>
-    <string name="model_compact_desc">用这个模型聊到这里时，自动把早先的内容压缩成摘要；聊天里单独设过的，以聊天为准</string>
+    <string name="model_compact_desc">用哪个模型聊，就按哪个模型的数自动压缩；上下文预算不够大时会提前压缩</string>
     <string name="model_compact_auto">自动</string>
+    <string name="model_compact_other">给其他模型设置</string>
     <string name="model_compact_default">%1$sK（默认）</string>
     <string name="model_compact_hint_default">1K = 1024 token。留空用默认的 %1$sK。聊天的上下文预算不够大时，会提前压缩。</string>
     <string name="model_compact_hint_auto">1K = 1024 token。留空由软件按聊天的上下文预算决定。预算不够大时，会提前压缩。</string>

@@ -5,11 +5,20 @@ import com.ai.assistance.operit.data.db.AppDatabase
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.SubagentRunEntity
 import com.ai.assistance.operit.data.model.SubagentRunStatus
+import com.ai.assistance.operit.data.preferences.OrbitPreferences
+import com.ai.assistance.operit.data.preferences.OrbitProfile
 import com.ai.assistance.operit.data.repository.ChatHistoryManager
 import com.ai.assistance.operit.ui.features.chat.components.OrbitSpeech
 import com.ai.assistance.operit.ui.features.chat.components.collaborationDisplayMessages
 import com.ai.assistance.operit.ui.features.chat.components.part.parsePersistedToolExecutions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /** One tool a subagent called, as a line of its record. */
@@ -321,6 +330,86 @@ internal object OrbitSubagents {
         run.externalOwnerId?.takeIf { it.startsWith("/") } ?: run.title.removePrefix("v2 ").trim()
 
     fun nameOf(run: SubagentRunEntity): String = pathOf(run).substringAfterLast('/').ifBlank { run.title }
+
+    /** Its name as a list title: "read_issue" reads "Read issue"; a v1 task's title stays as written. */
+    fun titleOf(run: SubagentRunEntity): String {
+        if (run.externalOwnerType == null && !run.title.startsWith("v2 /root/")) return run.title
+        val name = nameOf(run)
+        return name.replace('_', ' ').trim().replaceFirstChar { it.uppercaseChar() }.ifEmpty { name }
+    }
+
+    /** The first [limit] agents of the list page, and how many there are in all and still working. */
+    data class AgentList(val rows: List<SubagentRunEntity>, val total: Int, val live: Int, val limit: Int)
+
+    /**
+     * Every agent sent from [orbit]'s chats and background task runs, those agents' own included:
+     * working ones first, then the latest to end. Read again when a run changes, at most once a
+     * second: every tool call of any agent changes one.
+     */
+    fun observeList(context: Context, orbit: OrbitProfile, limit: Int): Flow<AgentList> = flow {
+        val database = AppDatabase.getDatabase(context)
+        val dao = database.subagentRunDao()
+        val owner = com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator.OWNER_TYPE
+        val reviewer = com.ai.assistance.operit.core.agent.AgentProfileRepository.PERMISSION_REVIEWER_ID
+        database.invalidationTracker.createFlow("subagent_runs").conflate().collect {
+            val owners = OrbitPreferences.getInstance(context).current().chatOwners
+            // Background runs an Orbit used before this one left behind.
+            val skipped = dao.getTaskRunChatIds().filter { chat -> owners[chat]?.let { it != orbit.id } == true }
+                .joinToString(",")
+            val rows = dao.getAgentTree(orbit.talkChatIds, skipped, owner, reviewer, limit)
+            val counts = dao.countAgentTree(orbit.talkChatIds, skipped, owner, reviewer)
+            emit(AgentList(rows, maxOf(counts.total, rows.size), counts.live, limit))
+            delay(1_000)
+        }
+    }.flowOn(Dispatchers.IO)
+
+    /** One line for each agent of the list page, read when its row shows and kept until its run changes. */
+    class Lines {
+        private val known = java.util.concurrent.ConcurrentHashMap<String, Pair<SubagentRunEntity, String>>()
+        // A fast scroll must not read a screenful of long records at once.
+        private val reads = Semaphore(2)
+
+        /** The last line read for [run], maybe from before it changed. */
+        fun known(run: SubagentRunEntity): String? = known[run.id]?.second
+
+        /** Why it failed, else what it last said, else the task it was handed; empty when there are no words. */
+        suspend fun of(context: Context, run: SubagentRunEntity): String {
+            known[run.id]?.let { (then, line) -> if (then == run) return line }
+            val line = reads.withPermit {
+                withContext(Dispatchers.IO) { read(ChatHistoryManager.getInstance(context), run) }
+            }
+            // No words may also mean the read failed, so that is not kept.
+            if (line.isNotEmpty()) known[run.id] = run to line
+            return line
+        }
+
+        private suspend fun read(manager: ChatHistoryManager, run: SubagentRunEntity): String {
+            if (run.status == SubagentRunStatus.FAILED.name) {
+                oneLine(run.error.orEmpty()).let { if (it.isNotEmpty()) return it }
+            }
+            // Its last message nearly always has words; each may hold a long record, so one at a time.
+            var before: Long? = null
+            for (i in 0 until LAST_MESSAGES) {
+                val message = manager.loadChatMessagesDesc(run.childChatId, 1, before).firstOrNull() ?: break
+                before = message.timestamp
+                if (message.sender != "ai") continue
+                oneLine(OrbitSpeech.words(message.content, "", remember = false)).let { if (it.isNotEmpty()) return it }
+            }
+            val task = manager.loadChatMessagesAscAfter(run.childChatId, Long.MIN_VALUE, 1).firstOrNull()
+            return if (task?.sender == "user") oneLine(payload(task.content)) else ""
+        }
+
+        /** The start of a text as one line of plain words. */
+        private fun oneLine(text: String): String =
+            OrbitWork.plainText(text.take(LINE_SOURCE)).replace(spaces, " ").trim().take(ROW_LENGTH)
+
+        private companion object {
+            const val LAST_MESSAGES = 3
+            /** More than a wide row shows. */
+            const val ROW_LENGTH = 200
+            val spaces = Regex("\\s+")
+        }
+    }
 
     /** Every subagent working under [chatIds], their own subagents included, newest first. */
     suspend fun underChats(context: Context, chatIds: List<String>): List<SubagentRunEntity> =

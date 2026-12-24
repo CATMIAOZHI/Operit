@@ -1,5 +1,6 @@
 package com.ai.assistance.operit.data.model
 
+import com.ai.assistance.operit.data.preferences.OrbitModelRef
 import com.ai.assistance.operit.features.orbit.OrbitContextSettings
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -52,12 +53,25 @@ class ModelCompactionTest {
         assertEquals(mapOf("deepseek-v4" to 120f), set.withModelNames("deepseek-v4").modelCompactAtK)
     }
 
-    @Test fun pageEditsKeepWhatWasSavedMeanwhile() {
-        val base = ModelAutoFields.of(config.copy(modelCompactAtK = mapOf("gpt-6.3-astra" to 400f)))
-        // On the page: the model goes back to its default. Saved meanwhile: the other model's threshold.
-        val mine = base.copy(compactAtK = emptyMap())
+    @Test fun savingTheModelPageKeepsThresholds() {
         val stored = config.copy(modelCompactAtK = mapOf("gpt-6.3-astra" to 400f, "deepseek-v4" to 120f))
-        val merged = stored.withAutoFields(ModelAutoFields.of(stored).withEdits(base, mine))
-        assertEquals(mapOf("deepseek-v4" to 120f), merged.modelCompactAtK)
+        val fields = ModelAutoFields.of(stored)
+        assertEquals(stored.modelCompactAtK, stored.withAutoFields(fields).modelCompactAtK)
+        assertEquals(mapOf("deepseek-v4" to 120f), stored.copy(modelName = "deepseek-v4").withAutoFields(fields).modelCompactAtK)
+    }
+
+    @Test fun thePageListsOrbitsModelsThenThoseWithTheirOwn() {
+        val configs = listOf(
+            ModelConfigSummary("a", "A", "gpt-6.3-astra,deepseek-v4,kimi", modelCompactAtK = mapOf("kimi" to 90f)),
+            ModelConfigSummary("b", "B", "deepseek-v4,qwen"),
+        )
+        val all = OrbitContextSettings.thresholds(configs)
+        assertEquals(5, all.size)
+        val main = OrbitModelRef("b", "deepseek-v4")
+        // A model Orbit used that is gone is left out.
+        val listed = OrbitContextSettings.listed(all, listOf(main, OrbitModelRef("a", "gone")))
+        assertEquals(listOf(main, OrbitModelRef("a", "kimi"), OrbitModelRef("a", "gpt-6.3-astra")), listed.map { it.ref })
+        assertEquals(listOf(null, 90f, null), listed.map { it.setK })
+        assertEquals(listOf(null, null, 300f), listed.map { it.defaultK })
     }
 }

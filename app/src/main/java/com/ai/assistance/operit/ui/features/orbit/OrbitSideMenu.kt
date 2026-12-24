@@ -817,6 +817,7 @@ internal enum class OrbitShortcut(val key: String, val icon: String, val label: 
     TOTP("totp", "shield-check", R.string.orbit_shortcut_totp),
     PROXY("proxy", "globe-lock", R.string.orbit_shortcut_proxy),
     TASKS("tasks", "list-todo", R.string.orbit_shortcut_tasks),
+    AGENTS("agents", "bot", R.string.orbit_agents_title),
     FILES("files", "folder", R.string.orbit_shortcut_files),
     MEMORY("memory", "library", R.string.orbit_shortcut_memory),
     USAGE("usage", "chart-column", R.string.orbit_shortcut_usage),

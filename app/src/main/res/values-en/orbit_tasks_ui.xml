@@ -63,4 +63,14 @@
     <string name="orbit_goal_resume_when">Resume when: %1$s</string>
     <string name="orbit_goal_change_condition">Delegated condition: %1$s</string>
     <string name="orbit_goal_change_task_gone">Deleted task</string>
+    <string name="orbit_agents_title">Subagents</string>
+    <string name="orbit_agents_row_desc">See what each subagent did</string>
+    <plurals name="orbit_agents_busy">
+        <item quantity="one">%1$d at work</item>
+        <item quantity="other">%1$d at work</item>
+    </plurals>
+    <string name="orbit_agents_working">In progress · %1$d</string>
+    <string name="orbit_agents_ended">Ended · %1$d</string>
+    <string name="orbit_agents_more">Show %1$d more</string>
+    <string name="orbit_agents_empty">No subagents yet. When %1$s hands work to one, it shows up here</string>
 </resources>
