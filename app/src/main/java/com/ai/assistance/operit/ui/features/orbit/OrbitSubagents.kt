@@ -362,21 +362,41 @@ internal object OrbitSubagents {
      * end. Read again when a run changes, at most once a second: every tool call of any agent changes one.
      */
     fun observeList(context: Context, orbit: OrbitProfile, limit: Int, source: Source): Flow<AgentList> = flow {
-        val database = AppDatabase.getDatabase(context)
-        val dao = database.subagentRunDao()
-        val owner = com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator.OWNER_TYPE
-        val reviewer = com.ai.assistance.operit.core.agent.AgentProfileRepository.PERMISSION_REVIEWER_ID
-        database.invalidationTracker.createFlow("subagent_runs", "orbit_runs", "orbit_task_chats", "orbit_tasks").conflate().collect {
-            val owners = OrbitPreferences.getInstance(context).current().chatOwners
-            // Background runs an Orbit used before this one left behind.
-            val skipped = dao.getTaskRunChatIds().filter { chat -> owners[chat]?.let { it != orbit.id } == true }
-                .joinToString(",")
-            val rows = dao.getAgentRows(orbit.talkChatIds, orbit.id, skipped, owner, reviewer, source.background, limit)
-            val counts = dao.countAgentRows(orbit.talkChatIds, orbit.id, skipped, owner, reviewer, source.background)
+        val dao = AppDatabase.getDatabase(context).subagentRunDao()
+        changes(context).collect {
+            val skipped = leftBehind(context, orbit)
+            val rows = dao.getAgentRows(orbit.talkChatIds, orbit.id, skipped, OWNER, REVIEWER, source.background, limit)
+            val counts = dao.countAgentRows(orbit.talkChatIds, orbit.id, skipped, OWNER, REVIEWER, source.background)
             emit(AgentList(rows, maxOf(counts.total, rows.size), counts.live, limit, source))
             delay(1_000)
         }
     }.flowOn(Dispatchers.IO)
+
+    private const val OWNER = com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator.OWNER_TYPE
+    private const val REVIEWER = com.ai.assistance.operit.core.agent.AgentProfileRepository.PERMISSION_REVIEWER_ID
+
+    /** Once at first, then whenever an agent, a background run or one of the tables [also] may have changed. */
+    fun changes(context: Context, vararg also: String): Flow<Set<String>> = AppDatabase.getDatabase(context).invalidationTracker
+        .createFlow("subagent_runs", "orbit_runs", "orbit_task_chats", "orbit_tasks", *also).conflate()
+
+    /** The chats of background runs an Orbit used before [orbit] left behind, as the queries take them. */
+    private suspend fun leftBehind(context: Context, orbit: OrbitProfile): String {
+        val owners = OrbitPreferences.getInstance(context).current().chatOwners
+        return AppDatabase.getDatabase(context).subagentRunDao().getTaskRunChatIds()
+            .filter { chat -> owners[chat]?.let { it != orbit.id } == true }.joinToString(",")
+    }
+
+    /**
+     * The first [limit] agents of the list page, background runs left out, and the latest [reviewLimit]
+     * automatic permission reviews of what Orbit's chats, those runs and those agents did.
+     */
+    suspend fun agentsAndReviews(context: Context, orbit: OrbitProfile, limit: Int, reviewLimit: Int):
+        Pair<List<OrbitAgentRow>, List<OrbitAgentRow>> = withContext(Dispatchers.IO) {
+        val dao = AppDatabase.getDatabase(context).subagentRunDao()
+        val skipped = leftBehind(context, orbit)
+        dao.getAgentRows(orbit.talkChatIds, orbit.id, skipped, OWNER, REVIEWER, null, limit, runs = false) to
+            dao.getReviewRows(orbit.talkChatIds, skipped, OWNER, REVIEWER, reviewLimit)
+    }
 
     /** Who sent an agent, for its record. */
     data class Origin(
@@ -502,17 +522,6 @@ internal object OrbitSubagents {
         }
 
     private const val MAX_DEPTH = 6
-
-    /** The automatic permission reviews run for [chatIds], newest first, at most [limit]. */
-    suspend fun reviewsUnder(context: Context, chatIds: List<String>, limit: Int = 50): List<SubagentRunEntity> =
-        withContext(Dispatchers.IO) {
-            val dao = AppDatabase.getDatabase(context).subagentRunDao()
-            chatIds.distinct().flatMap { parent ->
-                dao.getSummariesByParentChatId(parent).filter {
-                    it.agentProfileId == com.ai.assistance.operit.core.agent.AgentProfileRepository.PERMISSION_REVIEWER_ID
-                }
-            }.sortedByDescending { it.createdAt }.take(limit)
-        }
 
     /** The words of an agent message (a task handed over) without its envelope. */
     fun payload(content: String): String =
