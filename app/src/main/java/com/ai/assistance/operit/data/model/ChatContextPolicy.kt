@@ -55,7 +55,8 @@ data class ResolvedChatContext(
 
 /**
  * [model] is the model the chat sends to; without it only a configuration listing a single model
- * is held to that model's window.
+ * is held to that model's window and compaction threshold. A threshold the chat sets itself comes
+ * before the model's, and neither goes past the room the budget leaves.
  */
 fun resolveChatContext(
     policy: ChatContextPolicy,
@@ -73,5 +74,5 @@ fun resolveChatContext(
         config.effectiveMaxTokens(model) / 1024f else window * 0.1f
     val automatic = min(window * 0.9f, (window - outputReserve).coerceAtLeast(window * 0.1f))
     return ResolvedChatContext(policy, capacity, window,
-        min(policy.compactAtK ?: automatic, automatic))
+        min(policy.compactAtK ?: config.compactAtKFor(model) ?: automatic, automatic))
 }

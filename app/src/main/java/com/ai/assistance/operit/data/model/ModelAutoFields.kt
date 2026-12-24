@@ -1,15 +1,16 @@
 package com.ai.assistance.operit.data.model
 
 /**
- * The per-model fields the model settings page edits and automatic matching fills in. The page
- * saves only what it changed itself, so matching done meanwhile (in the background, by a tool or
- * when saving) is kept.
+ * The per-model fields the model settings page edits; automatic matching fills in all of them but
+ * [compactAtK]. The page saves only what it changed itself, so matching done meanwhile (in the
+ * background, by a tool or when saving) is kept.
  */
 data class ModelAutoFields(
     val protocols: Map<String, ModelProtocolSettings>,
     val capabilities: Map<String, ModelMultimodalCapabilities>,
     val limits: Map<String, ModelLimits>,
     val settled: Set<String>,
+    val compactAtK: Map<String, Float> = emptyMap(),
 ) {
     /**
      * These fields with the changes made from [base] to [mine] laid over them. Inputs and limits
@@ -33,6 +34,7 @@ data class ModelAutoFields(
             )
         },
         settled = settled + (mine.settled - base.settled) - (base.settled - mine.settled),
+        compactAtK = overlay(compactAtK, base.compactAtK, mine.compactAtK) { _, _, edited -> edited },
     )
 
     /** Whether [model]'s fields are the same here and in [other]. */
@@ -40,6 +42,7 @@ data class ModelAutoFields(
         protocols[model] == other.protocols[model] &&
             capabilities[model] == other.capabilities[model] &&
             limits[model] == other.limits[model] &&
+            compactAtK[model] == other.compactAtK[model] &&
             (model in settled) == (model in other.settled)
 
     /** Only the fields of [names]; a removed model's old values must not come back with it. */
@@ -50,6 +53,7 @@ data class ModelAutoFields(
             capabilities = capabilities.filterKeys { it in keep },
             limits = limits.filterKeys { it in keep },
             settled = settled.filterTo(mutableSetOf()) { it in keep },
+            compactAtK = compactAtK.filterKeys { it in keep },
         )
     }
 
@@ -62,6 +66,7 @@ data class ModelAutoFields(
                 capabilities = listed.associateWith(config::multimodalCapabilitiesForModel),
                 limits = config.modelLimits,
                 settled = config.settledModels(),
+                compactAtK = config.modelCompactAtK,
             ).only(listed)
         }
 
@@ -94,5 +99,6 @@ fun ModelConfigData.withAutoFields(fields: ModelAutoFields): ModelConfigData {
         modelMultimodalCapabilities = listed.associateWith { fields.capabilities[it] ?: ModelMultimodalCapabilities() },
         modelLimits = fields.limits.filterKeys { it in listedSet },
         settledCapabilityModels = fields.settled.filterTo(mutableSetOf()) { it in listedSet },
+        modelCompactAtK = fields.compactAtK.filterKeys { it in listedSet },
     )
 }

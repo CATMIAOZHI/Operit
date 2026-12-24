@@ -8913,6 +8913,13 @@
     <string name="model_limits_output">最长输出</string>
     <string name="model_limits_dialog_hint">1K = 1024 token。留空沿用聊天设置。</string>
     <string name="model_limits_invalid">请输入大于 0 的数字</string>
+    <string name="model_compact_title">自动压缩触发量</string>
+    <string name="model_compact_desc">用这个模型聊到这里时，自动把早先的内容压缩成摘要；聊天里单独设过的，以聊天为准</string>
+    <string name="model_compact_auto">自动</string>
+    <string name="model_compact_default">%1$sK（默认）</string>
+    <string name="model_compact_hint_default">1K = 1024 token。留空用默认的 %1$sK。聊天的上下文预算不够大时，会提前压缩。</string>
+    <string name="model_compact_hint_auto">1K = 1024 token。留空由软件按聊天的上下文预算决定。预算不够大时，会提前压缩。</string>
+    <string name="model_compact_invalid">请输入大于 0、不超过 1000000 的数字</string>
     <string name="model_catalog_readapt_kept">保留 %1$d 个模型的现有设置</string>
     <string name="model_catalog_readapt_failed">重新适配没成功</string>
     <string name="model_protocol_title">API 协议</string>
@@ -9148,14 +9155,14 @@
     <string name="chat_context_budget_hint">例如 300K、400K、500K。实际使用不超过模型容量。</string>
     <string name="chat_context_max_hint">开启后跟随当前模型的最大容量；关闭后可以自己设定预算。</string>
     <string name="chat_context_compact_at">自动压缩触发量（可选）</string>
-    <string name="chat_context_compact_hint">留空由软件决定；如填 300K，则在接近该值时整理。软件会预留回复空间，必要时提前整理。</string>
+    <string name="chat_context_compact_hint">留空按模型的设置，模型没设就由软件决定；如填 300K，则在接近该值时整理。软件会预留回复空间，必要时提前整理。</string>
     <string name="chat_context_current">当前对话上下文</string>
     <string name="chat_context_capacity">当前模型上限：%1$sK</string>
     <string name="chat_context_model_hint">填写接口支持的上下文上限。同一配置中的模型共用此值；对话预算在聊天中单独调整。</string>
     <string name="chat_context_defaults">新对话默认设置</string>
     <string name="chat_context_advanced">总结格式设置</string>
     <string name="chat_context_auto_compact">自动压缩上下文</string>
-    <string name="chat_context_auto_compact_hint">默认开启，接近预算时自动总结较早内容。关闭后，长对话可能超出模型容量。</string>
+    <string name="chat_context_auto_compact_hint">默认开启，达到触发量时自动总结较早内容。关闭后，长对话可能超出模型容量。</string>
     <string name="chat_context_saved">已保存，下次请求生效</string>
     <string name="chat_context_save_failed">上下文设置保存失败，请重试</string>
     <string name="chat_shortcuts">聊天指令 · 点击执行，发送仍是普通消息</string>

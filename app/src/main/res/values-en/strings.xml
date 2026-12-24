@@ -8938,6 +8938,13 @@
     <string name="model_limits_output">Longest reply</string>
     <string name="model_limits_dialog_hint">1K = 1024 tokens. Leave empty to follow the chat settings.</string>
     <string name="model_limits_invalid">Enter a number above 0</string>
+    <string name="model_compact_title">Auto-compaction threshold</string>
+    <string name="model_compact_desc">Chats with this model summarize earlier messages on reaching this size; a threshold set in a chat comes first</string>
+    <string name="model_compact_auto">Automatic</string>
+    <string name="model_compact_default">%1$sK (default)</string>
+    <string name="model_compact_hint_default">1K = 1024 tokens. Leave empty for the default, %1$sK. Compaction starts earlier when the chat\'s context budget is too small for it.</string>
+    <string name="model_compact_hint_auto">1K = 1024 tokens. Leave empty to let the app decide from the chat\'s context budget. Compaction starts earlier when that budget is too small for the number set.</string>
+    <string name="model_compact_invalid">Enter a number above 0, up to 1000000</string>
     <string name="model_catalog_readapt_kept">kept as set: %1$d</string>
     <string name="model_catalog_readapt_failed">Re-matching failed</string>
     <string name="model_protocol_title">API Protocol</string>
@@ -9175,14 +9182,14 @@
     <string name="chat_context_budget_hint">For example 300K, 400K or 500K. Actual usage is capped by model capacity.</string>
     <string name="chat_context_max_hint">Follows the current model\'s full capacity. Turn it off to set your own budget.</string>
     <string name="chat_context_compact_at">Auto-compaction threshold (optional)</string>
-    <string name="chat_context_compact_hint">Leave blank for automatic management, or enter 300K. Space is reserved for replies; compaction may occur earlier.</string>
+    <string name="chat_context_compact_hint">Leave blank to use the model\'s setting, or automatic management if it has none; or enter 300K. Space is reserved for replies; compaction may occur earlier.</string>
     <string name="chat_context_current">Current conversation context</string>
     <string name="chat_context_capacity">Current model capacity: %1$sK</string>
     <string name="chat_context_model_hint">Enter the API context capacity. Models in this configuration share it; conversation budgets are adjusted separately in chat.</string>
     <string name="chat_context_defaults">Defaults for new conversations</string>
     <string name="chat_context_advanced">Summary format</string>
     <string name="chat_context_auto_compact">Automatically compact context</string>
-    <string name="chat_context_auto_compact_hint">On by default. Summarizes earlier content near the budget. When off, long chats may exceed model capacity.</string>
+    <string name="chat_context_auto_compact_hint">On by default. Summarizes earlier messages at the compaction threshold. When off, long chats may exceed model capacity.</string>
     <string name="chat_context_saved">Saved. Applies to the next request.</string>
     <string name="chat_context_save_failed">Could not save context settings. Please retry.</string>
     <string name="chat_shortcuts">Chat shortcuts · Click to run; Send sends ordinary text</string>
