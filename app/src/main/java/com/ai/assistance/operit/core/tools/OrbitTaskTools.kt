@@ -13,7 +13,8 @@ internal object OrbitTaskTools {
         name = NAME,
         description = "安排当前 Orbit 以后继续处理的事情。到点时默认在安排它的聊天里叫醒你本人处理；也可以交给后台子代理做完再把结果交回给你。可暂停、取消、查询执行记录或根据用户答复继续。",
         parametersStructured = listOf(
-            ToolParameterSchema("action", description = "create/list/detail/update/pause/resume/cancel/run/dry_run/pending（列出在等用户答复、等核实、或最近一次运行失败的任务；waiting_for 是在等什么或失败原因，unverified_actions 是还没核实结果的操作）"),
+            ToolParameterSchema("action", description = "create/list/detail/update/pause/resume/cancel/run/dry_run/pending（列出在等用户答复、等核实、或最近一次运行失败的任务；waiting_for 是在等什么或失败原因，unverified_actions 是还没核实结果的操作）" +
+                "/runs（后台子代理的运行记录，从新到旧；填 task_id 只看那个任务）/run_detail（一次运行的来龙去脉：怎么开始的、当时的说明、它和它派的子代理做了什么、交回了什么；要 run_id）/message（给正在跑的后台运行带话；要 message，加 run_id 或 task_id）"),
             ToolParameterSchema("kind", description = "ASSIST（默认；填了 watch 或 script 时默认 WATCH）：使用现有工具推进事情；URL_CHANGE：网页变化预检查；WATCH：盯通知、短信、日历、阅读或脚本；GEOFENCE：进入/离开地点时唤醒，需 location", required = false),
             ToolParameterSchema("location", description = "GEOFENCE 地点 JSON：{\"name\":\"家\",\"latitude\":31.2,\"longitude\":121.4,\"radius\":200,\"transition\":\"ENTER\"}。坐标用 WGS84，不直接用地图 GCJ02/BD09。或用 {\"name\":\"家\",\"current\":true,\"radius\":200,\"transition\":\"EXIT\"} 取当前位置。radius 100-10000米，默认200；ENTER进入/EXIT离开。ONCE一次（默认）/INTERVAL每次，不填 run_at；update 传完整 location。创建或恢复时人已在地点内只算起点，不算到达。后台监测需要精准位置和始终允许定位", required = false),
             ToolParameterSchema("watch", description = "WATCH 必填：notifications（建任务以后、每次上次检查以后新来的通知，用户已经划掉的也算；没有新的不叫醒你，notify_policy=ALWAYS 时除外）或 notifications:包名,包名（包名不确定先用 orbit_device notifications.apps 查），后面可加 ?match=词 只看含这些词的（空格=都要有，|=任一个，如 notifications:com.tencent.mm?match=快递|取件码），&skip=词 去掉含其中任一个词的（只用 skip 时写 ?skip=广告|推广）；只有命中的通知会交给你，只盯某件事时尽量加 match；sms 或 sms:发件人；calendar 或 calendar:天数（1-30，默认7）；reading（跟着正开着的书）或 reading@ 接 orbit_reading where/books 返回的 book_id 原样照抄（只管这一本，同时读几本就每本一个，如 reading@https://www.example.com/book/123）；章数写在 @ 前，如 reading:30 或 reading:30@https://www.example.com/book/123（阅读 App 伴读，默认提前准备 20 章段评，少于一半时叫醒你补满，2-50，见 docs/reading.md）；script（同时填 script）", required = false),
@@ -33,7 +34,9 @@ internal object OrbitTaskTools {
             ToolParameterSchema("trigger_task_id", description = "EVENT 必填：成功后触发本任务的同 Orbit 任务编号", required = false),
             ToolParameterSchema("source_artifact_version_id", description = "可选，继续修改的成果版本编号，由 orbit_artifact 获取", required = false),
             ToolParameterSchema("task_id", description = "list 返回的 task_id；detail/update/pause/resume/cancel/run/dry_run 必填", required = false),
-            ToolParameterSchema("cursor", description = "list/pending 翻页：上次返回的 next_cursor；不填从头看", required = false),
+            ToolParameterSchema("cursor", description = "list/pending/runs 翻页：上次返回的 next_cursor；不填从头看", required = false),
+            ToolParameterSchema("run_id", description = "run_detail 必填，message 可用：runs 返回的 run_id", required = false),
+            ToolParameterSchema("message", description = "message 必填：要告诉后台运行的话，如补充要求、改方向，最多4000字符", required = false),
             ToolParameterSchema("user_note", description = "resume：用户对待办问题的答复，最多4000字符；仅转达实际答复，不代替用户授权", required = false),
             ToolParameterSchema("request_id", description = "resume 等用户回复的任务时必填：pending 给的 request_id；任务已经不在等这个问题就不会动它", required = false),
             ToolParameterSchema("title", description = "create 必填、update 可改：任务名称，最多80字符", required = false),
@@ -74,6 +77,8 @@ internal object OrbitTaskTools {
             "对不上、或有几个任务都可能，就先问用户是在答哪一个。check_first=verify 要用户先到任务详情核对操作结果，check_first=open_page 要用户在任务详情里打开页面处理，这两种都不能直接 resume。" +
             "中断过的操作先看 detail 核实，不能盲目重做。" +
             "子代理的工具过程保存在执行记录，它的结果先交给你，由你在任务现在所在的聊天（默认是安排它的聊天，可用 chat_id 换）里告诉用户。" +
+            "用户问后台做了什么、为什么这么做，先用 runs 找到那次运行，再用 run_detail 看它真正做过的事，不要凭结果猜。" +
+            "后台还在跑时用户补充或改主意，用 message 带话给它，不用取消重来；它看完在结果里回答，不会直接回话。" +
             "用户说“有某某消息/短信/日程变化就告诉我”时用 WATCH+INTERVAL+notify_policy=CHANGES，间隔按急不急定（最少15分钟）。" +
             "通知、短信、日历需要用户在系统设置里给 Orbit 对应权限，没给时任务会记下原因并提醒用户一次。" +
             "现成来源不够时写一个只读的小脚本（比如 GET 公开接口、看文件），sh 或 python 都行，每轮用 silent 或 wake 给出理由和 JSON 对象。" +
@@ -97,6 +102,8 @@ internal object OrbitTaskTools {
         // For create, an optional field sent empty counts as left out (update sorts its own fields).
         val arguments = if (action == "create") raw.filterValues { it.isNotBlank() } else raw
         val payload = when (action) {
+            in OrbitTaskRunTools.ACTIONS ->
+                OrbitTaskRunTools.execute(context, orbit, repository, action, arguments, runtime?.callerChatId)
             "create" -> {
                 // watch or script without kind would otherwise quietly become a one-off ASSIST task.
                 val kind = arguments["kind"]
@@ -393,7 +400,8 @@ internal object OrbitTaskTools {
         return ToolResult(NAME, true, StringResultData(payload.toString()), orbitTaskChanged = saved && changed)
     }
 
-    private val ACTIONS = listOf("create", "list", "detail", "update", "pause", "resume", "cancel", "run", "dry_run", "pending")
+    private val ACTIONS = listOf("create", "list", "detail", "update", "pause", "resume", "cancel", "run", "dry_run", "pending") +
+        OrbitTaskRunTools.ACTIONS
     /** The pieces' new text, whose empty value means something: the piece is deleted. */
     private val PIECE_NEW = setOf("instruction_new", "script_new")
     /** The pieces' old text, which may be only spaces or line breaks. */

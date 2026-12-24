@@ -76,35 +76,64 @@ private data class ProcessRecord(
     val delivery: com.ai.assistance.operit.data.model.OrbitDeliveryEntity? = null,
     /** Whether [delivery] was read: until then "no draft" is not known yet. */
     val deliveryKnown: Boolean = false,
+    /** Who set it going; null for Orbit's own turns. */
+    val origin: OrbitWorkOrigin? = null,
 )
+
+/** A record page: the [process] it was opened on, and the records opened from there, up or down, in order. */
+internal class OrbitProcessTrail(val process: OrbitProcess) {
+    var opened by mutableStateOf(emptyList<OrbitProcess>())
+}
 
 /**
  * The full record of one piece of Orbit's work: what it was asked, how it thought, which tools it
  * called and what they returned, then each subagent it started (Muse's MAIN / SUBAGENT 01). Read
- * only; the chat itself shows only what was said. A subagent's whole record opens over this one.
+ * only; the chat itself shows only what was said. A subagent's whole record opens over this one, and
+ * so does the record of whatever sent this work, up to the chat turn or background run it began in.
  */
 @Composable
 internal fun OrbitProcessPage(
-    process: OrbitProcess,
+    /** Kept by whoever shows the page, so a page opened over it does not lose the way back. */
+    trail: OrbitProcessTrail,
     onBack: () -> Unit,
     onOpenTask: ((String) -> Unit)?,
     developer: Boolean = false,
 ) {
-    var opened by remember(process) { mutableStateOf(listOf<OrbitProcess.Subagent>()) }
+    val process = trail.process
+    // Going up to a record already open below goes back to it, so up and down never pile pages up.
+    val open: (OrbitProcess) -> Unit = { next ->
+        val opened = trail.opened
+        val at = opened.indexOfFirst { it.recordKey == next.recordKey }
+        trail.opened = when {
+            process.recordKey == next.recordKey -> emptyList()
+            at >= 0 -> opened.take(at + 1)
+            else -> opened + next
+        }
+    }
     OrbitPushHost(
-        entries = opened,
-        onPop = { opened = opened.dropLast(1) },
+        entries = trail.opened,
+        onPop = { trail.opened = trail.opened.dropLast(1) },
         modifier = Modifier.background(MaterialTheme.colorScheme.background),
-        base = { ProcessRecordPage(process, onBack, onOpenTask, developer) { opened = opened + it } },
+        base = { ProcessRecordPage(process, onBack, onOpenTask, developer, open) },
     ) { sub ->
         ProcessRecordPage(
             sub,
             // Leaves only while it is on top, so a late tap cannot pop another page.
-            onBack = { if (opened.lastOrNull() == sub) opened = opened.dropLast(1) },
-            onOpenTask = null,
+            onBack = { if (trail.opened.lastOrNull() == sub) trail.opened = trail.opened.dropLast(1) },
+            onOpenTask = onOpenTask,
             developer = developer,
-        ) { opened = opened + it }
+            onOpen = open,
+        )
     }
+}
+
+/** What makes two of these the same record: its hidden chat, or the turn's place in its chat. */
+private val OrbitProcess.recordKey: String get() = when (this) {
+    is OrbitProcess.ChatTurn -> "$chatId:${timestamps.minOrNull()}"
+    is OrbitProcess.LiveTurn -> "$chatId:$since"
+    is OrbitProcess.TaskRun -> chatId
+    is OrbitProcess.Subagent -> chatId
+    is OrbitProcess.Learning -> chatId
 }
 
 @Composable
@@ -113,7 +142,7 @@ private fun ProcessRecordPage(
     onBack: () -> Unit,
     onOpenTask: ((String) -> Unit)?,
     developer: Boolean,
-    onOpenSubagent: (OrbitProcess.Subagent) -> Unit,
+    onOpen: (OrbitProcess) -> Unit,
 ) {
     val context = LocalContext.current
     val subagentCache = remember(process) { OrbitSubagents.Cache() }
@@ -133,7 +162,7 @@ private fun ProcessRecordPage(
         var lastRun: com.ai.assistance.operit.data.model.OrbitRunEntity? = null
         suspend fun selfRunning(): Boolean = try {
             when (process) {
-                is OrbitProcess.TaskRun -> taskRun(context, process.runId).also { lastRun = it }?.state == "RUNNING"
+                is OrbitProcess.TaskRun -> taskRun(context, process).also { lastRun = it }?.state == "RUNNING"
                 is OrbitProcess.Learning -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     com.ai.assistance.operit.data.preferences.MemoryExtractionLogRepository(context, process.spaceId)
                         .list().firstOrNull { it.id == process.logId }?.status == "running"
@@ -175,17 +204,18 @@ private fun ProcessRecordPage(
                 val steps = if (readMessages || value == null) OrbitSubagents.workSteps(messages, stepCache) else value!!.steps
                 // Its result changes only while it runs.
                 val run = if (readMessages || value == null) (process as? OrbitProcess.TaskRun)?.let {
-                    lastRun ?: taskRun(context, it.runId)
+                    lastRun ?: taskRun(context, it)
                 } else value!!.run
                 lastRun = null
+                val origin = if (readMessages || value == null) OrbitWorkOrigin.read(context, process, value?.origin) else value!!.origin
                 ProcessRecord(messages, failed = false, running = running || subagents.any { it.busyHere }, subagents,
-                    steps, run)
+                    steps, run, origin = origin)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 com.ai.assistance.operit.util.AppLogger.w("OrbitProcess", "Could not load a process: ${e.message}")
                 ProcessRecord(value?.messages.orEmpty(), failed = value == null, running = running, value?.subagents.orEmpty(),
-                    value?.steps.orEmpty(), value?.run)
+                    value?.steps.orEmpty(), value?.run, origin = value?.origin)
             }
             if (value?.running != true) break
             delay(5_000)
@@ -230,7 +260,11 @@ private fun ProcessRecordPage(
                     }
                 }
             }
-            val current = record?.copy(delivery = delivery.second, deliveryKnown = delivery.first)
+            // An earlier try left no draft: the one of its run is from the try that finished.
+            val current = record?.let { read ->
+                if (process is OrbitProcess.TaskRun && read.run?.generation?.let { it != process.generation } == true) read
+                else read.copy(delivery = delivery.second, deliveryKnown = delivery.first)
+            }
             if (current?.running == true) {
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -259,7 +293,7 @@ private fun ProcessRecordPage(
                     val host = remember(process, subagents) {
                         processChatId(process)?.let { parent ->
                             SubagentChatHost(parent) { child ->
-                                onOpenSubagent(
+                                onOpen(
                                     subagents.firstOrNull { it.run.childChatId == child }?.process()
                                         ?: OrbitProcess.Subagent(child, "", "", process.time)
                                 )
@@ -269,7 +303,7 @@ private fun ProcessRecordPage(
                     CompositionLocalProvider(LocalSubagentChatHost provides host) {
                         ProcessMessages(current, developer,
                             assigned = process is OrbitProcess.Subagent, chatId = processChatId(process),
-                            onOpenSubagent = onOpenSubagent)
+                            onOpen = onOpen, onOpenTask = onOpenTask)
                     }
                 }
             }
@@ -278,8 +312,8 @@ private fun ProcessRecordPage(
 }
 
 /** A background run's saved result; a missing one reads as none. */
-private suspend fun taskRun(context: android.content.Context, runId: String): com.ai.assistance.operit.data.model.OrbitRunEntity? = try {
-    OrbitTaskRepository(context).dao.run(runId)
+private suspend fun taskRun(context: android.content.Context, process: OrbitProcess.TaskRun): OrbitRunEntity? = try {
+    OrbitTaskRepository(context).dao.run(process.runId)?.asOf(process)
 } catch (e: CancellationException) {
     throw e
 } catch (e: Exception) {
@@ -303,7 +337,8 @@ private fun ProcessMessages(
     assigned: Boolean,
     /** The chat these messages are in: a card here keeps the values chosen in the chat. */
     chatId: String?,
-    onOpenSubagent: (OrbitProcess.Subagent) -> Unit,
+    onOpen: (OrbitProcess) -> Unit,
+    onOpenTask: ((String) -> Unit)?,
 ) {
     val messages = record.messages
     var allSteps by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -321,11 +356,17 @@ private fun ProcessMessages(
                 // First, in plain words, what came of it and what it did; the full record follows.
                 val summary = hasSummary(record)
                 if (hasResult(record)) item(key = "result") { RunResult(record.run!!, record.delivery, record.deliveryKnown) }
+                record.origin?.let { origin ->
+                    item(key = "origin") {
+                        OrbitOriginCard(origin, messages.lastOrNull { it.sender == "ai" && it.modelName.isNotBlank() }?.modelName.orEmpty(),
+                            record.delivery, onOpen, onOpenTask)
+                    }
+                }
                 val steps = record.steps
                 if (steps.isNotEmpty()) {
                     item(key = "steps-title") {
                         SectionTitle(stringResource(R.string.orbit_process_steps_title, steps.size),
-                            if (hasResult(record)) Modifier.padding(top = 8.dp) else Modifier)
+                            if (hasResult(record) || record.origin != null) Modifier.padding(top = 8.dp) else Modifier)
                     }
                     // One row per item, so a long list unfolds without laying out every row at once.
                     val shown = if (allSteps || steps.size <= FOLDED_STEPS) steps else steps.take(FOLDED_STEPS)
@@ -400,7 +441,7 @@ private fun ProcessMessages(
                     item(key = "sub-title:${sub.run.id}") {
                         SectionTitle(stringResource(R.string.orbit_process_subagent, index + 1), Modifier.padding(top = 12.dp))
                     }
-                    item(key = "sub:${sub.run.id}") { SubagentCard(sub) { onOpenSubagent(sub.process()) } }
+                    item(key = "sub:${sub.run.id}") { SubagentCard(sub) { onOpen(sub.process()) } }
                 }
             }
         }
@@ -634,11 +675,14 @@ private fun SubagentStatus(sub: OrbitSubagentRecord) {
 private fun AgentsSaid(message: ChatMessage) {
     val context = LocalContext.current
     val mail = remember(message.content, message.roleName) { collaborationDisplayMessages(message.content, message.roleName) }
+    val orbit = com.ai.assistance.operit.ui.features.chat.components.currentOrbitName()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         mail.forEach { said ->
             YouSaid(
                 if (said.kind == "STATUS") collaborationReportedStatusText(context, said.body) else said.body,
-                "${said.sender.substringAfterLast('/')} · ${stringResource(collaborationKindLabelRes(said.kind))}",
+                if (said.sender == com.ai.assistance.operit.features.orbit.OrbitTaskRunner.CHAT_SENDER)
+                    stringResource(R.string.orbit_process_orbit_said, orbit)
+                else "${said.sender.substringAfterLast('/')} · ${stringResource(collaborationKindLabelRes(said.kind))}",
             )
         }
     }

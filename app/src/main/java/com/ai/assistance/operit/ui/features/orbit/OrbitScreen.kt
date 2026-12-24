@@ -649,8 +649,15 @@ private fun OrbitChatPage(
         orbit.id,
         open = stack.any { it == OrbitSubPage.VAULT || it == OrbitSubPage.TOTP || it == OrbitSubPage.VAULT_ENTRY },
     )
-    // Not saved across process death; the page then just closes back to the profile.
-    var openProcess by remember(orbit.id) { mutableStateOf<OrbitProcess?>(null) }
+    // The record each PROCESS page shows, by its place in the stack: a record leads to its task and that
+    // to another record. Not saved across process death; the page then just closes back to the profile.
+    val openRecords = remember(orbit.id) { androidx.compose.runtime.mutableStateMapOf<Int, OrbitProcessTrail>() }
+    fun showProcess(process: OrbitProcess) {
+        openRecords[stack.size] = OrbitProcessTrail(process)
+        push(OrbitSubPage.PROCESS)
+    }
+    // The task a TASK page opened from a record shows, by its place too; others show openTaskId.
+    var recordTasks by rememberSaveable(orbit.id) { mutableStateOf(emptyMap<Int, String>()) }
     // Which of Orbit's chats is shown: the main chat or a side chat, at first the one shown last.
     // A deleted side chat falls back to main.
     var talkChatId by rememberSaveable(orbit.id) {
@@ -1280,24 +1287,28 @@ private fun OrbitChatPage(
             OrbitSubPage.KEY_USE -> OrbitKeyUsePage(orbit, onBack = back)
             OrbitSubPage.APPROVAL_RECORDS -> OrbitApprovalRecordsPage(orbit, onBack = back)
             OrbitSubPage.AGENTS -> OrbitAgentsPage(orbit, onBack = back,
-                onOpen = { openProcess = it; push(OrbitSubPage.PROCESS) })
+                onOpen = ::showProcess)
             OrbitSubPage.FILES -> OrbitFilesPage(orbit.id, onBack = back, onDraft = ::draftToChat)
             // No id opens the grouped list of every task.
             OrbitSubPage.TASK -> key(tasksReset) {
-                OrbitTasksPage(orbit.id, onBack = back, initialTaskId = openTaskId,
-                    openSystem = openSystemTasks, onDraft = ::draftToChat,
-                    onOpenProcess = { openProcess = it; push(OrbitSubPage.PROCESS) })
+                // Only a record opens a task over another page.
+                val fromRecord = recordTasks[LocalOrbitPushLevel.current].takeIf { LocalOrbitPushLevel.current > 0 }
+                OrbitTasksPage(orbit.id, onBack = back, initialTaskId = fromRecord ?: openTaskId,
+                    openSystem = fromRecord == null && openSystemTasks, onDraft = ::draftToChat,
+                    onOpenProcess = ::showProcess)
             }
             OrbitSubPage.PROCESS -> {
-                val process = openProcess
-                if (process != null) {
-                    OrbitProcessPage(process, onBack = back, onOpenTask = { taskId ->
-                        openTaskId = taskId
-                        openSystemTasks = false
+                val level = LocalOrbitPushLevel.current
+                val trail = openRecords[level]
+                if (trail != null) {
+                    OrbitProcessPage(trail, onBack = back, onOpenTask = { taskId ->
+                        recordTasks = recordTasks + (stack.size to taskId)
                         push(OrbitSubPage.TASK)
                     }, developer = settings.developerMode)
                 } else {
-                    LaunchedEffect(Unit) { pop() }
+                    // Under a task restored over it, it waits for its turn to close.
+                    val onTop = level == stack.lastIndex
+                    LaunchedEffect(onTop) { if (onTop) pop() }
                 }
             }
             OrbitSubPage.MEMORY_LIBRARY -> {
@@ -1587,7 +1598,7 @@ private fun OrbitChatPage(
                             itemId = widgetItem,
                             onRootShown = { widgetRoot = null; widgetItem = null },
                             contentLayer = Modifier.orbitDismissLayer(tabBack),
-                            onOpenProcess = { openProcess = it; push(OrbitSubPage.PROCESS) },
+                            onOpenProcess = ::showProcess,
                             onDraft = { text ->
                                 // The prompt waits in the main chat's input box for the user to finish.
                                 draftToOrbit(context, orbit, text)
@@ -1742,10 +1753,7 @@ private fun OrbitChatPage(
                             openSystemTasks = true
                             push(OrbitSubPage.TASK)
                         },
-                        onOpenProcess = {
-                            openProcess = it
-                            push(OrbitSubPage.PROCESS)
-                        },
+                        onOpenProcess = ::showProcess,
                         onOpenAgents = { push(OrbitSubPage.AGENTS) },
                         onOpenKeyUse = { push(OrbitSubPage.KEY_USE) },
                         onOpenApprovalRecords = { push(OrbitSubPage.APPROVAL_RECORDS) },

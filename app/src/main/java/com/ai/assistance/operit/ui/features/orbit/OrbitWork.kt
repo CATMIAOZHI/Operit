@@ -8,6 +8,8 @@ import com.ai.assistance.operit.services.core.isAgentInputCard
 import com.ai.assistance.operit.ui.features.chat.components.OrbitSpeech
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Where a row of Orbit's activity list leads: the record of one piece of work, read only.
@@ -241,6 +243,26 @@ internal object OrbitWork {
             val key = rows[at].sentAt
             if (key > 0) rows.indexOfFirst { it.sender == "ai" && it.sentAt == key } else at
         } ?: rows.size
+        val started = startOf(manager, chatId, rows, firstStep, attachmentOnly, reactionTitle, scheduledTitle) ?: return null
+        return OrbitProcess.LiveTurn(chatId, started.since, started.title.ifBlank { working }, started.at)
+            // Kept even before the first reply row (time 0): an answer written between two reads
+            // still finds this turn here.
+            .also { liveCache[chatId] = current to it }
+    }
+
+    /** Where a turn's rows begin, and the message or hidden notice that started it with its time. */
+    private class Started(val since: Long, val title: String, val at: Long)
+
+    /** The start of the turn whose first reply row is at [firstStep] of [rows] (past their end when it has none yet). */
+    private suspend fun startOf(
+        manager: ChatHistoryManager,
+        chatId: String,
+        rows: List<com.ai.assistance.operit.data.model.ChatMessageProcessMetadata>,
+        firstStep: Int,
+        attachmentOnly: String,
+        reactionTitle: String,
+        scheduledTitle: String,
+    ): Started? {
         var asked: Int? = null
         var hidden: Int? = null
         var i = firstStep - 1
@@ -260,12 +282,37 @@ internal object OrbitWork {
             manager.loadChatMessagesByTimestamps(chatId, listOf(rows[at].timestamp)).firstOrNull()?.content?.let { content ->
                 if (at == hidden) noticeTitle(content, reactionTitle, scheduledTitle) else userLine(content, attachmentOnly)
             }
-        }.orEmpty().ifBlank { working }
-        return OrbitProcess.LiveTurn(chatId, since, title, start?.let { rows[it].timestamp } ?: since)
-            // Kept even before the first reply row (time 0): an answer written between two reads
-            // still finds this turn here.
-            .also { liveCache[chatId] = current to it }
+        }.orEmpty()
+        return Started(since, title, start?.let { rows[it].timestamp } ?: since)
     }
+
+    /**
+     * The turn of [chatId] in which Orbit made the tool call [callId] at [time], going on or ended;
+     * null when the chat no longer holds it.
+     */
+    suspend fun turnWithCall(context: Context, chatId: String, callId: String, time: Long): OrbitProcess? = withContext(Dispatchers.Default) {
+        liveTurns(context, listOf(chatId)).firstOrNull { time >= it.since }?.let { return@withContext it }
+        val manager = ChatHistoryManager.getInstance(context)
+        val rows = manager.loadChatMessageProcessMetadataBefore(chatId, time + 1, LIVE_ROWS)
+        val step = rows.indexOfLast { it.sender == "ai" }.takeIf { it >= 0 } ?: return@withContext null
+        val key = rows[step].sentAt
+        val started = startOf(
+            manager, chatId, rows, if (key > 0) rows.indexOfFirst { it.sender == "ai" && it.sentAt == key } else step,
+            context.getString(com.ai.assistance.operit.R.string.orbit_user_sent_attachment),
+            context.getString(com.ai.assistance.operit.R.string.orbit_work_reaction_title),
+            context.getString(com.ai.assistance.operit.R.string.orbit_work_scheduled_title),
+        ) ?: return@withContext null
+        // Messages deleted since may leave another turn there. The call is nearly always in the last message
+        // written before it, and each may hold long results, so a few are read at a time from there back.
+        val made = rows.filter { it.sender == "ai" && it.timestamp >= started.since }.map { it.timestamp }.asReversed().chunked(3)
+            .any { some -> manager.loadChatMessagesByTimestamps(chatId, some).any { callId in it.content } }
+        if (!made) return@withContext null
+        val turn = turnRows(manager.loadChatMessageProcessMetadataBetween(chatId, started.since, time + TURN_SPAN_MS))
+        OrbitProcess.ChatTurn(chatId, turn.timestamps, started.title, started.at)
+    }
+
+    /** Longer than any turn goes on after a call. */
+    private const val TURN_SPAN_MS = 24 * 60 * 60_000L
 
     /** The finished answer that ends a turn; its other steps stay open or are in-between steps. */
     private fun isFinalStep(row: com.ai.assistance.operit.data.model.ChatMessageProcessMetadata): Boolean =
@@ -558,8 +605,10 @@ internal object OrbitWork {
             is OrbitProcess.ChatTurn -> manager.loadChatMessagesByTimestamps(process.chatId, process.timestamps)
                 // Developers also see the hidden notice ("it is time", a tapback) that started the turn.
                 .filter { raw || it.displayMode != com.ai.assistance.operit.data.model.ChatMessageDisplayMode.HIDDEN_PLACEHOLDER }
-            // The task's own instructions open the hidden chat; the work starts after them.
-            is OrbitProcess.TaskRun -> manager.loadChatMessages(process.chatId).filter { raw || it.sender != "user" }
+            // The task's own instructions open the hidden chat; the work starts after them. What its
+            // agents reported and Orbit told it meanwhile is part of the work.
+            is OrbitProcess.TaskRun -> manager.loadChatMessages(process.chatId)
+                .filter { raw || it.sender != "user" || it.displayMode.isCollaborationEvent }
             // The whole run, its instructions included: that is what an audit of it needs.
             is OrbitProcess.Learning -> manager.loadChatMessages(process.chatId)
             // The task it was handed opens the chat; the record shows it as what it was asked.
