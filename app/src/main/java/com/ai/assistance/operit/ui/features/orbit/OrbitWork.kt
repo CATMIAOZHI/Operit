@@ -380,8 +380,10 @@ internal object OrbitWork {
     private const val END_SLACK_MS = 60_000L
 
     /** A hidden notice named for the list: "you reacted 👍", "scheduled: …" and the like. */
-    private fun noticeTitle(content: String, reactionTitle: String, scheduledTitle: String): String? =
+    internal fun noticeTitle(content: String, reactionTitle: String, scheduledTitle: String): String? =
         com.ai.assistance.operit.features.orbit.OrbitReactionNotice.emojiOf(content)?.let { reactionTitle.format(it) }
+            // Before the scheduled ones: older notes from another chat carry their marker.
+            ?: com.ai.assistance.operit.features.orbit.OrbitChatNotice.titleOf(content)
             ?: com.ai.assistance.operit.features.orbit.OrbitWake.titleOf(content)?.let { scheduledTitle.format(it) }
             ?: com.ai.assistance.operit.features.orbit.OrbitVaultNotice.titleOf(content)
             ?: com.ai.assistance.operit.features.orbit.OrbitTaskBlock.titleOf(content)

@@ -33,7 +33,7 @@ import java.util.concurrent.ConcurrentHashMap
  * tells the user in its own words (or stays quiet).
  */
 object OrbitWake {
-    /** First line of every notice; it names the turn in the activity list. */
+    /** First line of a due task's or a background report's notice; the activity list shows it as scheduled. */
     const val MARKER = "[orbit-scheduled]"
     private val markerLine = Regex(Regex.escape(MARKER) + "[ \\t]*([^\\n]+)")
     private const val SOURCE_CHARS = 6000

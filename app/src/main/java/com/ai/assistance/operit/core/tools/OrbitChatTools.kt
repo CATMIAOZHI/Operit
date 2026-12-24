@@ -207,7 +207,7 @@ internal object OrbitChatTools {
                     val english = com.ai.assistance.operit.util.LocaleUtils.usesEnglishPrompt(context)
                     val fromTitle = if (caller == orbit.chatId) (if (english) "main chat" else "主聊天")
                         else orbit.sideChats.firstOrNull { it.chatId == caller }?.title ?: (if (english) "another chat" else "另一个聊天")
-                    val notice = sendNotice(english, fromTitle, text)
+                    val notice = com.ai.assistance.operit.features.orbit.OrbitChatNotice.text(english, fromTitle, text)
                     val app = context.applicationContext
                     val stillThere: suspend () -> Boolean = {
                         OrbitPreferences.getInstance(app).current().orbits.any { o ->
@@ -240,23 +240,6 @@ internal object OrbitChatTools {
             throw e
         } catch (e: Exception) {
             ToolResult(CHAT, false, StringResultData(""), error = e.message ?: e.toString())
-        }
-    }
-
-    /** The hidden note another chat's Orbit receives for a send. */
-    private fun sendNotice(english: Boolean, fromTitle: String, text: String): String {
-        val body = com.ai.assistance.operit.features.orbit.OrbitTaskRunner.fenced(text)
-        val marker = com.ai.assistance.operit.features.orbit.OrbitWake.MARKER
-        return if (english) buildString {
-            append("$marker Message from $fromTitle\n")
-            append("You wrote this in your chat \"$fromTitle\" for this chat. It is not from the user; they cannot see this note.\n")
-            append("Tell the user here, the way you normally talk. Do not mention hidden notes or that it came through a tool.\n")
-            append("BEGIN MESSAGE\n$body\nEND MESSAGE")
-        } else buildString {
-            append("$marker 来自「$fromTitle」的消息\n")
-            append("这是你在「$fromTitle」里留给这个聊天的话，不是用户发的，用户也看不到这段说明。\n")
-            append("现在在这个聊天里用你平常说话的方式告诉用户。不要提隐藏消息，也不要说是工具转过来的。\n")
-            append("BEGIN MESSAGE\n$body\nEND MESSAGE")
         }
     }
 
