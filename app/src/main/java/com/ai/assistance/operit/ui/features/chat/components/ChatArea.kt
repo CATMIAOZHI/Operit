@@ -2251,7 +2251,7 @@ private fun hasDisplayableMessageTimestamp(message: ChatMessage): Boolean {
 }
 
 /** Sub-minute spans stay compact; longer ones read as minutes and hours instead of a huge seconds count. */
-private fun formatCompactDuration(context: Context, durationMs: Long): String {
+internal fun formatCompactDuration(context: Context, durationMs: Long): String {
     if (durationMs <= 0L) return "0ms"
     if (durationMs < 1000L) return "${durationMs}ms"
     if (durationMs < 60_000L) {

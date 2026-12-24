@@ -285,7 +285,7 @@ internal fun OrbitMemoryLogPage(spaceId: String, logId: String, onBack: () -> Un
     val loaded = process
     val learning = loaded?.getOrNull()
     if (learning != null) {
-        OrbitProcessPage(learning, onBack = onBack, onOpenTask = null, developer = true)
+        OrbitProcessPage(remember(learning) { OrbitProcessTrail(learning) }, onBack = onBack, onOpenTask = null, developer = true)
         return
     }
     OrbitPageBack(onBack = onBack)

@@ -259,14 +259,19 @@ internal fun OrbitProfilePage(
         }
         }
     }
+    // How many of Orbit's own background runs are at work, by the same measure as the subagents page.
+    var liveRuns by remember(orbit.id) { mutableIntStateOf(0) }
     // Subagents still working; the work that sent them stays "going on" until they finish.
-    val liveAgents by produceState(emptyList<OrbitSubagents.LiveOwner>(), showingActivity, lifecycle) {
+    val liveAgents by produceState(emptyList<OrbitSubagents.LiveOwner>(), orbit.id, showingActivity, lifecycle) {
         if (!showingActivity) return@produceState
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
         while (showingActivity) {
             value = try {
                 OrbitSubagents.liveOwners(context)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { emptyList() }
+            liveRuns = try {
+                dao.countLiveBackgroundRuns(orbit.id)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { 0 }
             kotlinx.coroutines.delay(3_000)
         }
         }
@@ -363,7 +368,7 @@ internal fun OrbitProfilePage(
                     )
                 }
                 item(key = "agents") {
-                    val busy = remember(liveAgents, orbit.id) {
+                    val busy = liveRuns + remember(liveAgents, orbit.id) {
                         val owners = com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(context).snapshot
                         liveAgents.count { owners.ownerForChat(it.chatId)?.id == orbit.id }
                     }

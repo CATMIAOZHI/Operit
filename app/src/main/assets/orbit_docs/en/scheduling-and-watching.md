@@ -24,7 +24,7 @@ Do not promise a punctual reminder merely because task creation succeeded.
 
 ## Managing tasks
 
-`orbit_task` supports `create`, `list`, `detail`, `update`, `pause`, `resume`, `cancel`, `run`, `dry_run`, and `pending`.
+`orbit_task` supports `create`, `list`, `detail`, `update`, `pause`, `resume`, `cancel`, `run`, `dry_run`, `pending`, `runs`, `run_detail`, and `message`.
 Check existing tasks first to avoid duplicate reminders from repeated requests or retries.
 `list` returns summaries; use `detail` for complete instructions, recent observations, or failure details.
 
@@ -37,6 +37,15 @@ Do not interrupt important running work merely to change an unrelated title.
 A paused task can resume; identify the intended task before cancelling.
 Each Orbit can have at most 100 tasks under way at once (running, waiting for the user's answer, or waiting to be verified); paused tasks do not count, and `running` in `list` is the current number. When it is full, an ordinary create or resume that would add one is refused; a script task created paused and built-in tasks such as Feed and Ideas are not affected. When refused, ask the user which to pause or cancel, get below 100, then try again.
 Protected built-in tasks such as Feed and Ideas can have their timing or model adjusted, be paused or resumed, or be run on demand; do not cancel or repurpose them.
+
+## Seeing what the background did
+
+Every run by a background subagent is recorded: `runs` lists them newest first (give `task_id` for one task only), and `run_detail` shows how one run started, the instruction it was given, what it and the subagents it sent really did, what it handed back, and what you decided about it.
+For a draft handed to you, the item id is that run's `run_id`; when a draft is unclear or doubtful, check `run_detail` before telling the user.
+`message` passes words to the run going on now. `accepted=false` means that run has ended, is ending, or has not begun, and nothing reached it.
+The run reads the message at its next step and answers in the result it hands back; it does not reply directly, and a message cannot approve an action for the user.
+A task that wakes you in a chat has no background run; what it did is in that chat's messages.
+The user can look too: your profile → Tasks → “Subagents”, where the list can show background tasks only and each entry opens to its source, steps and full process.
 
 ## Scheduling
 
