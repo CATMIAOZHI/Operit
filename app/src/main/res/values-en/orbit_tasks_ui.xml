@@ -81,7 +81,6 @@
     <string name="orbit_agents_from_task">Background task “%1$s”</string>
     <string name="orbit_agents_asked_user">Stopped to ask you</string>
     <string name="orbit_agents_unconfirmed">Outcome unconfirmed</string>
-    <string name="orbit_process_orbit_said">%1$s said</string>
     <string name="orbit_origin_title">Where it came from</string>
     <string name="orbit_origin_sender">Sent by</string>
     <string name="orbit_origin_through">Through subagent</string>
@@ -98,4 +97,17 @@
     <string name="orbit_origin_by_answer">Went on after your answer</string>
     <string name="orbit_origin_after_task">After “%1$s” finished</string>
     <string name="orbit_origin_after_other">After another task finished</string>
+    <string name="orbit_said_task">Background task · %1$s</string>
+    <string name="orbit_said_by_app">Sent by the system</string>
+    <string name="orbit_said_app">System message</string>
+    <string name="orbit_said_main">Main agent</string>
+    <string name="orbit_said_original">View original</string>
+    <string name="orbit_said_original_hide">Hide original</string>
+    <string name="orbit_step_returned">What came back</string>
+    <string name="orbit_step_cut">Too long, so the middle is left out. Tap the tool in the record below to read it all.</string>
+    <string name="orbit_step_exit">Exit code %1$d</string>
+    <string name="orbit_step_terminal_wait">Waited for the command</string>
+    <string name="orbit_step_terminal_screen">Looked at the terminal</string>
+    <string name="orbit_step_terminal_input">Typed in the terminal</string>
+    <string name="orbit_step_terminal_cancel">Stopped the command</string>
 </resources>

@@ -10113,15 +10113,12 @@
     <string name="orbit_dev_regenerate">重新生成最后一轮</string>
     <string name="orbit_dev_no_question">找不到可以重新发送的提问</string>
     <string name="orbit_dev_regenerate_confirm">将删除最后一次提问之后的所有消息，并让 Orbit 重新回答。已执行的工具操作不会撤销。确定继续吗？</string>
-    <string name="orbit_dev_raw_user">用户</string>
-    <string name="orbit_dev_raw_ai">AI</string>
     <string name="orbit_dev_raw_hidden">聊天中隐藏 · %1$s</string>
     <string name="orbit_dev_mode_placeholder">系统通知</string>
     <string name="orbit_dev_mode_intermediate">中间回复</string>
     <string name="orbit_dev_mode_delivered">工具送达</string>
     <string name="orbit_dev_mode_subagent">子代理事件</string>
     <string name="orbit_dev_mode_other">其他</string>
-    <string name="orbit_dev_raw_usage">%1$s · 输入 %2$d（缓存 %3$d）· 输出 %4$d</string>
     <string name="orbit_dev_view_title">开发者视图</string>
     <string name="orbit_dev_view_exit">退出开发者视图</string>
     <string name="orbit_dev_view_switch_chat">切换聊天</string>

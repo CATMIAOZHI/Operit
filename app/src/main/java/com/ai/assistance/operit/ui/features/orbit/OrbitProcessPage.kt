@@ -12,11 +12,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.ai.assistance.operit.ui.features.chat.components.LocalSubagentChatHost
 import com.ai.assistance.operit.ui.features.chat.components.SubagentChatHost
-import com.ai.assistance.operit.ui.features.chat.components.collaborationDisplayMessages
-import com.ai.assistance.operit.ui.features.chat.components.collaborationKindLabelRes
-import com.ai.assistance.operit.ui.features.chat.components.collaborationReportedStatusText
+import com.ai.assistance.operit.ui.features.chat.components.part.formatToolExecutionDuration
+import com.ai.assistance.operit.ui.features.chat.components.part.permissionDenialDisplayText
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -46,10 +46,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
+import com.ai.assistance.operit.core.tools.TerminalTools
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.OrbitDeliveryEntity
 import com.ai.assistance.operit.data.model.OrbitRunEntity
@@ -344,7 +347,6 @@ private fun ProcessMessages(
     var allSteps by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val subagents = record.subagents
     val colors = MaterialTheme.colorScheme
-    val attachmentOnly = stringResource(R.string.orbit_user_sent_attachment)
     // The record always shows every step, whatever the chat's own display settings are.
     CompositionLocalProvider(LocalOrbitChatLook provides false) {
         com.ai.assistance.operit.ui.theme.ProvideAiMarkdownTextLayoutSettings {
@@ -371,7 +373,7 @@ private fun ProcessMessages(
                     // One row per item, so a long list unfolds without laying out every row at once.
                     val shown = if (allSteps || steps.size <= FOLDED_STEPS) steps else steps.take(FOLDED_STEPS)
                     itemsIndexed(shown, key = { index, _ -> "step:$index" }) { _, step ->
-                        StepRow(step, Modifier.padding(horizontal = 12.dp))
+                        StepCard(step, Modifier.padding(horizontal = 4.dp))
                     }
                     if (steps.size > FOLDED_STEPS) item(key = "steps-toggle") {
                         TextButton(onClick = { allSteps = !allSteps }, modifier = Modifier.padding(horizontal = 4.dp)) {
@@ -389,19 +391,9 @@ private fun ProcessMessages(
                 }
                 // A restored chat can hold two rows with one time; the position keeps keys unique.
                 itemsIndexed(messages, key = { index, message -> "${message.timestamp}:$index" }) { _, message ->
-                    if (developer && message.sender == "user") {
-                        // Developers see the whole prompt the run was given, not just the request.
-                        OrbitRawMessage(message)
-                    } else if (message.sender == "user" &&
-                        message.displayMode == com.ai.assistance.operit.data.model.ChatMessageDisplayMode.COLLABORATION_EVENT) {
-                        // Another agent's words, slipped into the work; not the user speaking.
-                        AgentsSaid(message)
-                    } else if (message.sender == "user") {
-                        if (assigned) {
-                            YouSaid(OrbitSubagents.payload(message.content).trim(), stringResource(R.string.orbit_process_subagent_task))
-                        } else {
-                            YouSaid(OrbitWork.userText(message.content, attachmentOnly), stringResource(R.string.orbit_process_you_said))
-                        }
+                    if (message.sender == "user") {
+                        // Developers can also open the text exactly as the model got it.
+                        OrbitSaidCards(message, Modifier.padding(horizontal = 4.dp), assigned = assigned, original = developer)
                     } else {
                         // Developers see which of Orbit's rows the chat does not show, and why.
                         Column {
@@ -572,15 +564,67 @@ private fun toolLabel(tool: String): String {
         "spawn_agent", "task" -> R.string.orbit_step_spawn_agent
         "wait_agent" -> R.string.orbit_step_wait_agent
         "send_message", "followup_task" -> R.string.orbit_step_message_agent
+        TerminalTools.WAIT -> R.string.orbit_step_terminal_wait
+        TerminalTools.SCREEN -> R.string.orbit_step_terminal_screen
+        TerminalTools.INPUT -> R.string.orbit_step_terminal_input
+        TerminalTools.CANCEL -> R.string.orbit_step_terminal_cancel
         else -> orbitToolNameRes(lower)
     }
     return res?.let { stringResource(it) } ?: name
 }
 
-/** One step: done or failed, which tool, and the first line of what came back. */
+/** A step of the record in its own card; a tap opens the whole call and what came back. */
+@Composable
+private fun StepCard(step: OrbitSubagentStep, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val canOpen = step.input.isNotBlank() || step.output.isNotBlank()
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceContainerLow, modifier = modifier.fillMaxWidth()) {
+        Column {
+            Row(
+                Modifier.fillMaxWidth()
+                    .then(
+                        if (canOpen) Modifier.clickable(
+                            role = Role.Button,
+                            onClickLabel = stringResource(if (open) R.string.common_collapse else R.string.common_expand),
+                        ) { open = !open } else Modifier
+                    )
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                StepRow(step, Modifier.weight(1f))
+                if (canOpen) Icon(orbitIcon(if (open) "chevron-up" else "chevron-down"), contentDescription = null,
+                    tint = colors.onSurfaceVariant.copy(alpha = 0.6f), modifier = Modifier.padding(start = 8.dp, top = 2.dp).size(18.dp))
+            }
+            // Lined up with the words of the row above.
+            if (open && canOpen) Column(Modifier.padding(start = 38.dp, end = 12.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (step.input.isNotBlank()) StepText(stringResource(R.string.tool_call_parameters), step.input)
+                if (step.output.isNotBlank()) StepText(stringResource(R.string.orbit_step_returned),
+                    if (step.ok) step.output else remember(step.output, context) { permissionDenialDisplayText(context, step.output) })
+                if (step.cut) Text(stringResource(R.string.orbit_step_cut), style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** One side of an opened step, copyable. */
+@Composable
+private fun StepText(label: String, text: String) {
+    Column {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        androidx.compose.foundation.text.selection.SelectionContainer(Modifier.padding(top = 2.dp)) {
+            Text(text, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+        }
+    }
+}
+
+/** One step: done or failed, which tool, what it was called for, and the first line of what came back. */
 @Composable
 private fun StepRow(step: OrbitSubagentStep, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
     Row(modifier, verticalAlignment = Alignment.Top) {
         Icon(
             orbitIcon(if (step.ok) "check" else "x"),
@@ -590,10 +634,25 @@ private fun StepRow(step: OrbitSubagentStep, modifier: Modifier = Modifier) {
         )
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(toolLabel(step.tool), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (step.line.isNotBlank()) {
-                Text(step.line, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+            // How it ended moves under the name when a narrow screen or large letters leave no room beside it.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(toolLabel(step.tool), style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.CenterVertically))
+                val ended = listOfNotNull(
+                    step.exitCode?.let { stringResource(R.string.orbit_step_exit, it) },
+                    step.durationMs?.let { formatToolExecutionDuration(context, it) },
+                ).joinToString(" · ")
+                if (ended.isNotEmpty()) Text(ended, style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterVertically))
+            }
+            if (step.ask.isNotBlank()) {
+                Text(step.ask, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            if (step.line.isNotBlank()) {
+                Text(if (step.ok) step.line else remember(step.line, context) { permissionDenialDisplayText(context, step.line) },
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                    maxLines = if (step.ask.isBlank()) 2 else 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -667,44 +726,5 @@ private fun SubagentStatus(sub: OrbitSubagentRecord) {
     Surface(shape = RoundedCornerShape(50), color = tint.copy(alpha = 0.12f)) {
         Text(stringResource(label), style = MaterialTheme.typography.labelMedium, color = tint,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
-    }
-}
-
-/** The mail of other agents, each message under its sender's name and what kind of message it is. */
-@Composable
-private fun AgentsSaid(message: ChatMessage) {
-    val context = LocalContext.current
-    val mail = remember(message.content, message.roleName) { collaborationDisplayMessages(message.content, message.roleName) }
-    val orbit = com.ai.assistance.operit.ui.features.chat.components.currentOrbitName()
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        mail.forEach { said ->
-            YouSaid(
-                if (said.kind == "STATUS") collaborationReportedStatusText(context, said.body) else said.body,
-                if (said.sender == com.ai.assistance.operit.features.orbit.OrbitTaskRunner.CHAT_SENDER)
-                    stringResource(R.string.orbit_process_orbit_said, orbit)
-                else "${said.sender.substringAfterLast('/')} · ${stringResource(collaborationKindLabelRes(said.kind))}",
-            )
-        }
-    }
-}
-
-/** The request at the top of a record, as plain words: what the user said, or a subagent's task. */
-@Composable
-private fun YouSaid(text: String, label: String) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
-        )
-        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            OrbitFoldableText(
-                text.ifBlank { "…" },
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                foldedLines = 8,
-            )
-        }
     }
 }

@@ -22,9 +22,6 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
-/** One tool a subagent called, as a line of its record. */
-internal data class OrbitSubagentStep(val tool: String, val ok: Boolean, val line: String)
-
 /** A subagent that worked for a piece of Orbit's work: who it is, how it is doing, what it did. */
 internal data class OrbitSubagentRecord(
     val run: SubagentRunEntity,
@@ -206,15 +203,11 @@ internal object OrbitSubagents {
             val task: String = "",
         ) {
             fun append(reply: ChatMessage): Summary {
-                val executions = parsePersistedToolExecutions(reply.content).toSortedMap()
-                val latest = executions.values.asSequence()
-                    .drop((executions.size - SHOWN_STEPS).coerceAtLeast(0))
-                    .map { OrbitSubagentStep(it.toolName.ifBlank { "tool" }, it.success, stepLine(it.resultText)) }
-                    .toList()
+                val called = OrbitSteps.of(reply.content, whole = false, count = SHOWN_STEPS)
                 val said = OrbitSpeech.words(reply.content, "")
                 return Summary(
-                    (steps + latest).takeLast(SHOWN_STEPS),
-                    stepCount + executions.size,
+                    (steps + called.steps).takeLast(SHOWN_STEPS),
+                    stepCount + called.total,
                     if (said.isNotBlank()) line(said) else result,
                     task,
                 )
@@ -224,6 +217,9 @@ internal object OrbitSubagents {
         private data class Entry(
             val record: OrbitSubagentRecord,
             val beforeLastReply: Summary,
+            /** The last reply's text, by its hash, and all that was summed up with it. */
+            val lastReplyHash: Int,
+            val withLastReply: Summary,
             val lastReplyTimestamp: Long?,
             val throughTimestamp: Long,
         )
@@ -237,6 +233,7 @@ internal object OrbitSubagents {
             // preceding summary, so updated tool results neither disappear nor count twice.
             var summary = old?.beforeLastReply ?: Summary()
             var beforeLastReply = summary
+            var lastReplyHash = 0
             var lastReplyTimestamp = old?.lastReplyTimestamp
             var after = lastReplyTimestamp?.minus(1L) ?: old?.throughTimestamp ?: Long.MIN_VALUE
             while (true) {
@@ -252,7 +249,10 @@ internal object OrbitSubagents {
                     }
                     if (reply.sender != "ai") continue
                     beforeLastReply = summary
-                    summary = summary.append(reply)
+                    lastReplyHash = reply.content.hashCode()
+                    // Read again every few seconds while the agent works, mostly to find nothing new.
+                    summary = old?.takeIf { it.lastReplyTimestamp == reply.timestamp && it.lastReplyHash == lastReplyHash }
+                        ?.withLastReply ?: summary.append(reply)
                     lastReplyTimestamp = reply.timestamp
                 }
                 if (messages.isNotEmpty()) after = messages.last().timestamp
@@ -260,7 +260,7 @@ internal object OrbitSubagents {
             }
             val record = OrbitSubagentRecord(run, pathOf(run), summary.steps, summary.stepCount, summary.result,
                 task = summary.task)
-            entries[run.id] = Entry(record, beforeLastReply, lastReplyTimestamp, after)
+            entries[run.id] = Entry(record, beforeLastReply, lastReplyHash, summary, lastReplyTimestamp, after)
             return record
         }
     }
@@ -278,9 +278,8 @@ internal object OrbitSubagents {
                 seen += key
                 val hash = message.content.hashCode()
                 cache.byMessage[key]?.takeIf { it.first == hash }?.second
-                    ?: parsePersistedToolExecutions(message.content).toSortedMap().values
-                        .filter { it.toolName.substringAfterLast(':') != com.ai.assistance.operit.features.orbit.OrbitTaskRunner.FINISH }
-                        .map { OrbitSubagentStep(it.toolName.ifBlank { "tool" }, it.success, stepLine(it.resultText)) }
+                    ?: OrbitSteps.of(message.content, whole = true).steps
+                        .filter { it.tool.substringAfterLast(':') != com.ai.assistance.operit.features.orbit.OrbitTaskRunner.FINISH }
                         .also { cache.byMessage[key] = hash to it }
             }
             cache.byMessage.keys.retainAll(seen)
@@ -289,12 +288,6 @@ internal object OrbitSubagents {
 
     /** Each message's steps by its place in the record, with the hash of the text they came from. */
     class StepCache { internal val byMessage = HashMap<String, Pair<Int, List<OrbitSubagentStep>>>() }
-
-    /** The first line of what a tool returned; data (JSON) is left to the full record, where it can be read whole. */
-    private fun stepLine(result: String): String {
-        val start = result.trimStart().take(1)
-        return if (start == "{" || start == "[") "" else line(result)
-    }
 
     private fun isWorker(run: SubagentRunEntity) = run.externalOwnerType in OWNERS &&
         run.agentProfileId != com.ai.assistance.operit.core.agent.AgentProfileRepository.PERMISSION_REVIEWER_ID
@@ -343,8 +336,12 @@ internal object OrbitSubagents {
 
     private fun titleOf(ownerType: String?, ownerId: String?, title: String): String {
         if (ownerType == null && !title.startsWith("v2 /root/")) return title
-        val name = pathOf(ownerId, title).substringAfterLast('/').ifBlank { title }
-        return name.replace('_', ' ').trim().replaceFirstChar { it.uppercaseChar() }.ifEmpty { name }
+        return titleOfPath(pathOf(ownerId, title)).ifBlank { title }
+    }
+
+    /** The agent at [path] as a title: /root/read_issue reads "Read issue". */
+    fun titleOfPath(path: String): String = path.substringAfterLast('/').let { name ->
+        name.replace('_', ' ').trim().replaceFirstChar { it.uppercaseChar() }.ifEmpty { name }
     }
 
     /** The whole record of a row of the agents page. */
@@ -522,7 +519,8 @@ internal object OrbitSubagents {
         collaborationDisplayMessages(content, "").joinToString("\n\n") { it.body }.takeIf { it != content }
             ?: envelope.find(content)?.let { content.substring(it.range.last + 1) } ?: content
 
-    private fun line(text: String): String =
+    /** The first line of [text] with words in it, short enough for a row. */
+    internal fun line(text: String): String =
         // Only the start of a long text can make the line; the rest is not cleaned up for nothing.
         OrbitWork.listLine(text.take(LINE_SOURCE)).let { if (it.length > LINE_LENGTH) it.take(LINE_LENGTH).trimEnd() + "…" else it }
 

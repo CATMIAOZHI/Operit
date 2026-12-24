@@ -917,9 +917,12 @@ private fun ChatMessageLocatorRow(
 ) {
     val hiddenPlaceholderText = stringResource(R.string.chat_hidden_user_message_placeholder)
     val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    // The developer view tells what the app sent from what the user typed.
+    val sender = if (LocalShowHiddenChatRows.current && preview.sender == "user" && preview.resolvedDisplayMode.isDeliveredTurn) "system"
+        else preview.sender
     val (fillColor, rawPreviewTextColor, fillAlpha) =
         if (isDarkSurface) {
-            when (preview.sender) {
+            when (sender) {
                 "user" ->
                     Triple(
                         MaterialTheme.colorScheme.primaryContainer,
@@ -952,7 +955,7 @@ private fun ChatMessageLocatorRow(
                     )
             }
         } else {
-            when (preview.sender) {
+            when (sender) {
                 "user" ->
                     Triple(
                         MaterialTheme.colorScheme.primaryContainer,
@@ -1015,7 +1018,7 @@ private fun ChatMessageLocatorRow(
             preview = preview,
             hiddenPlaceholderText = hiddenPlaceholderText,
             searchQuery = searchQuery,
-        )
+        ).let { if (sender == "system") it.removePrefix(com.ai.assistance.operit.features.orbit.OrbitTaskRunner.PROMPT_START) else it }
 
     Surface(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
@@ -1070,7 +1073,7 @@ private fun ChatMessageLocatorRow(
                         }
                     }
                     Text(
-                        text = stringResource(senderLabelRes(preview.sender)),
+                        text = stringResource(senderLabelRes(sender)),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

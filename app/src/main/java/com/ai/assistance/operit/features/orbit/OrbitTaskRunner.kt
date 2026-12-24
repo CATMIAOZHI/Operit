@@ -170,6 +170,13 @@ object OrbitTaskRunner {
     internal fun askedIn(prompt: String): String? = ASKED.find(prompt)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
     private val ASKED = Regex("(?:^|\\n)[ \\t]*User goal: ([\\s\\S]*?)\\n[ \\t]*Reporting policy: [A-Z]+\\. " +
         "CHANGES means stay quiet unless there is useful new information\\.")
+
+    /** The title of the task whose run [prompt] opened; null when it is not such a prompt. */
+    internal fun titleIn(prompt: String): String? = TITLE.find(prompt)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+    private val TITLE = Regex("^\\s*$PROMPT_START([^\\n]*)\\n")
+    /** How the prompt of every run begins; the task's title follows. */
+    internal const val PROMPT_START = "Perform this Orbit task: "
+
     internal fun isChatRunningHere(chatId: String): Boolean = active[chatId]?.job?.isActive == true
 
     /** Both running flows come from [active] under one lock, so a lane ending never hides another's start. */
@@ -948,7 +955,7 @@ object OrbitTaskRunner {
                 ""
             }
             val prompt = """
-                Perform this Orbit task: ${task.title}
+                $PROMPT_START${task.title}
                 $limit
                 User goal: $goal
                 Reporting policy: ${task.notifyPolicy}. CHANGES means stay quiet unless there is useful new information.

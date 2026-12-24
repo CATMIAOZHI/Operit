@@ -10138,15 +10138,12 @@
     <string name="orbit_dev_regenerate">Regenerate last reply</string>
     <string name="orbit_dev_no_question">No question available to resend.</string>
     <string name="orbit_dev_regenerate_confirm">Delete all messages after your last question and ask Orbit to answer again? Actions already taken by tools will stay in effect.</string>
-    <string name="orbit_dev_raw_user">User</string>
-    <string name="orbit_dev_raw_ai">AI</string>
     <string name="orbit_dev_raw_hidden">Hidden in chat · %1$s</string>
     <string name="orbit_dev_mode_placeholder">System notice</string>
     <string name="orbit_dev_mode_intermediate">Intermediate reply</string>
     <string name="orbit_dev_mode_delivered">Delivered by a tool</string>
     <string name="orbit_dev_mode_subagent">Subagent event</string>
     <string name="orbit_dev_mode_other">Other</string>
-    <string name="orbit_dev_raw_usage">%1$s · in %2$d (cached %3$d) · out %4$d</string>
     <string name="orbit_dev_view_title">Developer view</string>
     <string name="orbit_dev_view_exit">Leave developer view</string>
     <string name="orbit_dev_view_switch_chat">Switch chat</string>
