@@ -635,6 +635,7 @@ class ModelConfigManager(
                         .filterKeys { model -> model in listed },
                     modelLimits = (modelLimits ?: it.modelLimits)
                         .filterKeys { model -> model in listed },
+                    modelCompactAtK = it.modelCompactAtK.filterKeys { model -> model in listed },
                     enableGoogleSearch = enableGoogleSearch,
                     enableClaude1hPromptCache = enableClaude1hPromptCache,
                     enableToolCall = enableToolCall

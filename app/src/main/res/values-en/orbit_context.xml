@@ -6,7 +6,7 @@
     <string name="orbit_context_now">The main model reads up to %1$sK. Compaction now starts at about %2$sK.</string>
     <string name="orbit_context_budget">Chat context budget</string>
     <string name="orbit_context_recommend_flash">The main model is DeepSeek Flash; %1$dK is recommended.</string>
-    <string name="orbit_context_auto_fixed">Automatic compaction is always on, and the app picks where it starts from the budget.</string>
+    <string name="orbit_context_auto_fixed">Automatic compaction is always on. The budget and the main model\'s “Auto-compaction threshold”, set in its model configuration, decide where it starts.</string>
     <string name="orbit_context_no_model">First pick a main model for %1$s under Models.</string>
     <string name="orbit_context_saved">Saved for the main chat and every side chat.</string>
     <string name="orbit_context_compact_now">Compact now</string>
