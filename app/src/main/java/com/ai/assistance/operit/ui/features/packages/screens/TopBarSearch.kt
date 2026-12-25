@@ -1,4 +1,4 @@
-package com.ai.assistance.operit.ui.features.packages.market
+package com.ai.assistance.operit.ui.features.packages.screens
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,8 +42,7 @@ import com.ai.assistance.operit.ui.main.components.LocalAppBarContentColor
 import com.ai.assistance.operit.ui.main.components.LocalIsCurrentScreen
 
 @Composable
-fun BindMarketSearchToTopBar(
-    enabled: Boolean,
+internal fun BindSearchToTopBar(
     searchQuery: String,
     onSearchQueryChanged: (String) -> Unit,
     @StringRes searchPlaceholderRes: Int,
@@ -59,36 +58,23 @@ fun BindMarketSearchToTopBar(
     val latestAppBarContentColor = rememberUpdatedState(appBarContentColor)
     val latestOnSearchQueryChanged = rememberUpdatedState(onSearchQueryChanged)
     var isSearchExpanded by rememberSaveable { mutableStateOf(false) }
-    val isSearchActive = enabled && (isSearchExpanded || searchQuery.isNotBlank())
+    val isSearchActive = isSearchExpanded || searchQuery.isNotBlank()
 
-    fun closeSearch(clearQuery: Boolean) {
+    fun closeSearch() {
         isSearchExpanded = false
-        if (clearQuery && latestSearchQuery.value.isNotEmpty()) {
+        if (latestSearchQuery.value.isNotEmpty()) {
             latestOnSearchQueryChanged.value("")
-        }
-    }
-
-    LaunchedEffect(isCurrentScreen, enabled) {
-        if (isCurrentScreen && !enabled && (isSearchExpanded || searchQuery.isNotBlank())) {
-            closeSearch(clearQuery = true)
         }
     }
 
     LaunchedEffect(
         isCurrentScreen,
-        enabled,
         isSearchActive,
         searchQuery,
         searchPlaceholderRes,
         isSearching
     ) {
         if (!isCurrentScreen) {
-            return@LaunchedEffect
-        }
-
-        if (!enabled) {
-            setTopBarActions {}
-            setTopBarTitleContent(null)
             return@LaunchedEffect
         }
 
@@ -107,10 +93,10 @@ fun BindMarketSearchToTopBar(
         setTopBarTitleContent(
             if (isSearchActive) {
                 TopBarTitleContent {
-                    MarketTopBarSearchField(
+                    TopBarSearchField(
                         searchQuery = latestSearchQuery.value,
                         onSearchQueryChanged = latestOnSearchQueryChanged.value,
-                        onCloseSearch = { closeSearch(clearQuery = true) },
+                        onCloseSearch = { closeSearch() },
                         searchPlaceholderRes = latestSearchPlaceholderRes.value,
                         contentColor = latestAppBarContentColor.value,
                         isSearching = latestIsSearching.value
@@ -124,7 +110,7 @@ fun BindMarketSearchToTopBar(
 }
 
 @Composable
-private fun MarketTopBarSearchField(
+private fun TopBarSearchField(
     searchQuery: String,
     onSearchQueryChanged: (String) -> Unit,
     onCloseSearch: () -> Unit,

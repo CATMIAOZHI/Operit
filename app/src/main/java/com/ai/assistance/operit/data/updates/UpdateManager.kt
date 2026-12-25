@@ -264,7 +264,7 @@ class UpdateManager private constructor(private val context: Context) {
                 val repoOwner = DistributionConfig.OWNER
                 val repoName = DistributionConfig.SOURCE_REPOSITORY
 
-                val latestRelease = GitHubApiService(context)
+                val latestRelease = GitHubApiService()
                     .getRepositoryReleases(owner = repoOwner, repo = repoName, page = 1, perPage = 1)
                     .onFailure { AppLogger.e(TAG, "Failed to get release info for $repoOwner/$repoName", it) }
                     .getOrNull()?.firstOrNull()
@@ -367,7 +367,7 @@ class UpdateManager private constructor(private val context: Context) {
     }
 
     private suspend fun tryFetchLatestPatchUpdate(currentVersion: String): UpdateStatus? {
-        val api = GitHubApiService(context)
+        val api = GitHubApiService()
 
         val owner = DistributionConfig.OWNER
         val repo = DistributionConfig.NIGHTLY_REPOSITORY

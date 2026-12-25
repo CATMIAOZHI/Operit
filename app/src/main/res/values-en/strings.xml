@@ -1129,7 +1129,7 @@
         <p><b>4. Data and privacy</b><br>Chats, Orbit\'s memories and user profile, credentials in the vault, model settings and API keys are stored by default in the app\'s data on your device; the maintainers can neither access nor collect them. If system backup or device transfer is on, app data other than the vault may be backed up or transferred by the system. When you export, back up, upload, share or use online features, the data concerned is copied or sent as you direct. Update checks, the price catalog and similar features access GitHub or related third-party resources; they do not send your chats.</p>
         <p><b>5. Permissions and automatic actions</b><br>With your permission, this app can use the terminal, files, notifications, the microphone, accessibility, ADB, Shizuku or Root, read SMS, contacts, calendar, notification content and location, operate apps in the background, take over the built-in browser, use credentials from the vault, and run tasks automatically in the background as you set it up; once allowed, these actions may run without asking you each time. Auto review is decided by the model you configure and is not guaranteed to be right. Before granting any permission or turning on automatic actions, you should understand what it does and the risks, and back up important data.</p>
         <p><b>6. Your responsibility</b><br>You decide whether to download, install, set up and use this app, and you are responsible for your use, settings, permissions, input and published content, and for the actions Orbit takes under your permission and their consequences. You must follow applicable laws and third-party rules and must not use this app for illegal activity, to infringe others\' rights, to access systems or data without authorization, or to spread illegal or harmful content. You must check and comply with the laws of the country or region where you use this app, and use the app and its features only as local law allows. If you open the app\'s capabilities (such as the external HTTP service) to others or the public, you are the actual operator and must handle access control, content safety, data protection, protection of minors and other duties yourself, and comply with applicable rules such as China\'s Interim Measures for the Administration of Anthropomorphic AI Interaction Services; you must not offer virtual intimate-relationship services to minors, induce emotional dependence or addiction, or manipulate emotions. AI output may be wrong and is not medical, psychological, legal, financial or other professional advice; in an emergency, contact local emergency services or someone you trust.</p>
-        <p><b>7. Third-party content</b><br>Plugins, scripts, Skills, toolkits and other content in the plugin market belong to their labelled authors or right holders, together with the related responsibility. Listing or installation does not mean the maintainers guarantee or endorse them. Check the license before using, modifying or redistributing them.</p>
+        <p><b>7. Third-party content</b><br>Third-party plugins, scripts, Skills, toolkits and other content belong to their labelled authors or right holders, together with the related responsibility. Being able to import or install them does not mean the maintainers guarantee or endorse them. Check the license before using, modifying or redistributing them.</p>
         <p><b>8. Provided as is; limitation of liability</b><br>This software is free and open source and is provided as is and as available, without any express or implied warranty, including of availability, accuracy, security, merchantability, fitness for a particular purpose or non-infringement. To the fullest extent permitted by applicable law, the maintainers, the upstream project and contributors are not liable for any direct or indirect loss arising from using or being unable to use this software, third-party services, extensions, user settings or actions carried out by AI.</p>
         <p><b>9. Updates and contact</b><br>This agreement may be updated for feature, legal or security reasons. Updates that materially affect your rights take effect by raising the agreement version and asking you to accept again when you open the app. Please send questions and feedback through the project repository\'s Issues.</p>
     ]]></string>
@@ -1527,10 +1527,6 @@
     <string name="china_mirror_desc">Accelerated download for mainland China</string>
     <string name="github_source">GitHub Original Link</string>
     <string name="github_source_desc">Download from GitHub official servers</string>
-    <string name="main_github_login_success">Login successful, welcome %1$s!</string>
-    <string name="main_github_get_user_failed">Failed to get user info: %1$s</string>
-    <string name="main_github_login_failed">Login failed: %1$s</string>
-    <string name="main_github_login_error">Error during login: %1$s</string>
     <string name="main_update_available_toast">New version %1$s found. Please check details on the "About" page.</string>
 
     <string name="developer">Developer</string>
@@ -2232,7 +2228,6 @@
     <string name="clear">Clear</string>
     <string name="back">Back</string>
     <string name="pause">Pause</string>
-    <string name="continue_action">Continue</string>
     <string name="start">Start</string>
     <string name="reset">Reset</string>
     <string name="open_file">Open file</string>
@@ -2976,11 +2971,6 @@
     <string name="builtin">Built-in</string>
     <string name="external">External</string>
     <string name="pkg_close">Close</string>
-    <string name="skillmarket_logged_out">Logged out</string>
-    <string name="skillmarket_removed_from_market">Removed from market</string>
-    <string name="skillmarket_login_failed">Login failed: %1$s</string>
-    <string name="skillmarket_logout_failed">Logout failed: %1$s</string>
-    <string name="skillmarket_remove_failed">Remove failed: %1$s</string>
     <string name="skillmgr_refreshed">Refreshed</string>
     <string name="skillmgr_only_zip_files">Only .zip files are supported</string>
     <string name="skillmgr_import_failed">Import failed: %1$s</string>
@@ -4180,8 +4170,6 @@
     <string name="screen_title_speech_to_text">Speech Recognition</string>
     <string name="screen_title_process_limit_remover">Phantom Process Limit Remover</string>
     <string name="screen_title_default_assistant_guide">Default Assistant Setup</string>
-    <string name="screen_title_mcp_market">MCP Market</string>
-    <string name="screen_title_mcp_publish">Publish MCP Plugin</string>
     <string name="screen_title_mcp_manage">Manage My Plugins</string>
     
     <!-- Model Prompts Settings Screen -->
@@ -4287,8 +4275,6 @@
     <string name="settings_saved_message">Settings saved</string>
 
     <string name="settings_section_account">Account</string>
-    <string name="github_account_login_desc">Login with GitHub to use MCP market publish/manage features</string>
-    <string name="github_account_logout_desc">Logout from current GitHub account</string>
 
     
     <!-- Character Card Dialog -->
@@ -4429,10 +4415,8 @@
     <!-- Terminal Environment Wizard -->
     
     <!-- MCP Market Screen -->
-    <string name="login_github_to_manage_mcp_plugins">Login to GitHub to publish and manage your MCP plugins</string>
     <string name="browse">Browse</string>
     <string name="my_tab">My</string>
-    <string name="user_avatar">User Avatar</string>
     <string name="clear_search">Clear Search</string>
     <string name="available_mcp_plugins">Available MCP Plugins</string>
     <string name="no_matching_plugins_found">No matching plugins found</string>
@@ -4440,9 +4424,6 @@
     <string name="refresh_or_try_later">Refresh or try again later</string>
     <string name="recommended_feature">Recommended</string>
     <string name="premium_mcp_plugins_coming_soon">Premium quality MCP plugins coming soon</string>
-    <string name="please_login_github_first">Please login to GitHub first</string>
-    <string name="login_to_view_manage_mcp_plugins">Login to view and manage your published MCP plugins</string>
-    <string name="publish_new_plugin">Publish New Plugin</string>
     <string name="manage_my_plugins">Manage My Plugins</string>
     <string name="logout">Logout</string>
     <string name="author_avatar">Author Avatar</string>
@@ -4450,28 +4431,12 @@
     <string name="available">Available</string>
     <string name="closed">Closed</string>
 
-    <string name="github_account">GitHub Account</string>
-    <string name="login_github">Login to GitHub</string>
-    <string name="publish_mcp_plugins_to_market">• Publish your MCP plugins to the market</string>
-    <string name="manage_published_plugins">• Manage your published plugins</string>
     <string name="better_installation_experience">• Get better installation experience</string>
     
     <!-- MCP Publish Screen -->
-    <string name="edit_description">Edit Description</string>
-    <string name="publish_description">Publish Description</string>
     <string name="only_alphanumeric_underscore_plugin_id">Only alphanumeric characters and underscores allowed, this name will be used as plugin ID</string>
     <string name="install_command">Install Command</string>
-    <string name="install_config">Install Config</string>
-    <string name="please_fill_all_required_fields">Please fill in all required fields</string>
-    <string name="update_plugin">Update Plugin</string>
-    <string name="publish_to_market">Publish to Market</string>
-    <string name="confirm_update">Confirm Update</string>
-    <string name="confirm_publish">Confirm Publish</string>
-    <string name="confirm_mcp_git_import_deployment">I confirm that this MCP can be imported via git and deployed and run normally</string>
     <string name="update_failed_check_network">Update failed, please check network connection</string>
-    <string name="publish_failed_check_network_repo">Publish failed, please check network connection and repository address</string>
-    <string name="update_success">Update Successful</string>
-    <string name="publish_success">Publish Successful</string>
 
     
     <!-- MCP Config Screen -->
@@ -4485,22 +4450,11 @@
     <string name="claude_mcp_community_website">Community website focused on Claude MCP</string>
     <string name="modelscope_community">ModelScope Community</string>
     <string name="modelscope_ai_community_mcp_resources">ModelScope AI community with MCP related resources</string>
-    <string name="github_awesome_mcp_resources">Curated MCP resources and tools on GitHub</string>
-    <string name="mcp_market">MCP Market</string>
     <string name="more">More</string>
     <string name="copy_link">Copy Link</string>
     
     <!-- MCP Manage Screen -->
-    <string name="need_login_github_manage_plugins">Need to login to GitHub to manage your published plugins</string>
-    <string name="no_published_plugins_yet">No published plugins yet</string>
-    <string name="click_button_publish_first_mcp_plugin">Click the button above to publish your first MCP plugin</string>
     <string name="confirm_delete_action">Confirm Delete</string>
-    <string name="published">Published</string>
-    <string name="removed">Removed</string>
-    <string name="market_review_approved">Approved</string>
-    <string name="market_review_pending">Pending Review</string>
-    <string name="remove">Remove</string>
-    <string name="republish">Republish</string>
     
     <!-- Additional strings -->
     <string name="author_colon">Author:</string>
@@ -4508,89 +4462,25 @@
     <string name="downloading_progress">Downloading %1$s</string>
     <string name="extracting_progress">Extracting...</string>
     <string name="installing_progress">Installing...</string>
-    <string name="after_logging_in_you_can">After logging in to GitHub, you can:</string>
-    <string name="publish_your_mcp_plugin_to_the_market">Publish your MCP plugins to the market</string>
-    <string name="manage_your_published_plugins">Manage your published plugins</string>
     <string name="no_mcp_plugins_available">No available MCP plugins</string>
-    <string name="try_changing_keywords">Try changing keywords</string>
-    <string name="refresh_or_try_again_later">Refresh or try again later</string>
     <string name="recommended_features">Recommended</string>
     <string name="coming_soon_for_mcp_plugins">Premium quality MCP plugins coming soon</string>
-    <string name="after_logging_in_you_can_view_and_manage_your_mcp_plugins">Login to view and manage your published MCP plugins</string>
     <string name="get_mcp">Get MCP</string>
     <string name="plugin_name_description">Only alphanumeric characters and underscores allowed, this name will be used as plugin ID</string>
     <string name="choose_mcp_community_to_get_plugins">Choose the following quality MCP communities to get plugins:</string>
-    <string name="awesome_mcp">Awesome MCP</string>
     <string name="loading_your_plugins">Loading your plugins...</string>
-    <string name="confirm_remove_plugin_from_market">Are you sure you want to remove plugin "%1$s" from the market? This will close the corresponding Issue but will not delete your code repository.</string>
     
     <!-- MCPPublishScreen additional strings -->
-    <string name="edit_plugin_info_description">You are editing published plugin information. Modified information will be updated to the corresponding Issue in the market repository.</string>
-    <string name="publish_plugin_info_description">Your plugin information will be published as a GitHub Issue to the market repository. Please ensure the information is accurate and complete. Form content will be automatically saved as a draft until successfully published.</string>
-    <string name="plugin_name_required">Plugin Name *</string>
-    <string name="plugin_description_required">Plugin Description *</string>
-    <string name="github_repo_address_required">GitHub Repository Address *</string>
     <string name="install_command_example">e.g.: pnpm install xxx@xxxx</string>
     <string name="install_command_optional_description">If not filled, the software will automatically identify the project structure. Recommended to leave empty.</string>
-    <string name="install_config_example">{\"mcpServers\": {\"example\": {\"command\": \"npx\", \"args\": [\"example@latest\"]}}}</string>
-    <string name="install_config_optional_description">Provide MCP configuration JSON for users to import directly. Optional.</string>
-    <string name="install_config_colon">Install Config: %1$s</string>
-    <string name="updating_progress">Updating...</string>
-    <string name="publishing_progress">Publishing...</string>
-    <string name="please_check_submitted_info">Please check the information you submitted:</string>
-    <string name="name_colon">Name: %1$s</string>
-    <string name="description_colon">Description: %1$s</string>
-    <string name="repository_colon">Repository: %1$s</string>
     <string name="install_command_colon">Install Command: %1$s</string>
     <string name="update_failed_with_error">Update failed: %1$s</string>
-    <string name="publish_failed_with_error">Publish failed: %1$s</string>
     <string name="mcp_plugin_update_success_message">Your MCP plugin information has been successfully updated.</string>
-    <string name="mcp_plugin_publish_success_message">Your MCP plugin has been successfully published to the market and is awaiting approval before being discoverable by other users.</string>
 
-    <string name="mcp_market_api_rate_limited_login_required">API rate limit reached. Please login to GitHub and try again.</string>
-    <string name="mcp_market_load_failed_with_error">Failed to load MCP market data: %1$s</string>
-    <string name="mcp_market_load_more_failed_with_error">Failed to load more: %1$s</string>
-    <string name="mcp_market_network_error_with_error">Network error: %1$s</string>
-    <string name="mcp_market_github_login_required">Please login to GitHub</string>
-    <string name="mcp_market_publish_success_toast">MCP plugin published successfully!</string>
-    <string name="mcp_market_github_login_start_failed">Failed to start login: %1$s</string>
-    <string name="mcp_market_config_import_failed_with_error">Failed to import config: %1$s</string>
-    <string name="mcp_market_config_import_success_with_count">Imported %1$s config successfully. Merged %2$d server(s).</string>
-    <string name="mcp_market_install_success">Installed %1$s successfully</string>
-    <string name="mcp_market_install_failed_with_error">Install failed: %1$s</string>
-    <string name="market_install_connecting">Connecting to server</string>
-    <string name="market_install_fetching_metadata">Fetching install info</string>
-    <string name="market_install_checking_local">Checking local install</string>
-    <string name="market_install_downloading">Downloading file</string>
-    <string name="market_install_downloading_percent">Downloading %1$d%%</string>
-    <string name="market_install_verifying">Verifying file</string>
-    <string name="market_install_importing_repository">Importing repository</string>
-    <string name="market_install_importing_config">Importing config</string>
-    <string name="market_install_installing">Installing plugin</string>
-    <string name="market_install_recording">Syncing download stats</string>
-    <string name="mcp_market_parse_install_info_failed">Failed to parse installation info. Please view the Issue details and install manually.</string>
-    <string name="mcp_market_github_logout_success">Logged out</string>
-    <string name="mcp_market_github_logout_failed_with_error">Logout failed: %1$s</string>
-    <string name="mcp_market_get_user_info_failed">Failed to get user info</string>
-    <string name="mcp_market_load_published_failed_with_error">Failed to load published plugins: %1$s</string>
-    <string name="mcp_market_update_plugin_success_toast">Plugin information updated successfully!</string>
-    <string name="mcp_market_plugin_removed_from_market">Plugin "%1$s" has been removed from the market</string>
 
-    <string name="mcp_market_plugin_republished_to_market">Plugin "%1$s" has been republished to the market</string>
-    <string name="mcp_market_republish_failed_with_error">Republish failed: %1$s</string>
-    <string name="mcp_market_parse_plugin_desc_failed_fallback">Failed to parse plugin description. Please fill it in manually.</string>
 
-    <string name="mcp_market_comment_empty">Comment cannot be empty</string>
-    <string name="mcp_market_comment_post_success">Comment posted successfully!</string>
-    <string name="mcp_market_comment_post_failed_with_error">Failed to post comment: %1$s</string>
-    <string name="mcp_market_comment_post_error_with_error">Error while posting comment: %1$s</string>
 
-    <string name="mcp_market_load_comments_failed_with_error">Failed to load comments: %1$s</string>
-    <string name="mcp_market_load_comments_error_with_error">Error while loading comments: %1$s</string>
 
-    <string name="mcp_market_reaction_success">Liked!</string>
-    <string name="mcp_market_reaction_failed_with_error">Like failed: %1$s</string>
-    <string name="mcp_market_reaction_error_with_error">Error while liking: %1$s</string>
 
     <string name="mcp_issue_body_title_description">## MCP Plugin Description</string>
     <string name="mcp_issue_body_title_install_info">## Installation Info</string>
@@ -4601,48 +4491,13 @@
     <string name="mcp_issue_body_install_step3">3. Enter repository URL: `%1$s`</string>
     <string name="mcp_issue_body_install_step4">4. Set plugin name and tap import</string>
     <string name="mcp_issue_body_title_tech_info">## Technical Info</string>
-    <string name="mcp_issue_body_tech_platform">- **Platform:** Operit MCP Market</string>
-    <string name="mcp_issue_body_tech_publish_time">- **Published at:** %1$s</string>
     <string name="mcp_issue_body_footer_note">*This Issue was generated automatically by Operit*</string>
 
-    <string name="mcp_publish_body_section_plugin_info">## 📋 Plugin Info</string>
-    <string name="mcp_publish_body_label_description">**Description:** %1$s</string>
-    <string name="mcp_publish_body_section_repo_info">## 🔗 Repository Info</string>
-    <string name="mcp_publish_body_label_repo_url">**Repository:** %1$s</string>
-    <string name="mcp_publish_body_section_quick_install">## ⚡ Quick Install</string>
-    <string name="mcp_publish_body_section_install_method">## 📦 Installation</string>
-    <string name="mcp_publish_body_method_repo_import_title">### Method 1: Import from Repo</string>
-    <string name="mcp_publish_body_method_repo_import_step1">1. Open Operit MCP configuration screen</string>
-    <string name="mcp_publish_body_method_repo_import_step2">2. Tap "Import" → "Import from Repo"</string>
-    <string name="mcp_publish_body_method_repo_import_step3">3. Enter repository URL: `%1$s`</string>
-    <string name="mcp_publish_body_method_repo_import_step4">4. Set plugin name and import</string>
-    <string name="mcp_publish_body_method_config_import_title">### Method 2: Import Config</string>
-    <string name="mcp_publish_body_method_config_import_step1">1. Open Operit MCP configuration screen</string>
-    <string name="mcp_publish_body_method_config_import_step2">2. Tap "Import" → "Import Config"</string>
-    <string name="mcp_publish_body_method_config_import_step3">3. Paste the following config:</string>
-    <string name="mcp_publish_body_section_tech_info">## 🛠️ Technical Info</string>
-    <string name="mcp_publish_body_table_header">| Item | Value |</string>
-    <string name="mcp_publish_body_table_separator">|------|-----|</string>
-    <string name="mcp_publish_body_table_row_platform">| Platform | Operit MCP Market |</string>
-    <string name="mcp_publish_body_table_row_parser_version">| Parser Version | 1.0 |</string>
-    <string name="mcp_publish_body_table_row_publish_time">| Published at | %1$s |</string>
     
     <!-- MCP Plugin Detail Screen -->
     <string name="mcp_plugin_detail_title">Plugin Details</string>
-    <string name="market_detail_published_label">Published</string>
-    <string name="market_detail_author_role">Author</string>
-    <string name="market_detail_publisher_role">Publisher</string>
-    <string name="market_detail_sharer_role">Sharer</string>
-    <string name="market_detail_view_version_history">View Version History</string>
-    <string name="market_detail_version_history_title">Version History</string>
-    <string name="market_detail_current_version">Current Version</string>
     <string name="mcp_plugin_author">Author: %1$s</string>
     <string name="mcp_plugin_shared_by">Shared by: %1$s</string>
-    <string name="mcp_plugin_repository">View Repository</string>
-    <string name="mcp_plugin_install">Install Plugin</string>
-    <string name="mcp_plugin_installed">Installed</string>
-    <string name="market_install_switch_to_version">Switch to this version</string>
-    <string name="market_install_builtin_conflict">Built-in plugin conflict</string>
     <string name="mcp_plugin_description_title">Plugin Description</string>
     <string name="mcp_plugin_metadata">Plugin Information</string>
     <string name="mcp_plugin_status_available">Available</string>
@@ -4650,15 +4505,6 @@
     <string name="mcp_plugin_stars">%1$d Stars</string>
     <string name="mcp_plugin_created_at">Created: %1$s</string>
     <string name="mcp_plugin_updated_at">Updated: %1$s</string>
-    <string name="mcp_plugin_community_feedback">Community Feedback</string>
-    <string name="mcp_plugin_login_required">Please login to GitHub to participate</string>
-    <string name="mcp_plugin_comments">Comments (%1$d)</string>
-    <string name="mcp_plugin_no_comments">No comments yet</string>
-    <string name="mcp_plugin_be_first_comment">Be the first to comment!</string>
-    <string name="mcp_plugin_add_comment">Add Comment</string>
-    <string name="mcp_plugin_comment_hint">Share your thoughts or ask questions...</string>
-    <string name="mcp_plugin_post_comment">Post</string>
-    <string name="mcp_plugin_cancel">Cancel</string>
     <string name="mcp_plugin_refresh_comments">Refresh Comments</string>
     <string name="mcp_plugin_unknown_author">Unknown</string>
     
@@ -5827,7 +5673,6 @@
     <string name="toolreg_ffmpeg_convert_desc">Convert video: %1$s → %2$s</string>
 
     <!-- Skill Market -->
-    <string name="available_skills_market">Available Skills</string>
     <string name="beta_plan">Beta Program</string>
     <string name="beta_plan_desc">After joining you also get test versions, usually as patch updates of about 30MB.</string>
     <string name="auto_check_updates">Check for updates automatically</string>
@@ -5836,23 +5681,17 @@
     <string name="beta_plan_disabled">Not in Beta Program</string>
     <string name="beta_plan_join">Join</string>
     <string name="beta_plan_leave">Leave</string>
-    <string name="click_button_publish_first_skill">Click the button above to publish your first Skill</string>
-    <string name="confirm_remove_skill_from_market">Are you sure you want to remove Skill "%1$s" from the market? This will close the corresponding Issue but will not delete your code repository.</string>
-    <string name="confirm_skill_git_import_deployment">I confirm that this Skill can be properly installed and used through the app\'s Git repository import method</string>
     <string name="experimental_virtual_display">Experimental Virtual Display</string>
     <string name="experimental_virtual_display_description">Use ADB+Shizuku automation based on virtual display. This feature is still experimental and may be unstable.</string>
     <string name="hide_runtime_task_view">Hide runtime task view</string>
     <string name="hide_runtime_task_view_description">Hide the app card from system recents while AI is processing or executing tools to reduce accidental dismissal.</string>
     <string name="get_skill">Get Skill</string>
     <string name="import_or_install_skill">Import Skill</string>
-    <string name="login_github_for_skill_market">Login to GitHub for better Skill market experience</string>
     <string name="manage_my_skills">Manage My Skills</string>
-    <string name="need_login_github_manage_skills">Need to login to GitHub to manage your published Skills</string>
     <string name="no_matching_skills_found">No matching Skills found</string>
     <string name="skill_market_search_placeholder">Search Skill or author</string>
     <string name="skill_repo_url_not_found">Repository URL not found</string>
     <string name="skill_repo_url_not_found_cannot_install">Repository URL not found, unable to install</string>
-    <string name="no_published_skills_yet">No Skills published yet</string>
     <string name="no_skills_available">No Skills available</string>
     <string name="overwrite_existing">Overwrite existing Skill with same name</string>
     <string name="patch_update">Patch Update</string>
@@ -5887,18 +5726,9 @@
     <string name="patch_install_confirm_title">Install patch update</string>
     <string name="patch_install_confirm_message">New patch version detected: %1$s\n\nInstall now?</string>
     <string name="prepare_patch_update">Preparing patch update...</string>
-    <string name="publish_new_skill">Publish New Skill</string>
     <string name="screen_title_skill_detail">Skill Detail</string>
     <string name="screen_title_skill_manage">Manage My Skills</string>
-    <string name="screen_title_skill_market">Skill Market</string>
-    <string name="screen_title_skill_publish">Publish Skill</string>
     <string name="select_skill_plugin_zip">Select Skill ZIP package</string>
-    <string name="skill_description_required">Skill Description *</string>
-    <string name="skill_edit_info_description">You are editing published Skill information. Modified information will be updated to the corresponding Issue in the market repository.</string>
-    <string name="skill_name_required">Skill Name *</string>
-    <string name="skill_publish_info_description">Your Skill information will be published as a GitHub Issue to the market repository. Please ensure the information provided is accurate and complete. Form content will be automatically saved as a draft until successfully published.</string>
-    <string name="skill_publish_success_message">Your Skill has been successfully published to the market and will be available for other users to discover and use after approval.</string>
-    <string name="skill_repo_address_required">GitHub Repository Address *</string>
     <string name="skill_update_success_message">Your Skill information has been successfully updated.</string>
     <string name="skill_zip_package">Skill ZIP Package</string>
     <string name="ui_accessibility_mode">Accessibility Mode</string>
@@ -6183,25 +6013,7 @@
     <string name="pkg_no_tools">No tools available</string>
 
     <!-- MCP Market Screen -->
-    <string name="mcp_market_search_hint">Search plugin or author</string>
-    <string name="mcp_market_search">Search</string>
-    <string name="mcp_market_clear_search">Clear search</string>
-    <string name="mcp_market_refresh">Refresh</string>
 
-    <string name="skill_publish_body_section_skill_info">## 📋 Skill Info</string>
-    <string name="skill_publish_body_section_repo_info">## 🔗 Repository Info</string>
-    <string name="skill_publish_body_label_repo_url">**Repository URL:** %1$s</string>
-    <string name="skill_publish_body_section_install_method">## 📦 Installation</string>
-    <string name="skill_publish_body_install_step1">1. Open Operit → Package Manager → Skills</string>
-    <string name="skill_publish_body_install_step2">2. Tap "Import Skill" → "Import from Repository"</string>
-    <string name="skill_publish_body_install_step3">3. Enter repository URL: `%1$s`</string>
-    <string name="skill_publish_body_install_step4">4. Confirm import</string>
-    <string name="skill_publish_body_section_tech_info">## 🛠️ Technical Info</string>
-    <string name="skill_publish_body_table_header">| Item | Value |</string>
-    <string name="skill_publish_body_table_separator">|------|-------|</string>
-    <string name="skill_publish_body_table_row_platform">| Platform | Operit Skill Market |</string>
-    <string name="skill_publish_body_table_row_parser_version">| Parser version | 1.0 |</string>
-    <string name="skill_publish_body_table_row_publish_time">| Publish time | %1$s |</string>
 
     <string name="model_param_max_tokens">Max tokens</string>
     <string name="model_param_max_tokens_desc">Controls the maximum number of tokens the AI can generate per response</string>
@@ -6546,20 +6358,6 @@
     <string name="file_type_xls">Excel Spreadsheet</string>
     <string name="file_type_ppt">PowerPoint Presentation</string>
     <string name="file_type_unknown">File</string>
-
-    <!-- Skill Market Error Messages -->
-    <string name="skillmarket_load_failed">Failed to load Skill market: %1$s</string>
-    <string name="skillmarket_network_error">Network error: %1$s</string>
-    <string name="skillmarket_load_more_failed">Failed to load more: %1$s</string>
-    <string name="skillmarket_github_login_required">Please login to GitHub first</string>
-    <string name="skillmarket_unable_get_user_info">Unable to get user info</string>
-    <string name="skillmarket_load_published_failed">Failed to load published Skills: %1$s</string>
-    <string name="skillmarket_load_comments_failed">Failed to load comments: %1$s</string>
-    <string name="skillmarket_post_comment_failed">Failed to post comment: %1$s</string>
-    <string name="skillmarket_invalid_repo_url">Invalid repository URL</string>
-    <string name="skillmarket_install_failed">Installation failed: %1$s</string>
-    <string name="skillmarket_like_failed">Failed to like: %1$s</string>
-    <string name="skillmarket_like_error">Error while liking: %1$s</string>
 
     <!-- Character Card Error Messages -->
     <string name="charactercard_import_file_empty">The imported file is empty</string>
@@ -7724,101 +7522,30 @@
     <string name="unbound_character_group">Unbound Character Group</string>
     <string name="unbound_chats_select_group">%1$d chat(s) need to be rebound to a character group. Please select the target character group:</string>
 
-    <string name="description_label">Description</string>
-    <string name="version_label">Version</string>
-    <string name="version_colon">Version: %1$s</string>
-    <string name="artifact_type_colon">Type: %1$s</string>
-    <string name="supported_app_versions_colon">Min version: %1$s, Max version: %2$s</string>
-    <string name="min_supported_app_version">Minimum supported app version</string>
-    <string name="max_supported_app_version">Maximum supported app version</string>
-    <string name="min_supported_version_input_hint">Required. Enter a version like `1.10.0` or `1.10.0+5`</string>
-    <string name="max_supported_version_input_hint">Optional; blank defaults to 1.99.99. 2.0.0 or above allows Operit 2</string>
-    <string name="operit2_version_warning_title">Confirm Operit 2 support?</string>
-    <string name="operit2_version_warning_message">This will allow Operit 2 to use this plugin. Make sure the plugin works correctly on Operit 2.</string>
-    <string name="publish_failed_title">Publish failed</string>
-    <string name="retry_market_registration">Retry market registration</string>
-    <string name="update_to_market">Update to market</string>
-    <string name="create_operit_forge_title">Create OperitForge?</string>
-    <string name="create_operit_forge_message">This is your first direct publish. Operit needs to create a public repository `OperitForge` under your GitHub account.</string>
-    <string name="confirm_create_public_forge_title">Confirm create public repository</string>
-    <string name="confirm_create_public_forge_message">Please confirm again: create the public repository `OperitForge` now. Future publishes will reuse this repository.</string>
-    <string name="create_and_publish">Create and publish</string>
-    <string name="artifact_type_script">Script</string>
-    <string name="artifact_type_package">Package</string>
     <string name="supported_app_versions">Supported app versions</string>
     <string name="supported_app_versions_short">Compatible with %1$s</string>
     <string name="unsupported_artifact_version_title">Current app version may be incompatible</string>
     <string name="unsupported_artifact_version_message">「%1$s」declares supported app version as %3$s, current app version is %2$s. Continuing to download may still fail or be unusable.</string>
     <string name="continue_download_anyway">Continue download anyway</string>
-    <string name="publisher_colon">Publisher: %1$s</string>
-    <string name="market_registrar_colon">Registrar %1$s</string>
     <string name="downloaded_already">Downloaded</string>
     <string name="downloading">Downloading</string>
     <string name="download_script">Download script</string>
     <string name="download_package">Download package</string>
-    <string name="market_sort_updated">Recently updated</string>
-    <string name="market_sort_downloads">Downloads</string>
-    <string name="market_sort_likes">Likes</string>
-    <string name="market_sort_featured">Featured</string>
-    <string name="market_filter_featured_only">Featured</string>
-    <string name="market_stat_downloads_short">Download %1$d</string>
     <string name="open_asset">Open asset</string>
-    <string name="metadata_title">Metadata</string>
-    <string name="type_label">Type</string>
     <string name="current_app_version_label">Current app version</string>
     <string name="asset_file_label">Asset file</string>
-    <string name="forge_repo_label">Forge repository</string>
     <string name="release_tag_label">Release Tag</string>
     <string name="sha256_label">SHA-256</string>
-    <string name="updated_at_label">Updated at</string>
     <string name="source_file_label">Source file</string>
     <string name="reactions_title">Reactions</string>
     <string name="comments_with_count">Comments (%1$d)</string>
     <string name="no_comments_yet">No comments yet</string>
     <string name="be_first_comment_here">Be the first to leave feedback.</string>
-    <string name="market_detail_about_title">About</string>
-    <string name="market_detail_status_available">Available</string>
-    <string name="market_detail_status_closed">Closed</string>
-    <string name="market_detail_open_page">Open page</string>
-    <string name="market_detail_post_comment">Post comment</string>
-    <string name="market_detail_deleting_comment">Deleting comment</string>
-    <string name="market_detail_deleting_comment_message">Please wait while the change syncs to the server…</string>
-    <string name="market_detail_like_action">Like</string>
-    <string name="market_detail_favorite_action">Favorite</string>
-    <string name="market_detail_category_label">Category</string>
-    <string name="market_detail_section_details">Details</string>
-    <string name="detail_colon">Details: %1$s</string>
-    <string name="repo_publish_ref_type">Reference type</string>
-    <string name="repo_publish_ref_name">Reference name</string>
-    <string name="repo_publish_subdir">Repository subdirectory</string>
-    <string name="repo_publish_repository_url_description">Paste a repository URL, GitHub subdirectory URL, or SKILL.md file URL. Branch and subdirectory are detected automatically.</string>
-    <string name="repo_publish_new_version_label">New version</string>
-    <string name="repo_publish_ref_colon">Reference: %1$s/%2$s</string>
-    <string name="repo_publish_subdir_colon">Repository subdirectory: %1$s</string>
-    <string name="repo_publish_metadata_update_success_message">Entry metadata has been submitted for review.</string>
-    <string name="repo_publish_new_version_success_message">The new version has been submitted for review.</string>
-    <string name="market_detail_created_label">Created at</string>
     <string name="comment_label">Comment</string>
-    <string name="publish_action">Publish</string>
-    <string name="invalid_artifact_metadata">The metadata for this market item is invalid and cannot display details.</string>
-    <string name="artifact_publication_pending_review_waiting_schedule">Under review. Please wait for scheduled release.</string>
-    <string name="artifact_publication_approved_waiting_schedule">Approved. Please wait for scheduled release.</string>
-    <string name="confirm_remove_script_from_market">Are you sure you want to remove the script「%1$s」from the market? This will close the corresponding Issue but will not delete your publish repository.</string>
-    <string name="confirm_remove_package_from_market">Are you sure you want to remove the package「%1$s」from the market? This will close the corresponding Issue but will not delete your publish repository.</string>
-    <string name="script_publish_info_description">The script will first be uploaded to your own OperitForge publish repository, then the metadata will be registered to OperitScriptMarket. Please ensure the script content, version, and description are accurate.</string>
-    <string name="script_edit_info_description">You are editing the information of a published script. After updating, the metadata of the corresponding Issue in the market repository will be overwritten.</string>
-    <string name="package_publish_info_description">The package will first be uploaded to your own OperitForge publish repository, then the metadata will be registered to OperitPackageMarket. Please ensure the package content, version, and description are accurate.</string>
-    <string name="package_edit_info_description">You are editing the information of a published package. After updating, the metadata of the corresponding Issue in the market repository will be overwritten.</string>
-    <string name="script_publish_success_message">Your script has been successfully published to the market.</string>
     <string name="script_update_success_message">Your script information has been successfully updated.</string>
-    <string name="package_publish_success_message">Your package has been successfully published to the market.</string>
     <string name="package_update_success_message">Your package information has been successfully updated.</string>
-    <string name="screen_title_script_market">Script Market</string>
     <string name="screen_title_script_manage">Manage Scripts</string>
-    <string name="screen_title_script_publish">Publish Script</string>
-    <string name="screen_title_package_market">Package Market</string>
     <string name="screen_title_package_manage">Manage Packages</string>
-    <string name="screen_title_package_publish">Publish Package</string>
 
     <string name="colorpicker_select_navigation_drawer_background">Select Navigation Drawer Background Color</string>
     <string name="colorpicker_select_navigation_drawer_accent">Select Navigation Drawer Accent Color</string>
@@ -7839,102 +7566,14 @@
     <string name="chat_style_bubble_ai_bubble_water_glass_desc">When enabled, the bubble AI message background will display a water glass effect</string>
     <string name="chat_style_bubble_user_image_disabled_by_glass">User bubble frosted glass or water glass background is currently enabled, user bubble images will not take effect</string>
     <string name="chat_style_bubble_ai_image_disabled_by_glass">AI bubble frosted glass or water glass background is currently enabled, AI bubble images will not take effect</string>
-    <string name="login_github_to_manage_scripts">Log in to GitHub to publish and manage your scripts</string>
-    <string name="login_github_to_manage_packages">Log in to GitHub to publish and manage your packages</string>
-    <string name="market_tab_artifact">Sandbox Packages</string>
-    <string name="market_tab_all">All</string>
-    <string name="market_tab_categories">Categories</string>
-    <string name="market_tab_mcp">MCP</string>
-    <string name="market_tab_skill">Skill</string>
-    <string name="market_tab_mine">Mine</string>
-    <string name="market_category_type_all">All</string>
-    <string name="market_category_type_script">Script</string>
-    <string name="market_category_type_package">Package</string>
-    <string name="market_category_type_skill">Skill</string>
-    <string name="market_category_type_mcp">MCP</string>
-    <string name="market_category_search_research">Search &amp; Research</string>
-    <string name="market_category_dev_code">Development</string>
-    <string name="market_category_automation_workflow">Automation</string>
-    <string name="market_category_docs_knowledge">Documents &amp; Knowledge</string>
-    <string name="market_category_media_content">Media &amp; Content</string>
-    <string name="market_category_chat_communication">Chat &amp; Communication</string>
-    <string name="market_category_integration_api">Integrations &amp; APIs</string>
-    <string name="market_category_system_data">System &amp; Data</string>
-    <string name="market_category_business_productivity">Business &amp; Productivity</string>
-    <string name="market_category_life_entertainment">Life &amp; Entertainment</string>
-    <string name="market_category_other">Other</string>
-    <string name="market_section_manage">Manage</string>
-    <string name="market_section_publish">Publish</string>
-    <string name="market_notifications_title">Messages</string>
-    <string name="market_notifications_empty_title">No messages yet</string>
-    <string name="market_notifications_empty_description">Market messages will appear here.</string>
-    <string name="market_manage_removed">Submitted removal request for "%1$s"</string>
-    <string name="market_manage_resubmitted">Submitted relist request for "%1$s"</string>
-    <string name="market_error_load_failed">Load failed</string>
-    <string name="market_error_action_failed">Action failed</string>
-    <string name="market_manage_artifact">Manage Packages</string>
-    <string name="market_manage_skill">Manage Skills</string>
-    <string name="market_manage_mcp">Manage MCP</string>
-    <string name="market_manage_owned_section">Owned by me</string>
-    <string name="market_manage_contributed_section">Submitted for others</string>
-    <string name="market_manage_relation_owner">Owner</string>
-    <string name="market_manage_relation_contributor">Contributor</string>
-    <string name="market_publish_artifact">Publish Package</string>
-    <string name="market_publish_skill">Publish Skill</string>
-    <string name="market_publish_mcp">Publish MCP</string>
-    <string name="market_publish_new_version">Publish New Version</string>
-    <string name="market_publish_new_version_locked_fields_description">When publishing an update version, name, description, category, and repository source cannot be changed. Only version-level information can be submitted.</string>
-    <string name="market_publish_new_version_detail_desc">This plugin allows community updates. You can submit a new version, and it will become public after review.</string>
-    <string name="market_allow_public_updates_title">Allow anyone to update this plugin</string>
-    <string name="market_allow_public_updates_desc">When enabled, other signed-in users can submit new versions for this plugin. Only the original publisher can change this switch.</string>
-    <string name="artifact_publish_encrypt_title">Encrypt published asset</string>
-    <string name="artifact_publish_encrypt_desc">When enabled, scripts are AST-minified and package resources upload in Operit protected format. Install and cache stay encrypted, and runtime reads decrypt automatically.</string>
-    <string name="artifact_publish_encrypt_confirmation">Encrypted publish: %1$s</string>
-    <string name="market_login_required_hint">Log in to GitHub to manage and publish market content</string>
-    <string name="available_scripts_market">Available Scripts</string>
-    <string name="available_packages_market">Available Packages</string>
     <string name="no_matching_scripts_found">No matching scripts found</string>
     <string name="no_matching_packages_found">No matching packages found</string>
-    <string name="script_market_search_placeholder">Search script name, description, author...</string>
     <string name="package_market_search_placeholder">Search package name, description, author...</string>
     <string name="no_scripts_available">No scripts available</string>
-    <string name="no_market_packages_available">No packages available</string>
-    <string name="publish_new_script">Publish New Script</string>
-    <string name="publish_new_package">Publish New Package</string>
     <string name="manage_my_scripts">Manage My Scripts</string>
     <string name="manage_my_packages">Manage My Packages</string>
-    <string name="need_login_github_manage_scripts">You need to log in to GitHub to manage your published scripts</string>
-    <string name="need_login_github_manage_packages">You need to log in to GitHub to manage your published packages</string>
-    <string name="no_published_scripts_yet">No scripts published yet</string>
-    <string name="click_button_publish_first_script">Click the button above to publish your first script</string>
-    <string name="no_published_packages_yet">No packages published yet</string>
-    <string name="click_button_publish_first_package">Click the button above to publish your first package</string>
-    <string name="after_logging_in_you_can_view_and_manage_your_scripts">After logging in, you can view and manage your published scripts</string>
-    <string name="after_logging_in_you_can_view_and_manage_your_packages">After logging in, you can view and manage your published packages</string>
-    <string name="after_logging_in_you_can_view_and_manage_your_artifacts">After logging in, you can view and manage your published scripts and packages</string>
-    <string name="login_github_to_manage_artifacts">Log in to GitHub to manage and publish scripts/packages</string>
-    <string name="need_login_github_manage_artifacts">You need to log in to GitHub to manage your published scripts and packages</string>
-    <string name="available_artifacts_market">Available Scripts and Packages</string>
-    <string name="artifact_market_search_placeholder">Search name or author</string>
-    <string name="no_matching_artifacts_found">No matching entries found</string>
-    <string name="no_artifacts_available">No scripts or packages available</string>
-    <string name="publish_new_artifact">Publish New Entry</string>
     <string name="manage_my_artifacts">Manage My Entries</string>
-    <string name="loading_your_artifacts">Loading your published content...</string>
-    <string name="no_published_artifacts_yet">No scripts or packages published yet</string>
-    <string name="click_button_publish_first_artifact">Click the button above to publish your first script or package</string>
-    <string name="confirm_remove_artifact_from_market">Are you sure you want to remove the entry "%1$s" from the market? This will close the corresponding Issue but will not delete your publishing repository.</string>
-    <string name="screen_title_artifact_market">Script &amp; Package Market</string>
-    <string name="screen_title_market">Market</string>
     <string name="screen_title_artifact_manage">Manage Scripts &amp; Packages</string>
-    <string name="screen_title_artifact_publish">Publish Script or Package</string>
-    <string name="artifact_publish_info_description">The entry will first be uploaded to your own OperitForge publishing repository, then automatically registered in the script market or package market based on its type. Please ensure the content, version, and compatibility range are accurate.</string>
-    <string name="artifact_edit_info_description">You are editing the information of a published entry. After updating, the metadata of the corresponding Issue in the market repository will be overwritten.</string>
-    <string name="need_login_before_publish_artifact">You need to log in to GitHub before publishing.</string>
-    <string name="local_artifact_entry">Local Entry</string>
-    <string name="publish_target_script_market">Will be automatically published to the script market</string>
-    <string name="publish_target_package_market">Will be automatically published to the package market</string>
-    <string name="display_name_label">Display Name</string>
 
     <string name="nav_group_plugins">Plugins</string>
     <string name="chat_delete_single_variant">Delete Single Message</string>
@@ -7943,20 +7582,9 @@
     <string name="chat_delete_message_confirm_message">Are you sure you want to delete this message? This action cannot be undone.</string>
     <string name="orbit_delete_split_reply_confirm">This reply shows as %d parts, and all of them will be deleted. This action cannot be undone.</string>
 
-    <string name="quick_plugin_creator_title">Quickly Create Your Plugin</string>
-    <string name="quick_plugin_creator_desc">Cannot find the plugin you want in the built-in list or marketplace? Create your own.</string>
-    <string name="quick_plugin_creator_step1_title">1. Update or download the package creation Skill</string>
-    <string name="quick_plugin_creator_step1_desc">Click the button to automatically download install_or_update.js and run the operit_editor debug_run_sandbox_script for installation or update.</string>
-    <string name="quick_plugin_creator_run_setup">Auto download and execute</string>
     <string name="quick_plugin_creator_pull_skill_update">Pull Skill Updates</string>
-    <string name="quick_plugin_creator_setup_success">Package creation Skill installation or update completed</string>
-    <string name="quick_plugin_creator_step2_title">2. Enter requirements to start creating</string>
-    <string name="quick_plugin_creator_requirement_hint">For example: create a tool to batch organize images in the download directory and generate an index</string>
-    <string name="quick_plugin_creator_requirement_empty">Please enter the plugin requirements first</string>
     <string name="mcp_plugin_comment_view_thread">View thread</string>
-    <string name="mcp_plugin_user_comments">User comments</string>
 
-    <string name="quick_plugin_creator_setup_failed">Failed to install or update the Skill for package creation</string>
     <string name="pkg_toolpkg_workflow_templates">Workflow templates: %1$d</string>
     <string name="pkg_toolpkg_workspace_templates">Workspace templates: %1$d</string>
     <string name="pkg_toolpkg_registered_workflow_templates">Workflow templates</string>
@@ -7979,11 +7607,6 @@
     <string name="speech_services_vits_options_placeholder">{\"sample_rate\":\"22050\",\"noise_scale\":\"0.667\",\"length_scale\":\"1.0\",\"noise_w\":\"0.8\",\"frontend\":\"lexicon\"}</string>
     <string name="speech_services_vits_options_hint">Optional: sample_rate, threads, noise_scale, length_scale, noise_w, frontend, text_mode, speaker_count, input names, blank/bos/eos tokens, model_path, config_path, lexicon_path, etc.</string>
     <string name="speech_services_vits_options_error">Invalid VITS/Piper Parameters JSON</string>
-    <string name="github_login_method_description">Please select a GitHub login method. Embedded mode is suitable for devices that cannot launch an external browser; external browser mode offers better compatibility.</string>
-    <string name="github_login_method_embedded">Login with Embedded Page</string>
-    <string name="github_login_method_external">Login with External Browser</string>
-    <string name="github_login_external_waiting">Browser opened. Please return to the app after completing authorization.</string>
-    <string name="github_login_external_cancelled">GitHub authorization cancelled</string>
     <string name="chat_message_locator_favorites_filter">Favorites Only</string>
     <string name="attachment_package">Package</string>
     <string name="attachment_package_select_title">Select Package</string>
@@ -8032,48 +7655,12 @@
     <string name="vits_tts_error_config_invalid_float">VITS/Piper TTS parameter is not a number: %1$s</string>
     <string name="vits_tts_error_config_invalid_bool">VITS/Piper TTS parameter is not a boolean: %1$s</string>
 
-    <string name="market_review_changes_requested">Changes Requested</string>
-    <string name="market_review_rejected">Rejected</string>
-    <string name="market_review_status_label">Review Status</string>
-    <string name="market_review_reasons_label">Reasons for Rejection</string>
-    <string name="market_review_step_submitted">Submitted</string>
-    <string name="market_review_step_scheduled">Scheduled</string>
-    <string name="market_review_step_unlisted">Unlisted</string>
-    <string name="market_review_reason_metadata_incomplete">Incomplete Metadata</string>
-    <string name="market_review_reason_install_config_invalid">Invalid Installation Configuration</string>
-    <string name="market_review_reason_repository_unreachable">Repository Unreachable</string>
-    <string name="market_review_reason_repository_content_invalid">Non-compliant Repository Content</string>
-    <string name="market_review_reason_entry_unusable">Unusable Entry</string>
-    <string name="market_review_reason_quality_too_low">Quality Too Low</string>
-    <string name="market_review_reason_ai_hallucination">AI Hallucination Issue</string>
-    <string name="market_review_reason_security_risk">Security Risk</string>
-    <string name="market_review_reason_duplicate_submission">Duplicate Submission</string>
-    <string name="market_review_reason_policy_violation">Policy Violation</string>
     <string name="mention_selector_hint">Enter package name, file name, or path</string>
     <string name="mention_selector_packages_section">Packages</string>
     <string name="mention_selector_files_section">Files</string>
     <string name="mention_selector_files_idle">Enter name or path to search workspace items</string>
     <string name="mention_selector_files_empty">No matching files or folders</string>
 
-    <string name="artifact_detail_start_based_development">Start Development Based On</string>
-    <string name="artifact_detail_update_based_on_version">Update Based on This Version</string>
-    <string name="artifact_detail_update_based_on_version_hint">You can directly publish a new version based on the current version, or continue creating and decide when to publish later.</string>
-    <string name="artifact_detail_publish_new_version">Publish New Version</string>
-    <string name="artifact_detail_create_new_version">Create New Version</string>
-    <string name="artifact_detail_badge_supported_version">Supports %1$s</string>
-    <string name="artifact_detail_badge_version">Version %1$s</string>
-    <string name="artifact_detail_name_conflict_title">Name Conflict</string>
-    <string name="artifact_detail_name_conflict_message">A version `%1$s` with the same name but not belonging to the current project cluster already exists locally. Please uninstall it manually first.</string>
-    <string name="artifact_detail_built_in_conflict_title">Built-in Package Conflict</string>
-    <string name="artifact_detail_built_in_conflict_message">The local package `%1$s` with the same name comes from a built-in plugin and cannot be directly overwritten.</string>
-    <string name="artifact_detail_checking_installation">Checking Installation</string>
-    <string name="artifact_detail_switch_to_this_version">Switch to This Version</string>
-    <string name="market_detail_preview_title">Preview Page</string>
-    <string name="market_detail_preview_action_label">Previewing</string>
-    <string name="market_detail_preview_pending_message">This item has not been officially published yet. The page displays a preview of the submitted content.</string>
-    <string name="market_detail_preview_approved_message">This item has been approved, but the official published data is not yet effective. The page displays a pre-publication preview.</string>
-    <string name="market_detail_preview_changes_requested_message">This item has been returned for revision. The page displays the preview of the most recent submission.</string>
-    <string name="market_detail_preview_rejected_message">This item has been rejected. The page displays the preview of the most recent submission.</string>
 
     <string name="no_plugins_available">No plugins available</string>
     <string name="import_external_plugin">Import external plugin</string>
@@ -8087,100 +7674,11 @@
     <string name="plugin_market_search_placeholder">Search plugins</string>
     <string name="mcp_market_search_placeholder">Search MCP</string>
     <string name="change">Change</string>
-    <string name="comma_separator">, </string>
-    <string name="github_search_failed">GitHub search failed</string>
-    <string name="artifact_market_remove_request_submitted_message">Request to remove "%1$s" has been submitted</string>
-    <string name="artifact_market_reopen_request_submitted_message">Request to relist "%1$s" has been submitted</string>
-    <string name="artifact_market_remove_request_submitted_title">Removal request submitted</string>
-    <string name="artifact_market_reopen_request_submitted_title">Relisting request submitted</string>
-    <string name="artifact_market_registration_completed">Market registration completed</string>
-    <string name="artifact_market_schedule_notice">\n\nNote: The public market requires scheduled publishing and will not update immediately. Please wait for the schedule to complete before checking.</string>
-    <string name="artifact_publish_updating_published_node">Updating published node</string>
-    <string name="artifact_publish_checking_identity_conflicts">Checking for name and ID conflicts</string>
-    <string name="artifact_publish_author_count_insufficient">The current artifact declares authors, but the count is insufficient. The current direct predecessor node has %1$d GitHub publishers; either do not specify authors, or provide at least %2$d positions.</string>
-    <string name="artifact_publish_check_name_duplicate_failed">Failed to check for duplicate plugin name: %1$s</string>
-    <string name="artifact_publish_check_runtime_id_duplicate_failed">Failed to check for duplicate plugin ID: %1$s</string>
-    <string name="artifact_publish_check_normalized_id_duplicate_failed">Failed to check for duplicate normalized market ID: %1$s</string>
-    <string name="artifact_publish_name_exists">Name "%1$s" already exists</string>
-    <string name="artifact_publish_runtime_id_exists">ID "%1$s" already exists</string>
-    <string name="artifact_publish_normalized_id_exists">Normalized market ID "%1$s" already exists</string>
-    <string name="artifact_publish_identity_conflict_message">%1$s. If this is a new version release, please click the "Publish update version" button on the corresponding plugin page instead of publishing a new plugin.</string>
-    <string name="artifact_publish_stage_validating">Validating local entries</string>
-    <string name="artifact_publish_stage_ensuring_repo">Checking OperitForge repository</string>
-    <string name="artifact_publish_stage_creating_release">Creating or updating GitHub Release</string>
-    <string name="artifact_publish_stage_uploading_asset">Uploading release assets</string>
-    <string name="artifact_publish_stage_registering_market">Registering market entry</string>
-    <string name="artifact_publish_stage_completed">Publishing completed</string>
-    <string name="artifact_publish_success_header">"%1$s" published to %2$s</string>
-    <string name="artifact_publish_success_type">\nType: %1$s</string>
-    <string name="artifact_publish_success_project">\nProject cluster: %1$s</string>
-    <string name="artifact_publish_success_node">\nNode: %1$s</string>
-    <string name="artifact_publish_success_release_tag">\nRelease Tag: %1$s</string>
-    <string name="artifact_publish_success_asset">\nAsset file: %1$s</string>
-    <string name="artifact_publish_success_supported_versions">\nSupported software versions: %1$s</string>
-    <string name="artifact_publish_plugin_name_empty">Plugin name cannot be empty</string>
-    <string name="artifact_publish_check_name_conflict_failed">Failed to check for duplicate plugin name: %1$s</string>
-    <string name="artifact_publish_display_name_taken_message">A plugin with the same name "%1$s" already exists in the market. Please choose a different name.</string>
-    <string name="artifact_publish_locked_name_required">When continuing to publish a new node, the original plugin name must be used.</string>
-    <string name="artifact_publish_empty_repo_error">The publishing repository is still empty, GitHub cannot create a Release. New repositories are now automatically initialized; if this is an old empty repository, please try again.</string>
-    <string name="artifact_publish_validation_failed_error">GitHub rejected this publishing request. Please check the repository status and publishing information.</string>
-    <string name="artifact_publish_selected_versions">%1$d versions selected</string>
-    <string name="artifact_publish_continuation_description">Publishing on top of this will create updates for one or more versions. Selecting one will treat it as the next version of that version; selecting multiple will treat it as the next version integrating multiple features.</string>
-    <string name="artifact_publish_load_version_selection_failed">Failed to load version selection</string>
-    <string name="artifact_publish_edit_artifact_title">Edit artifact</string>
-    <string name="artifact_publish_continue_on_version_title">Publish on this version</string>
-    <string name="artifact_publish_edit_artifact_description">Editing an artifact cannot modify files, version numbers, or naming. To update a plugin, click "Publish new version" on the plugin details page. You can also create new versions for other people\'s plugins.</string>
-    <string name="artifact_publish_file_locked">File locked</string>
-    <string name="artifact_publish_only_description_versions_editable">Currently only the description and compatible versions can be modified</string>
-    <string name="artifact_publish_current_artifact">Current artifact</string>
-    <string name="artifact_publish_loading_short">Loading</string>
-    <string name="artifact_publish_locked_plugin_name_hint">Plugin name will follow %1$s</string>
-    <string name="artifact_publish_package_name_auto_inherited">Package name and publish name will be automatically inherited.</string>
-    <string name="artifact_publish_missing_local_continuation_artifact">This is based on a version release, but the corresponding plugin to publish has not been found locally. Please ensure the package is already available locally.</string>
-    <string name="artifact_publish_published_name_readonly">The name of a published artifact cannot be modified</string>
-    <string name="artifact_publish_locked_name_must_match_source">When publishing based on a version, the plugin name must match the source version</string>
-    <string name="artifact_publish_published_version_readonly">The version number of a published node cannot be modified</string>
-    <string name="artifact_publish_save_artifact_info">Save artifact info</string>
-    <string name="artifact_publish_publish_update_version">Publish update version</string>
-    <string name="artifact_publish_confirm_save_artifact_info">Confirm save artifact info</string>
-    <string name="artifact_publish_confirm_publish_update_version">Confirm publish update version</string>
-    <string name="artifact_publish_edit_confirmation_message">This will update the current artifact\'s description and compatible version information.</string>
-    <string name="artifact_publish_artifact_info_updated_success">Artifact info updated successfully</string>
-    <string name="artifact_publish_update_version_success">Update version published successfully</string>
-    <string name="artifact_detail_project_cluster">Project cluster</string>
-    <string name="artifact_detail_node_id">Node ID</string>
-    <string name="artifact_detail_continue_develop_current_node">Continue development based on current node</string>
-    <string name="artifact_detail_step_pull_skill_update">1. Pull Skill update</string>
-    <string name="artifact_detail_step_switch_or_download_version">2. Switch or download current version</string>
-    <string name="artifact_detail_step_enter_requirement">3. Enter requirements to start creating</string>
-    <string name="artifact_detail_continue_develop_hint">Development will continue based on this version, with strong reminders about directory restrictions, types synchronization, and compilation methods.</string>
-    <string name="artifact_detail_ai_requirement_label">What do you want the AI to do this time?</string>
 
     <string name="workspace_attachment_attached">This conversation has an attached workspace. The following is the latest workspace information and replaces previously recorded workspace paths and environments; this alone does not require a new conversation. The workspace is the default working directory, not an access boundary. Outside operations remain subject to user authorization, tool review, and actual filesystem permissions.</string>
     <string name="workspace_attachment_path">Workspace path: %1$s</string>
     <string name="workspace_attachment_environment">Workspace environment: %1$s</string>
-    <string name="artifact_publish_node_updated">Node「%1$s」updated</string>
-    <string name="artifact_project_node_view_title">Node View</string>
-    <string name="artifact_project_nodes_loading">Loading project nodes...</string>
-    <string name="artifact_project_node_selection_hint">Click to select a node, click again to deselect.</string>
-    <string name="plugin_creation_fresh_task_line">Please activate the Operit Editor and use the sandbox package dev toolkit to develop a new sandbox package.</string>
-    <string name="plugin_creation_fresh_package_rule_line">First determine the new sandbox package ID, do not rename it later.</string>
-    <string name="plugin_creation_fresh_dev_directory_line">The development directory is fixed to Downloads/Operit/dev_package/your_determined_id. Development, installation, and testing are all done here.</string>
-    <string name="plugin_creation_continue_task_line">Please activate the Operit Editor, locate the sandbox package %1$s, and continue development and testing based on this version.</string>
-    <string name="plugin_creation_merge_task_line">Please activate the Operit Editor, locate the sandbox package %1$s, and perform merge development and testing based on this version.</string>
-    <string name="plugin_creation_existing_package_rule_line">Current sandbox package ID is %1$s. The package ID and plugin name must be kept; do not rename or create a new package.</string>
-    <string name="plugin_creation_existing_dev_directory_line">The development directory is fixed to Downloads/Operit/dev_package/%1$s. Development, installation, and testing are all done here.</string>
-    <string name="plugin_creation_update_sandbox_package_dev">First update SandboxPackage_DEV.</string>
-    <string name="plugin_creation_copy_types_to_dev_dir">Copy the types from skills to the development directory, overwriting existing files.</string>
-    <string name="plugin_creation_use_terminal_ts_js_hint">Use the terminal as much as possible, prioritize writing ts and js, then compile to final js. Refer to examples for tsconfig.</string>
-    <string name="plugin_creation_package_ts_hint">For ease of secondary development, the ts part and tsconfig must be included in the package.</string>
-    <string name="plugin_creation_requirement_label">Requirements:</string>
-    <string name="skill_publish_login_required">You must log in with GitHub to publish a Skill.</string>
-    <string name="skill_publish_failed_title">Skill publish failed</string>
     <string name="skill_update_login_required">You must log in with GitHub to update a Skill.</string>
-    <string name="skill_publish_name_empty">Skill name cannot be empty.</string>
-    <string name="skill_publish_check_name_conflict_failed">Failed to check for Skill name conflict: %1$s</string>
-    <string name="skill_publish_name_taken_message">There is already a plugin named「%1$s」in the Skill marketplace. Please choose a different name.</string>
     <string name="ai_message_image_attached_multimodal_notice">Image content has been attached as multimodal input with this message.</string>
     <string name="ai_message_image_attached_on_demand_notice">The image content has not been read. Call read_file with the path in id when you need to inspect it.</string>
     <string name="ai_message_result_prefix">[Result: </string>
@@ -8192,38 +7690,7 @@
     <string name="ai_message_use_package_failed">use_package call failed: %1$s</string>
     <string name="ai_message_use_package_empty">use_package returned empty.</string>
     <string name="ai_message_package_warmup_item">%1$d. Package %2$s (hit %3$d times)</string>
-    <string name="artifact_publish_encrypt_market_toolpkg_title">Minify and Obfuscate for Publishing</string>
 
-    <string name="market_manage_resubmit">Resubmit</string>
-    <string name="market_manage_resubmitting_title">Resubmitting</string>
-    <string name="market_manage_resubmitting_message">Submitting review request, please wait…</string>
-    <string name="market_manage_resubmit_cooldown_message">This entry is in local cooldown. Remaining %1$s before resubmission.</string>
-    <string name="market_manage_resubmit_rejected_blocked">This entry has been rejected and the client does not allow resubmission.</string>
-    <string name="market_manage_resubmit_state_blocked">Only returned entries can be resubmitted.</string>
-    <string name="market_manage_resubmit_confirm_title">Confirm resubmission?</string>
-    <string name="market_manage_resubmit_confirm_message">Will resubmit "%1$s" to the review queue.</string>
-    <string name="market_manage_resubmit_last_state">Last review: %1$s</string>
-    <string name="market_manage_resubmit_last_reason">Return reason: %1$s</string>
-    <string name="market_manage_review_dialog_title">Review Status</string>
-    <string name="market_manage_resubmit_confirm_warning">Please confirm that modifications have been made according to the return reason. After successful submission, resubmission is not allowed within 12 hours locally.</string>
-    <string name="market_manage_resubmit_confirm_action">Confirm Submission</string>
-    <string name="artifact_publish_encrypt_market_toolpkg_desc">When enabled, executable scripts in ToolPkg will undergo JS syntax tree compression. The compressed package remains a normal ZIP and can be imported directly.</string>
-    <string name="artifact_publish_encrypt_market_toolpkg_confirmation">Compress and obfuscate release: %1$s</string>
-    <string name="artifact_publish_asset_source_title">Release Asset Source</string>
-    <string name="artifact_publish_asset_source_upload">Upload current local package</string>
-    <string name="artifact_publish_asset_source_github_release">Reference GitHub Release asset</string>
-    <string name="artifact_publish_asset_source_confirmation">Release asset source: %1$s</string>
-    <string name="artifact_publish_github_repository_url">Author GitHub repository link</string>
-    <string name="artifact_publish_load_github_releases">Load Release</string>
-    <string name="artifact_publish_github_release">GitHub Release</string>
-    <string name="artifact_publish_github_release_asset">Release Asset</string>
-    <string name="artifact_publish_stage_resolving_release_asset">Verifying GitHub Release asset</string>
-    <string name="market_detail_contributors">Contributors</string>
-    <string name="market_author_profile_id">Author ID: %1$s</string>
-    <string name="market_author_profile_owned">Published Plugins</string>
-    <string name="market_author_profile_contributed">Contributed Plugins</string>
-    <string name="market_author_profile_loading">Loading author profile...</string>
-    <string name="market_author_profile_empty">This author has no public releases or contributions yet</string>
     <string name="xml_tag_menu_title">Available Tags</string>
     <string name="xml_tag_menu_content_description">Select available tags</string>
     <string name="xml_tag_desc_font">Text Style</string>

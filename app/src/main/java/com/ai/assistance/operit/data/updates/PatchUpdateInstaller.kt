@@ -408,7 +408,7 @@ object PatchUpdateInstaller {
         val repo = parseRepoFromReleaseAssetUrl(metaUrl) ?: parseRepoFromReleaseAssetUrl(patchUrl)
             ?: throw IllegalStateException("Unsupported patch source URL")
 
-        val api = GitHubApiService(context)
+        val api = GitHubApiService()
         val releases = api.getAllRepositoryReleases(
             owner = repo.first,
             repo = repo.second

@@ -18,7 +18,7 @@ import kotlinx.coroutines.withContext
  */
 class GithubReleaseUtil(private val context: Context) {
     private val TAG = "GithubReleaseUtil"
-    private val githubApiService = GitHubApiService(context)
+    private val githubApiService = GitHubApiService()
 
     data class ReleaseInfo(
         val version: String,
