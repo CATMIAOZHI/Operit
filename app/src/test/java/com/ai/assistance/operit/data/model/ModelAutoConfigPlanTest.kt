@@ -73,6 +73,22 @@ class ModelAutoConfigPlanTest {
         assertFalse("deepseek-flash" in plan.limits)
     }
 
+    @Test fun goModelsReplayReasoningOnTheAddressAccountsWereSavedWith() {
+        // The catalog lists Go under its new address; accounts keep the old one.
+        val go = ModelAutoConfig.Catalogs(ModelProtocolCatalog.parse("""
+            {"opencode-go": {"api":"https://opencode.ai/inference/go/openai/v1","npm":"@ai-sdk/openai-compatible",
+              "models":{"deepseek-v4.1-flash":{"interleaved":{"field":"reasoning_content"},
+                "provider":{"api":"https://opencode.ai/inference/go/openai/v1"}}}}}
+        """.trimIndent()), capabilities)
+        fun matched(protocols: Map<String, ModelProtocolSettings>) = ModelAutoConfig.plan(
+            config("deepseek-v4.1-flash", "https://opencode.ai/zen/go/v1/", ApiProviderType.OPENCODE_GO, protocols),
+            listOf("deepseek-v4.1-flash"), go, force = false,
+        ).protocols["deepseek-v4.1-flash"]
+        assertEquals(ModelProtocolSettings(ModelProtocol.CHAT_REASONING), matched(emptyMap()))
+        // Following the provider is a choice of its own, which filling gaps leaves alone.
+        assertNull(matched(mapOf("deepseek-v4.1-flash" to ModelProtocolSettings())))
+    }
+
     @Test fun inputsSwitchedOffByHandStayOff() {
         // A configuration from before inputs were tracked: its listed models count as set by hand.
         val legacy = config("deepseek-flash", capabilities = mapOf("deepseek-flash" to ModelMultimodalCapabilities()), settled = null)
