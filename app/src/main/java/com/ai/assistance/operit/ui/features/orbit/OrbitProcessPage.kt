@@ -58,6 +58,7 @@ import com.ai.assistance.operit.data.model.OrbitDeliveryEntity
 import com.ai.assistance.operit.data.model.OrbitRunEntity
 import com.ai.assistance.operit.features.orbit.OrbitTaskRepository
 import com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatLook
+import com.ai.assistance.operit.ui.features.chat.components.ReplyModel
 import com.ai.assistance.operit.ui.features.chat.components.style.cursor.CursorStyleChatMessage
 import java.text.DateFormat
 import java.util.Date
@@ -360,7 +361,8 @@ private fun ProcessMessages(
                 if (hasResult(record)) item(key = "result") { RunResult(record.run!!, record.delivery, record.deliveryKnown) }
                 record.origin?.let { origin ->
                     item(key = "origin") {
-                        OrbitOriginCard(origin, messages.lastOrNull { it.sender == "ai" && it.modelName.isNotBlank() }?.modelName.orEmpty(),
+                        OrbitOriginCard(origin, messages.lastOrNull { it.sender == "ai" && it.modelName.isNotBlank() }
+                            ?.let { ReplyModel(it.provider, it.modelName).label }.orEmpty(),
                             record.delivery, onOpen, onOpenTask)
                     }
                 }

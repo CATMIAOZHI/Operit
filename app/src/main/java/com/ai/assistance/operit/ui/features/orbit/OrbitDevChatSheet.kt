@@ -4,7 +4,6 @@ import android.content.Context
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,8 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,21 +27,18 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -174,7 +168,20 @@ internal fun OrbitDevChatSheet(
                         picker.list.requestScrollToItem(0)
                     }, placeholder = stringResource(R.string.orbit_dev_chats_search))
                 }
-                KindChips(kind, groups.mapTo(HashSet()) { it.kind }, onPick = picker::show)
+                val there = remember(groups) { groups.mapTo(HashSet()) { it.kind } }
+                OrbitFilterChips(
+                    // Only kinds there are, and the one picked; Orbit's main chat is always there.
+                    OrbitDevChatKind.entries.filter { it == OrbitDevChatKind.ALL || it == OrbitDevChatKind.CHATS || it == kind || it in there },
+                    kind, onPick = { picker.show(it) },
+                ) {
+                    stringResource(when (it) {
+                        OrbitDevChatKind.ALL -> R.string.orbit_agents_filter_all
+                        OrbitDevChatKind.CHATS -> R.string.orbit_chats_title
+                        OrbitDevChatKind.AGENTS -> R.string.orbit_dev_chats_subagents
+                        OrbitDevChatKind.TASKS -> R.string.orbit_dev_chats_tasks
+                        OrbitDevChatKind.REVIEWS -> R.string.orbit_dev_chats_reviews
+                    })
+                }
             }
             val found = remember(groups, words, kind) {
                 groups.filter { kind == OrbitDevChatKind.ALL || it.kind == kind }.mapNotNull { group ->
@@ -226,40 +233,6 @@ internal fun OrbitDevChatSheet(
         }
     }
     runInfo?.let { chat -> RunInfoDialog(chat) { runInfo = null } }
-}
-
-/** What to list, side by side; only kinds there are, and the one picked, which stays in sight. */
-@Composable
-private fun KindChips(selected: OrbitDevChatKind, there: Set<OrbitDevChatKind>, onPick: (OrbitDevChatKind) -> Unit) {
-    val picked = remember { BringIntoViewRequester() }
-    LaunchedEffect(selected) {
-        // The row is laid out by the next frame.
-        withFrameNanos { }
-        picked.bringIntoView()
-    }
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        OrbitDevChatKind.entries.forEach { kind ->
-            // Orbit's main chat is always there.
-            if (kind != OrbitDevChatKind.ALL && kind != OrbitDevChatKind.CHATS && kind != selected && kind !in there) return@forEach
-            FilterChip(
-                selected = kind == selected,
-                onClick = { onPick(kind) },
-                label = {
-                    Text(stringResource(when (kind) {
-                        OrbitDevChatKind.ALL -> R.string.orbit_agents_filter_all
-                        OrbitDevChatKind.CHATS -> R.string.orbit_chats_title
-                        OrbitDevChatKind.AGENTS -> R.string.orbit_dev_chats_subagents
-                        OrbitDevChatKind.TASKS -> R.string.orbit_dev_chats_tasks
-                        OrbitDevChatKind.REVIEWS -> R.string.orbit_dev_chats_reviews
-                    }), maxLines = 1)
-                },
-                modifier = if (kind == selected) Modifier.bringIntoViewRequester(picked) else Modifier,
-            )
-        }
-    }
 }
 
 @Composable

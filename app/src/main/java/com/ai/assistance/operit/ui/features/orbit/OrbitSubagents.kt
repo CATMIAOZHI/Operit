@@ -1,7 +1,9 @@
 package com.ai.assistance.operit.ui.features.orbit
 
 import android.content.Context
+import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.dao.OrbitAgentRow
+import com.ai.assistance.operit.data.dao.SubagentRunCounts
 import com.ai.assistance.operit.data.db.AppDatabase
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.SubagentRunEntity
@@ -350,27 +352,99 @@ internal object OrbitSubagents {
         else OrbitProcess.Subagent(row.chatId, pathOf(row.ownerId, row.title), title, row.createdAt, row.live)
     }
 
-    /** Which agents the list page shows: all, those of background tasks, or those sent from Orbit's chats. */
-    enum class Source(internal val background: Boolean?) { ALL(null), TASKS(true), CHATS(false) }
+    /** Where a row of the agents page came from, in words: the background task or the chat its tree began in. */
+    fun sourceOf(context: Context, orbit: OrbitProfile, row: OrbitAgentRow): String {
+        val place = placeOf(context, orbit, row)
+        return when {
+            // A background run goes by its task's title already.
+            row.taskId.isNotEmpty() || (row.fromTask && place.isBlank()) -> context.getString(R.string.orbit_agents_background_task)
+            row.fromTask -> context.getString(R.string.orbit_agents_from_task, place)
+            place.isBlank() -> ""
+            else -> context.getString(R.string.orbit_dev_chats_from, place)
+        }
+    }
 
-    /** The first [limit] agents of the list page, and how many there are in all and still working. */
-    data class AgentList(val rows: List<OrbitAgentRow>, val total: Int, val live: Int, val limit: Int, val source: Source)
+    /** The name of the background task or the chat a row's tree began in. */
+    private fun placeOf(context: Context, orbit: OrbitProfile, row: OrbitAgentRow): String =
+        if (row.topChatId == orbit.chatId) context.getString(R.string.orbit_chats_main)
+        else orbit.sideChats.firstOrNull { it.chatId == row.topChatId }?.title ?: OrbitWork.listLine(row.topTitle.orEmpty())
+
+    /** Which agents the list page shows. */
+    enum class Kind(internal val background: Boolean? = null) {
+        ALL,
+        WORKING,
+        /** Ended without getting there: failed, stopped, asked the user, or nobody knows. */
+        UNFINISHED,
+        /** What background tasks did. */
+        TASKS(true),
+        /** Those sent from Orbit's chats. */
+        CHATS(false);
+
+        internal fun has(row: OrbitAgentRow): Boolean = when (this) {
+            WORKING -> row.live
+            UNFINISHED -> !row.live && row.status != SubagentRunStatus.COMPLETED.name
+            else -> true
+        }
+    }
+
+    /** What the list page is narrowed to: a kind, and words in the name of an agent, its background task or its chat. */
+    data class Filter(val kind: Kind = Kind.ALL, val words: String = "")
+
+    /** The first [limit] agents [filter] leaves, and how many it leaves in all and still working. */
+    data class AgentList(val rows: List<OrbitAgentRow>, val total: Int, val live: Int, val limit: Int, val filter: Filter)
 
     /**
      * Every run of [orbit]'s background tasks that worked on its own, and every agent sent from those
-     * runs and from Orbit's chats, those agents' own included: working ones first, then the latest to
-     * end. Read again when a run changes, at most once a second: every tool call of any agent changes one.
+     * runs and from Orbit's chats, those agents' own included, as far as [filter] leaves them: working
+     * ones first, then the latest to end. Read again when a run changes, at most once a second: every
+     * tool call of any agent changes one.
      */
-    fun observeList(context: Context, orbit: OrbitProfile, limit: Int, source: Source): Flow<AgentList> = flow {
+    fun observeList(context: Context, orbit: OrbitProfile, limit: Int, filter: Filter): Flow<AgentList> = flow {
         val dao = AppDatabase.getDatabase(context).subagentRunDao()
+        val (kind, words) = filter
+        // Most likely the user is still typing.
+        if (words.isNotEmpty()) delay(200)
         changes(context).collect {
             val skipped = leftBehind(context, orbit)
-            val rows = dao.getAgentRows(orbit.talkChatIds, orbit.id, skipped, OWNER, REVIEWER, source.background, limit)
-            val counts = dao.countAgentRows(orbit.talkChatIds, orbit.id, skipped, OWNER, REVIEWER, source.background)
-            emit(AgentList(rows, maxOf(counts.total, rows.size), counts.live, limit, source))
-            delay(1_000)
+            suspend fun first(count: Int) = dao.getAgentRows(orbit.talkChatIds, orbit.id, skipped, OWNER, REVIEWER,
+                kind.background, count, liveOnly = kind == Kind.WORKING)
+            if (words.isEmpty() && kind != Kind.WORKING && kind != Kind.UNFINISHED) {
+                for (last in listOf(false, true)) {
+                    val rows = first(limit)
+                    val live = rows.count { it.live }
+                    // A page that is not full has them all.
+                    val counts = if (rows.size < limit) SubagentRunCounts(rows.size, live)
+                        else dao.countAgentRows(orbit.talkChatIds, orbit.id, skipped, OWNER, REVIEWER, kind.background)
+                    // One began or ended between the two reads, so they do not belong together: read once more.
+                    // Should that happen again, the counts follow what the page shows, till the change itself has
+                    // the list read anew in a second.
+                    if (!last && (minOf(counts.live, limit) != live || counts.total < rows.size)) continue
+                    // The working ones come first: with an ended one on the page, it has them all.
+                    emit(AgentList(rows, maxOf(counts.total, rows.size), if (live < rows.size) live else maxOf(counts.live, live), limit, filter))
+                    break
+                }
+                delay(1_000)
+            } else {
+                // Names are worded here, so they are searched by looking at every row.
+                val found = matching(context, orbit, first(Int.MAX_VALUE), filter)
+                emit(AgentList(found.take(limit), found.size, found.count { it.live }, limit, filter))
+                delay(2_000)
+            }
         }
     }.flowOn(Dispatchers.IO)
+
+    internal fun matching(context: Context, orbit: OrbitProfile, rows: List<OrbitAgentRow>, filter: Filter): List<OrbitAgentRow> {
+        // The runs of one task share their name, and the agents of one tree the name of where it began.
+        val names = HashMap<String, Boolean>()
+        val places = HashMap<String, Boolean>()
+        fun String.hit() = contains(filter.words, ignoreCase = true)
+        return rows.filter { row ->
+            filter.kind.has(row) && (filter.words.isEmpty() ||
+                names.getOrPut(row.taskId.ifEmpty { row.id }) { titleOf(row).hit() } ||
+                // A background run's own name is its task's.
+                (row.taskId.isEmpty() && places.getOrPut(row.topChatId) { placeOf(context, orbit, row).hit() }))
+        }
+    }
 
     private const val OWNER = com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator.OWNER_TYPE
     private const val REVIEWER = com.ai.assistance.operit.core.agent.AgentProfileRepository.PERMISSION_REVIEWER_ID
