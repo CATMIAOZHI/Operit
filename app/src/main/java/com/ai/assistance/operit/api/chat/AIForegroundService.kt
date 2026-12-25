@@ -46,7 +46,6 @@ import com.ai.assistance.operit.data.preferences.ExternalHttpApiPreferences
 import com.ai.assistance.operit.integrations.http.ExternalChatHttpServer
 import com.ai.assistance.operit.integrations.http.ExternalChatHttpState
 import com.ai.assistance.operit.services.FloatingChatService
-import com.ai.assistance.operit.services.UIDebuggerService
 import com.ai.assistance.operit.data.preferences.DisplayPreferencesManager
 import com.ai.assistance.operit.data.preferences.WakeWordPreferences
 import com.ai.assistance.operit.ui.main.MainActivity
@@ -1515,12 +1514,6 @@ class AIForegroundService : Service() {
                 stopService(Intent(this, FloatingChatService::class.java))
             } catch (e: Exception) {
                 AppLogger.e(TAG, "退出时停止 FloatingChatService 失败: ${e.message}", e)
-            }
-
-            try {
-                stopService(Intent(this, UIDebuggerService::class.java))
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "退出时停止 UIDebuggerService 失败: ${e.message}", e)
             }
 
             stopExternalHttpServer(lastError = null)

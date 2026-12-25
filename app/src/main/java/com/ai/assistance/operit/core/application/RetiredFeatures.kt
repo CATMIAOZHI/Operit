@@ -6,18 +6,25 @@ import com.ai.assistance.operit.util.AppLogger
 import java.io.File
 
 /**
- * The old workflows are gone, but an upgraded install still has their timers queued in WorkManager.
- * Cancels those once. Workflow files stay where they are.
+ * What removed features left behind on an upgraded install: the old workflows' timers, still queued
+ * in WorkManager, and the web packager's downloaded templates. Workflow files stay where they are.
  */
-internal object RetiredWorkflowSchedules {
-    private const val TAG = "RetiredWorkflowSchedules"
+internal object RetiredFeatures {
+    private const val TAG = "RetiredFeatures"
 
     /** WorkManager tags every request with its worker's class name, so this reaches only workflows. */
     private const val WORKER_TAG = "com.ai.assistance.operit.core.workflow.WorkflowWorker"
     private const val DONE_FILE = "workflow_schedules_cancelled"
 
-    /** Blocking. A failed attempt leaves no mark, so the next start tries again. */
-    fun cancelOnce(context: Context) {
+    /** Blocking; each part does its work once. */
+    fun cleanUp(context: Context) {
+        cancelWorkflowTimers(context)
+        // Up to 60 MB that no page lists any more.
+        File(context.filesDir, "downloaded_resources/templates-v1").deleteRecursively()
+    }
+
+    /** A failed attempt leaves no mark, so the next start tries again. */
+    private fun cancelWorkflowTimers(context: Context) {
         val done = File(context.noBackupFilesDir, DONE_FILE)
         if (done.exists()) return
         runCatching {

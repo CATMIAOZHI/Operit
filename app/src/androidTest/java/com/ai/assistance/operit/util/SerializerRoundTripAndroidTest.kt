@@ -1,6 +1,5 @@
 package com.ai.assistance.operit.util
 
-import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.time.LocalDateTime
 import kotlinx.serialization.json.Json
@@ -10,11 +9,6 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class SerializerRoundTripAndroidTest {
-
-    @Test fun uriSerializer_roundTripsHttpUri() {
-        val original = Uri.parse("https://example.com")
-        assertEquals(original, Json.decodeFromString(UriSerializer, Json.encodeToString(UriSerializer, original)))
-    }
 
     @Test fun intRangeSerializer_roundTripsNegativeRange() {
         val original = -2..2

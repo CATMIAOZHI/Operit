@@ -1,35 +1,14 @@
 package com.ai.assistance.operit.util
 
-import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.time.LocalDateTime
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class SerializerAndroidTest {
-
-    @Test fun uriSerializer_serializesNonNullUri() {
-        val value = Json.encodeToString(UriSerializer, Uri.parse("https://example.com/a"))
-        assertEquals("\"https://example.com/a\"", value)
-    }
-
-    @Test fun uriSerializer_serializesNullAsEmptyString() {
-        val value = Json.encodeToString(UriSerializer, null)
-        assertEquals("\"\"", value)
-    }
-
-    @Test fun uriSerializer_deserializesEmptyStringToNull() {
-        assertNull(Json.decodeFromString(UriSerializer, "\"\""))
-    }
-
-    @Test fun uriSerializer_deserializesHttpUri() {
-        val value = Json.decodeFromString(UriSerializer, "\"https://example.com/a\"")
-        assertEquals(Uri.parse("https://example.com/a"), value)
-    }
 
     @Test fun intRangeSerializer_serializesRange() {
         val value = Json.encodeToString(IntRangeSerializer, 1..3)
@@ -63,10 +42,4 @@ class SerializerAndroidTest {
         assertEquals(original, decoded)
     }
 
-    @Test fun uriSerializer_roundTripsContentUri() {
-        val original = Uri.parse("content://com.ai.assistance.operit/item/1")
-        val encoded = Json.encodeToString(UriSerializer, original)
-        val decoded = Json.decodeFromString(UriSerializer, encoded)
-        assertEquals(original, decoded)
-    }
 }

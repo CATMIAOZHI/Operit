@@ -146,7 +146,10 @@
     <string name="orbit_components_row">Optional parts such as offline voice models</string>
     <string name="orbit_help_row">Common questions and how to use it</string>
     <string name="orbit_agreement_row">User agreement and privacy</string>
-    <string name="orbit_plugin_settings">Plugin settings</string>
+    <string name="orbit_tool_records_title">Tool call records</string>
+    <string name="orbit_tool_records_desc">Tool calls that went wrong, and calls repaired before they ran</string>
+    <string name="orbit_plugin_settings">Main app plugin settings</string>
+    <string name="orbit_plugin_settings_desc">Settings pages of the plugins that are on in the main app. The package switches below don\'t affect them.</string>
     <string name="orbit_clear_logins_title">Clear browser logins</string>
     <string name="orbit_clear_logins_desc_own">Sign out of the sites Orbit\'s browser logged into</string>
     <string name="orbit_clear_logins_desc_shared">Logins are shared with the app now, so the app\'s browser is signed out too</string>

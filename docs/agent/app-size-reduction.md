@@ -7,7 +7,7 @@ OpenAI 兼容本地服务的专用提供商也已退役。Ollama Cloud 仍可使
 可选「OpenAI 通用」并填写服务地址，包括局域网地址。OCR、语音识别及 ONNX 语音功能保留。
 
 旧配置和备份仍可读取。已退役的提供商需要切换后才能继续请求。已下载的
-`Download/Operit/models` 文件仍在原位置，可通过文件管理器清理。
+`Download/Operit/models` 文件仍在原位置，可用手机的文件管理器清理。
 
 CLI 工具模式已移除。模型按当前权限使用常规工具调用。
 
@@ -24,18 +24,18 @@ CLI 工具模式已移除。模型按当前权限使用常规工具调用。
 
 ## 按需资源
 
-离线 NCNN 语音模型、Ubuntu 安装包和 Android / Windows 导出模板不再打进 APK。
+离线 NCNN 语音模型和 Ubuntu 安装包不再打进 APK。
 需要某个资源时先弹确认框（写明资源和大小），用户同意后联网下载；已安装的 Ubuntu
 和经过校验的本地资源可离线复用，不再询问。确认框不看网络类型，Wi-Fi 和移动网络一致。
 拒绝、取消或长时间未回答不会启动下载；拒绝后 30 秒内的自动重试沿用同一结果，
 避免功能自身的重试循环反复弹窗，之后再次使用该功能会重新询问。
 Silero VAD 仍内置，云端语音和唤醒检测不需要下载 NCNN 模型。
 
-设置 →「组件与下载」集中管理 8 项可恢复资源：Ubuntu 安装包缓存、NCNN 模型、
-SenseVoice / Paraformer 识别模型、AISHELL3 / Melo 合成模型，以及两种导出模板。
+设置 →「组件与下载」集中管理 6 项可恢复资源：Ubuntu 安装包缓存、NCNN 模型、
+SenseVoice / Paraformer 识别模型和 AISHELL3 / Melo 合成模型。
 显示完整下载大小和本地占用（包括未完成的分片），可下载、取消、重试和删除。
 点击下载即表示同意，离开页面后下载继续；下载模型不会改变当前语音配置。
-当前选中的语音模型不能删除，先在语音服务设置中切换；模板正在被导出读取时不能删除。
+当前选中的语音模型不能删除，先在语音服务设置中切换。
 
 Ubuntu 缓存位于 `files/downloaded_resources/terminal/`。终端准备阶段复制到原安装器路径，
 复制与缓存删除互斥，安装器只读取自己的副本。管理页不删除安装副本、rootfs、
@@ -49,7 +49,7 @@ Ubuntu 缓存位于 `files/downloaded_resources/terminal/`。终端准备阶段�
 失败或取消后进度卡片会留下「重试」按钮，点击即为确认并续传；确认框 3 分钟无人回答会
 留下「未确认下载」卡片而不是无限等待。
 
-模板发布于 `https://github.com/CATMIAOZHI/OperitResources/releases/tag/templates-v1`。
+网页打包功能已随旧工具箱移除，它的 Android / Windows 导出模板不再下载，升级后首次启动会删掉已下载的模板。
 更新资源时发布新 tag，不覆盖旧版本，再更新 `OnDemandResources` 中的地址、
 大小和校验值。NCNN 固定 Hugging Face 模型提交，Ubuntu 固定个人终端仓库提交。
 CI 不再下载旧 `subpack.zip`；模型依赖压缩包仍为内置 VAD 提供文件，但 NCNN

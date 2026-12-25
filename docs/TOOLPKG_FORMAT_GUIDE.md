@@ -1055,7 +1055,7 @@ ctx.reportError(error);
 `ctx.navigate(route, args?)` 现在会触发真实路由跳转。
 `ctx.listRoutes()` 会返回当前可导航路由列表（包含 `routeId`、`runtime` 等字段）。
 `ctx.getHostRoutes()` 只返回宿主 Native 路由，便于插件显式发现可用原生页面。
-Native 路由 ID 命名规则：`native.<Screen对象名的snake_case>`，例如 `Screen.Toolbox -> native.toolbox`。
+Native 路由 ID 命名规则：`native.<Screen对象名的snake_case>`，例如 `Screen.Settings -> native.settings`。
 
 兼容说明：
 
@@ -1063,6 +1063,7 @@ Native 路由 ID 命名规则：`native.<Screen对象名的snake_case>`，例如
 - 宿主内部会把它自动映射为：
   - 注册一个 `compose_dsl` UI route
   - 自动挂载一个 `toolbox` 导航入口
+- `toolbox` 入口显示在 Orbit 的「工具包」页「主应用插件的设置」一栏，插件启用后出现。旧的工具箱页面已移除。
 - 旧接口不会自动创建主侧边栏插件入口；若需要主侧边栏插件入口，请额外调用 `ToolPkg.registerNavigationEntry(...)` 并使用 `surface: "main_sidebar_plugins"`。
 
 #### 其他

@@ -20,8 +20,8 @@ internal object OrbitComponentTools {
 
     val prompt = ToolPrompt(
         name = NAME,
-        description = "See which of the app's downloadable parts are installed (terminal environment, offline speech, local voices, " +
-            "app export templates), and ask the user to install some. 查看并申请安装 App 的组件（终端环境、离线语音等，需用户批准）。",
+        description = "See which of the app's downloadable parts are installed (terminal environment, offline speech, " +
+            "local voices), and ask the user to install some. 查看并申请安装 App 的组件（终端环境、离线语音等，需用户批准）。",
         parametersStructured = listOf(
             ToolParameterSchema("action", description = "list / request_install", required = true),
             ToolParameterSchema("ids", description = "request_install: component ids from list, comma-separated", required = false),

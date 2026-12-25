@@ -486,13 +486,10 @@ dependencies {
     // diff
     implementation(libs.java.diff.utils)
     
-    // APK解析和修改库
-    implementation(libs.android.apksig) // APK签名工具
-    implementation(libs.apk.parser) // 用于解析和处理AndroidManifest.xml
-    implementation(libs.sable.axml) // 用于Android二进制XML的读写
-    implementation(libs.zipalign.java) // 用于处理ZIP文件对齐
+    // APK签名工具，apktool 插件直接调用
+    implementation(libs.android.apksig)
     
-    // ZIP处理库 - 用于APK解压和重打包
+    // POI 处理 Word 文档要用，这里固定较新的版本
     implementation(libs.commons.compress)
     implementation(libs.commons.io) // 添加Apache Commons IO
     
@@ -580,7 +577,6 @@ dependencies {
 
     // ObjectBox
     implementation(libs.objectbox.kotlin)
-    implementation(libs.junrar)
 
     // Compose dependencies - use BOM for version consistency
     implementation(platform(libs.compose.bom))

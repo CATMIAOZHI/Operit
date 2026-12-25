@@ -44,7 +44,6 @@
     <string name="voice_end_conversation">End voice chat</string>
     <string name="voice_draft_ready">Transcribed. Edit and send when ready.</string>
     <string name="voice_task_continues">Speech stopped. The task is still running.</string>
-    <string name="voice_test_current">Test current profile</string>
     <string name="voice_duplex">Allow spoken interruptions</string>
     <string name="voice_duplex_hint">Experimental: interrupt supported players using wired, USB or LE Audio headphones, then review and send.</string>
     <string name="voice_draft_wait">Wait for the task</string>

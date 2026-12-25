@@ -67,10 +67,6 @@ function fileViewScreen(ctx) {
     }
   };
 
-  const openInOperitFileManager = async () => {
-    await Promise.resolve(ctx.navigate("native.file_manager"));
-  };
-
   const FONT_STYLES = [
     "bodySmall",
     "bodyMedium",
@@ -195,16 +191,6 @@ function fileViewScreen(ctx) {
           },
         },
         UI.Text({ text: "A+" }),
-      ),
-      UI.OutlinedButton(
-        {
-          weight: 2,
-          onClick: openInOperitFileManager,
-        },
-        UI.Text({
-          text: english ? "Open in Operit file manager" : "在 Operit 文件管理器打开",
-          maxLines: 1,
-        }),
       ),
     ]),
   );

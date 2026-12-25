@@ -55,8 +55,8 @@ import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.config.DistributionConfig
 import com.ai.assistance.operit.ui.common.OperitUtilityTheme
-import com.ai.assistance.operit.ui.features.toolbox.screens.logcat.LogcatExportHelper
-import com.ai.assistance.operit.ui.features.toolbox.screens.logcat.LogcatExportResult
+import com.ai.assistance.operit.util.LogcatExportHelper
+import com.ai.assistance.operit.util.LogcatExportResult
 import com.ai.assistance.operit.ui.main.MainActivity
 import com.ai.assistance.operit.util.AppLogger
 import com.ai.assistance.operit.util.ThrowableTextFormatter

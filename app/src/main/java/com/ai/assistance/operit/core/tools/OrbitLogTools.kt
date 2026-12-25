@@ -8,7 +8,7 @@ import com.ai.assistance.operit.data.model.ToolPrompt
 import com.ai.assistance.operit.data.model.ToolResult
 import com.ai.assistance.operit.features.orbit.OrbitFiles
 import com.ai.assistance.operit.features.orbit.OrbitMemoryScope
-import com.ai.assistance.operit.ui.features.toolbox.screens.logcat.LogcatExportHelper
+import com.ai.assistance.operit.util.LogcatExportHelper
 import com.ai.assistance.operit.util.AppLogger
 import org.json.JSONObject
 import java.io.File

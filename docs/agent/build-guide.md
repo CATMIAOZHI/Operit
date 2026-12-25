@@ -86,8 +86,6 @@ git submodule update --init --recursive terminal
 | `models.zip` | `app/src/main/assets/models` |
 | `jniLibs.zip` | `app/src/main/jniLibs` |
 
-导出模板已改为运行时按需下载，不再需要 `subpack.zip`。
-
 这些文件不得提交到 Git。下载地址见 `docs/doc-src/dev-core/BUILDING.md` 和 `README.md`。
 
 CI 通过 `ci/script/download_android_dependencies.sh` 和 `ci/script/prepare_android_dependencies.py` 自动下载和解压。本地构建时需手动放置。
