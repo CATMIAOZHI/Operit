@@ -523,6 +523,7 @@ class SubagentCoordinator private constructor(context: Context) {
                 message: String,
                 modelConfigId: String?,
                 modelIndex: Int?,
+                goesOnWithTask: Boolean = false,
             ): ChatTurnOutcome {
                 val dispatch =
                     chatTurnDispatcher.dispatch(
@@ -540,7 +541,7 @@ class SubagentCoordinator private constructor(context: Context) {
                                                 resolved.profile
                                             ),
                                         assistantRoleName = resolved.profile.name,
-                                    ),
+                                    ).copy(goesOnWithTask = goesOnWithTask),
                                 chatModelConfigIdOverride = modelConfigId,
                                 chatModelIndexOverride = modelIndex,
                                 responseStreamAcquireTimeoutMs =
@@ -604,6 +605,9 @@ class SubagentCoordinator private constructor(context: Context) {
                             activeModelLeases[taskId] = parentModelConfigId
                         }
                     }
+                    val taskPersisted =
+                        chatCore.getChatHistoryDelegate().countUserMessages(childChatId) >
+                            userMessageCountBeforeAttempt
                     executeTurn(
                         message =
                             SubagentModelFallbackPolicy.buildFallbackMessage(
@@ -612,12 +616,11 @@ class SubagentCoordinator private constructor(context: Context) {
                                     appContext.getString(
                                         R.string.subagent_model_fallback_transcript_note
                                     ),
-                                originalPromptPersisted =
-                                    chatCore.getChatHistoryDelegate().countUserMessages(childChatId) >
-                                        userMessageCountBeforeAttempt,
+                                originalPromptPersisted = taskPersisted,
                             ),
                         modelConfigId = parentModelConfigId,
                         modelIndex = request.parentModelIndex,
+                        goesOnWithTask = taskPersisted,
                     )
                 }
             check(

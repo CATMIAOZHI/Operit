@@ -1355,15 +1355,17 @@ class MessageProcessingDelegate(
             !(isGroupOrchestrationTurn &&
                     originalMessageText.isBlank() &&
                     attachments.isEmpty())
+        val userMessageTimestamp = turnOptions.userMessageTimestamp ?: ChatMessageTimestampAllocator.next()
         userMessage = ChatMessage(
             sender = "user",
             content = finalMessageContent,
-            timestamp = turnOptions.userMessageTimestamp ?: ChatMessageTimestampAllocator.next(),
+            timestamp = userMessageTimestamp,
             roleName =
                 resolveTranscriptRoleName(
                     override = turnOptions.userRoleNameOverride,
                     fallback = context.getString(R.string.message_role_user),
                 ),
+            completedAt = if (turnOptions.goesOnWithTask) userMessageTimestamp else 0L,
             displayMode = turnOptions.userTurnDisplayMode(hidden = effectiveHideUserMessage)
         )
 

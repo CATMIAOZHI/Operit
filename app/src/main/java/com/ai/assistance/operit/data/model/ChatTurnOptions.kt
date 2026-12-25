@@ -86,6 +86,12 @@ data class ChatTurnOptions(
      */
     val userMessageTimestamp: Long? = null,
     /**
+     * The turn takes up the work of the one before it again, as when a subagent's own model could not
+     * answer and another goes on: its stored user row gets a completedAt, as one slipped into a
+     * running reply has, which tells it from a new task.
+     */
+    val goesOnWithTask: Boolean = false,
+    /**
      * Orbit sends a failed message again: the turn saves it as the latest message, then drops the
      * old copy with this timestamp. The old copy stays until the new one is saved.
      */

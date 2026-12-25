@@ -105,6 +105,23 @@
     <string name="orbit_origin_after_task">After “%1$s” finished</string>
     <string name="orbit_origin_after_other">After another task finished</string>
     <string name="orbit_said_task">Background task · %1$s</string>
+    <string name="orbit_round_unread">Could not read the summary. Open it for the full record.</string>
+    <string name="orbit_round_stale">The summary may be out of date. Open it for the full record.</string>
+    <string name="orbit_round_title">Round %1$d</string>
+    <string name="orbit_rounds_title">In all: %1$s</string>
+    <plurals name="orbit_rounds_count">
+        <item quantity="one">%1$d round</item>
+        <item quantity="other">%1$d rounds</item>
+    </plurals>
+    <plurals name="orbit_round_steps">
+        <item quantity="one">%1$d step</item>
+        <item quantity="other">%1$d steps</item>
+    </plurals>
+    <string name="orbit_round_steps_failed">%1$d failed</string>
+    <plurals name="orbit_round_agents">
+        <item quantity="one">%1$d subagent sent</item>
+        <item quantity="other">%1$d subagents sent</item>
+    </plurals>
     <string name="orbit_said_by_app">Sent by the system</string>
     <string name="orbit_said_app">System message</string>
     <string name="orbit_said_main">Main agent</string>

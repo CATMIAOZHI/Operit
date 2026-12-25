@@ -110,6 +110,8 @@ internal fun OrbitOriginCard(
     delivery: OrbitDeliveryEntity?,
     onOpen: (OrbitProcess) -> Unit,
     onOpenTask: ((String) -> Unit)?,
+    /** For a subagent given work more than once, what it was told first; its time then spans all of it. */
+    firstAsked: String? = null,
 ) {
     val divider = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
     Column(Modifier.padding(horizontal = 4.dp)) {
@@ -121,7 +123,9 @@ internal fun OrbitOriginCard(
                     origin.from.through.forEach { agent ->
                         InfoRow("bot", stringResource(R.string.orbit_origin_through), agent.title, divider, onClick = { onOpen(agent) })
                     }
-                    TimeRow(origin.run.startedAt ?: origin.run.createdAt, origin.run.completedAt)
+                    if (firstAsked == null) TimeRow(origin.run.startedAt ?: origin.run.createdAt, origin.run.completedAt)
+                    // It rested between its rounds, so how long it took in all says nothing.
+                    else TimeRow(origin.run.createdAt, origin.run.completedAt, duration = false)
                 }
                 is OrbitWorkOrigin.Task -> {
                     val task = origin.task
@@ -140,7 +144,7 @@ internal fun OrbitOriginCard(
                 }
             }
             if (model.isNotBlank()) InfoRow("cpu", stringResource(R.string.orbit_origin_model), model, divider)
-            (origin as? OrbitWorkOrigin.Task)?.asked?.takeIf { it.isNotBlank() }?.let { asked ->
+            (firstAsked ?: (origin as? OrbitWorkOrigin.Task)?.asked)?.takeIf { it.isNotBlank() }?.let { asked ->
                 HorizontalDivider(color = divider)
                 Column(Modifier.padding(vertical = 12.dp)) {
                     Text(stringResource(R.string.orbit_origin_asked), style = MaterialTheme.typography.bodySmall,
@@ -149,6 +153,18 @@ internal fun OrbitOriginCard(
                         selectable = true, foldedLines = 4)
                 }
             }
+        }
+    }
+}
+
+/** The card of one round of a subagent: when it worked, till its answer if it gave one, and which model answered. */
+@Composable
+internal fun OrbitRoundCard(from: Long, until: Long?, model: String) {
+    Column(Modifier.padding(horizontal = 4.dp)) {
+        TaskCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), spacing = 0.dp) {
+            TimeRow(from, until, first = true)
+            if (model.isNotBlank()) InfoRow("cpu", stringResource(R.string.orbit_origin_model), model,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         }
     }
 }
@@ -191,15 +207,16 @@ private fun SenderRow(from: OrbitSubagents.Origin, onOpen: (OrbitProcess) -> Uni
 }
 
 @Composable
-private fun TimeRow(from: Long, until: Long?) {
+private fun TimeRow(from: Long, until: Long?, duration: Boolean = true, first: Boolean = false) {
     val context = LocalContext.current
     val divider = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-    val text = remember(from, until, context) {
+    val text = remember(from, until, duration, context) {
         val flags = DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH
         if (until == null || until <= from) DateUtils.formatDateTime(context, from, flags)
-        else DateUtils.formatDateRange(context, from, until, flags) + " · " + formatCompactDuration(context, until - from)
+        else DateUtils.formatDateRange(context, from, until, flags) +
+            if (duration) " · " + formatCompactDuration(context, until - from) else ""
     }
-    InfoRow("clock", stringResource(R.string.orbit_origin_time), text, divider)
+    InfoRow("clock", stringResource(R.string.orbit_origin_time), text, divider, first)
 }
 
 /** The name of the chat [chatId], and whether it is still there to open: a side chat may be deleted since. */

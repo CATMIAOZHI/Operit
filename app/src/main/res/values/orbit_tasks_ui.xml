@@ -102,6 +102,20 @@
     <string name="orbit_origin_after_task">「%1$s」做完后开始</string>
     <string name="orbit_origin_after_other">另一个任务做完后开始</string>
     <string name="orbit_said_task">后台任务 · %1$s</string>
+    <string name="orbit_round_unread">摘要没读出来，点开看完整记录</string>
+    <string name="orbit_round_stale">摘要没更新成功，点开看完整记录</string>
+    <string name="orbit_round_title">第 %1$d 轮</string>
+    <string name="orbit_rounds_title">一共做了 %1$s</string>
+    <plurals name="orbit_rounds_count">
+        <item quantity="other">%1$d 轮</item>
+    </plurals>
+    <plurals name="orbit_round_steps">
+        <item quantity="other">%1$d 步</item>
+    </plurals>
+    <string name="orbit_round_steps_failed">%1$d 步失败</string>
+    <plurals name="orbit_round_agents">
+        <item quantity="other">派出 %1$d 个子代理</item>
+    </plurals>
     <string name="orbit_said_by_app">系统发送</string>
     <string name="orbit_said_app">系统消息</string>
     <string name="orbit_said_main">主代理</string>

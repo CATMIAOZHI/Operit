@@ -69,6 +69,21 @@ internal sealed interface OrbitProcess {
         val running: Boolean = false,
     ) : OrbitProcess
 
+    /** One round of a subagent given work more than once: from what it was told to its answer (see [OrbitRounds]). */
+    data class Round(
+        val chatId: String,
+        /** The time of its first row. */
+        val since: Long,
+        /** Where the next round begins; null for the latest one when it was opened. */
+        val until: Long?,
+        override val title: String,
+        override val time: Long,
+        /** Still working when opened; the record then keeps itself up to date. */
+        val running: Boolean = false,
+        /** The times of its rows; null until [OrbitRounds.now] looked them up. */
+        val timestamps: List<Long>? = null,
+    ) : OrbitProcess
+
     /** A reply Orbit is working on right now in one of its chats: every row from [since] on. */
     data class LiveTurn(
         val chatId: String,
@@ -613,6 +628,9 @@ internal object OrbitWork {
             is OrbitProcess.Learning -> manager.loadChatMessages(process.chatId)
             // The task it was handed opens the chat; the record shows it as what it was asked.
             is OrbitProcess.Subagent -> manager.loadChatMessages(process.chatId)
+                .filter { raw || it.displayMode != com.ai.assistance.operit.data.model.ChatMessageDisplayMode.HIDDEN_PLACEHOLDER }
+            is OrbitProcess.Round -> manager.loadChatMessagesByTimestamps(process.chatId,
+                process.timestamps ?: OrbitRounds.now(manager, process).timestamps.orEmpty())
                 .filter { raw || it.displayMode != com.ai.assistance.operit.data.model.ChatMessageDisplayMode.HIDDEN_PLACEHOLDER }
             // Everything from the start of the reply on, the user's messages into it included.
             is OrbitProcess.LiveTurn -> manager.loadChatMessagesByTimestamps(process.chatId, liveRows(manager, process).timestamps)

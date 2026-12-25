@@ -10,3 +10,6 @@ data class ChatMessageProcessMetadata(
     val waitDurationMs: Long,
     val outputDurationMs: Long,
 )
+
+/** The model that wrote a reply. */
+data class ChatReplyModel(val provider: String, val modelName: String)

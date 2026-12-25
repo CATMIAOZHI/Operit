@@ -74,7 +74,7 @@
     <string name="orbit_process_nothing_to_tell">No message for you this time</string>
     <string name="orbit_process_draft_waiting">%1$s is deciding whether to tell you</string>
     <string name="orbit_process_steps_title">Steps taken (%1$d)</string>
-    <string name="orbit_process_steps_more">Show %1$d more</string>
+    <string name="orbit_process_steps_more">Show %1$d earlier</string>
     <string name="orbit_process_steps_less">Show less</string>
     <string name="orbit_process_full">Full record</string>
     <string name="orbit_process_subagent_task_line">Task: %1$s</string>

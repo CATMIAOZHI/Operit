@@ -4462,6 +4462,10 @@ class ChatHistoryManager private constructor(private val context: Context) {
     ): List<com.ai.assistance.operit.data.model.ChatMessageProcessMetadata> =
         withContext(Dispatchers.IO) { messageDao.getProcessMetadataBetween(chatId, since, until) }
 
+    /** The model behind the latest reply in [chatId] that names one. */
+    suspend fun loadLatestReplyModel(chatId: String): com.ai.assistance.operit.data.model.ChatReplyModel? =
+        withContext(Dispatchers.IO) { messageDao.getLatestReplyModel(chatId) }
+
     /** The newest [limit] rows of [loadChatMessageProcessMetadata] before [before], oldest first. */
     suspend fun loadChatMessageProcessMetadataBefore(
         chatId: String,
