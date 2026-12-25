@@ -1691,8 +1691,6 @@
     <string name="ui_debugger_start_float">Mulai Jendela Mengambang</string>
     <string name="tool_ffmpeg_toolbox">Kotak Peralatan FFmpeg</string>
     <string name="tool_ffmpeg_toolbox_desc">Alat pemrosesan audio dan video yang kuat, mendukung konversi, pemotongan, penggabungan, dan fungsi lainnya</string>
-    <string name="tool_stream_markdown_demo">Demo Markdown Streaming</string>
-    <string name="tool_stream_markdown_demo_desc">Demo rendering Markdown streaming berkinerja tinggi, mendukung efek aliran karakter real-time</string>
     <string name="tool_shell_executor">Eksekutor Perintah</string>
     <string name="tool_shell_executor_desc">Jalankan perintah Shell dan lihat hasil output, mendukung preset perintah umum</string>
     <string name="shell_executor_input_hint">Masukkan perintah Shell</string>
@@ -1812,8 +1810,6 @@
     <string name="author">Penulis</string>
 
     <string name="file_type_archive">Arsip</string>
-    <string name="stream_markdown_title">Rendering Aliran (Streaming)</string>
-    <string name="stream_markdown_demo_title">Demo Rendering Markdown Aliran</string>
     <string name="static_rendering">Rendering Statis</string>
     <string name="stream_speed_format">Kecepatan (x%.1f)</string>
     <string name="back">Kembali</string>
@@ -3111,7 +3107,6 @@
     <string name="screen_title_shell_executor">Eksekutor Perintah</string>
     <string name="screen_title_logcat">Penampil Log</string>
     <string name="screen_title_ffmpeg_toolbox">Kotak Alat FFmpeg</string>
-    <string name="screen_title_markdown_demo">Demo Markdown Streaming</string>
     <string name="screen_title_tool_tester">Pusat Pengujian Alat</string>
     <string name="screen_title_text_to_speech">Teks ke Ucapan</string>
     <string name="screen_title_speech_to_text">Pengenalan Ucapan</string>
@@ -5091,12 +5086,6 @@
     <string name="uidebugger_description_optional">Deskripsi (opsional)</string>
     <string name="uidebugger_create">Buat</string>
     <string name="uidebugger_cancel2">Batal</string>
-    <string name="stream_markdown_pause">Jeda</string>
-    <string name="stream_markdown_resume">Lanjutkan</string>
-    <string name="stream_markdown_start">Mulai</string>
-    <string name="stream_markdown_reset">Atur ulang</string>
-    <string name="stream_markdown_speed">Kecepatan (x%1$s)</string>
-    <string name="stream_markdown_static_render">Render statis</string>
     <string name="mcp_deploy_success">Penerapan berhasil</string>
     <string name="mcp_deploy_failed">Penerapan gagal</string>
     <string name="mcp_deploy_in_progress">Sedang menerapkan</string>
@@ -5132,16 +5121,6 @@
     <string name="mcp_preparing">Mempersiapkan...</string>
     <string name="mcp_ok">OK</string>
     <string name="mcp_operation_in_progress">%1$s sedang berlangsung...</string>
-    <string name="pkg_tip">Tips</string>
-    <string name="pkg_automation_removed">Fitur konfigurasi otomatisasi UI Kotlin telah dihapus.</string>
-    <string name="pkg_automation_func_removed">Eksekusi fitur otomatisasi UI Kotlin (route/config) telah dihapus.</string>
-    <string name="pkg_automation_feature">Fitur otomatisasi</string>
-    <string name="dialog_command_result">Hasil perintah</string>
-    <string name="dialog_copied_to_clipboard">Telah disalin ke papan klip</string>
-    <string name="dialog_copy_failed">Gagal menyalin: %1$s</string>
-    <string name="dialog_confirm">Konfirmasi</string>
-    <string name="dialog_copy">Salin</string>
-    <string name="dialog_select_sample_command">Pilih contoh perintah:</string>
     <string name="skillmarket_logged_out">Telah keluar</string>
     <string name="skillmarket_removed_from_market">Telah dihapus dari pasar</string>
     <string name="skillmarket_login_failed">Gagal memulai login: %1$s</string>
@@ -5259,8 +5238,6 @@
     <string name="uiautomation_complete">Selesai</string>
     <string name="message_list_empty">Daftar pesan tidak boleh kosong</string>
     <string name="image_capture_failed">Gagal menangkap gambar: %1$s</string>
-    <string name="stream_markdown_demo">Baik, jika Anda memiliki pertanyaan atau memerlukan bantuan, silakan hubungi saya kapan saja.\n\n\n</string>
-    <string name="stream_markdown_rendering">Rendering streaming</string>
     <string name="graph_start_node_not_exist">Node awal \'%1$s\' tidak ada</string>
     <string name="graph_end_node_not_exist">Node tujuan \'%1$s\' tidak ada</string>
     <string name="stream_tag_required">Tag harus diatur</string>
@@ -5281,7 +5258,6 @@
     <string name="custom_parameters">Parameter kustom</string>
     <string name="filediff_tool_result">Hasil eksekusi alat</string>
     <string name="ffmpeg_use_template">Gunakan templat ini</string>
-    <string name="filelist_go_back">Kembali ke direktori atas</string>
     <string name="shell_cmd_test">Uji perintah</string>
 
     <string name="shell_cmd_test_command">echo "Tes eksekutor perintah berhasil"</string>
@@ -6094,7 +6070,6 @@
     <string name="perform_edit_edittext_empty">EditText tidak boleh kosong</string>
     <string name="graph_char_for_measurement">中</string>
     <string name="date_format_pattern">yyyy年MM月dd日</string>
-    <string name="demo_complete_message">Baik, jika Anda memiliki pertanyaan atau memerlukan bantuan, jangan ragu untuk menghubungi saya kapan saja.\n\n\n&lt;status type="complete"&gt;&lt;/status&gt;</string>
     <string name="update_check_failed">Pemeriksaan pembaruan gagal: %1$s</string>
     <string name="update_cannot_fetch_info">Tidak dapat mengambil informasi pembaruan.</string>
     <string name="accessibility_tts_locale_not_supported">Bahasa TTS sistem tidak didukung: %1$s</string>
@@ -6181,8 +6156,6 @@
     <string name="plan_execution_graph_valid">Graf eksekusi valid</string>
     <string name="a11y_service_not_enabled">Layanan aksesibilitas tidak diaktifkan</string>
     <string name="a11y_ui_listener_started">Pemantauan operasi UI aksesibilitas telah dimulai</string>
-    <string name="action_insufficient_permission">Izin tidak cukup: %1$s</string>
-    <string name="action_get_status_failed">Gagal mendapatkan status: %1$s</string>
     <string name="emoji_cannot_determine_extension">Tidak dapat menentukan ekstensi file</string>
     <string name="emoji_unsupported_image_format">Format gambar tidak didukung: %1$s</string>
     <string name="emoji_cannot_read_source">Tidak dapat membaca file sumber</string>

@@ -2023,8 +2023,6 @@
     <string name="ui_debugger_start_float">Start Float</string>
     <string name="tool_ffmpeg_toolbox">FFmpeg Toolbox</string>
     <string name="tool_ffmpeg_toolbox_desc">Powerful audio/video processing tool supporting conversion, cropping, merging and more</string>
-    <string name="tool_stream_markdown_demo">Streaming Markdown Demo</string>
-    <string name="tool_stream_markdown_demo_desc">High-performance streaming Markdown rendering demo with real-time character flow effects</string>
     <string name="tool_shell_executor">Command Executor</string>
     <string name="tool_shell_executor_desc">Execute Shell commands and view output results with common command presets</string>
     <string name="shell_executor_input_hint">Enter shell command</string>
@@ -2328,7 +2326,6 @@
     <string name="file_type_archive">Archive</string>
     
     <!-- Stream Markdown Demo -->
-    <string name="stream_markdown_title">Streaming Rendering</string>
     <string name="static_rendering">Static rendering</string>
     <string name="stream_speed_format">Speed (x%.1f)</string>
 
@@ -3095,17 +3092,7 @@
     <string name="no_description">No description</string>
     <string name="builtin">Built-in</string>
     <string name="external">External</string>
-    <string name="pkg_tip">Tip</string>
-    <string name="pkg_automation_removed">Kotlin UI automation configuration feature has been removed.</string>
-    <string name="pkg_automation_func_removed">Kotlin UI automation function execution (route/config) has been removed.</string>
-    <string name="pkg_automation_feature">Automation Feature</string>
     <string name="pkg_close">Close</string>
-    <string name="dialog_command_result">Command Result</string>
-    <string name="dialog_copied_to_clipboard">Copied to clipboard</string>
-    <string name="dialog_copy_failed">Copy failed: %1$s</string>
-    <string name="dialog_confirm">OK</string>
-    <string name="dialog_copy">Copy</string>
-    <string name="dialog_select_sample_command">Select a sample command:</string>
     <string name="skillmarket_logged_out">Logged out</string>
     <string name="skillmarket_removed_from_market">Removed from market</string>
     <string name="skillmarket_login_failed">Login failed: %1$s</string>
@@ -3227,8 +3214,6 @@
     <string name="uiautomation_complete">Complete</string>
     <string name="message_list_empty">Message list cannot be empty</string>
     <string name="image_capture_failed">Image capture failed: %1$s</string>
-    <string name="stream_markdown_demo">OK, if you have any questions or need help, feel free to contact me anytime.\n\n\n<status type="complete"></status></string>
-    <string name="stream_markdown_rendering">Streaming</string>
     <string name="graph_start_node_not_exist">Start node \'%1$s\' does not exist</string>
     <string name="graph_end_node_not_exist">End node \'%1$s\' does not exist</string>
     <string name="stream_tag_required">Tag must be set</string>
@@ -3252,7 +3237,6 @@
     <string name="custom_parameters">Custom Parameters</string>
     <string name="filediff_tool_result">Tool execution result</string>
     <string name="ffmpeg_use_template">Use this template</string>
-    <string name="filelist_go_back">Go back to parent directory</string>
 
     <!-- Chat Components -->
     <string name="memory_auto_update_active">Long-term memory autosave enabled</string>
@@ -4309,7 +4293,6 @@
     <string name="screen_title_shell_executor">Shell Executor</string>
     <string name="screen_title_logcat">Log Viewer</string>
     <string name="screen_title_ffmpeg_toolbox">FFmpeg Toolbox</string>
-    <string name="screen_title_markdown_demo">Streaming Markdown Demo</string>
     <string name="screen_title_tool_tester">Tool Testing Center</string>
     <string name="screen_title_text_to_speech">Text to Speech</string>
     <string name="screen_title_speech_to_text">Speech Recognition</string>
@@ -6444,13 +6427,6 @@
     <string name="uidebugger_cancel2">Cancel</string>
 
     <!-- Stream Markdown Demo -->
-    <string name="stream_markdown_pause">Pause</string>
-    <string name="stream_markdown_resume">Resume</string>
-    <string name="stream_markdown_start">Start</string>
-    <string name="stream_markdown_reset">Reset</string>
-    <string name="stream_markdown_speed">Speed (x%1$s)</string>
-    <string name="stream_markdown_demo_title">Streaming Markdown Rendering Demo</string>
-    <string name="stream_markdown_static_render">Static Rendering</string>
 
     <!-- MCP Deploy Progress Dialog -->
     <string name="mcp_deploy_success">Deployment Successful</string>
@@ -7417,7 +7393,6 @@
     <string name="date_format_pattern">MMMM dd, yyyy</string>
 
     <!-- StreamMarkdownDemo -->
-    <string name="demo_complete_message">OK, if you have any questions or need help, feel free to contact me at any time.\n\n\n&lt;status type=&quot;complete&quot;&gt;&lt;/status&gt;</string>
 
     <!-- UpdateManager -->
     <string name="update_check_failed">Update check failed: %1$s</string>
@@ -7557,8 +7532,6 @@
     <string name="a11y_ui_listener_started">Accessibility UI operation listener started</string>
 
     <!-- ActionManager -->
-    <string name="action_insufficient_permission">Insufficient permission: %1$s</string>
-    <string name="action_get_status_failed">Failed to get status: %1$s</string>
 
     <!-- CustomEmojiRepository -->
     <string name="emoji_cannot_determine_extension">Cannot determine file extension</string>

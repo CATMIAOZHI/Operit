@@ -1686,8 +1686,6 @@
     <string name="ui_debugger_start_float">Iniciar janela flutuante</string>
     <string name="tool_ffmpeg_toolbox">Caixa de ferramentas FFmpeg</string>
     <string name="tool_ffmpeg_toolbox_desc">Ferramentas poderosas de processamento de áudio e vídeo que suportam conversão, corte, mesclagem e outras funções</string>
-    <string name="tool_stream_markdown_demo">Demonstração de Markdown de streaming</string>
-    <string name="tool_stream_markdown_demo_desc">Demonstração de renderização Markdown de streaming de alto desempenho, com suporte a efeitos de fluxo de caracteres em tempo real</string>
     <string name="tool_shell_executor">executor de comando</string>
     <string name="tool_shell_executor_desc">Execute comandos Shell e visualize resultados de saída, suporte a predefinições de comandos comuns</string>
     <string name="shell_executor_input_hint">Digite o comando shell</string>
@@ -1909,8 +1907,6 @@
     <string name="file_type_audio">Áudio</string>
     <string name="file_type_video">vídeo</string>
     <string name="file_type_archive">Pacote compactado</string>
-    <string name="stream_markdown_title">Transmissão</string>
-    <string name="stream_markdown_demo_title">Demonstração de renderização de Markdown de streaming</string>
     <string name="static_rendering">renderização estática</string>
     <string name="stream_speed_format">Velocidade (x%.1f)</string>
     <string name="back">retornar</string>
@@ -3210,7 +3206,6 @@
     <string name="screen_title_shell_executor">executor de comando</string>
     <string name="screen_title_logcat">Visualizador de registros</string>
     <string name="screen_title_ffmpeg_toolbox">Caixa de ferramentas FFmpeg</string>
-    <string name="screen_title_markdown_demo">Demonstração de Markdown de streaming</string>
     <string name="screen_title_tool_tester">Centro de testes de ferramentas</string>
     <string name="screen_title_text_to_speech">texto para fala</string>
     <string name="screen_title_speech_to_text">reconhecimento de fala</string>
@@ -4803,12 +4798,6 @@
     <string name="uidebugger_description_optional">Descrição (opcional)</string>
     <string name="uidebugger_create">criar</string>
     <string name="uidebugger_cancel2">Cancelar</string>
-    <string name="stream_markdown_pause">pausa</string>
-    <string name="stream_markdown_resume">continuar</string>
-    <string name="stream_markdown_start">começar</string>
-    <string name="stream_markdown_reset">reiniciar</string>
-    <string name="stream_markdown_speed">Velocidade (x%1$s)</string>
-    <string name="stream_markdown_static_render">renderização estática</string>
     <string name="mcp_deploy_success">Implantação bem-sucedida</string>
     <string name="mcp_deploy_failed">Falha na implantação</string>
     <string name="mcp_deploy_in_progress">Implantando</string>
@@ -4843,16 +4832,6 @@
     <string name="mcp_preparing">Em preparação...</string>
     <string name="mcp_ok">Claro</string>
     <string name="mcp_operation_in_progress">%1$s em...</string>
-    <string name="pkg_tip">dica</string>
-    <string name="pkg_automation_removed">A funcionalidade de configuração automatizada da IU do Kotlin foi removida.</string>
-    <string name="pkg_automation_func_removed">A execução da função de automação da UI Kotlin (rota/config) foi removida.</string>
-    <string name="pkg_automation_feature">Funções de automação</string>
-    <string name="dialog_command_result">resultado do comando</string>
-    <string name="dialog_copied_to_clipboard">Copiado para a área de transferência</string>
-    <string name="dialog_copy_failed">Falha na cópia: %1$s</string>
-    <string name="dialog_confirm">Claro</string>
-    <string name="dialog_copy">cópia</string>
-    <string name="dialog_select_sample_command">Escolha um comando de exemplo:</string>
     <string name="skillmarket_logged_out">Desconectado</string>
     <string name="skillmarket_removed_from_market">Removido do mercado</string>
     <string name="skillmarket_login_failed">Falha ao iniciar login: %1$s</string>
@@ -4967,8 +4946,6 @@
     <string name="uiautomation_complete">Terminar</string>
     <string name="message_list_empty">A lista de mensagens não pode ficar vazia</string>
     <string name="image_capture_failed">Falha na captura de imagem: %1$s</string>
-    <string name="stream_markdown_demo">Ok, se você tiver alguma dúvida ou precisar de ajuda, você sempre pode entrar em contato comigo. \n\n\n</string>
-    <string name="stream_markdown_rendering">Renderização de streaming</string>
     <string name="graph_start_node_not_exist">O nó inicial \'%1$s\' não existe</string>
     <string name="graph_end_node_not_exist">O nó de destino \'%1$s\' não existe</string>
     <string name="stream_tag_required">O rótulo deve ser definido</string>
@@ -4989,7 +4966,6 @@
     <string name="custom_parameters">Parâmetros personalizados</string>
     <string name="filediff_tool_result">Resultados de execução da ferramenta</string>
     <string name="ffmpeg_use_template">use este modelo</string>
-    <string name="filelist_go_back">Retorne ao diretório de nível superior</string>
     <string name="shell_cmd_test">comando de teste</string>
     <string name="shell_cmd_test_command">echo "Teste do executor de comando bem-sucedido"</string>
     <string name="shell_cmd_test_desc">Um comando de teste simples</string>
@@ -5754,7 +5730,6 @@
     <string name="perform_edit_edittext_empty">EditText não pode ficar vazio</string>
     <string name="graph_char_for_measurement">meio</string>
     <string name="date_format_pattern">dd/MM/yyyy</string>
-    <string name="demo_complete_message">Ok, se você tiver alguma dúvida ou precisar de ajuda, você sempre pode entrar em contato comigo. \n\n\n&lt;status type="complete"&gt;&lt;/status&gt;</string>
     <string name="update_check_failed">Falha na verificação de atualização: %1$s</string>
     <string name="update_cannot_fetch_info">Não foi possível obter informações de atualização.</string>
     <string name="accessibility_tts_locale_not_supported">O idioma TTS do sistema não é suportado: %1$s</string>
@@ -5840,8 +5815,6 @@
     <string name="plan_execution_graph_valid">O gráfico de execução é válido</string>
     <string name="a11y_service_not_enabled">Os serviços de acessibilidade não estão ativados</string>
     <string name="a11y_ui_listener_started">O monitoramento da operação da IU de acessibilidade foi iniciado</string>
-    <string name="action_insufficient_permission">Permissões insuficientes: %1$s</string>
-    <string name="action_get_status_failed">Falha ao obter status: %1$s</string>
     <string name="emoji_cannot_determine_extension">Não foi possível determinar a extensão do arquivo</string>
     <string name="emoji_unsupported_image_format">Formato de imagem não suportado: %1$s</string>
     <string name="emoji_cannot_read_source">Não foi possível ler o arquivo de origem</string>

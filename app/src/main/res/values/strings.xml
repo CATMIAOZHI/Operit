@@ -2107,8 +2107,6 @@
     <string name="ui_debugger_start_float">启动悬浮窗</string>
     <string name="tool_ffmpeg_toolbox">FFmpeg 工具箱</string>
     <string name="tool_ffmpeg_toolbox_desc">强大的音视频处理工具，支持转换、裁剪、合并等功能</string>
-    <string name="tool_stream_markdown_demo">流式Markdown演示</string>
-    <string name="tool_stream_markdown_demo_desc">高性能流式Markdown渲染演示，支持实时字符流动效果</string>
     <string name="tool_shell_executor">命令执行器</string>
     <string name="tool_shell_executor_desc">执行Shell命令并查看输出结果，支持常用命令预设</string>
     <string name="shell_executor_input_hint">输入Shell命令</string>
@@ -2355,8 +2353,6 @@
     <string name="file_type_archive">压缩包</string>
     
     <!-- Stream Markdown Demo -->
-    <string name="stream_markdown_title">流式渲染 (Streaming)</string>
-    <string name="stream_markdown_demo_title">流式Markdown渲染演示</string>
     <string name="static_rendering">静态渲染</string>
     <string name="stream_speed_format">速度 (x%.1f)</string>
     
@@ -4240,7 +4236,6 @@
     <string name="screen_title_shell_executor">命令执行器</string>
     <string name="screen_title_logcat">日志查看器</string>
     <string name="screen_title_ffmpeg_toolbox">FFmpeg工具箱</string>
-    <string name="screen_title_markdown_demo">流式Markdown演示</string>
     <string name="screen_title_tool_tester">工具测试中心</string>
     <string name="screen_title_text_to_speech">文本转语音</string>
     <string name="screen_title_speech_to_text">语音识别</string>
@@ -6752,12 +6747,6 @@
     <string name="uidebugger_cancel2">取消</string>
 
     <!-- Stream Markdown Demo -->
-    <string name="stream_markdown_pause">暂停</string>
-    <string name="stream_markdown_resume">继续</string>
-    <string name="stream_markdown_start">开始</string>
-    <string name="stream_markdown_reset">重置</string>
-    <string name="stream_markdown_speed">速度 (x%1$s)</string>
-    <string name="stream_markdown_static_render">静态渲染</string>
 
     <!-- MCP Deploy Progress Dialog -->
     <string name="mcp_deploy_success">部署成功</string>
@@ -6800,16 +6789,6 @@
     <string name="mcp_preparing">准备中...</string>
     <string name="mcp_ok">确定</string>
     <string name="mcp_operation_in_progress">%1$s中...</string>
-    <string name="pkg_tip">提示</string>
-    <string name="pkg_automation_removed">Kotlin UI 自动化配置功能已移除。</string>
-    <string name="pkg_automation_func_removed">Kotlin UI 自动化功能执行（route/config）已移除。</string>
-    <string name="pkg_automation_feature">自动化功能</string>
-    <string name="dialog_command_result">命令结果</string>
-    <string name="dialog_copied_to_clipboard">已复制到剪贴板</string>
-    <string name="dialog_copy_failed">复制失败: %1$s</string>
-    <string name="dialog_confirm">确定</string>
-    <string name="dialog_copy">复制</string>
-    <string name="dialog_select_sample_command">选择一个示例命令:</string>
     <string name="skillmarket_logged_out">已退出登录</string>
     <string name="skillmarket_removed_from_market">已从市场移除</string>
     <string name="skillmarket_login_failed">启动登录失败: %1$s</string>
@@ -6931,8 +6910,6 @@
     <string name="uiautomation_complete">完成</string>
     <string name="message_list_empty">消息列表不能为空</string>
     <string name="image_capture_failed">图片捕获失败: %1$s</string>
-    <string name="stream_markdown_demo">好的，如果您有任何问题或需要帮助时，随时可以联系我。\n\n\n<status type="complete"></status></string>
-    <string name="stream_markdown_rendering">流式渲染</string>
     <string name="graph_start_node_not_exist">起始节点 \'%1$s\' 不存在</string>
     <string name="graph_end_node_not_exist">目标节点 \'%1$s\' 不存在</string>
     <string name="stream_tag_required">标签必须设置</string>
@@ -6956,7 +6933,6 @@
     <string name="custom_parameters">自定义参数</string>
     <string name="filediff_tool_result">工具执行结果</string>
     <string name="ffmpeg_use_template">使用此模板</string>
-    <string name="filelist_go_back">返回上级目录</string>
 
     <!-- Shell Executor Preset Commands -->
     <string name="shell_cmd_test">测试命令</string>
@@ -7935,7 +7911,6 @@
     <string name="date_format_pattern">yyyy年MM月dd日</string>
 
     <!-- StreamMarkdownDemo -->
-    <string name="demo_complete_message">好的，如果您有任何问题或需要帮助时，随时可以联系我。\n\n\n&lt;status type=&quot;complete&quot;&gt;&lt;/status&gt;</string>
 
     <!-- UpdateManager -->
     <string name="update_check_failed">更新检查失败: %1$s</string>
@@ -8075,8 +8050,6 @@
     <string name="a11y_ui_listener_started">无障碍UI操作监听已启动</string>
 
     <!-- ActionManager -->
-    <string name="action_insufficient_permission">权限不足: %1$s</string>
-    <string name="action_get_status_failed">获取状态失败: %1$s</string>
 
     <!-- CustomEmojiRepository -->
     <string name="emoji_cannot_determine_extension">无法确定文件扩展名</string>
