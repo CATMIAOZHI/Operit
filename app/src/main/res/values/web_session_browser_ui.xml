@@ -174,6 +174,7 @@
     <string name="web_session_extensions_unsupported">这是主题或旧版扩展（Manifest V2），浏览器已经不支持了。</string>
     <string name="web_session_extensions_needs_newer">这个扩展需要更新的浏览器内核，等 Orbit 更新后再试。</string>
     <string name="web_session_extensions_controls_network">这个扩展要改网络和代理设置，可能会绕开 Orbit 代理，所以不能安装。</string>
+    <string name="web_session_extensions_own_pages">现在的浏览器内核有个问题，暂时装不了这个扩展。等 Orbit 更新修好后再试。</string>
     <string name="web_session_extensions_engine_failed">浏览器没能完成，请再试一次。</string>
     <string name="web_session_settings_regular_note">这里是普通标签页的数据。无痕标签页的数据，在全部关掉后会自动清除。</string>
 

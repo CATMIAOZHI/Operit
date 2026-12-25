@@ -232,6 +232,7 @@
     <string name="web_session_extensions_unsupported">This is a theme or an old extension (Manifest V2), which the browser no longer supports.</string>
     <string name="web_session_extensions_needs_newer">This extension needs a newer browser engine. Try again after an Orbit update.</string>
     <string name="web_session_extensions_controls_network">This extension changes network and proxy settings and could bypass Orbit\'s proxy, so it cannot be installed.</string>
+    <string name="web_session_extensions_own_pages">A problem in the current browser engine keeps this extension from being installed. Try again after an Orbit update fixes it.</string>
     <string name="web_session_extensions_engine_failed">The browser could not finish this. Try again.</string>
     <string name="web_session_settings_regular_note">This is the data of your regular tabs. Incognito data clears itself once all incognito tabs are closed.</string>
 

@@ -331,7 +331,8 @@ internal object BrowserExtensions {
         unpackExtension(if (signer == null) file else archive, dir, check = check)
         archive.delete()
         file.delete()
-        val id = adoptExtension(dir, signer, engine().chromeFullVersion)
+        val engine = engine()
+        val id = adoptExtension(dir, signer, engine.chromeFullVersion, engine.loadsExtensionPages)
         val about = readExtension(dir, id, languages)
         check()
         task.waits = true

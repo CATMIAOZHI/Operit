@@ -41,6 +41,8 @@ internal enum class BrowserExtensionProblem {
     NEEDS_NEWER,
     /** It could take the browser off Orbit's proxy. */
     CONTROLS_NETWORK,
+    /** It has a script or page of its own, which this engine cannot load; see [BrowserEngine.loadsExtensionPages]. */
+    OWN_PAGES,
     /** The engine refused it. */
     ENGINE,
 }
@@ -310,12 +312,23 @@ private fun JSONArray?.texts(): List<String> = if (this == null) emptyList() els
 /** With one of these an extension sets the browser's proxy or how calls find their way, over Orbit's own setting. */
 private val NETWORK_PERMISSIONS = setOf("proxy", "privacy")
 
+/** Whether [manifest] names a background script, popup or settings page: the engine opens these by the extension's own address. */
+private fun namesOwnPage(manifest: JSONObject): Boolean =
+    listOf(
+        manifest.optJSONObject("background")?.optString("service_worker"),
+        manifest.optJSONObject("action")?.optString("default_popup"),
+        manifest.optJSONObject("options_ui")?.optString("page"),
+        manifest.optString("options_page"),
+        manifest.optString("devtools_page"),
+    ).any { !it.isNullOrEmpty() }
+
 /**
  * Checks that the extension unpacked in [dir] can run here and gives it the ID it has in its store
  * (an unpacked extension otherwise gets one from its folder). Returns the ID. The manifest is
- * written out again, so the engine reads just what was checked here.
+ * written out again, so the engine reads just what was checked here. [loadsPages]: see
+ * [BrowserEngine.loadsExtensionPages].
  */
-internal fun adoptExtension(dir: File, signer: CrxSigner?, engineVersion: String): String {
+internal fun adoptExtension(dir: File, signer: CrxSigner?, engineVersion: String, loadsPages: Boolean = true): String {
     val file = File(dir, MANIFEST)
     val manifest = try {
         readJson(file)
@@ -331,6 +344,7 @@ internal fun adoptExtension(dir: File, signer: CrxSigner?, engineVersion: String
     if (permissions.any { it in NETWORK_PERMISSIONS }) {
         fail(BrowserExtensionProblem.CONTROLS_NETWORK, "asks for ${permissions.filter { it in NETWORK_PERMISSIONS }}")
     }
+    if (!loadsPages && namesOwnPage(manifest)) fail(BrowserExtensionProblem.OWN_PAGES, "this engine loads no script or page of an extension's own")
     // One it may only ask for later goes, so it is never granted.
     manifest.optJSONArray("optional_permissions")?.let { optional ->
         val kept = (0 until optional.length()).map { optional.get(it) }.filterNot { it in NETWORK_PERMISSIONS }
