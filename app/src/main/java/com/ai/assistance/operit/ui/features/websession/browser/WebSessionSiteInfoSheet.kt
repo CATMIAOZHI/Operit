@@ -69,7 +69,7 @@ internal fun WebSessionSiteInfoSheet(sessionId: String, url: String, hasSslError
                 SiteIcon(url, size = 44.dp)
                 Column(Modifier.weight(1f)) {
                     Text(
-                        siteHost(url),
+                        extensionPageName(url) ?: siteHost(url),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,

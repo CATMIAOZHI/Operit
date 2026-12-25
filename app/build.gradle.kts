@@ -431,7 +431,7 @@ if (readmeShots == null) {
 }
 
 dependencies {
-    if (browserBuild) implementation("com.cefrium:cefrium-sdk:0.23.0")
+    if (browserBuild) implementation("com.cefrium:cefrium-sdk:0.24.0")
     // Keep this alpha set in sync with compose-bom-alpha 2026.09.00.
     implementation("androidx.a2ui.compose:compose-runtime:1.0.0-alpha01")
     implementation("androidx.a2ui.compose:compose-ui:1.0.0-alpha01")

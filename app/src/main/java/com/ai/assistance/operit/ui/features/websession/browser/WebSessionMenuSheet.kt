@@ -18,7 +18,6 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material3.Badge
@@ -64,6 +63,8 @@ internal fun WebSessionMenuSheet(
     onOpenDownloads: () -> Unit,
     onOpenBookmarks: () -> Unit,
     onOpenUserscripts: () -> Unit,
+    /** Null where no extension can run: without the engine, and in private tabs. */
+    onOpenExtensions: (() -> Unit)?,
     onIncognito: () -> Unit,
     onFind: () -> Unit,
     onShare: () -> Unit,
@@ -91,7 +92,7 @@ internal fun WebSessionMenuSheet(
                 } else if (incognito) {
                     MenuTile(orbitIcon("log-out"), stringResource(R.string.web_session_incognito_leave_short), onLeaveIncognito)
                 } else {
-                    MenuTile(Icons.Filled.Extension, stringResource(R.string.web_session_scripts_short), onOpenUserscripts)
+                    MenuTile(orbitIcon("file-code"), stringResource(R.string.web_session_scripts_short), onOpenUserscripts)
                 }
             }
             if (hasPage) {
@@ -109,7 +110,7 @@ internal fun WebSessionMenuSheet(
                 )
                 Column {
                     userscriptMenuCommands.forEach { command ->
-                        MenuRow(Icons.Filled.Extension, command.title, onClick = { onInvokeUserscriptMenu(command.commandId) })
+                        MenuRow(orbitIcon("file-code"), command.title, onClick = { onInvokeUserscriptMenu(command.commandId) })
                     }
                 }
             }
@@ -122,6 +123,9 @@ internal fun WebSessionMenuSheet(
                     onClick = onToggleDesktopMode,
                     trailing = { Switch(checked = isDesktopMode, onCheckedChange = { onToggleDesktopMode() }) },
                 )
+                if (onOpenExtensions != null) {
+                    MenuRow(orbitIcon("puzzle"), stringResource(R.string.web_session_extensions), onClick = onOpenExtensions)
+                }
                 if (hasPage) MenuRow(orbitIcon("code-xml"), stringResource(R.string.web_session_dev_tools), onClick = onOpenDevTools)
                 MenuRow(orbitIcon("settings"), stringResource(R.string.web_session_settings), onClick = onOpenSettings)
                 MenuRow(Icons.Filled.Close, stringResource(R.string.web_session_close_current_tab), onClick = onCloseCurrentTab)

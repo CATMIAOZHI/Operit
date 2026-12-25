@@ -1612,6 +1612,8 @@ internal fun StandardBrowserSessionTools.handleNavigationOverrideOnMain(
             }
         }
         "about" -> false
+        // An extension's own page. The engine lets websites reach only what the extension offers them.
+        "chrome-extension" -> session.page !is EngineBrowserPage
         "intent" -> handleIntentSchemeOnMain(session, rawUrl)
         else -> {
             queueExternalOpenRequest(
