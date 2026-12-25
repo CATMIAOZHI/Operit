@@ -1052,7 +1052,7 @@ internal fun orbitActivityDate(day: LocalDate, today: LocalDate, locale: Locale)
 }
 
 @Composable
-private fun dayLabel(day: LocalDate, today: LocalDate): String = when (day) {
+internal fun dayLabel(day: LocalDate, today: LocalDate): String = when (day) {
     today -> stringResource(R.string.orbit_profile_today)
     today.minusDays(1) -> stringResource(R.string.orbit_profile_yesterday)
     else -> {
@@ -1062,7 +1062,7 @@ private fun dayLabel(day: LocalDate, today: LocalDate): String = when (day) {
 }
 
 @Composable
-private fun clockTime(time: Long): String {
+internal fun clockTime(time: Long): String {
     val context = LocalContext.current
     return remember(time, context, LocalConfiguration.current.locales[0], OrbitChatDay.formatEpoch) {
         android.text.format.DateFormat.getTimeFormat(context).format(Date(time))
@@ -1070,7 +1070,7 @@ private fun clockTime(time: Long): String {
 }
 
 /** Registers only the header when collapsed. Each expanded row stays a separate lazy item. */
-private fun LazyListScope.activityHeader(
+internal fun LazyListScope.activityHeader(
     key: String,
     expansion: MutableState<Map<String, Boolean>>,
     initiallyOpen: Boolean,

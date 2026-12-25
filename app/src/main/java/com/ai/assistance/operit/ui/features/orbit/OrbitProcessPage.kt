@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
@@ -47,6 +48,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,7 +77,7 @@ private data class ProcessRecord(
     /** The subagents this work started, oldest first. */
     val subagents: List<OrbitSubagentRecord> = emptyList(),
     /** Every tool the work itself called, oldest first, in words. */
-    val steps: List<OrbitSubagentStep> = emptyList(),
+    val steps: ProcessSteps = NO_STEPS,
     /** A background run's saved result, and the draft it left for Orbit, if any. */
     val run: com.ai.assistance.operit.data.model.OrbitRunEntity? = null,
     val delivery: com.ai.assistance.operit.data.model.OrbitDeliveryEntity? = null,
@@ -82,7 +85,16 @@ private data class ProcessRecord(
     val deliveryKnown: Boolean = false,
     /** Who set it going; null for Orbit's own turns. */
     val origin: OrbitWorkOrigin? = null,
+    /** The rounds of a subagent given work more than once; then no messages are read here. */
+    val rounds: OrbitRoundDays? = null,
+    /** For [rounds]: what it was first told to do, and the model that answered last. */
+    val asked: String = "",
+    val model: String = "",
 )
+
+/** The steps of a record, oldest first, and their kinds once there are enough to pick from. */
+private class ProcessSteps(val all: List<OrbitSubagentStep>, val kinds: Map<String, StepKind>)
+private val NO_STEPS = ProcessSteps(emptyList(), emptyMap())
 
 /** A record page: the [process] it was opened on, and the records opened from there, up or down, in order. */
 internal class OrbitProcessTrail(val process: OrbitProcess) {
@@ -94,6 +106,7 @@ internal class OrbitProcessTrail(val process: OrbitProcess) {
  * called and what they returned, then each subagent it started (Muse's MAIN / SUBAGENT 01). Read
  * only; the chat itself shows only what was said. A subagent's whole record opens over this one, and
  * so does the record of whatever sent this work, up to the chat turn or background run it began in.
+ * A subagent given work again and again shows its rounds instead, and each opens as such a record.
  */
 @Composable
 internal fun OrbitProcessPage(
@@ -137,6 +150,7 @@ private val OrbitProcess.recordKey: String get() = when (this) {
     is OrbitProcess.LiveTurn -> "$chatId:$since"
     is OrbitProcess.TaskRun -> chatId
     is OrbitProcess.Subagent -> chatId
+    is OrbitProcess.Round -> "$chatId:$since"
     is OrbitProcess.Learning -> chatId
 }
 
@@ -151,6 +165,8 @@ private fun ProcessRecordPage(
     val context = LocalContext.current
     val subagentCache = remember(process) { OrbitSubagents.Cache() }
     val stepCache = remember(process) { OrbitSubagents.StepCache() }
+    val roundReader = remember(process) { (process as? OrbitProcess.Subagent)?.let { OrbitRounds.Reader(it.chatId) } }
+    val briefs = remember(process) { OrbitRounds.Briefs() }
     OrbitPageBack(onBack = onBack)
     // Stop polling when covered, locked or in the background; keep the loaded record on screen.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
@@ -164,6 +180,8 @@ private fun ProcessRecordPage(
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
         // The run as last read to see whether it still runs; the record shows that same read.
         var lastRun: com.ai.assistance.operit.data.model.OrbitRunEntity? = null
+        // The round this page is of, as last read: the next one may begin while it shows.
+        var round = process as? OrbitProcess.Round
         suspend fun selfRunning(): Boolean = try {
             when (process) {
                 is OrbitProcess.TaskRun -> taskRun(context, process).also { lastRun = it }?.state == "RUNNING"
@@ -175,6 +193,7 @@ private fun ProcessRecordPage(
                     com.ai.assistance.operit.data.db.AppDatabase.getDatabase(context).subagentRunDao()
                         .getSummaryByChildChatId(process.chatId)?.status in OrbitSubagents.LIVE
                 }
+                is OrbitProcess.Round -> OrbitRounds.live(context, round ?: process)
                 is OrbitProcess.ChatTurn -> false
                 // Stopped, answered, or a later turn begun: this one is over.
                 is OrbitProcess.LiveTurn -> process.chatId in OrbitWork.streamingChats(context) &&
@@ -191,6 +210,7 @@ private fun ProcessRecordPage(
             is OrbitProcess.TaskRun -> process.running || selfRunning()
             is OrbitProcess.Learning -> process.running || selfRunning()
             is OrbitProcess.Subagent -> process.running || selfRunning()
+            is OrbitProcess.Round -> process.running || selfRunning()
             is OrbitProcess.ChatTurn -> false
             is OrbitProcess.LiveTurn -> true
         }
@@ -198,28 +218,49 @@ private fun ProcessRecordPage(
         while (true) {
             androidx.compose.runtime.snapshotFlow { active.value }.first { it }
             value = try {
-                val messages = if (readMessages || value == null) OrbitWork.messages(context, process, raw = developer)
-                    else value!!.messages
-                // A turn's agents are read whole each time: which agents work for it can change.
-                val turn = process is OrbitProcess.ChatTurn || process is OrbitProcess.LiveTurn
-                val subagents = value?.subagents?.takeIf { it.isNotEmpty() && !readMessages && !turn }
-                    ?.let { OrbitSubagents.refresh(context, it, subagentCache) }
-                    ?: OrbitSubagents.of(context, process, messages, subagentCache)
-                val steps = if (readMessages || value == null) OrbitSubagents.workSteps(messages, stepCache) else value!!.steps
-                // Its result changes only while it runs.
-                val run = if (readMessages || value == null) (process as? OrbitProcess.TaskRun)?.let {
-                    lastRun ?: taskRun(context, it)
-                } else value!!.run
-                lastRun = null
-                val origin = if (readMessages || value == null) OrbitWorkOrigin.read(context, process, value?.origin) else value!!.origin
-                ProcessRecord(messages, failed = false, running = running || subagents.any { it.busyHere }, subagents,
-                    steps, run, origin = origin)
+                val old = value
+                val reading = readMessages || old == null
+                val manager = com.ai.assistance.operit.data.repository.ChatHistoryManager.getInstance(context)
+                val rounds = if (reading) roundReader?.read(manager).orEmpty() else old?.rounds?.rounds.orEmpty()
+                if (rounds.size > 1) {
+                    // Such a chat can hold thousands of steps, so only its outline is read; a round is read when opened.
+                    val had = old?.takeIf { it.rounds != null }
+                    val zone = java.time.ZoneId.systemDefault()
+                    val chatId = rounds.last().chatId
+                    ProcessRecord(
+                        emptyList(), failed = false, running = running,
+                        origin = OrbitWorkOrigin.read(context, process, old?.origin),
+                        rounds = had?.rounds?.takeIf { it.rounds === rounds && it.zone == zone } ?: OrbitRounds.byDay(rounds, zone),
+                        asked = had?.asked ?: OrbitRounds.firstTask(manager, chatId),
+                        model = OrbitRounds.modelOf(manager, chatId),
+                    )
+                } else {
+                    round = round?.let { OrbitRounds.now(manager, it) }
+                    val shown = round ?: process
+                    val messages = if (reading) OrbitWork.messages(context, shown, raw = developer) else old.messages
+                    // A turn's agents are read whole each time: which agents work for it can change. So are
+                    // a round's, which does not own all that its agents ever started.
+                    val turn = process is OrbitProcess.ChatTurn || process is OrbitProcess.LiveTurn || process is OrbitProcess.Round
+                    val subagents = old?.subagents?.takeIf { it.isNotEmpty() && !reading && !turn }
+                        ?.let { OrbitSubagents.refresh(context, it, subagentCache) }
+                        ?: OrbitSubagents.of(context, shown, messages, subagentCache)
+                    val steps = if (reading) sorted(OrbitSubagents.workSteps(messages, stepCache), old?.steps) else old.steps
+                    // Its result changes only while it runs.
+                    val run = if (reading) (process as? OrbitProcess.TaskRun)?.let {
+                        lastRun ?: taskRun(context, it)
+                    } else old.run
+                    lastRun = null
+                    val origin = if (reading) OrbitWorkOrigin.read(context, process, old?.origin) else old.origin
+                    // Once a later round has begun, whatever still works there is no part of this one.
+                    val over = round?.until != null
+                    ProcessRecord(messages, failed = false, running = !over && (running || subagents.any { it.busyHere }), subagents,
+                        steps, run, origin = origin)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 com.ai.assistance.operit.util.AppLogger.w("OrbitProcess", "Could not load a process: ${e.message}")
-                ProcessRecord(value?.messages.orEmpty(), failed = value == null, running = running, value?.subagents.orEmpty(),
-                    value?.steps.orEmpty(), value?.run, origin = value?.origin)
+                value?.copy(failed = false, running = running) ?: ProcessRecord(emptyList(), failed = true, running = running)
             }
             if (value?.running != true) break
             delay(5_000)
@@ -284,6 +325,8 @@ private fun ProcessRecordPage(
                 current == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
+                current.rounds != null -> OrbitRoundList(current.rounds, current.running, current.origin, current.model,
+                    current.asked, briefs, onOpen)
                 current.messages.isEmpty() && current.subagents.isEmpty() && !current.running && !hasSummary(current) ->
                     Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                         Text(
@@ -306,8 +349,8 @@ private fun ProcessRecordPage(
                     }
                     CompositionLocalProvider(LocalSubagentChatHost provides host) {
                         ProcessMessages(current, developer,
-                            assigned = process is OrbitProcess.Subagent, chatId = processChatId(process),
-                            onOpen = onOpen, onOpenTask = onOpenTask)
+                            assigned = process is OrbitProcess.Subagent || process is OrbitProcess.Round, chatId = processChatId(process),
+                            roundSince = (process as? OrbitProcess.Round)?.since, onOpen = onOpen, onOpenTask = onOpenTask)
                     }
                 }
             }
@@ -330,8 +373,13 @@ private fun processChatId(process: OrbitProcess): String? = when (process) {
     is OrbitProcess.LiveTurn -> process.chatId
     is OrbitProcess.TaskRun -> process.chatId
     is OrbitProcess.Subagent -> process.chatId
+    is OrbitProcess.Round -> process.chatId
     is OrbitProcess.Learning -> null
 }
+
+/** The model that answered last in [messages], by its config and name; empty while unknown. */
+private fun modelOf(messages: List<ChatMessage>): String =
+    messages.lastOrNull { it.sender == "ai" && it.modelName.isNotBlank() }?.let { ReplyModel(it.provider, it.modelName).label }.orEmpty()
 
 @Composable
 private fun ProcessMessages(
@@ -341,18 +389,34 @@ private fun ProcessMessages(
     assigned: Boolean,
     /** The chat these messages are in: a card here keeps the values chosen in the chat. */
     chatId: String?,
+    /** When the round began that these messages are; null for other work, which says where it came from. */
+    roundSince: Long?,
     onOpen: (OrbitProcess) -> Unit,
     onOpenTask: ((String) -> Unit)?,
 ) {
     val messages = record.messages
-    var allSteps by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val steps = record.steps.all
+    val place = rememberLazyListState()
+    // Of a long record's steps, the last few show, of the kind picked; the earlier ones are added a page at a time.
+    val kinds = record.steps.kinds
+    var picked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    val kind = picked.takeIf { it in kinds }.orEmpty()
+    // Where the steps of that kind are; null while every step shows.
+    val at = kinds[kind]?.at
+    val found = at?.size ?: steps.size
+    // Where the ones shown begin once more were asked for: it stays put while new steps come in.
+    var from by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(-1) }
+    val folded = (found - FOLDED_STEPS).coerceAtLeast(0)
+    val start = if (from < 0) folded else minOf(from, folded)
     val subagents = record.subagents
+    val hasOrigin = record.origin != null || roundSince != null
     val colors = MaterialTheme.colorScheme
     // The record always shows every step, whatever the chat's own display settings are.
     CompositionLocalProvider(LocalOrbitChatLook provides false) {
         com.ai.assistance.operit.ui.theme.ProvideAiMarkdownTextLayoutSettings {
             LazyColumn(
                 Modifier.fillMaxSize().navigationBarsPadding(),
+                state = place,
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -361,33 +425,55 @@ private fun ProcessMessages(
                 if (hasResult(record)) item(key = "result") { RunResult(record.run!!, record.delivery, record.deliveryKnown) }
                 record.origin?.let { origin ->
                     item(key = "origin") {
-                        OrbitOriginCard(origin, messages.lastOrNull { it.sender == "ai" && it.modelName.isNotBlank() }
-                            ?.let { ReplyModel(it.provider, it.modelName).label }.orEmpty(),
-                            record.delivery, onOpen, onOpenTask)
+                        OrbitOriginCard(origin, modelOf(messages), record.delivery, onOpen, onOpenTask)
                     }
                 }
-                val steps = record.steps
+                if (roundSince != null) item(key = "round") {
+                    OrbitRoundCard(roundSince, messages.lastOrNull { it.sender == "ai" }?.completedAt?.takeIf { it > 0 }, modelOf(messages))
+                }
                 if (steps.isNotEmpty()) {
                     item(key = "steps-title") {
                         SectionTitle(stringResource(R.string.orbit_process_steps_title, steps.size),
-                            if (hasResult(record) || record.origin != null) Modifier.padding(top = 8.dp) else Modifier)
+                            if (hasResult(record) || hasOrigin) Modifier.padding(top = 8.dp) else Modifier)
+                    }
+                    if (kinds.size > 1) item(key = "steps-kinds") {
+                        OrbitFilterChips(listOf("") + kinds.keys, kind, onPick = { picked = it; from = -1 }, inset = 4.dp) { key ->
+                            when (key) {
+                                "" -> stringResource(R.string.orbit_agents_filter_all)
+                                FAILED_STEPS -> stringResource(R.string.orbit_process_subagent_failed)
+                                else -> toolLabel(kinds.getValue(key).tool)
+                            } + " " + (kinds[key]?.at?.size ?: steps.size)
+                        }
+                    }
+                    // Above the steps, where the earlier ones go.
+                    if (start > 0) item(key = "steps-more") {
+                        TextButton(onClick = { from = (start - STEPS_PAGE).coerceAtLeast(0) }, modifier = Modifier.padding(horizontal = 4.dp)) {
+                            Text(stringResource(R.string.orbit_process_steps_more, minOf(start, STEPS_PAGE)))
+                        }
                     }
                     // One row per item, so a long list unfolds without laying out every row at once.
-                    val shown = if (allSteps || steps.size <= FOLDED_STEPS) steps else steps.take(FOLDED_STEPS)
-                    itemsIndexed(shown, key = { index, _ -> "step:$index" }) { _, step ->
-                        StepCard(step, Modifier.padding(horizontal = 4.dp))
+                    val indexOf = { row: Int -> at?.get(start + row) ?: (start + row) }
+                    items(found - start, key = { "step:${indexOf(it)}" }) { row ->
+                        StepCard(steps[indexOf(row)], Modifier.padding(horizontal = 4.dp))
                     }
-                    if (steps.size > FOLDED_STEPS) item(key = "steps-toggle") {
-                        TextButton(onClick = { allSteps = !allSteps }, modifier = Modifier.padding(horizontal = 4.dp)) {
-                            Text(if (allSteps) stringResource(R.string.orbit_process_steps_less)
-                                else stringResource(R.string.orbit_process_steps_more, steps.size - FOLDED_STEPS))
+                    if (start < folded) item(key = "steps-less") {
+                        TextButton(
+                            onClick = {
+                                from = -1
+                                // The rows in view go away, so back to the title of what is left.
+                                place.requestScrollToItem((if (hasResult(record)) 1 else 0) + (if (hasOrigin) 1 else 0))
+                            },
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        ) {
+                            Text(stringResource(R.string.orbit_process_steps_less))
                         }
                     }
                 }
-                // With subagents the work reads in parts, like Muse: the main agent first, then each one.
+                // With subagents Orbit's work reads in parts, like Muse: the main agent first, then each one.
                 if (messages.isNotEmpty() && (subagents.isNotEmpty() || summary)) {
                     item(key = "main-title") {
-                        SectionTitle(stringResource(if (subagents.isNotEmpty()) R.string.orbit_process_main else R.string.orbit_process_full),
+                        SectionTitle(
+                            stringResource(if (subagents.isNotEmpty() && !assigned) R.string.orbit_process_main else R.string.orbit_process_full),
                             if (summary) Modifier.padding(top = 12.dp) else Modifier)
                     }
                 }
@@ -443,18 +529,18 @@ private fun ProcessMessages(
 }
 
 @Composable
-private fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+internal fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
         style = MaterialTheme.typography.labelLarge,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 1.sp,
-        modifier = modifier.padding(horizontal = 8.dp),
+        modifier = modifier.padding(horizontal = 8.dp).semantics { heading() },
     )
 }
 
 /** Whether the record has anything to sum up: a background run's result, or steps it took. */
-private fun hasSummary(record: ProcessRecord): Boolean = record.steps.isNotEmpty() || hasResult(record)
+private fun hasSummary(record: ProcessRecord): Boolean = record.steps.all.isNotEmpty() || hasResult(record)
 
 /** A background run that ended, or left a draft, has a result to show at the top. */
 private fun hasResult(record: ProcessRecord): Boolean =
@@ -554,15 +640,36 @@ private fun RunResult(run: OrbitRunEntity, delivery: OrbitDeliveryEntity?, deliv
     }
 }
 
-/** Steps shown before "show the rest". */
+/** The last steps shown at first, and how many earlier ones each "show earlier" adds. */
 private const val FOLDED_STEPS = 5
+private const val STEPS_PAGE = 50
+/** With more steps than this they can be narrowed to one kind. */
+private const val KINDS_FROM = 10
+/** The kind of the steps that failed, next to the tools' own. */
+private const val FAILED_STEPS = "!"
 
-/** A tool as a person calls it ("Browser", "Chat history", "Sent a subagent"); an unknown one by its own name. */
-@Composable
-private fun toolLabel(tool: String): String {
-    val name = tool.trim().substringAfterLast(':')
-    val lower = name.lowercase()
-    val res = when (lower) {
+/** The steps of one kind: any of its tools (none for the failed ones), and their places among all steps. */
+private class StepKind(val tool: String, val at: List<Int>)
+
+/** [steps] by kind: the failed ones, then each tool, the most used first. [old] again when nothing changed. */
+private suspend fun sorted(steps: List<OrbitSubagentStep>, old: ProcessSteps?): ProcessSteps =
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        if (old != null && old.all == steps) return@withContext old
+        ProcessSteps(steps, if (steps.size <= KINDS_FROM) emptyMap() else buildMap {
+            steps.indices.filter { !steps[it].ok }.takeIf { it.isNotEmpty() }?.let { put(FAILED_STEPS, StepKind("", it)) }
+            steps.indices.groupBy { toolKey(steps[it].tool) }.entries.sortedByDescending { it.value.size }
+                .forEach { (key, at) -> put(key, StepKind(steps[at.first()].tool, at)) }
+        })
+    }
+
+/** Tools a person knows by one name are one kind. */
+private fun toolKey(tool: String): String = toolNameRes(tool)?.toString() ?: toolName(tool)
+
+private fun toolName(tool: String): String = tool.trim().substringAfterLast(':')
+
+private fun toolNameRes(tool: String): Int? {
+    val lower = toolName(tool).lowercase()
+    return when (lower) {
         "spawn_agent", "task" -> R.string.orbit_step_spawn_agent
         "wait_agent" -> R.string.orbit_step_wait_agent
         "send_message", "followup_task" -> R.string.orbit_step_message_agent
@@ -572,8 +679,11 @@ private fun toolLabel(tool: String): String {
         TerminalTools.CANCEL -> R.string.orbit_step_terminal_cancel
         else -> orbitToolNameRes(lower)
     }
-    return res?.let { stringResource(it) } ?: name
 }
+
+/** A tool as a person calls it ("Browser", "Chat history", "Sent a subagent"); an unknown one by its own name. */
+@Composable
+private fun toolLabel(tool: String): String = toolNameRes(tool)?.let { stringResource(it) } ?: toolName(tool)
 
 /** A step of the record in its own card; a tap opens the whole call and what came back. */
 @Composable
@@ -725,6 +835,12 @@ private fun SubagentStatus(sub: OrbitSubagentRecord) {
         sub.stopped -> R.string.orbit_process_subagent_stopped to colors.onSurfaceVariant
         else -> R.string.orbit_process_subagent_done to DONE_GREEN
     }
+    OrbitStatusPill(label, tint)
+}
+
+/** How a piece of work stands, in a word on its own colour. */
+@Composable
+internal fun OrbitStatusPill(label: Int, tint: Color) {
     Surface(shape = RoundedCornerShape(50), color = tint.copy(alpha = 0.12f)) {
         Text(stringResource(label), style = MaterialTheme.typography.labelMedium, color = tint,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))

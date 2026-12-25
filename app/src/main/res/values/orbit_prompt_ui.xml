@@ -74,7 +74,7 @@
     <string name="orbit_process_nothing_to_tell">这次没有给你发消息</string>
     <string name="orbit_process_draft_waiting">%1$s 正在判断要不要告诉你</string>
     <string name="orbit_process_steps_title">做了这些事（%1$d 步）</string>
-    <string name="orbit_process_steps_more">展开其余 %1$d 步</string>
+    <string name="orbit_process_steps_more">展开更早的 %1$d 步</string>
     <string name="orbit_process_steps_less">收起</string>
     <string name="orbit_process_full">完整过程</string>
     <string name="orbit_process_subagent_task_line">任务：%1$s</string>

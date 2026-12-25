@@ -167,7 +167,8 @@ internal fun rememberPersistedToolExecutions(
     return state.value
 }
 
-internal fun parsePersistedToolExecutions(content: String): Map<Int, PersistedToolExecution> {
+/** [texts] off leaves [PersistedToolExecution.resultText] empty, for a count of calls that may have returned a lot. */
+internal fun parsePersistedToolExecutions(content: String, texts: Boolean = true): Map<Int, PersistedToolExecution> {
     if (content.isBlank()) return emptyMap()
 
     val executions = buildMap {
@@ -183,9 +184,9 @@ internal fun parsePersistedToolExecutions(content: String): Map<Int, PersistedTo
             val success = readXmlAttribute(attrs, "status").equals("success", ignoreCase = true)
             val toolName = readXmlAttribute(attrs, "name").orEmpty()
             val callId = readXmlAttribute(attrs, "call_id")
-            val body = match.groupValues[3]
             val resultText =
-                ChatMarkupRegex.contentTag.find(body)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+                if (!texts) ""
+                else ChatMarkupRegex.contentTag.find(match.groupValues[3])?.groupValues?.getOrNull(1)?.trim().orEmpty()
             put(
                 invocationIndex,
                 PersistedToolExecution(
