@@ -37,7 +37,6 @@ import com.ai.assistance.operit.data.model.PackageToolPromptCategory
 import com.ai.assistance.operit.data.model.ToolPrompt
 import com.ai.assistance.operit.data.model.ToolResult
 import com.ai.assistance.operit.features.reading.ReadingCompanionAutoCommentary
-import com.ai.assistance.operit.ui.features.chat.webview.workspace.WorkspaceConfig
 import com.ai.assistance.operit.widget.ToolPkgDesktopWidgetHost
 import com.ai.assistance.operit.util.OperitPaths
 import com.ai.assistance.operit.util.ToolPkgWasmRuntime
@@ -197,14 +196,6 @@ private constructor(private val context: Context, private val aiToolHandler: AIT
         val description: String,
         val resourceKey: String,
         val projectType: String
-    )
-
-    data class ToolPkgWorkspaceTemplateImportResult(
-        val containerPackageName: String,
-        val toolPkgId: String,
-        val templateId: String,
-        val workspacePath: String,
-        val workspaceConfig: WorkspaceConfig
     )
 
     data class ToolPkgToolboxUiModule(
@@ -1584,24 +1575,6 @@ private constructor(private val context: Context, private val aiToolHandler: AIT
         return toolPkgFacade.importToolPkgWorkflowTemplate(containerPackageName, templateId)
     }
 
-    fun getToolPkgWorkspaceTemplates(
-        resolveContext: Context? = null
-    ): List<ToolPkgWorkspaceTemplate> {
-        return toolPkgFacade.getToolPkgWorkspaceTemplates(resolveContext)
-    }
-
-    fun importToolPkgWorkspaceTemplate(
-        containerPackageName: String,
-        templateId: String,
-        destinationDir: File
-    ): Result<ToolPkgWorkspaceTemplateImportResult> {
-        return toolPkgFacade.importToolPkgWorkspaceTemplate(
-            containerPackageName = containerPackageName,
-            templateId = templateId,
-            destinationDir = destinationDir
-        )
-    }
-
     fun setToolPkgSubpackageEnabled(subpackagePackageName: String, enabled: Boolean): Boolean {
         return toolPkgFacade.setToolPkgSubpackageEnabled(subpackagePackageName, enabled)
     }
@@ -2215,38 +2188,6 @@ private constructor(private val context: Context, private val aiToolHandler: AIT
                 true
             }
         }
-    }
-
-    internal fun copyToolPkgResourceDirectory(
-        runtime: ToolPkgContainerRuntime,
-        normalizedResourcePath: String,
-        destinationDir: File
-    ): Boolean {
-        val sourceDirectory = resolveToolPkgResourceFile(runtime, normalizedResourcePath) ?: return false
-        if (!sourceDirectory.isDirectory) {
-            return false
-        }
-        sourceDirectory
-            .walkTopDown()
-            .sortedBy { it.relativeTo(sourceDirectory).invariantSeparatorsPath }
-            .forEach { source ->
-                val relativePath = source.relativeTo(sourceDirectory).invariantSeparatorsPath
-                val destination = if (relativePath.isBlank()) destinationDir else File(destinationDir, relativePath)
-                if (source.isDirectory) {
-                    if (!destination.exists()) {
-                        destination.mkdirs()
-                    }
-                } else if (source.isFile) {
-                    val parent = destination.parentFile
-                    if (parent != null && !parent.exists()) {
-                        parent.mkdirs()
-                    }
-                    destination.outputStream().use { output ->
-                        output.write(source.readBytes())
-                    }
-                }
-            }
-        return true
     }
 
     internal fun resolveToolPkgResourceFile(

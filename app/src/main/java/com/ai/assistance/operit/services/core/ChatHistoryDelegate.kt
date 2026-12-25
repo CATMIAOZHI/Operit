@@ -10,7 +10,6 @@ import com.ai.assistance.operit.data.model.ChatFolderEntity
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.EditedUserMessage
 import com.ai.assistance.operit.data.model.ChatMessageLocatorPreview
-import com.ai.assistance.operit.data.model.WorkspaceRenameResult
 import com.ai.assistance.operit.data.repository.ChatHistoryManager
 import java.time.LocalDateTime
 import java.util.concurrent.atomic.AtomicBoolean
@@ -2038,24 +2037,6 @@ class ChatHistoryDelegate(
         }
     }
 
-    /** 绑定聊天到工作区 */
-    fun bindChatToWorkspace(chatId: String, workspace: String, workspaceEnv: String?) {
-        coroutineScope.launch {
-            // 1. Update the database
-            chatHistoryManager.updateChatWorkspace(chatId, workspace, workspaceEnv)
-
-            // 2. Manually update the UI state to reflect the change immediately
-            val updatedHistories = _chatHistories.value.map {
-                if (it.id == chatId) {
-                    it.copy(workspace = workspace, workspaceEnv = workspaceEnv, updatedAt = LocalDateTime.now())
-                } else {
-                    it
-                }
-            }
-            _chatHistories.value = updatedHistories
-        }
-    }
-
     /** 更新聊天绑定的角色卡 */
     fun updateChatCharacterCard(chatId: String, characterCardName: String?) {
         updateChatCharacterBinding(chatId, characterCardName, null)
@@ -2090,24 +2071,6 @@ class ChatHistoryDelegate(
         }
     }
 
-    /** 解绑聊天的工作区 */
-    fun unbindChatFromWorkspace(chatId: String) {
-        coroutineScope.launch {
-            // 1. Update the database (set workspace to null)
-            chatHistoryManager.updateChatWorkspace(chatId, null, null)
-
-            // 2. Manually update the UI state to reflect the change immediately
-            val updatedHistories = _chatHistories.value.map {
-                if (it.id == chatId) {
-                    it.copy(workspace = null, workspaceEnv = null, updatedAt = LocalDateTime.now())
-                } else {
-                    it
-                }
-            }
-            _chatHistories.value = updatedHistories
-        }
-    }
-
     /** 更新聊天标题 */
     fun updateChatTitle(chatId: String, title: String) {
         coroutineScope.launch {
@@ -2129,27 +2092,6 @@ class ChatHistoryDelegate(
                 }
             }
         _chatHistories.value = updatedHistories
-    }
-
-    suspend fun renameWorkspaceAndChat(
-        chatId: String,
-        newWorkspaceName: String
-    ): WorkspaceRenameResult {
-        val result = chatHistoryManager.renameManagedWorkspace(chatId, newWorkspaceName)
-        _chatHistories.value =
-            _chatHistories.value.map {
-                if (it.id == chatId) {
-                    it.copy(
-                        title = result.workspaceName,
-                        workspace = result.workspacePath,
-                        workspaceEnv = result.workspaceEnv,
-                        updatedAt = LocalDateTime.now()
-                    )
-                } else {
-                    it
-                }
-            }
-        return result
     }
 
     /**

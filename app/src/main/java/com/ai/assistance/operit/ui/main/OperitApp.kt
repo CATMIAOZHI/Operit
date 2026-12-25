@@ -280,11 +280,8 @@ fun OperitApp(
     // 当currentScreen改变时，检查是否需要清空TopBarActions
     // 这是为了解决从有action的屏幕导航到无action的屏幕时，action残留的问题
     LaunchedEffect(currentScreen) {
-        // The Orbit page hosts the chat screen too, which sets its own actions.
-        if (
-            currentScreen !is Screen.Orbit &&
-                currentScreen !is Screen.TokenConfig
-        ) {
+        // That page sets its own actions.
+        if (currentScreen !is Screen.TokenConfig) {
             topBarActions = {}
         }
         topBarTitleContent = null

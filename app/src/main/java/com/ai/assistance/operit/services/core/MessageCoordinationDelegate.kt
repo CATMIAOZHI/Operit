@@ -943,11 +943,6 @@ class MessageCoordinationDelegate(
         val workspacePath = currentChat?.workspace
         val workspaceEnv = currentChat?.workspaceEnv
 
-        if (!isBackgroundSend) {
-            // 更新本地Web服务器的聊天ID
-            uiBridge.updateWebServerForCurrentChat(chatId)
-        }
-
         // 获取当前附件列表
         val currentAttachments =
             composer?.attachments ?: attachmentsOverride ?: if (shouldReadComposerState) attachmentDelegate.attachmentsFor(chatId) else emptyList()

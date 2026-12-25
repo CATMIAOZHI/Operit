@@ -54,8 +54,6 @@ import com.ai.assistance.operit.data.repository.CustomEmojiRepository
 import com.ai.assistance.operit.data.repository.SubagentRunRepository
 import com.ai.assistance.operit.data.stats.TokenStatsStartupCoordinator
 import com.ai.assistance.operit.data.pricing.ModelPricingCatalogRepository
-import com.ai.assistance.operit.ui.features.chat.webview.LocalWebServer
-import com.ai.assistance.operit.ui.features.chat.webview.workspace.editor.language.LanguageFactory
 import com.ai.assistance.operit.util.GlobalExceptionHandler
 import com.ai.assistance.operit.util.ImagePoolManager
 import com.ai.assistance.operit.util.LocaleUtils
@@ -483,10 +481,6 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
         // 初始化PDFBox资源加载器
         PDFBoxResourceLoader.init(getApplicationContext());
         AppLogger.d(TAG, "【启动计时】PDFBox资源加载器初始化完成 - ${System.currentTimeMillis() - startTime}ms")
-
-        // 初始化语言支持
-        LanguageFactory.init()
-        AppLogger.d(TAG, "【启动计时】语言工厂初始化完成 - ${System.currentTimeMillis() - startTime}ms")
 
         // Initialize WaifuMessageProcessor
         WaifuMessageProcessor.initialize(applicationContext)
@@ -917,17 +911,6 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
             AppLogger.e(TAG, "清理终端管理器失败: ${e.message}", e)
         }
         
-        // 在应用终止时关闭LocalWebServer服务器
-        try {
-            val webServer = LocalWebServer.getInstance(applicationContext, LocalWebServer.ServerType.WORKSPACE)
-            if (webServer.isRunning()) {
-                webServer.stop()
-                AppLogger.d(TAG, "应用终止，已关闭本地Web服务器")
-            }
-        } catch (e: Exception) {
-            AppLogger.e(TAG, "关闭本地Web服务器失败: ${e.message}", e)
-        }
-
         // 在应用终止时，关闭虚拟屏幕 Overlay 并断开 Shower WebSocket 连接
         try {
             VirtualDisplayOverlay.hideAll()

@@ -8,8 +8,8 @@
     "en": "Template Integration Demo"
   },
   "description": {
-    "zh": "用于演示 ToolPkg 工作流模板与工作区模板在宿主中的注册、展示与导入。",
-    "en": "Demonstrates ToolPkg workflow and workspace template registration, display, and import in the host app."
+    "zh": "用于演示 ToolPkg 工作流模板的注册、展示与导入，以及工作区模板的注册与展示。",
+    "en": "Demonstrates ToolPkg workflow template registration, display, and import, and workspace template registration and display in the host app."
   },
   "enabled_by_default": false,
   "subpackages": [],
