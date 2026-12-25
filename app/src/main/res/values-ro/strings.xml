@@ -27,8 +27,6 @@
     <string name="nav_terminal">Terminal</string>
     <string name="nav_toolbox">Trusa de scule</string>
     <string name="nav_item_agreement">Acordul de utilizare</string>
-    <string name="sidebar_permission_short">Drepturi</string>
-    <string name="sidebar_status_normal">Normal</string>
 
     <!-- Chat Module -->
     <string name="chat_fullscreen_input">Introducere pe ecran complet</string>
@@ -412,7 +410,6 @@
     <string name="voice_keyword_attachments_type_label">Tip</string>
 
     <!-- 用于NavItem类的标识符 -->
-    <string name="shizuku_commands">Acordarea drepturilor</string>
     <string name="tool_permissions">Setări privind permisiunile instrumentelor</string>
     <string name="about">Despre</string>
     <string name="terminal">Terminal</string>
@@ -824,7 +821,6 @@
     <string name="yes">Da</string>
     <string name="no">Nu</string>
     <string name="authorized">Autorizat</string>
-    <string name="unauthorized">Neautorizat</string>
     <string name="install_shizuku">Instalare Shizuku</string>
     <string name="open_shizuku">Deschide Shizuku Aplicații</string>
     <string name="show_help">Afișează ajutorul</string>
@@ -1106,14 +1102,8 @@
     <string name="permission_guide_selected">A fost selectat</string>
 
     <!-- Wizard Cards Common -->
-    <string name="wizard_collapse">Afișează</string>
-    <string name="wizard_expand">Extindeți</string>
-    <string name="wizard_open_docs">Documentație oficială</string>
 
     <!-- RootWizardCard -->
-    <string name="root_wizard_title">RootGhidul de configurare a permisiunilor</string>
-    <string name="root_wizard_step1">Pași1:RootEchipamente</string>
-    <string name="root_wizard_step2">Pași2: AcordareaRootDrepturi</string>
     <string name="root_wizard_completed">RootDrepturile au fost configurate</string>
     <string name="root_wizard_success_message">Felicitări!RootS-au obținut drepturile de acces; acum puteți efectua operațiunile care necesită privilegii.</string>
     <string name="root_wizard_test_command">TestareRootComandă</string>
@@ -1127,30 +1117,10 @@
     <string name="root_wizard_risk_details">1. ROOTOperațiunea prezintă anumite riscuri și poate duce la pierderea garanției echipamentului\n2. Este posibil ca unele aplicații să refuze să funcționeze înROOTRularea pe echipament\n3. neadecvatROOTOperațiunea poate duce la instabilitatea sistemului</string>
 
     <!-- ShizukuWizardCard -->
-    <string name="shizuku_wizard_title">Shizuku Ghidul de configurare</string>
-    <string name="shizuku_wizard_update_title">Shizuku Ghidul de actualizare</string>
-    <string name="shizuku_wizard_step1">Pași1: Instalare Shizuku Aplicații</string>
-    <string name="shizuku_wizard_step2">Pași2: Pornire Shizuku Servicii</string>
-    <string name="shizuku_wizard_step3">Pași3: Acordarea Shizuku Drepturi</string>
-    <string name="shizuku_wizard_completed">Shizuku Configurarea este finalizată</string>
-    <string name="shizuku_wizard_install_message">ShizukuEste un instrument care acordă permisiuni avansate aplicațiilor, fără a fi necesarroot. Mai întâi trebuie să instalăm această aplicație.</string>
-    <string name="shizuku_wizard_install_bundled">Instalarea versiunii integrate</string>
-    <string name="shizuku_wizard_start_message">ShizukuEste instalat, acum trebuie pornitShizukuServicii. Vă rugăm să urmați una dintre metodele de mai jos:</string>
-    <string name="shizuku_wizard_method1_title">Metodă1: Utilizați lansarea din aplicație (recomandat)</string>
-    <string name="shizuku_wizard_method1_steps">1. Faceți clic mai jos\"DeschideShizuku\"Buton\n2. înShizukuSelectați în aplicație\"Pornire prin depanare wireless\"\n3. Porniți conform instrucțiunilor\"Opțiuni pentru dezvoltatori\"și\"Depanare fără fir\"\n4. PermisShizukuObținerea permisiunilor de depanare wireless</string>
-    <string name="shizuku_wizard_method2_title">Metodă2: UtilizareUSBPornire</string>
-    <string name="shizuku_wizard_method2_steps">1. Instalare pe computerADBInstrumente\n2. PrinUSBConectarea telefonului la computer\n3. Executați următoarea comandă în linia de comandă a computerului:\n   adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/files/start.sh</string>
-    <string name="shizuku_wizard_open_shizuku">DeschideShizuku</string>
-    <string name="shizuku_wizard_permission_message">ShizukuServiciul a fost pornit; acum trebuie să acordați permisiuni acestei aplicații. Apăsați butonul de mai jos și selectați opțiunea dorită din fereastra de dialog care apare\"Permis\".</string>
     <string name="shizuku_wizard_permission_notice">Atenție: Dacă nu apare fereastra pop-up de autorizare, vă rugăm să verificați:</string>
     <string name="shizuku_wizard_permission_notice_details">1. ShizukuServiciul este în funcțiune?\n2. RepornireShizukuÎncercați din nou după ce ați efectuat operațiunea\n3. Confirmă permisiunea de afișare a ferestrelor plutitoare</string>
-    <string name="shizuku_wizard_grant_permission">AcordareShizukuDrepturi</string>
-    <string name="shizuku_wizard_success_message">Felicitări!ShizukuConfigurarea este finalizată; acum puteți utiliza funcțiile cu drepturi de depanare.</string>
-    <string name="shizuku_wizard_update_available">Descoperă noua versiune</string>
-    <string name="shizuku_wizard_update_message">Aplicația include o versiune actualizată aShizuku, vă recomandăm să efectuați actualizarea pentru a beneficia de o compatibilitate și funcționalitate îmbunătățite.</string>
     <string name="shizuku_wizard_current_version">Versiunea actuală:%1$s</string>
     <string name="shizuku_wizard_latest_version">Cea mai recentă versiune:%1$s</string>
-    <string name="shizuku_wizard_update">ActualizareShizuku</string>
 
     <!-- TermuxWizardCard -->
     <string name="termux_wizard_title">Termux Ghidul de configurare</string>
@@ -1196,7 +1166,6 @@
     <string name="termux_wizard_success_message">Acum puteți utilizaTermuxEfectuarea diverselor operațiuni din linia de comandă</string>
     <string name="termux_wizard_open">DeschideTermux</string>
 
-    <!-- ShizukuDemoScreen -->
     <string name="shizuku_demo_loading">Se încarcă starea aplicației...</string>
     <string name="shizuku_demo_permission_failed">Nu se pot deschide setările de permisiuni</string>
     <string name="shizuku_demo_overlay_failed">Nu se pot deschide setările ferestrei flotante</string>
@@ -1205,8 +1174,6 @@
     <string name="shizuku_demo_title">Ghidul de configurare</string>
     <string name="shizuku_demo_download_failed">Nu se poate deschide linkul de descărcare</string>
     <string name="shizuku_demo_extract_failed">ExtragereAPKEroare. Vă rugăm să încercați din nou mai târziu.</string>
-    <string name="shizuku_demo_install_notify">A fost lansatShizukuPentru instalare, urmați instrucțiunile afișate pe ecran</string>
-    <string name="shizuku_demo_update_notify">A fost lansatShizukuActualizare: vă rugăm să urmați instrucțiunile sistemului pentru a finaliza instalarea</string>
     <string name="shizuku_demo_install_failed">Instalarea a eșuat: %1$s</string>
     <string name="shizuku_demo_update_failed">Actualizarea a eșuat: %1$s</string>
     <string name="shizuku_demo_shizuku_not_found">Nu se găseșteShizukuAplicații</string>
@@ -1221,55 +1188,12 @@
 
     <!-- 权限级别卡片 -->
     <string name="permission_level">Nivelul de acces</string>
-    <string name="permission_level_icon">Pictograma nivelului de acces</string>
-    <string name="set_as_current_level">Setează ca nivel curent</string>
-    <string name="current_level_in_use">În curs de utilizare</string>
-    <string name="refresh_permission_status">Actualizarea stării permisiunilor</string>
-    <string name="refreshing">Se actualizează</string>
-    <string name="basic_permissions">Drepturi de bază</string>
-    <string name="version_not_supported">Versiunea actuală nu acceptă utilizarea</string>
-    <string name="status_granted">Autorizat</string>
-    <string name="status_not_granted">Neautorizat</string>
-    <string name="accessibility_permission">Permisiuni de accesibilitate</string>
-    <string name="accessibility_service">Servicii pentru persoane cu dizabilități</string>
-    <string name="admin_permission">Drepturi de administrator</string>
-    <string name="debug_permission">Drepturi de depanare</string>
-    <string name="shizuku_service">ShizukuServicii</string>
-    <string name="root_permission">RootDrepturi</string>
-    <string name="root_access_permission">RootDrepturi de acces</string>
-    <string name="status_not_installed">Nu este instalat</string>
-    <string name="status_not_running">Nu rulează</string>
-    <string name="status_update_needed">În așteptarea actualizării</string>
-    <string name="storage_permission">Drepturi de stocare</string>
-    <string name="overlay_permission">Permisiuni pentru ferestrele plutitoare</string>
-    <string name="battery_optimization">Derogare privind optimizarea bateriilor</string>
-    <string name="location_permission">Permisiuni de localizare</string>
-    <string name="operit_terminal">OperitTerminal</string>
 
     <!-- 权限级别描述 -->
-    <string name="permission_level_standard">Drepturi standard</string>
-    <string name="permission_level_accessibility">Permisiuni de accesibilitate</string>
-    <string name="permission_level_admin">Drepturi de administrator</string>
-    <string name="permission_level_debugger">Drepturi de depanare</string>
-    <string name="permission_level_root">RootDrepturi</string>
-    <string name="permission_level_standard_desc">Drepturi de execuție de bază pentru aplicație, fără a fi necesară o autorizare specială din partea sistemului</string>
-    <string name="permission_level_accessibility_desc">S-au adăugat servicii de accesibilitate, care permit simularea operațiunilor de pe ecran</string>
-    <string name="permission_level_admin_desc">Adăugarea drepturilor de administrator de dispozitiv vă permite accesul la mai multe funcții ale sistemului</string>
-    <string name="permission_level_debugger_desc">PrinShizukuOferăADBAcces la sistem la nivel de</string>
-    <string name="permission_level_root_desc">Privilegii de superutilizator, care permit efectuarea oricărei operațiuni de sistem</string>
-    <string name="permission_level_standard_full_desc">Autorizații standard: autorizații de bază pentru rularea aplicației, fără a fi necesare autorizații speciale</string>
-    <string name="permission_level_accessibility_full_desc">Permisiuni pentru accesibilitate: permit aplicației să simuleze acțiunile utilizatorului; este necesar să activați serviciul de accesibilitate</string>
-    <string name="permission_level_admin_full_desc">Drepturi de administrator: permit aplicației să acceseze mai multe funcții ale sistemului, cum ar fi serviciile de localizare etc.</string>
-    <string name="permission_level_debugger_full_desc">Drepturi de depanare: Permite accesulADBPentru a efectua operațiuni avansate folosind funcția de depanare, este necesarShizukuServicii</string>
-    <string name="permission_level_root_full_desc">RootPermisiuni: permite aplicației să ruleze cu drepturi de superutilizator; este necesar ca dispozitivul să fieRoot</string>
 
     <!-- Root 状态信息 -->
-    <string name="root_access_granted">Aplicația a fost descărcatăRootDrepturi, posibilitatea de a executa comenzi privilegiate</string>
-    <string name="device_rooted_request_permission">Echipamentul a fostRoot, faceți clic pentru a solicita permisiunile aplicației</string>
-    <string name="device_not_rooted">Echipamentul nu esteRoot, nu se poate accesaRootDrepturi</string>
 
     <!-- Toast 消息 -->
-    <string name="toast_download_link_failed">Nu se poate deschide linkul de descărcare</string>
     <string name="toast_apk_extract_failed">ExtragereAPKEroare. Vă rugăm să încercați din nou mai târziu.</string>
     <string name="toast_open_termux_first">Vă rugăm să porniți mai întâiTermux</string>
     <string name="toast_operation_failed">Operațiunea a eșuat: %1$s</string>
@@ -1480,17 +1404,6 @@
     <string name="visit_project">Proiecte vizitate</string>
 
     <!-- AccessibilityWizardCard -->
-    <string name="accessibility_wizard_title">Ghidul de configurare a serviciilor pentru accesibilitate</string>
-    <string name="accessibility_wizard_step1">Pași1: Instalarea aplicației furnizorului de servicii</string>
-    <string name="accessibility_wizard_step2">Pași2: Activare servicii de accesibilitate</string>
-    <string name="accessibility_wizard_completed">Serviciile pentru persoane cu dizabilități au fost configurate</string>
-    <string name="accessibility_wizard_install_message">Furnizorul de servicii de accesibilitate este o aplicație independentă care oferă funcții de accesibilitate și poate ajuta laAIAnalizați și manipulați conținutul ecranului.</string>
-    <string name="accessibility_wizard_install_provider">Furnizor de servicii de instalare</string>
-    <string name="accessibility_wizard_enable_message">Aplicația furnizorului de servicii a fost instalată; acum trebuie să activați serviciile de accesibilitate din setările sistemului.</string>
-    <string name="accessibility_wizard_enable_note">Note:</string>
-    <string name="accessibility_wizard_enable_note_details">1. În setările sistemului, găsiți „Furnizor de servicii de accesibilitate”\n2. Faceți clic pentru a activa serviciul\n3. În fereastra de confirmare care apare, selectați „Permiteți”</string>
-    <string name="accessibility_wizard_open_settings">Activează setările de accesibilitate</string>
-    <string name="accessibility_wizard_success_message">Felicitări! Serviciul de accesibilitate a fost configurat cu succes. AcumAIPermite analizarea și manipularea conținutului afișat pe ecran.</string>
 
     <!-- Context Menu -->
     <string name="copy_message">Copiere mesaj</string>
@@ -1631,13 +1544,7 @@
     <string name="message_info_token_cached_short">Cache</string>
     <string name="message_info_unavailable">Nu a fost înregistrat</string>
     <string name="selected_content_copied">Conținutul selectat a fost copiat</string>
-    <string name="requesting_root_permission">Se solicităRootDrepturi...</string>
-    <string name="root_permission_granted">RootDrepturile au fost acordate</string>
-    <string name="root_permission_denied">RootSolicitarea de permisiuni a fost respinsă</string>
-    <string name="command_execution_success">Comanda a fost executată cu succes</string>
-    <string name="command_execution_failed">Executarea comenzii a eșuat</string>
     <string name="please_start_termux_first">Vă rugăm să porniți mai întâiTermux</string>
-    <string name="all_tools_reregistered">Toate instrumentele au fost înregistrate din nou</string>
     <string name="web_ssl_error_badge">SSLAnomalii</string>
     <string name="downloaded_file">Descărcat: %1$s</string>
     <string name="download_failed">Descărcarea a eșuat: %1$s</string>
@@ -1663,13 +1570,6 @@
     <string name="battery_optimization_reminder">Vă rugăm să activați această opțiune în setările sistemuluiTermuxDerogarea privind optimizarea bateriilor</string>
     <string name="cannot_open_termux_battery_settings">Nu se poate deschideTermuxSetări de optimizare a bateriei</string>
     <string name="copied_to_clipboard">A fost copiat în clipboard</string>
-    <string name="cannot_open_permission_settings">Nu se pot deschide setările de permisiuni</string>
-    <string name="cannot_open_overlay_settings">Nu se pot deschide setările ferestrei flotante</string>
-    <string name="cannot_open_battery_settings">Nu se pot deschide setările de optimizare a bateriei</string>
-    <string name="cannot_open_accessibility_settings">Nu se pot deschide setările serviciilor de accesibilitate</string>
-    <string name="accessibility_provider_installed">Furnizorul de servicii a fost instalat</string>
-    <string name="cannot_open_root_tutorial">Nu se poate deschideRootLink către tutorial</string>
-    <string name="cannot_find_shizuku_app">Nu se găseșteShizukuAplicații</string>
     <string name="cannot_launch_shizuku_app">Nu se poate porniShizukuAplicații</string>
     <string name="cannot_open_docs_link">Nu se poate deschide linkul către document</string>
     <string name="plugin_loading_skipped">S-a sărit peste încărcarea pluginului</string>
@@ -1930,7 +1830,6 @@
     <string name="tool_terminal_desc">Un terminal de linie de comandă puternic, care execută comenzi de sistem</string>
     <string name="tool_terminal_auto_config">Configurarea automată a terminalelor</string>
     <string name="tool_terminal_auto_config_desc">Configurare și instalare automatăPython,PIPinstrumente de dezvoltare etc.</string>
-    <string name="tool_terminal_auto_config_under_construction">Funcția de configurare automată a terminalelor este în curs de refacere...</string>
     <string name="tool_ui_debugger">UIInstrumente de depanare</string>
     <string name="tool_ui_debugger_desc">Debugarea și analiza elementelor interfeței, cu suport pentru căutarea elementelor și interacțiunea cu acestea</string>
     <string name="ui_debugger_title">UIInstrumente de depanare</string>
@@ -2850,26 +2749,10 @@
     <string name="ffmpeg_video_output_placeholder">Calea către fișierul de ieșire(Opțional)</string>
     <string name="ffmpeg_video_transcode">Transcodarea videoclipurilor</string>
 
-    <!-- ShizukuDemoScreen 字符串 -->
-    <string name="loading_app_state">Se încarcă starea aplicației...</string>
-    <string name="setup_wizard">Ghidul de configurare</string>
-    <string name="setup_wizard_icon_desc">Pictograma ghidului de configurare</string>
-    <string name="cannot_start_shizuku_app">Nu se poate porniShizukuAplicații</string>
-    <string name="cannot_open_doc_link">Nu se poate deschide linkul către document</string>
     <string name="welcome_termux_config">Bine ați venit!TermuxInstrument de configurare\nFaceți clic pe butonul corespunzător pentru a începe configurarea</string>
     <string name="executing_task">Se execută: %1$s...</string>
 
     <!-- Permission Level Features -->
-    <string name="feature_overlay_window">Fereastră flotantă</string>
-    <string name="feature_file_operations">Operațiuni cu fișiere</string>
-    <string name="feature_screen_auto_click">Apăsarea automată a ecranului</string>
-    <string name="feature_system_permission_modification">Modificarea permisiunilor de sistem</string>
-    <string name="feature_termux_support">Suport pentru terminale</string>
-    <string name="feature_run_js">Ecran virtual</string>
-    <string name="feature_plugin_market_mcp">Magazinul de pluginuriMCP</string>
-    <string name="supported">Susținere</string>
-    <string name="not_supported">Nu este acceptat</string>
-    <string name="permission_level_set_active">A fost%1$sSetează ca nivel de acces pentru activitatea curentă</string>
     <string name="no_description">Nu există încă nicio descriere</string>
     <string name="builtin">Încorporat</string>
     <string name="external">Extern</string>
@@ -3706,7 +3589,6 @@
     <string name="screen_title_language_settings">Setări de limbă</string>
     <string name="screen_title_file_manager">Manager de fișiere</string>
     <string name="screen_title_terminal">Terminalul de comenzi</string>
-    <string name="screen_title_terminal_auto_config">Configurarea automată a terminalelor</string>
     <string name="screen_title_app_permissions">Gestionarea permisiunilor aplicațiilor</string>
     <string name="screen_title_ui_debugger">UIInstrumente de depanare</string>
     <string name="screen_title_shell_executor">Executor de comenzi</string>
@@ -3937,15 +3819,6 @@
     <string name="settings_config">Setări</string>
 
     <!-- Terminal Environment Wizard -->
-    <string name="configure_terminal_environment">Configurarea mediului terminalului</string>
-    <string name="nodejs_pip_environment_ready">NodeJSșipipMediul este pregătit</string>
-    <string name="pnpm_installed_need_pip">Instalatpnpm, trebuie configuratpip</string>
-    <string name="pip_installed_need_pnpm">Instalatpip, trebuie configuratpnpm</string>
-    <string name="need_configure_nodejs_pip">Este necesară configurareaNodeJSșipipMediul</string>
-    <string name="terminal_environment_setup_description">Trebuie configurat în terminalNodeJS(pnpm) șipipUn mediu propiceMCPPluginul rulează. Faceți clic pe butonul de mai jos pentru a accesa interfața de configurare a terminalului și a finaliza setările.</string>
-    <string name="go_to_terminal_config">Accesați configurarea terminalului</string>
-    <string name="nodejs_pip_environment_configured">NodeJSșipipMediul a fost configurat și poate fi utilizat în mod normalMCPFuncțiile pluginului.</string>
-    <string name="open_terminal">Deschideți terminalul</string>
 
     <!-- MCP市场界面 -->
     <string name="login_github_to_manage_mcp_plugins">Autentificare GitHub Pentru a publica și a gestiona MCP Plugin</string>
@@ -5922,7 +5795,6 @@
     <string name="script_execute">Executare</string>
 
     <!-- Accessibility Wizard Card -->
-    <string name="a11y_update_now">Actualizează acum</string>
 
     <!-- MCP Environment Variables Dialog -->
     <string name="mcp_var_name">Numele variabilei</string>
@@ -6323,28 +6195,6 @@
 
     <!-- Demo State Manager (UI default text and command descriptions) -->
     <string name="demo_result_placeholder">Rezultatele vor fi afișate aici</string>
-    <string name="demo_cmd_get_android_version">ObținețiAndroidVersiune</string>
-    <string name="demo_cmd_list_packages">Afișează numele pachetelor de aplicații instalate</string>
-    <string name="demo_cmd_check_battery">Verificarea stării bateriei</string>
-    <string name="demo_cmd_list_settings">Afișează setările sistemului</string>
-    <string name="demo_cmd_open_webpage">Deschide pagina web</string>
-    <string name="demo_cmd_list_activities">Vezi evenimenteleActivity</string>
-    <string name="demo_cmd_list_services">Afișează serviciile sistemului</string>
-    <string name="demo_cmd_check_resolution">Verifică rezoluția ecranului</string>
-    <string name="demo_cmd_echo_hello">ImprimareHello OperitTerminal</string>
-    <string name="demo_cmd_list_files">Afișează fișierele și directoarele</string>
-    <string name="demo_cmd_show_user">Afișează utilizatorul curent</string>
-    <string name="demo_cmd_update_package_manager">Actualizarea managerului de pachete (Ubuntu)</string>
-    <string name="demo_cmd_install_python">InstalarePython (Ubuntu)</string>
-    <string name="demo_cmd_show_network">Afișează informațiile despre rețea</string>
-    <string name="demo_cmd_remount_system">Remontați partiția de sistem ca fiind scriabilă</string>
-    <string name="demo_cmd_check_kernel">Vizualizarea informațiilor despre versiunea nucleului</string>
-    <string name="demo_cmd_list_data_dir">Vizualizare/dataCuprins</string>
-    <string name="demo_cmd_check_selinux">VizualizareSELinuxStare</string>
-    <string name="demo_cmd_list_processes">Afișează toate procesele</string>
-    <string name="demo_cmd_check_memory">Vizualizarea informațiilor despre memorie</string>
-    <string name="demo_cmd_list_features">Enumerarea funcțiilor sistemului</string>
-    <string name="demo_cmd_check_power">Verificarea stării gestionării consumului de energie</string>
 
     <!-- File Types -->
     <string name="file_type_pdf">PDF Document</string>
@@ -7086,7 +6936,6 @@
     <!-- User profile document -->
     <string name="date_format_pattern">yyyyanMMLunaddzi</string>
 
-    <!-- StreamMarkdownDemo -->
 
     <!-- UpdateManager -->
     <string name="update_check_failed">Verificarea actualizărilor a eșuat: %1$s</string>
@@ -7241,8 +7090,6 @@
 
     <!-- AccessibilityWizardCard -->
     <string name="a11y_wizard_risk_acknowledgment">Am înțeles și sunt conștient de riscurile legate de blocarea contului sau de restricționarea funcționalităților altor aplicații ca urmare a accesului la funcțiile de accesibilitate și îmi asum pe propria răspundere consecințele.</string>
-    <string name="a11y_wizard_new_version_detected">A fost detectată o nouă versiune</string>
-    <string name="a11y_wizard_installed_version">Instalat: %1$s</string>
 
     <!-- UrlConfig -->
     <string name="url_config_api_key">API Cheie</string>

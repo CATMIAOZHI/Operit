@@ -271,7 +271,6 @@
     <string name="voice_keyword_attachments_add_title">Tambah</string>
     <string name="voice_keyword_attachments_add_item_title">Tambah item lampiran</string>
     <string name="voice_keyword_attachments_type_label">Tipe</string>
-    <string name="shizuku_commands">Pemberian izin</string>
     <string name="tool_permissions">Pengaturan izin alat</string>
     <string name="about">Tentang</string>
     <string name="terminal">Terminal</string>
@@ -566,7 +565,6 @@
     <string name="yes">Ya</string>
     <string name="no">Tidak</string>
     <string name="authorized">Telah diizinkan</string>
-    <string name="unauthorized">Belum diizinkan</string>
     <string name="install_shizuku">Instal Shizuku</string>
     <string name="open_shizuku">Buka aplikasi Shizuku</string>
     <string name="show_help">Tampilkan bantuan</string>
@@ -905,39 +903,6 @@
     <string name="shizuku_demo_termux_download_failed">Tidak dapat membuka tautan unduhan, silakan unduh dan instal Termux secara manual</string>
     <string name="shizuku_demo_termux_tuna_skipped">Konfigurasi sumber Tsinghua telah dilewati, Anda dapat mengonfigurasi sumber di Termux nanti</string>
     <string name="permission_level">Tingkat Izin</string>
-    <string name="permission_level_icon">Ikon Tingkat Izin</string>
-    <string name="set_as_current_level">Tetapkan sebagai tingkat saat ini</string>
-    <string name="current_level_in_use">Sedang digunakan</string>
-    <string name="refresh_permission_status">Segarkan status izin</string>
-    <string name="refreshing">Menyegarkan</string>
-    <string name="basic_permissions">Izin Dasar</string>
-    <string name="version_not_supported">Tidak didukung di versi ini</string>
-    <string name="status_granted">Telah diizinkan</string>
-    <string name="status_not_granted">Belum diizinkan</string>
-    <string name="accessibility_permission">Izin Aksesibilitas</string>
-    <string name="accessibility_service">Layanan Aksesibilitas</string>
-    <string name="admin_permission">Izin Administrator</string>
-    <string name="debug_permission">Izin Debug</string>
-    <string name="shizuku_service">Layanan Shizuku</string>
-    <string name="root_permission">Izin Root</string>
-    <string name="root_access_permission">Izin Akses Root</string>
-    <string name="status_not_installed">Belum terinstal</string>
-    <string name="status_not_running">Tidak berjalan</string>
-    <string name="status_update_needed">Perlu diperbarui</string>
-    <string name="storage_permission">Izin Penyimpanan</string>
-    <string name="overlay_permission">Izin Overlay</string>
-    <string name="battery_optimization">Pengecualian Optimasi Baterai</string>
-    <string name="location_permission">Izin Lokasi</string>
-    <string name="operit_terminal">Terminal Operit</string>
-    <string name="permission_level_standard">Izin Standar</string>
-    <string name="permission_level_accessibility">Izin Aksesibilitas</string>
-    <string name="permission_level_admin">Izin Administrator</string>
-    <string name="permission_level_debugger">Izin Debug</string>
-    <string name="permission_level_root">Izin Root</string>
-    <string name="permission_level_standard_desc">Izin dasar untuk menjalankan aplikasi, tidak memerlukan otorisasi khusus sistem</string>
-    <string name="permission_level_accessibility_desc">Menambahkan dukungan layanan aksesibilitas, dapat meniru operasi layar</string>
-    <string name="permission_level_admin_desc">Menambahkan izin administrator perangkat, dapat mengakses lebih banyak fungsi sistem</string>
-    <string name="permission_level_debugger_desc">Menyediakan akses sistem tingkat ADB melalui Shizuku</string>
 
     <string name="tone_prompt_desc">Atur nada dan cara ekspresi balasan AI</string>
     <string name="prompt_tip">Tips: Prompt sistem yang efektif dapat membantu asisten AI lebih sesuai dengan harapan Anda, tetapi prompt yang terlalu panjang mungkin akan mengonsumsi lebih banyak Token.</string>
@@ -1002,12 +967,6 @@
     <string name="permission_guide_granted">Telah Diizinkan</string>
     <string name="permission_guide_not_granted">Belum Diizinkan</string>
     <string name="permission_guide_selected">Telah Dipilih</string>
-    <string name="wizard_collapse">Tutup</string>
-    <string name="wizard_expand">Buka</string>
-    <string name="wizard_open_docs">Dokumentasi Resmi</string>
-    <string name="root_wizard_title">Panduan Pengaturan Izin Root</string>
-    <string name="root_wizard_step1">Langkah 1: Root Perangkat</string>
-    <string name="root_wizard_step2">Langkah 2: Berikan Izin Root</string>
     <string name="root_wizard_completed">Konfigurasi Izin Root Telah Selesai</string>
     <string name="root_wizard_success_message">Selamat! Izin Root telah diperoleh, Anda sekarang dapat menjalankan operasi yang memerlukan hak istimewa.</string>
     <string name="root_wizard_test_command">Uji Perintah Root</string>
@@ -1019,7 +978,6 @@
     <string name="root_wizard_device_not_rooted">Tidak terdeteksi perangkat Anda telah di-root. ROOT memerlukan modifikasi sistem tertentu, dan dapat menyebabkan garansi perangkat tidak berlaku. Jika ingin menggunakan fungsi ROOT, harap selesaikan operasi root perangkat terlebih dahulu.</string>
     <string name="root_wizard_risk_notice">Perhatian: Peringatan Risiko Operasi Root</string>
     <string name="root_wizard_risk_details">1. Operasi ROOT memiliki risiko tertentu, dapat menyebabkan garansi perangkat tidak berlaku\n2. Beberapa aplikasi mungkin menolak berjalan di perangkat yang di-root\n3. Operasi ROOT yang tidak tepat dapat menyebabkan sistem tidak stabil</string>
-    <string name="shizuku_wizard_title">Panduan Pengaturan Shizuku</string>
 
     <string name="current_version">Versi saat ini: %1$s</string>
     <string name="new_version">Versi saat ini: %1$s -&gt; Versi baru: %2$s</string>
@@ -1098,8 +1056,6 @@
     <string name="open_source_licenses">Pernyataan Lisensi Sumber Terbuka</string>
     <string name="license_format">Lisensi: %1$s</string>
     <string name="visit_project">Kunjungi Proyek</string>
-    <string name="accessibility_wizard_title">Panduan Pengaturan Layanan Aksesibilitas</string>
-    <string name="accessibility_wizard_step1">Langkah 1: Instal aplikasi penyedia layanan</string>
 
     <string name="termux_manual_auth_message">Tidak dapat memberikan izin menjalankan perintah Termux secara otomatis, silakan lakukan secara manual:\n\n1. Buka Termux\n2. Tekan dan tahan layar, pilih \'More\'\n3. Pilih \'Settings\'\n4. Aktifkan \'Allow external apps access\'</string>
     <string name="termux_storage_permission_message">Tidak dapat memberikan izin penyimpanan Termux secara otomatis, periksa konfigurasi berikut:\n\n1. Lingkungan Shell: Pastikan Anda memiliki Shell yang berfungsi (seperti ADB atau Root). Catatan: Jika menggunakan Shizuku, jangan mulai dalam mode Root.\n2. Versi Termux: Pastikan Termux yang Anda instal adalah versi bawaan aplikasi, atau versi Debug yang diperoleh dari repositori GitHub resminya.</string>
@@ -1175,23 +1131,12 @@
     <string name="shizuku_demo_title">Panduan Pengaturan</string>
     <string name="shizuku_demo_download_failed">Tidak dapat membuka tautan unduhan</string>
     <string name="shizuku_demo_extract_failed">Gagal mengekstrak APK, coba lagi nanti</string>
-    <string name="shizuku_demo_install_notify">Pemasangan Shizuku telah dimulai, silakan ikuti petunjuk sistem untuk menyelesaikan pemasangan</string>
-    <string name="shizuku_demo_update_notify">Pembaruan Shizuku telah dimulai, silakan ikuti petunjuk sistem untuk menyelesaikan pemasangan</string>
     <string name="shizuku_demo_install_failed">Pemasangan gagal: %1$s</string>
     <string name="shizuku_demo_update_failed">Pembaruan gagal: %1$s</string>
     <string name="shizuku_demo_shizuku_not_found">Tidak dapat menemukan aplikasi Shizuku</string>
     <string name="shizuku_demo_shizuku_launch_failed">Tidak dapat menjalankan aplikasi Shizuku</string>
     <string name="shizuku_demo_root_tutorial_failed">Tidak dapat membuka tautan tutorial Root</string>
 
-    <string name="accessibility_wizard_step2">Langkah 2: Aktifkan Layanan Aksesibilitas</string>
-    <string name="accessibility_wizard_completed">Layanan aksesibilitas telah berhasil dikonfigurasi</string>
-    <string name="accessibility_wizard_install_message">Penyedia layanan aksesibilitas adalah aplikasi independen yang menyediakan fungsi layanan aksesibilitas, membantu AI menganalisis dan mengoperasikan konten layar.</string>
-    <string name="accessibility_wizard_install_provider">Instal Penyedia Layanan</string>
-    <string name="accessibility_wizard_enable_message">Penyedia layanan telah diinstal, sekarang perlu mengaktifkan layanan aksesibilitas di pengaturan sistem.</string>
-    <string name="accessibility_wizard_enable_note">Catatan:</string>
-    <string name="accessibility_wizard_enable_note_details">1. Temukan "Penyedia Layanan Aksesibilitas" di pengaturan sistem\n2. Ketuk untuk mengaktifkan layanan\n3. Pilih "Izinkan" pada dialog konfirmasi yang muncul</string>
-    <string name="accessibility_wizard_open_settings">Buka Pengaturan Aksesibilitas</string>
-    <string name="accessibility_wizard_success_message">Selamat! Layanan aksesibilitas telah berhasil dikonfigurasi, sekarang AI dapat menganalisis dan mengoperasikan konten layar.</string>
     <string name="copy_message">Salin Pesan</string>
     <string name="markdown_source">Sumber Markdown</string>
     <string name="copy_plain_text">Salin teks biasa</string>
@@ -1225,16 +1170,6 @@
     <string name="delete_from_here">Hapus dari Sini</string>
     <string name="confirm_rollback_title">Konfirmasi Pengembalian</string>
 
-    <string name="permission_level_root_desc">Hak akses pengguna super, dapat menjalankan operasi sistem apa pun</string>
-    <string name="permission_level_standard_full_desc">Izin standar: izin dasar untuk menjalankan aplikasi, tidak memerlukan izin khusus</string>
-    <string name="permission_level_accessibility_full_desc">Izin aksesibilitas: memungkinkan aplikasi meniru tindakan pengguna, memerlukan pengaktifan layanan aksesibilitas</string>
-    <string name="permission_level_admin_full_desc">Izin administrator: memungkinkan aplikasi mengakses lebih banyak fungsi sistem, seperti layanan lokasi, dll.</string>
-    <string name="permission_level_debugger_full_desc">Izin debug: memungkinkan operasi lanjutan melalui fungsi debug ADB, memerlukan layanan Shizuku</string>
-    <string name="permission_level_root_full_desc">Izin Root: memungkinkan aplikasi berjalan sebagai pengguna super, memerlukan perangkat yang sudah di-Root</string>
-    <string name="root_access_granted">Aplikasi telah mendapatkan izin Root, dapat menjalankan perintah istimewa</string>
-    <string name="device_rooted_request_permission">Perangkat sudah di-Root, ketuk untuk meminta izin aplikasi</string>
-    <string name="device_not_rooted">Perangkat belum di-Root, tidak dapat memperoleh izin Root</string>
-    <string name="toast_download_link_failed">Tidak dapat membuka tautan unduhan</string>
     <string name="toast_apk_extract_failed">Gagal mengekstrak APK, coba lagi nanti</string>
     <string name="toast_open_termux_first">Harap jalankan Termux terlebih dahulu</string>
     <string name="toast_operation_failed">Operasi gagal: %1$s</string>
@@ -1266,29 +1201,10 @@
     <string name="termux_not_installed_message">Harap instal aplikasi Termux terlebih dahulu</string>
     <string name="termux_manual_auth_title">Memerlukan otorisasi manual</string>
 
-    <string name="shizuku_wizard_update_title">Panduan Pembaruan Shizuku</string>
-    <string name="shizuku_wizard_step1">Langkah 1: Instal Aplikasi Shizuku</string>
-    <string name="shizuku_wizard_step2">Langkah 2: Mulai Layanan Shizuku</string>
-    <string name="shizuku_wizard_step3">Langkah 3: Berikan Izin ke Shizuku</string>
-    <string name="shizuku_wizard_completed">Shizuku Telah Diatur Sepenuhnya</string>
-    <string name="shizuku_wizard_install_message">Shizuku adalah alat yang memberikan izin tingkat lanjut ke aplikasi tanpa perlu root. Kita perlu menginstal aplikasi ini terlebih dahulu.</string>
-    <string name="shizuku_wizard_install_bundled">Instal Versi Terbundle</string>
-    <string name="shizuku_wizard_start_message">Shizuku telah diinstal, sekarang perlu memulai layanan Shizuku. Silakan ikuti salah satu metode berikut:</string>
-    <string name="shizuku_wizard_method1_title">Metode 1: Mulai dari Dalam Aplikasi (Direkomendasikan)</string>
-    <string name="shizuku_wizard_method1_steps">1. Klik tombol \"Buka Shizuku\" di bawah\n2. Di aplikasi Shizuku, pilih \"Mulai melalui Debug Nirkabel\"\n3. Ikuti petunjuk untuk mengaktifkan \"Opsi Pengembang\" dan \"Debug Nirkabel\"\n4. Izinkan Shizuku mendapatkan izin debug nirkabel</string>
-    <string name="shizuku_wizard_method2_title">Metode 2: Mulai Menggunakan USB</string>
-    <string name="shizuku_wizard_method2_steps">1. Instal alat ADB di komputer\n2. Hubungkan ponsel ke komputer melalui USB\n3. Jalankan di baris perintah komputer:\n   adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/files/start.sh</string>
-    <string name="shizuku_wizard_open_shizuku">Buka Shizuku</string>
-    <string name="shizuku_wizard_permission_message">Layanan Shizuku telah dimulai, sekarang perlu memberikan izin ke aplikasi ini. Klik tombol di bawah, lalu pilih \"Izinkan\" di dialog yang muncul.</string>
     <string name="shizuku_wizard_permission_notice">Perhatian: Jika tidak melihat popup pemberian izin, periksa:</string>
     <string name="shizuku_wizard_permission_notice_details">1. Apakah layanan Shizuku sedang berjalan\n2. Coba lagi setelah memulai ulang layanan Shizuku\n3. Pastikan izin tampilan jendela mengambang diizinkan</string>
-    <string name="shizuku_wizard_grant_permission">Berikan Izin Shizuku</string>
-    <string name="shizuku_wizard_success_message">Selamat! Shizuku telah diatur sepenuhnya, Anda sekarang dapat menggunakan fitur izin debug.</string>
-    <string name="shizuku_wizard_update_available">Versi Baru Ditemukan</string>
-    <string name="shizuku_wizard_update_message">Aplikasi ini memiliki versi Shizuku yang lebih baru yang terbundle, disarankan untuk memperbarui demi kompatibilitas dan fungsionalitas yang lebih baik.</string>
     <string name="shizuku_wizard_current_version">Versi Saat Ini: %1$s</string>
     <string name="shizuku_wizard_latest_version">Versi Terbaru: %1$s</string>
-    <string name="shizuku_wizard_update">Perbarui Shizuku</string>
     <string name="termux_wizard_title">Panduan Pengaturan Termux</string>
     <string name="termux_wizard_step1">Langkah 1: Instal Termux</string>
     <string name="termux_wizard_step2">Langkah 2: Berikan Izin ke Termux</string>
@@ -1404,13 +1320,7 @@
     <string name="copy">Salin</string>
 
     <string name="selected_content_copied">Konten terpilih telah disalin</string>
-    <string name="requesting_root_permission">Meminta izin Root...</string>
-    <string name="root_permission_granted">Izin Root telah diberikan</string>
-    <string name="root_permission_denied">Permintaan izin Root ditolak</string>
-    <string name="command_execution_success">Perintah berhasil dieksekusi</string>
-    <string name="command_execution_failed">Eksekusi perintah gagal</string>
     <string name="please_start_termux_first">Harap mulai Termux terlebih dahulu</string>
-    <string name="all_tools_reregistered">Semua alat telah didaftarkan ulang</string>
     <string name="web_ssl_error_badge">Anomali SSL</string>
     <string name="downloaded_file">Telah diunduh: %1$s</string>
     <string name="download_failed">Gagal mengunduh: %1$s</string>
@@ -1437,13 +1347,6 @@
     <string name="battery_optimization_reminder">Harap izinkan pengecualian pengoptimalan baterai Termux di pengaturan sistem</string>
     <string name="cannot_open_termux_battery_settings">Tidak dapat membuka pengaturan pengoptimalan baterai Termux</string>
     <string name="copied_to_clipboard">Telah disalin ke papan klip</string>
-    <string name="cannot_open_permission_settings">Tidak dapat membuka pengaturan izin</string>
-    <string name="cannot_open_overlay_settings">Tidak dapat membuka pengaturan jendela mengambang</string>
-    <string name="cannot_open_battery_settings">Tidak dapat membuka pengaturan pengoptimalan baterai</string>
-    <string name="cannot_open_accessibility_settings">Tidak dapat membuka pengaturan layanan aksesibilitas</string>
-    <string name="accessibility_provider_installed">Penyedia layanan telah diinstal</string>
-    <string name="cannot_open_root_tutorial">Tidak dapat membuka tautan tutorial Root</string>
-    <string name="cannot_find_shizuku_app">Tidak dapat menemukan aplikasi Shizuku</string>
     <string name="cannot_launch_shizuku_app">Tidak dapat meluncurkan aplikasi Shizuku</string>
     <string name="cannot_open_docs_link">Tidak dapat membuka tautan dokumentasi</string>
     <string name="plugin_loading_skipped">Pemuatan plugin telah dilewati</string>
@@ -1761,7 +1664,6 @@
     <string name="tool_terminal_desc">Terminal baris perintah yang kuat, jalankan instruksi sistem</string>
     <string name="tool_terminal_auto_config">Konfigurasi Otomatis Terminal</string>
     <string name="tool_terminal_auto_config_desc">Instal dan konfigurasi otomatis alat pengembangan seperti Python, PIP, dll.</string>
-    <string name="tool_terminal_auto_config_under_construction">Fitur konfigurasi otomatis terminal sedang direstrukturisasi...</string>
     <string name="tool_ui_debugger">Alat Debug UI</string>
     <string name="tool_ui_debugger_desc">Debug dan analisis elemen antarmuka, dukung pencarian dan interaksi elemen</string>
     <string name="ui_debugger_title">Alat Debug UI</string>
@@ -2365,23 +2267,8 @@
     <string name="ffmpeg_video_info_desc">Mendapatkan informasi detail file video</string>
     <string name="ffmpeg_video_output_placeholder">Jalur file keluaran (opsional)</string>
     <string name="ffmpeg_video_transcode">Transkode video</string>
-    <string name="loading_app_state">Memuat status aplikasi...</string>
-    <string name="setup_wizard">Panduan pengaturan</string>
-    <string name="setup_wizard_icon_desc">Ikon panduan pengaturan</string>
-    <string name="cannot_start_shizuku_app">Tidak dapat memulai aplikasi Shizuku</string>
-    <string name="cannot_open_doc_link">Tidak dapat membuka tautan dokumen</string>
     <string name="welcome_termux_config">Selamat datang di alat konfigurasi Termux\nKlik tombol yang sesuai untuk memulai konfigurasi</string>
     <string name="executing_task">Menjalankan: %1$s...</string>
-    <string name="feature_overlay_window">Jendela mengambang</string>
-    <string name="feature_file_operations">Operasi file</string>
-    <string name="feature_screen_auto_click">Klik otomatis layar</string>
-    <string name="feature_system_permission_modification">Modifikasi izin sistem</string>
-    <string name="feature_termux_support">Dukungan terminal</string>
-    <string name="feature_run_js">Layar virtual</string>
-    <string name="feature_plugin_market_mcp">Pasar plugin MCP</string>
-    <string name="supported">Didukung</string>
-    <string name="not_supported">Tidak didukung</string>
-    <string name="permission_level_set_active">Telah menetapkan %1$s sebagai tingkat izin aktif saat ini</string>
     <string name="no_description">Belum ada deskripsi</string>
     <string name="builtin">Bawaan</string>
     <string name="external">Eksternal</string>
@@ -3101,7 +2988,6 @@
     <string name="screen_title_language_settings">Pengaturan Bahasa</string>
     <string name="screen_title_file_manager">Manajer File</string>
     <string name="screen_title_terminal">Terminal Perintah</string>
-    <string name="screen_title_terminal_auto_config">Konfigurasi Otomatis Terminal</string>
     <string name="screen_title_app_permissions">Manajemen Izin Aplikasi</string>
     <string name="screen_title_ui_debugger">Alat Debug UI</string>
     <string name="screen_title_shell_executor">Eksekutor Perintah</string>
@@ -3363,7 +3249,6 @@
     <string name="title_label">Judul</string>
     <string name="url_label">URL</string>
     <string name="settings_config">Pengaturan</string>
-    <string name="configure_terminal_environment">Konfigurasi lingkungan terminal</string>
 
     <string name="create_and_configure">Buat dan Konfigurasi</string>
     <string name="cancel_action">Batal</string>
@@ -3567,14 +3452,6 @@
     <string name="character_card_edit_description">Edit deskripsi</string>
     <string name="character_card_edit_character_setting">Edit pengaturan karakter</string>
 
-    <string name="nodejs_pip_environment_ready">Lingkungan NodeJS dan pip sudah siap</string>
-    <string name="pnpm_installed_need_pip">pnpm sudah terinstal, perlu mengonfigurasi pip</string>
-    <string name="pip_installed_need_pnpm">pip sudah terinstal, perlu mengonfigurasi pnpm</string>
-    <string name="need_configure_nodejs_pip">Perlu mengonfigurasi lingkungan NodeJS dan pip</string>
-    <string name="terminal_environment_setup_description">Perlu mengonfigurasi lingkungan NodeJS (pnpm) dan pip di terminal untuk mendukung eksekusi plugin MCP. Klik tombol di bawah untuk masuk ke antarmuka konfigurasi terminal dan selesaikan pengaturan.</string>
-    <string name="go_to_terminal_config">Pergi ke konfigurasi terminal</string>
-    <string name="nodejs_pip_environment_configured">Lingkungan NodeJS dan pip sudah dikonfigurasi, fungsi plugin MCP dapat digunakan dengan normal.</string>
-    <string name="open_terminal">Buka terminal</string>
     <string name="login_github_to_manage_mcp_plugins">Login ke GitHub untuk mempublikasikan dan mengelola plugin MCP Anda</string>
     <string name="login_github_for_skill_market">Login ke GitHub untuk pengalaman Pasar Skill yang lebih baik</string>
     <string name="login_github_to_manage_scripts">Login ke GitHub untuk mempublikasikan dan mengelola skrip Anda</string>
@@ -4977,7 +4854,6 @@
     <string name="display_png_default">PNG (tanpa kehilangan, default)</string>
     <string name="display_jpg_smaller">JPG (dengan kehilangan, ukuran lebih kecil)</string>
     <string name="script_execute">Jalankan</string>
-    <string name="a11y_update_now">Perbarui sekarang</string>
     <string name="mcp_var_name">Nama variabel</string>
     <string name="mcp_var_value">Nilai variabel</string>
     <string name="mcp_add_var">Tambahkan variabel</string>
@@ -5383,23 +5259,6 @@
     <string name="workflow_error_add_node_failed">Gagal menambahkan node</string>
     <string name="workflow_error_delete_node_failed">Gagal menghapus node</string>
 
-    <string name="demo_cmd_list_activities">Lihat Aktivitas yang Berjalan</string>
-    <string name="demo_cmd_list_services">Daftar Layanan Sistem</string>
-    <string name="demo_cmd_check_resolution">Lihat Resolusi Layar</string>
-    <string name="demo_cmd_echo_hello">Cetak Hello OperitTerminal</string>
-    <string name="demo_cmd_list_files">Daftar File dan Direktori</string>
-    <string name="demo_cmd_show_user">Tampilkan Pengguna Saat Ini</string>
-    <string name="demo_cmd_update_package_manager">Perbarui Manajer Paket (Ubuntu)</string>
-    <string name="demo_cmd_install_python">Instal Python (Ubuntu)</string>
-    <string name="demo_cmd_show_network">Tampilkan Informasi Jaringan</string>
-    <string name="demo_cmd_remount_system">Remount Partisi Sistem agar Dapat Ditulis</string>
-    <string name="demo_cmd_check_kernel">Lihat Informasi Versi Kernel</string>
-    <string name="demo_cmd_list_data_dir">Lihat Isi Direktori /data</string>
-    <string name="demo_cmd_check_selinux">Lihat Status SELinux</string>
-    <string name="demo_cmd_list_processes">Daftar Semua Proses</string>
-    <string name="demo_cmd_check_memory">Lihat Informasi Memori</string>
-    <string name="demo_cmd_list_features">Daftar Fitur Sistem</string>
-    <string name="demo_cmd_check_power">Lihat Status Manajemen Daya</string>
     <string name="file_type_pdf">Dokumen PDF</string>
     <string name="file_type_jpeg">Gambar JPEG</string>
     <string name="file_type_png">Gambar PNG</string>
@@ -5459,11 +5318,6 @@
     <string name="plan_mode_cancelled">Mode pencarian mendalam telah dibatalkan.</string>
     <string name="plan_mode_execution_failed">Eksekusi mode pencarian mendalam gagal</string>
     <string name="demo_result_placeholder">Hasil akan ditampilkan di sini</string>
-    <string name="demo_cmd_get_android_version">Dapatkan versi Android</string>
-    <string name="demo_cmd_list_packages">Daftar nama paket aplikasi yang terinstal</string>
-    <string name="demo_cmd_check_battery">Periksa status baterai</string>
-    <string name="demo_cmd_list_settings">Daftar pengaturan sistem</string>
-    <string name="demo_cmd_open_webpage">Buka halaman web</string>
 
     <string name="skillmarket_load_more_failed">Gagal memuat lebih banyak: %1$s</string>
     <string name="skillmarket_github_login_required">Harap login ke GitHub terlebih dahulu</string>
@@ -6165,8 +6019,6 @@
     <string name="attachment_screen_content_formatted">【Konten layar】\n</string>
     <string name="attachment_current_time">【Waktu saat ini】\n%1$s</string>
     <string name="a11y_wizard_risk_acknowledgment">Saya telah memahami dan menyadari risiko pemblokiran aplikasi lain dan pembatasan fungsi akun yang disebabkan oleh izin aksesibilitas, dan akan menanggung konsekuensinya sendiri</string>
-    <string name="a11y_wizard_new_version_detected">Versi baru terdeteksi</string>
-    <string name="a11y_wizard_installed_version">Terpasang: %1$s</string>
     <string name="url_config_api_key">Kunci API</string>
     <string name="url_config_usage">Penggunaan</string>
     <string name="url_config_top_up">Isi ulang</string>
@@ -6374,8 +6226,6 @@
     <string name="web_session_render_process_crashed">Proses render halaman web saat ini mengalami crash. Tab ini telah ditutup.</string>
     <string name="web_session_render_process_gone">Proses render halaman web saat ini telah direklamasi oleh sistem. Tab ini telah ditutup.</string>
 
-    <string name="sidebar_permission_short">Izin</string>
-    <string name="sidebar_status_normal">Normal</string>
     <string name="chat_hidden_user_message_placeholder">Pesan pengguna yang dipicu otomatis (konten disembunyikan)</string>
     <string name="chat_only_ai_message_allowed">Hanya dapat melakukan operasi ini pada pesan AI</string>
     <string name="chat_regenerate_single">Hasilkan ulang satu</string>

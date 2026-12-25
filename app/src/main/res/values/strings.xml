@@ -38,8 +38,6 @@
     <string name="phone_control_waiting">正在思考</string>
     <string name="phone_control_acting">正在操作</string>
     <string name="phone_control_retry">正在思考</string>
-    <string name="accessibility_adb_enable">通过 ADB 一键启用无障碍</string>
-    <string name="accessibility_adb_enabling">正在启用…</string>
     <string name="accessibility_adb_unavailable">请先启动 Shizuku 并授权 Operit，以使用 ADB 权限启用服务。</string>
     <string name="accessibility_adb_service_missing">未找到唯一的 Operit 无障碍服务，请先安装或更新组件。</string>
     <string name="accessibility_adb_failed">启用失败：%1$s</string>
@@ -109,8 +107,6 @@
     <string name="nav_terminal">终端</string>
     <string name="nav_toolbox">工具箱</string>
     <string name="nav_item_agreement">用户协议</string>
-    <string name="sidebar_permission_short">权限</string>
-    <string name="sidebar_status_normal">正常</string>
 
     <!-- Chat Module -->
     <string name="chat_fullscreen_input">全屏输入</string>
@@ -505,7 +501,6 @@
     <string name="voice_keyword_attachments_type_label">类型</string>
 
     <!-- 用于NavItem类的标识符 -->
-    <string name="shizuku_commands">权限授予</string>
     <string name="tool_permissions">工具权限设置</string>
     <string name="about">关于</string>
     <string name="terminal">终端</string>
@@ -926,7 +921,6 @@
     <string name="yes">是</string>
     <string name="no">否</string>
     <string name="authorized">已授权</string>
-    <string name="unauthorized">未授权</string>
     <string name="install_shizuku">安装 Shizuku</string>
     <string name="open_shizuku">打开 Shizuku 应用</string>
     <string name="show_help">显示帮助</string>
@@ -1215,14 +1209,8 @@
     <string name="permission_guide_selected">已选择</string>
     
     <!-- Wizard Cards Common -->
-    <string name="wizard_collapse">收起</string>
-    <string name="wizard_expand">展开</string>
-    <string name="wizard_open_docs">官方文档</string>
     
     <!-- RootWizardCard -->
-    <string name="root_wizard_title">Root权限设置向导</string>
-    <string name="root_wizard_step1">步骤1：Root设备</string>
-    <string name="root_wizard_step2">步骤2：授予Root权限</string>
     <string name="root_wizard_completed">Root权限已配置完成</string>
     <string name="root_wizard_success_message">恭喜！Root权限已获取，您现在可以执行需要特权的操作。</string>
     <string name="root_wizard_test_command">测试Root命令</string>
@@ -1236,30 +1224,10 @@
     <string name="root_wizard_risk_details">1. ROOT操作具有一定风险，可能导致设备保修失效\n2. 部分应用可能会拒绝在ROOT设备上运行\n3. 不当的ROOT操作可能导致系统不稳定</string>
     
     <!-- ShizukuWizardCard -->
-    <string name="shizuku_wizard_title">Shizuku 设置向导</string>
-    <string name="shizuku_wizard_update_title">Shizuku 更新向导</string>
-    <string name="shizuku_wizard_step1">步骤1：安装 Shizuku 应用</string>
-    <string name="shizuku_wizard_step2">步骤2：启动 Shizuku 服务</string>
-    <string name="shizuku_wizard_step3">步骤3：授予 Shizuku 权限</string>
-    <string name="shizuku_wizard_completed">Shizuku 已完全设置</string>
-    <string name="shizuku_wizard_install_message">Shizuku是一个授予应用高级权限的工具，不需要root。我们需要先安装这个应用。</string>
-    <string name="shizuku_wizard_install_bundled">安装内置版本</string>
-    <string name="shizuku_wizard_start_message">Shizuku已安装，现在需要启动Shizuku服务。请按照以下方法之一操作：</string>
-    <string name="shizuku_wizard_method1_title">方法1：使用应用内启动（推荐）</string>
-    <string name="shizuku_wizard_method1_steps">1. 点击下方\"打开Shizuku\"按钮\n2. 在Shizuku应用中选择\"通过无线调试启动\"\n3. 根据提示开启\"开发者选项\"和\"无线调试\"\n4. 允许Shizuku获取无线调试权限</string>
-    <string name="shizuku_wizard_method2_title">方法2：使用USB启动</string>
-    <string name="shizuku_wizard_method2_steps">1. 在电脑上安装ADB工具\n2. 通过USB连接手机和电脑\n3. 在电脑命令行执行：\n   adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/files/start.sh</string>
-    <string name="shizuku_wizard_open_shizuku">打开Shizuku</string>
-    <string name="shizuku_wizard_permission_message">Shizuku服务已启动，现在需要授予权限给本应用。点击下方按钮，在弹出的对话框中选择\"允许\"。</string>
     <string name="shizuku_wizard_permission_notice">注意：如果没有看到授权弹窗，请检查：</string>
     <string name="shizuku_wizard_permission_notice_details">1. Shizuku服务是否正在运行\n2. 重启Shizuku服务后再尝试\n3. 确认允许显示悬浮窗权限</string>
-    <string name="shizuku_wizard_grant_permission">授予Shizuku权限</string>
-    <string name="shizuku_wizard_success_message">恭喜！Shizuku已完全设置，您现在可以使用调试权限功能。</string>
-    <string name="shizuku_wizard_update_available">发现新版本</string>
-    <string name="shizuku_wizard_update_message">应用内置了更新版本的Shizuku，建议更新以获得更好的兼容性和功能。</string>
     <string name="shizuku_wizard_current_version">当前版本：%1$s</string>
     <string name="shizuku_wizard_latest_version">最新版本：%1$s</string>
-    <string name="shizuku_wizard_update">更新Shizuku</string>
     
     <!-- TermuxWizardCard -->
     <string name="termux_wizard_title">Termux 设置向导</string>
@@ -1305,7 +1273,6 @@
     <string name="termux_wizard_success_message">现在您可以使用Termux进行各种命令行操作</string>
     <string name="termux_wizard_open">打开Termux</string>
     
-    <!-- ShizukuDemoScreen -->
     <string name="shizuku_demo_loading">正在加载应用状态...</string>
     <string name="shizuku_demo_permission_failed">无法打开权限设置</string>
     <string name="shizuku_demo_overlay_failed">无法打开悬浮窗设置</string>
@@ -1314,8 +1281,6 @@
     <string name="shizuku_demo_title">设置向导</string>
     <string name="shizuku_demo_download_failed">无法打开下载链接</string>
     <string name="shizuku_demo_extract_failed">提取APK失败，请稍后再试</string>
-    <string name="shizuku_demo_install_notify">已启动Shizuku安装，请按照系统提示完成安装</string>
-    <string name="shizuku_demo_update_notify">已启动Shizuku更新，请按照系统提示完成安装</string>
     <string name="shizuku_demo_install_failed">安装失败: %1$s</string>
     <string name="shizuku_demo_update_failed">更新失败: %1$s</string>
     <string name="shizuku_demo_shizuku_not_found">无法找到Shizuku应用</string>
@@ -1330,55 +1295,12 @@
 
     <!-- 权限级别卡片 -->
     <string name="permission_level">权限级别</string>
-    <string name="permission_level_icon">权限级别图标</string>
-    <string name="set_as_current_level">设为当前级别</string>
-    <string name="current_level_in_use">当前使用中</string>
-    <string name="refresh_permission_status">刷新权限状态</string>
-    <string name="refreshing">正在刷新</string>
-    <string name="basic_permissions">基础权限</string>
-    <string name="version_not_supported">现版本不支持使用</string>
-    <string name="status_granted">已授权</string>
-    <string name="status_not_granted">未授权</string>
-    <string name="accessibility_permission">无障碍权限</string>
-    <string name="accessibility_service">无障碍服务</string>
-    <string name="admin_permission">管理员权限</string>
-    <string name="debug_permission">调试权限</string>
-    <string name="shizuku_service">Shizuku服务</string>
-    <string name="root_permission">Root权限</string>
-    <string name="root_access_permission">Root访问权限</string>
-    <string name="status_not_installed">未安装</string>
-    <string name="status_not_running">未运行</string>
-    <string name="status_update_needed">待更新</string>
-    <string name="storage_permission">存储权限</string>
-    <string name="overlay_permission">悬浮窗权限</string>
-    <string name="battery_optimization">电池优化豁免</string>
-    <string name="location_permission">位置权限</string>
-    <string name="operit_terminal">Operit终端</string>
     
     <!-- 权限级别描述 -->
-    <string name="permission_level_standard">标准权限</string>
-    <string name="permission_level_accessibility">无障碍权限</string>
-    <string name="permission_level_admin">管理员权限</string>
-    <string name="permission_level_debugger">调试权限</string>
-    <string name="permission_level_root">Root权限</string>
-    <string name="permission_level_standard_desc">基本应用运行权限，无需系统特殊授权</string>
-    <string name="permission_level_accessibility_desc">增加了无障碍服务支持，可模拟屏幕操作</string>
-    <string name="permission_level_admin_desc">添加设备管理员权限，可访问更多系统功能</string>
-    <string name="permission_level_debugger_desc">通过Shizuku提供ADB级别的系统访问</string>
-    <string name="permission_level_root_desc">超级用户权限，可执行任意系统操作</string>
-    <string name="permission_level_standard_full_desc">标准权限：基本的应用运行权限，无需特殊权限</string>
-    <string name="permission_level_accessibility_full_desc">无障碍权限：允许应用模拟用户操作，需要开启无障碍服务</string>
-    <string name="permission_level_admin_full_desc">管理员权限：允许应用访问更多系统功能，如位置服务等</string>
-    <string name="permission_level_debugger_full_desc">调试权限：允许通过ADB调试功能进行高级操作，需要Shizuku服务</string>
-    <string name="permission_level_root_full_desc">Root权限：允许应用以超级用户身份运行，需要设备已Root</string>
     
     <!-- Root 状态信息 -->
-    <string name="root_access_granted">应用已获取Root权限，可执行特权命令</string>
-    <string name="device_rooted_request_permission">设备已Root，点击申请应用权限</string>
-    <string name="device_not_rooted">设备未Root，无法获取Root权限</string>
     
     <!-- Toast 消息 -->
-    <string name="toast_download_link_failed">无法打开下载链接</string>
     <string name="toast_apk_extract_failed">提取APK失败，请稍后再试</string>
     <string name="toast_open_termux_first">请先启动Termux</string>
     <string name="toast_operation_failed">操作失败: %1$s</string>
@@ -1638,17 +1560,6 @@
     <string name="visit_project">访问项目</string>
     
     <!-- AccessibilityWizardCard -->
-    <string name="accessibility_wizard_title">无障碍服务设置向导</string>
-    <string name="accessibility_wizard_step1">步骤1：安装服务提供者应用</string>
-    <string name="accessibility_wizard_step2">步骤2：启用无障碍服务</string>
-    <string name="accessibility_wizard_completed">无障碍服务已配置完成</string>
-    <string name="accessibility_wizard_install_message">无障碍服务提供者是一个独立的应用，它提供了无障碍服务功能，可以帮助AI分析和操作屏幕内容。</string>
-    <string name="accessibility_wizard_install_provider">安装服务提供者</string>
-    <string name="accessibility_wizard_enable_message">服务提供者已安装，现在需要在系统设置中启用无障碍服务。</string>
-    <string name="accessibility_wizard_enable_note">注意事项：</string>
-    <string name="accessibility_wizard_enable_note_details">1. 在系统设置中找到"无障碍服务提供者"\n2. 点击开启服务\n3. 在弹出的确认对话框中选择"允许"</string>
-    <string name="accessibility_wizard_open_settings">打开无障碍设置</string>
-    <string name="accessibility_wizard_success_message">恭喜！无障碍服务已成功配置，现在AI可以分析和操作屏幕内容。</string>
 
     <!-- Context Menu -->
     <string name="copy_message">复制消息</string>
@@ -1791,13 +1702,7 @@
     <string name="message_info_token_cached_short">缓存</string>
     <string name="message_info_unavailable">未记录</string>
     <string name="selected_content_copied">已复制选中内容</string>
-    <string name="requesting_root_permission">正在请求Root权限...</string>
-    <string name="root_permission_granted">Root权限已授予</string>
-    <string name="root_permission_denied">Root权限请求被拒绝</string>
-    <string name="command_execution_success">命令执行成功</string>
-    <string name="command_execution_failed">命令执行失败</string>
     <string name="please_start_termux_first">请先启动Termux</string>
-    <string name="all_tools_reregistered">已重新注册所有工具</string>
     <string name="web_ssl_error_badge">SSL异常</string>
     <string name="downloaded_file">已下载: %1$s</string>
     <string name="download_failed">下载失败: %1$s</string>
@@ -1823,13 +1728,6 @@
     <string name="battery_optimization_reminder">请在系统设置中允许Termux的电池优化豁免</string>
     <string name="cannot_open_termux_battery_settings">无法打开Termux电池优化设置</string>
     <string name="copied_to_clipboard">已复制到剪贴板</string>
-    <string name="cannot_open_permission_settings">无法打开权限设置</string>
-    <string name="cannot_open_overlay_settings">无法打开悬浮窗设置</string>
-    <string name="cannot_open_battery_settings">无法打开电池优化设置</string>
-    <string name="cannot_open_accessibility_settings">无法打开无障碍服务设置</string>
-    <string name="accessibility_provider_installed">服务提供者已安装</string>
-    <string name="cannot_open_root_tutorial">无法打开Root教程链接</string>
-    <string name="cannot_find_shizuku_app">无法找到Shizuku应用</string>
     <string name="cannot_launch_shizuku_app">无法启动Shizuku应用</string>
     <string name="cannot_open_docs_link">无法打开文档链接</string>
     <string name="plugin_loading_skipped">已跳过插件加载</string>
@@ -2098,7 +1996,6 @@
     <string name="tool_terminal_desc">功能强大的命令行终端，执行系统指令</string>
     <string name="tool_terminal_auto_config">终端自动配置</string>
     <string name="tool_terminal_auto_config_desc">自动安装配置Python、PIP等开发工具</string>
-    <string name="tool_terminal_auto_config_under_construction">终端自动配置功能正在重构中...</string>
     <string name="tool_ui_debugger">UI调试工具</string>
     <string name="tool_ui_debugger_desc">调试和分析界面元素，支持元素查找和交互</string>
     <string name="ui_debugger_title">UI调试工具</string>
@@ -3109,26 +3006,10 @@
     <string name="ffmpeg_video_output_placeholder">输出文件路径(可选)</string>
     <string name="ffmpeg_video_transcode">视频转码</string>
     
-    <!-- ShizukuDemoScreen 字符串 -->
-    <string name="loading_app_state">正在加载应用状态...</string>
-    <string name="setup_wizard">设置向导</string>
-    <string name="setup_wizard_icon_desc">设置向导图标</string>
-    <string name="cannot_start_shizuku_app">无法启动Shizuku应用</string>
-    <string name="cannot_open_doc_link">无法打开文档链接</string>
     <string name="welcome_termux_config">欢迎使用Termux配置工具\n点击对应按钮开始配置</string>
     <string name="executing_task">正在执行: %1$s...</string>
     
     <!-- Permission Level Features -->
-    <string name="feature_overlay_window">悬浮窗</string>
-    <string name="feature_file_operations">文件操作</string>
-    <string name="feature_screen_auto_click">屏幕自动点击</string>
-    <string name="feature_system_permission_modification">系统权限修改</string>
-    <string name="feature_termux_support">终端支持</string>
-    <string name="feature_run_js">虚拟屏幕</string>
-    <string name="feature_plugin_market_mcp">插件市场MCP</string>
-    <string name="supported">支持</string>
-    <string name="not_supported">不支持</string>
-    <string name="permission_level_set_active">已将%1$s设为当前活动权限级别</string>
     <string name="no_description">暂无描述</string>
     <string name="builtin">内置</string>
     <string name="external">外部</string>
@@ -4230,7 +4111,6 @@
     <string name="screen_title_language_settings">语言设置</string>
     <string name="screen_title_file_manager">文件管理器</string>
     <string name="screen_title_terminal">命令终端</string>
-    <string name="screen_title_terminal_auto_config">终端自动配置</string>
     <string name="screen_title_app_permissions">应用权限管理</string>
     <string name="screen_title_ui_debugger">UI调试工具</string>
     <string name="screen_title_shell_executor">命令执行器</string>
@@ -4465,15 +4345,6 @@
     <string name="settings_config">设置</string>
 
     <!-- Terminal Environment Wizard -->
-    <string name="configure_terminal_environment">配置终端环境</string>
-    <string name="nodejs_pip_environment_ready">NodeJS和pip环境已就绪</string>
-    <string name="pnpm_installed_need_pip">已安装pnpm，需要配置pip</string>
-    <string name="pip_installed_need_pnpm">已安装pip，需要配置pnpm</string>
-    <string name="need_configure_nodejs_pip">需要配置NodeJS和pip环境</string>
-    <string name="terminal_environment_setup_description">需要在终端中配置NodeJS（pnpm）和pip环境以支持MCP插件运行。点击下方按钮进入终端配置界面完成设置。</string>
-    <string name="go_to_terminal_config">前往终端配置</string>
-    <string name="nodejs_pip_environment_configured">NodeJS和pip环境已经配置完成，可以正常使用MCP插件功能。</string>
-    <string name="open_terminal">打开终端</string>
 
     <!-- MCP市场界面 -->
     <string name="login_github_to_manage_mcp_plugins">登录 GitHub 以发布和管理您的 MCP 插件</string>
@@ -6699,7 +6570,6 @@
     <string name="script_execute">执行</string>
 
     <!-- Accessibility Wizard Card -->
-    <string name="a11y_update_now">立即更新</string>
 
     <!-- MCP Environment Variables Dialog -->
     <string name="mcp_var_name">变量名</string>
@@ -7115,28 +6985,6 @@
 
     <!-- Demo State Manager (UI default text and command descriptions) -->
     <string name="demo_result_placeholder">结果将显示在这里</string>
-    <string name="demo_cmd_get_android_version">获取Android版本</string>
-    <string name="demo_cmd_list_packages">列出已安装的应用包名</string>
-    <string name="demo_cmd_check_battery">查看电池状态</string>
-    <string name="demo_cmd_list_settings">列出系统设置</string>
-    <string name="demo_cmd_open_webpage">打开网页</string>
-    <string name="demo_cmd_list_activities">查看活动的Activity</string>
-    <string name="demo_cmd_list_services">列出系统服务</string>
-    <string name="demo_cmd_check_resolution">查看屏幕分辨率</string>
-    <string name="demo_cmd_echo_hello">打印Hello OperitTerminal</string>
-    <string name="demo_cmd_list_files">列出文件和目录</string>
-    <string name="demo_cmd_show_user">显示当前用户</string>
-    <string name="demo_cmd_update_package_manager">更新包管理器 (Ubuntu)</string>
-    <string name="demo_cmd_install_python">安装Python (Ubuntu)</string>
-    <string name="demo_cmd_show_network">显示网络信息</string>
-    <string name="demo_cmd_remount_system">重新挂载系统分区为可写</string>
-    <string name="demo_cmd_check_kernel">查看内核版本信息</string>
-    <string name="demo_cmd_list_data_dir">查看/data目录内容</string>
-    <string name="demo_cmd_check_selinux">查看SELinux状态</string>
-    <string name="demo_cmd_list_processes">列出所有进程</string>
-    <string name="demo_cmd_check_memory">查看内存信息</string>
-    <string name="demo_cmd_list_features">列出系统功能</string>
-    <string name="demo_cmd_check_power">查看电源管理状态</string>
 
     <!-- File Types -->
     <string name="file_type_pdf">PDF 文档</string>
@@ -7910,7 +7758,6 @@
     <!-- User profile document -->
     <string name="date_format_pattern">yyyy年MM月dd日</string>
 
-    <!-- StreamMarkdownDemo -->
 
     <!-- UpdateManager -->
     <string name="update_check_failed">更新检查失败: %1$s</string>
@@ -8065,8 +7912,6 @@
 
     <!-- AccessibilityWizardCard -->
     <string name="a11y_wizard_risk_acknowledgment">我已明确并知晓无障碍权限导致的其他应用封号、限制账号功能风险，并后果自己承担</string>
-    <string name="a11y_wizard_new_version_detected">检测到新版本</string>
-    <string name="a11y_wizard_installed_version">已安装: %1$s</string>
 
     <!-- UrlConfig -->
     <string name="url_config_api_key">API 密钥</string>
@@ -9563,6 +9408,15 @@
     <string name="orbit_device_shizuku_guide">看启动教程</string>
     <string name="orbit_device_shizuku_guide_url">https://shizuku.rikka.app/zh-hans/guide/setup/</string>
     <string name="orbit_device_shizuku_allow">允许 %1$s 使用</string>
+    <string name="orbit_device_shizuku_newer">Shizuku 有新版本</string>
+    <string name="orbit_device_modes">控制方式</string>
+    <string name="orbit_device_mode_off">不使用</string>
+    <string name="orbit_device_mode_off_note">它不能再点屏幕、装应用或改系统设置</string>
+    <string name="orbit_device_root_denied">Root 没有授权，请在 Root 管理器里允许</string>
+    <string name="orbit_device_shizuku_denied">Shizuku 没有授权，可以再点一次「允许」</string>
+    <string name="orbit_device_shizuku_steps">先按上面的步骤设置好 Shizuku</string>
+    <string name="orbit_device_moving">正在换成 Shizuku，设置好之前继续用 %1$s</string>
+    <string name="orbit_device_move_cancel">先不换</string>
     <string name="orbit_permission_open_settings">去设置</string>
     <string name="orbit_permission_in_settings">系统不再弹出授权框了，请在这里打开「%1$s」</string>
     <string name="orbit_task_timeout">每次运行最多 %1$d 分钟</string>

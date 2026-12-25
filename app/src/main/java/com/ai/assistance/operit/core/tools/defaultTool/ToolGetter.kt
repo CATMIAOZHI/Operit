@@ -9,6 +9,24 @@ import com.ai.assistance.operit.core.tools.defaultTool.standard.*
 import com.ai.assistance.operit.core.tools.system.AndroidPermissionLevel
 import com.ai.assistance.operit.data.preferences.androidPermissionPreferences
 
+/**
+ * The tools for the access level in use now, made once per level. Registered tools read through it, so a
+ * level changed in the app counts from the next call instead of after a restart.
+ */
+internal class LevelTools<T : Any>(private val create: (AndroidPermissionLevel) -> T) {
+    private val byLevel = java.util.concurrent.ConcurrentHashMap<AndroidPermissionLevel, T>()
+    @Volatile
+    private var current: Pair<Int, T>? = null
+
+    operator fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>): T {
+        // The saved level is read once after each change; a tool call reads this several times.
+        val changes = androidPermissionPreferences.levelChanges.get()
+        current?.let { (at, tools) -> if (at == changes) return tools }
+        val level = androidPermissionPreferences.getPreferredPermissionLevel() ?: AndroidPermissionLevel.STANDARD
+        return byLevel.computeIfAbsent(level, create).also { current = changes to it }
+    }
+}
+
 /** 工具获取器 - 根据首选权限级别获取对应的工具实现 如果特定权限级别下没有对应工具实现，则回退到标准权限级别的工具 */
 object ToolGetter {
 
@@ -17,8 +35,11 @@ object ToolGetter {
      * @param context 应用上下文
      * @return 根据首选权限级别的文件系统工具实现
      */
-    fun getFileSystemTools(context: Context): StandardFileSystemTools {
-        return when (androidPermissionPreferences.getPreferredPermissionLevel()) {
+    fun getFileSystemTools(
+        context: Context,
+        level: AndroidPermissionLevel? = androidPermissionPreferences.getPreferredPermissionLevel(),
+    ): StandardFileSystemTools {
+        return when (level) {
             AndroidPermissionLevel.ROOT -> RootFileSystemTools(context)
             AndroidPermissionLevel.ADMIN -> AdminFileSystemTools(context)
             AndroidPermissionLevel.DEBUGGER -> DebuggerFileSystemTools(context)
@@ -42,8 +63,11 @@ object ToolGetter {
      * @param context 应用上下文
      * @return 根据首选权限级别的UI工具实现
      */
-    fun getUITools(context: Context): StandardUITools {
-        return when (androidPermissionPreferences.getPreferredPermissionLevel()) {
+    fun getUITools(
+        context: Context,
+        level: AndroidPermissionLevel? = androidPermissionPreferences.getPreferredPermissionLevel(),
+    ): StandardUITools {
+        return when (level) {
             AndroidPermissionLevel.ROOT -> RootUITools(context)
             AndroidPermissionLevel.ADMIN -> AdminUITools(context)
             AndroidPermissionLevel.DEBUGGER -> DebuggerUITools(context)
@@ -58,8 +82,11 @@ object ToolGetter {
      * @param context 应用上下文
      * @return 根据首选权限级别的系统操作工具实现
      */
-    fun getSystemOperationTools(context: Context): StandardSystemOperationTools {
-        return when (androidPermissionPreferences.getPreferredPermissionLevel()) {
+    fun getSystemOperationTools(
+        context: Context,
+        level: AndroidPermissionLevel? = androidPermissionPreferences.getPreferredPermissionLevel(),
+    ): StandardSystemOperationTools {
+        return when (level) {
             AndroidPermissionLevel.ROOT -> RootSystemOperationTools(context)
             AndroidPermissionLevel.ADMIN -> AdminSystemOperationTools(context)
             AndroidPermissionLevel.DEBUGGER -> DebuggerSystemOperationTools(context)
