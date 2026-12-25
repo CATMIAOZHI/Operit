@@ -130,14 +130,15 @@ object ThinkingRequestSemantics {
         ).withModelProtocol()
         if (!isToolPkgProvider &&
             supportsModelProtocolOverrides(config.apiProviderTypeId) &&
-            runtime.protocolSettingsForModel(modelName).protocol == ModelProtocol.CHAT_REASONING
+            // OpenCode Go without a protocol of the model's own sends the same requests.
+            (runtime.protocolSettingsForModel(modelName).protocol == ModelProtocol.CHAT_REASONING ||
+                runtime.apiProviderType == ApiProviderType.OPENCODE_GO)
         ) {
-            return enabledRawTextParameter(modelParameters, "reasoning_effort")
-                ?.let(::textSummary)
+            return resolveOpenAiChatReasoningEffortOverride(modelParameters)
                 ?: declaredCatalogReasoningEffort(
                     if (enableThinking) ApiPreferences.thinkingQualityEffort(qualityLevel) else "none",
                     runtime.protocolSettingsForModel(modelName).reasoningEfforts,
-                )?.let(::textSummary)
+                )?.let { if (it == "none") ThinkingRequestSummary.Disabled else textSummary(it) }
                 ?: ThinkingRequestSummary.NotSent
         }
         // The Zen free tier serves both transports behind one provider type and each one carries the

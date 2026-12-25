@@ -121,6 +121,10 @@ open class KimiProvider(
             }
         }
 
+        // A blank effort of the user's own counts as not set, as the thinking menu shows it.
+        if (!configureThinking && jsonObject.optString("reasoning_effort").isBlank()) {
+            jsonObject.remove("reasoning_effort")
+        }
         if (!configureThinking && !automaticReasoning.suppressAutomaticReasoning &&
             !jsonObject.has("reasoning_effort")
         ) {

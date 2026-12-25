@@ -361,30 +361,37 @@ object AIServiceFactory {
             )
         }
 
+        /** Chat Completions that send the reasoning of earlier replies back as reasoning_content. */
+        fun chatWithReasoning() = KimiProvider(
+            apiEndpoint = config.apiEndpoint,
+            apiKeyProvider = apiKeyProvider,
+            modelName = config.modelName,
+            client = httpClient,
+            customHeaders = customHeaders,
+            providerType = providerType,
+            supportsVision = supportsVision,
+            supportsAudio = supportsAudio,
+            supportsVideo = supportsVideo,
+            enableToolCall = enableToolCall,
+            configureThinking = false,
+            reasoningEfforts = config.protocolSettingsForModel(config.modelName).reasoningEfforts,
+        )
+
         if (supportsModelProtocolOverrides(config.apiProviderTypeId) &&
             config.protocolSettingsForModel(config.modelName).protocol == ModelProtocol.CHAT_REASONING
         ) {
-            return KimiProvider(
-                apiEndpoint = config.apiEndpoint,
-                apiKeyProvider = apiKeyProvider,
-                modelName = config.modelName,
-                client = httpClient,
-                customHeaders = customHeaders,
-                providerType = providerType,
-                supportsVision = supportsVision,
-                supportsAudio = supportsAudio,
-                supportsVideo = supportsVideo,
-                enableToolCall = enableToolCall,
-                configureThinking = false,
-                reasoningEfforts = config.protocolSettingsForModel(config.modelName).reasoningEfforts,
-            )
+            return chatWithReasoning()
         }
         
         return when (providerType) {
+            // Go's chat models need their reasoning back: DeepSeek requires it on every request with
+            // tools. So it does not wait for the model's catalog entry; a model set to plain Chat
+            // Completions has left this provider type by now (see withModelProtocol).
+            ApiProviderType.OPENCODE_GO -> chatWithReasoning()
+
             // OpenAI格式，支持原生和兼容OpenAI API的服务
             ApiProviderType.OPENAI,
             ApiProviderType.OPENAI_GENERIC,
-            ApiProviderType.OPENCODE_GO,
             ApiProviderType.OPENCODE_ZEN_FREE ->
                 OpenAIProvider(
                     apiEndpoint = if (providerType == ApiProviderType.OPENCODE_ZEN_FREE)

@@ -108,6 +108,41 @@ class GenericReasoningProtocolTest {
     }
 
     @Test
+    fun aBlankOwnEffortCountsAsNotSet() = runBlocking {
+        withContext(Dispatchers.IO) {
+            Mockito.mockStatic(AppLogger::class.java).use {
+                class Provider(efforts: List<String>?) : KimiProvider(
+                    "https://opencode.ai/zen/go/v1/chat/completions",
+                    SingleApiKeyProvider("test-only-key"), "unlisted", OkHttpClient(),
+                    providerType = ApiProviderType.OPENCODE_GO, configureThinking = false,
+                    reasoningEfforts = efforts,
+                ) {
+                    override fun resolveOpenAiChatReasoningEffort(context: Context) = "high"
+                    fun effort(own: String, thinking: Boolean = true): String? {
+                        val body = createRequestBody(
+                            Mockito.mock(Context::class.java), listOf(PromptTurn(PromptTurnKind.USER, "Reply OK.")),
+                            listOf(com.ai.assistance.operit.data.model.ModelParameter(
+                                id = "own", name = "own", apiName = "reasoning_effort", description = "",
+                                defaultValue = "", currentValue = own,
+                                valueType = com.ai.assistance.operit.data.model.ParameterValueType.STRING,
+                                category = com.ai.assistance.operit.data.model.ParameterCategory.OTHER, isEnabled = true,
+                            )),
+                            thinking, false, null, false,
+                        )
+                        val buffer = Buffer()
+                        body.writeTo(buffer)
+                        return JSONObject(buffer.readUtf8()).opt("reasoning_effort") as String?
+                    }
+                }
+                assertEquals("high", Provider(null).effort(" "))
+                assertEquals("low", Provider(null).effort("low"))
+                // Nothing to send for "off" with these levels: the blank value must not stay either.
+                assertNull(Provider(listOf("low", "high", "max")).effort(" ", thinking = false))
+            }
+        }
+    }
+
+    @Test
     fun emptyCatalogEffortListSendsNoReasoningEffort() = runBlocking {
         withContext(Dispatchers.IO) {
             Mockito.mockStatic(AppLogger::class.java).use {
