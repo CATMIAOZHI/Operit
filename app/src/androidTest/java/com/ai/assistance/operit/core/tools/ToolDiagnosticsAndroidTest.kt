@@ -125,7 +125,7 @@ class ToolDiagnosticsAndroidTest {
             assertEquals(66, records.size)
         }
         val exported = ToolErrorExportHelper.export(context, "fixture:read_file", 0, repository)
-        val file = File(Environment.getExternalStorageDirectory(), exported)
+        val file = File(Environment.getExternalStorageDirectory(), exported.path)
         assertTrue(file.isFile)
         ZipFile(file).use { zip ->
             val summary = Json.decodeFromString<List<ToolErrorCount>>(zip.getInputStream(zip.getEntry("summary.json")).bufferedReader().readText())
