@@ -598,8 +598,6 @@
     <string name="tool_ui_debugger_desc">Depurar y analizar elementos de interfaz con búsqueda de elementos y soporte de interacción</string>
     <string name="tool_ffmpeg_toolbox">Caja de herramientas FFmpeg</string>
     <string name="tool_ffmpeg_toolbox_desc">Herramienta potente de procesamiento de audio/video con soporte para conversión, recorte, fusión y más</string>
-    <string name="tool_stream_markdown_demo">Demo de Markdown en streaming</string>
-    <string name="tool_stream_markdown_demo_desc">Demo de renderizado de Markdown en streaming de alto rendimiento con efectos de flujo de caracteres en tiempo real</string>
     <string name="tool_shell_executor">Ejecutor de comandos</string>
     <string name="tool_shell_executor_desc">Ejecutar comandos Shell y ver resultados de salida con comandos preestablecidos comunes</string>
     <string name="tool_log_viewer">Visor de registros</string>
@@ -2386,8 +2384,6 @@
     <string name="file_type_audio">Audio</string>
     <string name="file_type_video">Video</string>
     <string name="file_type_archive">Archivo comprimido</string>
-    <string name="stream_markdown_title">Renderizado en flujo (Streaming)</string>
-    <string name="stream_markdown_demo_title">Demostración de renderizado Markdown en flujo</string>
     <string name="static_rendering">Renderizado estático</string>
     <string name="stream_speed_format">Velocidad (x%.1f)</string>
     <string name="back">Atrás</string>
@@ -3247,7 +3243,6 @@
     <string name="screen_title_shell_executor">Ejecutor de comandos</string>
     <string name="screen_title_logcat">Visor de registros</string>
     <string name="screen_title_ffmpeg_toolbox">Caja de herramientas FFmpeg</string>
-    <string name="screen_title_markdown_demo">Demostración de Markdown en streaming</string>
     <string name="screen_title_tool_tester">Centro de pruebas de herramientas</string>
     <string name="screen_title_text_to_speech">Texto a voz</string>
     <string name="screen_title_speech_to_text">Reconocimiento de voz</string>
@@ -5128,16 +5123,6 @@
     <string name="mcp_preparing">Preparando...</string>
     <string name="mcp_ok">Aceptar</string>
     <string name="mcp_operation_in_progress">%1$s en curso...</string>
-    <string name="pkg_tip">Consejo</string>
-    <string name="pkg_automation_removed">La función de configuración de automatización de Kotlin UI ha sido eliminada.</string>
-    <string name="pkg_automation_func_removed">La ejecución de la función de automatización de Kotlin UI (route/config) ha sido eliminada.</string>
-    <string name="pkg_automation_feature">Función de automatización</string>
-    <string name="dialog_command_result">Resultado del comando</string>
-    <string name="dialog_copied_to_clipboard">Copiado al portapapeles</string>
-    <string name="dialog_copy_failed">Error al copiar: %1$s</string>
-    <string name="dialog_confirm">Confirmar</string>
-    <string name="dialog_copy">Copiar</string>
-    <string name="dialog_select_sample_command">Selecciona un comando de ejemplo:</string>
     <string name="skillmarket_logged_out">Sesión cerrada</string>
     <string name="skillmarket_removed_from_market">Eliminado del mercado</string>
     <string name="skillmarket_login_failed">Error al iniciar sesión: %1$s</string>
@@ -5253,8 +5238,6 @@
     <string name="uiautomation_complete">Completar</string>
     <string name="message_list_empty">La lista de mensajes no puede estar vacía</string>
     <string name="image_capture_failed">Error al capturar imagen: %1$s</string>
-    <string name="stream_markdown_demo">Bien, si tiene alguna pregunta o necesita ayuda, no dude en contactarme en cualquier momento.\n\n\n</string>
-    <string name="stream_markdown_rendering">Renderizado en streaming</string>
     <string name="graph_start_node_not_exist">El nodo de inicio \'%1$s\' no existe</string>
     <string name="graph_end_node_not_exist">El nodo de destino \'%1$s\' no existe</string>
     <string name="stream_tag_required">La etiqueta debe estar configurada</string>
@@ -5310,12 +5293,6 @@
     <string name="uidebugger_description_optional">Descripción (opcional)</string>
     <string name="uidebugger_create">Crear</string>
     <string name="uidebugger_cancel2">Cancelar</string>
-    <string name="stream_markdown_pause">Pausar</string>
-    <string name="stream_markdown_resume">Reanudar</string>
-    <string name="stream_markdown_start">Iniciar</string>
-    <string name="stream_markdown_reset">Restablecer</string>
-    <string name="stream_markdown_speed">Velocidad (x%1$s)</string>
-    <string name="stream_markdown_static_render">Renderizado estático</string>
     <string name="mcp_deploy_success">Despliegue exitoso</string>
     <string name="mcp_deploy_failed">Despliegue fallido</string>
     <string name="mcp_deploy_in_progress">Desplegando</string>
@@ -5342,7 +5319,6 @@
     <string name="custom_parameters">Parámetros personalizados</string>
     <string name="filediff_tool_result">Resultado de la ejecución de la herramienta</string>
     <string name="ffmpeg_use_template">Usar esta plantilla</string>
-    <string name="filelist_go_back">Volver al directorio superior</string>
     <string name="shell_cmd_test">Comando de prueba</string>
     <string name="shell_cmd_test_command">echo "Prueba del ejecutor de comandos exitosa"</string>
     <string name="shell_cmd_test_desc">Un comando de prueba simple</string>
@@ -6243,8 +6219,6 @@
     <string name="plan_execution_graph_valid">El gráfico de ejecución es válido</string>
     <string name="a11y_service_not_enabled">El servicio de accesibilidad no está habilitado</string>
     <string name="a11y_ui_listener_started">Monitor de operaciones de UI de accesibilidad iniciado</string>
-    <string name="action_insufficient_permission">Permisos insuficientes: %1$s</string>
-    <string name="action_get_status_failed">Error al obtener estado: %1$s</string>
     <string name="emoji_cannot_determine_extension">No se puede determinar la extensión del archivo</string>
     <string name="emoji_unsupported_image_format">Formato de imagen no compatible: %1$s</string>
     <string name="emoji_cannot_read_source">No se puede leer el archivo de origen</string>
@@ -6390,7 +6364,6 @@
     <string name="perform_edit_edittext_empty">EditText no puede estar vacío</string>
     <string name="graph_char_for_measurement">中</string>
     <string name="date_format_pattern">yyyy年MM月dd日</string>
-    <string name="demo_complete_message">Bien, si tiene alguna pregunta o necesita ayuda, no dude en contactarme en cualquier momento.\n\n\n&lt;status type="complete"&gt;&lt;/status&gt;</string>
     <string name="update_check_failed">Error al buscar actualizaciones: %1$s</string>
     <string name="update_cannot_fetch_info">No se pudo obtener información de actualización.</string>
     <string name="accessibility_tts_locale_not_supported">Idioma TTS del sistema no compatible: %1$s</string>

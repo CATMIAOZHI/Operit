@@ -1732,8 +1732,6 @@
     <string name="ui_debugger_start_float">플로팅 창 시작</string>
     <string name="tool_ffmpeg_toolbox">FFmpeg 도구 상자</string>
     <string name="tool_ffmpeg_toolbox_desc">변환, 자르기, 병합 등을 지원하는 강력한 오디오/비디오 처리 도구</string>
-    <string name="tool_stream_markdown_demo">스트리밍 Markdown 데모</string>
-    <string name="tool_stream_markdown_demo_desc">실시간 문자 흐름 효과를 갖춘 고성능 스트리밍 마크다운 렌더링 데모</string>
     <string name="tool_shell_executor">명령 실행기</string>
     <string name="tool_shell_executor_desc">자주 쓰는 명령 프리셋으로 셸 명령을 실행하고 출력 결과를 확인합니다</string>
     <string name="shell_executor_input_hint">쉘 명령 입력</string>
@@ -1956,8 +1954,6 @@
     <string name="file_type_audio">오디오</string>
     <string name="file_type_video">동영상</string>
     <string name="file_type_archive">아카이브</string>
-    <string name="stream_markdown_title">스트리밍 렌더링</string>
-    <string name="stream_markdown_demo_title">스트리밍 마크다운 렌더링 데모</string>
     <string name="static_rendering">정적 렌더링</string>
     <string name="stream_speed_format">속도(x%.1f)</string>
     <string name="back">뒤로</string>
@@ -3340,7 +3336,6 @@
     <string name="screen_title_shell_executor">쉘 실행자</string>
     <string name="screen_title_logcat">로그 뷰어</string>
     <string name="screen_title_ffmpeg_toolbox">FFmpeg 도구 상자</string>
-    <string name="screen_title_markdown_demo">마크다운 데모 스트리밍</string>
     <string name="screen_title_tool_tester">도구 테스트 센터</string>
     <string name="screen_title_text_to_speech">텍스트 음성 변환</string>
     <string name="screen_title_speech_to_text">음성 인식</string>
@@ -5204,12 +5199,6 @@
     <string name="uidebugger_description_optional">설명(선택 사항)</string>
     <string name="uidebugger_create">만들기</string>
     <string name="uidebugger_cancel2">취소</string>
-    <string name="stream_markdown_pause">일시 중지</string>
-    <string name="stream_markdown_resume">재개</string>
-    <string name="stream_markdown_start">시작</string>
-    <string name="stream_markdown_reset">재설정</string>
-    <string name="stream_markdown_speed">속도(x%1$s)</string>
-    <string name="stream_markdown_static_render">정적 렌더링</string>
     <string name="mcp_deploy_success">배포 성공</string>
     <string name="mcp_deploy_failed">배포 실패</string>
     <string name="mcp_deploy_in_progress">배포 중</string>
@@ -5244,16 +5233,6 @@
     <string name="mcp_preparing">준비 중...</string>
     <string name="mcp_ok">알겠습니다</string>
     <string name="mcp_operation_in_progress">%1$s 진행 중...</string>
-    <string name="pkg_tip">팁</string>
-    <string name="pkg_automation_removed">Kotlin UI 자동화 구성 기능이 제거되었습니다.</string>
-    <string name="pkg_automation_func_removed">Kotlin UI 자동화 기능 실행(route/config)이 제거되었습니다.</string>
-    <string name="pkg_automation_feature">자동화 기능</string>
-    <string name="dialog_command_result">명령 결과</string>
-    <string name="dialog_copied_to_clipboard">클립보드에 복사되었습니다.</string>
-    <string name="dialog_copy_failed">복사 실패: %1$s</string>
-    <string name="dialog_confirm">알겠습니다</string>
-    <string name="dialog_copy">복사</string>
-    <string name="dialog_select_sample_command">샘플 명령 선택:</string>
     <string name="skillmarket_logged_out">로그아웃됨</string>
     <string name="skillmarket_removed_from_market">마켓에서 제거됨</string>
     <string name="skillmarket_login_failed">로그인 실패: %1$s</string>
@@ -5374,8 +5353,6 @@
     <string name="uiautomation_complete">완료</string>
     <string name="message_list_empty">메시지 목록은 비워둘 수 없습니다.</string>
     <string name="image_capture_failed">이미지 캡처 실패: %1$s</string>
-    <string name="stream_markdown_demo">알겠습니다. 질문이 있거나 도움이 필요하시면 언제든지 연락해 주세요.\n\n\n&lt;status type="complete"&gt;&lt;/status&gt;</string>
-    <string name="stream_markdown_rendering">스트리밍</string>
     <string name="graph_start_node_not_exist">시작 노드 \'%1$s\'이(가) 존재하지 않습니다.</string>
     <string name="graph_end_node_not_exist">끝 노드 \'%1$s\'이(가) 존재하지 않습니다.</string>
     <string name="stream_tag_required">태그를 설정해야 합니다.</string>
@@ -5399,7 +5376,6 @@
     <string name="custom_parameters">사용자 정의 매개변수</string>
     <string name="filediff_tool_result">도구 실행 결과</string>
     <string name="ffmpeg_use_template">이 템플릿 사용</string>
-    <string name="filelist_go_back">상위 디렉토리로 돌아가기</string>
     <string name="shell_cmd_test">테스트 명령</string>
     <string name="shell_cmd_test_command">echo "명령 실행기 테스트 성공"</string>
     <string name="shell_cmd_test_desc">간단한 테스트 명령</string>
@@ -6208,7 +6184,6 @@
     <string name="perform_edit_edittext_empty">EditText는 비워둘 수 없습니다.</string>
     <string name="graph_char_for_measurement">中</string>
     <string name="date_format_pattern">MMMM dd, yyyy</string>
-    <string name="demo_complete_message">알겠습니다. 질문이 있거나 도움이 필요하시면 언제든지 연락해 주세요.\n\n\n&lt;status type=&quot;complete&quot;&gt;&lt;/status&gt;</string>
     <string name="update_check_failed">업데이트 확인 실패: %1$s</string>
     <string name="update_cannot_fetch_info">업데이트 정보를 가져올 수 없습니다.</string>
     <string name="accessibility_tts_locale_not_supported">지원되지 않는 시스템 TTS 언어: %1$s</string>
@@ -6294,8 +6269,6 @@
     <string name="plan_execution_graph_valid">실행 그래프가 유효합니다.</string>
     <string name="a11y_service_not_enabled">접근성 서비스가 활성화되지 않았습니다.</string>
     <string name="a11y_ui_listener_started">접근성 UI 작업 리스너가 시작되었습니다.</string>
-    <string name="action_insufficient_permission">권한 부족: %1$s</string>
-    <string name="action_get_status_failed">상태를 가져오지 못했습니다: %1$s</string>
     <string name="emoji_cannot_determine_extension">파일 확장자를 확인할 수 없습니다.</string>
     <string name="emoji_unsupported_image_format">지원되지 않는 이미지 형식: %1$s</string>
     <string name="emoji_cannot_read_source">소스 파일을 읽을 수 없습니다.</string>

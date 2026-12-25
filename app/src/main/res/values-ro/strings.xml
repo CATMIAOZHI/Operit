@@ -1939,8 +1939,6 @@
     <string name="ui_debugger_start_float">Activare fereastră flotantă</string>
     <string name="tool_ffmpeg_toolbox">FFmpegTrusa de scule</string>
     <string name="tool_ffmpeg_toolbox_desc">Un instrument puternic de procesare audio și video, care oferă funcții precum conversie, decupare și îmbinare</string>
-    <string name="tool_stream_markdown_demo">în fluxMarkdownPrezentare</string>
-    <string name="tool_stream_markdown_demo_desc">Flux de înaltă performanțăMarkdownDemonstrație de randare, cu suport pentru efectul de curgere a caracterelor în timp real</string>
     <string name="tool_shell_executor">Executor de comenzi</string>
     <string name="tool_shell_executor_desc">ExecutareShellExecutați comanda și vizualizați rezultatul; sunt disponibile presetări pentru comenzile uzuale</string>
     <string name="shell_executor_input_hint">IntroducereShellComandă</string>
@@ -2187,8 +2185,6 @@
     <string name="file_type_archive">fișier comprimat</string>
 
     <!-- Stream Markdown Demo -->
-    <string name="stream_markdown_title">Renderizare în flux (Streaming)</string>
-    <string name="stream_markdown_demo_title">în fluxMarkdownDemonstrație de randare</string>
     <string name="static_rendering">Renderizare statică</string>
     <string name="stream_speed_format">Viteză (x%.1f)</string>
 
@@ -3716,7 +3712,6 @@
     <string name="screen_title_shell_executor">Executor de comenzi</string>
     <string name="screen_title_logcat">Vizualizator de jurnale</string>
     <string name="screen_title_ffmpeg_toolbox">FFmpegTrusa de scule</string>
-    <string name="screen_title_markdown_demo">în fluxMarkdownPrezentare</string>
     <string name="screen_title_tool_tester">Centrul de testare a uneltelor</string>
     <string name="screen_title_text_to_speech">Conversie text-voce</string>
     <string name="screen_title_speech_to_text">Recunoașterea vocală</string>
@@ -5975,12 +5970,6 @@
     <string name="uidebugger_cancel2">Anulare</string>
 
     <!-- Stream Markdown Demo -->
-    <string name="stream_markdown_pause">Pauză</string>
-    <string name="stream_markdown_resume">Continuă</string>
-    <string name="stream_markdown_start">Început</string>
-    <string name="stream_markdown_reset">Resetare</string>
-    <string name="stream_markdown_speed">Viteză (x%1$s)</string>
-    <string name="stream_markdown_static_render">Renderizare statică</string>
 
     <!-- MCP Deploy Progress Dialog -->
     <string name="mcp_deploy_success">Implementare reușită</string>
@@ -6023,16 +6012,6 @@
     <string name="mcp_preparing">În curs de pregătire...</string>
     <string name="mcp_ok">Confirmare</string>
     <string name="mcp_operation_in_progress">%1$sîn...</string>
-    <string name="pkg_tip">Sfat</string>
-    <string name="pkg_automation_removed">Kotlin UI Funcția de configurare automată a fost eliminată.</string>
-    <string name="pkg_automation_func_removed">Kotlin UI Executarea funcțiilor de automatizare (route/config) a fost eliminat.</string>
-    <string name="pkg_automation_feature">Funcții de automatizare</string>
-    <string name="dialog_command_result">Rezultatul comenzii</string>
-    <string name="dialog_copied_to_clipboard">A fost copiat în clipboard</string>
-    <string name="dialog_copy_failed">Eroare la copiere: %1$s</string>
-    <string name="dialog_confirm">Confirmare</string>
-    <string name="dialog_copy">Copiere</string>
-    <string name="dialog_select_sample_command">Alegeți o comandă de exemplu:</string>
     <string name="skillmarket_logged_out">S-a deconectat</string>
     <string name="skillmarket_removed_from_market">A fost retras de pe piață</string>
     <string name="skillmarket_login_failed">Eroare la pornire și autentificare: %1$s</string>
@@ -6153,8 +6132,6 @@
     <string name="uiautomation_complete">Finalizat</string>
     <string name="message_list_empty">Lista de mesaje nu poate fi goală</string>
     <string name="image_capture_failed">Eșec la capturarea imaginii: %1$s</string>
-    <string name="stream_markdown_demo">Bine, dacă aveți întrebări sau aveți nevoie de ajutor, mă puteți contacta oricând.\n\n\n<status type="complete"></status></string>
-    <string name="stream_markdown_rendering">Renderizare în flux</string>
     <string name="graph_start_node_not_exist">Nodul inițial \'%1$s\' Nu există</string>
     <string name="graph_end_node_not_exist">Nodul țintă \'%1$s\' Nu există</string>
     <string name="stream_tag_required">Etichetele trebuie setate</string>
@@ -6178,7 +6155,6 @@
     <string name="custom_parameters">Parametri personalizați</string>
     <string name="filediff_tool_result">Rezultatele executării instrumentului</string>
     <string name="ffmpeg_use_template">Utilizați acest șablon</string>
-    <string name="filelist_go_back">Înapoi la directorul superior</string>
 
     <!-- Shell Executor Preset Commands -->
     <string name="shell_cmd_test">Comenzi de testare</string>
@@ -7111,7 +7087,6 @@
     <string name="date_format_pattern">yyyyanMMLunaddzi</string>
 
     <!-- StreamMarkdownDemo -->
-    <string name="demo_complete_message">Bine, dacă aveți întrebări sau aveți nevoie de ajutor, mă puteți contacta oricând.\n\n\n&lt;status type="complete"&gt;&lt;/status&gt;</string>
 
     <!-- UpdateManager -->
     <string name="update_check_failed">Verificarea actualizărilor a eșuat: %1$s</string>
@@ -7251,8 +7226,6 @@
     <string name="a11y_ui_listener_started">AccesibilitateUIMonitorizarea operațiunilor a fost activată</string>
 
     <!-- ActionManager -->
-    <string name="action_insufficient_permission">Drepturi insuficiente: %1$s</string>
-    <string name="action_get_status_failed">Eșec la obținerea stării: %1$s</string>
 
     <!-- CustomEmojiRepository -->
     <string name="emoji_cannot_determine_extension">Nu se poate identifica extensia fișierului</string>

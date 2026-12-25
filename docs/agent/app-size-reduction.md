@@ -15,7 +15,8 @@ CLI 工具模式已移除。模型按当前权限使用常规工具调用。
 
 移除没有业务调用的 TensorFlow Lite、MediaPipe Text、Devanagari OCR。
 保留中文、拉丁文、日文、韩文 OCR，以及语音实际使用的 ONNX Runtime。
-Android / Flutter 项目共用一份 aapt2，创建项目时仍复制到各自原有工具路径。
+旧项目模板已删除，随之移除 APK 里的 aapt2；`examples/apktool` 构建运行包用的那份在 `tools/apktool/prebuilt/`。
+没有代码读取的桌面扩展安装包 `desktop.apk` 也已移除。
 
 技能仓库 ZIP 缓存同时限制为 6 份和 128 MiB。正在导入的 ZIP 持有租约，
 不参与并发淘汰；超大 ZIP 可用于当前导入，结束后不缓存。中断下载的临时
@@ -79,7 +80,6 @@ CI 不再下载旧 `subpack.zip`；模型依赖压缩包仍为内置 VAD 提供�
 
 | 候选 | APK 内压缩占用约 | 拆分条件 |
 | --- | ---: | --- |
-| 桌面扩展 `desktop.apk` | 5.81 MiB | 沿用固定版本、校验和与按需下载；桌面功能入口等待资源就绪 |
 | `shizuku.apk` | 1.71 MiB | 安装器资源可按需下载；保留已安装 Shizuku 的检测和授权流程 |
 | 视频处理 FFmpeg 的 avcodec / avformat / avfilter | 13.69 MiB | 先梳理 native 加载和调用边界，再评估独立功能包；不能直接删 so |
 | OCR 与语音 native 运行库 | OCR 4.07 MiB、sherpa JNI 9.29 MiB、ORT 5.76 MiB | OCR 保留离线能力；语音引擎还服务于内置 VAD，需验证运行库共享可行性 |

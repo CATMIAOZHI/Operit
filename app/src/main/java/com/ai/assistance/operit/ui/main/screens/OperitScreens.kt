@@ -71,7 +71,6 @@ import com.ai.assistance.operit.ui.features.toolbox.screens.AppPermissionsToolSc
 import com.ai.assistance.operit.ui.features.toolbox.screens.FileManagerToolScreen
 import com.ai.assistance.operit.ui.features.toolbox.screens.LogcatToolScreen
 import com.ai.assistance.operit.ui.features.toolbox.screens.ShellExecutorToolScreen
-import com.ai.assistance.operit.ui.features.toolbox.screens.StreamMarkdownDemoScreen
 import com.ai.assistance.operit.ui.features.toolbox.screens.TerminalAutoConfigToolScreen
 import com.ai.assistance.operit.ui.features.toolbox.screens.TerminalToolScreen
 import com.ai.assistance.operit.ui.features.toolbox.screens.ToolboxScreen
@@ -1506,23 +1505,6 @@ sealed class Screen(
         }
     }
 
-    // 流式Markdown演示屏幕
-    data object MarkdownDemo :
-            Screen(navItem = NavItem.Toolbox, titleRes = R.string.screen_title_markdown_demo) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            StreamMarkdownDemoScreen(onBackClick = onGoBack)
-        }
-    }
-
     // 工具测试屏幕
     data object ToolTester :
             Screen(navItem = NavItem.Toolbox, titleRes = R.string.screen_title_tool_tester) {
@@ -1540,7 +1522,6 @@ sealed class Screen(
         }
     }
 
-    // 在MarkdownDemo对象后添加TextToSpeech对象
     data object TextToSpeech :
             Screen(navItem = NavItem.Toolbox, titleRes = R.string.screen_title_text_to_speech) {
         @Composable

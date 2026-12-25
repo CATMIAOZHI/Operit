@@ -1689,8 +1689,6 @@
     <string name="ui_debugger_start_float">Mulakan Tetingkap Terapung</string>
     <string name="tool_ffmpeg_toolbox">Kotak Alat FFmpeg</string>
     <string name="tool_ffmpeg_toolbox_desc">Alat pemprosesan audio dan video yang berkuasa, menyokong penukaran, pemotongan, penggabungan dan fungsi lain</string>
-    <string name="tool_stream_markdown_demo">Demo Penstriman Markdown</string>
-    <string name="tool_stream_markdown_demo_desc">Demo pemaparan Markdown penstriman berprestasi tinggi, menyokong kesan aliran aksara masa nyata</string>
     <string name="tool_shell_executor">Pelaksana Perintah</string>
     <string name="tool_shell_executor_desc">Laksanakan perintah Shell dan lihat hasil output, menyokong praset perintah biasa</string>
     <string name="shell_executor_input_hint">Masukkan perintah Shell</string>
@@ -1841,8 +1839,6 @@
     <string name="file_type_audio">Audio</string>
     <string name="file_type_video">Video</string>
     <string name="file_type_archive">Arkib termampat</string>
-    <string name="stream_markdown_title">Pemaparan aliran (Streaming)</string>
-    <string name="stream_markdown_demo_title">Demonstrasi pemaparan Markdown aliran</string>
     <string name="static_rendering">Pemaparan statik</string>
     <string name="stream_speed_format">Kelajuan (x%.1f)</string>
     <string name="back">Kembali</string>
@@ -3356,7 +3352,6 @@
     <string name="screen_title_shell_executor">Pelaksana Perintah</string>
     <string name="screen_title_logcat">Pemerhati Log</string>
     <string name="screen_title_ffmpeg_toolbox">Kotak Alat FFmpeg</string>
-    <string name="screen_title_markdown_demo">Demo Markdown Aliran</string>
     <string name="screen_title_tool_tester">Pusat Ujian Alat</string>
     <string name="screen_title_text_to_speech">Teks ke Pertuturan</string>
 
@@ -5142,16 +5137,6 @@
     <string name="mcp_preparing">Menyediakan...</string>
     <string name="mcp_ok">OK</string>
     <string name="mcp_operation_in_progress">%1$s sedang berjalan...</string>
-    <string name="pkg_tip">Petua</string>
-    <string name="pkg_automation_removed">Fungsi konfigurasi automasi UI Kotlin telah dialih keluar.</string>
-    <string name="pkg_automation_func_removed">Pelaksanaan fungsi automasi UI Kotlin (route/config) telah dialih keluar.</string>
-    <string name="pkg_automation_feature">Fungsi automasi</string>
-    <string name="dialog_command_result">Keputusan arahan</string>
-    <string name="dialog_copied_to_clipboard">Telah disalin ke papan keratan</string>
-    <string name="dialog_copy_failed">Salinan gagal: %1$s</string>
-    <string name="dialog_confirm">OK</string>
-    <string name="dialog_copy">Salin</string>
-    <string name="dialog_select_sample_command">Pilih arahan contoh:</string>
     <string name="skillmarket_logged_out">Telah log keluar</string>
     <string name="skillmarket_removed_from_market">Telah dialih keluar dari pasaran</string>
     <string name="skillmarket_login_failed">Gagal memulakan log masuk: %1$s</string>
@@ -5171,12 +5156,6 @@
     <string name="uidebugger_description_optional">Penerangan (pilihan)</string>
     <string name="uidebugger_create">Buat</string>
     <string name="uidebugger_cancel2">Batal</string>
-    <string name="stream_markdown_pause">Jeda</string>
-    <string name="stream_markdown_resume">Sambung</string>
-    <string name="stream_markdown_start">Mula</string>
-    <string name="stream_markdown_reset">Tetapkan semula</string>
-    <string name="stream_markdown_speed">Kelajuan (x%1$s)</string>
-    <string name="stream_markdown_static_render">Render statik</string>
     <string name="mcp_deploy_success">Penempatan berjaya</string>
     <string name="mcp_deploy_failed">Penempatan gagal</string>
     <string name="mcp_deploy_in_progress">Sedang ditempatkan</string>
@@ -5218,8 +5197,6 @@
     <string name="uiautomation_complete">Selesai</string>
     <string name="message_list_empty">Senarai mesej tidak boleh kosong</string>
     <string name="image_capture_failed">Tangkapan gambar gagal: %1$s</string>
-    <string name="stream_markdown_demo">Baik, jika anda mempunyai sebarang soalan atau memerlukan bantuan, anda boleh menghubungi saya pada bila-bila masa.\n\n\n</string>
-    <string name="stream_markdown_rendering">Pemaparan aliran</string>
     <string name="graph_start_node_not_exist">Nod permulaan \'%1$s\' tidak wujud</string>
     <string name="graph_end_node_not_exist">Nod sasaran \'%1$s\' tidak wujud</string>
     <string name="stream_tag_required">Tag mesti ditetapkan</string>
@@ -5241,7 +5218,6 @@
     <string name="custom_parameters">Parameter tersuai</string>
     <string name="filediff_tool_result">Keputusan pelaksanaan alat</string>
     <string name="ffmpeg_use_template">Gunakan templat ini</string>
-    <string name="filelist_go_back">Kembali ke direktori atas</string>
     <string name="shell_cmd_test">Uji arahan</string>
     <string name="shell_cmd_test_command">echo "Ujian pelaksana arahan berjaya"</string>
     <string name="shell_cmd_test_desc">Satu arahan ujian yang mudah</string>
@@ -6065,7 +6041,6 @@
     <string name="perform_edit_edittext_empty">EditText tidak boleh kosong</string>
     <string name="graph_char_for_measurement">tengah</string>
     <string name="date_format_pattern">yyyy-MM-dd</string>
-    <string name="demo_complete_message">Baik, jika anda mempunyai sebarang soalan atau memerlukan bantuan, anda boleh menghubungi saya pada bila-bila masa.\n\n\n&lt;status type="complete"&gt;&lt;/status&gt;</string>
     <string name="update_check_failed">Semakan kemas kini gagal: %1$s</string>
     <string name="update_cannot_fetch_info">Tidak dapat mendapatkan maklumat kemas kini.</string>
     <string name="accessibility_tts_locale_not_supported">Bahasa TTS sistem tidak disokong: %1$s</string>
@@ -6277,8 +6252,6 @@
     <string name="plan_execution_graph_valid">Graf pelaksanaan sah</string>
     <string name="a11y_service_not_enabled">Perkhidmatan kebolehcapaian tidak diaktifkan</string>
     <string name="a11y_ui_listener_started">Pendengar operasi UI kebolehcapaian telah dimulakan</string>
-    <string name="action_insufficient_permission">Keizinan tidak mencukupi: %1$s</string>
-    <string name="action_get_status_failed">Gagal mendapatkan status: %1$s</string>
     <string name="emoji_cannot_determine_extension">Tidak dapat menentukan sambungan fail</string>
     <string name="emoji_unsupported_image_format">Format imej tidak disokong: %1$s</string>
     <string name="emoji_cannot_read_source">Tidak dapat membaca fail sumber</string>
