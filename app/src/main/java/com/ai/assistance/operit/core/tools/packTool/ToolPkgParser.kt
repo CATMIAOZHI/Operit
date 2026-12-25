@@ -162,7 +162,6 @@ internal data class ToolPkgContainerRuntime(
     val subpackages: List<ToolPkgSubpackageRuntime>,
     val resources: List<ToolPkgResourceRuntime>,
     val wasmModules: List<ToolPkgWasmModuleRuntime>,
-    val workflowTemplates: List<ToolPkgWorkflowTemplateRuntime>,
     val workspaceTemplates: List<ToolPkgWorkspaceTemplateRuntime>,
     val uiModules: List<ToolPkgUiModuleRuntime>,
     val uiRoutes: List<ToolPkgUiRouteRuntime>,
@@ -213,8 +212,6 @@ internal data class ToolPkgManifest(
     val resources: List<ToolPkgManifestResource> = emptyList(),
     @SerialName("wasm_modules")
     val wasmModules: List<ToolPkgManifestWasmModule> = emptyList(),
-    @SerialName("workflow_templates")
-    val workflowTemplates: List<ToolPkgManifestWorkflowTemplate> = emptyList(),
     @SerialName("workspace_templates")
     val workspaceTemplates: List<ToolPkgManifestWorkspaceTemplate> = emptyList()
 ) {
@@ -609,41 +606,6 @@ internal object ToolPkgArchiveParser {
 
         val resourceByKey =
             resources.associateBy { resource -> resource.key.lowercase() }
-        val workflowTemplateIds = linkedSetOf<String>()
-        val workflowTemplates =
-            manifest.workflowTemplates.mapIndexed { index, template ->
-                val templateId = template.id.trim()
-                if (templateId.isBlank()) {
-                    throw IllegalArgumentException("workflow_templates[$index].id is required")
-                }
-                if (!workflowTemplateIds.add(templateId.lowercase())) {
-                    throw IllegalArgumentException("Duplicate workflow template id: $templateId")
-                }
-
-                val resourceKey = template.resourceKey.trim()
-                if (resourceKey.isBlank()) {
-                    throw IllegalArgumentException(
-                        "workflow_templates[$index].resource_key is required"
-                    )
-                }
-                val resource =
-                    resourceByKey[resourceKey.lowercase()]
-                        ?: throw IllegalArgumentException(
-                            "workflow_templates[$index].resource_key not found in manifest.resources: $resourceKey"
-                        )
-                if (isDirectoryResourceMime(resource.mime)) {
-                    throw IllegalArgumentException(
-                        "workflow_templates[$index].resource_key must reference a file resource: $resourceKey"
-                    )
-                }
-
-                ToolPkgWorkflowTemplateRuntime(
-                    id = templateId,
-                    displayName = template.displayName,
-                    description = template.description,
-                    resourceKey = resource.key
-                )
-            }
         val workspaceTemplateIds = linkedSetOf<String>()
         val workspaceTemplates =
             manifest.workspaceTemplates.mapIndexed { index, template ->
@@ -1410,7 +1372,6 @@ internal object ToolPkgArchiveParser {
                 subpackages = subpackageRuntimes,
                 resources = resources,
                 wasmModules = wasmModules,
-                workflowTemplates = workflowTemplates,
                 workspaceTemplates = workspaceTemplates,
                 uiModules = uiModules,
                 uiRoutes = uiRoutes,

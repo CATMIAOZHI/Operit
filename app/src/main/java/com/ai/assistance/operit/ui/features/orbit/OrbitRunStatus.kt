@@ -317,7 +317,7 @@ internal fun orbitToolNameRes(name: String): Int? = when {
     "skill" in name -> R.string.skills
     "package" in name -> R.string.orbit_packages_title
     name == "calculate" -> R.string.tool_calculator
-    name == "get_time" || name == "get_current_date" -> R.string.workflow_time_label
+    name == "get_time" || name == "get_current_date" -> R.string.orbit_run_time
     name == "device_info" || name == "orbit_device" -> R.string.device_info
     name == "orbit_task" -> R.string.orbit_profile_tab_activity
     name == "orbit_goal" || name == "orbit_goals" -> R.string.orbit_tab_goals

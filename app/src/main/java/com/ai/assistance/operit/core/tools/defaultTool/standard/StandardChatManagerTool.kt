@@ -1344,7 +1344,7 @@ class StandardChatManagerTool(private val context: Context) {
                 return ToolResult(
                     toolName = tool.name,
                     success = false,
-                    result = ChatServiceStartResultData(isConnected = false, chatWindowDisabled = true),
+                    result = ChatServiceStartResultData(isConnected = false),
                     error = appContext.getString(com.ai.assistance.operit.R.string.floating_chat_temporarily_disabled)
                 )
             }

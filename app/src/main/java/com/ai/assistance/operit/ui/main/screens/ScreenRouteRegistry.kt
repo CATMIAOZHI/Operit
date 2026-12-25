@@ -132,14 +132,6 @@ object ScreenRouteRegistry {
                 icon = NavItem.Packages.icon,
                 order = 10
             ),
-            hostEntryDefinition(
-                entryId = "main.workflow",
-                screen = Screen.Workflow,
-                surface = NavigationSurface.MAIN_SIDEBAR_TOOLS,
-                launchNavItem = NavItem.Workflow,
-                icon = NavItem.Workflow.icon,
-                order = 30
-            ),
             // The drawer shows Orbit as its own large button instead of a list row.
             hostEntryDefinition(
                 entryId = "main.orbit",

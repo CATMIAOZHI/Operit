@@ -211,7 +211,6 @@
     <string name="chathistory_internal_storage">Internal storage</string>
     <string name="chathistory_external_storage">External storage</string>
 
-    <string name="nav_workflow">Workflow</string>
     <string name="nav_group_ai_features">AI Features</string>
     <string name="nav_group_tools">Tools</string>
     <string name="nav_group_system">System</string>
@@ -220,107 +219,6 @@
     <string name="package_category_plugin">Plugin</string>
     <string name="desktop_pet_start">Start Desktop Pet</string>
     
-    <!-- Workflow related -->
-    <string name="workflow_list_title">Workflow List</string>
-    <string name="workflow_create">Create Workflow</string>
-    <string name="workflow_name">Workflow Name</string>
-    <string name="workflow_description">Description</string>
-    <string name="workflow_nodes">Nodes</string>
-    <string name="workflow_trigger">Trigger Execution</string>
-    <string name="workflow_delete">Delete Workflow</string>
-    <string name="workflow_empty_state">No workflows yet, click the button in the top right to create one</string>
-    <string name="workflow_nodes_empty">No nodes yet</string>
-    <string name="workflow_nodes_empty_hint_add">Tap the + button in the top right to add nodes</string>
-    <string name="workflow_create_connection">Create Connection</string>
-    <string name="workflow_delete_connection">Delete Connection</string>
-    <string name="workflow_select_target_node">Select Target Node</string>
-    <string name="workflow_manage_connections">Manage Connections</string>
-    <string name="workflow_existing_connections">Existing Connections</string>
-    <string name="workflow_close">Close</string>
-    <string name="workflow_action_trigger">Trigger Workflow</string>
-    <string name="workflow_action_add_node">Add Node</string>
-    <string name="workflow_action_edit_workflow">Edit Workflow</string>
-    <string name="workflow_open_action_menu">Open action menu</string>
-    <string name="workflow_action_edit_node">Edit node</string>
-    <string name="workflow_action_delete_node">Delete node</string>
-    <string name="workflow_source_node_format">Source node: %1$s</string>
-    <string name="workflow_no_connectable_nodes">No connectable nodes</string>
-    <string name="workflow_connection_condition_arrow_format">→ %1$s</string>
-    <string name="workflow_edit_connection_condition">Edit</string>
-    <string name="workflow_edit_connection_condition_title">Edit connection condition</string>
-    <string name="workflow_connection_condition_default_true">true (default)</string>
-    <string name="workflow_connection_condition_default_none">No condition</string>
-    <string name="workflow_connection_condition_regex_format">Regex: %1$s</string>
-    <string name="workflow_connection_condition_default_true_branch">Default (true branch)</string>
-    <string name="workflow_connection_condition_default_no_condition">Default (no condition)</string>
-    <string name="workflow_connection_condition_false_branch">false branch</string>
-    <string name="workflow_connection_condition_custom">Custom (regex/text)</string>
-    <string name="workflow_schedule_dialog_title">Schedule</string>
-    <string name="workflow_schedule_type_label">Schedule type</string>
-    <string name="workflow_schedule_type_interval">Fixed interval</string>
-    <string name="workflow_schedule_type_specific_time">Specific time</string>
-    <string name="workflow_schedule_type_cron">Cron expression</string>
-    <string name="workflow_interval_unit_minutes">Minutes</string>
-    <string name="workflow_interval_unit_hours">Hours</string>
-    <string name="workflow_interval_unit_days">Days</string>
-    <string name="workflow_interval_config_title">Fixed Interval</string>
-    <string name="workflow_interval_value_label">Interval</string>
-    <string name="workflow_interval_unit_label">Unit</string>
-    <string name="workflow_schedule_min_interval_hint">Note: WorkManager minimum interval is 15 minutes</string>
-    <string name="workflow_specific_time_config_title">Specific Time</string>
-    <string name="workflow_date_label">Date</string>
-    <string name="workflow_time_label">Time</string>
-    <string name="workflow_select_date">Select date</string>
-    <string name="workflow_select_time">Select time</string>
-    <string name="workflow_schedule_execute_time_format">Execution time: %1$s</string>
-    <string name="workflow_cron_config_title">Cron Expression</string>
-    <string name="workflow_select_preset_template">Select preset</string>
-    <string name="workflow_preset_template_label">Preset</string>
-    <string name="workflow_cron_expression_label">Cron expression</string>
-    <string name="workflow_cron_expression_placeholder">0 0 * * *</string>
-    <string name="workflow_cron_format_help">Format: min hour day month weekday\nSupports: fixed value, *, */N</string>
-    <string name="workflow_common_settings_title">Common settings</string>
-    <string name="workflow_repeat_label">Repeat</string>
-    <string name="workflow_schedule_enabled_label">Enable schedule</string>
-    <string name="workflow_cron_preset_daily_midnight">Daily at midnight</string>
-    <string name="workflow_cron_preset_daily_9am">Daily at 9 AM</string>
-    <string name="workflow_cron_preset_daily_noon">Daily at noon</string>
-    <string name="workflow_cron_preset_daily_6pm">Daily at 6 PM</string>
-    <string name="workflow_cron_preset_every_2_hours">Every 2 hours</string>
-    <string name="workflow_cron_preset_every_6_hours">Every 6 hours</string>
-    <string name="workflow_cron_preset_every_15_minutes">Every 15 minutes</string>
-    <string name="workflow_cron_preset_every_30_minutes">Every 30 minutes</string>
-    <string name="workflow_cron_preset_every_monday_midnight">Every Monday at midnight</string>
-    <string name="workflow_cron_preset_workday_9am">Weekdays at 9 AM</string>
-    <string name="workflow_node_label_trigger">Trigger</string>
-    <string name="workflow_node_label_execute">Execute</string>
-    <string name="workflow_node_label_condition">Condition</string>
-    <string name="workflow_node_label_logic">Logic</string>
-    <string name="workflow_node_label_extract">Compute</string>
-    <string name="workflow_node_label_unknown">Unknown</string>
-    <string name="workflow_node_skipped">Skipped</string>
-    <string name="workflow_not_found">Workflow not found</string>
-    <string name="workflow_confirm_delete_title">Confirm deletion</string>
-    <string name="workflow_confirm_delete_workflow_message">Are you sure you want to delete workflow "%1$s"? This action cannot be undone.</string>
-    <string name="workflow_confirm_delete_node_message">Are you sure you want to delete node "%1$s"?</string>
-    <string name="workflow_confirm_delete_selected_workflows_message">Are you sure you want to delete the selected %1$d workflows? This action cannot be undone.</string>
-    <string name="workflow_delete_selected_with_count">Delete Selected (%1$d)</string>
-    <string name="workflow_selected_count">Selected %1$d workflows</string>
-    <string name="workflow_execution_result_title">Execution Result</string>
-    <string name="workflow_view_logs">View logs</string>
-    <string name="workflow_execution_log_title">Latest execution logs</string>
-    <string name="workflow_execution_log_node_title">Node logs: %1$s</string>
-    <string name="workflow_execution_log_empty">No execution logs yet</string>
-    <string name="workflow_execution_log_empty_for_node">No logs for node: %1$s</string>
-    <string name="workflow_execution_log_failure_stage">Failure stage: %1$s</string>
-    <string name="workflow_execution_log_failure_reason">Original exception: %1$s</string>
-    <string name="workflow_execution_failure_stage_startup">Workflow startup</string>
-    <string name="workflow_execution_failure_stage_runtime_initialization">Runtime initialization</string>
-    <string name="workflow_execution_failure_stage_execution">Workflow execution</string>
-    <string name="workflow_execution_failure_stage_cancellation">Execution cancelled</string>
-    <string name="workflow_edit_dialog_title">Edit Workflow</string>
-    <string name="workflow_enabled_label">Enable workflow</string>
-    <string name="workflow_disabled">Disabled</string>
 
     <string name="memory_analysis_question">Question:</string>
     <string name="url_tab_chat">Chat</string>
@@ -332,96 +230,6 @@
     <string name="url_tab_help">Help</string>
     <string name="url_tab_explore">Explore</string>
     <string name="url_tab_create">Create</string>
-
-    <!-- Workflow Node Dialog -->
-    <string name="workflow_node_dialog_title_add">Add Node</string>
-    <string name="workflow_node_dialog_title_edit">Edit Node</string>
-    <string name="workflow_node_type_label">Node type</string>
-    <string name="workflow_node_name_label">Node name (auto-generate if empty)</string>
-    <string name="workflow_node_description_label">Description (optional)</string>
-    <string name="workflow_node_type_trigger">Trigger Node</string>
-    <string name="workflow_node_type_execute">Execute Node</string>
-    <string name="workflow_node_type_condition">Condition Node</string>
-    <string name="workflow_node_type_logic">Logic Node</string>
-    <string name="workflow_node_type_extract">Compute Node</string>
-    <string name="workflow_trigger_type_label">Trigger type</string>
-    <string name="workflow_trigger_type_manual">Manual</string>
-    <string name="workflow_trigger_type_schedule">Schedule</string>
-    <string name="workflow_trigger_type_tasker">Tasker</string>
-    <string name="workflow_trigger_type_intent">Intent</string>
-    <string name="workflow_trigger_type_speech">Speech</string>
-    <string name="workflow_trigger_type_app_open">On App Open</string>
-    <string name="workflow_trigger_fallback">Trigger</string>
-
-    <string name="workflow_execute_config_title">Execution Config</string>
-    <string name="workflow_tool_name_label">Tool name</string>
-    <string name="workflow_tool_name_placeholder">e.g.: execute_shell</string>
-    <string name="workflow_tool_params_title">Tool parameters</string>
-    <string name="workflow_param_name_label">Parameter name</string>
-    <string name="workflow_param_value_label">Parameter value</string>
-    <string name="workflow_add_param">Add parameter</string>
-    <string name="workflow_delete_param">Delete parameter</string>
-
-    <string name="workflow_condition_config_title">Condition Config</string>
-    <string name="workflow_operator_label">Operator</string>
-    <string name="workflow_left_value_label">Left</string>
-    <string name="workflow_right_value_label">Right</string>
-    <string name="workflow_condition_contains">Contains</string>
-    <string name="workflow_condition_not_contains">Does not contain</string>
-
-    <string name="workflow_logic_config_title">Logic Config</string>
-    <string name="workflow_logic_operator_label">Logic operator</string>
-
-    <string name="workflow_extract_config_title">Compute Config</string>
-    <string name="workflow_mode_label">Mode</string>
-    <string name="workflow_extract_mode_regex">Regex</string>
-    <string name="workflow_extract_mode_sub">Substring</string>
-    <string name="workflow_extract_mode_concat">Concatenate</string>
-    <string name="workflow_extract_mode_random_int">Random integer</string>
-    <string name="workflow_extract_mode_random_string">Random string</string>
-    <string name="workflow_regex_expression_label">Regex expression</string>
-    <string name="workflow_json_path_label">JSON path</string>
-    <string name="workflow_group_index_label">Group index</string>
-    <string name="workflow_default_value_label">Default value</string>
-    <string name="workflow_start_index_label">Start index</string>
-    <string name="workflow_length_label">Length (-1 to end)</string>
-    <string name="workflow_source_label">Source</string>
-    <string name="workflow_concat_item_label">Item</string>
-    <string name="workflow_add_concat_item">Add item</string>
-    <string name="workflow_delete_concat_item">Delete item</string>
-    <string name="workflow_use_fixed_value">Use fixed value</string>
-    <string name="workflow_use_random_value">Use random value</string>
-    <string name="workflow_fixed_integer_label">Fixed integer</string>
-    <string name="workflow_min_value_label">Min</string>
-    <string name="workflow_max_value_label">Max</string>
-    <string name="workflow_fixed_string_label">Fixed string</string>
-    <string name="workflow_string_length_label">Length</string>
-    <string name="workflow_charset_label">Charset</string>
-
-    <string name="workflow_configure_schedule_trigger">Configure schedule trigger</string>
-    <string name="workflow_schedule_configured">Schedule configured</string>
-    <string name="workflow_trigger_config_title">Trigger Config</string>
-    <string name="workflow_trigger_config_json_label">Trigger config (JSON)</string>
-    <string name="workflow_trigger_config_json_placeholder">{"key": "value"}</string>
-    <string name="workflow_speech_trigger_help">Note: Speech trigger matches pattern against the background STT (speech-to-text) output events (partial/final). You must enable “Always listen” and set wake-up recognition mode to “STT”. If you are using “Personalized template wake-up”, no STT text events are produced, so this trigger will not work.</string>
-    <string name="workflow_app_open_trigger_help">Note: This trigger fires only on the first screen entry after a cold start, including launcher icon opens and external launches. Returning from background will not trigger it.</string>
-
-    <string name="workflow_select_predecessor_node">Select predecessor node</string>
-    <string name="workflow_no_available_predecessor_nodes">No available predecessor nodes</string>
-    <string name="workflow_use_static_value">Use static value</string>
-    <string name="workflow_unknown_node">[Unknown node]</string>
-
-    <string name="workflow_schema_required">Required</string>
-    <string name="workflow_schema_optional">Optional</string>
-    <string name="workflow_schema_default_format">, default: %1$s</string>
-    <string name="workflow_schema_hint_format">%1$s (%2$s): %3$s%4$s</string>
-
-    <string name="workflow_example_format">e.g.: %1$s</string>
-    <string name="workflow_default_execute_action">Execute action</string>
-    <string name="workflow_node_default_name_condition">Condition</string>
-    <string name="workflow_node_default_name_logic">Logic</string>
-    <string name="workflow_node_default_name_extract">Compute</string>
-    <string name="workflow_node_fallback">Node</string>
 
     <string name="error_title">Error</string>
 
@@ -444,7 +252,6 @@
     
     <!-- Assistant Config Screen -->
     <string name="assistant_config_title">Assistant Config</string>
-    <string name="operation_success">Operation Successful</string>
     <string name="error_occurred_simple">Error Occurred</string>
     <string name="function_config_title">Function Configuration</string>
     <string name="function_config_desc">Chat, Voice and Desktop Pet will automatically select corresponding prompt configurations based on usage</string>
@@ -1507,7 +1314,6 @@
     <string name="code_editor">Code Editor</string>
     <string name="floating_window_permission_denied">Floating window permission not granted, floating window mode closed</string>
     <string name="floating_chat_temporarily_disabled">Floating chat is temporarily disabled</string>
-    <string name="workflow_floating_chat_skipped">Floating chat is temporarily disabled. This step was skipped. Subsequent messages will be processed in the background.</string>
     <string name="select_download_source">Select Download Source</string>
     <string name="select_download_source_desc">Please select a download source suitable for your network:</string>
     <string name="select_update_method">Choose Update Method</string>
@@ -2070,9 +1876,7 @@
     <string name="speech_services_settings">Speech Services Settings</string>
     <string name="speech_services_settings_desc">Configure text-to-speech and speech recognition settings</string>
     <string name="configure_speech_services">Configure Speech Services</string>
-    
-    
-    
+
     <!-- Network Related -->
     <string name="wifi">WiFi</string>
     <string name="ui_automation_in_progress">UI automation in progress...</string>
@@ -3036,7 +2840,6 @@
     <string name="file_manager_main_directory">Main Directory</string>
     <string name="file_manager_search_failed">Search failed</string>
     <string name="file_manager_search_error">Search error: %1$s</string>
-    <string name="workflow_node">Node</string>
     <string name="mcp_server">MCP Server</string>
     <string name="mcp_install">Install</string>
     <string name="mcp_uninstall">Uninstall</string>
@@ -3833,7 +3636,6 @@
     <string name="add_custom_ai_style">Add Custom AI Style</string>
     <string name="add_custom_tag">Add Custom Tag</string>
     <string name="enter_tag_name">Enter tag name (max 10 characters)</string>
-    <string name="add_action">Add</string>
     <string name="confirm_action">Confirm</string>
     <string name="profile_config_title">Configure "%s"</string>
     <string name="editing_profile_id">Editing profile ID: %s</string>
@@ -4476,11 +4278,6 @@
     <string name="install_command_colon">Install Command: %1$s</string>
     <string name="update_failed_with_error">Update failed: %1$s</string>
     <string name="mcp_plugin_update_success_message">Your MCP plugin information has been successfully updated.</string>
-
-
-
-
-
 
     <string name="mcp_issue_body_title_description">## MCP Plugin Description</string>
     <string name="mcp_issue_body_title_install_info">## Installation Info</string>
@@ -5583,16 +5380,6 @@
     <string name="toolreg_missing_required_param">Missing required param: %1$s</string>
     <string name="toolreg_tasker_event_triggered_result">Triggered Tasker event: %1$s</string>
     <string name="toolreg_failed_trigger_tasker_event">Failed to trigger Tasker event: %1$s</string>
-    <string name="toolreg_get_all_workflows_desc">Get all workflows list</string>
-    <string name="toolreg_create_workflow_desc">Create workflow: %1$s</string>
-    <string name="toolreg_get_workflow_desc">Get workflow details: %1$s</string>
-    <string name="toolreg_update_workflow_with_name_desc">Update workflow: %1$s (new name: %2$s)</string>
-    <string name="toolreg_update_workflow_desc">Update workflow: %1$s</string>
-    <string name="toolreg_patch_workflow_desc">Patch workflow: %1$s</string>
-    <string name="toolreg_enable_workflow_desc">Enable workflow: %1$s</string>
-    <string name="toolreg_disable_workflow_desc">Disable workflow: %1$s</string>
-    <string name="toolreg_delete_workflow_desc">Delete workflow: %1$s</string>
-    <string name="toolreg_trigger_workflow_desc">Trigger workflow: %1$s</string>
     <string name="toolreg_start_chat_service_desc">Start chat service (floating window)</string>
     <string name="toolreg_stop_chat_service_desc">Stop chat service (floating window)</string>
     <string name="toolreg_create_new_chat_desc">Create new chat</string>
@@ -5733,40 +5520,7 @@
     <string name="skill_zip_package">Skill ZIP Package</string>
     <string name="ui_accessibility_mode">Accessibility Mode</string>
     <string name="ui_accessibility_mode_description">Optimize UI automation behavior for accessibility users like TalkBack, prioritize providing readable operation steps, and carefully execute automatic taps.</string>
-    <string name="workflow_execution_failed">Execution Failed</string>
-    <string name="workflow_execution_running">Running…</string>
-    <string name="workflow_execution_success">Execution Successful</string>
-    <string name="workflow_node_failed">Failed</string>
-    <string name="workflow_node_pending">Pending</string>
-    <string name="workflow_node_running">Running</string>
-    <string name="workflow_node_success">Success</string>
-    <string name="workflow_create_blank">Create Blank</string>
-    <string name="workflow_create_from_template">Create from Template</string>
-    <string name="workflow_start_creation">Start Creating Workflow</string>
-    <string name="workflow_automation_desc">Automate your task processes</string>
-    <string name="workflow_new">New Workflow</string>
-    <string name="workflow_select_template_type">Select Template Type</string>
-    <string name="workflow_template_intent_chat_broadcast_title">Intent Chat Broadcast Template</string>
-    <string name="workflow_template_intent_chat_broadcast_desc">Intent trigger -> Floating chat -> Close -> Broadcast AI result</string>
-    <string name="workflow_template_chat_title">Chat Template</string>
-    <string name="workflow_template_chat_desc">Launch floating window -> Create chat -> Send message</string>
-    <string name="workflow_template_condition_title">Condition (Compare)</string>
-    <string name="workflow_template_condition_desc">Visit webpage -> Keyword check -> Branch follow-up</string>
-    <string name="workflow_template_logic_and_title">Logic (AND)</string>
-    <string name="workflow_template_logic_and_desc">Webpage content -> Condition A/B -> AND -> Branch</string>
-    <string name="workflow_template_logic_or_title">Logic (OR)</string>
-    <string name="workflow_template_logic_or_desc">Webpage content -> Condition A/B -> OR -> Branch</string>
-    <string name="workflow_template_extract_title">Operator</string>
-    <string name="workflow_template_extract_desc">Operate visit_key -> Follow search link</string>
-    <string name="workflow_template_error_branch_title">Error Branch (On Error)</string>
-    <string name="workflow_template_error_branch_desc">Main node failed -> Error handling branch; Success -> Normal branch</string>
-    <string name="workflow_template_speech_trigger_title">Speech Trigger</string>
-    <string name="workflow_template_speech_trigger_desc">Speech recognition matches regex -> Execute action</string>
-    <string name="workflow_action_create">Create</string>
     <string name="time_just_now">Just now</string>
-    <string name="time_minutes_ago">%1$d minutes ago</string>
-    <string name="time_hours_ago">%1$d hours ago</string>
-    <string name="time_days_ago">%1$d days ago</string>
 
     <string name="screen_ocr_capture_failed">Screenshot capture failed</string>
     <string name="screen_ocr_load_failed">Unable to load screenshot</string>
@@ -6204,102 +5958,6 @@
     <string name="shell_cmd_properties_cmd">getprop</string>
     <string name="shell_cmd_properties_desc">Display all system properties</string>
 
-    <!-- Workflow -->
-    <string name="workflow_load_failed">Failed to load workflow</string>
-    <string name="workflow_create_failed">Failed to create workflow</string>
-    <string name="workflow_update_condition_failed">Failed to update connection condition</string>
-    <string name="workflow_update_failed">Failed to update workflow</string>
-    <string name="workflow_delete_failed">Failed to delete workflow</string>
-    <string name="workflow_trigger_failed">Failed to trigger workflow</string>
-    <string name="workflow_execute_failed">Execution failed: %1$s</string>
-    <string name="workflow_add_node_failed">Failed to add node</string>
-    <string name="workflow_delete_node_failed">Failed to delete node</string>
-    <string name="workflow_update_node_failed">Failed to update node</string>
-    <string name="workflow_connection_exists">Connection already exists</string>
-    <string name="workflow_create_connection_failed">Failed to create connection</string>
-    <string name="workflow_delete_connection_failed">Failed to delete connection</string>
-    <string name="workflow_cannot_schedule">Cannot schedule workflow</string>
-    <string name="workflow_schedule_failed">Failed to schedule workflow</string>
-    <string name="workflow_cancel_schedule_failed">Failed to cancel schedule</string>
-    <string name="workflow_template_intent">Intent Chat Broadcast Template %1$s</string>
-    <string name="workflow_template_voice">Voice Trigger Template %1$s</string>
-    <string name="workflow_template_failure">Failure Branch Template %1$s</string>
-    <string name="workflow_template_chat">Chat Template %1$s</string>
-    <string name="workflow_template_judgment">Judgment Template %1$s</string>
-    <string name="workflow_template_logic_and">Logic AND Template %1$s</string>
-    <string name="workflow_template_logic_or">Logic OR Template %1$s</string>
-    <string name="workflow_template_calculate">Calculation Template %1$s</string>
-    <string name="workflow_trigger_intent">Intent Trigger</string>
-    <string name="workflow_intent_trigger_auth_help">A new trigger\'s auth_token is generated when it is saved. Save the node and workflow first, then reopen this node and copy the persisted value. External automation must send an explicit broadcast to the current Operit build\'s WorkflowTaskerReceiver, include the fixed action, and provide that value in the “com.ai.assistance.operit.extra.WORKFLOW_AUTH_TOKEN” extra. Sending only the action leaks the token; setPackage without an explicit component will not deliver. Treat the token as a sensitive credential.</string>
-    <string name="workflow_tasker_trigger_auth_help">A new trigger\'s auth_token is generated when it is saved. Save the node and workflow first, then reopen this node and copy the persisted value. Enter the same command and auth_token in Tasker\'s Operit Workflow action. Existing Tasker configurations using the old params format must be updated. Treat the token as a sensitive credential.</string>
-    <string name="workflow_tasker_config_title">Configure Operit workflow</string>
-    <string name="workflow_tasker_config_help">Copy command and auth_token from the target workflow\'s Tasker trigger node. Legacy params configurations must be updated here before they can run again.</string>
-    <string name="workflow_tasker_config_command_hint">Workflow command</string>
-    <string name="workflow_tasker_config_auth_token_hint">Workflow auth_token</string>
-    <string name="workflow_tasker_config_sensitive_warning">auth_token is a sensitive credential. Do not share it with untrusted apps or people.</string>
-    <string name="workflow_tasker_config_save">Save to Tasker</string>
-    <string name="workflow_tasker_config_command_required">Enter the workflow command</string>
-    <string name="workflow_tasker_config_auth_token_invalid">Copy the complete valid auth_token from the target workflow in this installation</string>
-    <string name="workflow_tasker_action_command">Command: %1$s</string>
-    <string name="workflow_tasker_action_input_required">Workflow command and auth_token are required</string>
-    <string name="workflow_tasker_action_data_unavailable">Workflow data is unavailable while migration or restore is in progress</string>
-    <string name="workflow_tasker_action_auth_invalid">Workflow auth_token is not authentic for this installation</string>
-    <string name="workflow_trigger_floating">Start Floating Window</string>
-    <string name="workflow_trigger_create_chat">Create Chat</string>
-    <string name="workflow_action_extract_message">Extract Intent Message (message)</string>
-    <string name="workflow_action_send_intent">Send Message (from Intent)</string>
-    <string name="workflow_action_stop_floating">Stop Floating Window</string>
-    <string name="workflow_action_broadcast_result">Send Broadcast AI Result</string>
-    <string name="workflow_action_close_screens">Close All Virtual Screens</string>
-    <string name="workflow_trigger_manual">Manual Trigger</string>
-    <string name="workflow_action_visit_web">Visit Webpage</string>
-    <string name="workflow_action_calculate_visit_key">Calculate visit_key</string>
-    <string name="workflow_action_check_keyword">Check if Webpage Contains Keyword</string>
-    <string name="workflow_action_open_first_link">Match -> Open First Link</string>
-    <string name="workflow_action_visit_backup">No Match -> Visit Backup Page</string>
-    <string name="workflow_condition_a">Condition A: Contains Example Domain</string>
-    <string name="workflow_condition_b">Condition B: Contains More information</string>
-    <string name="workflow_action_logic_judgment">Logic Judgment</string>
-    <string name="workflow_action_logic_true">Logic True -> Open First Link</string>
-    <string name="workflow_action_logic_false">Logic False -> Visit Backup Page</string>
-    <string name="workflow_action_calculate_fixed">Calculate Fixed Number</string>
-    <string name="workflow_action_calculate_random">Calculate Random Number</string>
-    <string name="workflow_action_calculate_fixed_string">Calculate Fixed String</string>
-    <string name="workflow_action_calculate_random_string">Calculate Random String</string>
-    <string name="workflow_action_calculate_concat">Calculate Concatenate</string>
-    <string name="workflow_action_calculate_substring">Calculate Substring</string>
-    <string name="workflow_condition_random">Condition: Random Number > 50</string>
-    <string name="workflow_action_show_result">Show Result (Toast)</string>
-    <string name="workflow_action_main">Main Action (Please Configure)</string>
-    <string name="workflow_action_success_branch">Success -> Normal Branch</string>
-    <string name="workflow_action_error_branch">Failure -> Error Handling Branch</string>
-    <string name="workflow_trigger_voice">Voice Trigger</string>
-    <string name="workflow_param_message_hello">Hello</string>
-    <string name="workflow_action_start_chat">Start Floating Window</string>
-    <string name="workflow_action_create_chat">Create Chat</string>
-    <string name="workflow_action_extract_intent">Extract Intent Message (message)</string>
-    <string name="workflow_action_stop_chat">Stop Floating Window</string>
-    <string name="workflow_action_send_broadcast">Send Broadcast to Return AI Result</string>
-    <string name="workflow_action_close_displays">Close All Virtual Displays</string>
-    <string name="workflow_action_send">Send Message</string>
-    <string name="workflow_condition_check_keywords">Web Page Contains Keyword</string>
-    <string name="workflow_action_match_open_link">Match -> Open First Link</string>
-    <string name="workflow_action_no_match_backup">No Match -> Visit Backup Page</string>
-    <string name="workflow_action_visit_open_first_link">Open First Link</string>
-    <string name="workflow_error_execute_failed">Workflow execution failed: %1$s</string>
-    <string name="workflow_error_update_failed">Failed to update workflow</string>
-    <string name="workflow_error_delete_failed">Failed to delete workflow</string>
-    <string name="workflow_error_trigger_failed">Failed to trigger workflow</string>
-    <string name="workflow_error_add_node_failed">Failed to add node</string>
-    <string name="workflow_error_delete_node_failed">Failed to delete node</string>
-    <string name="workflow_error_update_node_failed">Failed to update node</string>
-    <string name="workflow_error_connection_exists">Connection already exists</string>
-    <string name="workflow_error_create_connection_failed">Failed to create connection</string>
-    <string name="workflow_error_delete_connection_failed">Failed to delete connection</string>
-    <string name="workflow_error_cannot_schedule">Cannot schedule workflow</string>
-    <string name="workflow_error_schedule_failed">Failed to schedule workflow</string>
-    <string name="workflow_error_cancel_schedule_failed">Failed to cancel schedule</string>
-
     <!-- Plan Execution Task (UI error messages shown to users) -->
     <string name="plan_error_graph_validation_failed">Execution graph validation failed</string>
     <string name="plan_error_topological_sort_failed">Cannot perform topological sort on tasks, possible circular dependency</string>
@@ -6519,43 +6177,6 @@
     <string name="phone_agent_executing_action">Executing %1$s...</string>
     <string name="phone_agent_executing">Executing...</string>
 
-    <!-- Workflow Executor -->
-    <string name="workflow_skip">Skip</string>
-    <string name="workflow_condition_type_mismatch">Condition type mismatch: left=\'%1$s\', right=\'%2$s\'</string>
-    <string name="workflow_condition_not_met">Condition not met</string>
-    <string name="workflow_node_execute_exception">Node execution exception: %1$s</string>
-    <string name="workflow_non_execution_node">Non-execution node</string>
-    <string name="workflow_node_no_action_type">Node %1$s has no actionType configured</string>
-    <string name="workflow_unknown_error">Unknown error</string>
-    <string name="workflow_in_list_type_mismatch">IN list type mismatch: contains numbers and non-numbers right=\'%1$s\'</string>
-    <string name="workflow_log_start_execution">Starting workflow execution: %1$s (%2$s)</string>
-    <string name="workflow_log_runtime_initialization_failed">Workflow runtime initialization failed: %1$s</string>
-    <string name="workflow_log_startup_failed">Workflow startup failed: %1$s</string>
-    <string name="workflow_log_execution_cancelled_reason">Workflow execution cancelled: %1$s</string>
-    <string name="workflow_log_no_trigger_node">Workflow has no trigger node</string>
-    <string name="workflow_log_trigger_node_not_exist">Specified trigger node does not exist: %1$s</string>
-    <string name="workflow_log_scheduled_trigger">Scheduled trigger: executing specified trigger node %1$s</string>
-    <string name="workflow_log_manual_trigger">Manual trigger: executing all manual trigger type nodes</string>
-    <string name="workflow_log_no_manual_trigger_node">No manual-trigger nodes found</string>
-    <string name="workflow_log_will_execute_trigger_nodes">Will execute %1$d trigger nodes: %2$s</string>
-    <string name="workflow_log_mark_trigger_node">Marking trigger node: %1$s (%2$s)</string>
-    <string name="workflow_log_circular_dependency">Workflow has circular dependencies, cannot execute</string>
-    <string name="workflow_log_execution_complete">Workflow execution completed: %1$s</string>
-    <string name="workflow_log_execution_exception">Workflow execution exception</string>
-    <string name="workflow_log_node_already_executed">Node already executed, skipping: %1$s</string>
-    <string name="workflow_log_node_not_exist">Node does not exist: %1$s</string>
-    <string name="workflow_log_condition_not_met_skip">Node condition not met, skipping: %1$s (%2$s)</string>
-    <string name="workflow_log_execute_node">Executing node: %1$s (%2$s)</string>
-    <string name="workflow_log_node_failed">Node execution failed: %1$s</string>
-    <string name="workflow_log_skip_non_execute_node">Skipping non-execution node: %1$s</string>
-    <string name="workflow_log_call_tool">Calling tool: %1$s, parameters: %2$d</string>
-    <string name="workflow_log_node_success">Node executed successfully: %1$s, result: %2$s</string>
-    <string name="workflow_log_node_error">Node execution failed: %1$s, error: %2$s</string>
-    <string name="workflow_log_node_exception">Node execution exception: %1$s</string>
-    <string name="workflow_error_referenced_node_failed">Referenced node %1$s execution failed</string>
-    <string name="workflow_error_referenced_node_not_completed">Referenced node %1$s has not completed execution</string>
-    <string name="workflow_error_fixed_value_must_be_int">Fixed value must be an integer: \'%1$s\'</string>
-
     <!-- Skill Manager -->
     <string name="skill_error_cannot_read_file">Cannot read file: %1$s</string>
     <string name="skill_error_only_support_zip">Only .zip files are supported</string>
@@ -6563,7 +6184,7 @@
     <string name="skill_error_create_tmp_dir_failed">Failed to create temp directory: %1$s</string>
     <string name="skill_error_import_invalid_path">Import failed: invalid path</string>
     <string name="legacy_storage_initialization_error_title">Compatibility settings unavailable</string>
-    <string name="legacy_storage_initialization_error_message">Background services were not started, preventing legacy Skills, MCP servers, or workflows from being hidden. Please retry.\n\nError: %1$s</string>
+    <string name="legacy_storage_initialization_error_message">Background services were not started, preventing legacy Skills or MCP servers from being hidden. Please retry.\n\nError: %1$s</string>
     <string name="legacy_storage_initialization_retry">Retry</string>
     <string name="skill_error_import_path_not_found">Import failed: path not found: %1$s</string>
     <string name="skill_error_import_no_skill_md">Import failed: SKILL.md not found in zip</string>
@@ -6811,9 +6432,6 @@
     <string name="update_version_title">Version %1$s</string>
     <string name="avatar_reset">Reset</string>
 
-    <!-- WorkflowExecutor (新增) -->
-    <string name="workflow_node_execution_exception">Node execution exception: %1$s</string>
-
     <!-- MessageCoordinationDelegate (新增) -->
     <string name="chat_cannot_create_new">Cannot create new conversation, please try again</string>
     <string name="chat_ai_service_unavailable_memory">AI service unavailable, cannot update memory</string>
@@ -6933,10 +6551,6 @@
     <string name="openai_error_network_interrupted">Network interrupted</string>
     <string name="openai_audio_video_omitted">Audio/video content omitted, current model does not support audio/video processing</string>
     <string name="openai_image_omitted">Image content omitted, current model does not support image processing</string>
-
-    <!-- WorkflowExecutor -->
-    <string name="workflow_non_execute_node">Non-execution node</string>
-    <string name="workflow_node_no_action">Node does not have actionType configured</string>
 
     <!-- StandardTerminalCommandExecutor -->
     <string name="terminal_error_missing_session_name">Missing parameter: session_name</string>
@@ -7109,11 +6723,6 @@
     <!-- MarkdownConverter -->
     <string name="markdown_parse_failed">Failed to parse Markdown format: %1$s</string>
     <string name="markdown_import_from">Import from Markdown</string>
-
-    <!-- WorkflowRepository -->
-    <string name="workflow_not_exist">Workflow does not exist: %1$s</string>
-    <string name="workflow_disabled_message">Workflow is disabled: %1$s</string>
-    <string name="workflow_execute_success">Workflow \'%1$s\' executed successfully</string>
 
     <!-- StatefulPathFinder -->
     <string name="pathfinder_start_node_not_exist">Start node \'%1$s\' does not exist</string>
@@ -7476,13 +7085,6 @@
     <string name="max_concurrent_requests_desc">Requests over this limit will wait in queue. Use 0 or empty for unlimited concurrency.</string>
     <string name="request_queue_controls">Request Queue Controls</string>
     <string name="request_queue_controls_desc">Collapsed by default. Controls rate and concurrency; overflow requests wait in queue.</string>
-    <string name="workflow_execution_cancelled">Workflow execution cancelled</string>
-    <string name="workflow_cancel_requested">Cancellation request sent</string>
-    <string name="workflow_not_running">Workflow is not running</string>
-    <string name="workflow_error_cancel_failed">Failed to cancel workflow</string>
-    <string name="workflow_already_running">Workflow "%1$s" is already running</string>
-    <string name="workflow_log_node_cancelled">Node "%1$s" execution cancelled</string>
-    <string name="workflow_log_execution_cancelled">Workflow "%1$s" execution cancelled</string>
     <string name="package_conflict_delete_source">Delete Source File</string>
     <string name="package_conflict_delete_success">Conflicting package source deleted</string>
     <string name="package_conflict_delete_failed">Failed to delete conflicting package source</string>
@@ -7585,11 +7187,8 @@
     <string name="quick_plugin_creator_pull_skill_update">Pull Skill Updates</string>
     <string name="mcp_plugin_comment_view_thread">View thread</string>
 
-    <string name="pkg_toolpkg_workflow_templates">Workflow templates: %1$d</string>
     <string name="pkg_toolpkg_workspace_templates">Workspace templates: %1$d</string>
-    <string name="pkg_toolpkg_registered_workflow_templates">Workflow templates</string>
     <string name="pkg_toolpkg_registered_workspace_templates">Workspace templates</string>
-    <string name="workflow_template_toolpkg_section">Plugin templates</string>
 
     <string name="web_session_dialog_title_alert">Page Alert</string>
     <string name="web_session_dialog_title_confirm">Page Confirmation</string>
@@ -7874,8 +7473,6 @@
     <string name="settings_legacy_skills_description">Show non-hidden Skills from Download/Operit/skills</string>
     <string name="settings_legacy_mcp_title">Read legacy MCP</string>
     <string name="settings_legacy_mcp_description">Load legacy MCP configuration and packages from Download/Operit</string>
-    <string name="settings_legacy_workflows_title">Read legacy workflows</string>
-    <string name="settings_legacy_workflows_description">Show workflows from Download/Operit/workflow as disabled. A normal edit imports one but keeps it disabled; it can run or schedule only after you explicitly enable it. The safety scan shows at most 1,000 definitions, visits 4,000 directory entries, and reads 64 MiB; excess files remain in Downloads but are not shown.</string>
     <string name="settings_legacy_storage_update_failed">Failed to update legacy storage compatibility</string>
     <string name="mcp_repository_invalid_plugin_id">Invalid plugin ID; package-directory access was rejected</string>
     <string name="chat_todo_step_progress">Step %1$d of %2$d</string>
@@ -8843,20 +8440,6 @@
     <string name="orbit_skill_restore_before">Prepare previous version</string>
     <string name="orbit_skill_restore_after">Prepare this version</string>
     <string name="orbit_skill_restore_help">Restores only this file through a new proposal for you to review. Other files stay unchanged. A deleted skill cannot be restored here.</string>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     <string name="orbit_run_interrupted">Execution was interrupted and paused. Verify earlier tool effects before continuing; the turn will not replay automatically.</string>
     <string name="orbit_run_timed_out">Ran past %2$d minutes, so it was stopped and paused: “%1$s”. Verify what it already did before continuing; it will not replay automatically.</string>

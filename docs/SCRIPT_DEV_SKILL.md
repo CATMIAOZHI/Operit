@@ -148,7 +148,7 @@ description: 用于 Operit Sandbox Package 开发。
 - 当你准备自己写一个普通 `.js` 包或想参考已有工具设计时，优先翻这些示范文件
 - 它们特别适合拿来参考：`METADATA` 写法、工具命名、参数结构、结果结构、Java bridge 用法，以及一些实际项目里的组织方式
 - 如果要写新的 ToolPkg 模板能力，可以优先参考 `examples/template_try/`
-  - 这个示例专门演示了 `workflow_templates`、`workspace_templates`、目录资源、`.operit/config.json` 以及最小 `main.ts`
+  - 这个示例专门演示了 `workspace_templates`、目录资源、`.operit/config.json` 以及最小 `main.ts`
 
 推荐的撰写流程：
 
@@ -159,7 +159,7 @@ description: 用于 Operit Sandbox Package 开发。
 5. 如果是普通 JS Sandbox Package，先用 `grep_code` 在 `SCRIPT_DEV_GUIDE.md` 里搜索 `METADATA`、`tool`、`execute`、`package` 等关键字
 6. 可以优先参考 `examples/` 或 `examples/packages/` 里已经存在的包，借鉴相近能力的结构、元数据、参数设计和返回格式
 7. 如果是 `ToolPkg`，用 `grep_code` 在 `TOOLPKG_FORMAT_GUIDE.md` 里搜索 `manifest`、`subpackage`、`registerToolPkg`、`resource`、`ui`、`debug_toolpkg`、`hook` 等关键字
-   - 如果目标就是模板注册，还应额外搜索 `workflow_templates`、`workspace_templates`、`project_type`
+   - 如果目标就是模板注册，还应额外搜索 `workspace_templates`、`project_type`
 8. 用 `read_file_part` 读取相关段落，确认脚本结构、元数据、manifest 和注册写法
 9. 用 `types/` 里的定义约束参数、返回值、可调用能力和结果结构
    - 查阅路径是 `/sdcard/Download/Operit/dev_package/types/`

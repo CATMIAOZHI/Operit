@@ -198,7 +198,6 @@
     <string name="chathistory_internal_storage">内部存储</string>
     <string name="chathistory_external_storage">外部存储</string>
 
-    <string name="nav_workflow">工作流</string>
     <string name="nav_group_ai_features">AI 功能</string>
     <string name="nav_group_tools">工具</string>
     <string name="nav_group_plugins">插件</string>
@@ -208,104 +207,6 @@
     <string name="package_category_plugin">插件</string>
     <string name="desktop_pet_start">启动桌宠</string>
     
-    <!-- 工作流相关 -->
-    <string name="workflow_list_title">工作流列表</string>
-    <string name="workflow_create">创建工作流</string>
-    <string name="workflow_name">工作流名称</string>
-    <string name="workflow_description">描述</string>
-    <string name="workflow_nodes">节点</string>
-    <string name="workflow_trigger">触发执行</string>
-    <string name="workflow_delete">删除工作流</string>
-    <string name="workflow_empty_state">暂无工作流，点击右上角创建</string>
-    <string name="workflow_nodes_empty">暂无节点</string>
-    <string name="workflow_nodes_empty_hint_add">点击右上角 + 按钮添加节点</string>
-    <string name="workflow_create_connection">创建连接</string>
-    <string name="workflow_delete_connection">删除连接</string>
-    <string name="workflow_select_target_node">选择目标节点</string>
-    <string name="workflow_manage_connections">管理连接</string>
-    <string name="workflow_existing_connections">已有连接</string>
-    <string name="workflow_close">关闭</string>
-    <string name="workflow_action_trigger">触发工作流</string>
-    <string name="workflow_action_add_node">添加节点</string>
-    <string name="workflow_action_edit_workflow">编辑工作流</string>
-    <string name="workflow_open_action_menu">打开操作菜单</string>
-    <string name="workflow_action_edit_node">编辑节点</string>
-    <string name="workflow_action_delete_node">删除节点</string>
-    <string name="workflow_source_node_format">源节点: %1$s</string>
-    <string name="workflow_no_connectable_nodes">没有可连接的节点</string>
-    <string name="workflow_connection_condition_arrow_format">→ %1$s</string>
-    <string name="workflow_edit_connection_condition">编辑</string>
-    <string name="workflow_edit_connection_condition_title">编辑连线条件</string>
-    <string name="workflow_connection_condition_default_true">true(默认)</string>
-    <string name="workflow_connection_condition_default_none">无条件</string>
-    <string name="workflow_connection_condition_regex_format">正则: %1$s</string>
-    <string name="workflow_connection_condition_default_true_branch">默认(true 分支)</string>
-    <string name="workflow_connection_condition_default_no_condition">默认(无条件)</string>
-    <string name="workflow_connection_condition_false_branch">false 分支</string>
-    <string name="workflow_connection_condition_custom">自定义(正则/文本)</string>
-    <string name="workflow_schedule_dialog_title">定时配置</string>
-    <string name="workflow_schedule_type_label">定时类型</string>
-    <string name="workflow_schedule_type_interval">固定间隔</string>
-    <string name="workflow_schedule_type_specific_time">特定时间</string>
-    <string name="workflow_schedule_type_cron">Cron表达式</string>
-    <string name="workflow_interval_unit_minutes">分钟</string>
-    <string name="workflow_interval_unit_hours">小时</string>
-    <string name="workflow_interval_unit_days">天</string>
-    <string name="workflow_interval_config_title">固定间隔配置</string>
-    <string name="workflow_interval_value_label">间隔</string>
-    <string name="workflow_interval_unit_label">单位</string>
-    <string name="workflow_schedule_min_interval_hint">注意：WorkManager 最小间隔为 15 分钟</string>
-    <string name="workflow_specific_time_config_title">特定时间配置</string>
-    <string name="workflow_date_label">日期</string>
-    <string name="workflow_time_label">时间</string>
-    <string name="workflow_select_date">选择日期</string>
-    <string name="workflow_select_time">选择时间</string>
-    <string name="workflow_schedule_execute_time_format">执行时间：%1$s</string>
-    <string name="workflow_cron_config_title">Cron 表达式配置</string>
-    <string name="workflow_select_preset_template">选择预设模板</string>
-    <string name="workflow_preset_template_label">预设模板</string>
-    <string name="workflow_cron_expression_label">Cron 表达式</string>
-    <string name="workflow_cron_expression_placeholder">0 0 * * *</string>
-    <string name="workflow_cron_format_help">格式：分 时 日 月 周\n支持：固定值、*、*/N</string>
-    <string name="workflow_common_settings_title">通用设置</string>
-    <string name="workflow_repeat_label">重复执行</string>
-    <string name="workflow_schedule_enabled_label">启用定时</string>
-    <string name="workflow_cron_preset_daily_midnight">每天午夜</string>
-    <string name="workflow_cron_preset_daily_9am">每天上午9点</string>
-    <string name="workflow_cron_preset_daily_noon">每天中午12点</string>
-    <string name="workflow_cron_preset_daily_6pm">每天下午6点</string>
-    <string name="workflow_cron_preset_every_2_hours">每2小时</string>
-    <string name="workflow_cron_preset_every_6_hours">每6小时</string>
-    <string name="workflow_cron_preset_every_15_minutes">每15分钟</string>
-    <string name="workflow_cron_preset_every_30_minutes">每30分钟</string>
-    <string name="workflow_cron_preset_every_monday_midnight">每周一午夜</string>
-    <string name="workflow_cron_preset_workday_9am">工作日上午9点</string>
-    <string name="workflow_node_label_trigger">触发</string>
-    <string name="workflow_node_label_execute">执行</string>
-    <string name="workflow_node_label_condition">条件</string>
-    <string name="workflow_node_label_logic">逻辑</string>
-    <string name="workflow_node_label_extract">运算</string>
-    <string name="workflow_node_label_unknown">未知</string>
-    <string name="workflow_node_skipped">跳过</string>
-    <string name="workflow_not_found">工作流不存在</string>
-    <string name="workflow_confirm_delete_title">确认删除</string>
-    <string name="workflow_confirm_delete_workflow_message">确定要删除工作流 "%1$s" 吗？此操作不可恢复。</string>
-    <string name="workflow_confirm_delete_node_message">确定要删除节点 "%1$s" 吗？</string>
-    <string name="workflow_execution_result_title">执行结果</string>
-    <string name="workflow_view_logs">查看日志</string>
-    <string name="workflow_execution_log_title">最近一次执行日志</string>
-    <string name="workflow_execution_log_node_title">节点日志：%1$s</string>
-    <string name="workflow_execution_log_empty">暂无执行日志</string>
-    <string name="workflow_execution_log_empty_for_node">该节点暂无执行日志：%1$s</string>
-    <string name="workflow_execution_log_failure_stage">失败阶段：%1$s</string>
-    <string name="workflow_execution_log_failure_reason">异常原文：%1$s</string>
-    <string name="workflow_execution_failure_stage_startup">工作流启动</string>
-    <string name="workflow_execution_failure_stage_runtime_initialization">运行环境初始化</string>
-    <string name="workflow_execution_failure_stage_execution">工作流执行</string>
-    <string name="workflow_execution_failure_stage_cancellation">执行取消</string>
-    <string name="workflow_edit_dialog_title">编辑工作流</string>
-    <string name="workflow_enabled_label">启用工作流</string>
-    <string name="workflow_disabled">已禁用</string>
 
     <string name="memory_analysis_question">问题：</string>
     <string name="memory_analysis_solution">解决方案：</string>
@@ -318,98 +219,10 @@
     <string name="url_tab_help">帮助</string>
     <string name="url_tab_explore">探索</string>
     <string name="url_tab_create">创建</string>
-    <string name="workflow_node_dialog_title_add">添加节点</string>
-    <string name="workflow_node_dialog_title_edit">编辑节点</string>
-    <string name="workflow_node_type_label">节点类型</string>
-    <string name="workflow_node_name_label">节点名称（留空自动生成）</string>
-    <string name="workflow_node_description_label">描述（可选）</string>
-    <string name="workflow_node_type_trigger">触发节点</string>
-    <string name="workflow_node_type_execute">执行节点</string>
-    <string name="workflow_node_type_condition">条件节点</string>
-    <string name="workflow_node_type_logic">逻辑节点</string>
-    <string name="workflow_node_type_extract">运算节点</string>
-    <string name="workflow_trigger_type_label">触发类型</string>
-    <string name="workflow_trigger_type_manual">手动触发</string>
-    <string name="workflow_trigger_type_schedule">定时触发</string>
-    <string name="workflow_trigger_type_tasker">Tasker 触发</string>
-    <string name="workflow_trigger_type_intent">Intent 触发</string>
-    <string name="workflow_trigger_type_speech">语音触发</string>
-    <string name="workflow_trigger_type_app_open">打开 App 时触发</string>
-    <string name="workflow_trigger_fallback">触发器</string>
     <string name="web_session_dialog_title_alert">页面提示</string>
     <string name="web_session_dialog_title_confirm">页面确认</string>
     <string name="web_session_dialog_title_prompt">页面输入</string>
     <string name="web_session_dialog_empty_message">(空消息)</string>
-
-    <string name="workflow_execute_config_title">执行配置</string>
-    <string name="workflow_tool_name_label">工具名称</string>
-    <string name="workflow_tool_name_placeholder">例如: execute_shell</string>
-    <string name="workflow_tool_params_title">工具参数</string>
-    <string name="workflow_param_name_label">参数名</string>
-    <string name="workflow_param_value_label">参数值</string>
-    <string name="workflow_add_param">添加参数</string>
-    <string name="workflow_delete_param">删除参数</string>
-
-    <string name="workflow_condition_config_title">条件配置</string>
-    <string name="workflow_operator_label">运算符</string>
-    <string name="workflow_left_value_label">左值</string>
-    <string name="workflow_right_value_label">右值</string>
-    <string name="workflow_condition_contains">包含</string>
-    <string name="workflow_condition_not_contains">不包含</string>
-
-    <string name="workflow_logic_config_title">逻辑配置</string>
-    <string name="workflow_logic_operator_label">逻辑运算</string>
-
-    <string name="workflow_extract_config_title">运算配置</string>
-    <string name="workflow_mode_label">模式</string>
-    <string name="workflow_extract_mode_regex">正则</string>
-    <string name="workflow_extract_mode_sub">截取</string>
-    <string name="workflow_extract_mode_concat">拼接</string>
-    <string name="workflow_extract_mode_random_int">随机数</string>
-    <string name="workflow_extract_mode_random_string">随机字符串</string>
-    <string name="workflow_regex_expression_label">正则表达式</string>
-    <string name="workflow_json_path_label">JSON 路径</string>
-    <string name="workflow_group_index_label">分组编号</string>
-    <string name="workflow_default_value_label">默认值</string>
-    <string name="workflow_start_index_label">起始下标</string>
-    <string name="workflow_length_label">长度（-1 到结尾）</string>
-    <string name="workflow_source_label">来源</string>
-    <string name="workflow_concat_item_label">拼接项</string>
-    <string name="workflow_add_concat_item">添加拼接项</string>
-    <string name="workflow_delete_concat_item">删除拼接项</string>
-    <string name="workflow_use_fixed_value">使用固定值</string>
-    <string name="workflow_use_random_value">使用随机值</string>
-    <string name="workflow_fixed_integer_label">固定整数</string>
-    <string name="workflow_min_value_label">最小值</string>
-    <string name="workflow_max_value_label">最大值</string>
-    <string name="workflow_fixed_string_label">固定字符串</string>
-    <string name="workflow_string_length_label">长度</string>
-    <string name="workflow_charset_label">字符集</string>
-
-    <string name="workflow_configure_schedule_trigger">配置定时触发</string>
-    <string name="workflow_schedule_configured">已配置定时</string>
-    <string name="workflow_trigger_config_title">触发配置</string>
-    <string name="workflow_trigger_config_json_label">触发配置 (JSON)</string>
-    <string name="workflow_trigger_config_json_placeholder">{"key": "value"}</string>
-    <string name="workflow_speech_trigger_help">说明：语音触发基于后台语音识别（STT）输出的文本事件（partial/final）来匹配 pattern。需要开启“始终监听”且唤醒识别模式为“STT”。如果当前使用“个人化模板唤醒”，由于不产生 STT 文本事件，该触发器不会生效。</string>
-    <string name="workflow_app_open_trigger_help">说明：仅在应用冷启动后的首次进入界面时触发，包括点击图标启动或被外部跳转拉起。普通从后台切回前台不会触发。</string>
-
-    <string name="workflow_select_predecessor_node">选择前置节点</string>
-    <string name="workflow_no_available_predecessor_nodes">无可用前置节点</string>
-    <string name="workflow_use_static_value">使用静态值</string>
-    <string name="workflow_unknown_node">[未知节点]</string>
-
-    <string name="workflow_schema_required">必需</string>
-    <string name="workflow_schema_optional">可选</string>
-    <string name="workflow_schema_default_format">, 默认: %1$s</string>
-    <string name="workflow_schema_hint_format">%1$s（%2$s）: %3$s%4$s</string>
-
-    <string name="workflow_example_format">如: %1$s</string>
-    <string name="workflow_default_execute_action">执行动作</string>
-    <string name="workflow_node_default_name_condition">条件判断</string>
-    <string name="workflow_node_default_name_logic">逻辑判断</string>
-    <string name="workflow_node_default_name_extract">运算</string>
-    <string name="workflow_node_fallback">节点</string>
 
     <string name="error_title">错误</string>
 
@@ -432,7 +245,6 @@
     
     <!-- 助手配置界面 -->
     <string name="assistant_config_title">助手配置</string>
-    <string name="operation_success">操作成功</string>
     <string name="error_occurred_simple">发生错误</string>
     <string name="function_config_title">功能配置</string>
     <string name="function_config_desc">聊天 语音 桌宠将会根据使用情况自动选择对应的提示词配置</string>
@@ -1035,12 +847,10 @@
     <string name="pkg_toolpkg_resources">资源数：%1$d</string>
     <string name="pkg_toolpkg_wasm_modules">WASM 模块数：%1$d</string>
     <string name="pkg_toolpkg_ui_modules">UI 模块数：%1$d</string>
-    <string name="pkg_toolpkg_workflow_templates">工作流模板数：%1$d</string>
     <string name="pkg_toolpkg_workspace_templates">工作区模板数：%1$d</string>
     <string name="pkg_toolpkg_empty_subpackages">该 ToolPkg 未声明任何子包</string>
     <string name="pkg_toolpkg_tool_count">工具数：%1$d</string>
     <string name="pkg_toolpkg_subpackage_toggle_failed">子包开关失败，请重试</string>
-    <string name="pkg_toolpkg_registered_workflow_templates">工作流模板</string>
     <string name="pkg_toolpkg_registered_workspace_templates">工作区模板</string>
     <string name="pkg_plugin_config_open_action">打开配置</string>
     <string name="automation_json_only">仅支持JSON文件</string>
@@ -1475,7 +1285,6 @@
     <string name="code_editor">代码编辑器</string>
     <string name="floating_window_permission_denied">未获得悬浮窗权限，已关闭悬浮窗模式</string>
     <string name="floating_chat_temporarily_disabled">聊天悬浮窗已暂时停用</string>
-    <string name="workflow_floating_chat_skipped">聊天悬浮窗已暂时停用，已跳过此步骤。后续消息将在后台处理。</string>
     <string name="select_download_source">选择下载源</string>
     <string name="select_download_source_desc">请选择适合您网络环境的下载源：</string>
     <string name="select_update_method">选择更新方式</string>
@@ -3733,7 +3542,6 @@
     <string name="add_custom_ai_style">添加自定义AI风格</string>
     <string name="add_custom_tag">添加自定义标签</string>
     <string name="enter_tag_name">输入标签名称（最多10字符）</string>
-    <string name="add_action">添加</string>
     <string name="confirm_action">确定</string>
     <string name="profile_config_title">配置「%s」</string>
     <string name="editing_profile_id">正在编辑配置ID: %s</string>
@@ -4431,11 +4239,6 @@
     <string name="update_failed_with_error">更新失败：%1$s</string>
     <string name="mcp_plugin_update_success_message">您的 MCP 插件信息已成功更新。</string>
 
-
-
-
-
-
     <string name="mcp_issue_body_title_description">## MCP 插件描述</string>
     <string name="mcp_issue_body_title_install_info">## 安装信息</string>
     <string name="mcp_issue_body_repo_address">**仓库地址:** %1$s</string>
@@ -4640,48 +4443,8 @@
     <string name="message_limit_reached_title">对话数量已达上限</string>
     <string name="message_limit_reached_message">当前对话数量已达 %1$d 条上限。\n为了保持对话质量和性能，请清空历史记录后继续。</string>
     <string name="go_clear">去清空</string>
-    
 
-    
-    <!-- 工作流执行状态 -->
-    <string name="workflow_execution_running">执行中…</string>
-    <string name="workflow_execution_success">执行成功</string>
-    <string name="workflow_execution_failed">执行失败</string>
-    <string name="workflow_node_pending">待执行</string>
-    <string name="workflow_node_running">执行中</string>
-    <string name="workflow_node_success">成功</string>
-    <string name="workflow_node_failed">失败</string>
-    <string name="workflow_create_blank">新建空白</string>
-    <string name="workflow_create_from_template">从模板新建</string>
-    <string name="workflow_delete_selected_with_count">删除选中 (%1$d)</string>
-    <string name="workflow_selected_count">已选择 %1$d 个工作流</string>
-    <string name="workflow_confirm_delete_selected_workflows_message">确定要删除选中的 %1$d 个工作流吗？此操作不可恢复。</string>
-    <string name="workflow_start_creation">开始创建工作流</string>
-    <string name="workflow_automation_desc">自动化你的任务流程</string>
-    <string name="workflow_new">新建工作流</string>
-    <string name="workflow_select_template_type">选择模板类型</string>
-    <string name="workflow_template_intent_chat_broadcast_title">Intent对话回传模板</string>
-    <string name="workflow_template_intent_chat_broadcast_desc">Intent触发 -> 悬浮窗对话 -> 关闭 -> 广播回传AI结果</string>
-    <string name="workflow_template_chat_title">对话模板</string>
-    <string name="workflow_template_chat_desc">启动悬浮窗 -> 创建对话 -> 发送消息</string>
-    <string name="workflow_template_condition_title">判断（条件比较）</string>
-    <string name="workflow_template_condition_desc">访问网页 -> 关键字判断 -> 分支跟进</string>
-    <string name="workflow_template_logic_and_title">逻辑（AND）</string>
-    <string name="workflow_template_logic_and_desc">网页内容 -> 条件A/B -> AND -> 分支</string>
-    <string name="workflow_template_logic_or_title">逻辑（OR）</string>
-    <string name="workflow_template_logic_or_desc">网页内容 -> 条件A/B -> OR -> 分支</string>
-    <string name="workflow_template_extract_title">运算（Operator）</string>
-    <string name="workflow_template_extract_desc">运算 visit_key -> 跟进搜索链接</string>
-    <string name="workflow_template_error_branch_title">失败分支（On Error）</string>
-    <string name="workflow_template_error_branch_desc">主节点失败 -> 错误处理分支；成功 -> 正常分支</string>
-    <string name="workflow_template_speech_trigger_title">语音触发</string>
-    <string name="workflow_template_speech_trigger_desc">语音识别命中正则 -> 执行动作</string>
-    <string name="workflow_template_toolpkg_section">插件模板</string>
-    <string name="workflow_action_create">创建</string>
     <string name="time_just_now">刚刚</string>
-    <string name="time_minutes_ago">%1$d 分钟前</string>
-    <string name="time_hours_ago">%1$d 小时前</string>
-    <string name="time_days_ago">%1$d 天前</string>
 
     <!-- 默认助手设置引导 -->
     <string name="default_assistant_guide_title">设置默认语音助手</string>
@@ -5668,16 +5431,6 @@
     <string name="toolreg_missing_required_param">缺少必需参数: %1$s</string>
     <string name="toolreg_tasker_event_triggered_result">已触发Tasker事件: %1$s</string>
     <string name="toolreg_failed_trigger_tasker_event">触发Tasker事件失败: %1$s</string>
-    <string name="toolreg_get_all_workflows_desc">获取所有工作流列表</string>
-    <string name="toolreg_create_workflow_desc">创建工作流: %1$s</string>
-    <string name="toolreg_get_workflow_desc">获取工作流详情: %1$s</string>
-    <string name="toolreg_update_workflow_with_name_desc">更新工作流: %1$s (新名称: %2$s)</string>
-    <string name="toolreg_update_workflow_desc">更新工作流: %1$s</string>
-    <string name="toolreg_patch_workflow_desc">差异更新工作流: %1$s</string>
-    <string name="toolreg_enable_workflow_desc">启用工作流: %1$s</string>
-    <string name="toolreg_disable_workflow_desc">禁用工作流: %1$s</string>
-    <string name="toolreg_delete_workflow_desc">删除工作流: %1$s</string>
-    <string name="toolreg_trigger_workflow_desc">触发工作流: %1$s</string>
     <string name="toolreg_start_chat_service_desc">启动对话服务（悬浮窗）</string>
     <string name="toolreg_stop_chat_service_desc">停止对话服务（悬浮窗）</string>
     <string name="toolreg_create_new_chat_desc">创建新的对话</string>
@@ -6210,7 +5963,6 @@
     <string name="file_manager_main_directory">主目录</string>
     <string name="file_manager_search_failed">搜索失败</string>
     <string name="file_manager_search_error">搜索错误: %1$s</string>
-    <string name="workflow_node">节点</string>
     <string name="mcp_server">MCP 服务器</string>
     <string name="mcp_install">安装</string>
     <string name="mcp_uninstall">卸载</string>
@@ -6334,102 +6086,6 @@
     <string name="shell_cmd_properties">系统属性</string>
     <string name="shell_cmd_properties_cmd">getprop</string>
     <string name="shell_cmd_properties_desc">显示全部系统属性</string>
-
-    <!-- Workflow -->
-    <string name="workflow_load_failed">加载工作流失败</string>
-    <string name="workflow_create_failed">创建工作流失败</string>
-    <string name="workflow_update_condition_failed">更新连接条件失败</string>
-    <string name="workflow_update_failed">更新工作流失败</string>
-    <string name="workflow_delete_failed">删除工作流失败</string>
-    <string name="workflow_trigger_failed">触发工作流失败</string>
-    <string name="workflow_execute_failed">执行失败: %1$s</string>
-    <string name="workflow_add_node_failed">添加节点失败</string>
-    <string name="workflow_delete_node_failed">删除节点失败</string>
-    <string name="workflow_update_node_failed">更新节点失败</string>
-    <string name="workflow_connection_exists">连接已存在</string>
-    <string name="workflow_create_connection_failed">创建连接失败</string>
-    <string name="workflow_delete_connection_failed">删除连接失败</string>
-    <string name="workflow_cannot_schedule">无法调度工作流</string>
-    <string name="workflow_schedule_failed">调度工作流失败</string>
-    <string name="workflow_cancel_schedule_failed">取消调度失败</string>
-    <string name="workflow_template_intent">Intent对话回传模板 %1$s</string>
-    <string name="workflow_template_voice">语音触发模板 %1$s</string>
-    <string name="workflow_template_failure">失败分支模板 %1$s</string>
-    <string name="workflow_template_chat">对话模板 %1$s</string>
-    <string name="workflow_template_judgment">判断模板 %1$s</string>
-    <string name="workflow_template_logic_and">逻辑AND模板 %1$s</string>
-    <string name="workflow_template_logic_or">逻辑OR模板 %1$s</string>
-    <string name="workflow_template_calculate">运算模板 %1$s</string>
-    <string name="workflow_trigger_intent">Intent触发</string>
-    <string name="workflow_intent_trigger_auth_help">新触发器的 auth_token 会在保存时生成；请先保存节点和工作流，再重新打开此节点复制持久值。外部自动化必须向当前 Operit 构建的 WorkflowTaskerReceiver 发送显式广播，携带固定 action，并在 extra “com.ai.assistance.operit.extra.WORKFLOW_AUTH_TOKEN” 中提供该值。只设置 action 会泄露令牌；仅 setPackage 而不设置 component 也不会投递。令牌属于敏感凭据，请勿共享。</string>
-    <string name="workflow_tasker_trigger_auth_help">新触发器的 auth_token 会在保存时生成；请先保存节点和工作流，再重新打开此节点复制持久值。在 Tasker 的 Operit Workflow 动作中填写相同的 command 和 auth_token。Tasker 配置中的旧 params 格式需要更新；令牌属于敏感凭据，请勿共享。</string>
-    <string name="workflow_tasker_config_title">配置 Operit 工作流</string>
-    <string name="workflow_tasker_config_help">从目标工作流的 Tasker 触发器节点复制 command 和 auth_token。旧版 params 配置必须在这里更新后才能继续使用。</string>
-    <string name="workflow_tasker_config_command_hint">工作流 command</string>
-    <string name="workflow_tasker_config_auth_token_hint">工作流 auth_token</string>
-    <string name="workflow_tasker_config_sensitive_warning">auth_token 是敏感凭据；不要分享给不受信任的应用或人员。</string>
-    <string name="workflow_tasker_config_save">保存到 Tasker</string>
-    <string name="workflow_tasker_config_command_required">请输入工作流 command</string>
-    <string name="workflow_tasker_config_auth_token_invalid">请从此安装的目标工作流中复制完整、有效的 auth_token</string>
-    <string name="workflow_tasker_action_command">命令：%1$s</string>
-    <string name="workflow_tasker_action_input_required">必须提供工作流 command 和 auth_token</string>
-    <string name="workflow_tasker_action_data_unavailable">迁移或恢复期间无法访问工作流数据</string>
-    <string name="workflow_tasker_action_auth_invalid">auth_token 与此安装不匹配</string>
-    <string name="workflow_trigger_floating">启动悬浮窗</string>
-    <string name="workflow_trigger_create_chat">创建对话</string>
-    <string name="workflow_action_extract_message">提取Intent消息（message）</string>
-    <string name="workflow_action_send_intent">发送消息（来自Intent）</string>
-    <string name="workflow_action_stop_floating">停止悬浮窗</string>
-    <string name="workflow_action_broadcast_result">发送广播回传AI结果</string>
-    <string name="workflow_action_close_screens">关闭所有虚拟屏幕</string>
-    <string name="workflow_trigger_manual">手动触发</string>
-    <string name="workflow_action_visit_web">访问网页</string>
-    <string name="workflow_action_calculate_visit_key">运算 visit_key</string>
-    <string name="workflow_action_check_keyword">网页是否包含关键字</string>
-    <string name="workflow_action_open_first_link">命中 -> 打开第1个链接</string>
-    <string name="workflow_action_visit_backup">未命中 -> 访问备用页面</string>
-    <string name="workflow_condition_a">条件A: 包含 Example Domain</string>
-    <string name="workflow_condition_b">条件B: 包含 More information</string>
-    <string name="workflow_action_logic_judgment">逻辑判断</string>
-    <string name="workflow_action_logic_true">逻辑为真 -> 打开第1个链接</string>
-    <string name="workflow_action_logic_false">逻辑为假 -> 访问备用页面</string>
-    <string name="workflow_action_calculate_fixed">运算 固定数字</string>
-    <string name="workflow_action_calculate_random">运算 随机数字</string>
-    <string name="workflow_action_calculate_fixed_string">运算 固定字符串</string>
-    <string name="workflow_action_calculate_random_string">运算 随机字符串</string>
-    <string name="workflow_action_calculate_concat">运算 拼接</string>
-    <string name="workflow_action_calculate_substring">运算 截取</string>
-    <string name="workflow_condition_random">条件: 随机数字 > 50</string>
-    <string name="workflow_action_show_result">展示结果（Toast）</string>
-    <string name="workflow_action_main">主动作（请配置）</string>
-    <string name="workflow_action_success_branch">成功 -> 正常分支</string>
-    <string name="workflow_action_error_branch">失败 -> 错误处理分支</string>
-    <string name="workflow_trigger_voice">语音触发</string>
-    <string name="workflow_param_message_hello">你好</string>
-    <string name="workflow_action_start_chat">启动悬浮窗</string>
-    <string name="workflow_action_create_chat">创建对话</string>
-    <string name="workflow_action_extract_intent">提取Intent消息（message）</string>
-    <string name="workflow_action_stop_chat">停止悬浮窗</string>
-    <string name="workflow_action_send_broadcast">发送广播回传AI结果</string>
-    <string name="workflow_action_close_displays">关闭所有虚拟屏幕</string>
-    <string name="workflow_action_send">发送消息</string>
-    <string name="workflow_condition_check_keywords">网页是否包含关键字</string>
-    <string name="workflow_action_match_open_link">命中 -> 打开第1个链接</string>
-    <string name="workflow_action_no_match_backup">未命中 -> 访问备用页面</string>
-    <string name="workflow_action_visit_open_first_link">打开第1个链接</string>
-    <string name="workflow_error_execute_failed">执行工作流失败: %1$s</string>
-    <string name="workflow_error_update_failed">更新工作流失败</string>
-    <string name="workflow_error_delete_failed">删除工作流失败</string>
-    <string name="workflow_error_trigger_failed">触发工作流失败</string>
-    <string name="workflow_error_add_node_failed">添加节点失败</string>
-    <string name="workflow_error_delete_node_failed">删除节点失败</string>
-    <string name="workflow_error_update_node_failed">更新节点失败</string>
-    <string name="workflow_error_connection_exists">连接已存在</string>
-    <string name="workflow_error_create_connection_failed">创建连接失败</string>
-    <string name="workflow_error_delete_connection_failed">删除连接失败</string>
-    <string name="workflow_error_cannot_schedule">无法调度工作流</string>
-    <string name="workflow_error_schedule_failed">调度工作流失败</string>
-    <string name="workflow_error_cancel_schedule_failed">取消调度失败</string>
 
     <!-- Plan Execution Task (UI error messages shown to users) -->
     <string name="plan_error_graph_validation_failed">执行图验证失败</string>
@@ -6650,43 +6306,6 @@
     <string name="phone_agent_executing_action">执行 %1$s 中...</string>
     <string name="phone_agent_executing">执行操作中...</string>
 
-    <!-- Workflow Executor -->
-    <string name="workflow_skip">跳过</string>
-    <string name="workflow_condition_type_mismatch">条件比较类型不一致：left=\'%1$s\', right=\'%2$s\'</string>
-    <string name="workflow_condition_not_met">条件不满足</string>
-    <string name="workflow_node_execute_exception">节点执行异常: %1$s</string>
-    <string name="workflow_non_execution_node">非执行节点</string>
-    <string name="workflow_node_no_action_type">节点 %1$s 没有配置 actionType</string>
-    <string name="workflow_unknown_error">未知错误</string>
-    <string name="workflow_in_list_type_mismatch">IN 列表类型不匹配：同时包含数字和非数字 right=\'%1$s\'</string>
-    <string name="workflow_log_start_execution">开始执行工作流: %1$s (%2$s)</string>
-    <string name="workflow_log_runtime_initialization_failed">工作流运行环境初始化失败：%1$s</string>
-    <string name="workflow_log_startup_failed">工作流启动失败：%1$s</string>
-    <string name="workflow_log_execution_cancelled_reason">工作流执行已取消：%1$s</string>
-    <string name="workflow_log_no_trigger_node">工作流没有触发节点</string>
-    <string name="workflow_log_trigger_node_not_exist">指定的触发节点不存在: %1$s</string>
-    <string name="workflow_log_scheduled_trigger">定时触发: 只执行指定触发节点 %1$s</string>
-    <string name="workflow_log_manual_trigger">手动触发: 执行所有手动触发类型的节点</string>
-    <string name="workflow_log_no_manual_trigger_node">没有手动触发类型的触发节点</string>
-    <string name="workflow_log_will_execute_trigger_nodes">将执行 %1$d 个触发节点: %2$s</string>
-    <string name="workflow_log_mark_trigger_node">标记触发节点: %1$s (%2$s)</string>
-    <string name="workflow_log_circular_dependency">工作流存在循环依赖，无法执行</string>
-    <string name="workflow_log_execution_complete">工作流执行完成: %1$s</string>
-    <string name="workflow_log_execution_exception">工作流执行异常</string>
-    <string name="workflow_log_node_already_executed">节点已被执行，跳过: %1$s</string>
-    <string name="workflow_log_node_not_exist">节点不存在: %1$s</string>
-    <string name="workflow_log_condition_not_met_skip">节点条件不满足，跳过执行: %1$s (%2$s)</string>
-    <string name="workflow_log_execute_node">执行节点: %1$s (%2$s)</string>
-    <string name="workflow_log_node_failed">节点执行失败: %1$s</string>
-    <string name="workflow_log_skip_non_execute_node">跳过非执行节点: %1$s</string>
-    <string name="workflow_log_call_tool">调用工具: %1$s, 参数: %2$d 个</string>
-    <string name="workflow_log_node_success">节点执行成功: %1$s, 结果: %2$s</string>
-    <string name="workflow_log_node_error">节点执行失败: %1$s, 错误: %2$s</string>
-    <string name="workflow_log_node_exception">节点执行异常: %1$s</string>
-    <string name="workflow_error_referenced_node_failed">引用节点 %1$s 执行失败</string>
-    <string name="workflow_error_referenced_node_not_completed">引用节点 %1$s 尚未完成执行</string>
-    <string name="workflow_error_fixed_value_must_be_int">固定值必须为整数: \'%1$s\'</string>
-
     <!-- Skill Manager -->
     <string name="skill_error_cannot_read_file">无法读取文件: %1$s</string>
     <string name="skill_error_only_support_zip">仅支持 .zip 文件</string>
@@ -6694,7 +6313,7 @@
     <string name="skill_error_create_tmp_dir_failed">创建临时目录失败: %1$s</string>
     <string name="skill_error_import_invalid_path">导入失败：路径异常</string>
     <string name="legacy_storage_initialization_error_title">兼容设置初始化失败</string>
-    <string name="legacy_storage_initialization_error_message">为避免隐藏旧版 Skills、MCP 或工作流，应用尚未启动后台服务。请重试。\n\n错误：%1$s</string>
+    <string name="legacy_storage_initialization_error_message">为避免隐藏旧版 Skills 或 MCP，应用尚未启动后台服务。请重试。\n\n错误：%1$s</string>
     <string name="legacy_storage_initialization_retry">重试</string>
     <string name="skill_error_import_path_not_found">导入失败：未找到路径：%1$s</string>
     <string name="skill_error_import_no_skill_md">导入失败：zip 内未找到 SKILL.md</string>
@@ -6953,9 +6572,6 @@
     <string name="update_version_title">版本 %1$s</string>
     <string name="avatar_reset">重置</string>
 
-    <!-- WorkflowExecutor (新增) -->
-    <string name="workflow_node_execution_exception">节点执行异常: %1$s</string>
-
     <!-- MessageCoordinationDelegate (新增) -->
     <string name="chat_cannot_create_new">无法创建新对话，请重试</string>
     <string name="chat_ai_service_unavailable_memory">AI服务不可用，无法更新记忆</string>
@@ -7076,10 +6692,6 @@
     <string name="openai_audio_video_omitted">音视频内容已省略，当前模型不支持音视频处理</string>
     <string name="openai_image_omitted">图片内容已省略，当前模型不支持图片处理</string>
     <string name="openai_file_omitted">文件内容已省略，当前模型不支持文件处理</string>
-
-    <!-- WorkflowExecutor (新增) -->
-    <string name="workflow_non_execute_node">非执行节点</string>
-    <string name="workflow_node_no_action">节点没有配置 actionType</string>
 
     <!-- StandardTerminalCommandExecutor -->
     <string name="terminal_error_missing_session_name">缺少参数: session_name</string>
@@ -7294,11 +6906,6 @@
     <!-- MarkdownConverter -->
     <string name="markdown_parse_failed">解析 Markdown 格式失败: %1$s</string>
     <string name="markdown_import_from">从 Markdown 导入</string>
-
-    <!-- WorkflowRepository -->
-    <string name="workflow_not_exist">工作流不存在: %1$s</string>
-    <string name="workflow_disabled_message">工作流已禁用: %1$s</string>
-    <string name="workflow_execute_success">工作流 \'%1$s\' 执行成功</string>
 
     <!-- StatefulPathFinder -->
     <string name="pathfinder_start_node_not_exist">起始节点 \'%1$s\' 不存在</string>
@@ -7661,13 +7268,6 @@
     <string name="max_concurrent_requests_desc">超过该阈值会排队等待。填 0 或留空表示不限制。</string>
     <string name="request_queue_controls">请求队列控制</string>
     <string name="request_queue_controls_desc">默认折叠。用于限制请求频率和并发，超限会排队等待。</string>
-    <string name="workflow_execution_cancelled">工作流执行已取消</string>
-    <string name="workflow_cancel_requested">已发送取消请求</string>
-    <string name="workflow_not_running">工作流当前未在执行</string>
-    <string name="workflow_error_cancel_failed">取消工作流失败</string>
-    <string name="workflow_already_running">工作流“%1$s”正在执行中</string>
-    <string name="workflow_log_node_cancelled">节点“%1$s”执行已取消</string>
-    <string name="workflow_log_execution_cancelled">工作流“%1$s”执行已取消</string>
     <string name="package_conflict_delete_source">删除源文件</string>
     <string name="package_conflict_delete_success">冲突包源文件已删除</string>
     <string name="package_conflict_delete_failed">删除冲突包源文件失败</string>
@@ -7849,8 +7449,6 @@
     <string name="settings_legacy_skills_description">显示 Download/Operit/skills 中未隐藏的 Skills</string>
     <string name="settings_legacy_mcp_title">读取旧版 MCP</string>
     <string name="settings_legacy_mcp_description">加载 Download/Operit 中的旧版 MCP 配置和插件</string>
-    <string name="settings_legacy_workflows_title">读取旧版工作流</string>
-    <string name="settings_legacy_workflows_description">以禁用状态显示 Download/Operit/workflow 中的旧工作流；普通编辑会导入但仍保持禁用，只有显式启用后才可执行或调度。安全扫描最多显示 1000 个定义、访问 4000 个目录项及读取 64 MiB；超出部分保留在原目录但不会显示。</string>
     <string name="settings_legacy_storage_update_failed">更新旧版存储兼容设置失败</string>
     <string name="mcp_repository_invalid_plugin_id">插件 ID 无效，已拒绝访问包目录</string>
     <string name="chat_todo_step_progress">第 %1$d / %2$d 步</string>
@@ -8819,20 +8417,6 @@
     <string name="orbit_skill_restore_before">准备恢复修改前版本</string>
     <string name="orbit_skill_restore_after">准备恢复此版本</string>
     <string name="orbit_skill_restore_help">仅恢复这一个文件。将先生成提案，确认后生效；其他文件保持不变。整个技能已删除时无法恢复。</string>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     <string name="orbit_run_interrupted">执行意外中断，已暂停。请先核实此前工具是否已完成操作，再继续；不会自动从头重做。</string>
     <string name="orbit_run_timed_out">运行超过 %2$d 分钟，已停下并暂停：“%1$s”。请先核实已经做了哪些操作，再继续；不会自动从头重做。</string>

@@ -9,21 +9,21 @@ class LegacyStorageRestorePolicyTest {
     fun `pre-feature restore reconstructs all missing switches`() {
         val repaired =
             repairMissingLegacyReadSwitches(
-                current = LegacyReadSwitchValues(null, null, null),
-                defaults = LegacyReadSwitchValues(true, false, true),
+                current = LegacyReadSwitchValues(null, null),
+                defaults = LegacyReadSwitchValues(true, false),
             )
 
-        assertEquals(LegacyReadSwitchValues(true, false, true), repaired)
+        assertEquals(LegacyReadSwitchValues(true, false), repaired)
     }
 
     @Test
     fun `repair preserves explicit restored choices and fills only missing keys`() {
         val repaired =
             repairMissingLegacyReadSwitches(
-                current = LegacyReadSwitchValues(false, true, null),
-                defaults = LegacyReadSwitchValues(true, false, true),
+                current = LegacyReadSwitchValues(false, null),
+                defaults = LegacyReadSwitchValues(true, true),
             )
 
-        assertEquals(LegacyReadSwitchValues(false, true, true), repaired)
+        assertEquals(LegacyReadSwitchValues(false, true), repaired)
     }
 }

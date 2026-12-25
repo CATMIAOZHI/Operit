@@ -175,16 +175,6 @@ interface ToolResultMap {
 - `execute_terminal` → `TerminalCommandResultData`
 - `get_terminal_session_screen` → `TerminalSessionScreenResultData`
 
-### 工作流
-
-- `get_all_workflows` → `WorkflowListResultData`
-- `create_workflow` → `WorkflowDetailResultData`
-- `get_workflow` → `WorkflowDetailResultData`
-- `update_workflow` → `WorkflowDetailResultData`
-- `patch_workflow` → `WorkflowDetailResultData`
-- `delete_workflow` → `StringResultData`
-- `trigger_workflow` → `StringResultData`
-
 ### Chat Manager
 
 - `start_chat_service` → `ChatServiceStartResultData`

@@ -41,7 +41,6 @@
 - `UINode`
 - `FFmpegVideoCodec` / `FFmpegAudioCodec` / `FFmpegResolution` / `FFmpegBitrate`
 - `Tasker`
-- `Workflow`
 - `ToolPkg`
 - `Chat`
 - `Memory`
@@ -107,7 +106,6 @@ const Tools: {
   UI
   FFmpeg
   Tasker
-  Workflow
   Chat
   Memory
   calc
@@ -117,7 +115,6 @@ const Tools: {
 其中：
 
 - `Tools.Tasker` 对应 `Tasker.Runtime`
-- `Tools.Workflow` 对应 `Workflow.Runtime`
 - `Tools.calc(expression)` 返回 `Promise<CalculationResultData>`
 
 ## 全局类型
@@ -135,7 +132,6 @@ const Tools: {
 - `FileContentData`
 - `HttpResponseData`
 - `VisitWebResultData`
-- `WorkflowDetailResultData`
 - `ModelConfigResultItem`
 - `MemoryLinkResultData`
 
@@ -208,7 +204,6 @@ sendIntermediateResult({ state, chatId });
 - `tool-types.md`
 - `toolpkg.md`
 - `ui.md`
-- `workflow.md`
 
 ## 尚未单独展开的类型文件
 

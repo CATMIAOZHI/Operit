@@ -10,7 +10,7 @@ import java.io.File
  * - [LEGACY_DOWNLOAD] is the optional, read-only `Download/Operit` compatibility source. It is
  *   only consulted while the corresponding [LegacyStoragePreferences] switch is on.
  *
- * Source is runtime metadata; it must not be persisted into user-facing JSON (Skill/MCP/workflow
+ * Source is runtime metadata; it must not be persisted into user-facing JSON (Skill/MCP
  * files). Use [SourcedEntry] to carry it alongside the loaded value instead.
  */
 enum class StorageSource {

@@ -3,7 +3,6 @@ package com.ai.assistance.operit.util
 import android.content.Context
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -46,9 +45,6 @@ class OperitManagedPathsTest {
         assertEquals("skills", OperitManagedPaths.LEGACY_SKILLS_DIR_NAME)
         // OperitPaths.mcpPluginsDir(): "Operit" / "mcp_plugins"
         assertEquals("mcp_plugins", OperitManagedPaths.LEGACY_MCP_PLUGINS_DIR_NAME)
-        // WorkflowRepository.WORKFLOW_DIR = "Operit/workflow" (singular, not "workflows")
-        assertEquals("workflow", OperitManagedPaths.LEGACY_WORKFLOW_DIR_NAME)
-        assertNotEquals("workflows", OperitManagedPaths.LEGACY_WORKFLOW_DIR_NAME)
     }
 
     @Test
@@ -59,8 +55,8 @@ class OperitManagedPathsTest {
 
     @Test
     fun sourcedEntry_carriesRuntimeMetadataWithoutMutatingValue() {
-        val value = "workflow-A"
-        val file = File("/tmp/legacy/workflow-A.json")
+        val value = "skill-A"
+        val file = File("/tmp/legacy/skill-A.json")
         val entry = SourcedEntry(value, StorageSource.LEGACY_DOWNLOAD, file)
 
         assertEquals(value, entry.value)

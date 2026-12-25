@@ -51,7 +51,6 @@ import androidx.compose.ui.unit.sp
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.tools.AIToolHandler
 import com.ai.assistance.operit.core.tools.packTool.PackageManager
-import com.ai.assistance.operit.data.repository.WorkflowRepository
 import com.ai.assistance.operit.ui.common.NavItem
 import com.ai.assistance.operit.ui.main.screens.ScreenRouteRegistry
 import com.ai.assistance.operit.ui.main.navigation.NavigationEntrySpec
@@ -89,24 +88,16 @@ fun DrawerContent(
                 setOf(NavItem.Settings, NavItem.Help, NavItem.About)
         }
         val quickActionItems = remember {
-                setOf(NavItem.Packages, NavItem.Workflow)
+                setOf(NavItem.Packages)
         }
         val packageManager = remember(context) {
                 PackageManager.getInstance(context, AIToolHandler.getInstance(context))
         }
-        val workflowRepository = remember(context) { WorkflowRepository(context) }
         val activePackageCount by
                 produceState(initialValue = 0, selectedRouteId) {
                         value =
                                 withContext(Dispatchers.IO) {
                                         packageManager.getEnabledPackageNames().size
-                                }
-                }
-        val workflowCount by
-                produceState(initialValue = 0, selectedRouteId) {
-                        value =
-                                withContext(Dispatchers.IO) {
-                                        workflowRepository.getAllWorkflows().getOrDefault(emptyList()).size
                                 }
                 }
         val primaryNavItems =
@@ -164,7 +155,6 @@ fun DrawerContent(
                                 appearance = appearance,
                                 navItems = primaryNavItems,
                                 activePackageCount = activePackageCount,
-                                workflowCount = workflowCount,
                                 onNavItemClick = handleNavItemClick,
                                 onNavigationEntryClick = handleNavigationEntryClick
                         )
@@ -369,7 +359,6 @@ private fun NewSidebarTopContent(
         appearance: NavigationDrawerAppearance,
         navItems: List<NavItem>,
         activePackageCount: Int,
-        workflowCount: Int,
         onNavItemClick: (NavItem) -> Unit,
         onNavigationEntryClick: (NavigationEntrySpec) -> Unit
 ) {
@@ -392,31 +381,15 @@ private fun NewSidebarTopContent(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        Row(
-                modifier =
-                        Modifier.fillMaxWidth()
-                                .padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-                SidebarQuickActionCard(
-                        modifier = Modifier.weight(1f),
-                        icon = NavItem.Packages.icon,
-                        label = stringResource(id = NavItem.Packages.titleResId),
-                        badgeText = activePackageCount.toString(),
-                        selected = selectedItem == NavItem.Packages,
-                        appearance = appearance,
-                        onClick = { onNavItemClick(NavItem.Packages) }
-                )
-                SidebarQuickActionCard(
-                        modifier = Modifier.weight(1f),
-                        icon = NavItem.Workflow.icon,
-                        label = stringResource(id = NavItem.Workflow.titleResId),
-                        badgeText = workflowCount.toString(),
-                        selected = selectedItem == NavItem.Workflow,
-                        appearance = appearance,
-                        onClick = { onNavItemClick(NavItem.Workflow) }
-                )
-        }
+        SidebarQuickActionCard(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                icon = NavItem.Packages.icon,
+                label = stringResource(id = NavItem.Packages.titleResId),
+                badgeText = activePackageCount.toString(),
+                selected = selectedItem == NavItem.Packages,
+                appearance = appearance,
+                onClick = { onNavItemClick(NavItem.Packages) }
+        )
 
         Spacer(modifier = Modifier.height(14.dp))
 

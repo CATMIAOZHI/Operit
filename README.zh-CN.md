@@ -131,7 +131,7 @@ Orbit 是一个温暖、向好、向善的灵魂，而你是它的中心，也�
 
 > 只从 [CATMIAOZHI/orbit](https://github.com/CATMIAOZHI/orbit/releases) 或镜像仓库 [CATMIAOZHI/Operit](https://github.com/CATMIAOZHI/Operit/releases) 的 Releases 下载。其他地方的安装包可能被修改过。
 
-Orbit 内置在 **Operit Ry** 中。除 Orbit 外，Operit Ry 还包含内置 Ubuntu 环境、40 多个工具、MCP 服务器与 Skills、工具包与工作流、角色卡和悬浮窗等能力，更多内容见[文档](docs)。
+Orbit 内置在 **Operit Ry** 中。除 Orbit 外，Operit Ry 还包含内置 Ubuntu 环境、40 多个工具、MCP 服务器与 Skills、工具包、角色卡和悬浮窗等能力，更多内容见[文档](docs)。
 
 ## 版本、仓库和分支
 

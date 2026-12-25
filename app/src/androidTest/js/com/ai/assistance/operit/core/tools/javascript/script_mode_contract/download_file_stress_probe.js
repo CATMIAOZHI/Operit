@@ -117,7 +117,6 @@ const TYPE_FILES = [
   'tool-types.d.ts',
   'toolpkg.d.ts',
   'ui.d.ts',
-  'workflow.d.ts',
 ];
 
 const DOWNLOADS = [

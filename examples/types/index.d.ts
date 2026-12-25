@@ -113,7 +113,6 @@ import { SoftwareSettings as SoftwareSettingsType } from './software_settings';
 import { UI as UIType } from './ui';
 import { FFmpeg as FFmpegType } from './ffmpeg';
 import { Tasker as TaskerType } from './tasker';
-import { Workflow as WorkflowType } from './workflow';
 import { Chat as ChatType } from './chat';
 import { Memory as MemoryType } from './memory';
 
@@ -123,7 +122,6 @@ export { SoftwareSettings } from './software_settings';
 export { UI, UINode } from './ui';
 export { FFmpegVideoCodec, FFmpegAudioCodec, FFmpegResolution, FFmpegBitrate } from './ffmpeg';
 export { Tasker } from './tasker';
-export { Workflow } from './workflow';
 export { ToolPkg } from './toolpkg';
 export { Chat } from './chat';
 export { Memory } from './memory';
@@ -235,8 +233,6 @@ declare global {
 
     export import Tasker = TaskerType;
 
-    export import Workflow = WorkflowType;
-
     export import ToolPkg = ToolPkgType;
 
     // Global interface definitions
@@ -315,7 +311,6 @@ declare global {
         UI: typeof UIType;
         FFmpeg: typeof FFmpegType;
         Tasker: TaskerType.Runtime;
-        Workflow: WorkflowType.Runtime;
         Chat: typeof ChatType;
         Memory: typeof MemoryType;
         calc: (expression: string) => Promise<CalculationResultData>;

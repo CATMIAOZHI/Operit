@@ -131,7 +131,7 @@ Orbit is a warm soul that leans toward the good, and you are its center and its 
 
 > Only download from the Releases of [CATMIAOZHI/orbit](https://github.com/CATMIAOZHI/orbit/releases) or its mirror [CATMIAOZHI/Operit](https://github.com/CATMIAOZHI/Operit/releases). Packages from other places may have been modified.
 
-Orbit ships inside **Operit Ry**. Beyond Orbit, Operit Ry includes a built-in Ubuntu environment, 40+ tools, MCP servers and Skills, tool packages and workflows, character cards, and a floating window. See the [documentation](docs) for more.
+Orbit ships inside **Operit Ry**. Beyond Orbit, Operit Ry includes a built-in Ubuntu environment, 40+ tools, MCP servers and Skills, tool packages, character cards, and a floating window. See the [documentation](docs) for more.
 
 ## Builds, repositories and branches
 

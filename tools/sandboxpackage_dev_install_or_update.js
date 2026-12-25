@@ -36,8 +36,7 @@ const SandboxPackageDevInstaller = (function () {
     "tasker.d.ts",
     "tool-types.d.ts",
     "toolpkg.d.ts",
-    "ui.d.ts",
-    "workflow.d.ts"
+    "ui.d.ts"
   ];
   const DOWNLOADS = [
     {
