@@ -179,9 +179,6 @@
     <string name="orbit_profile_browser_open">Open browser</string>
     <string name="orbit_profile_phone_count">%1$d background app tasks</string>
     <string name="orbit_options_send_failed">Not sent. Tap again to retry</string>
-    <string name="orbit_floating_card_title">Open this card in the app</string>
-    <string name="orbit_floating_card_sub">Passwords, approvals and sign-ins don\'t work in the floating window</string>
-    <string name="orbit_floating_card_open">Open in app</string>
     <string name="orbit_pet_row">Keeps you company in the app or over other apps</string>
     <string name="orbit_options_chosen">Chosen</string>
     <string name="orbit_copy_block_copy">Copy</string>
@@ -209,13 +206,11 @@
     <string name="orbit_backup_section_data">Back up and restore</string>
     <string name="orbit_backup_section_advanced">Advanced</string>
     <string name="orbit_backup_section_help">FAQ</string>
-    <string name="orbit_floating_mic_permission">The floating window can\'t ask for the microphone. App settings are open: allow the microphone under Permissions, then try again.</string>
     <string name="orbit_attach_photo">Photos</string>
     <string name="orbit_attach_camera">Camera</string>
     <string name="orbit_attach_file">Files</string>
     <string name="orbit_attach_notifications">Alerts</string>
     <string name="orbit_attach_location">Location</string>
-    <string name="orbit_attach_region">Region</string>
     <string name="orbit_attach_quote">Quote</string>
     <string name="orbit_quote_title">Quote %1$s\'s files</string>
     <string name="orbit_quote_hint">Only the name and location go to %1$s; it reads the file when it needs to.</string>
@@ -226,7 +221,6 @@
     <string name="orbit_quote_confirm">Quote (%1$d)</string>
     <string name="orbit_quote_menu">Quote in chat</string>
     <string name="orbit_quote_files_missing">%1$d file(s) no longer exist and were not quoted</string>
-    <string name="orbit_floating_attach_note">To send photos or files, go back to Orbit\'s chat page</string>
     <string name="orbit_phone_card_title">Background screen</string>
     <string name="orbit_phone_card_summary">[Background screen: %1$s]</string>
     <string name="orbit_phone_card_working">%1$s is working in the background, not on your screen</string>

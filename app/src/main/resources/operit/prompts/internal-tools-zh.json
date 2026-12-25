@@ -1926,14 +1926,14 @@
     "tools": [
       {
         "name": "start_chat_service",
-        "description": "启动对话服务（悬浮窗）。",
+        "description": "打开语音助手、语音球、结果展示或屏幕识字。",
         "parameters": "",
         "parametersStructured": [
           {
             "name": "initial_mode",
             "type": "string",
-            "description": "指定要打开的模式：VOICE_BALL、FULLSCREEN（语音助手）、RESULT_DISPLAY 或 SCREEN_OCR。聊天悬浮窗与聊天悬浮球已暂时停用。",
-            "required": false,
+            "description": "指定要打开的模式：FULLSCREEN（语音助手）、VOICE_BALL（语音球）、RESULT_DISPLAY（结果展示）或 SCREEN_OCR（屏幕识字）",
+            "required": true,
             "default": null
           },
           {
@@ -1970,7 +1970,7 @@
       },
       {
         "name": "stop_chat_service",
-        "description": "停止对话服务（悬浮窗）。",
+        "description": "关闭语音助手、语音球等窗口。",
         "parameters": "",
         "parametersStructured": [],
         "details": "",

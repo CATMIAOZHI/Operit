@@ -1,18 +1,11 @@
 package com.ai.assistance.operit.pet
 
 import android.content.Context
-import android.content.Intent
-import com.ai.assistance.operit.data.model.toSerializable
-import android.net.Uri
-import android.provider.Settings
-import androidx.core.content.ContextCompat
-import com.ai.assistance.operit.services.FloatingChatService
 import com.ai.assistance.operit.api.chat.ChatRuntimeHolder
 import com.ai.assistance.operit.api.chat.ChatRuntimeSlot
 import com.ai.assistance.operit.data.model.ChatHistory
 import com.ai.assistance.operit.data.model.ChatKind
 import com.ai.assistance.operit.data.model.InputProcessingState
-import com.ai.assistance.operit.ui.main.MainActivity
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
@@ -106,8 +99,9 @@ class PetTasks private constructor(private val context: Context) {
                 }
         }
         scope.launch {
-            combine(PetPreferences.get(context).settings, FloatingPetEntry.mode) { settings, entry ->
-                (settings.inApp || settings.overlay || entry != FloatingPetEntryMode.NONE) && settings.isReady
+            val preferences = PetPreferences.get(context)
+            combine(preferences.enabled, preferences.settings) { on, settings ->
+                on && (settings.inApp || settings.overlay) && settings.isReady
             }.distinctUntilChanged().collectLatest { enabled ->
                     mutableTasks.value = emptyList()
                     acknowledgedRuns.value = emptyMap()
@@ -197,57 +191,6 @@ class PetTasks private constructor(private val context: Context) {
         }
     }
 
-
-    fun open(task: PetTask) {
-        context.startActivity(Intent(context, MainActivity::class.java).apply {
-            action = ACTION_OPEN_CHAT
-            putExtra(EXTRA_CHAT_ID, task.chatId)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        })
-    }
-
-    fun openFloating(task: PetTask?) {
-        val windowMode = FloatingPetEntry.mode.value
-        if (petBubbleAction(task, windowMode, FloatingPetEntry.chatId.value) == PetBubbleAction.MINIMIZE) {
-            FloatingChatService.getInstance()?.let {
-                it.minimizeToPet()
-                return
-            }
-        }
-        if (!Settings.canDrawOverlays(context)) {
-            context.startActivity(Intent(
-                Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            return
-        }
-        val slot = task?.slot ?: FloatingChatService.getInstance()?.currentChatSlot ?: ChatRuntimeSlot.MAIN
-        if (task != null) {
-            startFloatingChat(slot, task.chatId)
-            return
-        }
-        scope.launch {
-            val core = ChatRuntimeHolder.getInstance(context).getCore(slot)
-            // Nothing is selected in that runtime: stay on the last conversation the pet knew, so
-            // dismissing the only completed card still opens that conversation.
-            val currentChatId = core.currentChatId.value ?: tasks.value.lastOrNull { it.slot == slot }?.chatId
-            val current = currentChatId?.let { core.getChatMetadata(it) }
-            // The pet never opens a subagent transcript; fall back to the parent conversation.
-            startFloatingChat(
-                slot,
-                if (current?.chatKind == ChatKind.SUBAGENT.name) current.parentChatId else currentChatId,
-            )
-        }
-    }
-
-    private fun startFloatingChat(slot: ChatRuntimeSlot, chatId: String?) {
-        ContextCompat.startForegroundService(context, Intent(context, FloatingChatService::class.java).apply {
-            putExtra(FloatingChatService.EXTRA_CHAT_SLOT, slot.name)
-            putExtra(FloatingChatService.EXTRA_CHAT_ID, chatId)
-            putExtra("INITIAL_MODE", "WINDOW")
-            putExtra("COLOR_SCHEME", PetTheme.colors.toSerializable())
-        })
-    }
-
     companion object {
         const val ACTION_OPEN_CHAT = "com.ai.assistance.operit.pet.OPEN_CHAT"
         const val EXTRA_CHAT_ID = "pet_chat_id"
@@ -269,22 +212,6 @@ internal fun visiblePetTasks(tasks: List<PetTask>, acknowledgedRuns: Map<String,
 internal fun shouldAcknowledgeViewedPetTask(task: PetTask, chatId: String): Boolean =
     task.slot == ChatRuntimeSlot.MAIN && task.chatId == chatId &&
         !task.active && task.activity == PetActivity.COMPLETE
-
-/** What the bubble's one button does for the task it currently shows. */
-internal enum class PetBubbleAction { OPEN, MINIMIZE }
-
-/**
- * The bubble shows one task while the chat window shows one conversation, and the two often
- * differ once several conversations run. The button may only minimize the window it is already
- * looking at; anything else has to open the task in the bubble.
- */
-internal fun petBubbleAction(
-    task: PetTask?,
-    windowMode: FloatingPetEntryMode,
-    windowChatId: String?,
-): PetBubbleAction = if (
-    windowMode == FloatingPetEntryMode.CHAT_WINDOW && (task == null || task.chatId == windowChatId)
-) PetBubbleAction.MINIMIZE else PetBubbleAction.OPEN
 
 /** The run a conversation is currently shown as; the pet follows the window's conversation. */
 internal fun petTaskForChat(tasks: List<PetTask>, chatId: String?): PetTask? =

@@ -72,7 +72,6 @@
     <string name="chat_estimated_cost_unavailable">Estimated conversation cost: unavailable</string>
     <string name="chat_estimated_cost_loading">Estimating conversation cost…</string>
     <string name="token_stats_show_unknown_hints">Show unknown request hints</string>
-    <string name="pet_minimize_floating">Minimize floating chat</string>
     <string name="chat_title_regenerate">Regenerate title from recent conversation</string>
     <string name="chat_title_generating">Generating title…</string>
     <string name="chat_title_no_content">No conversation content available for a title</string>
@@ -140,7 +139,6 @@
     <string name="floating_send">Send</string>
     <string name="floating_release_to_cancel">Release to Cancel</string>
     <string name="floating_release_to_finish">Release to Finish</string>
-    <string name="floating_back_to_window">Back to Window Mode</string>
     <string name="floating_shrink_to_ball">Shrink to Ball</string>
     <string name="floating_edit">Edit</string>
     <string name="floating_cancel">Cancel</string>
@@ -149,20 +147,11 @@
     <string name="floating_hold_to_speak">Hold to Speak</string>
     <string name="floating_edit_your_message">Edit your message</string>
     <string name="floating_enter_or_edit_message">Enter or edit your message here...</string>
-    <string name="floating_fullscreen">Fullscreen</string>
-    <string name="floating_back_to_main">Back to Main App</string>
-    <string name="floating_minimize">Minimize</string>
     <string name="floating_close">Close</string>
-    <string name="floating_enter_your_question">Type anything</string>
-    <string name="floating_using_tool">Using tool: %1$s</string>
-    <string name="floating_processing_tool_result">Processing tool result: %1$s</string>
-    <string name="floating_error">Error: %1$s</string>
-    <string name="floating_processing">Processing...</string>
     <string name="floating_hold_microphone_to_speak">Hold the microphone below to start speaking</string>
     <string name="floating_thinking">Thinking...</string>
     <string name="floating_cannot_get_input_service">Cannot get input method service</string>
     <string name="floating_close_floating_window">Close floating window</string>
-    <string name="floating_add_attachment">Add attachment</string>
     <string name="floating_cannot_get_focus">Cannot get focus</string>
     <string name="floating_listening">Listening...</string>
     <string name="floating_hold_microphone">Hold microphone</string>
@@ -185,7 +174,6 @@
     <string name="colorpicker_select_secondary">Select secondary color</string>
     <string name="colorpicker_select_statusbar">Select status bar color</string>
     <string name="colorpicker_select_history_icon">Select history icon color</string>
-    <string name="colorpicker_select_pip_icon">Select floating window icon color</string>
     <string name="colorpicker_select_cursor_user_bubble">Select command-style user bubble color</string>
     <string name="colorpicker_select_bubble_user_bubble">Select dialog-style user bubble color</string>
     <string name="colorpicker_select_bubble_ai_bubble">Select dialog-style AI bubble color</string>
@@ -223,9 +211,7 @@
 
     <!-- Attachment Panel -->
     <string name="screen_content">Screen Content</string>
-    <string name="current_notifications">Current Notifications</string>
     <string name="current_location">Current Location</string>
-    <string name="screen_ocr_select">Capture region</string>
     
     <!-- Model Suggestion Dialog -->
     <string name="model_suggestion_title">Model Suggestion</string>
@@ -628,20 +614,7 @@
     <string name="theme_loop_on">Disable loop</string>
     <string name="theme_loop_enabled">Loop playback enabled</string>
     <string name="theme_loop_disabled">Loop playback disabled</string>
-    
-    <!-- Floating Window -->
-    <string name="floating_chat_window">Floating Chat Window</string>
-    <string name="enable_floating_mode">Enable Floating Window</string>
-    <string name="disable_floating_mode">Disable Floating Window</string>
-    <string name="overlay_permission_required">Overlay Permission Required</string>
-    <string name="overlay_permission_denied">Overlay permission denied, cannot display floating window</string>
-    <string name="close_floating_window">Close Floating Window</string>
-    
-    <!-- Microphone Permission -->
-    <string name="microphone_permission">Microphone Permission</string>
-    <string name="microphone_permission_desc">Allow the app to record audio for voice input and speech recognition</string>
-    <string name="microphone_permission_denied">Microphone permission denied, cannot enable floating window feature</string>
-    <string name="microphone_permission_floating_required">Floating window feature requires microphone permission for voice interaction</string>
+
     
     <!-- AI Tools -->
     <string name="max_mode_title">Max Mode</string>
@@ -1280,8 +1253,7 @@
     <string name="ok">OK</string>
     <string name="dialog_title_prompt">Prompt</string>
     <string name="code_editor">Code Editor</string>
-    <string name="floating_window_permission_denied">Floating window permission not granted, floating window mode closed</string>
-    <string name="floating_chat_temporarily_disabled">Floating chat is temporarily disabled</string>
+    <string name="floating_window_permission_denied">No permission to show over other apps, so the voice window was closed</string>
     <string name="select_download_source">Select Download Source</string>
     <string name="select_download_source_desc">Please select a download source suitable for your network:</string>
     <string name="select_update_method">Choose Update Method</string>
@@ -1404,15 +1376,12 @@
     <string name="permission_request_restore_with_count">Permission request minimized, %1$d awaiting approval, tap to restore</string>
     <string name="permission_request_queue_count">%1$d permission requests awaiting approval</string>
     <string name="permission_request_conversation_source">Conversation</string>
-    <string name="floating_window_attachment_note">Note: Only special attachments are supported in floating window\nTo add files or images, please open the full chat interface</string>
     <string name="ai_assistant">AI Assistant</string>
-    <string name="send_message">Send Message</string>
     <string name="chat_with_pet">Chat with Pet</string>
     <string name="loading_failed">Loading failed: %1$s</string>
     <string name="loading">Loading...</string>
     <string name="chat_scroll_older">Scroll up for earlier messages</string>
     <string name="chat_scroll_newer">Scroll down for newer messages</string>
-    <string name="floating_service_description">Display AI assistant floating window service</string>
     <string name="undo">Undo</string>
     <string name="redo">Redo</string>
     <string name="files">Files</string>
@@ -1422,7 +1391,6 @@
     <string name="complete_update_content">📋 Complete Update Content</string>
     <string name="view_release">View Release</string>
     <string name="streaming_rendering">Streaming Rendering</string>
-    <string name="microphone_permission_required_title">Microphone Permission Required</string>
     <string name="no_text_to_copy">No text to copy</string>
     <string name="switch_engine">Switch Engine</string>
     <string name="speech_recognition_instructions">1. Select recognition engine (Android Native/Sherpa-ncnn/Whisper Offline)\n2. Select recognition language (Chinese/English etc.)\n3. Click start recording button\n4. Click stop button after speaking\n5. View recognition results</string>
@@ -1691,7 +1659,6 @@
     <!-- Missing strings -->
     <string name="sherpa_k2_ncnn_init_failed">Real-time speech recognition engine initialization failed</string>
     <string name="sherpa_k2_ncnn_init_success">Real-time speech recognition engine initialization successful</string>
-    <string name="floating_chat_window_desc">Display a floating window on screen for quick access to chat functionality</string>
     <string name="rename">Rename</string>
     
     <!-- Theme Settings -->
@@ -1703,7 +1670,6 @@
     <string name="theme_background_blur_desc">Add Gaussian blur effect to background images or videos</string>
     <string name="theme_background_blur_radius">Blur Radius</string>
     <string name="theme_chat_header_history_icon_color">Chat Header History Icon Color</string>
-    <string name="theme_chat_header_pip_icon_color">Chat Header PIP Icon Color</string>
     <string name="theme_chat_header_overlay_mode">Overlay Mode</string>
     <string name="theme_chat_header_overlay_mode_desc">When enabled, transparent header will be displayed as overlay without taking up message space</string>
     <string name="theme_force_appbar_content_color">Force App Bar Content Color</string>
@@ -2374,8 +2340,6 @@
     <string name="tool_permission_instruction_title">Instructions</string>
     <string name="tool_permission_instruction_content">1. The \"Global Default Permission\" above controls the default behavior of all tools.\n2. Tools added to each group below set \"exception rules\" for that tool, which override the global default.\n3. Click the same tool in a group again, or uncheck it in the selection dialog to remove the tool\'s exception configuration and make it follow the global default again.</string>
     <string name="token_price_description">Set the RMB price per API request</string>
-    <string name="floating_chat_cancel">Cancel</string>
-    <string name="floating_chat_send">Send</string>
     <string name="floating_chat_subagent_read_only">Subagent conversations are read-only records</string>
     <string name="folder_navigator_folder">Folder</string>
     <string name="folder_navigator_all">All</string>
@@ -2633,7 +2597,6 @@
     <string name="history_fast_scroll">Fast History Scroll</string>
     <string name="history_scroll_to_top">Scroll to Top</string>
     <string name="history_scroll_to_bottom">Scroll to Bottom</string>
-    <string name="open_floating_window">Open floating window</string>
     <string name="ungrouped">Ungrouped</string>
     <string name="manage_group">Manage Group</string>
     <string name="create_subfolder">Create subfolder</string>
@@ -4758,8 +4721,8 @@
     <string name="toolreg_missing_required_param">Missing required param: %1$s</string>
     <string name="toolreg_tasker_event_triggered_result">Triggered Tasker event: %1$s</string>
     <string name="toolreg_failed_trigger_tasker_event">Failed to trigger Tasker event: %1$s</string>
-    <string name="toolreg_start_chat_service_desc">Start chat service (floating window)</string>
-    <string name="toolreg_stop_chat_service_desc">Stop chat service (floating window)</string>
+    <string name="toolreg_start_chat_service_desc">Open the voice assistant, voice ball and similar windows</string>
+    <string name="toolreg_stop_chat_service_desc">Close the voice assistant, voice ball and similar windows</string>
     <string name="toolreg_create_new_chat_desc">Create new chat</string>
     <string name="toolreg_create_new_chat_in_group_desc">Create new chat (group: %1$s)</string>
     <string name="toolreg_list_chats_desc">List all chats</string>
@@ -6039,10 +6002,6 @@
     <!-- AccessibilityWizardCard -->
     <string name="a11y_wizard_risk_acknowledgment">I understand and acknowledge the risks of other apps banning or restricting account functions due to accessibility permissions, and I accept the consequences</string>
 
-    <!-- FloatingChatService -->
-    <string name="floating_chat_window_title">AI Assistant Floating Window</string>
-    <string name="floating_chat_running_in_background">AI Assistant is running in background</string>
-
     <!-- OCRUtils -->
     <string name="ocr_cannot_read_image">Cannot read image file: %1$s</string>
     <string name="ocr_cannot_decode_bitmap_from_uri">Cannot decode Bitmap from URI</string>
@@ -6840,16 +6799,7 @@
     <string name="tool_errors_close">Close</string>
     <string name="pet_drag_animation">Sway while dragging</string>
     <string name="pet_ready_to_chat">What’s on your mind?</string>
-    <string name="pet_open_floating">Open floating chat</string>
-    <string name="floating_drag_hint">Drag title to move window</string>
-    <string name="floating_more_actions">More actions</string>
-    <string name="floating_compact">Switch to compact window</string>
-    <string name="floating_voice_mode">Voice conversation</string>
-    <string name="floating_empty_title">Start a conversation</string>
     <string name="chat_history_load_failed">Couldn’t load this conversation.</string>
-    <string name="floating_empty_body">Ask a question or attach your screen, files, and more.</string>
-    <string name="floating_resize_hint">Drag to resize window</string>
-    <string name="floating_return_to_text">Back to text chat</string>
     <string name="floating_voice_answering">Responding…</string>
     <string name="floating_voice_starting">Starting voice chat…</string>
     <string name="screen_ocr_capturing">Capturing screen…</string>
@@ -6900,11 +6850,6 @@
     <string name="model_protocol_mimo">MiMo (thinking controls and replay)</string>
     <string name="model_protocol_endpoint">API URL for This Model (Optional)</string>
     <string name="model_protocol_endpoint_desc">Leave blank to use the provider URL with the standard path adjusted for this protocol. Enter custom endpoints here.</string>
-    <string name="pet_floating_entry">Floating chat entry</string>
-    <string name="pet_entry_pet">Pet</string>
-    <string name="pet_entry_legacy">Classic ball</string>
-    <string name="pet_entry_hint">Use the selected entry when chat is minimized. The voice ball keeps its existing behavior.</string>
-    <string name="floating_collapse">Collapse floating chat</string>
     <string name="pet_acknowledge_completion">Acknowledge completion and remove from the task list</string>
     <string name="markdown_link_not_openable">This link points to a reference inside the document and cannot be opened</string>
     <string name="openai_file_omitted">File content omitted, current model does not support file processing</string>

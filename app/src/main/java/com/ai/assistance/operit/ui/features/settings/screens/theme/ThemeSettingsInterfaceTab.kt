@@ -71,7 +71,6 @@ private fun ThemeSettingsInterfaceColorPanel(
         initial = UserPreferencesManager.APP_BAR_CONTENT_COLOR_MODE_LIGHT,
     )
     val historyIconColor by preferencesManager.chatHeaderHistoryIconColor.collectAsState(initial = null)
-    val pipIconColor by preferencesManager.chatHeaderPipIconColor.collectAsState(initial = null)
     val onColorMode by preferencesManager.onColorMode.collectAsState(
         initial = UserPreferencesManager.ON_COLOR_MODE_AUTO,
     )
@@ -105,7 +104,6 @@ private fun ThemeSettingsInterfaceColorPanel(
     var forceAppBarContentColorInput by remember { mutableStateOf(forceAppBarContentColor) }
     var appBarContentColorModeInput by remember { mutableStateOf(appBarContentColorMode) }
     var historyIconColorInput by remember { mutableStateOf(historyIconColor ?: defaultHeaderIconColor) }
-    var pipIconColorInput by remember { mutableStateOf(pipIconColor ?: defaultHeaderIconColor) }
     var useCustomColorsInput by remember { mutableStateOf(useCustomColors) }
     var primaryColorInput by remember { mutableStateOf(primaryColor ?: defaultPrimaryColor) }
     var secondaryColorInput by remember { mutableStateOf(secondaryColor ?: defaultSecondaryColor) }
@@ -133,7 +131,6 @@ private fun ThemeSettingsInterfaceColorPanel(
         forceAppBarContentColor,
         appBarContentColorMode,
         historyIconColor,
-        pipIconColor,
         onColorMode,
     ) {
         useCustomColorsInput = useCustomColors
@@ -158,7 +155,6 @@ private fun ThemeSettingsInterfaceColorPanel(
         forceAppBarContentColorInput = forceAppBarContentColor
         appBarContentColorModeInput = appBarContentColorMode
         historyIconColorInput = historyIconColor ?: defaultHeaderIconColor
-        pipIconColorInput = pipIconColor ?: defaultHeaderIconColor
         onColorModeInput = onColorMode
     }
 
@@ -198,7 +194,6 @@ private fun ThemeSettingsInterfaceColorPanel(
         appBarContentColorModeInput = appBarContentColorModeInput,
         onAppBarContentColorModeInputChange = { appBarContentColorModeInput = it },
         chatHeaderHistoryIconColorInput = historyIconColorInput,
-        chatHeaderPipIconColorInput = pipIconColorInput,
         useCustomColorsInput = useCustomColorsInput,
         onUseCustomColorsInputChange = { useCustomColorsInput = it },
         primaryColorInput = primaryColorInput,
@@ -224,7 +219,6 @@ private fun ThemeSettingsInterfaceColorPanel(
             navigationDrawerBackgroundColorInput = navigationDrawerBackgroundColorInput,
             navigationDrawerAccentColorInput = navigationDrawerAccentColorInput,
             historyIconColorInput = historyIconColorInput,
-            pipIconColorInput = pipIconColorInput,
             cursorUserBubbleColorInput = MaterialTheme.colorScheme.primaryContainer.toArgb(),
             bubbleUserBubbleColorInput = MaterialTheme.colorScheme.primaryContainer.toArgb(),
             bubbleAiBubbleColorInput = MaterialTheme.colorScheme.surface.toArgb(),
@@ -238,7 +232,6 @@ private fun ThemeSettingsInterfaceColorPanel(
                 navigationDrawerBackground,
                 navigationDrawerAccent,
                 historyIcon,
-                pipIcon,
                 _,
                 _,
                 _,
@@ -254,7 +247,6 @@ private fun ThemeSettingsInterfaceColorPanel(
                     navigationDrawerBackgroundColor = navigationDrawerBackground,
                     navigationDrawerAccentColor = navigationDrawerAccent,
                     historyIconColor = historyIcon,
-                    pipIconColor = pipIcon,
                 )
             },
             onDismiss = { showColorPicker = false },
@@ -272,12 +264,11 @@ private fun saveSelectedThemeColor(
     navigationDrawerBackgroundColor: Int?,
     navigationDrawerAccentColor: Int?,
     historyIconColor: Int?,
-    pipIconColor: Int?,
 ) {
     val selectedColor =
         primaryColor ?: secondaryColor ?: statusBarColor ?: appBarColor
             ?: navigationDrawerBackgroundColor ?: navigationDrawerAccentColor
-            ?: historyIconColor ?: pipIconColor
+            ?: historyIconColor
     selectedColor?.let { shared.scope.launch { shared.preferencesManager.addRecentColor(it) } }
     shared.saveThemeSettingsWithCharacterCard {
         when (currentColorPickerMode) {
@@ -293,9 +284,6 @@ private fun saveSelectedThemeColor(
             }
             "historyIcon" -> historyIconColor?.let {
                 shared.preferencesManager.saveThemeSettings(chatHeaderHistoryIconColor = it)
-            }
-            "pipIcon" -> pipIconColor?.let {
-                shared.preferencesManager.saveThemeSettings(chatHeaderPipIconColor = it)
             }
         }
     }

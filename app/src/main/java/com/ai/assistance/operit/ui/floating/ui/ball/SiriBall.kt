@@ -212,11 +212,7 @@ fun SiriBall(
                     onDragCancel = { ballState = StateIdle },
                     onDrag = { change, dragAmount ->
                         change.consume()
-                        floatContext.onMove(
-                            dragAmount.x,
-                            dragAmount.y,
-                            floatContext.windowScale
-                        )
+                        floatContext.onMove(dragAmount.x, dragAmount.y)
                     }
                 )
             }

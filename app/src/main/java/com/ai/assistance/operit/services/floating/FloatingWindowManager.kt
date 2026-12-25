@@ -1,7 +1,5 @@
 package com.ai.assistance.operit.services.floating
 
-import android.animation.ValueAnimator
-import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.PixelFormat
 import android.os.Build
@@ -10,7 +8,6 @@ import android.os.Looper
 import com.ai.assistance.operit.util.AppLogger
 import com.ai.assistance.operit.util.disableMoveAnimation
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
@@ -22,7 +19,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,26 +46,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.lifecycleScope
-import androidx.core.content.ContextCompat
 import com.ai.assistance.operit.pet.FloatingPetEntry
 import com.ai.assistance.operit.pet.FloatingPetEntryMode
-import com.ai.assistance.operit.pet.PetCompanionService
-import com.ai.assistance.operit.pet.PetPreferences
-import com.ai.assistance.operit.pet.isReady
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.launch
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.setViewTreeLifecycleOwner
@@ -99,9 +86,6 @@ interface FloatingWindowCallback {
     fun onClose()
     fun onSendMessage(target: FloatingComposerTarget, message: String, promptType: PromptFunctionType,
                       onResult: FloatingSendResult): Boolean
-    fun onCancelMessage()
-    fun onAttachmentRequest(target: FloatingComposerTarget, request: String)
-    fun onRemoveAttachment(target: FloatingComposerTarget, filePath: String)
     fun getMessages(): List<ChatMessage>
     fun getAttachments(): List<AttachmentInfo>
     fun saveState()
@@ -123,31 +107,12 @@ class FloatingWindowManager(
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var composeView: ComposeView? = null
     private var statusIndicatorView: ComposeView? = null
-    private var focusDismissView: View? = null
     private var isViewAdded = false
     private var isIndicatorAdded = false
-    private var sizeAnimator: ValueAnimator? = null
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private var pendingImeFocusRunnable: Runnable? = null
-    private data class WindowResize(
-        val width: androidx.compose.ui.unit.Dp,
-        val height: androidx.compose.ui.unit.Dp,
-        val anchorRight: Boolean,
-    )
-    private var pendingWindowSize: WindowResize? = null
-    private val resizeFrame = Runnable { applyPendingWindowSize() }
-    private var focusDismissOverlayRequested: Boolean = false
     private var windowDisplayEnabled by mutableStateOf(true)
     private var windowPersistentHidden by mutableStateOf(false)
     private var indicatorDisplayEnabled: Boolean = true
     private var indicatorPersistentEnabled: Boolean = false
-
-    private val petPreferences = PetPreferences.get(context)
-    private val entryObserver = lifecycleOwner.lifecycleScope.launch {
-        combine(petPreferences.usePetEntry, petPreferences.settings, petPreferences.enabled) { _, _, _ -> Unit }.collect {
-            if (isViewAdded) refreshWindowAndIndicatorVisibility()
-        }
-    }
 
     private fun cancelFocusBeforeExit() {
         val view = composeView ?: return
@@ -164,10 +129,6 @@ class FloatingWindowManager(
             params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
             params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
         }
-        pendingImeFocusRunnable?.let { mainHandler.removeCallbacks(it) }
-        pendingImeFocusRunnable = null
-        focusDismissOverlayRequested = false
-        setFocusDismissOverlayEnabled(false)
     }
 
     fun prepareForExit() {
@@ -176,28 +137,20 @@ class FloatingWindowManager(
 
     companion object {
         private const val FULLSCREEN_BLUR_RADIUS_DP = 48
-        private const val IME_FOCUS_DELAY_MS = 200L
-        private const val IME_FOCUS_RETRY_DELAY_MS = 50L
-        private const val MAX_IME_FOCUS_RETRIES = 4
     }
 
-    private fun resolveSoftInputModeForMode(mode: FloatingMode): Int {
-        return when (mode) {
-            FloatingMode.FULLSCREEN, FloatingMode.WINDOW -> WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-            else -> WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
-        }
-    }
+    private fun resolveSoftInputModeForMode(mode: FloatingMode): Int =
+        if (mode == FloatingMode.FULLSCREEN) WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        else WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
 
-    @SuppressLint("ClickableViewAccessibility")
     fun show(): Boolean {
         if (isViewAdded) {
             AppLogger.d(TAG, "Floating view already added")
             return true
         }
+        val mode = state.currentMode.value ?: return false
 
         try {
-            ensureFocusDismissView()
-
             composeView =
                     ComposeView(context).apply {
                         visibility = View.GONE
@@ -205,9 +158,6 @@ class FloatingWindowManager(
                         setViewTreeViewModelStoreOwner(viewModelStoreOwner)
                         setViewTreeSavedStateRegistryOwner(savedStateRegistryOwner)
 
-                        viewTreeObserver.addOnGlobalLayoutListener {
-                            fitWindowHeightAboveIme(this)
-                        }
                         setContent {
                             FloatingWindowTheme(
                                     followAppTheme = true,
@@ -217,7 +167,7 @@ class FloatingWindowManager(
                         }
                     }
 
-            val params = createLayoutParams()
+            val params = createLayoutParams(mode)
             windowManager.addView(composeView, params)
             isViewAdded = true
             refreshWindowAndIndicatorVisibility()
@@ -230,10 +180,8 @@ class FloatingWindowManager(
     }
 
     fun destroy() {
-        entryObserver.cancel()
         FloatingPetEntry.mode.value = FloatingPetEntryMode.NONE
         FloatingPetEntry.chatId.value = null
-        finishWindowResize()
         hideStatusIndicator()
         if (isViewAdded) {
             composeView?.let {
@@ -247,108 +195,33 @@ class FloatingWindowManager(
                 isViewAdded = false
             }
         }
-
-        focusDismissView?.let {
-            try {
-                windowManager.removeView(it)
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "Error removing focus dismiss view", e)
-            }
-        }
-        focusDismissView = null
-    }
-
-    private fun ensureFocusDismissView() {
-        if (focusDismissView != null) return
-
-        val dismissView = View(context).apply {
-            setBackgroundColor(android.graphics.Color.TRANSPARENT)
-            visibility = View.GONE
-            isClickable = true
-            setOnTouchListener { _, event ->
-                if (event.action == MotionEvent.ACTION_DOWN) {
-                    AppLogger.d(
-                        TAG,
-                        "Focus dismiss overlay tapped: x=${event.rawX}, y=${event.rawY}, mode=${state.currentMode.value}"
-                    )
-                    this@FloatingWindowManager.setFocusable(false)
-                }
-                true
-            }
-        }
-
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-        }
-
-        try {
-            windowManager.addView(dismissView, params)
-            focusDismissView = dismissView
-        } catch (e: Exception) {
-            AppLogger.e(TAG, "Error creating focus dismiss view", e)
-        }
-    }
-
-    private fun setFocusDismissOverlayEnabled(enabled: Boolean) {
-        val view = focusDismissView ?: return
-        val canShow =
-            enabled &&
-                state.currentMode.value == FloatingMode.WINDOW &&
-                !windowPersistentHidden &&
-                windowDisplayEnabled
-        view.visibility = if (canShow) View.VISIBLE else View.GONE
     }
 
     @Composable
     private fun FloatingChatUi() {
+        val mode = state.currentMode.value ?: return
         CompositionLocalProvider(
             LocalBackgroundPlaybackEnabled provides (!windowPersistentHidden && windowDisplayEnabled)
         ) {
         FloatingChatWindow(
                 messages = callback.getMessages(),
-                width = state.windowWidth.value,
-                height = state.windowHeight.value,
-                windowScale = state.windowScale.value,
-                onScaleChange = { newScale ->
-                    state.windowScale.value = newScale.coerceIn(0.5f, 1.0f)
-                    updateWindowSizeInLayoutParams()
-                    callback.saveState()
-                },
                 onClose = {
                     cancelFocusBeforeExit()
                     callback.onClose()
                 },
-                onResize = { newWidth, newHeight, anchorRight ->
-                    queueWindowResize(newWidth, newHeight, anchorRight)
-                },
-                currentMode = state.currentMode.value,
+                currentMode = mode,
                 previousMode = state.previousMode,
                 ballSize = state.ballSize.value,
                 onModeChange = { newMode -> switchMode(newMode) },
-                onMove = { dx, dy, scale -> onMove(dx, dy, scale) },
-                saveWindowState = { finishWindowResize(); callback.saveState() },
+                onMove = ::moveBall,
+                saveWindowState = { callback.saveState() },
                 onSendMessage = callback::onSendMessage,
-                onCancelMessage = { callback.onCancelMessage() },
-                onInputFocusRequest = { setFocusable(it) },
                 attachments = callback.getAttachments(),
-                onAttachmentRequest = callback::onAttachmentRequest,
-                onRemoveAttachment = callback::onRemoveAttachment,
                 chatService = context as? FloatingChatService,
                 windowState = state,
                 inputProcessingState = callback.getInputProcessingState()
         )
         }
-    }
-
-
-    fun minimizeToPet() {
-        switchMode(FloatingMode.BALL)
     }
 
     fun setFloatingWindowVisible(visible: Boolean) {
@@ -379,48 +252,19 @@ class FloatingWindowManager(
         val currentMode = state.currentMode.value
         val view = composeView
 
-        val entryRequested = isViewAdded && !windowPersistentHidden && windowDisplayEnabled
-        val petEntryDisabled = currentMode == FloatingMode.BALL &&
-            petPreferences.usePetEntry.value && petPreferences.settings.value.isReady && !petPreferences.enabled.value
-        var usePet = entryRequested && currentMode == FloatingMode.BALL &&
-            petPreferences.enabled.value && petPreferences.usePetEntry.value && petPreferences.settings.value.isReady
-        if (usePet && FloatingPetEntry.mode.value != FloatingPetEntryMode.PET) {
-            try {
-                // Set the state before starting the service so its first reconcile keeps it alive.
-                FloatingPetEntry.mode.value = FloatingPetEntryMode.PET
-                ContextCompat.startForegroundService(context, android.content.Intent(context, PetCompanionService::class.java))
-            } catch (error: RuntimeException) {
-                AppLogger.e(TAG, "Unable to show pet entry", error)
-                usePet = false
-            }
-        }
+        val windowVisible = isViewAdded && !windowPersistentHidden && windowDisplayEnabled
         FloatingPetEntry.mode.value = when {
             !isViewAdded -> FloatingPetEntryMode.NONE
-            !entryRequested -> FloatingPetEntryMode.HIDDEN
-            petEntryDisabled -> FloatingPetEntryMode.PET_DISABLED
-            usePet -> FloatingPetEntryMode.PET
-            currentMode == FloatingMode.BALL || currentMode == FloatingMode.VOICE_BALL -> FloatingPetEntryMode.LEGACY_BALL
-            else -> FloatingPetEntryMode.CHAT_WINDOW
+            !windowVisible -> FloatingPetEntryMode.HIDDEN
+            currentMode == FloatingMode.VOICE_BALL -> FloatingPetEntryMode.VOICE_BALL
+            else -> FloatingPetEntryMode.NONE
         }
-        val windowVisible = entryRequested && !usePet && !petEntryDisabled
         AIForegroundService.setWakeListeningSuspendedForFloatingFullscreen(
             context.applicationContext,
             windowVisible && (currentMode == FloatingMode.FULLSCREEN || currentMode == FloatingMode.SCREEN_OCR),
         )
 
         view?.let { v ->
-            if (usePet || petEntryDisabled) {
-                // GONE does not dispose Compose, and a GONE window is never measured again: the
-                // conversation keeps recomposing while its nodes can no longer be placed, so a
-                // pending focus/scroll bring-into-view job can throw
-                // "Expected BringIntoViewRequester to not be used before parents are placed".
-                // Cancel those jobs before hiding and resizing the unplaced parent.
-                // Scope: the ball-entry hides are the ones that also resize the window to the ball
-                // in the same frame. The AI-tool hides (windowDisplayEnabled / windowPersistentHidden)
-                // keep the composition, since they restore the same window and size; should they ever
-                // hit the same assertion, FloatingChatService's crash-handler whitelist catches it.
-                v.disposeComposition()
-            }
             v.visibility = if (windowVisible) View.VISIBLE else View.GONE
             if (windowVisible) {
                 updateViewLayout { params ->
@@ -429,13 +273,10 @@ class FloatingWindowManager(
             }
         }
 
-        setFocusDismissOverlayEnabled(focusDismissOverlayRequested)
-
         val indicatorShouldShow = when {
             !indicatorDisplayEnabled && !indicatorPersistentEnabled -> false
             indicatorPersistentEnabled -> true
-            else -> !windowVisible && !usePet &&
-                    (currentMode == FloatingMode.FULLSCREEN || currentMode == FloatingMode.WINDOW)
+            else -> !windowVisible && currentMode == FloatingMode.FULLSCREEN
         }
 
         if (indicatorShouldShow) {
@@ -570,7 +411,7 @@ class FloatingWindowManager(
         RainbowBorderOverlay()
     }
 
-    private fun createLayoutParams(): WindowManager.LayoutParams {
+    private fun createLayoutParams(mode: FloatingMode): WindowManager.LayoutParams {
         val displayMetrics = context.resources.displayMetrics
         val screenWidth = displayMetrics.widthPixels
         val screenHeight = displayMetrics.heightPixels
@@ -589,7 +430,7 @@ class FloatingWindowManager(
         // Disable system move animations to allow custom animations to take full control
         params.disableMoveAnimation()
 
-        when (state.currentMode.value) {
+        when (mode) {
             FloatingMode.FULLSCREEN, FloatingMode.SCREEN_OCR -> {
                 params.width = WindowManager.LayoutParams.MATCH_PARENT
                 params.height = WindowManager.LayoutParams.MATCH_PARENT
@@ -599,7 +440,7 @@ class FloatingWindowManager(
                 state.x = 0
                 state.y = 0
             }
-            FloatingMode.BALL, FloatingMode.VOICE_BALL -> {
+            FloatingMode.VOICE_BALL -> {
                 val ballSizeInPx = (state.ballSize.value.value * density).toInt()
                 params.width = ballSizeInPx
                 params.height = ballSizeInPx
@@ -616,29 +457,6 @@ class FloatingWindowManager(
                         )
                 state.y = state.y.coerceIn(safeMargin, screenHeight - minVisible - safeMargin)
             }
-            FloatingMode.WINDOW -> {
-                val scale = state.windowScale.value
-                val windowWidthDp = state.windowWidth.value
-                val windowHeightDp = state.windowHeight.value
-                params.width = (windowWidthDp.value * density * scale).toInt()
-                params.height = (windowHeightDp.value * density * scale).toInt()
-                params.flags =
-                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-
-                val minVisibleWidth = (params.width * 2 / 3)
-                val safeMargin = (20 * density).toInt()
-                state.x =
-                        state.x.coerceIn(
-                                -(params.width - minVisibleWidth) + safeMargin,
-                                screenWidth - minVisibleWidth - safeMargin
-                        )
-                state.y =
-                        state.y.coerceIn(
-                                safeMargin,
-                                screenHeight - (params.height / 2) - safeMargin
-                        )
-            }
             FloatingMode.RESULT_DISPLAY -> {
                 params.width = WindowManager.LayoutParams.WRAP_CONTENT
                 params.height = WindowManager.LayoutParams.WRAP_CONTENT
@@ -654,18 +472,16 @@ class FloatingWindowManager(
             }
         }
 
-        params.softInputMode = resolveSoftInputModeForMode(state.currentMode.value)
+        params.softInputMode = resolveSoftInputModeForMode(mode)
         params.x = state.x
         params.y = state.y
         applyFullscreenOverlayWindowPolicy(
             params,
-            state.currentMode.value == FloatingMode.FULLSCREEN ||
-                state.currentMode.value == FloatingMode.SCREEN_OCR
+            mode == FloatingMode.FULLSCREEN ||
+                mode == FloatingMode.SCREEN_OCR
         )
 
-        applyFullscreenBlur(params, state.currentMode.value == FloatingMode.FULLSCREEN)
-
-        state.isAtEdge.value = isAtEdge(params.x, params.width)
+        applyFullscreenBlur(params, mode == FloatingMode.FULLSCREEN)
 
         return params
     }
@@ -674,7 +490,7 @@ class FloatingWindowManager(
         params: WindowManager.LayoutParams,
         enabled: Boolean
     ) {
-        val conversation = state.currentMode.value == FloatingMode.WINDOW || state.currentMode.value == FloatingMode.FULLSCREEN
+        val conversation = state.currentMode.value == FloatingMode.FULLSCREEN
         if (conversation) {
             // Fit the actual overlay to system bars and IME once. Compose must not subtract
             // the same overlay insets again (on-device this collapsed the entire composer).
@@ -724,82 +540,6 @@ class FloatingWindowManager(
         state.fullscreenSystemBlurActive.value = enabled && crossWindowBlurEnabled
     }
 
-    private fun isAtEdge(x: Int, width: Int): Boolean {
-        val screenWidth = context.resources.displayMetrics.widthPixels
-        // A small tolerance to account for rounding errors or slight offsets
-        val tolerance = 5 
-        return x <= tolerance || x >= screenWidth - width - tolerance
-    }
-
-    private fun fitWindowHeightAboveIme(view: View) {
-        if (state.currentMode.value != FloatingMode.WINDOW || state.isTransitioning) return
-        val params = view.layoutParams as? WindowManager.LayoutParams ?: return
-        val preferredHeight = (state.windowHeight.value.value *
-            context.resources.displayMetrics.density * state.windowScale.value).toInt()
-        val imeVisible = androidx.core.view.ViewCompat.getRootWindowInsets(view)
-            ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
-        val visibleFrame = android.graphics.Rect()
-        view.getWindowVisibleDisplayFrame(visibleFrame)
-        // A fixed-size overlay can be clipped by WM's IME fitting without remeasuring its
-        // content. Resize the actual host temporarily, leaving the saved window size intact.
-        val height = if (imeVisible && !visibleFrame.isEmpty) {
-            minOf(preferredHeight, visibleFrame.height())
-        } else preferredHeight
-        if (params.height != height) {
-            params.height = height
-            windowManager.updateViewLayout(view, params)
-        }
-    }
-
-    private fun queueWindowResize(
-        width: androidx.compose.ui.unit.Dp,
-        height: androidx.compose.ui.unit.Dp,
-        anchorRight: Boolean,
-    ) {
-        val view = composeView ?: return
-        if (pendingWindowSize == null) view.postOnAnimation(resizeFrame)
-        pendingWindowSize = WindowResize(width, height, anchorRight)
-    }
-
-    private fun applyPendingWindowSize() {
-        val size = pendingWindowSize ?: return
-        pendingWindowSize = null
-        if (state.windowWidth.value == size.width && state.windowHeight.value == size.height) return
-        state.windowWidth.value = size.width
-        state.windowHeight.value = size.height
-        updateWindowSizeInLayoutParams(anchorRight = size.anchorRight)
-    }
-
-    private fun finishWindowResize() {
-        composeView?.removeCallbacks(resizeFrame)
-        applyPendingWindowSize()
-    }
-
-    private fun updateWindowSizeInLayoutParams(anchorRight: Boolean = false) {
-        updateViewLayout { params ->
-            val oldWidth = params.width
-            val density = context.resources.displayMetrics.density
-            val scale = state.windowScale.value
-            val widthDp = state.windowWidth.value
-            val heightDp = state.windowHeight.value
-            params.width = (widthDp.value * density * scale).toInt()
-            if (anchorRight) {
-                // Move the left edge with the size update in the same WM frame.
-                params.x += oldWidth - params.width
-                state.x = params.x
-            }
-            val preferredHeight = (heightDp.value * density * scale).toInt()
-            val view = composeView
-            val visibleFrame = android.graphics.Rect()
-            view?.getWindowVisibleDisplayFrame(visibleFrame)
-            val imeVisible = view != null && androidx.core.view.ViewCompat.getRootWindowInsets(view)
-                ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
-            params.height = if (state.currentMode.value == FloatingMode.WINDOW && imeVisible && !visibleFrame.isEmpty) {
-                minOf(preferredHeight, visibleFrame.height())
-            } else preferredHeight
-        }
-    }
-
     private fun updateViewLayout(configure: (WindowManager.LayoutParams) -> Unit = {}) {
         composeView?.let { view ->
             val params = view.layoutParams as WindowManager.LayoutParams
@@ -824,15 +564,10 @@ class FloatingWindowManager(
     }
 
     fun switchMode(newMode: FloatingMode) {
-        if (!newMode.available) {
-            android.widget.Toast.makeText(context, R.string.floating_chat_temporarily_disabled, android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
         if (state.isTransitioning || state.currentMode.value == newMode) return
-        finishWindowResize()
         state.isTransitioning = true
 
-        if (newMode == FloatingMode.BALL || newMode == FloatingMode.VOICE_BALL) {
+        if (newMode == FloatingMode.VOICE_BALL) {
             cancelFocusBeforeExit()
         }
 
@@ -840,9 +575,6 @@ class FloatingWindowManager(
             state.currentMode.value == FloatingMode.FULLSCREEN ||
                 state.currentMode.value == FloatingMode.SCREEN_OCR
         val willFullscreen = newMode == FloatingMode.FULLSCREEN || newMode == FloatingMode.SCREEN_OCR
-
-        // 取消之前的动画
-        sizeAnimator?.cancel()
 
         val view = composeView ?: return
         val currentParams = view.layoutParams as WindowManager.LayoutParams
@@ -864,38 +596,12 @@ class FloatingWindowManager(
 
         // Logic for leaving a mode
         state.previousMode = state.currentMode.value
-        when (state.currentMode.value) {
-            FloatingMode.BALL, FloatingMode.VOICE_BALL -> {
-                state.lastBallPositionX = currentParams.x
-                state.lastBallPositionY = currentParams.y
-            }
-            FloatingMode.WINDOW -> {
-                state.lastWindowPositionX = currentParams.x
-                state.lastWindowPositionY = currentParams.y
-                state.lastWindowScale = state.windowScale.value
-            }
-            FloatingMode.FULLSCREEN -> {
-                // Leaving fullscreen, no special state to save
-            }
-            FloatingMode.SCREEN_OCR -> {
-                // Leaving screen ocr, no special state to save
-            }
-            FloatingMode.RESULT_DISPLAY -> {
-                // Leaving result display, no special state to save
-            }
+        if (state.currentMode.value == FloatingMode.VOICE_BALL) {
+            state.lastBallPositionX = currentParams.x
+            state.lastBallPositionY = currentParams.y
         }
 
-        val petTransition = FloatingPetEntry.mode.value == FloatingPetEntryMode.PET ||
-            (newMode == FloatingMode.BALL && petPreferences.usePetEntry.value && petPreferences.settings.value.isReady)
-        state.petModeTransition.value = petTransition
         state.setMode(newMode)
-        if (newMode == FloatingMode.BALL && petTransition) refreshWindowAndIndicatorVisibility()
-        if (newMode != FloatingMode.WINDOW) {
-            pendingImeFocusRunnable?.let { mainHandler.removeCallbacks(it) }
-            pendingImeFocusRunnable = null
-            focusDismissOverlayRequested = false
-            setFocusDismissOverlayEnabled(false)
-        }
         callback.saveState()
 
         if (wasFullscreen != willFullscreen) {
@@ -920,7 +626,7 @@ class FloatingWindowManager(
         )
 
         val target = when (newMode) {
-                FloatingMode.BALL, FloatingMode.VOICE_BALL -> {
+                FloatingMode.VOICE_BALL -> {
                 val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
                     val ballSizeInPx = (state.ballSize.value.value * density).toInt()
@@ -962,47 +668,6 @@ class FloatingWindowManager(
                     "Ball target after coerce: finalPos=($finalX,$finalY)")
                 TargetParams(ballSizeInPx, ballSizeInPx, finalX, finalY, flags)
                 }
-                FloatingMode.WINDOW -> {
-                val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-                val width = (state.windowWidth.value.value * density * state.lastWindowScale).toInt()
-                val height = (state.windowHeight.value.value * density * state.lastWindowScale).toInt()
-                
-                val isFromBall = state.previousMode == FloatingMode.BALL || 
-                                state.previousMode == FloatingMode.VOICE_BALL
-
-                val (tempX, tempY) = if (isFromBall) {
-                                calculateCenteredPosition(
-                        startX, startY, startWidth, startHeight,
-                        width, height
-                    )
-                    } else {
-                    Pair(state.lastWindowPositionX, state.lastWindowPositionY)
-                    }
-                    state.windowScale.value = state.lastWindowScale
-
-                    // Coerce position to be within screen bounds for window mode
-                val finalX: Int
-                val finalY: Int
-                
-                if (isFromBall) {
-                    // Limit strictly within screen when expanding from ball
-                    val maxX = (screenWidth - width).coerceAtLeast(0)
-                    val maxY = (screenHeight - height).coerceAtLeast(0)
-                    finalX = tempX.coerceIn(0, maxX)
-                    finalY = tempY.coerceIn(0, maxY)
-                } else {
-                    val minVisibleWidth = (width * 2 / 3)
-                    val minVisibleHeight = (height * 2 / 3)
-                    finalX = tempX.coerceIn(
-                        -(width - minVisibleWidth),
-                        screenWidth - minVisibleWidth / 2
-                    )
-                    finalY = tempY.coerceIn(0, screenHeight - minVisibleHeight)
-                }
-                
-                TargetParams(width, height, finalX, finalY, flags)
-            }
             FloatingMode.FULLSCREEN, FloatingMode.SCREEN_OCR -> {
                 val flags =
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -1049,16 +714,12 @@ class FloatingWindowManager(
         }
 
         // 判断是否在球模式和其他模式之间切换
-        val isBallTransition = (state.previousMode == FloatingMode.BALL || 
-                                state.previousMode == FloatingMode.VOICE_BALL) ||
-                               (newMode == FloatingMode.BALL || newMode == FloatingMode.VOICE_BALL)
-        
-        if (isBallTransition && !petTransition) {
+        val isToBall = newMode == FloatingMode.VOICE_BALL
+        val isFromBall = state.previousMode == FloatingMode.VOICE_BALL
+
+        if (isToBall || isFromBall) {
             // 球模式切换：需要与 Compose AnimatedContent 动画同步
-            val isToBall = newMode == FloatingMode.BALL || newMode == FloatingMode.VOICE_BALL
-            val isFromBall = state.previousMode == FloatingMode.BALL || state.previousMode == FloatingMode.VOICE_BALL
-            
-            if (isToBall && !isFromBall) {
+            if (isToBall) {
                 // 其他模式 -> 球模式
                 // AnimatedContent: 旧内容在 150ms 内 fadeOut + scaleOut，新内容延迟 150ms 后用 350ms fadeIn + scaleIn
                 // 策略：延迟 150ms 后再改变窗口物理尺寸，这样旧内容先消失，然后窗口变小，球再出现
@@ -1080,7 +741,7 @@ class FloatingWindowManager(
                     }
                 }, 150) // 与 fadeOut/scaleOut 的时长匹配
                 
-            } else if (isFromBall && !isToBall) {
+            } else {
                 // 球模式 -> 其他模式：触发淡出动画，球平滑消失
                 // 1. 触发淡出动画（100ms）
                 state.ballExploding.value = true
@@ -1106,31 +767,14 @@ class FloatingWindowManager(
                     // 重置淡出状态
                     state.ballExploding.value = false
                 }, 100) // 与淡出动画时长匹配
-            } else {
-                // 球模式之间切换：立即更新窗口尺寸
-                updateViewLayout { params ->
-                    params.width = target.width
-                    params.height = target.height
-                    params.x = target.x
-                    params.y = target.y
-                    params.flags = target.flags
-                    params.gravity = target.gravity
-                    params.softInputMode = resolveSoftInputModeForMode(newMode)
-                    applyFullscreenOverlayWindowPolicy(params, willFullscreen)
-                    applyFullscreenBlur(params, target.blurEnabled)
-                    
-                    // Sync state with params
-                    state.x = params.x
-                    state.y = params.y
-                }
             }
-            
+
             // 延迟标记过渡完成，与 AnimatedContent 动画时长匹配
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                 state.isTransitioning = false
             }, 500) // 匹配 AnimatedContent 的最长动画时长
         } else {
-            // 非球模式切换（如窗口↔全屏）：立即改变窗口尺寸
+            // 非球模式切换（如全屏↔识屏）：立即改变窗口尺寸
             updateViewLayout { params ->
                 params.width = target.width
                 params.height = target.height
@@ -1153,196 +797,17 @@ class FloatingWindowManager(
         refreshWindowAndIndicatorVisibility()
     }
 
-    private fun onMove(dx: Float, dy: Float, scale: Float) {
-        if (state.currentMode.value == FloatingMode.FULLSCREEN) return // Disable move in fullscreen
-
+    private fun moveBall(dx: Float, dy: Float) {
+        if (state.currentMode.value != FloatingMode.VOICE_BALL) return
         updateViewLayout { params ->
             val displayMetrics = context.resources.displayMetrics
-            val screenWidth = displayMetrics.widthPixels
-            val screenHeight = displayMetrics.heightPixels
-            val density = displayMetrics.density
-
-            state.windowScale.value = scale
-
-            val sensitivity =
-                    if (state.currentMode.value == FloatingMode.BALL ||
-                                    state.currentMode.value == FloatingMode.VOICE_BALL
-                    )
-                            1.0f
-                    else scale
-            params.x += (dx * sensitivity).toInt()
-            params.y += (dy * sensitivity).toInt()
-
-            if (state.currentMode.value == FloatingMode.BALL ||
-                            state.currentMode.value == FloatingMode.VOICE_BALL
-            ) {
-                val ballSize = (state.ballSize.value.value * density).toInt()
-                val minVisible = ballSize / 2
-                params.x = params.x.coerceIn(-ballSize + minVisible, screenWidth - minVisible)
-                params.y = params.y.coerceIn(0, screenHeight - minVisible)
-            } else {
-                val windowWidth = (state.windowWidth.value.value * density * scale).toInt()
-                val windowHeight = (state.windowHeight.value.value * density * scale).toInt()
-                val minVisibleWidth = (windowWidth * 2 / 3)
-                val minVisibleHeight = (windowHeight * 2 / 3)
-                params.x =
-                        params.x.coerceIn(
-                                -(windowWidth - minVisibleWidth),
-                                screenWidth - minVisibleWidth / 2
-                        )
-                params.y = params.y.coerceIn(0, screenHeight - minVisibleHeight)
-            }
+            val ballSize = (state.ballSize.value.value * displayMetrics.density).toInt()
+            val minVisible = ballSize / 2
+            params.x = (params.x + dx.toInt()).coerceIn(-ballSize + minVisible, displayMetrics.widthPixels - minVisible)
+            params.y = (params.y + dy.toInt()).coerceIn(0, displayMetrics.heightPixels - minVisible)
             state.x = params.x
             state.y = params.y
         }
-    }
-
-    private fun setFocusable(needsFocus: Boolean) {
-        val view = composeView ?: return
-        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        AppLogger.d(TAG, "setFocusable(needsFocus=$needsFocus, mode=${state.currentMode.value})")
-
-        if (needsFocus) {
-            pendingImeFocusRunnable?.let { mainHandler.removeCallbacks(it) }
-            pendingImeFocusRunnable = null
-            focusDismissOverlayRequested = true
-            setFocusDismissOverlayEnabled(true)
-
-            // Step 1: 更新窗口参数使其可获取焦点
-            updateViewLayout { params ->
-                params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
-
-                // Keep background tappable while IME is active.
-                if (state.currentMode.value == FloatingMode.WINDOW) {
-                    params.flags =
-                            params.flags or
-                                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                                    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-                }
-
-                @Suppress("DEPRECATION")
-                params.softInputMode = resolveSoftInputModeForMode(state.currentMode.value)
-            }
-
-            // Step 2: 等待Compose真正建立输入焦点后再显示键盘
-            // 这里不能直接依赖固定延迟，否则在焦点宿主尚未准备好时会触发IMM空指针
-            scheduleImeShow(view, imm)
-        } else {
-            pendingImeFocusRunnable?.let { mainHandler.removeCallbacks(it) }
-            pendingImeFocusRunnable = null
-            focusDismissOverlayRequested = false
-            setFocusDismissOverlayEnabled(false)
-
-            // Step 1: 立即清理悬浮窗焦点并隐藏键盘，避免阻塞外部输入框抢焦点
-            try {
-                view.findFocus()?.clearFocus()
-            } catch (_: Exception) {
-            }
-            try {
-                view.clearFocus()
-            } catch (_: Exception) {
-            }
-            imm.hideSoftInputFromWindow(view.windowToken, 0)
-
-            // Step 2: 立即恢复窗口不可聚焦状态（全屏模式除外）
-            updateViewLayout { params ->
-                if (state.currentMode.value != FloatingMode.FULLSCREEN && state.currentMode.value != FloatingMode.SCREEN_OCR) {
-                    params.flags =
-                            params.flags or
-                                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                    params.flags =
-                            params.flags and
-                                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL.inv()
-                    params.flags =
-                            params.flags and
-                                    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH.inv()
-                }
-                params.softInputMode = resolveSoftInputModeForMode(state.currentMode.value)
-            }
-            val lp = view.layoutParams as? WindowManager.LayoutParams
-            AppLogger.d(
-                TAG,
-                "setFocusable(false) applied: hasFocus=${view.hasFocus()}, findFocus=${view.findFocus() != null}, flags=${lp?.flags}"
-            )
-        }
-    }
-
-    private fun scheduleImeShow(
-        rootView: View,
-        imm: InputMethodManager,
-        retryCount: Int = 0,
-        delayMillis: Long = IME_FOCUS_DELAY_MS
-    ) {
-        lateinit var imeRunnable: Runnable
-        imeRunnable = Runnable {
-            if (pendingImeFocusRunnable !== imeRunnable) return@Runnable
-
-            if (composeView !== rootView || !isViewAdded) {
-                pendingImeFocusRunnable = null
-                AppLogger.d(TAG, "Skip IME request: floating view is no longer active.")
-                return@Runnable
-            }
-
-            if (!rootView.isAttachedToWindow || rootView.windowToken == null) {
-                if (retryCount >= MAX_IME_FOCUS_RETRIES) {
-                    pendingImeFocusRunnable = null
-                    AppLogger.w(
-                        TAG,
-                        "Skip IME request: floating view is still not attached after $MAX_IME_FOCUS_RETRIES retries."
-                    )
-                    return@Runnable
-                }
-
-                AppLogger.d(
-                    TAG,
-                    "Floating view not attached yet, retry=${retryCount + 1}/$MAX_IME_FOCUS_RETRIES"
-                )
-                scheduleImeShow(
-                    rootView = rootView,
-                    imm = imm,
-                    retryCount = retryCount + 1,
-                    delayMillis = IME_FOCUS_RETRY_DELAY_MS
-                )
-                return@Runnable
-            }
-
-            rootView.requestFocus()
-
-            val imeHost =
-                rootView.findFocus()?.takeIf {
-                    it.isAttachedToWindow && it.windowToken != null && it.onCheckIsTextEditor()
-                }
-
-            if (imeHost == null) {
-                if (retryCount >= MAX_IME_FOCUS_RETRIES) {
-                    pendingImeFocusRunnable = null
-                    AppLogger.w(
-                        TAG,
-                        "Skip IME request: no focused host after $MAX_IME_FOCUS_RETRIES retries."
-                    )
-                    return@Runnable
-                }
-
-                AppLogger.d(
-                    TAG,
-                    "IME host not ready, retry=${retryCount + 1}/$MAX_IME_FOCUS_RETRIES"
-                )
-                scheduleImeShow(
-                    rootView = rootView,
-                    imm = imm,
-                    retryCount = retryCount + 1,
-                    delayMillis = IME_FOCUS_RETRY_DELAY_MS
-                )
-                return@Runnable
-            }
-
-            pendingImeFocusRunnable = null
-            imm.showSoftInput(imeHost, InputMethodManager.SHOW_IMPLICIT)
-        }
-
-        pendingImeFocusRunnable?.let { mainHandler.removeCallbacks(it) }
-        pendingImeFocusRunnable = imeRunnable
-        mainHandler.postDelayed(imeRunnable, delayMillis)
     }
 
     /**

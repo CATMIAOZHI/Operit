@@ -34,13 +34,6 @@ class PetPreferences private constructor(context: Context) {
     }
 
     private val appContext = context.applicationContext
-    private val mutableUsePetEntry = MutableStateFlow(preferences.getBoolean("use_pet_entry", true))
-    val usePetEntry = mutableUsePetEntry.asStateFlow()
-
-    fun setUsePetEntry(enabled: Boolean) {
-        preferences.edit().putBoolean("use_pet_entry", enabled).apply()
-        mutableUsePetEntry.value = enabled
-    }
     private val initialSettings =
         PetSettings(
             inApp = preferences.getBoolean("in_app", false),

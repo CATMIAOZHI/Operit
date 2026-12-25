@@ -80,7 +80,7 @@ HTTP 新增字段：
 - `return_tool_status=false` 时，会从外部返回中移除 `<tool*>`、`<tool_result*>`、`<status>` 这类辅助内容，减少传输体积
 - `initial_mode` 仅在 `show_floating=true` 时有意义
 - `show_floating=true` 时，请指定 `VOICE_BALL`、`FULLSCREEN`（语音助手）、`RESULT_DISPLAY` 或 `SCREEN_OCR`。
-- 聊天悬浮窗已暂时停用。省略模式或指定 `WINDOW`、`BALL` 会在发消息前返回错误。后台发送可省略 `show_floating`。
+- 旧的聊天悬浮窗和悬浮球已删除。省略模式或指定 `WINDOW`、`BALL` 会在发消息前返回错误。后台发送可省略 `show_floating`。
 - `stream=true` 与 `response_mode=async_callback` 不能同时使用
 
 ## 4. 同步调用

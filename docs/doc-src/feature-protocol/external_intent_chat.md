@@ -68,7 +68,7 @@ Operit 在处理完成后会发送一条广播（action 为 `reply_action` 或�
 - 若 `message` 为空，直接失败回传。
 - 若 `show_floating=true`：
   - 会尝试启动/连接 `FloatingChatService`。
-  - 聊天悬浮窗已暂时停用。省略 `initial_mode` 或指定 `WINDOW`、`BALL` 会在发消息前返回错误。后台发送可省略 `show_floating`。
+  - 旧的聊天悬浮窗和悬浮球已删除。省略 `initial_mode` 或指定 `WINDOW`、`BALL` 会在发消息前返回错误。后台发送可省略 `show_floating`。
   - 可通过 `auto_exit_after_ms` 设置自动退出。
 - 若 `return_tool_status=false`：
   - 回传中的 `ai_response` 会移除工具状态相关 XML，减少消息体积。

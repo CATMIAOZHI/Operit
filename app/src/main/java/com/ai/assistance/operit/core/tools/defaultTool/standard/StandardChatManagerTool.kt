@@ -21,7 +21,6 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.os.Build
 import android.os.IBinder
-import com.ai.assistance.operit.R
 import com.ai.assistance.operit.api.chat.ChatRuntimeHolder
 import com.ai.assistance.operit.api.chat.ChatRuntimeSlot
 import com.ai.assistance.operit.util.AppLogger
@@ -1277,18 +1276,15 @@ class StandardChatManagerTool(private val context: Context) {
             val timeoutMsParam = tool.parameters.find { it.name == "timeout_ms" }?.value?.trim()
             val keepIfExistsParam = tool.parameters.find { it.name == "keep_if_exists" }?.value?.trim()
 
-            val initialMode =
-                initialModeParam
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let { raw ->
-                        runCatching { FloatingMode.valueOf(raw.uppercase()) }.getOrNull()
-                    }
-            if (initialModeParam != null && initialModeParam.isNotBlank() && initialMode == null) {
+            val initialMode = FloatingMode.named(initialModeParam?.uppercase())
+            if (initialMode == null) {
                 return ToolResult(
                     toolName = tool.name,
                     success = false,
                     result = ChatServiceStartResultData(isConnected = false),
-                    error = "Invalid parameter: initial_mode is invalid: $initialModeParam"
+                    error = (if (initialModeParam.isNullOrBlank()) "Missing parameter: initial_mode."
+                        else "Invalid parameter: initial_mode is invalid: $initialModeParam.") +
+                        " Use " + FloatingMode.entries.joinToString { it.name } + "."
                 )
             }
 
@@ -1340,18 +1336,8 @@ class StandardChatManagerTool(private val context: Context) {
                 )
             }
 
-            if (!FloatingMode.canStart(initialMode)) {
-                return ToolResult(
-                    toolName = tool.name,
-                    success = false,
-                    result = ChatServiceStartResultData(isConnected = false),
-                    error = appContext.getString(com.ai.assistance.operit.R.string.floating_chat_temporarily_disabled)
-                )
-            }
             val intent = Intent(appContext, FloatingChatService::class.java)
-            if (initialMode != null) {
-                intent.putExtra("INITIAL_MODE", initialMode.name)
-            }
+            intent.putExtra("INITIAL_MODE", initialMode.name)
             if (initialMode == FloatingMode.SCREEN_OCR && screenOcrChatId != null) {
                 checkChatScope(screenOcrChatId)
                 intent.putExtra(FloatingChatService.EXTRA_CHAT_SLOT, ChatRuntimeSlot.FLOATING.name)

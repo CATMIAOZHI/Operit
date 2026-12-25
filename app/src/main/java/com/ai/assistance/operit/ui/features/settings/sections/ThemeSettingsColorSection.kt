@@ -74,7 +74,6 @@ internal fun ThemeSettingsColorCustomizationSection(
     appBarContentColorModeInput: String,
     onAppBarContentColorModeInputChange: (String) -> Unit,
     chatHeaderHistoryIconColorInput: Int,
-    chatHeaderPipIconColorInput: Int,
     useCustomColorsInput: Boolean,
     onUseCustomColorsInputChange: (Boolean) -> Unit,
     primaryColorInput: Int,
@@ -440,15 +439,6 @@ internal fun ThemeSettingsColorCustomizationSection(
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { onShowColorPicker("historyIcon") },
             )
-            if (com.ai.assistance.operit.ui.floating.FloatingMode.WINDOW.available) {
-                Spacer(modifier = Modifier.height(8.dp))
-                ColorSelectionItem(
-                    title = stringResource(id = R.string.theme_chat_header_pip_icon_color),
-                    color = Color(chatHeaderPipIconColorInput),
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { onShowColorPicker("pipIcon") },
-                )
-            }
         }
     }
     }

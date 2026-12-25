@@ -17,7 +17,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.ui.floating.FloatContext
 import com.ai.assistance.operit.ui.floating.ui.window.screen.ChatMessagesView
-import com.ai.assistance.operit.ui.floating.ui.window.viewmodel.rememberFloatingChatWindowModeViewModel
 
 /** Voice and text modes share message rendering and the reading position. */
 @Composable
@@ -27,9 +26,8 @@ fun MessageDisplay(
     showSpeechOverlay: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val viewModel = rememberFloatingChatWindowModeViewModel(floatContext)
     Box(modifier) {
-        ChatMessagesView(floatContext, viewModel)
+        ChatMessagesView(floatContext)
         AnimatedVisibility(
             visible = showSpeechOverlay && speechPreviewText.isNotBlank(),
             enter = fadeIn(),

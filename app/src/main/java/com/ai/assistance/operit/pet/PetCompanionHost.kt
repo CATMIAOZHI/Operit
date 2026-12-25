@@ -67,8 +67,8 @@ fun PetCompanionHost() {
             }
         }
     }
-    if (hiddenForAutomation || !enabled || (!settings.inApp && entry != FloatingPetEntryMode.PET) ||
-        entry == FloatingPetEntryMode.LEGACY_BALL || entry == FloatingPetEntryMode.HIDDEN || !resumed || !settings.isReady) return
+    if (hiddenForAutomation || !enabled || !settings.inApp ||
+        entry == FloatingPetEntryMode.VOICE_BALL || entry == FloatingPetEntryMode.HIDDEN || !resumed || !settings.isReady) return
     BoxWithConstraints(
         Modifier.fillMaxSize().safeDrawingPadding().imePadding()
     ) {

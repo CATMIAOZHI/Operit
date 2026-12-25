@@ -1,8 +1,5 @@
 package com.ai.assistance.operit.ui.features.chat.components
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.ActivityResultLauncher
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -41,9 +38,7 @@ import com.ai.assistance.operit.core.agent.SubagentCoordinator
 import com.ai.assistance.operit.features.reading.ReadingCompanionAudit
 import com.ai.assistance.operit.data.preferences.UserPreferencesManager
 import com.ai.assistance.operit.ui.features.chat.viewmodel.ChatViewModel
-import com.ai.assistance.operit.ui.floating.FloatingMode
 import com.ai.assistance.operit.ui.permissions.PermissionReviewEventRepository
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -60,32 +55,12 @@ private fun headerChatTitle(viewModel: ChatViewModel, id: String?): String? {
 }
 
 @Composable
-fun useFloatingWindowLauncher(
-    actualViewModel: ChatViewModel,
-    permissionLauncher: ActivityResultLauncher<String>
-): () -> Unit {
-    val colorScheme = MaterialTheme.colorScheme
-    val typography = MaterialTheme.typography
-
-    return {
-        actualViewModel.onFloatingButtonClick(
-            FloatingMode.WINDOW,
-            permissionLauncher,
-            colorScheme,
-            typography,
-            moveTaskToBackOnReady = true
-        )
-    }
-}
-
-@Composable
 fun ChatScreenHeader(
         modifier: Modifier = Modifier,
         actualViewModel: ChatViewModel,
         showChatHistorySelector: Boolean,
         chatHeaderTransparent: Boolean,
         chatHeaderHistoryIconColor: Int?,
-        chatHeaderPipIconColor: Int?,
         onExitHiddenReadingAuditRun: () -> Unit,
         onCharacterSwitcherClick: () -> Unit,
         /**
@@ -225,12 +200,6 @@ fun ChatScreenHeader(
         )
     }
 
-    LaunchedEffect(actualViewModel, context) {
-        actualViewModel.moveTaskToBackEvents.collect {
-            (context as? android.app.Activity)?.moveTaskToBack(true)
-        }
-    }
-
     val currentWindowSize by actualViewModel.currentWindowSize.collectAsState()
     val maxWindowSizeInK by actualViewModel.maxWindowSizeInK.collectAsState()
     val inputTokenCount by actualViewModel.inputTokenCount.collectAsState()
@@ -343,25 +312,6 @@ fun ChatScreenHeader(
         }
 
     val activeStreamingChatIds by actualViewModel.activeStreamingChatIds.collectAsState()
-    val isFloatingMode by actualViewModel.isFloatingMode.collectAsState()
-
-    val permissionLauncher =
-        rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.RequestPermission()
-        ) { isGranted ->
-            if (isGranted) {
-                actualViewModel.launchWindowFloatingModeAfterMicPermissionGranted(
-                    colorScheme = colorScheme,
-                    typography = typography,
-                    moveTaskToBackOnReady = true
-                )
-            } else {
-                actualViewModel.showToast(context.getString(R.string.microphone_permission_denied))
-            }
-        }
-
-
-    val launchFloatingWindow = useFloatingWindowLauncher(actualViewModel, permissionLauncher)
 
     Row(
             modifier =
@@ -379,10 +329,7 @@ fun ChatScreenHeader(
                 showChatHistorySelector = showChatHistorySelector,
                 onToggleChatHistorySelector = { actualViewModel.toggleChatHistorySelector() },
                 modifier = Modifier.weight(1f),
-                isFloatingMode = isFloatingMode,
-                onLaunchFloatingWindow = launchFloatingWindow,
                 historyIconColor = chatHeaderHistoryIconColor,
-                pipIconColor = chatHeaderPipIconColor,
                 runningTaskCount = activeStreamingChatIds.size,
                 activeCharacterName = activeCharacterGroup?.name ?: activeCharacterCard?.name ?: "",
                 activeCharacterAvatarUri = activeCharacterAvatarUri,

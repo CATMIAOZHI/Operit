@@ -1481,13 +1481,9 @@ class AIForegroundService : Service() {
             preferences.setEnabled(enabled)
             val settings = preferences.settings.value
             if (enabled && settings.isReady && android.provider.Settings.canDrawOverlays(this) &&
-                (settings.overlay || (preferences.usePetEntry.value &&
-                    com.ai.assistance.operit.pet.FloatingPetEntry.mode.value == com.ai.assistance.operit.pet.FloatingPetEntryMode.PET_DISABLED))) {
+                settings.overlay) {
                 try {
                     // Run directly in the notification action, while its background-start exemption applies.
-                    if (!settings.overlay) {
-                        com.ai.assistance.operit.pet.FloatingPetEntry.mode.value = com.ai.assistance.operit.pet.FloatingPetEntryMode.PET
-                    }
                     androidx.core.content.ContextCompat.startForegroundService(
                         this, Intent(this, com.ai.assistance.operit.pet.PetCompanionService::class.java),
                     )

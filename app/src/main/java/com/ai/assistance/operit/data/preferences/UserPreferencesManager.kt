@@ -151,7 +151,6 @@ class UserPreferencesManager private constructor(private val context: Context) {
 
         // ChatHeader 图标颜色设置
         private val CHAT_HEADER_HISTORY_ICON_COLOR = intPreferencesKey("chat_header_history_icon_color")
-        private val CHAT_HEADER_PIP_ICON_COLOR = intPreferencesKey("chat_header_pip_icon_color")
         private val CHAT_HEADER_OVERLAY_MODE = booleanPreferencesKey("chat_header_overlay_mode")
 
         // 背景模糊设置
@@ -930,11 +929,6 @@ class UserPreferencesManager private constructor(private val context: Context) {
                 preferences[CHAT_HEADER_HISTORY_ICON_COLOR]
             }
 
-    val chatHeaderPipIconColor: Flow<Int?> =
-            context.userPreferencesDataStore.data.map { preferences ->
-                preferences[CHAT_HEADER_PIP_ICON_COLOR]
-            }
-
     val chatHeaderOverlayMode: Flow<Boolean> =
             context.userPreferencesDataStore.data.map { preferences ->
                 preferences[CHAT_HEADER_OVERLAY_MODE] ?: false
@@ -1627,7 +1621,6 @@ class UserPreferencesManager private constructor(private val context: Context) {
             forceAppBarContentColor: Boolean? = null,
             appBarContentColorMode: String? = null,
             chatHeaderHistoryIconColor: Int? = null,
-            chatHeaderPipIconColor: Int? = null,
             chatHeaderOverlayMode: Boolean? = null,
             useBackgroundBlur: Boolean? = null,
             backgroundBlurRadius: Float? = null,
@@ -1765,7 +1758,6 @@ class UserPreferencesManager private constructor(private val context: Context) {
             forceAppBarContentColor?.let { preferences[FORCE_APP_BAR_CONTENT_COLOR_ENABLED] = it }
             appBarContentColorMode?.let { preferences[APP_BAR_CONTENT_COLOR_MODE] = it }
             chatHeaderHistoryIconColor?.let { preferences[CHAT_HEADER_HISTORY_ICON_COLOR] = it }
-            chatHeaderPipIconColor?.let { preferences[CHAT_HEADER_PIP_ICON_COLOR] = it }
             chatHeaderOverlayMode?.let { preferences[CHAT_HEADER_OVERLAY_MODE] = it }
             useBackgroundBlur?.let { preferences[USE_BACKGROUND_BLUR] = it }
             backgroundBlurRadius?.let { preferences[BACKGROUND_BLUR_RADIUS] = it }
@@ -1918,7 +1910,6 @@ class UserPreferencesManager private constructor(private val context: Context) {
             preferences.remove(FORCE_APP_BAR_CONTENT_COLOR_ENABLED)
             preferences.remove(APP_BAR_CONTENT_COLOR_MODE)
             preferences.remove(CHAT_HEADER_HISTORY_ICON_COLOR)
-            preferences.remove(CHAT_HEADER_PIP_ICON_COLOR)
             preferences.remove(CHAT_HEADER_OVERLAY_MODE)
             preferences.remove(USE_BACKGROUND_BLUR)
             preferences.remove(BACKGROUND_BLUR_RADIUS)
@@ -2051,7 +2042,7 @@ class UserPreferencesManager private constructor(private val context: Context) {
         return listOf(
             CUSTOM_PRIMARY_COLOR, CUSTOM_SECONDARY_COLOR, CUSTOM_NAVIGATION_DRAWER_BACKGROUND_COLOR,
             CUSTOM_NAVIGATION_DRAWER_ACCENT_COLOR, CUSTOM_APP_BAR_COLOR,
-            CUSTOM_STATUS_BAR_COLOR, CHAT_HEADER_HISTORY_ICON_COLOR, CHAT_HEADER_PIP_ICON_COLOR,
+            CUSTOM_STATUS_BAR_COLOR, CHAT_HEADER_HISTORY_ICON_COLOR,
             CURSOR_USER_BUBBLE_COLOR, BUBBLE_USER_BUBBLE_COLOR, BUBBLE_AI_BUBBLE_COLOR,
             BUBBLE_USER_TEXT_COLOR, BUBBLE_AI_TEXT_COLOR
         )

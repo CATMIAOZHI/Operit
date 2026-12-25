@@ -40,7 +40,6 @@
     <string name="floating_send">Hantar</string>
     <string name="floating_release_to_cancel">Lepas untuk Batal</string>
     <string name="floating_release_to_finish">Lepas untuk Selesai</string>
-    <string name="floating_back_to_window">Kembali ke Mod Tetingkap</string>
     <string name="floating_shrink_to_ball">Kecilkan ke Bola Suara</string>
     <string name="floating_edit">Edit</string>
     <string name="floating_cancel">Batal</string>
@@ -50,20 +49,11 @@
     <string name="floating_hold_to_speak">Tekan dan tahan untuk bercakap</string>
     <string name="floating_edit_your_message">Edit mesej anda</string>
     <string name="floating_enter_or_edit_message">Masukkan atau edit mesej anda di sini...</string>
-    <string name="floating_fullscreen">Skrin penuh</string>
-    <string name="floating_back_to_main">Kembali ke aplikasi utama</string>
-    <string name="floating_minimize">Minimalkan</string>
     <string name="floating_close">Tutup</string>
-    <string name="floating_enter_your_question">Sila masukkan soalan anda...</string>
-    <string name="floating_using_tool">Sedang menggunakan alat: %1$s</string>
-    <string name="floating_processing_tool_result">Sedang memproses hasil alat: %1$s</string>
-    <string name="floating_error">Ralat: %1$s</string>
-    <string name="floating_processing">Memproses...</string>
     <string name="floating_hold_microphone_to_speak">Tekan dan tahan mikrofon di bawah untuk mula bercakap</string>
     <string name="floating_thinking">Berfikir...</string>
     <string name="floating_cannot_get_input_service">Tidak dapat mendapatkan perkhidmatan input</string>
     <string name="floating_close_floating_window">Tutup tetingkap terapung</string>
-    <string name="floating_add_attachment">Tambah lampiran</string>
     <string name="floating_cannot_get_focus">Tidak dapat mendapatkan fokus</string>
     <string name="floating_listening">Sedang mendengar...</string>
     <string name="floating_hold_microphone">Tekan dan tahan mikrofon</string>
@@ -79,7 +69,6 @@
     <string name="colorpicker_select_navigation_drawer_background">Pilih warna latar belakang menu gelongsor sisi</string>
     <string name="colorpicker_select_navigation_drawer_accent">Pilih warna aksen menu gelongsor sisi</string>
     <string name="colorpicker_select_history_icon">Pilih warna ikon sejarah</string>
-    <string name="colorpicker_select_pip_icon">Pilih warna ikon tetingkap terapung</string>
     <string name="colorpicker_select_cursor_user_bubble">Pilih warna gelembung mesej pengguna arahan</string>
     <string name="colorpicker_select_bubble_user_bubble">Pilih warna gelembung pengguna perbualan</string>
     <string name="colorpicker_select_bubble_ai_bubble">Pilih warna gelembung AI perbualan</string>
@@ -114,9 +103,7 @@
 
     <string name="error_title">Ralat</string>
     <string name="screen_content">Kandungan skrin</string>
-    <string name="current_notifications">Pemberitahuan semasa</string>
     <string name="current_location">Lokasi semasa</string>
-    <string name="screen_ocr_select">Pilih dan kenal pasti</string>
     <string name="model_suggestion_title">Cadangan model</string>
     <string name="model_suggestion_message">Dikesan model yang anda gunakan sekarang mempunyai keupayaan yang lemah, yang akan menjejaskan pengalaman penggunaan. Disyorkan untuk pergi dan tukar kepada model lain yang lebih berprestasi.</string>
 
@@ -472,17 +459,6 @@
     <string name="theme_chat_input_liquid_glass_desc">Apabila diaktifkan, kotak input lutsinar akan memaparkan kesan kaca matte gaya iOS</string>
     <string name="theme_chat_input_water_glass">Kotak Input Kaca Air</string>
     <string name="theme_chat_input_water_glass_desc">Apabila diaktifkan, kotak input lutsinar akan memaparkan kesan kaca air</string>
-    <string name="floating_chat_window">Tetingkap Terapung Sembang</string>
-    <string name="floating_chat_window_desc">Paparkan tetingkap terapung pada skrin untuk akses pantas ke fungsi sembang</string>
-    <string name="enable_floating_mode">Aktifkan Mod Terapung</string>
-    <string name="disable_floating_mode">Lumpuhkan Mod Terapung</string>
-    <string name="overlay_permission_required">Kebenaran Tetingkap Terapung Diperlukan</string>
-    <string name="overlay_permission_denied">Kebenaran tetingkap terapung tidak diperoleh, tetingkap terapung tidak dapat dipaparkan</string>
-    <string name="close_floating_window">Tutup Tetingkap Terapung</string>
-    <string name="microphone_permission">Kebenaran Mikrofon</string>
-    <string name="microphone_permission_desc">Benarkan aplikasi merakam audio untuk input suara dan pengecaman suara</string>
-    <string name="microphone_permission_denied">Kebenaran mikrofon tidak diperoleh, fungsi tetingkap terapung tidak dapat diaktifkan</string>
-    <string name="microphone_permission_floating_required">Fungsi tetingkap terapung memerlukan kebenaran mikrofon untuk menyokong interaksi suara</string>
     <string name="ai_tools_enabled">Fungsi Alatan AI Telah Diaktifkan</string>
     <string name="tools_extracting">Mengesan panggilan alatan...</string>
     <string name="tools_executing">Melaksanakan alatan: %1$s</string>
@@ -1017,7 +993,6 @@
     <string name="theme_appbar_content_color_dark">Gelap (Skema Hitam)</string>
     <string name="theme_chat_header_icons_color_title">Warna Ikon Bar Atas Sembang</string>
     <string name="theme_chat_header_history_icon_color">Warna Ikon Sejarah</string>
-    <string name="theme_chat_header_pip_icon_color">Warna Ikon Tetingkap Terapung</string>
     <string name="theme_chat_header_overlay_mode">Mod Tindihan</string>
     <string name="theme_chat_header_overlay_mode_desc">Selepas diaktifkan, bar atas lutsinar akan dipaparkan sebagai lapisan tindihan dan tidak akan merampas ruang mesej</string>
     <string name="theme_background_blur">Kabur Latar Belakang</string>
@@ -1168,14 +1143,11 @@
     <string name="permission_change_reminder">* Anda boleh menukar kebenaran pada bila-bila masa dalam tetapan</string>
     <string name="overlay_permission_grant_hint">Memerlukan kebenaran tetingkap terapung, sila benarkan kebenaran ini dalam tetapan</string>
     <string name="parameter_details">Butiran parameter</string>
-    <string name="floating_window_attachment_note">Perhatian: Hanya lampiran khas disokong dalam tetingkap terapung\nUntuk menambah fail atau gambar, sila buka antara muka sembang penuh</string>
     <string name="ai_assistant">Pembantu AI</string>
-    <string name="send_message">Hantar mesej</string>
     <string name="chat_with_pet">Berbual dengan haiwan peliharaan</string>
 
     <string name="loading_failed">Gagal memuat: %1$s</string>
     <string name="loading">Sedang memuat...</string>
-    <string name="floating_service_description">Perkhidmatan tetingkap terapung untuk pembantu AI</string>
     <string name="undo">Buat asal</string>
     <string name="redo">Buat semula</string>
     <string name="files">Fail</string>
@@ -1401,7 +1373,6 @@
     <string name="description">Penerangan</string>
     <string name="author">Pengarang</string>
     <string name="configure_speech_services">Konfigurasi Perkhidmatan Pertuturan</string>
-    <string name="microphone_permission_required_title">Kebenaran Mikrofon Diperlukan</string>
     <string name="speech_services_settings">Tetapan Perkhidmatan Pertuturan</string>
     <string name="speech_services_settings_desc">Konfigurasi tetapan teks-ke-pertuturan dan pengecaman pertuturan</string>
     <string name="wifi">WiFi</string>
@@ -1956,7 +1927,6 @@
     <string name="expand_verb">Kembangkan</string>
     <string name="hide_history">Sembunyikan Sejarah</string>
     <string name="show_history">Tunjukkan Sejarah</string>
-    <string name="open_floating_window">Buka Tetingkap Terapung</string>
     <string name="ungrouped">Tidak Berkumpulan</string>
     <string name="manage_group">Urus Kumpulan</string>
     <string name="rename_group">Namakan Semula Kumpulan</string>
@@ -3603,8 +3573,8 @@
     <string name="toolreg_missing_required_param">Parameter wajib tiada: %1$s</string>
     <string name="toolreg_tasker_event_triggered_result">Peristiwa Tasker telah dipicu: %1$s</string>
     <string name="toolreg_failed_trigger_tasker_event">Gagal memicu peristiwa Tasker: %1$s</string>
-    <string name="toolreg_start_chat_service_desc">Mulakan perkhidmatan sembang (tetingkap terapung)</string>
-    <string name="toolreg_stop_chat_service_desc">Hentikan perkhidmatan sembang (tetingkap terapung)</string>
+    <string name="toolreg_start_chat_service_desc">Buka pembantu suara, bola suara dan tetingkap seumpamanya</string>
+    <string name="toolreg_stop_chat_service_desc">Tutup pembantu suara, bola suara dan tetingkap seumpamanya</string>
     <string name="toolreg_create_new_chat_desc">Cipta sembang baharu</string>
     <string name="toolreg_create_new_chat_in_group_desc">Cipta sembang baharu (Kumpulan: %1$s)</string>
 
@@ -4356,8 +4326,6 @@
     <string name="tool_permission_instruction_title">Arahan penggunaan</string>
     <string name="tool_permission_instruction_content">1. \"Keizinan lalai global\" di atas mengawal tingkah laku lalai semua alat.\n2. Alat yang ditambah dalam setiap kumpulan di bawah adalah \"peraturan pengecualian\" untuk alat tersebut, yang akan mengatasi lalai global.\n3. Klik alat yang sama dalam kumpulan yang sama lagi, atau batalkan pilihan dalam dialog pilihan, untuk mengalih keluar konfigurasi pengecualian alat tersebut dan membiarkannya mengikut lalai global semula.</string>
     <string name="token_price_description">Tetapkan harga RMB untuk setiap permintaan API</string>
-    <string name="floating_chat_cancel">Batal</string>
-    <string name="floating_chat_send">Hantar</string>
     <string name="folder_navigator_folder">Folder</string>
     <string name="folder_navigator_all">Semua</string>
     <string name="file_manager_main_directory">Direktori utama</string>
@@ -4692,8 +4660,6 @@
     <string name="web_session_switch_to_desktop">Tukar ke mod desktop</string>
 
     <string name="a11y_wizard_risk_acknowledgment">Saya telah memahami dan mengetahui risiko sekatan akaun atau had fungsi akaun aplikasi lain yang disebabkan oleh kebenaran aksesibilitas, dan saya akan menanggung akibatnya sendiri</string>
-    <string name="floating_chat_window_title">Tetingkap Terapung Pembantu AI</string>
-    <string name="floating_chat_running_in_background">Pembantu AI sedang berjalan di latar belakang</string>
     <string name="ocr_cannot_read_image">Tidak dapat membaca fail imej: %1$s</string>
     <string name="ocr_cannot_decode_bitmap_from_uri">Tidak dapat menyahkod Bitmap dari URI</string>
     <string name="ocr_cannot_open_uri_stream">Tidak dapat membuka aliran input URI</string>
