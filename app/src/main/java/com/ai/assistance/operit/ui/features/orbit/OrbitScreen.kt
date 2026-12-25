@@ -210,6 +210,8 @@ private fun toast(context: android.content.Context, messageRes: Int) {
 fun OrbitScreen(
     hasBackgroundImage: Boolean,
     onOpenMemory: () -> Unit,
+    /** The app's own settings, asked for from the app icon while no Orbit is running. */
+    onOpenAppSettings: () -> Unit,
     chatContent: @Composable (chatId: String, links: OrbitChatLinks, header: @Composable () -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
@@ -221,7 +223,7 @@ fun OrbitScreen(
     loadedSettings.activeOrbitId?.let { androidx.compose.runtime.key(it) { OrbitRestoresPreviousChat(it) } }
     // With the app lock on, nothing of Orbit draws until the system check is passed.
     OrbitAppLockGate(enabled = loadedSettings.appLock, orbit = loadedSettings.active) {
-        OrbitScreenContent(loadedSettings, hasBackgroundImage, chatContent)
+        OrbitScreenContent(loadedSettings, hasBackgroundImage, onOpenAppSettings, chatContent)
     }
 }
 
@@ -303,6 +305,7 @@ private fun LetGoOfShareWithoutOrbit() {
 private fun OrbitScreenContent(
     loadedSettings: OrbitSettings,
     hasBackgroundImage: Boolean,
+    onOpenAppSettings: () -> Unit,
     chatContent: @Composable (chatId: String, links: OrbitChatLinks, header: @Composable () -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
@@ -315,14 +318,29 @@ private fun OrbitScreenContent(
     val widgetLaunch = LocalOrbitWidgetLaunch.current
     val consumeWidget = LocalConsumeOrbitWidget.current
     var showRoleCards by rememberSaveable { mutableStateOf(false) }
+    // A setup the app was closed in the middle of is undone first, then the setup page runs again.
+    var recovering by remember { mutableStateOf(com.ai.assistance.operit.features.orbit.OrbitSetup.interrupted(context)) }
+    // Settings asked for while the setup runs wait for the new Orbit; a setup that fails drops them.
+    var settingsAfterSetup by remember { mutableStateOf<OrbitWidgetLaunch?>(null) }
     LaunchedEffect(widgetLaunch, activeOrbitId, setupRunning) {
-        if (widgetLaunch != null && (activeOrbitId == null || setupRunning || loadedSettings.active?.deleting == true)) {
+        val noOrbit = activeOrbitId == null || loadedSettings.active?.deleting == true
+        if (widgetLaunch?.action == OrbitWidgetAction.SETTINGS) {
+            when {
+                setupRunning -> settingsAfterSetup = widgetLaunch
+                recovering -> consumeWidget(widgetLaunch)
+                // The chat page opens them. A setup that just ended may have saved its Orbit a
+                // moment before this page hears of it, so that is read afresh.
+                !noOrbit || OrbitPreferences.getInstance(context).current().active?.deleting == false -> Unit
+                else -> {
+                    consumeWidget(widgetLaunch)
+                    if (settingsAfterSetup !== widgetLaunch) onOpenAppSettings()
+                }
+            }
+        } else if (widgetLaunch != null && (noOrbit || setupRunning)) {
             if (!showRoleCards && loadedSettings.orbits.isEmpty()) showSetup = true
             consumeWidget(widgetLaunch)
         }
     }
-    // A setup the app was closed in the middle of is undone first, then the setup page runs again.
-    var recovering by remember { mutableStateOf(com.ai.assistance.operit.features.orbit.OrbitSetup.interrupted(context)) }
     if (recovering) LaunchedEffect(Unit) {
         com.ai.assistance.operit.features.orbit.OrbitSetup.recoverInterrupted(context)
         showSetup = true
@@ -1011,7 +1029,8 @@ private fun OrbitChatPage(
     val window = androidx.compose.ui.platform.LocalWindowInfo.current
     LaunchedEffect(widgetLaunch, orbit.id) {
         val request = widgetLaunch ?: return@LaunchedEffect
-        if (entryTab == null) { consumeWidget(request); return@LaunchedEffect }
+        val toSettings = request.action == OrbitWidgetAction.SETTINGS && !orbit.deleting
+        if (entryTab == null && !toSettings) { consumeWidget(request); return@LaunchedEffect }
         androidx.compose.runtime.snapshotFlow {
             window.isWindowFocused || leaveGuard.readerWindows.any { it.isWindowFocused }
         }.first { it }
@@ -1026,6 +1045,16 @@ private fun OrbitChatPage(
         if (sidebarSearch) {
             sidebarOpen = false
             sidebarSearch = false
+        }
+        if (toSettings || entryTab == null) {
+            // A reading sheet is its own window, over every page: the tab it is on closes it.
+            if (tab != OrbitTab.CHAT && leaveGuard.readerWindows.isNotEmpty()) {
+                widgetItem = null
+                widgetRoot = pageTab
+            }
+            stackNames = OrbitSubPage.SETTINGS.name
+            consumeWidget(request)
+            return@LaunchedEffect
         }
         widgetRoot = entryTab.takeUnless { it == OrbitTab.CHAT }
         widgetItem = request.itemId

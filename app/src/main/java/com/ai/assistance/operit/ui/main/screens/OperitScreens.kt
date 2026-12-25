@@ -768,6 +768,7 @@ sealed class Screen(
             com.ai.assistance.operit.ui.features.orbit.OrbitScreen(
                 hasBackgroundImage = hasBackgroundImage,
                 onOpenMemory = { navigateTo(MemoryBase) },
+                onOpenAppSettings = { navigateTo(Settings) },
                 // The chat's links open Orbit's own pages, so Orbit never drops into Operit's.
                 chatContent = { chatId, links, header ->
                     AIChatScreen(
