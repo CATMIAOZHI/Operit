@@ -653,7 +653,10 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
             }
         }
         if (intent?.action == ACTION_OPEN_SETTINGS_SHORTCUT) {
-            requestMainNavItem(NavItem.Settings)
+            // The Orbit page opens the running Orbit's own settings, or the app's with none running.
+            orbitWidgetLaunch = com.ai.assistance.operit.widget.OrbitWidgetLaunch(
+                com.ai.assistance.operit.widget.OrbitWidgetAction.SETTINGS, orbitId = null)
+            requestMainNavItem(NavItem.Orbit)
             AppLogger.d(TAG, "Shortcut requested opening settings")
             return true
         }

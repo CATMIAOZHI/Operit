@@ -118,7 +118,8 @@ private val tavernCardImportSaveLock = kotlinx.coroutines.sync.Mutex()
 
 /**
  * Role cards, tags and groups. A null link hides what leads to it: inside Orbit the tag market,
- * AI creation and chat management are Operit pages, so they are left out there.
+ * AI creation and chat management are Operit pages, so they are left out there. So are the groups
+ * ([showGroups]): an Orbit chat never speaks as a group.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalAnimationApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -126,7 +127,8 @@ fun ModelPromptsSettingsScreen(
         onBackPressed: () -> Unit = {},
         onNavigateToMarket: (() -> Unit)? = {},
     onNavigateToPersonaGeneration: (() -> Unit)? = {},
-    onNavigateToChatManagement: (() -> Unit)? = {}
+    onNavigateToChatManagement: (() -> Unit)? = {},
+    showGroups: Boolean = true,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -940,7 +942,7 @@ fun ModelPromptsSettingsScreen(
                             Text(stringResource(R.string.tags), fontSize = 12.sp)
                         }
                     }
-                    Tab(
+                    if (showGroups) Tab(
                         selected = currentTab == 2,
                         onClick = { currentTab = 2 }
                     ) {
