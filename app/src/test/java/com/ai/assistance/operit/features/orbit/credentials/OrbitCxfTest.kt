@@ -125,6 +125,16 @@ class OrbitCxfTest {
         assertEquals(listOf("0"), OrbitVault.loginsAt(saved, place).map { it.id })
         assertTrue(OrbitVault.loginsAt(saved, place.copy(appSigners512 = listOf(signer512.reversed()))).isEmpty())
         assertTrue(OrbitVault.loginsAt(saved, OrbitVault.LoginPlace("com.a", "com.a")).isEmpty())
+
+        // The one without a certificate is listed for the user to confirm the app, unless it is there already.
+        fun offered(entries: List<OrbitVault.Entry>, at: OrbitVault.LoginPlace) = OrbitVault.offeredAt(entries, at).map { it.id }
+        assertEquals(listOf("0"), offered(saved, place))
+        assertEquals(listOf("0", "1"), offered(listOf(saved[0], saved[1].copy(secret = "other", savedAt = 2_000)), place))
+        // An app signed otherwise never gets the one that names its certificate.
+        assertEquals(listOf("1"), offered(saved, place.copy(appSigners512 = listOf(signer512.reversed()))))
+        assertTrue(offered(saved, OrbitVault.LoginPlace("com.b", "com.b", listOf(signer))).isEmpty())
+        assertTrue(offered(saved, OrbitVault.LoginPlace("com.a", "com.a")).isEmpty())
+        assertTrue(offered(saved, OrbitVault.LoginPlace("com.a")).isEmpty())
     }
 
     @Test

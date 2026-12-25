@@ -10645,6 +10645,11 @@
     <string name="orbit_vault_untrust_message">取消后，所有 Orbit 都不再在这个浏览器（%1$s）里填密码和通行密钥。下次要用时会再问你。</string>
     <string name="orbit_vault_untrust_action">取消信任</string>
     <string name="orbit_browser_trust_no_logins">已信任这个浏览器。保险箱里还没有这个网站的密码。</string>
+    <string name="orbit_app_trust_fill">先确认这个 App，再填密码</string>
+    <string name="orbit_app_trust_title">这是正版的「%1$s」吗？</string>
+    <string name="orbit_app_trust_message">这个密码是导入的，没带 App 的身份信息，所以 Orbit 认不出这个 App（%1$s）是不是正版。\n\n如果你是从应用商店或官网装的，点「是正版」就行。确认后，保险箱里这个 App 现有的密码都不用再问，每次填之前验证是你本人就行。\n\n如果它是假冒的，你的密码可能被拿走。不确定就点取消。</string>
+    <string name="orbit_app_trust_ok">是正版</string>
+    <string name="orbit_app_trust_failed">没确认成功，密码没有填，再试一次</string>
     <string name="orbit_credential_settings_fallback">如果这里没有开关，请在系统设置里找到并打开 Orbit 保险箱的开关，通常在「其他服务」下。</string>
     <string name="orbit_vault_passkey">通行密钥</string>
     <string name="orbit_vault_passkey_value">已保存，密钥不会显示出来</string>
@@ -10719,7 +10724,7 @@
     <string name="orbit_vault_preferred_failed">没能改好系统设置，请稍后再试</string>
     <string name="orbit_vault_login_app">App</string>
     <string name="orbit_vault_login_note_app">可以直接修改。改了密码后，这个 App 里也要改成一样的。</string>
-    <string name="orbit_vault_login_note_app_unsigned">可以直接修改。导入时没带这个 App 的身份信息，为了防假冒，手机登录时不会自动填这个密码，可以在这里复制。</string>
+    <string name="orbit_vault_login_note_app_unsigned">可以直接修改。导入时没带这个 App 的身份信息，第一次用它登录时，会先请你确认 App 是正版。之后每次验证是你本人就能填。</string>
     <string name="orbit_vault_orbit_allowed_desc_app">打开后，%1$s 登录这个 App 时可以直接用这个密码</string>
     <string name="orbit_vault_sheet_title">密码凭据保险箱</string>
     <string name="orbit_vault_sheet_add_login">添加密码</string>

@@ -103,8 +103,9 @@ internal object OrbitVault {
         /**
          * A login saved from another app (not a website): that app's package, with [appSigners] the
          * fingerprints of its signing certificates: SHA-256, or SHA-512 when imported that way. Empty
-         * when the import did not bring them: a package name alone could be anyone's, so the phone never
-         * offers such a login in an app. [site] is then the package name too.
+         * when the import did not bring them: a package name alone could be anyone's, so the phone fills
+         * such a login only once the user says the app is the real one ([trustApp]). [site] is then the
+         * package name too.
          */
         val appPackage: String = "",
         val appSigners: List<String> = emptyList(),
@@ -617,6 +618,11 @@ internal object OrbitVault {
         private val ids = current.mapTo(HashSet()) { it.id }
         // Looked up by key, so bringing a full vault into a full vault stays quick.
         private val logins = HashMap<List<Any?>, Int>()
+        /**
+         * Logins saved before that are bound to an app's signers, without them: the same import again
+         * finds the ones it brought unsigned and the user has bound since.
+         */
+        private val bound = HashMap<List<Any?>, Int>()
         private val places = HashMap<List<Any?>, Int>()
         private val codes = HashMap<List<Any?>, Int>()
         private val numbers = HashMap<List<Any?>, Int>()
@@ -631,6 +637,7 @@ internal object OrbitVault {
         init {
             all.forEachIndexed { at, e ->
                 index(at, e)
+                if (e.kind == LOGIN && e.appSigners.isNotEmpty()) bound.putIfAbsent(loginKey(e.copy(appSigners = emptyList())), at)
                 if (backup != null && e.kind == TOTP && placeKey(e) !in reserved) {
                     NUMBERED.matchEntire(e.site)?.destructured?.let { (name, number) ->
                         aliases.getOrPut(aliasKey(e, name, number.length)) { ArrayDeque() } += at
@@ -654,7 +661,7 @@ internal object OrbitVault {
             val place = placeKey(e)
             val held = place?.let(places::get)
             val at = when {
-                e.kind == LOGIN -> logins[loginKey(e)]
+                e.kind == LOGIN -> loginKey(e).let { logins[it] ?: bound[it] }
                 e.kind != TOTP -> held
                 held != null && codeKey(all[held]) == codeKey(e) -> held
                 !byName -> codes[codeKey(e)]
@@ -739,6 +746,44 @@ internal object OrbitVault {
         it.kind == LOGIN && if (place.isApp) sameApp(it, place) else it.appPackage.isEmpty() && matchesHost(place.site, it.site)
     }
 
+    /** An imported app login that does not say how the real app is signed; see [Entry.appSigners]. */
+    fun appUnconfirmed(e: Entry): Boolean = e.kind == LOGIN && e.appPackage.isNotEmpty() && e.appSigners.isEmpty()
+
+    /**
+     * What the phone lists at [place], newest first: [loginsAt], then this app's [appUnconfirmed]
+     * logins, which are filled only after the user says the app is the real one ([trustApp]). One of
+     * those that is also saved with the app's signers is not listed twice.
+     */
+    fun offeredAt(entries: List<Entry>, place: LoginPlace): List<Entry> {
+        val known = loginsAt(entries, place)
+        val unconfirmed = if (!place.isApp || place.appSigners.isEmpty()) emptyList()
+            else entries.filter { appUnconfirmed(it) && it.appPackage == place.appPackage }
+        val names = if (unconfirmed.isEmpty()) emptySet() else known.mapTo(HashSet()) { it.username to it.secret }
+        return known.sortedByDescending { it.savedAt } +
+            unconfirmed.filterNot { (it.username to it.secret) in names }.sortedByDescending { it.savedAt }
+    }
+
+    /**
+     * The user said the app at [place] is the real one when they picked [picked] there: that login and
+     * the app's other [appUnconfirmed] ones are bound to the certificates it is signed with, and are
+     * filled from then on like any other. False, with nothing saved, when [picked] changed or is gone.
+     */
+    suspend fun trustApp(context: Context, orbitId: String, place: LoginPlace, picked: Entry): Boolean = withContext(Dispatchers.IO) {
+        require(validApp(place)) { "Bad place" }
+        lock(orbitId).withLock {
+            requireActiveOrbit(context, orbitId)
+            val current = read(context, orbitId)
+            val ids = offeredAt(current, place).filter(::appUnconfirmed).mapTo(HashSet()) { it.id }
+            if (picked.id !in ids || picked !in current) return@withLock false
+            write(context, orbitId, current.map { if (it.id in ids) it.copy(appSigners = place.appSigners) else it })
+            changes.value++
+            true
+        }
+    }
+
+    private fun validApp(place: LoginPlace) = place.isApp && place.appPackage.matches(PACKAGE_NAME) &&
+        place.appSigners.isNotEmpty() && place.appSigners.all { it.matches(SIGNER) }
+
     /**
      * The login names every certificate the app has (all of them in one of the two hashes) and no
      * other. One certificate may be named in both; a set only partly covered never matches.
@@ -753,14 +798,14 @@ internal object OrbitVault {
     /**
      * Saves a login the user signed in with in another app or browser, offered by the phone's save
      * prompt. The same user at the same place gets its password changed; otherwise it is added as
-     * the user's own, which Orbit may not use until allowed.
+     * the user's own, which Orbit may not use until allowed. One an import already brought for this
+     * app, only without its signers, is bound to them instead of being saved a second time.
      */
     suspend fun saveFromPhone(context: Context, orbitId: String, place: LoginPlace, username: String, password: String): String =
         withContext(Dispatchers.IO) {
             val name = username.trim()
             require(name.length <= 200 && password.isNotEmpty() && password.length <= 4000) { "Bad login" }
-            require(if (place.isApp) place.appPackage.matches(PACKAGE_NAME) && place.appSigners.isNotEmpty() &&
-                place.appSigners.all { it.matches(SIGNER) } else loginSite(place.site) == place.site) { "Bad place" }
+            require(if (place.isApp) validApp(place) else loginSite(place.site) == place.site) { "Bad place" }
             lock(orbitId).withLock {
                 requireActiveOrbit(context, orbitId)
                 val current = read(context, orbitId)
@@ -769,8 +814,12 @@ internal object OrbitVault {
                         (if (place.isApp) sameApp(it, place) else it.appPackage.isEmpty() && it.site == place.site)
                 }
                 here.firstOrNull { it.secret == password }?.let { return@withLock it.id }
+                val imported = if (!place.isApp) null else current.firstOrNull {
+                    appUnconfirmed(it) && it.appPackage == place.appPackage && it.username == name && it.secret == password
+                }
                 val mine = here.firstOrNull { it.source == SOURCE_USER }
-                val entry = mine?.copy(secret = password, savedAt = System.currentTimeMillis(),
+                val entry = imported?.copy(appSigners = place.appSigners)
+                    ?: mine?.copy(secret = password, savedAt = System.currentTimeMillis(),
                     envName = mine.envName.takeIf { password.length >= MIN_ENV_SECRET }.orEmpty(),
                     hookAlways = mine.hookAlways && password.length >= MIN_ENV_SECRET)
                     ?: run {

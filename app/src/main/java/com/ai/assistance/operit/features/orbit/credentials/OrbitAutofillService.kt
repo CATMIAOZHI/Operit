@@ -143,13 +143,13 @@ class OrbitAutofillService : AutofillService() {
         ): FillResponse? {
             val place = placeOf(context, packageName, form, signers) ?: return null
             val orbit = OrbitCredentialCaller.orbit(context) ?: return null
-            val logins = OrbitVault.loginsAt(OrbitVault.entries(context, orbit.id), place)
-                .sortedByDescending { it.savedAt }.take(MAX_DATASETS)
+            val logins = OrbitVault.offeredAt(OrbitVault.entries(context, orbit.id), place).take(MAX_DATASETS)
             if (needLogins && logins.isEmpty()) throw NoLogins()
             val builder = FillResponse.Builder()
             logins.forEach { login ->
                 val label = login.username.ifEmpty { context.getString(R.string.orbit_vault_password) }
-                val presentation = presentation(context, label, login.site)
+                val presentation = presentation(context, label,
+                    if (OrbitVault.appUnconfirmed(login)) context.getString(R.string.orbit_app_trust_fill) else login.site)
                 val auth = Intent(context, OrbitAutofillActivity::class.java).setPackage(context.packageName)
                     .setData(Uri.parse("orbit-autofill://request/${UUID.randomUUID()}"))
                     .putExtra(OrbitAutofillActivity.EXTRA_ORBIT, orbit.id)
