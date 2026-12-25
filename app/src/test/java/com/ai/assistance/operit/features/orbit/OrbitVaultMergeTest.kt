@@ -49,6 +49,20 @@ class OrbitVaultMergeTest {
         assertEquals(1, full.lostNotes)
     }
 
+    @Test fun `an app login confirmed by the user is not brought in again`() {
+        val signer = List(32) { "AB" }.joinToString(":")
+        val unsigned = login("new", "com.a").copy(appPackage = "com.a")
+        val confirmed = unsigned.copy(id = "a", appSigners = listOf(signer))
+        // The same export again only brings its note; the app stays confirmed.
+        val merged = merge(listOf(confirmed), listOf(unsigned.copy(note = "codes")))
+        assertEquals(listOf(confirmed.copy(note = "codes")), merged.all)
+        // Another password for it is another login, still to be confirmed.
+        assertEquals(2, merge(listOf(confirmed), listOf(unsigned.copy(secret = "other"))).all.size)
+        // A vault that held both gets both back.
+        val both = listOf(confirmed, unsigned.copy(id = "b"))
+        assertEquals(both, merge(emptyList(), both, backup = true).all)
+    }
+
     @Test fun `the file stops growing at its limit`() {
         val entries = listOf(login("a", "a.com", "备注😀\u0001"), login("b", "b.com"))
         val text = OrbitVault.toJson(entries)

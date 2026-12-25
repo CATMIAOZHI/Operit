@@ -159,18 +159,24 @@ class OrbitCredentialActivity : ComponentActivity() {
         } else null
         val fits = when (entry.kind) {
             OrbitVault.LOGIN -> request.credentialOptions.any { it is GetPasswordOption } &&
-                OrbitVault.loginsAt(listOf(entry), caller.place).isNotEmpty()
+                OrbitVault.offeredAt(listOf(entry), caller.place).isNotEmpty()
             OrbitVault.PASSKEY -> withContext(Dispatchers.IO) { caller.allowsRp(entry.site) }
             else -> false
         }
         if (!fits) return failGet(GetCredentialUnknownException("Not for this caller"))
+        // Imported without the app's signers: the user says first whether this is the real app.
+        val unconfirmed = OrbitVault.appUnconfirmed(entry)
+        if (unconfirmed && OrbitAppLock.deviceSecure(this) && !OrbitAppTrustPrompt.ask(this, caller.place.appPackage)) {
+            return failGet(GetCredentialCancellationException())
+        }
         if (!verifyUser(getString(R.string.orbit_credential_use_title, entry.username.ifEmpty { entry.site }))) {
             return failGet(GetCredentialCancellationException())
         }
         // Read again after the check: the Orbit or the entry may have changed while the prompt was up.
-        if (!stillSame(orbit.id, entry) || !stillCaller(request.callingAppInfo, caller)) {
-            return failGet(GetCredentialUnknownException("Entry changed"))
-        }
+        // Binding the login to the app checks that itself.
+        val same = if (unconfirmed) OrbitAppTrustPrompt.bind(this, orbit.id, caller.place, entry)
+            else stillSame(orbit.id, entry) && stillCaller(request.callingAppInfo, caller)
+        if (!same) return failGet(GetCredentialUnknownException("Entry changed"))
         val credential = try {
             if (passkeyOption != null) PublicKeyCredential(withContext(Dispatchers.Default) {
                 OrbitWebAuthn.assert(passkeyOption.requestJson, entry, caller.origin, caller.packageName,

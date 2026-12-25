@@ -10670,6 +10670,11 @@
     <string name="orbit_vault_untrust_message">No Orbit will fill passwords and passkeys in this browser (%1$s) anymore. You\'ll be asked again next time.</string>
     <string name="orbit_vault_untrust_action">Stop trusting</string>
     <string name="orbit_browser_trust_no_logins">This browser is trusted. The vault has no password for this site yet.</string>
+    <string name="orbit_app_trust_fill">Confirm this app first, then fill</string>
+    <string name="orbit_app_trust_title">Is this the real \"%1$s\"?</string>
+    <string name="orbit_app_trust_message">This password was imported without the app\'s identity, so Orbit can\'t tell whether this app (%1$s) is the real one.\n\nIf you installed it from an app store or its official site, tap \"It\'s real\". You won\'t be asked again for the passwords your vault has now for this app. You\'ll just confirm it\'s you each time one is filled.\n\nIf it is a fake app, your password could be taken. If you\'re not sure, tap Cancel.</string>
+    <string name="orbit_app_trust_ok">It\'s real</string>
+    <string name="orbit_app_trust_failed">Couldn\'t confirm the app, so nothing was filled. Try again</string>
     <string name="orbit_credential_settings_fallback">If there is no switch here, find Orbit Vault in Settings and turn it on, usually under other services.</string>
     <string name="orbit_vault_passkey">Passkey</string>
     <string name="orbit_vault_passkey_value">Saved. The key itself is never shown</string>
@@ -10744,7 +10749,7 @@
     <string name="orbit_vault_preferred_failed">Couldn\'t change the system settings. Try again later</string>
     <string name="orbit_vault_login_app">App</string>
     <string name="orbit_vault_login_note_app">You can edit it here. If you change the password, change it in the app too.</string>
-    <string name="orbit_vault_login_note_app_unsigned">You can edit it here. The import didn\'t say how to recognize the real app, so your phone won\'t fill this password in for you. You can copy it here.</string>
+    <string name="orbit_vault_login_note_app_unsigned">You can edit it here. The import didn\'t say how to recognize the real app, so the first time you sign in with it you\'ll be asked to confirm the app is real. After that you just confirm it\'s you each time it\'s filled.</string>
     <string name="orbit_vault_orbit_allowed_desc_app">When on, %1$s can use this password to sign in to this app</string>
     <string name="orbit_vault_sheet_title">Password &amp; Credential Vault</string>
     <string name="orbit_vault_sheet_add_login">Add password</string>
