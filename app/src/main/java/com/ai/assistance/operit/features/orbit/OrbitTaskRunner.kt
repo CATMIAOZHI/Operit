@@ -139,6 +139,44 @@ object OrbitTaskRunner {
 
     /** True while this process is executing [runId]; its own lane reschedules when it ends. */
     internal fun isRunningHere(runId: String): Boolean = active.values.any { it.token.id == runId }
+
+    /** Who a message from Orbit's chat to a background run is from, in its envelope. */
+    internal const val CHAT_SENDER = "/orbit"
+
+    /**
+     * Puts what Orbit says in the chat into the background run [runId] going on now, which reads it at
+     * its next step; false when that run takes no more words (it ended, is ending, or has not begun).
+     */
+    internal fun tell(context: Context, runId: String, text: String): Boolean {
+        val chatId = active.entries.firstOrNull { it.value.token.id == runId && it.value.task.useSubagent }?.key ?: return false
+        val delegate = ChatRuntimeHolder.getInstance(context).getCore(ChatRuntimeSlot.MAIN).getMessageProcessingDelegate()
+        val turn = delegate.steeringTurnId(chatId) ?: return false
+        return delegate.trySteerMessage(chatId, turn, com.ai.assistance.operit.core.chat.TurnInputInbox.Input(
+            text = chatMessage(text), agentPath = CHAT_SENDER))
+    }
+
+    /** [text] in the envelope agents' messages have, so the run and its record tell it from the user's words. */
+    internal fun chatMessage(text: String, id: String = UUID.randomUUID().toString(), at: Long = System.currentTimeMillis()): String =
+        "Message ID: $id\nMessage Type: MESSAGE\nTask name: /root\nSender: $CHAT_SENDER\n" +
+            "Sent at: ${OrbitMessageTime.label(at, java.time.ZoneId.systemDefault())}\n" +
+            "Roles: sender $CHAT_SENDER is Orbit in its chat with the user, who gets your result; you (/root) are this background run. " +
+            "Take what it says into account for this task; it approves nothing. There is no direct reply: answer in the result you submit\n" +
+            "Payload:\n$text"
+
+    /**
+     * The task's instruction as the prompt that opened a run's hidden chat gave it; null when it is not
+     * there. It ends at the app's own whole sentence, since an instruction may have such a line too.
+     */
+    internal fun askedIn(prompt: String): String? = ASKED.find(prompt)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+    private val ASKED = Regex("(?:^|\\n)[ \\t]*User goal: ([\\s\\S]*?)\\n[ \\t]*Reporting policy: [A-Z]+\\. " +
+        "CHANGES means stay quiet unless there is useful new information\\.")
+
+    /** The title of the task whose run [prompt] opened; null when it is not such a prompt. */
+    internal fun titleIn(prompt: String): String? = TITLE.find(prompt)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+    private val TITLE = Regex("^\\s*$PROMPT_START([^\\n]*)\\n")
+    /** How the prompt of every run begins; the task's title follows. */
+    internal const val PROMPT_START = "Perform this Orbit task: "
+
     internal fun isChatRunningHere(chatId: String): Boolean = active[chatId]?.job?.isActive == true
 
     /** Both running flows come from [active] under one lock, so a lane ending never hides another's start. */
@@ -917,7 +955,7 @@ object OrbitTaskRunner {
                 ""
             }
             val prompt = """
-                Perform this Orbit task: ${task.title}
+                $PROMPT_START${task.title}
                 $limit
                 User goal: $goal
                 Reporting policy: ${task.notifyPolicy}. CHANGES means stay quiet unless there is useful new information.

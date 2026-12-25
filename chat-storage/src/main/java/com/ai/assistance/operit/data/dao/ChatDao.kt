@@ -19,6 +19,9 @@ data class ChatHierarchyRow(
     val hiddenReason: String?,
 )
 
+/** When a chat last got a message. */
+data class ChatLastMessageRow(val id: String, val lastMessageAt: Long)
+
 /** 聊天DAO接口，定义对聊天表的数据访问方法 */
 @Dao
 interface ChatDao {
@@ -43,6 +46,10 @@ interface ChatDao {
     @Query("SELECT * FROM chats ORDER BY pinned DESC, displayOrder ASC")
     suspend fun getAllChatsDirectly(): List<ChatEntity>
 
+    /** 获取所有未隐藏的聊天，含对话内的子代理聊天。 */
+    @Query("SELECT * FROM chats WHERE isHidden = 0 ORDER BY pinned DESC, displayOrder ASC")
+    suspend fun getUnhiddenChatsDirectly(): List<ChatEntity>
+
     /** 仅查询层级关系与可见性相关字段，用于 Orbit 范围计算与删除联动。 */
     @Query("SELECT id, parentChatId, isHidden, chatKind, hiddenReason FROM chats")
     suspend fun getChatHierarchyRowsDirectly(): List<ChatHierarchyRow>
@@ -57,6 +64,10 @@ interface ChatDao {
     /** 给定 ID 中仍存在的聊天 ID */
     @Query("SELECT id FROM chats WHERE id IN (:chatIds)")
     suspend fun existingChatIds(chatIds: List<String>): List<String>
+
+    /** 给定聊天各自最后一条消息的时间；没有消息的聊天不在结果里 */
+    @Query("SELECT id, lastMessageAt FROM chats WHERE id IN (:chatIds) AND lastMessageAt IS NOT NULL")
+    suspend fun lastMessageTimes(chatIds: List<String>): List<ChatLastMessageRow>
 
     /** 根据ID获取单个聊天 */
     @Query("SELECT * FROM chats WHERE id = :chatId")

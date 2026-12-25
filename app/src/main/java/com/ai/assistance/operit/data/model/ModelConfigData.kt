@@ -220,6 +220,11 @@ data class ModelConfigData(
         /** Each model's context window and longest reply; see [ModelLimits]. */
         val modelLimits: Map<String, ModelLimits> = emptyMap(),
         /**
+         * Where each model's chats compact, in K (1024 tokens), as the user set it; a model without
+         * an entry uses its default. See [compactAtKFor].
+         */
+        val modelCompactAtK: Map<String, Float> = emptyMap(),
+        /**
          * Models whose picture, audio and video switches are settled, by the catalog or by hand;
          * automatic matching leaves them alone. Null for a configuration saved before this was
          * kept; see [settledModels].
@@ -264,6 +269,7 @@ data class ModelConfigSummary(
         val apiProviderTypeId: String = apiProviderType.name,
         val modelIndex: Int = 0, // 当modelName包含多个模型（逗号分隔）时，选择第几个模型（从0开始）
         val modelProtocolSettings: Map<String, ModelProtocolSettings> = emptyMap(),
+        val modelCompactAtK: Map<String, Float> = emptyMap(),
 )
 
 /** Configs that can still serve requests; retired local providers stay listed only for editing. */
@@ -367,6 +373,7 @@ fun ModelConfigData.withModelNames(updatedModelNames: String): ModelConfigData {
         modelMultimodalCapabilities = updatedCapabilities,
         modelProtocolSettings = modelProtocolSettings.filterKeys { it in updatedSet },
         modelLimits = modelLimits.filterKeys { it in updatedSet },
+        modelCompactAtK = modelCompactAtK.filterKeys { it in updatedSet },
         settledCapabilityModels = settledModels().filterTo(mutableSetOf()) { it in updatedSet },
     )
 }

@@ -41,6 +41,7 @@ internal object MemoryDiagnostics {
             val policy = MemoryDiagnosticPolicy()
             val history = ArrayDeque<String>()
             var samples = 0L
+            var imagesReleased = false
             while (isActive) {
                 try {
                     // A snapshot past its week is removed even while the app runs on for days.
@@ -68,6 +69,17 @@ internal object MemoryDiagnostics {
                     if (history.size > 20) history.removeFirst()
                     // A log that cannot be written (disk full) does not stop the checks below.
                     quietly { target.append(line) }
+                    // The system never tells an app that its own heap is nearly full. Once per rise, so
+                    // images in use are not read back from disk every few seconds; near the end, always.
+                    if (mainProcess && max > 0) {
+                        val ratio = used.toDouble() / max
+                        if (ratio >= 0.92 || (ratio >= 0.80 && !imagesReleased)) {
+                            ImagePoolManager.releaseMemory()
+                            imagesReleased = true
+                        } else if (ratio < 0.65) {
+                            imagesReleased = false
+                        }
+                    }
                     val reason = policy.observe(MemoryDiagnosticPolicy.Point(elapsed, used, max))
                     if (reason != null) {
                         quietly { target.append("incident=$reason\n${history.joinToString("\n")}\nend_incident", true) }

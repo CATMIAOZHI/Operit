@@ -39,6 +39,7 @@ object PatchUpdateInstaller {
     private const val TAG = "PatchUpdateInstaller"
     private const val MAX_CHAIN_STEPS = 64
     private const val PATCH_DOWNLOAD_THREAD_COUNT = 6
+    private const val COPY_BUFFER_BYTES = 1024 * 1024
 
     enum class Stage {
         SELECTING_MIRROR,
@@ -941,6 +942,8 @@ object PatchUpdateInstaller {
         DigestOutputStream(BufferedOutputStream(FileOutputStream(outApk)), md).use { dout ->
             RandomAccessFile(baseApk, "r").use { raf ->
                 ZipFile(patchZip).use { pz ->
+                    // One for the whole APK: a new one per entry was gigabytes of garbage.
+                    val buffer = ByteArray(COPY_BUFFER_BYTES)
                     for (i in 0 until entriesJson.length()) {
                         val ent = entriesJson.getJSONObject(i)
                         val name = ent.optString("name", "")
@@ -949,7 +952,7 @@ object PatchUpdateInstaller {
 
                         if (mode == "copy") {
                             val cd = baseMap[name] ?: throw IllegalStateException("Base apk missing entry: $name")
-                            copyLocalRecord(raf, cd, dout)
+                            copyLocalRecord(raf, cd, dout, buffer)
                         } else if (mode == "add") {
                             val recordPath = ent.optString("recordPath", "")
                             if (recordPath.isBlank()) throw IllegalStateException("apkraw add missing recordPath")
@@ -1036,7 +1039,7 @@ object PatchUpdateInstaller {
         return out
     }
 
-    private fun copyLocalRecord(raf: RandomAccessFile, cd: CdEntry, out: java.io.OutputStream) {
+    private fun copyLocalRecord(raf: RandomAccessFile, cd: CdEntry, out: java.io.OutputStream, buffer: ByteArray) {
         raf.seek(cd.localHeaderOffset)
 
         val lfh = ByteArray(30)
@@ -1056,7 +1059,7 @@ object PatchUpdateInstaller {
             out.write(nameExtra)
         }
 
-        copyBytes(raf, out, cd.compressedSize)
+        copyBytes(raf, out, cd.compressedSize, buffer)
 
         if ((flags and 0x08) != 0) {
             val first4 = ByteArray(4)
@@ -1075,9 +1078,8 @@ object PatchUpdateInstaller {
         }
     }
 
-    private fun copyBytes(raf: RandomAccessFile, out: java.io.OutputStream, count: Long) {
+    private fun copyBytes(raf: RandomAccessFile, out: java.io.OutputStream, count: Long, buffer: ByteArray) {
         var remaining = count
-        val buffer = ByteArray(1024 * 1024)
         while (remaining > 0) {
             val toRead = min(remaining, buffer.size.toLong()).toInt()
             val read = raf.read(buffer, 0, toRead)

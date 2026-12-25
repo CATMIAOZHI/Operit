@@ -69,8 +69,13 @@ internal fun OrbitApprovalRecordsPage(orbit: OrbitProfile, onBack: () -> Unit) {
     }
 }
 
+/** A page that is one list under its title. */
 @Composable
-private fun HistoryList(title: String, onBack: () -> Unit, content: LazyListScope.() -> Unit) {
+internal fun HistoryList(
+    title: String,
+    onBack: () -> Unit,
+    content: LazyListScope.() -> Unit,
+) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         LazyColumn(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
@@ -82,6 +87,6 @@ private fun HistoryList(title: String, onBack: () -> Unit, content: LazyListScop
     }
 }
 
-private fun LazyListScope.loadingRow() = item(key = "loading") {
+internal fun LazyListScope.loadingRow() = item(key = "loading") {
     LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 24.dp))
 }

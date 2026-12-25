@@ -1,19 +1,28 @@
 package com.ai.assistance.operit.ui.features.orbit
 
 import android.content.Context
+import com.ai.assistance.operit.R
+import com.ai.assistance.operit.data.dao.OrbitAgentRow
+import com.ai.assistance.operit.data.dao.SubagentRunCounts
 import com.ai.assistance.operit.data.db.AppDatabase
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.SubagentRunEntity
 import com.ai.assistance.operit.data.model.SubagentRunStatus
+import com.ai.assistance.operit.data.preferences.OrbitPreferences
+import com.ai.assistance.operit.data.preferences.OrbitProfile
 import com.ai.assistance.operit.data.repository.ChatHistoryManager
 import com.ai.assistance.operit.ui.features.chat.components.OrbitSpeech
 import com.ai.assistance.operit.ui.features.chat.components.collaborationDisplayMessages
 import com.ai.assistance.operit.ui.features.chat.components.part.parsePersistedToolExecutions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-
-/** One tool a subagent called, as a line of its record. */
-internal data class OrbitSubagentStep(val tool: String, val ok: Boolean, val line: String)
 
 /** A subagent that worked for a piece of Orbit's work: who it is, how it is doing, what it did. */
 internal data class OrbitSubagentRecord(
@@ -196,15 +205,11 @@ internal object OrbitSubagents {
             val task: String = "",
         ) {
             fun append(reply: ChatMessage): Summary {
-                val executions = parsePersistedToolExecutions(reply.content).toSortedMap()
-                val latest = executions.values.asSequence()
-                    .drop((executions.size - SHOWN_STEPS).coerceAtLeast(0))
-                    .map { OrbitSubagentStep(it.toolName.ifBlank { "tool" }, it.success, stepLine(it.resultText)) }
-                    .toList()
+                val called = OrbitSteps.of(reply.content, whole = false, count = SHOWN_STEPS)
                 val said = OrbitSpeech.words(reply.content, "")
                 return Summary(
-                    (steps + latest).takeLast(SHOWN_STEPS),
-                    stepCount + executions.size,
+                    (steps + called.steps).takeLast(SHOWN_STEPS),
+                    stepCount + called.total,
                     if (said.isNotBlank()) line(said) else result,
                     task,
                 )
@@ -214,6 +219,9 @@ internal object OrbitSubagents {
         private data class Entry(
             val record: OrbitSubagentRecord,
             val beforeLastReply: Summary,
+            /** The last reply's text, by its hash, and all that was summed up with it. */
+            val lastReplyHash: Int,
+            val withLastReply: Summary,
             val lastReplyTimestamp: Long?,
             val throughTimestamp: Long,
         )
@@ -227,6 +235,7 @@ internal object OrbitSubagents {
             // preceding summary, so updated tool results neither disappear nor count twice.
             var summary = old?.beforeLastReply ?: Summary()
             var beforeLastReply = summary
+            var lastReplyHash = 0
             var lastReplyTimestamp = old?.lastReplyTimestamp
             var after = lastReplyTimestamp?.minus(1L) ?: old?.throughTimestamp ?: Long.MIN_VALUE
             while (true) {
@@ -242,7 +251,10 @@ internal object OrbitSubagents {
                     }
                     if (reply.sender != "ai") continue
                     beforeLastReply = summary
-                    summary = summary.append(reply)
+                    lastReplyHash = reply.content.hashCode()
+                    // Read again every few seconds while the agent works, mostly to find nothing new.
+                    summary = old?.takeIf { it.lastReplyTimestamp == reply.timestamp && it.lastReplyHash == lastReplyHash }
+                        ?.withLastReply ?: summary.append(reply)
                     lastReplyTimestamp = reply.timestamp
                 }
                 if (messages.isNotEmpty()) after = messages.last().timestamp
@@ -250,7 +262,7 @@ internal object OrbitSubagents {
             }
             val record = OrbitSubagentRecord(run, pathOf(run), summary.steps, summary.stepCount, summary.result,
                 task = summary.task)
-            entries[run.id] = Entry(record, beforeLastReply, lastReplyTimestamp, after)
+            entries[run.id] = Entry(record, beforeLastReply, lastReplyHash, summary, lastReplyTimestamp, after)
             return record
         }
     }
@@ -268,9 +280,8 @@ internal object OrbitSubagents {
                 seen += key
                 val hash = message.content.hashCode()
                 cache.byMessage[key]?.takeIf { it.first == hash }?.second
-                    ?: parsePersistedToolExecutions(message.content).toSortedMap().values
-                        .filter { it.toolName.substringAfterLast(':') != com.ai.assistance.operit.features.orbit.OrbitTaskRunner.FINISH }
-                        .map { OrbitSubagentStep(it.toolName.ifBlank { "tool" }, it.success, stepLine(it.resultText)) }
+                    ?: OrbitSteps.of(message.content, whole = true).steps
+                        .filter { it.tool.substringAfterLast(':') != com.ai.assistance.operit.features.orbit.OrbitTaskRunner.FINISH }
                         .also { cache.byMessage[key] = hash to it }
             }
             cache.byMessage.keys.retainAll(seen)
@@ -279,12 +290,6 @@ internal object OrbitSubagents {
 
     /** Each message's steps by its place in the record, with the hash of the text they came from. */
     class StepCache { internal val byMessage = HashMap<String, Pair<Int, List<OrbitSubagentStep>>>() }
-
-    /** The first line of what a tool returned; data (JSON) is left to the full record, where it can be read whole. */
-    private fun stepLine(result: String): String {
-        val start = result.trimStart().take(1)
-        return if (start == "{" || start == "[") "" else line(result)
-    }
 
     private fun isWorker(run: SubagentRunEntity) = run.externalOwnerType in OWNERS &&
         run.agentProfileId != com.ai.assistance.operit.core.agent.AgentProfileRepository.PERMISSION_REVIEWER_ID
@@ -317,10 +322,262 @@ internal object OrbitSubagents {
     }
 
     /** Its place in the tree, like /root/browse_github, or the run's title for a v1 task. */
-    fun pathOf(run: SubagentRunEntity): String =
-        run.externalOwnerId?.takeIf { it.startsWith("/") } ?: run.title.removePrefix("v2 ").trim()
+    fun pathOf(run: SubagentRunEntity): String = pathOf(run.externalOwnerId, run.title)
+
+    private fun pathOf(ownerId: String?, title: String): String =
+        ownerId?.takeIf { it.startsWith("/") } ?: title.removePrefix("v2 ").trim()
 
     fun nameOf(run: SubagentRunEntity): String = pathOf(run).substringAfterLast('/').ifBlank { run.title }
+
+    /** Its name as a list title: "read_issue" reads "Read issue"; a v1 task's title stays as written. */
+    fun titleOf(run: SubagentRunEntity): String = titleOf(run.externalOwnerType, run.externalOwnerId, run.title)
+
+    /** The same for a row of the agents page; a background run goes by its task's title. */
+    fun titleOf(row: OrbitAgentRow): String =
+        if (row.taskId.isNotEmpty()) OrbitWork.listLine(row.title) else titleOf(row.ownerType, row.ownerId, row.title)
+
+    private fun titleOf(ownerType: String?, ownerId: String?, title: String): String {
+        if (ownerType == null && !title.startsWith("v2 /root/")) return title
+        return titleOfPath(pathOf(ownerId, title)).ifBlank { title }
+    }
+
+    /** The agent at [path] as a title: /root/read_issue reads "Read issue". */
+    fun titleOfPath(path: String): String = path.substringAfterLast('/').let { name ->
+        name.replace('_', ' ').trim().replaceFirstChar { it.uppercaseChar() }.ifEmpty { name }
+    }
+
+    /** The whole record of a row of the agents page. */
+    fun processOf(row: OrbitAgentRow): OrbitProcess = titleOf(row).let { title ->
+        if (row.taskId.isNotEmpty()) OrbitProcess.TaskRun(row.id, row.generation, row.taskId, title, row.createdAt, row.live)
+        else OrbitProcess.Subagent(row.chatId, pathOf(row.ownerId, row.title), title, row.createdAt, row.live)
+    }
+
+    /** Where a row of the agents page came from, in words: the background task or the chat its tree began in. */
+    fun sourceOf(context: Context, orbit: OrbitProfile, row: OrbitAgentRow): String {
+        val place = placeOf(context, orbit, row)
+        return when {
+            // A background run goes by its task's title already.
+            row.taskId.isNotEmpty() || (row.fromTask && place.isBlank()) -> context.getString(R.string.orbit_agents_background_task)
+            row.fromTask -> context.getString(R.string.orbit_agents_from_task, place)
+            place.isBlank() -> ""
+            else -> context.getString(R.string.orbit_dev_chats_from, place)
+        }
+    }
+
+    /** The name of the background task or the chat a row's tree began in. */
+    private fun placeOf(context: Context, orbit: OrbitProfile, row: OrbitAgentRow): String =
+        if (row.topChatId == orbit.chatId) context.getString(R.string.orbit_chats_main)
+        else orbit.sideChats.firstOrNull { it.chatId == row.topChatId }?.title ?: OrbitWork.listLine(row.topTitle.orEmpty())
+
+    /** Which agents the list page shows. */
+    enum class Kind(internal val background: Boolean? = null) {
+        ALL,
+        WORKING,
+        /** Ended without getting there: failed, stopped, asked the user, or nobody knows. */
+        UNFINISHED,
+        /** What background tasks did. */
+        TASKS(true),
+        /** Those sent from Orbit's chats. */
+        CHATS(false);
+
+        internal fun has(row: OrbitAgentRow): Boolean = when (this) {
+            WORKING -> row.live
+            UNFINISHED -> !row.live && row.status != SubagentRunStatus.COMPLETED.name
+            else -> true
+        }
+    }
+
+    /** What the list page is narrowed to: a kind, and words in the name of an agent, its background task or its chat. */
+    data class Filter(val kind: Kind = Kind.ALL, val words: String = "")
+
+    /** The first [limit] agents [filter] leaves, and how many it leaves in all and still working. */
+    data class AgentList(val rows: List<OrbitAgentRow>, val total: Int, val live: Int, val limit: Int, val filter: Filter)
+
+    /**
+     * Every run of [orbit]'s background tasks that worked on its own, and every agent sent from those
+     * runs and from Orbit's chats, those agents' own included, as far as [filter] leaves them: working
+     * ones first, then the latest to end. Read again when a run changes, at most once a second: every
+     * tool call of any agent changes one.
+     */
+    fun observeList(context: Context, orbit: OrbitProfile, limit: Int, filter: Filter): Flow<AgentList> = flow {
+        val dao = AppDatabase.getDatabase(context).subagentRunDao()
+        val (kind, words) = filter
+        // Most likely the user is still typing.
+        if (words.isNotEmpty()) delay(200)
+        changes(context).collect {
+            val skipped = leftBehind(context, orbit)
+            suspend fun first(count: Int) = dao.getAgentRows(orbit.talkChatIds, orbit.id, skipped, OWNER, REVIEWER,
+                kind.background, count, liveOnly = kind == Kind.WORKING)
+            if (words.isEmpty() && kind != Kind.WORKING && kind != Kind.UNFINISHED) {
+                for (last in listOf(false, true)) {
+                    val rows = first(limit)
+                    val live = rows.count { it.live }
+                    // A page that is not full has them all.
+                    val counts = if (rows.size < limit) SubagentRunCounts(rows.size, live)
+                        else dao.countAgentRows(orbit.talkChatIds, orbit.id, skipped, OWNER, REVIEWER, kind.background)
+                    // One began or ended between the two reads, so they do not belong together: read once more.
+                    // Should that happen again, the counts follow what the page shows, till the change itself has
+                    // the list read anew in a second.
+                    if (!last && (minOf(counts.live, limit) != live || counts.total < rows.size)) continue
+                    // The working ones come first: with an ended one on the page, it has them all.
+                    emit(AgentList(rows, maxOf(counts.total, rows.size), if (live < rows.size) live else maxOf(counts.live, live), limit, filter))
+                    break
+                }
+                delay(1_000)
+            } else {
+                // Names are worded here, so they are searched by looking at every row.
+                val found = matching(context, orbit, first(Int.MAX_VALUE), filter)
+                emit(AgentList(found.take(limit), found.size, found.count { it.live }, limit, filter))
+                delay(2_000)
+            }
+        }
+    }.flowOn(Dispatchers.IO)
+
+    internal fun matching(context: Context, orbit: OrbitProfile, rows: List<OrbitAgentRow>, filter: Filter): List<OrbitAgentRow> {
+        // The runs of one task share their name, and the agents of one tree the name of where it began.
+        val names = HashMap<String, Boolean>()
+        val places = HashMap<String, Boolean>()
+        fun String.hit() = contains(filter.words, ignoreCase = true)
+        return rows.filter { row ->
+            filter.kind.has(row) && (filter.words.isEmpty() ||
+                names.getOrPut(row.taskId.ifEmpty { row.id }) { titleOf(row).hit() } ||
+                // A background run's own name is its task's.
+                (row.taskId.isEmpty() && places.getOrPut(row.topChatId) { placeOf(context, orbit, row).hit() }))
+        }
+    }
+
+    private const val OWNER = com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator.OWNER_TYPE
+    private const val REVIEWER = com.ai.assistance.operit.core.agent.AgentProfileRepository.PERMISSION_REVIEWER_ID
+
+    /** Once at first, then whenever an agent, a background run or one of the tables [also] may have changed. */
+    fun changes(context: Context, vararg also: String): Flow<Set<String>> = AppDatabase.getDatabase(context).invalidationTracker
+        .createFlow("subagent_runs", "orbit_runs", "orbit_task_chats", "orbit_tasks", *also).conflate()
+
+    /** The chats of background runs an Orbit used before [orbit] left behind, as the queries take them. */
+    private suspend fun leftBehind(context: Context, orbit: OrbitProfile): String {
+        val owners = OrbitPreferences.getInstance(context).current().chatOwners
+        return AppDatabase.getDatabase(context).subagentRunDao().getTaskRunChatIds()
+            .filter { chat -> owners[chat]?.let { it != orbit.id } == true }.joinToString(",")
+    }
+
+    /**
+     * The first [limit] agents of the list page, background runs left out, and the latest [reviewLimit]
+     * automatic permission reviews of what Orbit's chats, those runs and those agents did.
+     */
+    suspend fun agentsAndReviews(context: Context, orbit: OrbitProfile, limit: Int, reviewLimit: Int):
+        Pair<List<OrbitAgentRow>, List<OrbitAgentRow>> = withContext(Dispatchers.IO) {
+        val dao = AppDatabase.getDatabase(context).subagentRunDao()
+        val skipped = leftBehind(context, orbit)
+        dao.getAgentRows(orbit.talkChatIds, orbit.id, skipped, OWNER, REVIEWER, null, limit, runs = false) to
+            dao.getReviewRows(orbit.talkChatIds, skipped, OWNER, REVIEWER, reviewLimit)
+    }
+
+    /** Who sent an agent, for its record. */
+    data class Origin(
+        /** The chat its tree began in: one of Orbit's chats, or a background run's own. */
+        val topChatId: String,
+        /** The background run its tree began in; null when a chat sent it, or that run is no longer kept. */
+        val run: OrbitProcess.TaskRun?,
+        /** The name of the background task its tree began in, its run kept or not; null when a chat sent it. */
+        val taskTitle: String?,
+        /** The tool call that sent the first agent of the tree, and when: they find the chat's turn. */
+        val callId: String?,
+        val sentAt: Long,
+        /** The agents between the start of the tree and this one, first to last. */
+        val through: List<OrbitProcess.Subagent>,
+    )
+
+    /** Follows [agent] up its tree to the chat or background run that set it going. */
+    suspend fun originOf(context: Context, agent: SubagentRunEntity): Origin = withContext(Dispatchers.IO) {
+        val database = AppDatabase.getDatabase(context)
+        val dao = database.subagentRunDao()
+        val through = ArrayDeque<OrbitProcess.Subagent>()
+        var top = agent
+        while (through.size < MAX_DEPTH) {
+            top = dao.getSummaryByChildChatId(top.parentChatId)?.takeIf(::isWorker) ?: break
+            through.addFirst(OrbitProcess.Subagent(top.childChatId, pathOf(top), titleOf(top), top.createdAt, top.status in LIVE))
+        }
+        val chatId = top.parentChatId
+        val tasks = database.orbitTaskDao()
+        val binding = tasks.binding(chatId)
+        val run = binding?.let { tasks.run(it.runId) }
+        val taskTitle = if (binding == null) null else
+            OrbitWork.listLine(run?.let { tasks.task(it.taskId) }?.title ?: database.chatDao().getChatById(chatId)?.title.orEmpty())
+        Origin(
+            chatId,
+            run?.let {
+                OrbitProcess.TaskRun(it.id, binding.generation, it.taskId, taskTitle.orEmpty(), it.startedAt,
+                    it.state == "RUNNING" && it.generation == binding.generation)
+            },
+            taskTitle, top.parentToolCallId, top.createdAt, through,
+        )
+    }
+
+    /** One line for each agent of the list page, read when its row shows and kept until its run changes. */
+    class Lines {
+        private val known = java.util.concurrent.ConcurrentHashMap<String, Pair<OrbitAgentRow, String>>()
+        // A fast scroll must not read a screenful of long records at once.
+        private val reads = Semaphore(2)
+
+        /** The last line read for [row], maybe from before it changed. */
+        fun known(row: OrbitAgentRow): String? = known[row.id]?.second
+
+        /**
+         * Why it failed, else what it last said (what a background run found), else the task it was
+         * handed; empty when there are no words.
+         */
+        suspend fun of(context: Context, row: OrbitAgentRow): String {
+            // One still working says new things without its row changing.
+            known[row.id]?.let { (then, line) -> if (then == row && !row.live) return line }
+            val line = reads.withPermit {
+                withContext(Dispatchers.IO) { read(context, row) }
+            }
+            // No words may also mean the read failed, so that is not kept.
+            if (line.isNotEmpty()) known[row.id] = row to line
+            return line
+        }
+
+        private suspend fun read(context: Context, row: OrbitAgentRow): String {
+            val manager = ChatHistoryManager.getInstance(context)
+            val database = AppDatabase.getDatabase(context)
+            if (row.taskId.isNotEmpty()) {
+                // Its first message is the app's own prompt, no words of the task's.
+                if (row.live) return lastWords(manager, row.chatId)
+                val run = database.orbitTaskDao().run(row.id) ?: return ""
+                return sequenceOf(com.ai.assistance.operit.features.orbit.OrbitWatchLegacyErrors.shown(context, run.error),
+                    run.observation, run.decision).map(::oneLine).firstOrNull { it.isNotEmpty() }.orEmpty()
+            }
+            if (row.status == SubagentRunStatus.FAILED.name) {
+                oneLine(database.subagentRunDao().getSummaryById(row.id)?.error.orEmpty()).let { if (it.isNotEmpty()) return it }
+            }
+            lastWords(manager, row.chatId).let { if (it.isNotEmpty()) return it }
+            val task = manager.loadChatMessagesAscAfter(row.chatId, Long.MIN_VALUE, 1).firstOrNull()
+            return if (task?.sender == "user") oneLine(payload(task.content)) else ""
+        }
+
+        /** Its last message nearly always has words; each may hold a long record, so one at a time. */
+        private suspend fun lastWords(manager: ChatHistoryManager, chatId: String): String {
+            var before: Long? = null
+            for (i in 0 until LAST_MESSAGES) {
+                val message = manager.loadChatMessagesDesc(chatId, 1, before).firstOrNull() ?: break
+                before = message.timestamp
+                if (message.sender != "ai") continue
+                oneLine(OrbitSpeech.words(message.content, "", remember = false)).let { if (it.isNotEmpty()) return it }
+            }
+            return ""
+        }
+
+        /** The start of a text as one line of plain words. */
+        private fun oneLine(text: String): String =
+            OrbitWork.plainText(text.take(LINE_SOURCE)).replace(spaces, " ").trim().take(ROW_LENGTH)
+
+        private companion object {
+            const val LAST_MESSAGES = 3
+            /** More than a wide row shows. */
+            const val ROW_LENGTH = 200
+            val spaces = Regex("\\s+")
+        }
+    }
 
     /** Every subagent working under [chatIds], their own subagents included, newest first. */
     suspend fun underChats(context: Context, chatIds: List<String>): List<SubagentRunEntity> =
@@ -340,23 +597,13 @@ internal object OrbitSubagents {
 
     private const val MAX_DEPTH = 6
 
-    /** The automatic permission reviews run for [chatIds], newest first, at most [limit]. */
-    suspend fun reviewsUnder(context: Context, chatIds: List<String>, limit: Int = 50): List<SubagentRunEntity> =
-        withContext(Dispatchers.IO) {
-            val dao = AppDatabase.getDatabase(context).subagentRunDao()
-            chatIds.distinct().flatMap { parent ->
-                dao.getSummariesByParentChatId(parent).filter {
-                    it.agentProfileId == com.ai.assistance.operit.core.agent.AgentProfileRepository.PERMISSION_REVIEWER_ID
-                }
-            }.sortedByDescending { it.createdAt }.take(limit)
-        }
-
     /** The words of an agent message (a task handed over) without its envelope. */
     fun payload(content: String): String =
         collaborationDisplayMessages(content, "").joinToString("\n\n") { it.body }.takeIf { it != content }
             ?: envelope.find(content)?.let { content.substring(it.range.last + 1) } ?: content
 
-    private fun line(text: String): String =
+    /** The first line of [text] with words in it, short enough for a row. */
+    internal fun line(text: String): String =
         // Only the start of a long text can make the line; the rest is not cleaned up for nothing.
         OrbitWork.listLine(text.take(LINE_SOURCE)).let { if (it.length > LINE_LENGTH) it.take(LINE_LENGTH).trimEnd() + "…" else it }
 

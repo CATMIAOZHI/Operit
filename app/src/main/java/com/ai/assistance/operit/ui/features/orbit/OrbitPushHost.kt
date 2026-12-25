@@ -51,6 +51,9 @@ internal val LocalOrbitHostedBack = staticCompositionLocalOf { false }
  */
 internal val LocalOrbitPageActive = compositionLocalOf { true }
 
+/** A page's place in the stack of its [OrbitPushHost], 0 for the first one pushed; -1 for the page under them. */
+internal val LocalOrbitPushLevel = compositionLocalOf { -1 }
+
 /**
  * Pages that must not just vanish (an unsaved edit, a save in progress). Navigation that closes
  * several pages at once, such as a sidebar pick or a tap outside the settings card, asks [tryLeave]
@@ -340,6 +343,7 @@ internal fun <T : Any> OrbitPushHost(
                         LocalOrbitHostedBack provides (if (level < 0) hosted else true),
                         // A host that is itself covered keeps all its pages inactive.
                         LocalOrbitPageActive provides (parentActive && level == activeLevel),
+                        LocalOrbitPushLevel provides level,
                     ) {
                         holder.SaveableStateProvider(stateKey) {
                             if (level < 0) base?.invoke() else entry?.let { page(it) }

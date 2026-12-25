@@ -131,6 +131,19 @@ object ImagePoolManager {
     /** For memory diagnostics only (as of the last image added). */
     fun memoryChars(): Long = pooledChars
 
+    /**
+     * Memory is short: drops every memory copy that can be read back from disk. One whose save
+     * failed stays. Waits for image work under way, so not for the main thread.
+     */
+    @Synchronized
+    fun releaseMemory() {
+        val before = imagePool.size
+        imagePool.keys.removeAll { isOnDisk(it) }
+        savedIds.clear()
+        pooledChars = imagePool.values.sumOf { it.base64.length.toLong() }
+        if (imagePool.size < before) AppLogger.d(TAG, "内存紧张，释放 ${before - imagePool.size} 张图片的内存缓存")
+    }
+
     private fun isOnDisk(id: String): Boolean {
         return id in savedIds
     }

@@ -199,18 +199,20 @@ class OrbitAutofillService : AutofillService() {
             }
             if (form.webDomain != null) return null
             if (signers.isEmpty() || !packageName.matches(OrbitVault.PACKAGE_NAME)) return null
-            return OrbitVault.LoginPlace(packageName, packageName, signers)
+            return OrbitVault.LoginPlace(packageName, packageName, signers, OrbitCredentialTrust.signers512(context, packageName))
         }
 
         internal fun placeBundle(place: OrbitVault.LoginPlace) = Bundle().apply {
             putString("site", place.site)
             putString("app", place.appPackage)
             putStringArrayList("signers", ArrayList(place.appSigners))
+            putStringArrayList("signers512", ArrayList(place.appSigners512))
         }
 
         internal fun placeFrom(bundle: Bundle): OrbitVault.LoginPlace? {
             val site = bundle.getString("site") ?: return null
-            return OrbitVault.LoginPlace(site, bundle.getString("app").orEmpty(), bundle.getStringArrayList("signers").orEmpty())
+            return OrbitVault.LoginPlace(site, bundle.getString("app").orEmpty(), bundle.getStringArrayList("signers").orEmpty(),
+                bundle.getStringArrayList("signers512").orEmpty())
         }
     }
 }

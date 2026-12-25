@@ -292,6 +292,7 @@ class ModelConfigManager(
                     apiProviderType = config.apiProviderType,
                     apiProviderTypeId = config.apiProviderTypeId,
                     modelProtocolSettings = config.modelProtocolSettings,
+                    modelCompactAtK = config.modelCompactAtK,
             )
         }
     }
@@ -355,6 +356,20 @@ class ModelConfigManager(
             configId: String,
             transform: (ModelConfigData) -> ModelConfigData
     ): ModelConfigData = updateConfigLocked(configId, transform)
+
+    /**
+     * Sets where chats with [model] compact, in K; null goes back to its default. A configuration
+     * or model deleted meanwhile is left alone, not made anew.
+     */
+    suspend fun setModelCompactAtK(configId: String, model: String, thresholdK: Float?) {
+        val key = stringPreferencesKey("config_${configId}")
+        configDataStore.edit { preferences ->
+            val config = json.decodeFromString<ModelConfigData>(preferences[key] ?: return@edit)
+            if (model !in com.ai.assistance.operit.data.model.getModelList(config.modelName)) return@edit
+            val set = if (thresholdK == null) config.modelCompactAtK - model else config.modelCompactAtK + (model to thresholdK)
+            preferences[key] = json.encodeToString(config.copy(modelCompactAtK = set))
+        }
+    }
 
     private suspend fun updateConfigLocked(
             configId: String,

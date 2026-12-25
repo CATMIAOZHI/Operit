@@ -93,6 +93,22 @@ data class OrbitDevRunRow(
 
 /** Marks an event put back because Orbit's token allowance ran out; see [OrbitTaskDao.stopForQuota]. */
 private const val QUOTA_RETRY_KEY = ":quota-retry:"
+
+/** A run a background subagent did, as Orbit looks it up; texts cut to 400 characters. */
+data class OrbitBackgroundRunRow(
+    val id: String,
+    val eventId: String,
+    val taskId: String,
+    val title: String,
+    val state: String,
+    val observation: String,
+    val error: String,
+    val startedAt: Long,
+    val finishedAt: Long,
+    /** How many subagents it sent, nested ones included. */
+    val agents: Int,
+)
+
 /** How many generations a resumable run gets after process deaths before only that run is given up. */
 private const val MAX_RESUMES = 3
 
@@ -107,6 +123,12 @@ interface OrbitTaskDao {
     /** The latest runs of [orbitId]'s tasks, unchanged, skipped and in-chat ones included. */
     @Query("SELECT r.id AS id, r.taskId AS taskId, t.title AS title, r.state AS state, r.decision AS decision, SUBSTR(r.observation,1,400) AS observation, SUBSTR(r.error,1,800) AS error, r.startedAt AS startedAt, r.finishedAt AS finishedAt, r.generation AS generation FROM orbit_runs r INNER JOIN orbit_tasks t ON t.id = r.taskId WHERE t.orbitId = :orbitId ORDER BY r.startedAt DESC LIMIT :limit")
     suspend fun devRuns(orbitId: String, limit: Int): List<OrbitDevRunRow>
+    /** Runs of [orbitId]'s tasks (all, or [taskId]'s) that worked in a hidden chat, newest first, after ([before], [beforeId]). */
+    @Query("SELECT r.id AS id, r.eventId AS eventId, r.taskId AS taskId, t.title AS title, r.state AS state, SUBSTR(r.observation,1,400) AS observation, SUBSTR(r.error,1,400) AS error, r.startedAt AS startedAt, r.finishedAt AS finishedAt, (SELECT COUNT(*) FROM orbit_task_chats c WHERE c.runId = r.id AND c.generation = r.generation AND c.chatId != c.rootChatId) AS agents FROM orbit_runs r INNER JOIN orbit_tasks t ON t.id = r.taskId WHERE t.orbitId = :orbitId AND (:taskId = '' OR r.taskId = :taskId) AND (r.startedAt < :before OR (r.startedAt = :before AND r.id < :beforeId)) AND EXISTS (SELECT 1 FROM orbit_task_chats c WHERE c.runId = r.id AND c.generation = r.generation) ORDER BY r.startedAt DESC, r.id DESC LIMIT :limit")
+    suspend fun backgroundRuns(orbitId: String, taskId: String, before: Long, beforeId: String, limit: Int): List<OrbitBackgroundRunRow>
+    /** How many of [orbitId]'s background runs are at work in a hidden chat of their own; one still looking at its source is not yet. */
+    @Query("SELECT COUNT(*) FROM orbit_tasks t JOIN orbit_runs r ON r.taskId = t.id JOIN orbit_task_chats c ON c.runId = r.id AND c.generation = r.generation AND c.chatId = c.rootChatId WHERE t.orbitId = :orbitId AND r.state = 'RUNNING'")
+    suspend fun countLiveBackgroundRuns(orbitId: String): Int
     /** A sent turn cannot be replayed; enrich only that completed run after its chat reply ends. */
     @Query("UPDATE orbit_runs SET decision=:decision WHERE id=:runId AND generation=:generation AND owner=:owner AND state='COMPLETED' AND decision='" + OrbitRunEntity.IN_CHAT + "'")
     suspend fun recordChatDecision(runId: String, generation: Long, owner: String, decision: String): Int

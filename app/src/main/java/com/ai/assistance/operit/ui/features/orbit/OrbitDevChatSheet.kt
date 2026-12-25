@@ -1,15 +1,16 @@
 package com.ai.assistance.operit.ui.features.orbit
 
+import android.content.Context
+import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
@@ -19,15 +20,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,98 +42,110 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
+import com.ai.assistance.operit.api.chat.ChatRuntimeHolder
 import com.ai.assistance.operit.data.preferences.OrbitProfile
-import java.text.DateFormat
-import java.util.Date
+import com.ai.assistance.operit.data.preferences.OrbitSideChat
+import com.ai.assistance.operit.ui.common.readableErrorColor
 import kotlinx.coroutines.launch
 
-/**
- * One chat the developer view can show. [withTime] shows the hour too, for runs that come often;
- * [detail] says what a task run did; [noChat] marks a run with no chat, which opens its details.
- */
-@Immutable
-private class DevChat(
-    val id: String, val title: String, val icon: String, val time: Long, val withTime: Boolean = false,
-    val detail: String? = null, val noChat: Boolean = false,
-)
-
-/**
- * A hidden chat the developer view can open: an automatic review or a background task run.
- * [detail] is a run's state and why; [noChat] a run that never reached the model.
- */
-@Immutable
-internal class OrbitDevChatEntry(
-    val chatId: String, val title: String, val time: Long,
-    val detail: String? = null, val noChat: Boolean = false,
-)
-
-/** The chats in the sheet, by group: the main chat, pinned and other side chats, then archived ones. */
-private class DevChatGroups(val main: DevChat, val side: List<DevChat>, val archived: List<DevChat>)
-
-private fun groups(orbit: OrbitProfile, mainTitle: String): DevChatGroups {
-    val open = orbit.sideChats.filterNot { it.archived }
-        .sortedWith(compareByDescending<com.ai.assistance.operit.data.preferences.OrbitSideChat> { it.pinnedAt }
-            .thenByDescending { it.createdAt })
-        .map { DevChat(it.chatId, it.title, if (it.pinned) "pin" else "message-circle", it.createdAt) }
-    val archived = orbit.sideChats.filter { it.archived }.sortedByDescending { it.createdAt }
-        .map { DevChat(it.chatId, it.title, "archive", it.createdAt) }
-    return DevChatGroups(DevChat(orbit.chatId, mainTitle, "house", 0L), open, archived)
+/** Orbit's own chats: the main one, the open side chats (pinned, then the latest used) and the archived ones. */
+private class OwnChats(val main: OrbitDevChat, val side: List<OrbitDevChat>, val archived: List<OrbitDevChat>) {
+    val all = listOf(main) + side + archived
 }
 
+private fun ownChats(orbit: OrbitProfile, mainTitle: String, lastMessageAt: Map<String, Long>): OwnChats {
+    fun used(side: OrbitSideChat) = lastMessageAt[side.chatId] ?: side.createdAt
+    fun row(side: OrbitSideChat, icon: String) = OrbitDevChat(side.chatId, side.title, icon, used(side))
+    val (archived, open) = orbit.sideChats.partition { it.archived }
+    return OwnChats(
+        OrbitDevChat(orbit.chatId, mainTitle, "house", lastMessageAt[orbit.chatId] ?: 0L),
+        open.sortedWith(compareByDescending<OrbitSideChat> { it.pinnedAt }.thenByDescending(::used))
+            .map { row(it, if (it.pinned) "pin" else "message-circle") },
+        archived.sortedByDescending(::used).map { row(it, "archive") },
+    )
+}
+
+/** One group of the list. Of a long one the first page shows the start; [kind] shows it whole. */
+private class DevChatGroup(
+    val key: String, val title: Int, val kind: OrbitDevChatKind, val chats: List<OrbitDevChat>,
+    /** Older ones were not read. */
+    val more: Boolean = false,
+)
+
+/** How many chats of each group the first page shows, and how many viewed before. */
+private const val GROUP_START = 5
+private const val SEEN_SHOWN = 3
+/** Up to this many chats need no search and no kinds. */
+private const val FEW_CHATS = 6
+
 /**
- * Picks which of Orbit's chats the developer view shows: a sheet with a search box, the main chat
- * first, then side chats (pinned on top) and archived ones, so a long list stays easy to scan.
+ * Picks which of Orbit's chats the developer view shows. The first page has the main chat, those viewed
+ * before and the start of each group; the buttons on top, or a group's "see all", show one kind whole.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun OrbitDevChatSheet(
     orbit: OrbitProfile,
     currentChatId: String,
-    /** Subagents working under Orbit's chats, newest first. */
-    subagents: List<com.ai.assistance.operit.data.model.SubagentRunEntity>,
-    /** Automatic permission reviews, newest first. */
-    reviews: List<OrbitDevChatEntry>,
-    /** Background task runs, newest first. */
-    tasks: List<OrbitDevChatEntry>,
+    picker: OrbitDevPicker,
     onSelect: (String) -> Unit,
-    onSelectSubagent: (String) -> Unit,
+    /** A chat Orbit's own hide. */
+    onSelectHidden: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
+    val runtimes = remember(context) { ChatRuntimeHolder.getInstance(context.applicationContext) }
+    val streaming by remember(runtimes) { runtimes.streamingChatIds }.collectAsState(runtimes.streamingChatIdsNow())
     val mainTitle = stringResource(R.string.orbit_chats_main)
-    val all = remember(orbit, mainTitle) { groups(orbit, mainTitle) }
-    val agents = remember(subagents) {
-        subagents.map { DevChat(it.childChatId, OrbitSubagents.nameOf(it), "bot", it.createdAt) }
+    val hidden = picker.chats
+    val own = remember(orbit, mainTitle, hidden) { ownChats(orbit, mainTitle, hidden?.lastMessageAt.orEmpty()) }
+    val groups = remember(own, hidden) {
+        listOf(
+            DevChatGroup("side", R.string.orbit_chats_side_section, OrbitDevChatKind.CHATS, own.side),
+            DevChatGroup("agent", R.string.orbit_dev_chats_subagents, OrbitDevChatKind.AGENTS, hidden?.agents.orEmpty(),
+                more = (hidden?.agents?.size ?: 0) >= OrbitDevChats.AGENTS),
+            DevChatGroup("task", R.string.orbit_dev_chats_tasks, OrbitDevChatKind.TASKS, hidden?.tasks.orEmpty(),
+                more = (hidden?.tasks?.size ?: 0) >= OrbitDevChats.TASKS),
+            DevChatGroup("review", R.string.orbit_dev_chats_reviews, OrbitDevChatKind.REVIEWS, hidden?.reviews.orEmpty(),
+                more = (hidden?.reviews?.size ?: 0) >= OrbitDevChats.REVIEWS),
+            DevChatGroup("archived", R.string.orbit_chats_archived_title, OrbitDevChatKind.CHATS, own.archived),
+        ).filter { it.chats.isNotEmpty() }
     }
-    val reviewChats = remember(reviews) { reviews.map { DevChat(it.chatId, it.title, "shield-check", it.time, withTime = true) } }
-    val taskChats = remember(tasks) {
-        tasks.map { DevChat(it.chatId, it.title, "calendar-clock", it.time, withTime = true, detail = it.detail, noChat = it.noChat) }
-    }
+    // Settled as the sheet opens, so it does not change its height under the finger.
+    val tall = remember { picker.chats == null || groups.sumOf { it.chats.size } > FEW_CHATS }
     // A run that never reached the model: its details, in place of an empty chat.
-    var runInfo by remember { mutableStateOf<DevChat?>(null) }
+    var runInfo by remember { mutableStateOf<OrbitDevChat?>(null) }
     var query by remember { mutableStateOf("") }
-    val needle = query.trim().lowercase()
-    fun List<DevChat>.match() = if (needle.isEmpty()) this else filter { it.title.lowercase().contains(needle) }
-    val side = all.side.match()
-    val archived = all.archived.match()
-    val agentsShown = agents.match()
-    val reviewsShown = reviewChats.match()
-    val tasksShown = taskChats.match()
-    val showMain = needle.isEmpty() || all.main.title.lowercase().contains(needle)
-    fun pick(id: String, subagent: Boolean = false) {
+    val words = query.trim()
+    val kind = if (tall) picker.kind else OrbitDevChatKind.ALL
+    // Only as the sheet opens: the chat picked last must not move while it closes.
+    val seen = remember { picker.seen().filter { it != currentChatId && it != orbit.chatId } }
+    fun pick(chat: OrbitDevChat) {
+        if (chat.noChat) {
+            runInfo = chat
+            return
+        }
         // The sheet slides down first, then the chat changes under it.
         scope.launch { sheetState.hide() }.invokeOnCompletion {
             onDismiss()
-            if (id != currentChatId) if (subagent) onSelectSubagent(id) else onSelect(id)
+            if (chat.id != currentChatId) if (chat.id in orbit.talkChatIds) onSelect(chat.id) else onSelectHidden(chat.id)
         }
     }
     OrbitModalBottomSheet(
@@ -135,133 +153,174 @@ internal fun OrbitDevChatSheet(
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
+        Column(
+            Modifier.fillMaxWidth().then(if (tall) Modifier.fillMaxHeight(0.85f) else Modifier).navigationBarsPadding().imePadding(),
+        ) {
             Text(
                 stringResource(R.string.orbit_dev_view_switch_chat),
                 style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp),
+                modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp).semantics { heading() },
             )
-            // A search box only helps once there are enough chats to look for one.
-            if (orbit.sideChats.size + agents.size + reviewChats.size + taskChats.size > 5) {
-                Box(Modifier.padding(horizontal = 20.dp).padding(bottom = 8.dp)) {
-                    SearchPill(query, { query = it }, placeholder = stringResource(R.string.orbit_dev_chats_search))
+            if (tall) {
+                Box(Modifier.padding(horizontal = 20.dp)) {
+                    SearchPill(query, {
+                        query = it
+                        picker.list.requestScrollToItem(0)
+                    }, placeholder = stringResource(R.string.orbit_dev_chats_search))
+                }
+                val there = remember(groups) { groups.mapTo(HashSet()) { it.kind } }
+                OrbitFilterChips(
+                    // Only kinds there are, and the one picked; Orbit's main chat is always there.
+                    OrbitDevChatKind.entries.filter { it == OrbitDevChatKind.ALL || it == OrbitDevChatKind.CHATS || it == kind || it in there },
+                    kind, onPick = { picker.show(it) },
+                ) {
+                    stringResource(when (it) {
+                        OrbitDevChatKind.ALL -> R.string.orbit_agents_filter_all
+                        OrbitDevChatKind.CHATS -> R.string.orbit_chats_title
+                        OrbitDevChatKind.AGENTS -> R.string.orbit_dev_chats_subagents
+                        OrbitDevChatKind.TASKS -> R.string.orbit_dev_chats_tasks
+                        OrbitDevChatKind.REVIEWS -> R.string.orbit_dev_chats_reviews
+                    })
                 }
             }
+            val found = remember(groups, words, kind) {
+                groups.filter { kind == OrbitDevChatKind.ALL || it.kind == kind }.mapNotNull { group ->
+                    val chats = if (words.isEmpty()) group.chats else group.chats.filter { it.matches(words) }
+                    if (chats.isEmpty()) null else group to chats
+                }
+            }
+            val showMain = (kind == OrbitDevChatKind.ALL || kind == OrbitDevChatKind.CHATS) && own.main.matches(words)
+            // What a search finds shows whole on the first page too.
+            val brief = kind == OrbitDevChatKind.ALL && words.isEmpty() && tall
+            val seenShown = remember(brief, seen, own, hidden) {
+                if (!brief) emptyList() else seen.mapNotNull { id -> own.all.firstOrNull { it.id == id } ?: hidden?.find(id) }.take(SEEN_SHOWN)
+            }
             LazyColumn(
-                Modifier.fillMaxWidth().heightIn(max = 520.dp),
+                Modifier.fillMaxWidth().weight(1f, fill = tall),
+                state = picker.list,
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 16.dp),
             ) {
-                if (showMain) item(key = "main") { DevChatRow(all.main, all.main.id == currentChatId) { pick(all.main.id) } }
-                if (side.isNotEmpty()) {
-                    item(key = "side-title") { DevChatSection(stringResource(R.string.orbit_chats_side_section)) }
-                    items(side, key = { it.id }) { chat -> DevChatRow(chat, chat.id == currentChatId) { pick(chat.id) } }
+                fun rows(key: String, chats: List<OrbitDevChat>) = items(chats, key = { "$key:${it.id}" }) { chat ->
+                    DevChatRow(chat, chat.id == currentChatId, chat.live || chat.id in streaming, Modifier.animateItem()) { pick(chat) }
                 }
-                if (archived.isNotEmpty()) {
-                    item(key = "archived-title") { DevChatSection(stringResource(R.string.orbit_chats_archived_title)) }
-                    items(archived, key = { it.id }) { chat -> DevChatRow(chat, chat.id == currentChatId) { pick(chat.id) } }
+                if (showMain) rows("main", listOf(own.main))
+                if (seenShown.isNotEmpty()) {
+                    item(key = "seen-title") { GroupTitle(stringResource(R.string.orbit_dev_chats_seen), Modifier.animateItem()) }
+                    rows("seen", seenShown)
                 }
-                if (agentsShown.isNotEmpty()) {
-                    item(key = "agents-title") { DevChatSection(stringResource(R.string.orbit_dev_chats_subagents)) }
-                    items(agentsShown, key = { "agent:" + it.id }) { chat ->
-                        DevChatRow(chat, chat.id == currentChatId) { pick(chat.id, subagent = true) }
-                    }
-                }
-                if (tasksShown.isNotEmpty()) {
-                    item(key = "tasks-title") { DevChatSection(stringResource(R.string.orbit_dev_chats_tasks)) }
-                    items(tasksShown, key = { "task:" + it.id }) { chat ->
-                        DevChatRow(chat, chat.id == currentChatId) {
-                            if (chat.noChat) runInfo = chat else pick(chat.id, subagent = true)
-                        }
-                    }
-                }
-                if (reviewsShown.isNotEmpty()) {
-                    item(key = "reviews-title") { DevChatSection(stringResource(R.string.orbit_dev_chats_reviews)) }
-                    items(reviewsShown, key = { "review:" + it.id }) { chat ->
-                        DevChatRow(chat, chat.id == currentChatId) { pick(chat.id, subagent = true) }
-                    }
-                }
-                if (!showMain && side.isEmpty() && archived.isEmpty() && agentsShown.isEmpty() &&
-                    tasksShown.isEmpty() && reviewsShown.isEmpty()) {
-                    item(key = "none") {
-                        Text(
-                            stringResource(R.string.orbit_dev_chats_none),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 12.dp, top = 16.dp),
+                found.forEach { (group, chats) ->
+                    // The chat shown now stays in its group, however far down it is.
+                    val shown = if (!brief) chats else chats.filterIndexed { index, chat -> index < GROUP_START || chat.id == currentChatId }
+                    // The archived chats come after the main chat and the side chats under their title.
+                    val at = if (group.key == "archived") 1 + (if (own.side.isEmpty()) 0 else own.side.size + 1) else 0
+                    item(key = "${group.key}-title") {
+                        GroupTitle(
+                            "${stringResource(group.title)} · ${chats.size}${if (group.more && words.isEmpty()) "+" else ""}",
+                            Modifier.animateItem(),
+                            onAll = if (shown.size < chats.size) ({ picker.show(group.kind, at) }) else null,
                         )
                     }
+                    rows(group.key, shown)
+                }
+                when {
+                    picker.failed -> item(key = "failed") {
+                        CenteredAction(stringResource(R.string.orbit_activity_earlier_retry), onClick = picker::retry)
+                    }
+                    hidden == null -> loadingRow()
+                    !showMain && found.isEmpty() -> item(key = "none") { EmptyHint(stringResource(R.string.orbit_dev_chats_none)) }
                 }
             }
         }
     }
-    runInfo?.let { chat ->
-        OrbitAwareAlertDialog(
-            onDismissRequest = { runInfo = null },
-            title = { Text(chat.title) },
-            text = {
-                androidx.compose.foundation.text.selection.SelectionContainer {
-                    Column(
-                        Modifier.verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(stringResource(R.string.orbit_dev_task_no_chat), style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            listOfNotNull(dateTimeFormat.format(Date(chat.time)), chat.detail).joinToString("\n"),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                androidx.compose.material3.TextButton(onClick = { runInfo = null }) { Text(stringResource(R.string.floating_close)) }
-            },
-        )
-    }
+    runInfo?.let { chat -> RunInfoDialog(chat) { runInfo = null } }
 }
 
 @Composable
-private fun DevChatSection(title: String) {
-    Text(
-        title,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 12.dp, top = 16.dp, bottom = 6.dp),
-    )
+private fun GroupTitle(title: String, modifier: Modifier = Modifier, onAll: (() -> Unit)? = null) {
+    Row(modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f).padding(start = 12.dp).semantics { heading() })
+        if (onAll != null) TextButton(onClick = onAll) { Text(stringResource(R.string.orbit_dev_chats_all)) }
+    }
 }
 
-private val dateFormat: DateFormat = DateFormat.getDateInstance(DateFormat.MEDIUM)
-private val dateTimeFormat: DateFormat = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-
+/** One chat: its name, then when it last did something, how it stands and where it came from. */
 @Composable
-private fun DevChatRow(chat: DevChat, current: Boolean, onClick: () -> Unit) {
-    val date = remember(chat.time, chat.withTime) {
-        if (chat.time > 0) (if (chat.withTime) dateTimeFormat else dateFormat).format(Date(chat.time)) else null
-    }
+private fun DevChatRow(chat: OrbitDevChat, current: Boolean, live: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val time = remember(chat.time, context) { if (chat.time > 0) timeOf(context, chat.time) else null }
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .then(if (current) Modifier.background(MaterialTheme.colorScheme.surfaceVariant) else Modifier)
+        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .then(if (current) Modifier.background(colors.onSurface.copy(alpha = 0.07f)) else Modifier)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { selected = current }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface),
-            contentAlignment = Alignment.Center,
-        ) { Icon(orbitIcon(chat.icon), contentDescription = null, modifier = Modifier.size(18.dp)) }
+        if (chat.icon == null) Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+            OrbitAgentMark(chat.id, spinning = live, Modifier.size(26.dp))
+        } else Box(Modifier.size(36.dp).clip(CircleShape).background(colors.surface), contentAlignment = Alignment.Center) {
+            Icon(orbitIcon(chat.icon), contentDescription = null, modifier = Modifier.size(18.dp))
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(chat.title, style = MaterialTheme.typography.bodyLarge,
                 fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val failedColor = readableErrorColor()
             // On one line here; the opened details keep the line breaks.
-            val line = listOfNotNull(date, chat.detail?.replace('\n', ' ')).joinToString(" · ")
-            if (line.isNotEmpty()) {
-                Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val parts = listOf(time.orEmpty(), chat.state, chat.detail.replace('\n', ' '))
+            if (parts.any { it.isNotEmpty() }) {
+                Text(
+                    buildAnnotatedString {
+                        parts.forEachIndexed { index, part ->
+                            if (part.isEmpty()) return@forEachIndexed
+                            if (length > 0) append(" · ")
+                            if (index == 1 && chat.failed) withStyle(SpanStyle(color = failedColor)) { append(part) } else append(part)
+                        }
+                    },
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
             }
         }
-        if (current) Icon(orbitIcon("check"), contentDescription = null, modifier = Modifier.size(18.dp))
+        // A subagent's mark turns while it works; the others show the side menu's circle.
+        if (live && chat.icon != null) {
+            val running = stringResource(R.string.orbit_chats_running)
+            CircularProgressIndicator(
+                Modifier.padding(start = 10.dp).size(16.dp).semantics { contentDescription = running }, strokeWidth = 2.dp,
+            )
+        }
+        if (current) Icon(orbitIcon("check"), contentDescription = null, modifier = Modifier.padding(start = 10.dp).size(18.dp))
     }
+}
+
+/** The clock time today, else the day too: runs of one task are often only minutes apart. */
+private fun timeOf(context: Context, time: Long): String = DateUtils.formatDateTime(
+    context, time,
+    if (DateUtils.isToday(time)) DateUtils.FORMAT_SHOW_TIME
+    else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH,
+)
+
+@Composable
+private fun RunInfoDialog(run: OrbitDevChat, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    OrbitAwareAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(run.title) },
+        text = {
+            SelectionContainer {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.orbit_dev_task_no_chat), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        listOf(timeOf(context, run.time), run.state, run.detail).filter { it.isNotEmpty() }.joinToString("\n"),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.floating_close)) } },
+    )
 }

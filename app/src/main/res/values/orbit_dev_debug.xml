@@ -38,6 +38,9 @@
 
     <string name="orbit_dev_chats_reviews">自动审核</string>
     <string name="orbit_dev_chats_tasks">后台任务</string>
+    <string name="orbit_dev_chats_seen">刚看过</string>
+    <string name="orbit_dev_chats_from">来自「%1$s」</string>
+    <string name="orbit_dev_chats_all">查看全部</string>
 
     <string name="orbit_dev_mark_summarized">已被摘要替代 · 模型看不到</string>
     <string name="orbit_dev_mark_summary_latest">模型从这条摘要读起</string>

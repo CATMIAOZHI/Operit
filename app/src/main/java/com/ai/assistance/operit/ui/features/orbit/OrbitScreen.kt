@@ -632,6 +632,7 @@ private fun OrbitChatPage(
                 OrbitSubPage.TASK
             }
             OrbitShortcut.FILES -> OrbitSubPage.FILES
+            OrbitShortcut.AGENTS -> OrbitSubPage.AGENTS
             OrbitShortcut.MEMORY -> OrbitSubPage.MEMORY_LIBRARY
             OrbitShortcut.USAGE -> OrbitSubPage.USAGE
             OrbitShortcut.APPROVALS -> OrbitSubPage.APPROVAL_RECORDS
@@ -648,8 +649,15 @@ private fun OrbitChatPage(
         orbit.id,
         open = stack.any { it == OrbitSubPage.VAULT || it == OrbitSubPage.TOTP || it == OrbitSubPage.VAULT_ENTRY },
     )
-    // Not saved across process death; the page then just closes back to the profile.
-    var openProcess by remember(orbit.id) { mutableStateOf<OrbitProcess?>(null) }
+    // The record each PROCESS page shows, by its place in the stack: a record leads to its task and that
+    // to another record. Not saved across process death; the page then just closes back to the profile.
+    val openRecords = remember(orbit.id) { androidx.compose.runtime.mutableStateMapOf<Int, OrbitProcessTrail>() }
+    fun showProcess(process: OrbitProcess) {
+        openRecords[stack.size] = OrbitProcessTrail(process)
+        push(OrbitSubPage.PROCESS)
+    }
+    // The task a TASK page opened from a record shows, by its place too; others show openTaskId.
+    var recordTasks by rememberSaveable(orbit.id) { mutableStateOf(emptyMap<Int, String>()) }
     // Which of Orbit's chats is shown: the main chat or a side chat, at first the one shown last.
     // A deleted side chat falls back to main.
     var talkChatId by rememberSaveable(orbit.id) {
@@ -741,6 +749,7 @@ private fun OrbitChatPage(
     // (see leaveDevView), or the developer option is turned off.
     var devSubChatId by remember(orbit.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(settings.developerMode) { if (!settings.developerMode) devSubChatId = null }
+    val devPicker = remember(orbit.id) { OrbitDevPicker() }
     // The developer view is opened from the profile and goes back to it, like a page pushed over it:
     // the profile stays where it was, kept but hidden, while the developer view shows. Leaving slides
     // it off to the right: 0 is in place, 1 is off screen. As the back starts, what the developer view
@@ -1278,23 +1287,29 @@ private fun OrbitChatPage(
             OrbitSubPage.TOOL_ACCESS -> OrbitToolAccessPage(onBack = back)
             OrbitSubPage.KEY_USE -> OrbitKeyUsePage(orbit, onBack = back)
             OrbitSubPage.APPROVAL_RECORDS -> OrbitApprovalRecordsPage(orbit, onBack = back)
+            OrbitSubPage.AGENTS -> OrbitAgentsPage(orbit, onBack = back,
+                onOpen = ::showProcess)
             OrbitSubPage.FILES -> OrbitFilesPage(orbit.id, onBack = back, onDraft = ::draftToChat)
             // No id opens the grouped list of every task.
             OrbitSubPage.TASK -> key(tasksReset) {
-                OrbitTasksPage(orbit.id, onBack = back, initialTaskId = openTaskId,
-                    openSystem = openSystemTasks, onDraft = ::draftToChat,
-                    onOpenProcess = { openProcess = it; push(OrbitSubPage.PROCESS) })
+                // Only a record opens a task over another page.
+                val fromRecord = recordTasks[LocalOrbitPushLevel.current].takeIf { LocalOrbitPushLevel.current > 0 }
+                OrbitTasksPage(orbit.id, onBack = back, initialTaskId = fromRecord ?: openTaskId,
+                    openSystem = fromRecord == null && openSystemTasks, onDraft = ::draftToChat,
+                    onOpenProcess = ::showProcess)
             }
             OrbitSubPage.PROCESS -> {
-                val process = openProcess
-                if (process != null) {
-                    OrbitProcessPage(process, onBack = back, onOpenTask = { taskId ->
-                        openTaskId = taskId
-                        openSystemTasks = false
+                val level = LocalOrbitPushLevel.current
+                val trail = openRecords[level]
+                if (trail != null) {
+                    OrbitProcessPage(trail, onBack = back, onOpenTask = { taskId ->
+                        recordTasks = recordTasks + (stack.size to taskId)
                         push(OrbitSubPage.TASK)
                     }, developer = settings.developerMode)
                 } else {
-                    LaunchedEffect(Unit) { pop() }
+                    // Under a task restored over it, it waits for its turn to close.
+                    val onTop = level == stack.lastIndex
+                    LaunchedEffect(onTop) { if (onTop) pop() }
                 }
             }
             OrbitSubPage.MEMORY_LIBRARY -> {
@@ -1533,8 +1548,9 @@ private fun OrbitChatPage(
                                     devSubChatId = null
                                     talkChatId = it
                                 },
-                                onSelectSubagent = { devSubChatId = it },
+                                onSelectHidden = { devSubChatId = it },
                                 onExit = { leaveDevView() },
+                                picker = devPicker,
                             )
                         } else {
                             Column {
@@ -1584,7 +1600,7 @@ private fun OrbitChatPage(
                             itemId = widgetItem,
                             onRootShown = { widgetRoot = null; widgetItem = null },
                             contentLayer = Modifier.orbitDismissLayer(tabBack),
-                            onOpenProcess = { openProcess = it; push(OrbitSubPage.PROCESS) },
+                            onOpenProcess = ::showProcess,
                             onDraft = { text ->
                                 // The prompt waits in the main chat's input box for the user to finish.
                                 draftToOrbit(context, orbit, text)
@@ -1739,10 +1755,8 @@ private fun OrbitChatPage(
                             openSystemTasks = true
                             push(OrbitSubPage.TASK)
                         },
-                        onOpenProcess = {
-                            openProcess = it
-                            push(OrbitSubPage.PROCESS)
-                        },
+                        onOpenProcess = ::showProcess,
+                        onOpenAgents = { push(OrbitSubPage.AGENTS) },
                         onOpenKeyUse = { push(OrbitSubPage.KEY_USE) },
                         onOpenApprovalRecords = { push(OrbitSubPage.APPROVAL_RECORDS) },
                         onOpenSoul = { push(OrbitSubPage.SOUL) },
@@ -1959,7 +1973,7 @@ private fun OrbitChatPage(
     }
 }
 
-private enum class OrbitSubPage { SETTINGS, TASK, PROCESS, SOUL, MEMORY, MEMORY_LIBRARY, IDENTITY, USER, PROMPTS, PROMPT, ALIGNMENT, FILES, PACKAGES, TOOL_PERMISSIONS, TOOL_ACCESS, VAULT, VAULT_ENTRY, USAGE, USAGE_TRENDS, APPEARANCE, PET, MODELS, CONTEXT, MODEL_CONFIG, PHONE_PERMISSIONS, DEVICE_ACCESS, NOTIFICATION_SETTINGS, SPEECH_SETTINGS, CHANNELS, CONNECTORS, WEIXIN, TEXT_SETTINGS, AUTOMATION_SETTINGS, BACKUP, ABOUT, UPDATE_HISTORY, LANGUAGE, STORAGE, COMPONENTS, MCP_CONFIG, TERMINAL_STARTUP, HELP, AGREEMENT, APP_COSTS, APP_PRICING, APP_GROUPS, ROLE_CARDS, LESSONS, KEY_USE, APPROVAL_RECORDS, MODULES, PROXY, TOTP, DEVICES, MIJIA }
+private enum class OrbitSubPage { SETTINGS, TASK, PROCESS, AGENTS, SOUL, MEMORY, MEMORY_LIBRARY, IDENTITY, USER, PROMPTS, PROMPT, ALIGNMENT, FILES, PACKAGES, TOOL_PERMISSIONS, TOOL_ACCESS, VAULT, VAULT_ENTRY, USAGE, USAGE_TRENDS, APPEARANCE, PET, MODELS, CONTEXT, MODEL_CONFIG, PHONE_PERMISSIONS, DEVICE_ACCESS, NOTIFICATION_SETTINGS, SPEECH_SETTINGS, CHANNELS, CONNECTORS, WEIXIN, TEXT_SETTINGS, AUTOMATION_SETTINGS, BACKUP, ABOUT, UPDATE_HISTORY, LANGUAGE, STORAGE, COMPONENTS, MCP_CONFIG, TERMINAL_STARTUP, HELP, AGREEMENT, APP_COSTS, APP_PRICING, APP_GROUPS, ROLE_CARDS, LESSONS, KEY_USE, APPROVAL_RECORDS, MODULES, PROXY, TOTP, DEVICES, MIJIA }
 
 /** iOS-like timing: a quick start that settles softly (UIKit's default presentation curve). */
 internal object OrbitMotion {
@@ -2138,8 +2152,10 @@ private fun OrbitDevHeader(
     orbit: OrbitProfile,
     currentChatId: String,
     onSelectChat: (String) -> Unit,
-    onSelectSubagent: (String) -> Unit,
+    /** A chat Orbit's own hide: a subagent's, a background task run's or a review's. */
+    onSelectHidden: (String) -> Unit,
     onExit: () -> Unit,
+    picker: OrbitDevPicker,
 ) {
     val pageColor = MaterialTheme.colorScheme.background
     val mainTitle = stringResource(R.string.orbit_chats_main)
@@ -2175,45 +2191,13 @@ private fun OrbitDevHeader(
             },
         )
     }
-    val untitledTask = stringResource(R.string.orbit_turn_untitled, orbit.name.ifBlank { stringResource(R.string.nav_orbit) })
-    val orbitName = orbit.name.ifBlank { stringResource(R.string.nav_orbit) }
-    // The hidden chats behind Orbit's chats (subagents, automatic reviews, background task runs),
-    // read again each time the list opens.
-    val sources by androidx.compose.runtime.produceState(OrbitDevSources(), orbit.talkChatIds, pickerOpen) {
-        value = try {
-            // Every recent run, skipped and unchanged ones too, with its state and why; a run that
-            // never reached the model has no chat and opens its details instead.
-            val tasks = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val runs = com.ai.assistance.operit.features.orbit.OrbitTaskRepository(context).dao.devRuns(orbit.id, DEV_TASK_RUNS)
-                val chatIds = runs.map { OrbitProcess.TaskRun(it.id, it.generation, it.taskId, "", it.startedAt).chatId }
-                val talked = if (chatIds.isEmpty()) emptySet() else
-                    com.ai.assistance.operit.data.db.AppDatabase.getDatabase(context).chatContentDao().chatsWithMessages(chatIds).toHashSet()
-                runs.zip(chatIds).map { (run, chatId) ->
-                    OrbitDevChatEntry(
-                        chatId, OrbitWork.listLine(run.title).ifBlank { untitledTask }, run.startedAt,
-                        detail = devRunDetail(context, orbitName, run), noChat = chatId !in talked,
-                    )
-                }
-            }
-            // Background task runs start subagents and reviews too, so they are roots as well.
-            val roots = orbit.talkChatIds + tasks.map { it.chatId }
-            val workers = OrbitSubagents.underChats(context, roots)
-            val reviews = OrbitSubagents.reviewsUnder(context, roots + workers.map { it.childChatId })
-                .map { OrbitDevChatEntry(it.childChatId, OrbitSubagents.nameOf(it), it.createdAt) }
-            OrbitDevSources(workers, reviews, tasks)
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            value
-        }
+    picker.Load(orbit, currentChatId, open = pickerOpen)
+    LaunchedEffect(picker, currentChatId) { picker.visited(currentChatId) }
+    val currentTitle = when (currentChatId) {
+        orbit.chatId -> mainTitle
+        else -> orbit.sideChats.firstOrNull { it.chatId == currentChatId }?.title ?: picker.titleOf(currentChatId)
+            ?: stringResource(R.string.orbit_dev_chats_subagents)
     }
-    val subagents = sources.subagents
-    val currentTitle = orbit.sideChats.firstOrNull { it.chatId == currentChatId }?.title
-        ?: subagents.firstOrNull { it.childChatId == currentChatId }?.let { OrbitSubagents.nameOf(it) }
-        ?: (sources.reviews + sources.tasks).firstOrNull { it.chatId == currentChatId }?.title
-        ?: if (currentChatId in orbit.talkChatIds) mainTitle else stringResource(R.string.orbit_dev_chats_subagents)
-    // Always open: subagents may start after this header showed, and the list reloads on open.
-    val canSwitch = true
     Box(
         modifier =
             Modifier.fillMaxWidth()
@@ -2296,12 +2280,15 @@ private fun OrbitDevHeader(
                 modifier =
                     Modifier.widthIn(max = 220.dp)
                         .clip(RoundedCornerShape(50))
-                        .clickable(enabled = canSwitch, onClickLabel = switchLabel,
-                            role = androidx.compose.ui.semantics.Role.DropdownList) { pickerOpen = true },
+                        .clickable(onClickLabel = switchLabel,
+                            role = androidx.compose.ui.semantics.Role.DropdownList) {
+                            picker.opening()
+                            pickerOpen = true
+                        },
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(start = 18.dp, end = if (canSwitch) 10.dp else 18.dp, top = 6.dp, bottom = 6.dp),
+                    modifier = Modifier.padding(start = 18.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
                 ) {
                     Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
@@ -2318,21 +2305,19 @@ private fun OrbitDevHeader(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (canSwitch) {
-                        Icon(
-                            Icons.Filled.KeyboardArrowDown,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 4.dp).size(20.dp),
-                        )
-                    }
+                    Icon(
+                        Icons.Filled.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp).size(20.dp),
+                    )
                 }
             }
         }
     }
     if (pickerOpen) {
-        OrbitDevChatSheet(orbit, currentChatId, subagents, sources.reviews, sources.tasks,
-            onSelect = onSelectChat, onSelectSubagent = onSelectSubagent, onDismiss = { pickerOpen = false })
+        OrbitDevChatSheet(orbit, currentChatId, picker,
+            onSelect = onSelectChat, onSelectHidden = onSelectHidden, onDismiss = { pickerOpen = false })
     }
     when (devSheet) {
         OrbitDevSheet.REQUESTS -> OrbitDevRequestSheet(currentChatId, onDismiss = { devSheet = null })
@@ -2344,41 +2329,6 @@ private fun OrbitDevHeader(
 
 /** The developer view's tool sheets. */
 private enum class OrbitDevSheet { REQUESTS, SEARCH, EVENTS }
-
-/** How many background task runs the developer view lists. */
-private const val DEV_TASK_RUNS = 30
-
-/**
- * What a task run did: its state, why it was skipped or handed on, and its error. Orbit's reason
- * keeps its line breaks for the opened details; the list shows it on one line.
- */
-private fun devRunDetail(
-    context: android.content.Context,
-    name: String,
-    run: com.ai.assistance.operit.data.dao.OrbitDevRunRow,
-): String {
-    val resources = context.resources
-    val decision = run.decision
-    val why = when {
-        decision == com.ai.assistance.operit.data.model.OrbitRunEntity.UNCHANGED -> resources.getString(R.string.orbit_dev_task_unchanged)
-        decision == com.ai.assistance.operit.data.model.OrbitRunEntity.SKIPPED -> resources.getString(R.string.orbit_dev_task_skipped)
-        decision == com.ai.assistance.operit.data.model.OrbitRunEntity.IN_CHAT -> resources.getString(R.string.orbit_dev_task_in_chat)
-        // Handed to the chat: what Orbit then did there (spoke, stayed quiet, failed) and why.
-        com.ai.assistance.operit.features.orbit.OrbitChatDecision.isChat(decision) ->
-            com.ai.assistance.operit.features.orbit.OrbitChatDecision.describe(context, decision, name)
-        // Any other reason the runner wrote (a watch script that chose not to wake Orbit, say).
-        else -> decision.trim().takeIf { it.isNotEmpty() }?.replace('\n', ' ')
-    }
-    val error = run.error.trim().takeIf { it.isNotEmpty() }?.replace('\n', ' ')
-    return listOfNotNull(run.state, why, error).joinToString(" · ")
-}
-
-/** The hidden chats behind Orbit's chats that the developer view can open. */
-private class OrbitDevSources(
-    val subagents: List<com.ai.assistance.operit.data.model.SubagentRunEntity> = emptyList(),
-    val reviews: List<OrbitDevChatEntry> = emptyList(),
-    val tasks: List<OrbitDevChatEntry> = emptyList(),
-)
 
 /**
  * The picture an Orbit shows: only its own. Without one it shows the Orbit logo, never the

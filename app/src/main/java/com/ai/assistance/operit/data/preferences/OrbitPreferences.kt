@@ -201,25 +201,65 @@ class OrbitPreferences private constructor(context: Context) {
      * The last decoded Orbit list and chat owners, with the stored text they came from. Every reader
      * of the settings (pages, the snapshot, a task's heartbeat every 20 seconds) maps the same stored
      * text; it is decoded once until it changes. The decoded values are never changed in place.
+     * Replaced only under [decodeLock], so readers woken by one change do not each build their own.
      */
     @Volatile private var decodedOrbits: Pair<String?, List<OrbitProfile>>? = null
     @Volatile private var decodedOwners: Pair<String?, Map<String, String>>? = null
     @Volatile private var decodedSettings: Pair<Preferences, OrbitSettings>? = null
+    private val decodeLock = Any()
 
-    private fun orbitsOf(raw: String?): List<OrbitProfile> =
-        decodedOrbits?.takeIf { it.first == raw }?.second ?: decodeOrbits(raw).also { decodedOrbits = raw to it }
+    private fun orbitsOf(raw: String?): List<OrbitProfile> = synchronized(decodeLock) {
+        decodedOrbits?.takeIf { it.first == raw }?.second
+            ?: shareOwnedIds(decodeOrbits(raw)).also { decodedOrbits = raw to it }
+    }
 
-    private fun ownersOf(raw: String?): Map<String, String> =
+    private fun ownersOf(raw: String?): Map<String, String> = synchronized(decodeLock) {
         decodedOwners?.takeIf { it.first == raw }?.second ?: raw?.let {
+            val known = knownIds()
             val json = JSONObject(it)
-            json.keys().asSequence().associateWith { key -> json.getString(key) }
+            json.keys().asSequence().associate { key -> known.one(key) to known.one(json.getString(key)) }
         }.orEmpty().also { decodedOwners = raw to it }
+    }
+
+    /**
+     * An Orbit owns thousands of chats, listed in its profile and again in the chat owners. Every
+     * new chat makes a new version of both while older ones are still in use: they share the id
+     * texts, and a list that did not change stays the same set.
+     */
+    private fun shareOwnedIds(orbits: List<OrbitProfile>): List<OrbitProfile> {
+        val previous = decodedOrbits?.second.orEmpty().associateBy { it.id }
+        val known by lazy(LazyThreadSafetyMode.NONE) { knownIds() }
+        return orbits.map { orbit ->
+            orbit.copy(ownedChatIds = previous[orbit.id]?.ownedChatIds?.takeIf { it == orbit.ownedChatIds }
+                ?: orbit.ownedChatIds.mapTo(LinkedHashSet()) { known.one(it) })
+        }
+    }
+
+    /** The ids the last decoded values hold, for the next ones to hold the same texts. */
+    private fun knownIds(): HashMap<String, String> {
+        val known = HashMap<String, String>()
+        decodedOwners?.second?.forEach { (chatId, orbitId) -> known.one(chatId); known.one(orbitId) }
+        decodedOrbits?.second?.forEach { orbit -> orbit.ownedChatIds.forEach { known.one(it) } }
+        return known
+    }
+
+    private fun HashMap<String, String>.one(text: String): String = getOrPut(text) { text }
 
     val settingsFlow: Flow<OrbitSettings> = dataStore.data.map { preferences ->
         decodedSettings?.takeIf { it.first === preferences }?.second?.let { return@map it }
+        // Pages collect this on the main thread, which must neither decode nor wait for it.
+        withContext(Dispatchers.Default) {
+            synchronized(decodeLock) {
+                decodedSettings?.takeIf { it.first === preferences }?.second
+                    ?: buildSettings(preferences).also { decodedSettings = preferences to it }
+            }
+        }
+    }
+
+    private fun buildSettings(preferences: Preferences): OrbitSettings {
         val activeId = preferences[ACTIVE_ORBIT_ID]
         val daily = activeId?.let { dailySettings(preferences, it) } ?: JSONObject()
-        val built = OrbitSettings(
+        return OrbitSettings(
             orbits = orbitsOf(preferences[ORBITS]),
             activeOrbitId = preferences[ACTIVE_ORBIT_ID]?.takeIf { it.isNotBlank() },
             proactiveEnabled = daily.optBoolean("enabled", false),
@@ -247,8 +287,6 @@ class OrbitPreferences private constructor(context: Context) {
             sidebarShortcuts = preferences[SIDEBAR_SHORTCUTS]
                 ?.split(',')?.filter { it.isNotBlank() } ?: OrbitSettings.DEFAULT_SIDEBAR_SHORTCUTS,
         )
-        decodedSettings = preferences to built
-        built
     }
 
     /**
@@ -360,7 +398,7 @@ class OrbitPreferences private constructor(context: Context) {
     private suspend fun editDaily(orbitId: String?, change: (JSONObject) -> Unit) {
         dataStore.edit { preferences ->
             val id = orbitId ?: preferences[ACTIVE_ORBIT_ID] ?: return@edit
-            check(decodeOrbits(preferences[ORBITS]).any { it.id == id && !it.deleting })
+            check(orbitsOf(preferences[ORBITS]).any { it.id == id && !it.deleting })
             val value = dailySettings(preferences, id)
             change(value)
             preferences[dailyKey(id)] = value.toString()
@@ -683,21 +721,21 @@ class OrbitPreferences private constructor(context: Context) {
 
     private suspend fun updateOrbits(transform: (List<OrbitProfile>) -> List<OrbitProfile>) {
         dataStore.edit { preferences ->
-            val previous = decodeOrbits(preferences[ORBITS])
+            val previous = orbitsOf(preferences[ORBITS])
             val updated = transform(previous)
-            val owners = JSONObject(preferences[CHAT_OWNERS] ?: "{}")
-            var ownersChanged = false
+            val owners = ownersOf(preferences[CHAT_OWNERS])
+            val added = LinkedHashMap<String, String>()
             (previous + updated).forEach { orbit ->
-                (orbit.ownedChatIds + orbit.chatId).forEach { chatId ->
-                    if (owners.has(chatId)) {
-                        check(owners.getString(chatId) == orbit.id)
-                    } else {
-                        owners.put(chatId, orbit.id)
-                        ownersChanged = true
-                    }
-                }
+                fun own(chatId: String) =
+                    check((owners[chatId] ?: added.getOrPut(chatId) { orbit.id }) == orbit.id)
+                orbit.ownedChatIds.forEach(::own)
+                own(orbit.chatId)
             }
-            if (ownersChanged) preferences[CHAT_OWNERS] = owners.toString()
+            if (added.isNotEmpty()) {
+                val json = JSONObject(preferences[CHAT_OWNERS] ?: "{}")
+                added.forEach { (chatId, orbitId) -> json.put(chatId, orbitId) }
+                preferences[CHAT_OWNERS] = json.toString()
+            }
             if (updated != previous) preferences[ORBITS] = encodeOrbits(updated)
         }
     }
@@ -746,7 +784,7 @@ class OrbitPreferences private constructor(context: Context) {
                         createdAt = item.optLong("createdAt"),
                         memorySpaceId = item.optString("memorySpaceId").takeIf { it.isNotBlank() },
                         ownedChatIds = item.optJSONArray("ownedChatIds")?.let { ids ->
-                            (0 until ids.length()).map { ids.getString(it) }.toSet()
+                            (0 until ids.length()).mapTo(LinkedHashSet()) { ids.getString(it) }
                         }.orEmpty(),
                         deleting = item.optBoolean("deleting", false),
                         sideChats = item.optJSONArray("sideChats")?.let { list ->

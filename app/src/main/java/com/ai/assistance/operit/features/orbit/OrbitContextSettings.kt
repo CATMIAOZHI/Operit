@@ -4,10 +4,15 @@ import android.content.Context
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.model.ChatContextPolicy
 import com.ai.assistance.operit.data.model.ModelConfigData
+import com.ai.assistance.operit.data.model.ModelConfigSummary
+import com.ai.assistance.operit.data.model.defaultCompactAtK
+import com.ai.assistance.operit.data.model.getModelList
 import com.ai.assistance.operit.data.model.resolveChatContext
+import com.ai.assistance.operit.data.model.selectableForBinding
 import com.ai.assistance.operit.data.preferences.ChatContextPreferences
 import com.ai.assistance.operit.data.preferences.ModelConfigManager
 import com.ai.assistance.operit.data.preferences.OrbitModelPreferences
+import com.ai.assistance.operit.data.preferences.OrbitModelRef
 import com.ai.assistance.operit.data.preferences.OrbitPreferences
 import com.ai.assistance.operit.data.preferences.OrbitProfile
 
@@ -29,6 +34,33 @@ internal object OrbitContextSettings {
         /** The main model's name, to suggest a budget that suits it. */
         val modelName: String,
     )
+
+    /** One model's own compaction threshold. */
+    data class ModelThreshold(
+        val ref: OrbitModelRef,
+        /** The name of the configuration that lists it. */
+        val configName: String,
+        /** What the user set, in K; null leaves it to [defaultK]. */
+        val setK: Float?,
+    ) {
+        /** The app's own threshold for its family; null when only the budget decides. */
+        val defaultK: Float? = defaultCompactAtK(ref.modelName)
+    }
+
+    /** Every model that can be picked, with its threshold, in the order of the configurations. */
+    fun thresholds(configs: List<ModelConfigSummary>): List<ModelThreshold> =
+        configs.selectableForBinding().flatMap { config ->
+            getModelList(config.modelName).distinct()
+                .map { ModelThreshold(OrbitModelRef(config.id, it), config.name, config.modelCompactAtK[it]) }
+        }
+
+    /**
+     * The thresholds shown without looking a model up: the models Orbit works with ([used]), then
+     * those the user set one for, then those the app has one for.
+     */
+    fun listed(all: List<ModelThreshold>, used: List<OrbitModelRef>): List<ModelThreshold> =
+        (used.mapNotNull { ref -> all.firstOrNull { it.ref == ref } } +
+            all.filter { it.setK != null } + all.filter { it.defaultK != null }).distinctBy { it.ref }
 
     /** The budget suggested for DeepSeek Flash models. */
     const val DEEPSEEK_FLASH_BUDGET_K = 500

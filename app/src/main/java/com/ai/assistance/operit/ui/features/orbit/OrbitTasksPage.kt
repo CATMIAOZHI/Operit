@@ -622,7 +622,8 @@ internal fun TaskConfirmSheet(
     title: String,
     message: String,
     confirmText: String,
-    dismissText: String,
+    /** Null for a notice with nothing to choose: only the confirm button. */
+    dismissText: String?,
     destructive: Boolean,
     /** Extra controls between the message and the buttons, such as a choice of range. */
     extra: (@Composable ColumnScope.() -> Unit)? = null,
@@ -654,7 +655,7 @@ internal fun TaskConfirmSheet(
                 }
             } else {
                 TaskButton(confirmText, icon, primary = !destructive, destructive = destructive, onClick = onConfirm)
-                TaskButton(dismissText, "x", onClick = onDismiss)
+                dismissText?.let { TaskButton(it, "x", onClick = onDismiss) }
             }
         }
     }
@@ -1236,7 +1237,7 @@ private fun TaskIcon(
 }
 
 @Composable
-private fun TaskCard(
+internal fun TaskCard(
     contentPadding: PaddingValues = PaddingValues(16.dp),
     spacing: Dp = 10.dp,
     content: @Composable ColumnScope.() -> Unit,
@@ -1247,14 +1248,14 @@ private fun TaskCard(
 }
 
 @Composable
-private fun CardLabel(text: String) {
+internal fun CardLabel(text: String) {
     Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 6.dp, bottom = 8.dp))
 }
 
 /** One fact about the task: round icon, a small label and its value. */
 @Composable
-private fun InfoRow(icon: String, label: String, value: String, divider: Color, first: Boolean = false,
+internal fun InfoRow(icon: String, label: String, value: String, divider: Color, first: Boolean = false,
     trailing: Pair<String, () -> Unit>? = null, trailingEnabled: Boolean = true, onClick: (() -> Unit)? = null) {
     if (!first) HorizontalDivider(Modifier.padding(start = 50.dp), color = divider)
     Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
@@ -1377,7 +1378,7 @@ private fun rememberMovableChats(orbitId: String, enabled: Boolean): List<Movabl
 
 /** The title of the side chat [chatId] is; null for an Orbit's main chat or a chat it no longer has. */
 @Composable
-private fun rememberSideChatTitle(chatId: String): String? {
+internal fun rememberSideChatTitle(chatId: String): String? {
     val preferences = com.ai.assistance.operit.data.preferences.OrbitPreferences
         .getInstance(androidx.compose.ui.platform.LocalContext.current.applicationContext)
     val settings by preferences.settingsFlow.collectAsState(initial = preferences.snapshot)

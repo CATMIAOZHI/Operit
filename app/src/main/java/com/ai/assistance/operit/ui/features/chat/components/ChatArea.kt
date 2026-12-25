@@ -933,6 +933,8 @@ private fun MessageItem(
     val forkOrbitMessage = com.ai.assistance.operit.ui.features.orbit.LocalOrbitForkMessage.current
     // Developer view of an Orbit chat: label the rows the Orbit chat would hide.
     val showHiddenRows = LocalShowHiddenChatRows.current
+    // There, a turn the app started (a background task's prompt) shows as the app's, not as typed by the user.
+    val sentByApp = showHiddenRows && message.sender == "user" && message.displayMode == ChatMessageDisplayMode.TOOL_DELIVERED
     val quietOrbitReply = showHiddenRows && message.sender == "ai" && message.contentStream == null &&
         !message.displayMode.isCollaborationEvent &&
         com.ai.assistance.operit.ui.common.markdown.LocalTranscriptMarkdownSlice.current?.first != false &&
@@ -1298,12 +1300,16 @@ private fun MessageItem(
                 OrbitDevMark(
                     mark,
                     Modifier.fillMaxWidth()
-                        .wrapContentWidth(if (message.sender == "user") Alignment.End else Alignment.Start)
+                        .wrapContentWidth(if (message.sender == "user" && !sentByApp) Alignment.End else Alignment.Start)
                         .padding(horizontal = 12.dp, vertical = 2.dp),
                 )
             }
             if (showHiddenRows && isHiddenUserMessage) {
                 OrbitHiddenUserRow(message.content)
+            } else if (sentByApp) {
+                com.ai.assistance.operit.ui.features.orbit.OrbitSaidCards(
+                    message, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), original = true, selectable = false,
+                )
             } else when (chatStyle) {
                 ChatStyle.CURSOR -> {
                     CursorStyleChatMessage(
@@ -2251,7 +2257,7 @@ private fun hasDisplayableMessageTimestamp(message: ChatMessage): Boolean {
 }
 
 /** Sub-minute spans stay compact; longer ones read as minutes and hours instead of a huge seconds count. */
-private fun formatCompactDuration(context: Context, durationMs: Long): String {
+internal fun formatCompactDuration(context: Context, durationMs: Long): String {
     if (durationMs <= 0L) return "0ms"
     if (durationMs < 1000L) return "${durationMs}ms"
     if (durationMs < 60_000L) {

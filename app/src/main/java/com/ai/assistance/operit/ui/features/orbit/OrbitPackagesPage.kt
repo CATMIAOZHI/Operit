@@ -748,7 +748,7 @@ internal fun SearchPill(query: String, onChange: (String) -> Unit, placeholder: 
             Box(Modifier.weight(1f)) {
                 if (query.isEmpty()) {
                     Text(placeholder, style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 BasicTextField(
                     value = query,

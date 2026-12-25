@@ -85,7 +85,7 @@ data class ModelAutoFields(
     }
 }
 
-/** This configuration with [fields] for the models it lists. */
+/** This configuration with [fields] for the models it lists; the compaction threshold of a model no longer listed goes too. */
 fun ModelConfigData.withAutoFields(fields: ModelAutoFields): ModelConfigData {
     val listed = getModelList(modelName)
     val listedSet = listed.toSet()
@@ -94,5 +94,6 @@ fun ModelConfigData.withAutoFields(fields: ModelAutoFields): ModelConfigData {
         modelMultimodalCapabilities = listed.associateWith { fields.capabilities[it] ?: ModelMultimodalCapabilities() },
         modelLimits = fields.limits.filterKeys { it in listedSet },
         settledCapabilityModels = fields.settled.filterTo(mutableSetOf()) { it in listedSet },
+        modelCompactAtK = modelCompactAtK.filterKeys { it in listedSet },
     )
 }
