@@ -166,10 +166,6 @@ windows_control.toolpkg (ZIP 压缩包)
 | `workflow_templates` | array | 否 | 注册到宿主“工作流”入口的工作流模板列表 |
 | `workspace_templates` | array | 否 | 工作区模板列表，只在包管理的详情弹窗里展示 |
 
-#### 压缩发布
-
-发布时可选择对 ToolPkg 的可执行 JavaScript 条目进行 AST 压缩。压缩后的产物仍是普通 ZIP，保持原有市场下载、外部导入和调试安装方式。
-
 #### 3.2.2 LocalizedText 类型
 
 `LocalizedText` 支持两种格式：

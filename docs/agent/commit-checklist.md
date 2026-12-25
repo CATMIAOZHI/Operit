@@ -25,7 +25,7 @@ python -B ci/script/check_repo_hygiene.py --base <base> --candidate HEAD
 
 ### 3. 机器查不出的凭据
 
-确认暂存内容不包含 API Key、Token、Cookie、签名密码，以及 `local.properties` 里 `GITHUB_CLIENT_ID` / `GITHUB_OAUTH_BROKER_BASE_URL` 的真实值和 broker 的 `GITHUB_CLIENT_SECRET`。
+确认暂存内容不包含 API Key、Token、Cookie、签名密码，以及 `local.properties` 里的签名配置。
 ## 按改动类型的额外检查
 
 ### Kotlin / Java 改动

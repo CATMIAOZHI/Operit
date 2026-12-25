@@ -18,7 +18,6 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.AutoMode
@@ -62,11 +61,8 @@ import com.ai.assistance.operit.ui.features.packages.components.EmptyState
 import com.ai.assistance.operit.ui.features.packages.components.PackageTab
 import com.ai.assistance.operit.ui.features.packages.dialogs.PackageDetailsDialog
 import com.ai.assistance.operit.ui.features.packages.dialogs.PackageRemovalKind
-import com.ai.assistance.operit.ui.features.packages.dialogs.QuickPluginCreatorDialog
 import com.ai.assistance.operit.ui.features.packages.dialogs.ScriptExecutionDialog
 import com.ai.assistance.operit.ui.features.packages.lists.PackagesList
-import com.ai.assistance.operit.ui.features.packages.market.BindMarketSearchToTopBar
-import com.ai.assistance.operit.ui.features.packages.market.PluginCreationIntent
 import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -94,43 +90,11 @@ private data class PackageManagerSnapshot(
     val packageLoadErrorInfos: List<PackageManager.PackageLoadErrorInfo>
 )
 
-private suspend fun runQuickPluginCreatorSetupAndPublishResult(
-    context: android.content.Context,
-    packageManager: PackageManager,
-    toolHandler: AIToolHandler,
-    onRunningChange: (Boolean) -> Unit,
-    onResult: (ToolResult?) -> Unit,
-    onMessage: suspend (String) -> Unit
-) {
-    onRunningChange(true)
-    onResult(null)
-    val result =
-        withContext(Dispatchers.IO) {
-            runQuickPluginCreatorSetup(
-                context = context,
-                packageManager = packageManager,
-                toolHandler = toolHandler
-            )
-        }
-    onResult(result)
-    onRunningChange(false)
-    onMessage(
-        if (result.success) {
-            result.result.toString()
-        } else {
-            result.error ?: context.getString(R.string.quick_plugin_creator_setup_failed)
-        }
-    )
-}
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun PackageManagerScreen(
-    /** Opens a chat that writes the plugin; null hides the quick plugin creator. */
-    onStartPluginCreation: ((PluginCreationIntent) -> Unit)? = null,
     onOpenToolPkgPluginConfig: (String, String, String, Boolean) -> Unit = { _, _, _, _ -> },
     onOpenTerminalStartupServices: () -> Unit = {},
-    onOpenMarket: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val toolHandler = remember { AIToolHandler.getInstance(context) }
@@ -197,10 +161,6 @@ fun PackageManagerScreen(
     var importErrorMessage by remember { mutableStateOf<String?>(null) }
     var pluginOrder by remember { mutableStateOf<List<String>>(emptyList()) }
     var skillOrder by remember { mutableStateOf<List<String>>(emptyList()) }
-    var showQuickPluginCreatorDialog by remember { mutableStateOf(false) }
-    var quickPluginRequirement by rememberSaveable { mutableStateOf("") }
-    var quickPluginSetupRunning by remember { mutableStateOf(false) }
-    var quickPluginSetupResult by remember { mutableStateOf<ToolResult?>(null) }
 
     val requiredEnvByPackage by remember {
         derivedStateOf {
@@ -535,8 +495,7 @@ fun PackageManagerScreen(
             PackageTab.MCP -> mcpSearchInput.trim() != mcpSearchQuery
         }
 
-    BindMarketSearchToTopBar(
-        enabled = true,
+    BindSearchToTopBar(
         searchQuery = activeSearchInput,
         onSearchQueryChanged = { query ->
             when (selectedTab) {
@@ -566,17 +525,6 @@ fun PackageManagerScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.End
             ) {
-                SmallFloatingActionButton(
-                    onClick = onOpenMarket,
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Store,
-                        contentDescription = stringResource(R.string.screen_title_market),
-                    )
-                }
-
                 if (selectedTab == PackageTab.PLUGINS || selectedTab == PackageTab.PACKAGES) {
                     if (packageLoadErrors.value.isNotEmpty()) {
                         SmallFloatingActionButton(
@@ -882,9 +830,6 @@ fun PackageManagerScreen(
                             enabledPackageNames = visibleImportedPackages.value,
                             isLoading = isLoading,
                             isSearchActive = packageSearchQuery.isNotBlank(),
-                            onQuickPluginCreatorClick = onStartPluginCreation?.let {
-                                { showQuickPluginCreatorDialog = true }
-                            },
                             onPackageClick = { packageName ->
                                 selectedPackage = packageName
                                 showDetails = true
@@ -1183,48 +1128,6 @@ fun PackageManagerScreen(
                     onDismiss = { importErrorMessage = null }
                 )
             }
-
-            if (showQuickPluginCreatorDialog && onStartPluginCreation != null) {
-                val requirementEmptyMessage =
-                    stringResource(R.string.quick_plugin_creator_requirement_empty)
-                QuickPluginCreatorDialog(
-                    requirement = quickPluginRequirement,
-                    onRequirementChange = { quickPluginRequirement = it },
-                    setupRunning = quickPluginSetupRunning,
-                    setupResult = quickPluginSetupResult,
-                    onRunSetup = {
-                        scope.launch {
-                            runQuickPluginCreatorSetupAndPublishResult(
-                                context = context,
-                                packageManager = packageManager,
-                                toolHandler = toolHandler,
-                                onRunningChange = { quickPluginSetupRunning = it },
-                                onResult = { quickPluginSetupResult = it },
-                                onMessage = { message ->
-                                    snackbarHostState.showSnackbar(message)
-                                }
-                            )
-                        }
-                    },
-                    onDismiss = { showQuickPluginCreatorDialog = false },
-                    onConfirm = {
-                        val requirement = quickPluginRequirement.trim()
-                        if (requirement.isBlank()) {
-                            scope.launch {
-                                snackbarHostState.showSnackbar(
-                                    requirementEmptyMessage
-                                )
-                            }
-                        } else {
-                            showQuickPluginCreatorDialog = false
-                            quickPluginRequirement = ""
-                            onStartPluginCreation(PluginCreationIntent.Fresh(requirement))
-                        }
-                    }
-                )
-            }
         }
     }
 }
-
-

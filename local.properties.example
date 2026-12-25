@@ -1,19 +1,11 @@
 # This is a template for your local.properties file.
-# To build the project, copy this file to local.properties (which is gitignored)
-# and fill in your own values.
-
-# Create and control your own GitHub OAuth App here:
-# https://github.com/settings/developers
-
-# The callback URL should be operitry://github-oauth-callback
-GITHUB_CLIENT_ID="YOUR_OWN_GITHUB_CLIENT_ID_HERE"
-
-# HTTPS origin of your personal OAuth token-exchange broker. The broker keeps
-# GITHUB_CLIENT_SECRET server-side and implements docs/agent/github-oauth-broker.md.
-GITHUB_OAUTH_BROKER_BASE_URL="https://github-oauth.example.com"
+# Debug builds need none of these. To sign your own release build, add them to
+# local.properties (which is gitignored) and keep its existing sdk.dir line.
 
 # Optional local release signing. Never commit the keystore or these values.
-RELEASE_STORE_FILE="/absolute/path/to/operit-ry-release.jks"
-RELEASE_STORE_PASSWORD="YOUR_STORE_PASSWORD"
-RELEASE_KEY_ALIAS="operit-ry-release"
-RELEASE_KEY_PASSWORD="YOUR_KEY_PASSWORD"
+# Write the values without quotes; quotes would become part of the path or password.
+# On Windows, use / in the path.
+RELEASE_STORE_FILE=/absolute/path/to/operit-ry-release.jks
+RELEASE_STORE_PASSWORD=YOUR_STORE_PASSWORD
+RELEASE_KEY_ALIAS=operit-ry-release
+RELEASE_KEY_PASSWORD=YOUR_KEY_PASSWORD

@@ -141,37 +141,11 @@ org.gradle.parallel=true
 # org.gradle.workers.max=8
 ``` 
 
-## **5. 第五步：配置 GitHub OAuth 应用**
+## **5. 第五步：本地配置**
 
-为了使应用的 GitHub 相关功能（如登录、MCP 包管理）能正常工作，你需要注册自己的 GitHub OAuth Application，并部署一个由你控制的 HTTPS token-exchange broker。APK 只包含公开的 Client ID，不得包含 Client Secret。
+调试版不需要签名配置，可以跳过这一步。
 
-1. **创建 GitHub OAuth App:**  
-   - 访问你的 GitHub 开发者设置页面：[**GitHub Developer Settings**](https://github.com/settings/developers)
-   - 点击 **"New OAuth App"**。
-   - 填写以下信息：
-     - **Application name**: `Operit Dev` (或任何你喜欢的名字)
-     - **Homepage URL**: `https://github.com/<你的 GitHub 用户名>/Operit` (使用你 Fork 后的仓库地址)
-     - **Authorization callback URL**: `operitry://github-oauth-callback` (**必须完全匹配！**)
-
-2. **获取 Client ID:**  
-   创建成功后，页面会显示生成的 **Client ID**。复制这个 ID。
-
-3. **部署 OAuth broker:**
-   - 在 GitHub OAuth App 页面生成 Client Secret，并只将 Client ID 与 Client Secret 放入 broker 的服务端 secret store；不得写入 `local.properties`、BuildConfig、APK、仓库或日志。
-   - broker 必须实现 [`docs/agent/github-oauth-broker.md`](../../agent/github-oauth-broker.md) 中定义的请求、响应、redirect URI 校验和日志安全边界。
-   - 将 broker 部署到你控制的 HTTPS origin，例如 `https://oauth.example.com`；示例配置中的 `https://github-oauth.example.com` 只是占位符，不能直接使用。
-
-4. **配置项目:**
-   - 在项目根目录，找到 `local.properties.example` 文件。
-   - 复制该文件并重命名为 `local.properties`。
-   - 打开 `local.properties`，填写 OAuth App 的 Client ID 和已部署 broker 的 HTTPS origin。
-
-   ```properties
-   # 示例:
-   GITHUB_CLIENT_ID=iv1.1234567890abcdef
-   GITHUB_OAUTH_BROKER_BASE_URL=https://oauth.example.com
-   ```
-   **注意：** `local.properties` 已被 Git 忽略，但仍然只能保存公开的 Client ID 和 broker 地址；Client Secret 必须始终留在 broker 服务端。
+要自己签名发布版时，先完成第六步的克隆，再把项目根目录的 `local.properties.example` 里的签名项填进 `local.properties`（没有就新建，已有就追加，保留原来的 `sdk.dir`）。值不要加引号，Windows 路径用 `/` 分隔。这个文件已被 Git 忽略，不要提交。
 
 ## **6. 第六步：克隆并编译项目**
 
