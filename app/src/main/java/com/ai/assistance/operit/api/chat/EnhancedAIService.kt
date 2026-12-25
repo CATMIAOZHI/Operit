@@ -89,7 +89,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import com.ai.assistance.operit.data.repository.CustomEmojiRepository
 import com.ai.assistance.operit.data.repository.ChatHistoryManager
 import com.ai.assistance.operit.data.repository.SubagentRunRepository
 import com.ai.assistance.operit.data.preferences.CharacterCardManager
@@ -453,7 +452,7 @@ class EnhancedAIService private constructor(
     @Volatile private var isServiceManagerInitialized = false
 
     // 添加ConversationService实例
-    private val conversationService = ConversationService(context, CustomEmojiRepository.getInstance(context))
+    private val conversationService = ConversationService(context)
 
     // 添加FileBindingService实例
     private val fileBindingService = FileBindingService(context)

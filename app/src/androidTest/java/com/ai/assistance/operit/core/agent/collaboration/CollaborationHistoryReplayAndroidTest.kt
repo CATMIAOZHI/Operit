@@ -6,7 +6,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ai.assistance.operit.api.chat.enhance.ConversationService
 import com.ai.assistance.operit.core.chat.hooks.PromptTurn
 import com.ai.assistance.operit.core.chat.hooks.PromptTurnKind
-import com.ai.assistance.operit.data.repository.CustomEmojiRepository
 import com.ai.assistance.operit.core.tools.defaultTool.standard.CollaborationToolExecutor
 import com.ai.assistance.operit.data.model.AITool
 import com.ai.assistance.operit.data.model.ToolParameter
@@ -34,7 +33,7 @@ class CollaborationHistoryReplayAndroidTest {
 
     @Test fun replayPreservesAssistantOriginAndRealUserBoundary() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val service = ConversationService(context, CustomEmojiRepository.getInstance(context))
+        val service = ConversationService(context)
         val content = "CHECKING_SENTINEL\n<tool name=\"read_file\"><param name=\"path\">fixture</param></tool>" +
             "<tool_result name=\"read_file\">PRIVATE_SENTINEL</tool_result>" +
             "<status type=\"warning\">SYNTHETIC_SENTINEL</status>\nFINAL_SENTINEL"

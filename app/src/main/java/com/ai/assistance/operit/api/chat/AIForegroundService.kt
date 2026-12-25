@@ -49,7 +49,7 @@ import com.ai.assistance.operit.services.FloatingChatService
 import com.ai.assistance.operit.data.preferences.DisplayPreferencesManager
 import com.ai.assistance.operit.data.preferences.WakeWordPreferences
 import com.ai.assistance.operit.ui.main.MainActivity
-import com.ai.assistance.operit.util.WaifuMessageProcessor
+import com.ai.assistance.operit.util.ReplyPlainText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -405,9 +405,9 @@ class AIForegroundService : Service() {
                     return
                 }
                 val cleanedReplyContent = when (orbitSaid) {
-                    null -> WaifuMessageProcessor.cleanContentForWaifu(rawReplyContent)
+                    null -> ReplyPlainText.clean(rawReplyContent)
                     CARD_ONLY -> ""
-                    else -> WaifuMessageProcessor.cleanContentForWaifu(orbitSaid)
+                    else -> ReplyPlainText.clean(orbitSaid)
                 }
                 var notificationDefaults = NotificationCompat.DEFAULT_LIGHTS
                 if (enableReplyNotificationSound) {

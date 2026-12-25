@@ -50,7 +50,6 @@ import com.ai.assistance.operit.data.model.InputProcessingState
 import com.ai.assistance.operit.data.preferences.ApiPreferences
 import com.ai.assistance.operit.data.preferences.DisplayPreferencesManager
 import com.ai.assistance.operit.data.preferences.UserPreferencesManager
-import com.ai.assistance.operit.data.preferences.WaifuPreferences
 import com.ai.assistance.operit.data.repository.SubagentRunRepository
 import com.ai.assistance.operit.features.reading.ReadingCompanionAudit
 import com.ai.assistance.operit.ui.components.ErrorDialog
@@ -85,7 +84,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.isActive
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextRange
@@ -1617,7 +1615,6 @@ private fun ChatInputBottomBar(
     val orbitChat = com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatLook.current
     val focusManager = LocalFocusManager.current
     val coroutineScope = rememberCoroutineScope()
-    val waifuPreferences = remember(context) { WaifuPreferences.getInstance(context) }
 
     val userMessage by actualViewModel.userMessage.collectAsState()
     val composerPredictionState by actualViewModel.composerPredictionText.collectAsState()
@@ -1637,17 +1634,8 @@ private fun ChatInputBottomBar(
     val sendTriggeredSummarizingChatId by actualViewModel.sendTriggeredSummarizingChatId.collectAsState()
     val isSummarizing = anySummarizing && summarizingChatId == currentChatId
     val isSendTriggeredSummarizing = anySendTriggeredSummarizing && sendTriggeredSummarizingChatId == currentChatId
-    val waifuModeSetting by waifuPreferences.enableWaifuModeFlow.collectAsState(initial = false)
-    // The main app's waifu merge-send does not apply in an Orbit chat, including its developer view
-    // (which draws with the normal look), so ask which chats belong to an Orbit.
+    // An Orbit chat opened in the developer view draws with the normal look, so ask which chats belong to an Orbit.
     val orbitOwnedChatIds by com.ai.assistance.operit.features.orbit.rememberOrbitChatIds()
-    val isWaifuModeEnabled = waifuModeSetting && !orbitChat && currentChatId !in orbitOwnedChatIds
-    val isWaifuMergeSendEnabled by
-        waifuPreferences.waifuEnableMergeSendFlow.collectAsState(initial = false)
-    val waifuMergeSendDelayMs by
-        waifuPreferences.waifuMergeSendDelayMsFlow.collectAsState(
-            initial = WaifuPreferences.DEFAULT_WAIFU_MERGE_SEND_DELAY_MS
-        )
 
     val isMessageProcessing =
         isLoading ||
@@ -1665,10 +1653,6 @@ private fun ChatInputBottomBar(
         currentChatId?.let(pendingQueueStates::get) ?: PendingMessageQueueState()
     val pendingQueueMessages = pendingQueueState.messages
     val isPendingQueueExpanded = pendingQueueState.isExpanded
-    val waifuMergeBuffer = remember(currentChatId) {
-        com.ai.assistance.operit.ui.features.chat.viewmodel.WaifuMergeBuffer()
-    }
-    val latestQueueBlocked = rememberUpdatedState(isQueueBlocked)
 
     fun buildChatInputHookContext(
         eventName: String,
@@ -1726,50 +1710,6 @@ private fun ChatInputBottomBar(
             if (!admissionAllowed() || !actualViewModel.composerReady(currentChatId)) return@launch
             if (!keepFocus) focusManager.clearFocus()
             onRequestAutoScrollToBottom()
-        }
-    }
-
-    fun cancelBufferedMessages() {
-        waifuMergeBuffer.cancel(actualViewModel::showBufferedRejection)
-    }
-    DisposableEffect(waifuMergeBuffer) { onDispose { cancelBufferedMessages() } }
-    LaunchedEffect(
-        currentChatId,
-        admissionAllowed,
-        waifuMergeBuffer.size,
-        isWaifuModeEnabled,
-        isWaifuMergeSendEnabled,
-        waifuMergeSendDelayMs
-    ) {
-        if (!admissionAllowed() || !isWaifuModeEnabled || !isWaifuMergeSendEnabled) {
-            cancelBufferedMessages()
-            return@LaunchedEffect
-        }
-        if (waifuMergeBuffer.size == 0) {
-            return@LaunchedEffect
-        }
-
-        delay(waifuMergeSendDelayMs.toLong())
-        snapshotFlow { latestQueueBlocked.value }.first { blocked -> !blocked }
-
-        val messages = waifuMergeBuffer.take()
-        if (messages.isEmpty()) {
-            return@LaunchedEffect
-        }
-
-        val buffered = messages.last()
-        val triggerText = buffered.submittedText
-        val event = buildChatInputHookContext(
-                eventName = ChatInputEvents.SUBMITTED,
-                text = triggerText,
-                selectionStart = triggerText.length,
-                selectionEnd = triggerText.length,
-                source = "waifu_merge",
-                submitSource = "waifu_merge",
-                attachmentCount = 0,
-            )
-        actualViewModel.sendMergedVisibleMessage(buffered, admissionAllowed) {
-            accepted(event, messages.map { it.noticeMessage }, keepFocus = false)
         }
     }
 
@@ -2021,35 +1961,6 @@ private fun ChatInputBottomBar(
                 }
             }
             val finalText = submitDecision.text ?: submitted.text
-            val shouldUseWaifuMergeSend =
-                isWaifuModeEnabled &&
-                    isWaifuMergeSendEnabled &&
-                    snapshot.attachments.isEmpty() &&
-                    snapshot.reply == null &&
-                    finalText.isNotBlank()
-            if (shouldUseWaifuMergeSend && expectedChatId != null) {
-                val visibleText = finalText.trim()
-                val ownerJob = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
-                val buffered = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                    actualViewModel.addVisibleComposerMessage(click, visibleText, submitDecision.noticeMessage) {
-                        ownerJob?.isActive == true && admissionAllowed()
-                    }
-                }
-                if (buffered == null) {
-                    actualViewModel.showComposerRejection()
-                    return
-                }
-                if (!admissionAllowed() || !actualViewModel.composerReady(expectedChatId) ||
-                    !kotlinx.coroutines.currentCoroutineContext().isActive) {
-                    actualViewModel.showBufferedRejection()
-                    return
-                }
-                waifuMergeBuffer.add(buffered)
-                actualViewModel.resetAttachmentPanelState()
-                focusManager.clearFocus()
-                onRequestAutoScrollToBottom()
-                return
-            }
             // In an Orbit chat the keyboard stays up for the next message, like in a messenger.
             val event = buildChatInputHookContext(
                     eventName = ChatInputEvents.SUBMITTED,

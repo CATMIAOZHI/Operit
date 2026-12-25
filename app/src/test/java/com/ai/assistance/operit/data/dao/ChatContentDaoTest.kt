@@ -305,7 +305,7 @@ class ChatContentDaoTest {
 
         var replaced = 0
         assertEquals(false, dao.replaceUserMessageIfCurrent(chat, 10, "hi", confirmed, { true }) { replaced++ })
-        // A merged Waifu message replaces only itself, and only while it is still the last row.
+        // An edit confirmed against the last row alone is refused once more rows follow it.
         assertEquals(false, dao.replaceUserMessageIfCurrent(chat, 10, "hi", ChatContentDao.TailMark(1, 10), { true }) { replaced++ })
         assertEquals(0, replaced)
         assertEquals(true, dao.replaceUserMessageIfCurrent(chat, 10, "hi", dao.getTailMark(chat, 10), { true }) { replaced++ })

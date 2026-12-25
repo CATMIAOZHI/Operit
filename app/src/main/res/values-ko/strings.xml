@@ -2508,8 +2508,6 @@
     <string name="api_settings_title">API 설정</string>
     <string name="persona_card_generation">페르소나 카드 생성</string>
     <string name="persona_card_generation_desc">AI 대화에 참여하여 맞춤형 캐릭터 카드 생성</string>
-    <string name="waifu_mode_settings">Waifu 모드 설정</string>
-    <string name="waifu_mode_settings_desc">AI 응답 문장별 전송 모드 구성</string>
     <string name="import_tavern_card">Tavern 카드 가져오기</string>
     <string name="import_tavern_card_desc">JSON 또는 PNG Tavern 형식 파일에서 캐릭터 카드 가져오기</string>
     <string name="select_tavern_card_file">Tavern 카드 파일 선택</string>
@@ -2524,7 +2522,6 @@
     <string name="screen_title_model_config">모델 및 매개변수 구성</string>
     <string name="screen_title_speech_services_settings">음성 서비스 설정</string>
     <string name="screen_title_persona_card_generation">페르소나 카드 생성</string>
-    <string name="screen_title_waifu_mode_settings">Waifu 모드 설정</string>
     <string name="screen_title_tag_market">태그 마켓</string>
     <string name="screen_title_model_prompts_settings">캐릭터 카드 편집기</string>
     <string name="screen_title_functional_config">기능 모델 구성</string>
@@ -2598,47 +2595,6 @@
     <string name="copy_tone_prompt">어조 프롬프트 복사</string>
     <string name="old_config_usage_tip">해당 콘텐츠를 복사하여 새로운 캐릭터 카드 시스템에 사용할 수 있습니다.</string>
     <string name="close">닫기</string>
-    <string name="waifu_mode">Waifu 모드</string>
-    <string name="waifu_mode_description">활성화하면 AI 응답이 구두점으로 분할되어 보다 자연스러운 대화 경험을 위해 문장별로 전송됩니다.</string>
-    <string name="enable_waifu_mode">Waifu 모드 활성화</string>
-    <string name="waifu_mode_toggle_desc">AI 응답은 문장 단위로 분할되어 전송됩니다.</string>
-    <string name="waifu_merge_send">병합 전송</string>
-    <string name="waifu_merge_send_desc">여러 짧은 메시지가 연속으로 전송되면 잠시 후 하나의 메시지로 합쳐 AI에 보냅니다.</string>
-    <string name="waifu_merge_send_delay">병합 전송 간격</string>
-    <string name="waifu_merge_send_delay_desc">사용자가 마지막으로 보낸 뒤 AI에 제출하기까지 기다리는 시간</string>
-    <string name="waifu_merge_send_delay_format">현재: %dms</string>
-    <string name="typing_speed_settings">타자 속도 설정</string>
-    <string name="typing_speed_desc">실제 타이핑 리듬을 시뮬레이션하기 위해 문자당 지연 시간을 제어합니다.</string>
-    <string name="current_speed_format">현재 속도: 초당 %.1f자</string>
-    <string name="speed_fast">빠름</string>
-    <string name="speed_slow">느림</string>
-    <string name="current_delay_format">현재: %dms/문자</string>
-    <string name="remove_punctuation">끝 구두점 제거</string>
-    <string name="remove_punctuation_desc">문장 끝의 마침표, 물음표, 느낌표를 제거합니다.</string>
-    <string name="waifu_custom_prompt">Waifu 프롬프트</string>
-    <string name="waifu_custom_prompt_desc">Waifu 모드에 대한 추가 프롬프트를 사용자 정의하세요.</string>
-    <string name="waifu_custom_prompt_placeholder">예: 답장은 짧고 자연스럽게 유지하고, 애교 섞인 말투, 군더더기 표현, 행동 묘사는 사용하지 마세요.</string>
-    <string name="waifu_custom_prompt_tip">이 내용은 추가 Waifu 모드 규칙으로 시스템 프롬프트에 추가됩니다.</string>
-    <string name="enable_emoticons">이모티콘 활성화</string>
-    <string name="emoticons_desc">대화에 감정 상태 태그를 삽입하여 표현 향상</string>
-    <string name="available_emoticons">사용 가능한 이모티콘: crying, like_you, happy, surprised, miss_you, speechless, angry, confused, sad</string>
-    <string name="enable_selfie_feature">셀카 기능 활성화</string>
-    <string name="selfie_feature_desc">AI가 캐릭터 셀카 이미지를 생성하도록 허용하며, 외모 프롬프트 구성이 필요합니다.</string>
-    <string name="appearance_prompt">외모 프롬프트</string>
-    <string name="appearance_prompt_desc">셀카 이미지 생성을 위한 캐릭터 외모 특징을 설명합니다.</string>
-    <string name="appearance_description_label">외모 설명</string>
-    <string name="appearance_prompt_placeholder">예: 긴 머리, 보라색 눈, 스웨터 조끼...</string>
-    <string name="appearance_prompt_tip">팁: 외관 특징을 설명하려면 영어 키워드를 사용하고, 여러 키워드는 쉼표로 구분하세요.</string>
-    <string name="feature_explanation">기능 설명</string>
-    <string name="waifu_mode_explanation">• 일반 모드: AI 응답을 한 번에 전송
-• Waifu 모드: AI 응답을 문장 단위로 나누어 각 문장을 별도 말풍선으로 표시
-• 스마트 지연: 문장 길이에 따라 지연 시간을 계산
-• 병합 전송: 사용자의 짧은 연속 메시지를 잠시 후 하나로 합쳐 AI에 전달
-• 자동 정리: 상태 태그를 제거하고 일반 텍스트만 표시
-• 선택 기능: 병합 전송, 문장 끝 구두점 제거, Waifu 프롬프트 편집, 이모티콘 활성화
-• 사용 사례: 더 자연스러운 대화 리듬 시뮬레이션
-• 참고: 이 모드는 도구 호출에는 잘 맞지 않을 수 있습니다.</string>
-    <string name="settings_saved_message">설정이 저장되었습니다.</string>
     <string name="settings_section_account">계정</string>
     <string name="character_card_description">설명</string>
     <string name="character_card_character_setting">캐릭터 설정</string>
@@ -2932,36 +2888,6 @@
     <string name="external_http_chat_service_enabled">서비스 활성화됨</string>
     <string name="external_http_chat_service_disabled">서비스가 비활성화되었습니다.</string>
     <string name="external_http_chat_restart_service">서비스 다시 시작</string>
-    <string name="manage_custom_emoji">맞춤 이모티콘 관리</string>
-    <string name="custom_emoji_bound_to_target">현재 캐릭터 대상에 바인딩</string>
-    <string name="add_emoji">이모지 추가</string>
-    <string name="delete_emoji">이모지 삭제</string>
-    <string name="create_category">카테고리 만들기</string>
-    <string name="delete_category">카테고리 삭제</string>
-    <string name="category_name">카테고리 이름</string>
-    <string name="category_name_hint">소문자, 숫자, 밑줄만 허용됩니다.</string>
-    <string name="select_category">카테고리 선택</string>
-    <string name="confirm_delete_category">\"%1$s\" 카테고리와 해당 이모티콘을 모두 삭제하시겠습니까?</string>
-    <string name="confirm_delete_emoji">이 이모티콘을 삭제하시겠습니까?</string>
-    <string name="custom_emoji_desc">좋아하는 이모티콘 이미지를 추가하면 AI가 Waifu 모드에서 해당 이미지를 사용합니다.</string>
-    <string name="emoji_added_success">%1$d 이모티콘을 성공적으로 추가했습니다.</string>
-    <string name="emoji_added_partial">%1$d개 이모지를 성공적으로 추가했고 %2$d개는 실패했습니다.</string>
-    <string name="emoji_add_failed">추가하지 못했습니다. 로그를 확인하세요.</string>
-    <string name="emoji_deleted_success">이모티콘이 삭제되었습니다.</string>
-    <string name="emoji_delete_failed">삭제 실패. 자세한 내용은 로그를 참조하세요.</string>
-    <string name="category_created">카테고리가 생성되었습니다.</string>
-    <string name="category_deleted">카테고리가 삭제되었습니다.</string>
-    <string name="category_delete_failed">삭제 실패. 자세한 내용은 로그를 참조하세요.</string>
-    <string name="category_already_exists">카테고리가 이미 존재합니다.</string>
-    <string name="invalid_category_name">카테고리 이름에는 소문자, 숫자, 밑줄만 사용할 수 있습니다.</string>
-    <string name="emoji_reset_success">기본 이모티콘으로 재설정</string>
-    <string name="emoji_reset_failed">재설정 실패: %1$s</string>
-    <string name="reset_to_default_emoji">기본 이모티콘으로 재설정</string>
-    <string name="reset_emoji_warning">이 작업을 수행하면 모든 맞춤 이모티콘이 삭제되고 기본 이모티콘으로 복원됩니다. 이 작업은 취소할 수 없습니다. 계속하시겠습니까?</string>
-    <string name="confirm_reset_emoji">재설정 확인</string>
-    <string name="tap_button_add_emoji">이모지를 추가하려면 오른쪽 하단에 있는 버튼을 탭하세요.</string>
-    <string name="emoji_preview">이모지 미리보기</string>
-    <string name="create_group">그룹 만들기</string>
     <string name="custom">맞춤형</string>
     <string name="voice_assistant_widget_description">Operit 음성 도우미 빠른 실행</string>
     <string name="voice_assistant_widget_title">음성 도우미</string>
@@ -4431,7 +4357,6 @@
     <string name="default_option">기본값</string>
     <string name="character_card_single_char">단일 문자</string>
     <string name="character_group_single_char">G</string>
-    <string name="waifu_config_bound_to_card">캐릭터 카드에 바인딩됨</string>
     <string name="advanced_import_key">키 가져오기</string>
     <string name="model_custom_params">맞춤 매개변수</string>
     <string name="mcp_merge_config">구성 병합</string>
@@ -4711,10 +4636,6 @@
     <string name="plan_task_dependency_not_exist">작업 %1$s가 존재하지 않는 작업 %2$s에 종속됩니다.</string>
     <string name="plan_circular_dependency">순환 종속성이 존재합니다.</string>
     <string name="plan_execution_graph_valid">실행 그래프가 유효합니다.</string>
-    <string name="emoji_cannot_determine_extension">파일 확장자를 확인할 수 없습니다.</string>
-    <string name="emoji_unsupported_image_format">지원되지 않는 이미지 형식: %1$s</string>
-    <string name="emoji_cannot_read_source">소스 파일을 읽을 수 없습니다.</string>
-    <string name="emoji_not_exist">이모티콘이 존재하지 않습니다: %1$s</string>
     <string name="attachment_location_full_screen">[위치] full_screen; image_px=%1$dx%2$d</string>
     <string name="attachment_location_full_screen_simple">[Location] full_screen</string>
     <string name="attachment_screen_content_formatted">[화면 내용]\n</string>

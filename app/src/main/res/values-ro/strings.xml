@@ -2873,11 +2873,9 @@
     <string name="settings_title">Setări</string>
     <string name="api_settings_title">API Setări</string>
 
-    <!-- 人设卡生成和Waifu模式设置 -->
+    <!-- 人设卡生成 -->
     <string name="persona_card_generation">Generarea fișei personajului</string>
     <string name="persona_card_generation_desc">Accesați șiAIGenerarea prin dialog a unei fișe de personaj personalizate</string>
-    <string name="waifu_mode_settings">WaifuSetări mod</string>
-    <string name="waifu_mode_settings_desc">ConfigurațieAIModul de trimitere a propozițiilor de răspuns</string>
 
     <!-- 酒馆角色卡导入 -->
     <string name="import_tavern_card">Importarea cărților de personaj din tavernă</string>
@@ -2896,7 +2894,6 @@
     <string name="screen_title_model_config">Configurarea modelului și a parametrilor</string>
     <string name="screen_title_speech_services_settings">Setări servicii vocale</string>
     <string name="screen_title_persona_card_generation">Generarea fișei personajului</string>
-    <string name="screen_title_waifu_mode_settings">WaifuSetări mod</string>
     <string name="screen_title_tag_market">Piața etichetelor</string>
     <string name="screen_title_model_prompts_settings">Editarea cărților de personaj</string>
     <string name="screen_title_functional_config">Configurarea modelului funcțional</string>
@@ -2971,42 +2968,6 @@
     <string name="copy_tone_prompt">Copierea cuvintelor de intonație</string>
     <string name="old_config_usage_tip">Puteți copia aceste conținuturi pentru a le utiliza în noul sistem de cărți de personaj.</string>
     <string name="close">Închide</string>
-
-    <!-- Waifu Mode Settings Screen -->
-    <string name="waifu_mode">WaifuModul</string>
-    <string name="waifu_mode_description">După activare,AIRăspunsurile vor fi trimise frază cu frază, separate prin semne de punctuație, pentru a crea o experiență de conversație mai naturală.</string>
-    <string name="enable_waifu_mode">ActivareWaifuModul</string>
-    <string name="waifu_mode_toggle_desc">AIRăspunsul va fi trimis separat, pe baza semnelor de punctuație</string>
-    <string name="waifu_merge_send">Trimitere în bloc</string>
-    <string name="waifu_merge_send_desc">Atunci când se trimit mai multe mesaje scurte consecutive, după o pauză, acestea sunt combinate într-un singur mesaj care este transmis cătreAIPrelucrare</string>
-    <string name="waifu_merge_send_delay">Intervalul de trimitere combinat</string>
-    <string name="waifu_merge_send_delay_desc">Cât timp așteaptă utilizatorul după ultima sa trimitere înainte de a trimite cătreAI</string>
-    <string name="waifu_merge_send_delay_format">În prezent:%dms</string>
-    <string name="typing_speed_settings">Setări privind viteza de tastare</string>
-    <string name="typing_speed_desc">Controlează durata de întârziere pentru fiecare caracter, simulând ritmul de tastare al unei persoane reale</string>
-    <string name="current_speed_format">Viteza actuală: pe secundă %.1f Caracter</string>
-    <string name="speed_fast">Repede</string>
-    <string name="speed_slow">Încet</string>
-    <string name="current_delay_format">În prezent:%dms/Caracter</string>
-    <string name="remove_punctuation">Eliminarea semnelor de punctuație de la sfârșitul propoziției</string>
-    <string name="remove_punctuation_desc">Eliminați punctul, semnul de întrebare și semnul de exclamare de la sfârșitul propoziției</string>
-    <string name="waifu_custom_prompt">WaifuCuvinte-cheie pentru modele</string>
-    <string name="waifu_custom_prompt_desc">Personalizare Waifu Cuvinte cheie suplimentare pentru model.</string>
-    <string name="waifu_custom_prompt_placeholder">De exemplu: răspundeți concis și natural, fără a încerca să fiți drăgălași, fără a folosi interjecții și fără a descrie acțiuni.</string>
-    <string name="waifu_custom_prompt_tip">Acest text va fi utilizat ca Waifu Regulile suplimentare ale modelului sunt inserate în promptul sistemului.</string>
-    <string name="enable_emoticons">Activează emojile</string>
-    <string name="emoticons_desc">Includeți etichete care indică starea emoțională în dialog pentru a spori eficacitatea exprimării</string>
-    <string name="available_emoticons">Emoticoane disponibile:crying, like_you, happy, surprised, miss_you, speechless, angry, confused, sad</string>
-    <string name="enable_selfie_feature">Activarea funcției de selfie</string>
-    <string name="selfie_feature_desc">PermisAIPentru a genera o imagine cu un personaj făcând un selfie, este necesar să configurați cuvintele-cheie referitoare la aspectul fizic</string>
-    <string name="appearance_prompt">Cuvinte-cheie legate de aspectul fizic</string>
-    <string name="appearance_prompt_desc">Descrierea trăsăturilor fizice ale personajului, utilizată pentru generarea de selfie-uri</string>
-    <string name="appearance_description_label">Descrierea aspectului fizic</string>
-    <string name="appearance_prompt_placeholder">De exemplu:long hair, purple eyes, sweater vest...</string>
-    <string name="appearance_prompt_tip">Sfat: Folosiți cuvinte-cheie în limba engleză pentru a descrie trăsăturile fizice; separați cuvintele-cheie multiple cu virgulă.</string>
-    <string name="feature_explanation">Descrierea funcțiilor</string>
-    <string name="waifu_mode_explanation">• Mod normal:AITrimitere simultană a tuturor răspunsurilor\n• WaifuMod:AIRăspunsurile sunt împărțite pe propoziții, fiecare propoziție fiind afișată într-un balon separat\n• Întârziere inteligentă: calculează durata întârzierii în funcție de lungimea propoziției\n• Trimitere combinată: atunci când utilizatorul trimite mesaje scurte în mod consecutiv, după o pauză, acestea sunt combinate într-un singur mesaj care este transmis cătreAI\n• Curățare automată: eliminarea etichetelor de stare, afișarea doar a textului simplu\n• Funcții opționale: trimitere în bloc, eliminare semne de punctuație de la sfârșitul propoziției, editare Waifu Cuvinte-cheie, activare emoji\n• Situații de aplicare: simularea unui ritm de conversație mai natural\n• Atenție: este posibil ca acest mod să nu se adapteze foarte bine la apelurile către instrumente</string>
-    <string name="settings_saved_message">Setările au fost salvate</string>
 
     <string name="settings_section_account">Cont</string>
 
@@ -3341,37 +3302,6 @@
     <string name="external_http_chat_token_saved">Token S-a salvat</string>
     <string name="external_http_chat_token_length_error">TokenLungimea trebuie să fie mai mare decât6!</string>
 
-    <!-- Custom Emoji Management -->
-    <string name="manage_custom_emoji">Gestionarea emoticoanelor personalizate</string>
-    <string name="custom_emoji_bound_to_target">Legare la ținta personajului curent</string>
-    <string name="add_emoji">Adaugă o emoticonă</string>
-    <string name="delete_emoji">Șterge emoji-ul</string>
-    <string name="create_category">Creare categorie nouă</string>
-    <string name="delete_category">Ștergere categorie</string>
-    <string name="category_name">Denumirea categoriei</string>
-    <string name="category_name_hint">Poate conține doar litere mici, cifre și linii de subliniere</string>
-    <string name="select_category">Alegeți o categorie</string>
-    <string name="confirm_delete_category">Confirmă ștergerea categoriei"%1$s„Și toate emojile sale?”</string>
-    <string name="confirm_delete_emoji">Vrei să confirmi ștergerea acestei emoticoane?</string>
-    <string name="custom_emoji_desc">Adăugați imaginile cu emoji-urile preferate,AIva avea locWaifuUtilizarea acestora în modele</string>
-    <string name="emoji_added_success">S-a adăugat cu succes %1$d o emotiune</string>
-    <string name="emoji_added_partial">S-a adăugat cu succes %1$d O expresie, eșec %2$d un</string>
-    <string name="emoji_add_failed">Adăugarea a eșuat. Vă rugăm să verificați jurnalul.</string>
-    <string name="emoji_deleted_success">Emoticonul a fost șters</string>
-    <string name="emoji_delete_failed">Ștergerea a eșuat; pentru detalii, consultați jurnalul</string>
-    <string name="category_created">Categoria a fost creată</string>
-    <string name="category_deleted">Categoria a fost ștersă</string>
-    <string name="category_delete_failed">Ștergerea a eșuat; pentru detalii, consultați jurnalul</string>
-    <string name="category_already_exists">Categoria există deja</string>
-    <string name="invalid_category_name">Numele categoriei poate conține doar litere mici, cifre și linii de subliniere</string>
-    <string name="emoji_reset_success">A fost resetat la emoji-ul implicit</string>
-    <string name="emoji_reset_failed">Eșecul resetării: %1$s</string>
-    <string name="reset_to_default_emoji">Resetare la emoticoanele implicite</string>
-    <string name="reset_emoji_warning">Această acțiune va șterge toate emoticoanele personalizate și va restabili emoticoanele implicite. Această acțiune este ireversibilă. Sunteți sigur că doriți să continuați?</string>
-    <string name="confirm_reset_emoji">Confirmare resetare</string>
-    <string name="tap_button_add_emoji">Fă clic pe butonul din colțul din dreapta jos pentru a adăuga o emoție</string>
-    <string name="emoji_preview">Previzualizare emoji</string>
-    <string name="create_group">Crearea unui grup</string>
     <string name="custom">Personalizare</string>
 
     <!-- Voice Assistant Widget -->
@@ -5076,7 +5006,6 @@
     <string name="default_option">Implicit</string>
     <string name="character_card_single_char">Un singur caracter</string>
     <string name="character_group_single_char">Grup</string>
-    <string name="waifu_config_bound_to_card">Asociere cu cartea personajului</string>
     <string name="advanced_import_key">Cheia de import</string>
     <string name="model_custom_params">Parametri personalizați</string>
     <string name="mcp_merge_config">Configurare combinată</string>
@@ -5458,12 +5387,6 @@
     <!-- AccessibilityActionListener -->
 
     <!-- ActionManager -->
-
-    <!-- CustomEmojiRepository -->
-    <string name="emoji_cannot_determine_extension">Nu se poate identifica extensia fișierului</string>
-    <string name="emoji_unsupported_image_format">Formate de imagine neacceptate: %1$s</string>
-    <string name="emoji_cannot_read_source">Nu se poate citi fișierul sursă</string>
-    <string name="emoji_not_exist">Emoticoanele nu există: %1$s</string>
 
     <!-- AttachmentDelegate -->
     <string name="attachment_location_full_screen">【Locație】full_screen; image_px=%1$dx%2$d</string>

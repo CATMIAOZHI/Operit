@@ -2533,8 +2533,6 @@
     <string name="api_settings_title">Tetapan API</string>
     <string name="persona_card_generation">Penjanaan Kad Persona</string>
     <string name="persona_card_generation_desc">Masuk ke perbualan dengan AI untuk menjana kad persona peribadi</string>
-    <string name="waifu_mode_settings">Tetapan Mod Waifu</string>
-    <string name="waifu_mode_settings_desc">Konfigurasi mod penghantaran ayat demi ayat untuk balasan AI</string>
     <string name="import_tavern_card">Import Kad Watak Tavern</string>
     <string name="import_tavern_card_desc">Import kad watak format tavern dari fail JSON atau PNG</string>
     <string name="select_tavern_card_file">Pilih Fail Kad Watak Tavern</string>
@@ -2549,7 +2547,6 @@
     <string name="screen_title_model_config">Konfigurasi Model &amp; Parameter</string>
     <string name="screen_title_speech_services_settings">Tetapan Perkhidmatan Pertuturan</string>
     <string name="screen_title_persona_card_generation">Penjanaan Kad Persona</string>
-    <string name="screen_title_waifu_mode_settings">Tetapan Mod Waifu</string>
     <string name="screen_title_tag_market">Pasaran Tag</string>
     <string name="screen_title_model_prompts_settings">Suntingan Kad Persona</string>
     <string name="screen_title_functional_config">Konfigurasi Model Fungsian</string>
@@ -2592,13 +2589,6 @@
     <string name="copy_tone_prompt">Salin petunjuk nada</string>
     <string name="old_config_usage_tip">Anda boleh menyalin kandungan ini untuk digunakan dalam sistem kad watak baharu.</string>
     <string name="close">Tutup</string>
-    <string name="waifu_mode">Mod Waifu</string>
-    <string name="waifu_mode_description">Apabila diaktifkan, respons AI akan dihantar mengikut tanda baca secara berasingan untuk mencipta pengalaman perbualan yang lebih semula jadi.</string>
-    <string name="enable_waifu_mode">Aktifkan Mod Waifu</string>
-    <string name="waifu_mode_toggle_desc">Respons AI akan dihantar mengikut tanda baca</string>
-    <string name="typing_speed_settings">Tetapan kelajuan menaip</string>
-    <string name="typing_speed_desc">Mengawal masa lengah setiap aksara untuk meniru rentak menaip manusia sebenar</string>
-    <string name="current_speed_format">Kelajuan semasa: %.1f aksara sesaat</string>
 
     <string name="character_card_tool_access_empty_mcp">Tiada pelayan MCP yang diaktifkan buat masa ini</string>
     <string name="character_card_tool_access_requires_use_package">Pakej / Skill / MCP telah dibenarkan, tetapi use_package belum dibenarkan. Sila aktifkan use_package dalam alat terbina dalam terlebih dahulu</string>
@@ -2716,28 +2706,6 @@
     <string name="skill_repo_url_not_found_cannot_install">Alamat repositori tidak ditemui, tidak boleh dipasang</string>
     <string name="no_available_mcp_plugins">Tiada pemalam MCP yang tersedia buat masa ini</string>
 
-    <string name="speed_fast">Laju</string>
-    <string name="speed_slow">Perlahan</string>
-    <string name="current_delay_format">Semasa: %dms/aksara</string>
-    <string name="remove_punctuation">Alih keluar tanda baca di hujung ayat</string>
-    <string name="remove_punctuation_desc">Alih keluar noktah, tanda soal, dan tanda seru di hujung ayat</string>
-    <string name="waifu_custom_prompt">Kata kunci petunjuk mod Waifu</string>
-    <string name="waifu_custom_prompt_desc">Kata kunci petunjuk tambahan tersuai untuk mod Waifu.</string>
-    <string name="waifu_custom_prompt_placeholder">Contoh: Balas secara ringkas dan semula jadi, jangan bermanja, jangan tambah kata seru, jangan tulis penerangan pergerakan.</string>
-    <string name="waifu_custom_prompt_tip">Kandungan ini akan disambungkan sebagai peraturan tambahan kepada kata kunci petunjuk sistem untuk mod Waifu.</string>
-    <string name="enable_emoticons">Dayakan stiker emosi</string>
-    <string name="emoticons_desc">Masukkan label status emosi dalam perbualan untuk meningkatkan kesan ekspresi</string>
-    <string name="available_emoticons">Stiker emosi tersedia: crying, like_you, happy, surprised, miss_you, speechless, angry, confused, sad</string>
-    <string name="enable_selfie_feature">Dayakan ciri selfie</string>
-    <string name="selfie_feature_desc">Benarkan AI menjana gambar selfie watak, memerlukan kata kunci petunjuk rupa fizikal dikonfigurasi</string>
-    <string name="appearance_prompt">Kata kunci petunjuk rupa fizikal</string>
-    <string name="appearance_prompt_desc">Terangkan ciri-ciri rupa fizikal watak, digunakan untuk menjana gambar selfie</string>
-    <string name="appearance_description_label">Penerangan rupa fizikal</string>
-    <string name="appearance_prompt_placeholder">Contoh: long hair, purple eyes, sweater vest...</string>
-    <string name="appearance_prompt_tip">Petunjuk: Gunakan kata kunci Bahasa Inggeris untuk menerangkan ciri rupa fizikal, pisahkan pelbagai kata kunci dengan koma</string>
-    <string name="feature_explanation">Penjelasan ciri</string>
-    <string name="waifu_mode_explanation">• Mod biasa: Balasan AI dihantar sekali gus\n• Mod Waifu: Balasan AI dibahagikan mengikut ayat, setiap ayat dalam gelembung berasingan\n• Kelewatan pintar: Masa kelewatan dikira berdasarkan panjang ayat\n• Pembersihan automatik: Alih keluar label status, hanya paparkan teks tulen\n• Ciri pilihan: Alih keluar tanda baca hujung ayat, edit kata kunci petunjuk Waifu, dayakan stiker emosi\n• Senario sesuai: Meniru rentak perbualan yang lebih semula jadi\n• Perhatian: Mod ini mungkin kurang sesuai untuk penyesuaian panggilan alat</string>
-    <string name="settings_saved_message">Tetapan telah disimpan</string>
     <string name="settings_section_account">Akaun</string>
     <string name="character_card_description">Penerangan</string>
     <string name="character_card_character_setting">Tetapan watak</string>
@@ -2840,14 +2808,6 @@
     <string name="mcp_plugin_author">Pengarang: %1$s</string>
     <string name="mcp_plugin_shared_by">Dikongsi oleh: %1$s</string>
 
-    <string name="emoji_reset_success">Telah ditetapkan semula kepada emoji lalai</string>
-    <string name="emoji_reset_failed">Tetapan semula gagal: %1$s</string>
-    <string name="reset_to_default_emoji">Tetapkan semula kepada emoji lalai</string>
-    <string name="reset_emoji_warning">Tindakan ini akan memadam semua emoji tersuai dan memulihkan kepada emoji lalai. Tindakan ini tidak boleh dibatalkan, adakah anda pasti ingin meneruskan?</string>
-    <string name="confirm_reset_emoji">Sahkan tetapan semula</string>
-    <string name="tap_button_add_emoji">Ketik butang di sudut kanan bawah untuk menambah emoji</string>
-    <string name="emoji_preview">Pratonton emoji</string>
-    <string name="create_group">Buat kumpulan</string>
     <string name="custom">Tersuai</string>
     <string name="voice_assistant_widget_description">Lancarkan pembantu suara Operit dengan pantas</string>
     <string name="voice_assistant_widget_title">Pembantu Suara</string>
@@ -2962,28 +2922,6 @@
     <string name="external_http_chat_service_enabled">Perkhidmatan telah diaktifkan</string>
     <string name="external_http_chat_service_disabled">Perkhidmatan telah dilumpuhkan</string>
     <string name="external_http_chat_restart_service">Mulakan semula perkhidmatan</string>
-    <string name="manage_custom_emoji">Urus emoji tersuai</string>
-    <string name="custom_emoji_bound_to_target">Terikat pada sasaran watak semasa</string>
-    <string name="add_emoji">Tambah emoji</string>
-    <string name="delete_emoji">Padam emoji</string>
-    <string name="create_category">Buat kategori baharu</string>
-    <string name="delete_category">Padam kategori</string>
-    <string name="category_name">Nama kategori</string>
-    <string name="category_name_hint">Hanya boleh mengandungi huruf kecil, nombor dan garis bawah</string>
-    <string name="select_category">Pilih kategori</string>
-    <string name="confirm_delete_category">Sahkan padam kategori "%1$s" dan semua emojinya?</string>
-    <string name="confirm_delete_emoji">Sahkan padam emoji ini?</string>
-    <string name="custom_emoji_desc">Tambah gambar emoji kegemaran anda, AI akan menggunakannya dalam mod Waifu</string>
-    <string name="emoji_added_success">Berjaya menambah %1$d emoji</string>
-    <string name="emoji_added_partial">Berjaya menambah %1$d emoji, gagal %2$d</string>
-    <string name="emoji_add_failed">Penambahan gagal, sila semak log</string>
-    <string name="emoji_deleted_success">Emoji telah dipadam</string>
-    <string name="emoji_delete_failed">Pemadaman gagal, lihat log untuk butiran</string>
-    <string name="category_created">Kategori telah dicipta</string>
-    <string name="category_deleted">Kategori telah dipadam</string>
-    <string name="category_delete_failed">Pemadaman gagal, lihat log untuk butiran</string>
-    <string name="category_already_exists">Kategori sudah wujud</string>
-    <string name="invalid_category_name">Nama kategori hanya boleh mengandungi huruf kecil, nombor dan garis bawah</string>
 
     <string name="copy_result">Salin hasil</string>
     <string name="tool_call_parameters">Parameter panggilan</string>
@@ -4308,7 +4246,6 @@
     <string name="default_option">Lalai</string>
     <string name="character_card_single_char">Aksara tunggal</string>
     <string name="character_group_single_char">Kumpulan</string>
-    <string name="waifu_config_bound_to_card">Terikat kepada kad watak</string>
     <string name="advanced_import_key">Import kunci</string>
     <string name="model_custom_params">Parameter tersuai</string>
     <string name="mcp_merge_config">Gabungkan konfigurasi</string>
@@ -4756,10 +4693,6 @@
     <string name="plan_task_dependency_not_exist">Tugas %2$s yang bergantung pada tugas %1$s tidak wujud</string>
     <string name="plan_circular_dependency">Terdapat pergantungan kitaran</string>
     <string name="plan_execution_graph_valid">Graf pelaksanaan sah</string>
-    <string name="emoji_cannot_determine_extension">Tidak dapat menentukan sambungan fail</string>
-    <string name="emoji_unsupported_image_format">Format imej tidak disokong: %1$s</string>
-    <string name="emoji_cannot_read_source">Tidak dapat membaca fail sumber</string>
-    <string name="emoji_not_exist">Emoji tidak wujud: %1$s</string>
     <string name="attachment_location_full_screen">【Lokasi】full_screen; image_px=%1$dx%2$d</string>
     <string name="attachment_location_full_screen_simple">【Lokasi】full_screen</string>
     <string name="attachment_screen_content_formatted">【Kandungan skrin】\n</string>
@@ -5072,11 +5005,6 @@
     <string name="pin_chat">Semat Sembang</string>
     <string name="unpin_chat">Nyahsemat Sembang</string>
     <string name="provider_mimo">Xiaomi MiMo</string>
-    <string name="waifu_merge_send">Hantar Bergabung</string>
-    <string name="waifu_merge_send_desc">Apabila menghantar beberapa mesej pendek berturut-turut, gabungkan selepas jeda dan serahkan kepada AI untuk diproses</string>
-    <string name="waifu_merge_send_delay">Selang Hantar Bergabung</string>
-    <string name="waifu_merge_send_delay_desc">Tempoh masa menunggu selepas penghantaran terakhir pengguna sebelum diserahkan kepada AI</string>
-    <string name="waifu_merge_send_delay_format">Semasa: %dms</string>
     <string name="plugin_market_search_placeholder">Cari Pemalam</string>
     <string name="mcp_market_search_placeholder">Cari MCP</string>
     <string name="change">Tukar</string>

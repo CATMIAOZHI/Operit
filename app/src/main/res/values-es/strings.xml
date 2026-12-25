@@ -2428,8 +2428,6 @@
     <string name="api_settings_title">Ajustes de API</string>
     <string name="persona_card_generation">Generación de tarjeta de personaje</string>
     <string name="persona_card_generation_desc">Entrar en diálogo con IA para generar tarjeta de personaje personalizada</string>
-    <string name="waifu_mode_settings">Ajustes del modo Waifu</string>
-    <string name="waifu_mode_settings_desc">Configurar el modo de envío de respuestas del AI por frases</string>
     <string name="import_tavern_card">Importar tarjeta de personaje de Tavern</string>
     <string name="import_tavern_card_desc">Importar tarjeta de personaje en formato Tavern desde archivo JSON o PNG</string>
     <string name="select_tavern_card_file">Seleccionar archivo de tarjeta de personaje de Tavern</string>
@@ -2444,7 +2442,6 @@
     <string name="screen_title_model_config">Configuración del modelo y parámetros</string>
     <string name="screen_title_speech_services_settings">Ajustes de servicios de voz</string>
     <string name="screen_title_persona_card_generation">Generación de tarjeta de personaje</string>
-    <string name="screen_title_waifu_mode_settings">Ajustes del modo Waifu</string>
     <string name="screen_title_tag_market">Mercado de etiquetas</string>
     <string name="screen_title_model_prompts_settings">Edición de tarjeta de personaje</string>
     <string name="screen_title_functional_config">Configuración del modelo funcional</string>
@@ -2739,35 +2736,6 @@
     <string name="tone_prompt_label">Prompt de tono:</string>
     <string name="copy_tone_prompt">Copiar prompt de tono</string>
     <string name="old_config_usage_tip">Puedes copiar este contenido al nuevo sistema de tarjetas de personaje.</string>
-    <string name="waifu_mode">Modo Waifu</string>
-    <string name="waifu_mode_description">Al activarlo, las respuestas de la IA se enviarán frase por frase divididas por puntuación, creando una experiencia de conversación más natural.</string>
-    <string name="enable_waifu_mode">Activar modo Waifu</string>
-    <string name="waifu_mode_toggle_desc">Las respuestas de la IA se enviarán divididas por puntuación</string>
-    <string name="typing_speed_settings">Ajustes de velocidad de escritura</string>
-    <string name="typing_speed_desc">Controla el retardo por carácter para simular el ritmo de escritura humana</string>
-    <string name="current_speed_format">Velocidad actual: %.1f caracteres por segundo</string>
-    <string name="speed_fast">Rápido</string>
-    <string name="speed_slow">Lento</string>
-    <string name="current_delay_format">Actual: %dms/carácter</string>
-    <string name="remove_punctuation">Eliminar signos de puntuación al final de la oración</string>
-    <string name="remove_punctuation_desc">Elimina puntos, signos de interrogación y exclamación al final de las oraciones</string>
-    <string name="waifu_custom_prompt">Prompt personalizado del modo Waifu</string>
-    <string name="waifu_custom_prompt_desc">Personaliza el prompt adicional del modo Waifu.</string>
-    <string name="waifu_custom_prompt_placeholder">Por ejemplo: respuestas breves y naturales, sin ser cursi, sin partículas de tono, sin descripciones de acciones.</string>
-    <string name="waifu_custom_prompt_tip">Este contenido se añadirá como regla adicional del modo Waifu al prompt del sistema.</string>
-    <string name="enable_emoticons">Activar emoticonos</string>
-    <string name="emoticons_desc">Insertar etiquetas de estado emocional en la conversación para mejorar la expresión</string>
-    <string name="available_emoticons">Emoticonos disponibles: crying, like_you, happy, surprised, miss_you, speechless, angry, confused, sad</string>
-    <string name="enable_selfie_feature">Activar función de selfie</string>
-    <string name="selfie_feature_desc">Permite que la IA genere imágenes de selfie del personaje. Requiere configurar el prompt de apariencia.</string>
-    <string name="appearance_prompt">Prompt de apariencia</string>
-    <string name="appearance_prompt_desc">Describe las características físicas del personaje para generar imágenes de selfie</string>
-    <string name="appearance_description_label">Descripción de apariencia</string>
-    <string name="appearance_prompt_placeholder">Por ejemplo: long hair, purple eyes, sweater vest...</string>
-    <string name="appearance_prompt_tip">Consejo: usa palabras clave en inglés para describir la apariencia, separadas por comas</string>
-    <string name="feature_explanation">Explicación de la función</string>
-    <string name="waifu_mode_explanation">• Modo normal: la respuesta de la IA se envía completa de una vez\n• Modo Waifu: la respuesta de la IA se divide en oraciones, cada una en una burbuja independiente\n• Retardo inteligente: calcula el retardo según la longitud de la oración\n• Limpieza automática: elimina etiquetas de estado, solo muestra texto plano\n• Funciones opcionales: eliminar puntuación al final, editar prompt de Waifu, activar emoticonos\n• Escenario de uso: simular un ritmo de conversación más natural\n• Nota: este modo puede no adaptarse bien a las llamadas de herramientas</string>
-    <string name="settings_saved_message">Configuración guardada</string>
     <string name="settings_section_account">Cuenta</string>
 
     <string name="character_card_description">Descripción</string>
@@ -2935,22 +2903,6 @@
     <string name="no_comments_yet">Aún no hay comentarios</string>
     <string name="be_first_comment_here">Sé el primero en dejar tu opinión.</string>
 
-    <string name="emoji_add_failed">Error al añadir, revisa el registro</string>
-    <string name="emoji_deleted_success">Emoji eliminado</string>
-    <string name="emoji_delete_failed">Error al eliminar, consulta el registro para más detalles</string>
-    <string name="category_created">Categoría creada</string>
-    <string name="category_deleted">Categoría eliminada</string>
-    <string name="category_delete_failed">Error al eliminar, consulta el registro para más detalles</string>
-    <string name="category_already_exists">La categoría ya existe</string>
-    <string name="invalid_category_name">El nombre de la categoría solo puede contener letras minúsculas, números y guiones bajos</string>
-    <string name="emoji_reset_success">Restablecido a emoji predeterminado</string>
-    <string name="emoji_reset_failed">Error al restablecer: %1$s</string>
-    <string name="reset_to_default_emoji">Restablecer a emoji predeterminado</string>
-    <string name="reset_emoji_warning">Esta acción eliminará todos los emojis personalizados y los restaurará a los predeterminados. Esta operación no se puede deshacer. ¿Estás seguro de continuar?</string>
-    <string name="confirm_reset_emoji">Confirmar restablecimiento</string>
-    <string name="tap_button_add_emoji">Toca el botón en la esquina inferior derecha para añadir un emoji</string>
-    <string name="emoji_preview">Vista previa del emoji</string>
-    <string name="create_group">Crear grupo</string>
     <string name="custom">Personalizado</string>
     <string name="voice_assistant_widget_description">Inicio rápido del asistente de voz Operit</string>
     <string name="voice_assistant_widget_title">Asistente de voz</string>
@@ -3322,20 +3274,6 @@
     <string name="external_http_chat_service_enabled">Servicio habilitado</string>
     <string name="external_http_chat_service_disabled">Servicio deshabilitado</string>
     <string name="external_http_chat_restart_service">Reiniciar servicio</string>
-    <string name="manage_custom_emoji">Gestionar emojis personalizados</string>
-    <string name="custom_emoji_bound_to_target">Vinculado al objetivo del personaje actual</string>
-    <string name="add_emoji">Añadir emoji</string>
-    <string name="delete_emoji">Eliminar emoji</string>
-    <string name="create_category">Crear categoría</string>
-    <string name="delete_category">Eliminar categoría</string>
-    <string name="category_name">Nombre de la categoría</string>
-    <string name="category_name_hint">Solo puede contener letras minúsculas, números y guiones bajos</string>
-    <string name="select_category">Seleccionar categoría</string>
-    <string name="confirm_delete_category">¿Confirmar la eliminación de la categoría "%1$s" y todos sus emojis?</string>
-    <string name="confirm_delete_emoji">¿Confirmar la eliminación de este emoji?</string>
-    <string name="custom_emoji_desc">Añada imágenes de emoji que le gusten, la IA las usará en el modo Waifu</string>
-    <string name="emoji_added_success">Se añadieron correctamente %1$d emojis</string>
-    <string name="emoji_added_partial">Se añadieron correctamente %1$d emojis, fallaron %2$d</string>
 
     <string name="show_message_timing_stats">Mostrar estadísticas de tiempo de mensajes</string>
     <string name="show_message_timing_stats_description">Mostrar el tiempo del primer paquete y el tiempo de generación en la parte inferior de los mensajes de IA</string>
@@ -4466,7 +4404,6 @@
     <string name="default_option">Predeterminado</string>
     <string name="character_card_single_char">Un solo carácter</string>
     <string name="character_group_single_char">Grupo</string>
-    <string name="waifu_config_bound_to_card">Vinculado a la tarjeta de personaje</string>
     <string name="advanced_import_key">Importar clave</string>
     <string name="model_custom_params">Parámetros personalizados</string>
     <string name="mcp_merge_config">Fusionar configuración</string>
@@ -4711,10 +4648,6 @@
     <string name="plan_task_dependency_not_exist">La tarea %1$s depende de la tarea %2$s que no existe</string>
     <string name="plan_circular_dependency">Existe una dependencia circular</string>
     <string name="plan_execution_graph_valid">El gráfico de ejecución es válido</string>
-    <string name="emoji_cannot_determine_extension">No se puede determinar la extensión del archivo</string>
-    <string name="emoji_unsupported_image_format">Formato de imagen no compatible: %1$s</string>
-    <string name="emoji_cannot_read_source">No se puede leer el archivo de origen</string>
-    <string name="emoji_not_exist">El emoji no existe: %1$s</string>
     <string name="attachment_location_full_screen">【Ubicación】full_screen; image_px=%1$dx%2$d</string>
     <string name="attachment_location_full_screen_simple">【Ubicación】full_screen</string>
     <string name="attachment_screen_content_formatted">【Contenido de pantalla】\n</string>
@@ -5141,11 +5074,6 @@
     <string name="pin_chat">Fijar chat</string>
     <string name="unpin_chat">Desfijar chat</string>
     <string name="provider_mimo">Xiaomi MiMo</string>
-    <string name="waifu_merge_send">Combinar y enviar</string>
-    <string name="waifu_merge_send_desc">Al enviar varios mensajes cortos consecutivos, se combinan en uno después de una pausa y se envían a la IA</string>
-    <string name="waifu_merge_send_delay">Intervalo de combinación</string>
-    <string name="waifu_merge_send_delay_desc">Tiempo de espera después del último envío del usuario antes de enviar a la IA</string>
-    <string name="waifu_merge_send_delay_format">Actual: %dms</string>
     <string name="plugin_market_search_placeholder">Buscar complementos</string>
     <string name="mcp_market_search_placeholder">Buscar MCP</string>
     <string name="change">Cambiar</string>
