@@ -233,6 +233,7 @@ internal enum class WebSessionBrowserSheetRoute {
     HISTORY,
     BOOKMARKS,
     USERSCRIPTS,
+    EXTENSIONS,
     /** Puts a site on the new tab page. */
     SHORTCUT,
     /** Asks before the private tabs are closed. */
@@ -242,13 +243,14 @@ internal enum class WebSessionBrowserSheetRoute {
     SETTINGS_CLEAR,
     SETTINGS_SITES,
     SETTINGS_SCRIPTS,
+    SETTINGS_EXTENSIONS,
     /** The page's connection, permissions and data. */
     SITE_INFO;
 
     /** The settings take the whole window; the others are sheets over the page. */
     val isSettings: Boolean get() = this == SETTINGS || isSettingsDetail
     val isSettingsDetail: Boolean get() = this == SETTINGS_SEARCH || this == SETTINGS_CLEAR ||
-        this == SETTINGS_SITES || this == SETTINGS_SCRIPTS
+        this == SETTINGS_SITES || this == SETTINGS_SCRIPTS || this == SETTINGS_EXTENSIONS
 
     /** What shows once this one is closed. */
     val parent: WebSessionBrowserSheetRoute get() = if (isSettingsDetail) SETTINGS else NONE

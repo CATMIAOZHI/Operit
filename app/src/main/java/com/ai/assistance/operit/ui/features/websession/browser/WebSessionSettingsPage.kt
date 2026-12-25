@@ -56,6 +56,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -190,8 +191,17 @@ internal fun WebSessionSettingsPage(
                     stringResource(R.string.web_session_settings_javascript_desc),
                     settings.javaScript,
                 ) { on -> change { it.copy(javaScript = on) } }
+                if (own.hasEngine) {
+                    LinkRow(
+                        "puzzle",
+                        stringResource(R.string.web_session_extensions),
+                        stringResource(
+                            if (incognito) R.string.web_session_extensions_incognito else R.string.web_session_extensions_desc
+                        ),
+                    ) { onOpen(WebSessionBrowserSheetRoute.SETTINGS_EXTENSIONS) }
+                }
                 LinkRow(
-                    "puzzle",
+                    "file-code",
                     stringResource(R.string.web_session_settings_scripts),
                     stringResource(
                         if (incognito) R.string.web_session_settings_scripts_incognito else R.string.web_session_settings_scripts_desc
@@ -213,7 +223,9 @@ internal fun WebSessionSettingsPage(
                 }
             }
             Text(
-                stringResource(R.string.web_session_settings_scope_note),
+                stringResource(
+                    if (own.hasEngine) R.string.web_session_settings_scope_extensions_note else R.string.web_session_settings_scope_note
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 18.dp),
@@ -271,10 +283,10 @@ internal fun WebSessionSearchEnginePage(settings: BrowserSettings, onBack: () ->
     }
 }
 
-/** The scripts, as a page of the settings: going back returns to them. */
+/** [content] as a page of the settings: going back returns to them. */
 @Composable
-internal fun WebSessionScriptsPage(onBack: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    SettingsFrame(stringResource(R.string.web_session_settings_scripts), onBack, modifier) {
+internal fun WebSessionSettingsDetail(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    SettingsFrame(title, onBack, modifier) {
         ScrollingSettings { content() }
     }
 }
@@ -607,7 +619,7 @@ private fun ScrollingSettings(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun SettingsGroup(title: String?, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsGroup(title: String?, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (title != null) {
             Text(
@@ -672,8 +684,11 @@ private fun RowIcon(name: String) {
 }
 
 @Composable
-private fun LinkRow(icon: String, title: String, detail: String, onClick: () -> Unit) {
-    SettingsRow(icon, title, detail, Modifier.clickable(role = Role.Button, onClick = onClick)) {
+internal fun LinkRow(icon: String, title: String, detail: String, enabled: Boolean = true, onClick: () -> Unit) {
+    SettingsRow(
+        icon, title, detail,
+        Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick).alpha(if (enabled) 1f else 0.38f),
+    ) {
         Icon(
             orbitIcon("chevron-right"),
             contentDescription = null,

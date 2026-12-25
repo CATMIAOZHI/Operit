@@ -126,6 +126,22 @@ internal fun StandardBrowserSessionTools.showOwnTabsOnMain(
     setExpandedOnMain(true)
 }
 
+/** Opens [url] in a new one of the user's lasting tabs, also from the private window. Main thread. */
+internal fun StandardBrowserSessionTools.openRegularTabOnMain(appContext: Context, url: String) {
+    val profile = regularOwnProfile()
+    StandardBrowserSessionTools.clearPendingOwnOnMain()
+    try {
+        BrowserProfiles.withScope(profile) { BrowserTaskScope.withScope(null) {
+            val tab = createSessionTabOnMain(appContext, initialUrl = url)
+            ensureSessionAttachedOnMain(tab.id, explicit = true)
+        } }
+    } catch (e: Exception) {
+        AppLogger.e(OWN_TABS_TAG, "A tab could not open", e)
+        e.message?.takeIf { it.isNotBlank() }?.let(::showToast)
+        showOwnTabsOnMain(appContext, profile)
+    }
+}
+
 /** Which data to delete; see [BrowserOwnActions.clearData]. */
 internal data class BrowserClearRequest(
     val history: Boolean,
@@ -175,6 +191,12 @@ internal interface BrowserOwnActions {
     suspend fun siteAnswers(): List<BrowserSiteAnswer>
     fun forgetSiteAnswer(origin: String, kind: String)
     fun clearData(request: BrowserClearRequest, onDone: (Boolean) -> Unit)
+
+    /** The login set [BrowserExtensions] are installed for. */
+    val extensionProfile: String
+    /** Lets the user choose an extension's file; [onPicked] gets the path of a copy. */
+    fun pickExtensionFile(onPicked: (String) -> Unit)
+    fun openRegularTab(url: String)
 }
 
 internal fun StandardBrowserSessionTools.createBrowserOwnActions(appContext: Context): BrowserOwnActions =
@@ -321,5 +343,22 @@ internal fun StandardBrowserSessionTools.createBrowserOwnActions(appContext: Con
                 }
             }
             done(true)
+        }
+
+        override val extensionProfile: String get() = regularOwnProfile()
+
+        override fun pickExtensionFile(onPicked: (String) -> Unit) {
+            // Phones know no type for .crx, and a narrower filter would grey these files out.
+            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            PageFilePickerCoordinator.open(
+                appContext, pick, BrowserExtensions.MAX_PACKAGE_BYTES, R.string.web_session_extensions_too_large,
+            ) { files ->
+                files?.firstOrNull()?.let(onPicked)
+                files != null
+            } ?: showToast(context.getString(R.string.web_session_file_picker_unavailable))
+        }
+
+        override fun openRegularTab(url: String) {
+            runOnMainSync<Unit> { openRegularTabOnMain(appContext, url) }
         }
     }

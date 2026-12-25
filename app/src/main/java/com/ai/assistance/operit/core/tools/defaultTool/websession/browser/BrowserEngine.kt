@@ -57,7 +57,32 @@ internal interface BrowserEngine {
 
     /** Deletes [profileName]'s data now, or at the next start when the engine still holds it. */
     fun deleteProfile(profileName: String)
+
+    /** The extensions installed for [profileName]'s tabs, the ones switched off too. */
+    fun listExtensions(profileName: String): List<BrowserEngineExtension>
+
+    /**
+     * Installs the unpacked extension in [dir], or puts it in the place of the one with its ID.
+     * The engine runs it from [dir] at every start, so the folder stays. [onDone] gets its ID, or
+     * null and the engine's reason, on the main thread.
+     */
+    fun loadExtension(profileName: String, dir: java.io.File, onDone: (id: String?, error: String?) -> Unit)
+
+    /** Switches an extension on or off, its data kept; false when [profileName] has none with [id]. */
+    fun setExtensionEnabled(profileName: String, id: String, enabled: Boolean): Boolean
+
+    /** Removes an extension and what it stored, but not its folder; false when it could not be. */
+    fun removeExtension(profileName: String, id: String): Boolean
 }
+
+/** An extension as the engine knows it; it runs from [dir]. */
+internal data class BrowserEngineExtension(
+    val id: String,
+    val name: String,
+    val version: String,
+    val enabled: Boolean,
+    val dir: java.io.File,
+)
 
 /** What one site keeps in a login set. */
 internal data class BrowserSiteData(val site: String, val storageBytes: Long, val cookies: Long)

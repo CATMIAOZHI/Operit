@@ -91,6 +91,8 @@ internal object PageFilePickerCoordinator {
      * answers whether the page took the files (it may have moved on).
      */
     private val pending = ConcurrentHashMap<String, (Array<String>?) -> Boolean>()
+    /** How much each open picker may copy, and what the user reads when the files are larger. */
+    private val limits = ConcurrentHashMap<String, Pair<Long, Int>>()
     /** The screen each open picker shows from, to close once the files are in. */
     private val screens = ConcurrentHashMap<String, WeakReference<PageFilePickerActivity>>()
     /** Pickers whose screen has shown. */
@@ -98,10 +100,20 @@ internal object PageFilePickerCoordinator {
     /** The copying under way for a picker that answered. */
     private val copying = ConcurrentHashMap<String, Job>()
 
-    /** Opens the picker [pickerIntent]; [onResult] gets the chosen files. Null when it could not open. */
-    fun open(context: Context, pickerIntent: Intent, onResult: (Array<String>?) -> Boolean): String? {
+    /**
+     * Opens the picker [pickerIntent]; [onResult] gets the chosen files, at most [maxBytes] together.
+     * Larger ones are refused with [tooLarge]. Null when it could not open.
+     */
+    fun open(
+        context: Context,
+        pickerIntent: Intent,
+        maxBytes: Long = MAX_COPY_BYTES,
+        tooLarge: Int = R.string.web_session_file_picker_too_large,
+        onResult: (Array<String>?) -> Boolean,
+    ): String? {
         val app = context.applicationContext
         val requestId = UUID.randomUUID().toString()
+        limits[requestId] = maxBytes to tooLarge
         pending[requestId] = onResult
         val launched =
             runCatching {
@@ -118,6 +130,7 @@ internal object PageFilePickerCoordinator {
             }.onFailure { AppLogger.w(PICKER_TAG, "Could not open the file picker: ${it.javaClass.simpleName}") }.isSuccess
         if (!launched) {
             pending.remove(requestId)
+            limits.remove(requestId)
             return null
         }
         // The system may drop the start without a word (an app in the background): no screen
@@ -164,6 +177,7 @@ internal object PageFilePickerCoordinator {
             return
         }
         val folder = File(File(app.cacheDir, UPLOADS_DIR), requestId)
+        val (maxBytes, tooLarge) = limits[requestId] ?: return
         val job =
             scope.launch(start = CoroutineStart.LAZY) {
                 var failure: Throwable? = null
@@ -177,7 +191,7 @@ internal object PageFilePickerCoordinator {
                             // not the app's own files.
                             val own = ownAuthorities(app)
                             if (!uris.all { isHandedOver(app, it, own) }) throw NotHandedOver()
-                            copyChosen(folder, uris, app.contentResolver)
+                            copyChosen(folder, uris, app.contentResolver, maxBytes)
                         } catch (stopped: CancellationException) {
                             throw stopped
                         } catch (error: Exception) {
@@ -190,7 +204,7 @@ internal object PageFilePickerCoordinator {
                         if (copying.remove(requestId) == null) return@withContext
                         if (copies == null) {
                             val message =
-                                if (failure is TooLarge) R.string.web_session_file_picker_too_large
+                                if (failure is TooLarge) tooLarge
                                 else R.string.web_session_file_picker_read_failed
                             Toast.makeText(app, message, Toast.LENGTH_SHORT).show()
                         }
@@ -218,6 +232,7 @@ internal object PageFilePickerCoordinator {
     private fun end(requestId: String) {
         copying.remove(requestId)?.cancel()
         attached.remove(requestId)
+        limits.remove(requestId)
         screens.remove(requestId)?.get()?.finishQuietly()
         if (pending.isEmpty()) StandardBrowserSessionTools.browserHost?.stepAsideForSystemScreen(false)
     }
@@ -244,7 +259,7 @@ internal object PageFilePickerCoordinator {
                 ?.toSet()
         }.getOrNull().orEmpty()
 
-    private suspend fun copyChosen(folder: File, uris: List<Uri>, resolver: ContentResolver): List<String> = coroutineScope {
+    private suspend fun copyChosen(folder: File, uris: List<Uri>, resolver: ContentResolver, maxBytes: Long): List<String> = coroutineScope {
         var total = 0L
         val buffer = ByteArray(64 * 1024)
         // A provider stuck answering lets go when the copying stops: its question is called off
@@ -283,7 +298,7 @@ internal object PageFilePickerCoordinator {
                             val read = source.read(buffer)
                             if (read < 0) break
                             total += read
-                            if (total > MAX_COPY_BYTES) throw TooLarge()
+                            if (total > maxBytes) throw TooLarge()
                             sink.write(buffer, 0, read)
                             coroutineContext.ensureActive()
                         }
