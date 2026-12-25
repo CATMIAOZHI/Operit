@@ -62,18 +62,28 @@ class ThinkingQualityTest {
     }
 
     @Test fun genericReplayWithoutCatalogUsesUserEffortAndHonorsExplicitParameters() {
-        for (enabled in listOf(false, true)) {
-            assertEquals(
-                ThinkingRequestSummary.Effort(if (enabled) "max" else "none"),
-                ThinkingRequestSemantics.resolve(goConfig, "replay", 5, emptyList(), enabled),
-            )
+        // A Go model without a protocol of its own ("unlisted") sends the same requests as "replay".
+        for (model in listOf("replay", "unlisted")) for (enabled in listOf(false, true)) {
+            val automatic = if (enabled) ThinkingRequestSummary.Effort("max") else ThinkingRequestSummary.Disabled
+            // A blank effort counts as not set.
+            for (parameters in listOf(emptyList(), listOf(stringParameter("reasoning_effort", " ")))) {
+                assertEquals(automatic, ThinkingRequestSemantics.resolve(goConfig, model, 5, parameters, enabled))
+            }
             assertEquals(
                 ThinkingRequestSummary.Effort("high"),
                 ThinkingRequestSemantics.resolve(
-                    goConfig, "replay", 5, listOf(stringParameter("reasoning_effort", "high")), enabled,
+                    goConfig, model, 5, listOf(stringParameter("reasoning_effort", "high")), enabled,
                 ),
             )
         }
+    }
+
+    @Test fun goModelFollowingTheProviderIsNotShownAsDisabledWhenNothingIsSent() {
+        val configured = goConfig.copy(modelProtocolSettings = mapOf(
+            "deepseek-v4.1-flash" to ModelProtocolSettings(reasoningEfforts = listOf("low", "high", "max")),
+        ))
+        assertEquals(ThinkingRequestSummary.NotSent, ThinkingRequestSemantics.resolve(
+            configured, "deepseek-v4.1-flash", 5, emptyList(), enableThinking = false))
     }
 
     @Test fun declaredCatalogEffortClampsAnUltraSubagentRequest() {
