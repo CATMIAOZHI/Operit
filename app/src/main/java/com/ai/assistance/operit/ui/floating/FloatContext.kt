@@ -17,7 +17,6 @@ import com.ai.assistance.operit.data.model.PromptFunctionType
 import com.ai.assistance.operit.services.FloatingChatService
 import com.ai.assistance.operit.services.ChatServiceCore
 import com.ai.assistance.operit.services.floating.FloatingWindowState
-import com.ai.assistance.operit.ui.floating.ui.window.models.ResizeEdge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -57,36 +56,20 @@ internal class FloatingScreenOcrEntry(
 }
 typealias FloatingSendResult = (owner: FloatingComposerTarget, accepted: Boolean, rejectionHint: String?) -> Unit
 typealias FloatingSend = (FloatingComposerTarget, String, PromptFunctionType, FloatingSendResult) -> Boolean
-typealias FloatingAttachmentAction = (FloatingComposerTarget, String) -> Unit
 
 /** 简化后的FloatContext类，移除了路由耦合逻辑 */
 @Composable
 fun rememberFloatContext(
         messages: List<ChatMessage>,
-        width: Dp,
-        height: Dp,
         onClose: () -> Unit,
-        onResize: (Dp, Dp, Boolean) -> Unit,
         ballSize: Dp = 48.dp,
-        windowScale: Float = 1.0f,
-        onScaleChange: (Float) -> Unit,
         currentMode: FloatingMode,
-        previousMode: FloatingMode = FloatingMode.WINDOW,
+        previousMode: FloatingMode? = null,
         onModeChange: (FloatingMode) -> Unit,
-        onMove: (Float, Float, Float) -> Unit = { _, _, _ -> },
-        snapToEdge: (Boolean) -> Unit = { _ -> },
-        isAtEdge: Boolean = false,
-        screenWidth: Dp = 1080.dp,
-        screenHeight: Dp = 2340.dp,
-        currentX: Float = 0f,
-        currentY: Float = 0f,
+        onMove: (Float, Float) -> Unit = { _, _ -> },
         saveWindowState: (() -> Unit)? = null,
         onSendMessage: FloatingSend? = null,
-        onCancelMessage: (() -> Unit)? = null,
-        onAttachmentRequest: FloatingAttachmentAction? = null,
         attachments: List<AttachmentInfo> = emptyList(),
-        onRemoveAttachment: FloatingAttachmentAction? = null,
-        onInputFocusRequest: ((Boolean) -> Unit)? = null,
         chatService: FloatingChatService? = null,
         windowState: FloatingWindowState? = null,
         inputProcessingState: State<InputProcessingState> = mutableStateOf(InputProcessingState.Idle)
@@ -105,17 +88,9 @@ fun rememberFloatContext(
     ) {
         FloatContext(
                 initialMessages = messages,
-                initialWidth = width,
-                initialHeight = height,
                 ballSize = ballSize,
-                initialWindowScale = windowScale,
                 initialMode = currentMode,
                 initialPreviousMode = previousMode,
-                initialIsAtEdge = isAtEdge,
-                screenWidth = screenWidth,
-                screenHeight = screenHeight,
-                initialX = currentX,
-                initialY = currentY,
                 initialAttachments = attachments,
                 density = density,
                 coroutineScope = scope,
@@ -128,44 +103,24 @@ fun rememberFloatContext(
 
     // 使用 rememberUpdatedState 来持有最新的回调函数，避免作为 remember 的 key
     val currentOnClose by rememberUpdatedState(onClose)
-    val currentOnResize by rememberUpdatedState(onResize)
-    val currentOnScaleChange by rememberUpdatedState(onScaleChange)
     val currentOnModeChange by rememberUpdatedState(onModeChange)
     val currentOnMove by rememberUpdatedState(onMove)
-    val currentSnapToEdge by rememberUpdatedState(snapToEdge)
     val currentSaveWindowState by rememberUpdatedState(saveWindowState)
     val currentOnSendMessage by rememberUpdatedState(onSendMessage)
-    val currentOnCancelMessage by rememberUpdatedState(onCancelMessage)
-    val currentOnAttachmentRequest by rememberUpdatedState(onAttachmentRequest)
-    val currentOnRemoveAttachment by rememberUpdatedState(onRemoveAttachment)
-    val currentOnInputFocusRequest by rememberUpdatedState(onInputFocusRequest)
 
     // 使用 SideEffect 更新回调函数和频繁变化的状态
     SideEffect {
         // 更新回调函数
         floatContext.onClose = currentOnClose
-        floatContext.onResize = currentOnResize
-        floatContext.onScaleChange = currentOnScaleChange
         floatContext.onModeChange = currentOnModeChange
         floatContext.onMove = currentOnMove
-        floatContext.snapToEdge = currentSnapToEdge
         floatContext.saveWindowState = currentSaveWindowState
         floatContext.onSendMessage = currentOnSendMessage
-        floatContext.onCancelMessage = currentOnCancelMessage
-        floatContext.onAttachmentRequest = currentOnAttachmentRequest
-        floatContext.onRemoveAttachment = currentOnRemoveAttachment
-        floatContext.onInputFocusRequest = currentOnInputFocusRequest
         
         // 更新频繁变化的数据
         floatContext.messages = messages
-        floatContext.windowWidthState = width
-        floatContext.windowHeightState = height
-        floatContext.windowScale = windowScale
         floatContext.currentMode = currentMode
         floatContext.previousMode = previousMode
-        floatContext.isAtEdge = isAtEdge
-        floatContext.currentX = currentX
-        floatContext.currentY = currentY
     }
 
     return floatContext
@@ -174,17 +129,9 @@ fun rememberFloatContext(
 /** 简化的悬浮窗状态与回调上下文 */
 class FloatContext(
         initialMessages: List<ChatMessage>,
-        initialWidth: Dp,
-        initialHeight: Dp,
         val ballSize: Dp,
-        initialWindowScale: Float,
         initialMode: FloatingMode,
-        initialPreviousMode: FloatingMode,
-        initialIsAtEdge: Boolean,
-        val screenWidth: Dp,
-        val screenHeight: Dp,
-        initialX: Float,
-        initialY: Float,
+        initialPreviousMode: FloatingMode?,
         initialAttachments: List<AttachmentInfo>,
         val density: Density,
         val coroutineScope: CoroutineScope,
@@ -195,47 +142,22 @@ class FloatContext(
 ) {
     // 回调函数使用 var 以便通过 SideEffect 更新
     var onClose: () -> Unit = {}
-    var onResize: (Dp, Dp, Boolean) -> Unit = { _, _, _ -> }
-    var onScaleChange: (Float) -> Unit = {}
     var onModeChange: (FloatingMode) -> Unit = {}
 
-    internal fun returnToModeOrClose(mode: FloatingMode) {
-        if (mode.available) onModeChange(mode) else onClose()
+    internal fun returnToModeOrClose(mode: FloatingMode?) {
+        if (mode != null) onModeChange(mode) else onClose()
     }
-    var onMove: (Float, Float, Float) -> Unit = { _, _, _ -> }
-    var snapToEdge: (Boolean) -> Unit = {}
+    var onMove: (Float, Float) -> Unit = { _, _ -> }
     var saveWindowState: (() -> Unit)? = null
     var onSendMessage by mutableStateOf<FloatingSend?>(null)
-    var onCancelMessage: (() -> Unit)? = null
-    var onAttachmentRequest: FloatingAttachmentAction? = null
-    var onRemoveAttachment: FloatingAttachmentAction? = null
-    var onInputFocusRequest: ((Boolean) -> Unit)? = null
 
     // 使用 mutableStateOf 让 Compose 能感知变化
     var messages by mutableStateOf(initialMessages)
-    var windowWidthState by mutableStateOf(initialWidth)
-    var windowHeightState by mutableStateOf(initialHeight)
-    var windowScale by mutableStateOf(initialWindowScale)
     var currentMode by mutableStateOf(initialMode)
     var previousMode by mutableStateOf(initialPreviousMode)
-    var isAtEdge by mutableStateOf(initialIsAtEdge)
-    var currentX by mutableStateOf(initialX)
-    var currentY by mutableStateOf(initialY)
     var attachments by mutableStateOf(initialAttachments)
     // inputProcessingState is a State object, accessed directly
 
-    // 动画与转换相关状态
-    val animatedAlpha = Animatable(1f)
-    val transitionFeedback = Animatable(0f)
-
-    // 大小调整相关状态
-    var isEdgeResizing by mutableStateOf(false)
-    var activeEdge: ResizeEdge = ResizeEdge.NONE
-    var initialWindowWidth: Float = 0f
-    var initialWindowHeight: Float = 0f
-
-    // 对话框与内容显示状态
-    var showInputDialog: Boolean by mutableStateOf(false)
     companion object {
         // A window can be closed while the app/runtime stays alive. Its unsent drafts survive it.
         private val drafts = mutableStateMapOf<String, String>()
@@ -284,7 +206,6 @@ class FloatContext(
 
     }
     var composerTarget by mutableStateOf<FloatingComposerTarget?>(null)
-    var packageSelectorTarget by mutableStateOf<FloatingComposerTarget?>(null)
 
     fun isComposerTargetCurrent(target: FloatingComposerTarget?): Boolean =
         target != null && target == composerTarget && chatService?.acceptsComposerTarget(target) == true
@@ -347,13 +268,6 @@ class FloatContext(
         }
     }
 
-    fun attachTo(target: FloatingComposerTarget?, request: String) {
-        if (target != null && isComposerTargetCurrent(target)) onAttachmentRequest?.invoke(target, request)
-    }
-
-    fun removeFrom(target: FloatingComposerTarget?, filePath: String) {
-        if (target != null && isComposerTargetCurrent(target)) onRemoveAttachment?.invoke(target, filePath)
-    }
     val userMessage: String
         get() = composerTarget?.let(::draft).orEmpty()
     var displayedChatId: String? = null
@@ -361,8 +275,5 @@ class FloatContext(
     var autoScrollToBottom by mutableStateOf(true)
     var voiceMode by mutableStateOf(false)
     var voiceAutoTimeout: Boolean = false
-    var contentVisible: Boolean by mutableStateOf(true)
-    var showAttachmentPanel: Boolean by mutableStateOf(false)
-    var showPackageSelector: Boolean by mutableStateOf(false)
     
 }

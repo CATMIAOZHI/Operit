@@ -5,9 +5,7 @@
 
     <string name="error_title">Kesalahan</string>
     <string name="screen_content">Konten layar</string>
-    <string name="current_notifications">Notifikasi saat ini</string>
     <string name="current_location">Lokasi saat ini</string>
-    <string name="screen_ocr_select">Pilih area untuk dikenali</string>
     <string name="model_suggestion_title">Saran model</string>
     <string name="model_suggestion_message">Model yang Anda gunakan saat ini terdeteksi memiliki kemampuan terbatas, yang dapat memengaruhi pengalaman penggunaan. Disarankan untuk beralih ke model lain yang lebih kuat.</string>
     <string name="change_model">Ganti model</string>
@@ -27,7 +25,6 @@
 
     <string name="colorpicker_select_navigation_drawer_accent">Pilih warna aksen menu geser samping</string>
     <string name="colorpicker_select_history_icon">Pilih warna ikon riwayat</string>
-    <string name="colorpicker_select_pip_icon">Pilih warna ikon jendela mengambang</string>
     <string name="colorpicker_select_cursor_user_bubble">Pilih warna balon pesan pengguna imperatif</string>
     <string name="colorpicker_select_bubble_user_bubble">Pilih warna balon percakapan pengguna</string>
     <string name="colorpicker_select_bubble_ai_bubble">Pilih warna balon percakapan AI</string>
@@ -60,7 +57,6 @@
     <string name="floating_send">Kirim</string>
     <string name="floating_release_to_cancel">Lepaskan untuk membatalkan</string>
     <string name="floating_release_to_finish">Lepaskan untuk menyelesaikan</string>
-    <string name="floating_back_to_window">Kembali ke mode jendela</string>
     <string name="floating_shrink_to_ball">Perkecil menjadi bola suara</string>
     <string name="floating_edit">Edit</string>
     <string name="floating_cancel">Batal</string>
@@ -69,20 +65,11 @@
     <string name="floating_hold_to_speak">Tahan untuk berbicara</string>
     <string name="floating_edit_your_message">Edit pesan Anda</string>
     <string name="floating_enter_or_edit_message">Ketik atau edit pesan Anda di sini...</string>
-    <string name="floating_fullscreen">Layar penuh</string>
-    <string name="floating_back_to_main">Kembali ke aplikasi utama</string>
-    <string name="floating_minimize">Minimalkan</string>
     <string name="floating_close">Tutup</string>
-    <string name="floating_enter_your_question">Silakan masukkan pertanyaan Anda...</string>
-    <string name="floating_using_tool">Sedang menggunakan alat: %1$s</string>
-    <string name="floating_processing_tool_result">Sedang memproses hasil alat: %1$s</string>
-    <string name="floating_error">Kesalahan: %1$s</string>
-    <string name="floating_processing">Memproses...</string>
     <string name="floating_hold_microphone_to_speak">Tahan mikrofon di bawah untuk mulai berbicara</string>
     <string name="floating_thinking">Sedang berpikir...</string>
     <string name="floating_cannot_get_input_service">Tidak dapat memperoleh layanan metode input</string>
     <string name="floating_close_floating_window">Tutup jendela mengambang</string>
-    <string name="floating_add_attachment">Tambahkan lampiran</string>
     <string name="floating_cannot_get_focus">Tidak dapat memperoleh fokus</string>
     <string name="floating_listening">Sedang mendengarkan...</string>
     <string name="floating_hold_microphone">Tahan mikrofon</string>
@@ -440,11 +427,6 @@
     <string name="imported_packages">Paket yang diimpor</string>
     <string name="import_package">Impor paket</string>
 
-    <string name="close_floating_window">Tutup Jendela Mengambang</string>
-    <string name="microphone_permission">Izin Mikrofon</string>
-    <string name="microphone_permission_desc">Izinkan aplikasi merekam audio untuk input suara dan pengenalan suara</string>
-    <string name="microphone_permission_denied">Izin mikrofon tidak diberikan, tidak dapat mengaktifkan fitur jendela mengambang</string>
-    <string name="microphone_permission_floating_required">Fitur jendela mengambang memerlukan izin mikrofon untuk mendukung interaksi suara</string>
     <string name="ai_tools_enabled">Fitur alat AI telah diaktifkan</string>
     <string name="tools_extracting">Mendeteksi pemanggilan alat...</string>
     <string name="tools_executing">Menjalankan alat: %1$s</string>
@@ -636,12 +618,6 @@
     <string name="theme_chat_input_liquid_glass_desc">Aktifkan untuk menampilkan efek kaca buram bergaya iOS pada kotak masukan transparan</string>
     <string name="theme_chat_input_water_glass">Kotak Masukan Kaca Air</string>
     <string name="theme_chat_input_water_glass_desc">Aktifkan untuk menampilkan efek kaca air pada kotak masukan transparan</string>
-    <string name="floating_chat_window">Jendela Obrolan Mengambang</string>
-    <string name="floating_chat_window_desc">Tampilkan jendela mengambang di layar untuk akses cepat ke fungsi obrolan</string>
-    <string name="enable_floating_mode">Aktifkan Mode Mengambang</string>
-    <string name="disable_floating_mode">Nonaktifkan Mode Mengambang</string>
-    <string name="overlay_permission_required">Izin Jendela Mengambang Diperlukan</string>
-    <string name="overlay_permission_denied">Izin jendela mengambang tidak diberikan, jendela mengambang tidak dapat ditampilkan</string>
 
     <string name="enter">Masuk</string>
     <string name="voice_wakeup_section_title">Panggilan Suara</string>
@@ -1032,7 +1008,6 @@
     <string name="theme_appbar_content_color_dark">Gelap (warna hitam)</string>
     <string name="theme_chat_header_icons_color_title">Warna Ikon Bilah Atas Obrolan</string>
     <string name="theme_chat_header_history_icon_color">Warna Ikon Riwayat</string>
-    <string name="theme_chat_header_pip_icon_color">Warna Ikon Jendela Mengambang</string>
     <string name="theme_chat_header_overlay_mode">Mode Overlay</string>
     <string name="theme_chat_header_overlay_mode_desc">Saat diaktifkan, bilah atas transparan akan ditampilkan sebagai lapisan overlay, tidak akan memakan ruang pesan</string>
     <string name="theme_background_blur">Blur Latar Belakang</string>
@@ -1154,13 +1129,10 @@
     <string name="permission_change_reminder">* Anda dapat mengubah izin kapan saja di pengaturan</string>
     <string name="overlay_permission_grant_hint">Diperlukan izin jendela mengambang, harap izinkan izin ini di pengaturan</string>
     <string name="parameter_details">Detail Parameter</string>
-    <string name="floating_window_attachment_note">Catatan: Hanya lampiran khusus yang didukung di jendela mengambang\nUntuk menambahkan file atau gambar, buka antarmuka obrolan lengkap</string>
     <string name="ai_assistant">Asisten AI</string>
-    <string name="send_message">Kirim Pesan</string>
     <string name="chat_with_pet">Bicara dengan Hewan Peliharaan</string>
     <string name="loading_failed">Gagal memuat: %1$s</string>
     <string name="loading">Sedang memuat...</string>
-    <string name="floating_service_description">Layanan jendela mengambang untuk menampilkan Asisten AI</string>
     <string name="undo">Batalkan</string>
     <string name="redo">Ulangi</string>
     <string name="files">File</string>
@@ -1444,7 +1416,6 @@
     <string name="mcp_remote_add_header">Tambahkan header</string>
 
     <string name="configure_speech_services">Konfigurasi Layanan Suara</string>
-    <string name="microphone_permission_required_title">Izin Mikrofon Diperlukan</string>
     <string name="speech_services_settings">Pengaturan Layanan Suara</string>
     <string name="speech_services_settings_desc">Konfigurasi pengaturan teks-ke-suara dan pengenalan suara</string>
     <string name="wifi">WiFi</string>
@@ -2060,7 +2031,6 @@
     <string name="expand_verb">Buka</string>
     <string name="hide_history">Sembunyikan riwayat</string>
     <string name="show_history">Tampilkan riwayat</string>
-    <string name="open_floating_window">Buka jendela mengambang</string>
     <string name="ungrouped">Tidak dikelompokkan</string>
     <string name="manage_group">Kelola grup</string>
     <string name="rename_group">Ganti nama grup</string>
@@ -3606,8 +3576,8 @@
     <string name="toolreg_missing_required_param">Parameter wajib tidak ada: %1$s</string>
     <string name="toolreg_tasker_event_triggered_result">Peristiwa Tasker telah dipicu: %1$s</string>
     <string name="toolreg_failed_trigger_tasker_event">Gagal memicu peristiwa Tasker: %1$s</string>
-    <string name="toolreg_start_chat_service_desc">Mulai layanan obrolan (jendela mengambang)</string>
-    <string name="toolreg_stop_chat_service_desc">Hentikan layanan obrolan (jendela mengambang)</string>
+    <string name="toolreg_start_chat_service_desc">Buka asisten suara, bola suara, dan jendela serupa</string>
+    <string name="toolreg_stop_chat_service_desc">Tutup asisten suara, bola suara, dan jendela serupa</string>
     <string name="toolreg_create_new_chat_desc">Buat obrolan baru</string>
     <string name="toolreg_create_new_chat_in_group_desc">Buat obrolan baru (grup: %1$s)</string>
     <string name="toolreg_list_chats_desc">Daftar semua obrolan</string>
@@ -3956,8 +3926,6 @@
     <string name="skillmgr_direct_skill_id_invalid">ID Skill hanya boleh berisi huruf, angka, titik, garis bawah, dan tanda hubung, dan tidak boleh . atau ..</string>
     <string name="skillmgr_direct_content_required">Harap masukkan konten Skill</string>
 
-    <string name="floating_chat_cancel">Batal</string>
-    <string name="floating_chat_send">Kirim</string>
     <string name="folder_navigator_folder">Folder</string>
     <string name="folder_navigator_all">Semua</string>
     <string name="file_manager_main_directory">Direktori Utama</string>
@@ -4719,8 +4687,6 @@
     <string name="attachment_screen_content_formatted">【Konten layar】\n</string>
     <string name="attachment_current_time">【Waktu saat ini】\n%1$s</string>
     <string name="a11y_wizard_risk_acknowledgment">Saya telah memahami dan menyadari risiko pemblokiran aplikasi lain dan pembatasan fungsi akun yang disebabkan oleh izin aksesibilitas, dan akan menanggung konsekuensinya sendiri</string>
-    <string name="floating_chat_window_title">Jendela mengambang Asisten AI</string>
-    <string name="floating_chat_running_in_background">Asisten AI sedang berjalan di latar belakang</string>
     <string name="ocr_cannot_read_image">Tidak dapat membaca file gambar: %1$s</string>
 
     <string name="sys_op_must_provide_apk_path">Harus menyediakan parameter apk_path</string>

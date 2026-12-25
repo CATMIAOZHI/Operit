@@ -70,7 +70,6 @@
     <string name="chat_estimated_cost_unavailable">本对话估算费用：暂不可用</string>
     <string name="chat_estimated_cost_loading">正在估算对话费用…</string>
     <string name="token_stats_show_unknown_hints">显示请求未知提示</string>
-    <string name="pet_minimize_floating">最小化悬浮聊天</string>
     <string name="chat_title_regenerate">根据最近对话重新生成标题</string>
     <string name="chat_title_generating">正在生成标题…</string>
     <string name="chat_title_no_content">暂无可用于生成标题的对话内容</string>
@@ -127,7 +126,6 @@
     <string name="floating_send">发送</string>
     <string name="floating_release_to_cancel">松手取消</string>
     <string name="floating_release_to_finish">松手结束</string>
-    <string name="floating_back_to_window">返回窗口模式</string>
     <string name="floating_shrink_to_ball">缩小成语音球</string>
     <string name="floating_edit">编辑</string>
     <string name="floating_cancel">取消</string>
@@ -136,20 +134,11 @@
     <string name="floating_hold_to_speak">按住说话</string>
     <string name="floating_edit_your_message">编辑您的消息</string>
     <string name="floating_enter_or_edit_message">在此输入或编辑您的消息...</string>
-    <string name="floating_fullscreen">全屏</string>
-    <string name="floating_back_to_main">返回主应用</string>
-    <string name="floating_minimize">最小化</string>
     <string name="floating_close">关闭</string>
-    <string name="floating_enter_your_question">随心输入</string>
-    <string name="floating_using_tool">正在使用工具: %1$s</string>
-    <string name="floating_processing_tool_result">正在处理工具结果: %1$s</string>
-    <string name="floating_error">错误: %1$s</string>
-    <string name="floating_processing">处理中...</string>
     <string name="floating_hold_microphone_to_speak">长按下方麦克风开始说话</string>
     <string name="floating_thinking">思考中...</string>
     <string name="floating_cannot_get_input_service">无法获取输入法服务</string>
     <string name="floating_close_floating_window">关闭悬浮窗</string>
-    <string name="floating_add_attachment">添加附件</string>
     <string name="floating_cannot_get_focus">无法获取焦点</string>
     <string name="floating_listening">正在聆听...</string>
     <string name="floating_hold_microphone">长按麦克风</string>
@@ -172,7 +161,6 @@
     <string name="colorpicker_select_navigation_drawer_background">选择侧滑菜单背景颜色</string>
     <string name="colorpicker_select_navigation_drawer_accent">选择侧滑菜单强调色</string>
     <string name="colorpicker_select_history_icon">选择历史记录图标颜色</string>
-    <string name="colorpicker_select_pip_icon">选择悬浮窗图标颜色</string>
     <string name="colorpicker_select_cursor_user_bubble">选择命令式用户消息框颜色</string>
     <string name="colorpicker_select_bubble_user_bubble">选择对话式用户气泡颜色</string>
     <string name="colorpicker_select_bubble_ai_bubble">选择对话式AI气泡颜色</string>
@@ -216,9 +204,7 @@
 
     <!-- 附件面板 -->
     <string name="screen_content">屏幕内容</string>
-    <string name="current_notifications">当前通知</string>
     <string name="current_location">当前位置</string>
-    <string name="screen_ocr_select">圈选截图</string>
     
     <!-- 模型建议对话框 -->
     <string name="model_suggestion_title">模型建议</string>
@@ -585,22 +571,7 @@
     <string name="theme_chat_input_liquid_glass_desc">开启后，透明输入框会显示 iOS 风格磨砂玻璃效果</string>
     <string name="theme_chat_input_water_glass">水玻璃输入框</string>
     <string name="theme_chat_input_water_glass_desc">开启后，透明输入框会显示水玻璃效果</string>
-    
-    <!-- Floating Window -->
-    <string name="floating_chat_window">聊天悬浮窗</string>
-    <string name="floating_chat_window_desc">在屏幕上显示一个悬浮窗，用于快速访问聊天功能</string>
-    <string name="enable_floating_mode">启用悬浮窗模式</string>
-    <string name="disable_floating_mode">关闭悬浮窗模式</string>
-    <string name="overlay_permission_required">需要悬浮窗权限</string>
-    <string name="overlay_permission_denied">未获得悬浮窗权限，无法显示悬浮窗</string>
-    <string name="close_floating_window">关闭悬浮窗</string>
-    
-    <!-- 麦克风权限 -->
-    <string name="microphone_permission">麦克风权限</string>
-    <string name="microphone_permission_desc">允许应用录制音频，用于语音输入和语音识别</string>
-    <string name="microphone_permission_denied">未获得麦克风权限，无法启用悬浮窗功能</string>
-    <string name="microphone_permission_floating_required">悬浮窗功能需要麦克风权限来支持语音交互</string>
-    
+
     <!-- AI Tools -->
     <string name="ai_tools_enabled">已启用AI工具功能</string>
     <string name="tools_extracting">正在检测工具调用...</string>
@@ -1251,8 +1222,7 @@
     <string name="ok">确定</string>
     <string name="dialog_title_prompt">提示</string>
     <string name="code_editor">代码编辑器</string>
-    <string name="floating_window_permission_denied">未获得悬浮窗权限，已关闭悬浮窗模式</string>
-    <string name="floating_chat_temporarily_disabled">聊天悬浮窗已暂时停用</string>
+    <string name="floating_window_permission_denied">没有悬浮窗权限，已关闭语音窗口</string>
     <string name="select_download_source">选择下载源</string>
     <string name="select_download_source_desc">请选择适合您网络环境的下载源：</string>
     <string name="select_update_method">选择更新方式</string>
@@ -1429,7 +1399,6 @@
 
     <string name="theme_chat_header_icons_color_title">聊天顶栏图标颜色</string>
     <string name="theme_chat_header_history_icon_color">历史记录图标颜色</string>
-    <string name="theme_chat_header_pip_icon_color">悬浮窗图标颜色</string>
     <string name="theme_chat_header_overlay_mode">覆盖模式</string>
     <string name="theme_chat_header_overlay_mode_desc">开启后，透明顶栏将作为覆盖层显示，不会挤占消息空间</string>
     <string name="theme_background_blur">背景模糊</string>
@@ -1513,15 +1482,12 @@
     <string name="permission_request_restore_with_count">权限请求已最小化，%1$d 个待审批，点击恢复</string>
     <string name="permission_request_queue_count">%1$d 个权限请求待审批</string>
     <string name="permission_request_conversation_source">来源会话</string>
-    <string name="floating_window_attachment_note">注意: 在浮动窗口中只支持特殊附件\n要添加文件或图片，请打开完整聊天界面</string>
     <string name="ai_assistant">AI助手</string>
-    <string name="send_message">发送消息</string>
     <string name="chat_with_pet">和宠物对话</string>
     <string name="loading_failed">加载失败: %1$s</string>
     <string name="loading">正在加载...</string>
     <string name="chat_scroll_older">向上滑动查看更早的消息</string>
     <string name="chat_scroll_newer">向下滑动查看较新的消息</string>
-    <string name="floating_service_description">显示AI助手的悬浮窗服务</string>
     <string name="undo">撤销</string>
     <string name="redo">重做</string>
     <string name="files">文件</string>
@@ -1733,7 +1699,6 @@
     
     <!-- 缺失的字符串 -->
     <string name="configure_speech_services">配置语音服务</string>
-    <string name="microphone_permission_required_title">需要麦克风权限</string>
     <string name="speech_services_settings">语音服务设置</string>
     <string name="speech_services_settings_desc">配置文本转语音和语音识别设置</string>
     <string name="wifi">WiFi</string>
@@ -2533,7 +2498,6 @@
     <string name="expand_verb">展开</string>
     <string name="hide_history">隐藏历史</string>
     <string name="show_history">显示历史</string>
-    <string name="open_floating_window">开启悬浮窗</string>
     <string name="ungrouped">未分组</string>
     <string name="manage_group">管理分组</string>
     <string name="create_subfolder">新建子文件夹</string>
@@ -4812,8 +4776,8 @@
     <string name="toolreg_missing_required_param">缺少必需参数: %1$s</string>
     <string name="toolreg_tasker_event_triggered_result">已触发Tasker事件: %1$s</string>
     <string name="toolreg_failed_trigger_tasker_event">触发Tasker事件失败: %1$s</string>
-    <string name="toolreg_start_chat_service_desc">启动对话服务（悬浮窗）</string>
-    <string name="toolreg_stop_chat_service_desc">停止对话服务（悬浮窗）</string>
+    <string name="toolreg_start_chat_service_desc">打开语音助手、语音球等窗口</string>
+    <string name="toolreg_stop_chat_service_desc">关闭语音助手、语音球等窗口</string>
     <string name="toolreg_create_new_chat_desc">创建新的对话</string>
     <string name="toolreg_create_new_chat_in_group_desc">创建新的对话 (分组: %1$s)</string>
     <string name="toolreg_list_chats_desc">列出所有对话</string>
@@ -5306,8 +5270,6 @@
     <string name="tool_permission_instruction_title">使用说明</string>
     <string name="tool_permission_instruction_content">1. 上面的\"全局默认权限\"控制所有工具的默认行为。\n2. 下面每个分组中添加的工具，是对该工具设置\"例外规则\"，会覆盖全局默认。\n3. 再次点击同一分组中的工具，或在选择对话框中取消勾选，即可移除该工具的例外配置，让它重新跟随全局默认。</string>
     <string name="token_price_description">设置每次API请求的人民币价格</string>
-    <string name="floating_chat_cancel">取消</string>
-    <string name="floating_chat_send">发送</string>
     <string name="floating_chat_subagent_read_only">Subagent 对话为只读记录</string>
     <string name="folder_navigator_folder">文件夹</string>
     <string name="folder_navigator_all">全部</string>
@@ -6219,10 +6181,6 @@
     <!-- AccessibilityWizardCard -->
     <string name="a11y_wizard_risk_acknowledgment">我已明确并知晓无障碍权限导致的其他应用封号、限制账号功能风险，并后果自己承担</string>
 
-    <!-- FloatingChatService -->
-    <string name="floating_chat_window_title">AI助手悬浮窗</string>
-    <string name="floating_chat_running_in_background">AI助手正在后台运行</string>
-
     <!-- OCRUtils -->
     <string name="ocr_cannot_read_image">无法读取图像文件: %1$s</string>
     <string name="ocr_cannot_decode_bitmap_from_uri">无法从URI解码Bitmap</string>
@@ -6813,16 +6771,7 @@
     <string name="tool_errors_close">关闭</string>
     <string name="pet_drag_animation">拖动时轻盈摆动</string>
     <string name="pet_ready_to_chat">想聊点什么？</string>
-    <string name="pet_open_floating">打开悬浮聊天</string>
-    <string name="floating_drag_hint">拖动标题移动窗口</string>
-    <string name="floating_more_actions">更多操作</string>
-    <string name="floating_compact">切换为小窗</string>
-    <string name="floating_voice_mode">语音对话</string>
-    <string name="floating_empty_title">随时聊一聊</string>
     <string name="chat_history_load_failed">聊天记录加载失败</string>
-    <string name="floating_empty_body">输入问题，或添加屏幕、文件等内容。</string>
-    <string name="floating_resize_hint">拖动调整窗口大小</string>
-    <string name="floating_return_to_text">返回文字对话</string>
     <string name="floating_voice_answering">正在回答…</string>
     <string name="floating_voice_starting">正在启动语音…</string>
     <string name="screen_ocr_capturing">正在截取屏幕…</string>
@@ -6873,11 +6822,6 @@
     <string name="model_protocol_mimo">MiMo（思考参数与回传）</string>
     <string name="model_protocol_endpoint">此模型的 API 地址（可选）</string>
     <string name="model_protocol_endpoint_desc">留空使用提供商地址，并按协议转换标准路径；非标准地址可在此单独填写。</string>
-    <string name="pet_floating_entry">悬浮窗入口</string>
-    <string name="pet_entry_pet">宠物</string>
-    <string name="pet_entry_legacy">旧版悬浮球</string>
-    <string name="pet_entry_hint">最小化聊天窗口时使用所选入口。语音悬浮球保持原有行为。</string>
-    <string name="floating_collapse">收起悬浮窗</string>
     <string name="pet_acknowledge_completion">确认完成，移出任务列表</string>
     <string name="markdown_link_not_openable">该链接指向文档内部的引用，无法打开</string>
 

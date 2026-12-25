@@ -1065,14 +1065,13 @@ internal fun ThemeSettingsChatTab(
             navigationDrawerBackgroundColorInput = MaterialTheme.colorScheme.surface.toArgb(),
             navigationDrawerAccentColorInput = MaterialTheme.colorScheme.primary.toArgb(),
             historyIconColorInput = Color.Gray.toArgb(),
-            pipIconColorInput = Color.Gray.toArgb(),
             cursorUserBubbleColorInput = cursorUserBubbleColorInput,
             bubbleUserBubbleColorInput = bubbleUserBubbleColorInput,
             bubbleAiBubbleColorInput = bubbleAiBubbleColorInput,
             bubbleUserTextColorInput = bubbleUserTextColorInput,
             bubbleAiTextColorInput = bubbleAiTextColorInput,
             recentColors = recentColors,
-            onColorSelected = { _, _, _, _, _, _, _, _, cursorUser, bubbleUser, bubbleAi, userText, aiText ->
+            onColorSelected = { _, _, _, _, _, _, _, cursorUser, bubbleUser, bubbleAi, userText, aiText ->
                 saveSelectedChatColor(
                     shared = shared,
                     currentColorPickerMode = currentColorPickerMode,

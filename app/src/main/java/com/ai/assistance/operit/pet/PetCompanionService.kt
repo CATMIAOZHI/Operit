@@ -111,7 +111,6 @@ class PetCompanionService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_HIDE) {
             preferences.update { it.copy(overlay = false) }
-            if (FloatingPetEntry.mode.value == FloatingPetEntryMode.PET) preferences.setUsePetEntry(false)
         }
         reconcile()
         return START_NOT_STICKY
@@ -120,12 +119,12 @@ class PetCompanionService : Service() {
     private fun reconcile() {
         val settings = preferences.settings.value
         val entry = FloatingPetEntry.mode.value
-        if (!preferences.enabled.value || (!settings.overlay && entry != FloatingPetEntryMode.PET) || !Settings.canDrawOverlays(this)) {
+        if (!preferences.enabled.value || !settings.overlay || !Settings.canDrawOverlays(this)) {
             removeWindow()
             stopSelf()
             return
         }
-        if (PetAutomationVisibility.hidden.value || !screenOn || model.appVisible.value || !settings.isReady || entry == FloatingPetEntryMode.LEGACY_BALL || entry == FloatingPetEntryMode.HIDDEN) {
+        if (PetAutomationVisibility.hidden.value || !screenOn || model.appVisible.value || !settings.isReady || entry == FloatingPetEntryMode.VOICE_BALL || entry == FloatingPetEntryMode.HIDDEN) {
             removeWindow()
             return
         }
@@ -177,7 +176,6 @@ class PetCompanionService : Service() {
             composeView.disposeComposition()
             AppLogger.e("PetCompanion", "Unable to attach overlay", error)
             preferences.update { it.copy(overlay = false) }
-            if (FloatingPetEntry.mode.value == FloatingPetEntryMode.PET) preferences.setUsePetEntry(false)
             android.widget.Toast.makeText(this, R.string.pet_overlay_failed, android.widget.Toast.LENGTH_LONG).show()
             stopSelf()
         }

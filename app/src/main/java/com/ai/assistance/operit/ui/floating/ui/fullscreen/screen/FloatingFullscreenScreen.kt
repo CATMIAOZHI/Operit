@@ -17,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -88,9 +87,9 @@ fun FloatingFullscreenMode(floatContext: FloatContext) {
                     modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
                     onClick = {
                         floatContext.voiceMode = false
-                        floatContext.returnToModeOrClose(FloatingMode.WINDOW)
+                        floatContext.onClose()
                     },
-                ) { Text(stringResource(if (FloatingMode.WINDOW.available) R.string.floating_back_to_window else R.string.close)) }
+                ) { Text(stringResource(R.string.close)) }
             }
         }
         return
@@ -296,7 +295,7 @@ private fun FullscreenConversation(floatContext: FloatContext, target: FloatingC
             }
         }
 
-        // 顶部控制区域：返回窗口 / 语音模式 / 缩成语音球 / 关闭
+        // 顶部控制区域：缩成语音球 / 关闭
         Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -305,19 +304,6 @@ private fun FullscreenConversation(floatContext: FloatContext, target: FloatingC
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 返回窗口模式
-            if (FloatingMode.WINDOW.available) IconButton(onClick = {
-                floatContext.voiceMode = false
-                floatContext.onModeChange(FloatingMode.WINDOW)
-            }) {
-                Icon(
-                    imageVector = Icons.Default.KeyboardArrowDown,
-                    contentDescription = stringResource(R.string.floating_back_to_window),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-
             // 缩小成语音球
             IconButton(onClick = { floatContext.onModeChange(FloatingMode.VOICE_BALL) }) {
                 Icon(
@@ -423,7 +409,7 @@ private fun FullscreenConversation(floatContext: FloatContext, target: FloatingC
                     onClick = {
                         viewModel.exitWaveMode()
                         floatContext.voiceMode = false
-                        if (!FloatingMode.CHAT_WINDOWS_ENABLED) floatContext.onClose()
+                        floatContext.onClose()
                     },
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) { Text(stringResource(R.string.voice_end_conversation)) }

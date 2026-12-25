@@ -169,7 +169,6 @@ import com.ai.assistance.operit.ui.features.chat.components.style.input.common.r
 import com.ai.assistance.operit.ui.features.chat.components.style.input.common.thinkingRequestSummaryLabel
 import com.ai.assistance.operit.ui.features.chat.components.style.input.common.thinkingQualityLevelLabelRes
 import com.ai.assistance.operit.ui.features.chat.viewmodel.ChatViewModel
-import com.ai.assistance.operit.ui.floating.FloatingMode
 import com.ai.assistance.operit.ui.permissions.PermissionStopSlider
 import com.ai.assistance.operit.ui.permissions.ToolPermissionStop
 import com.ai.assistance.operit.ui.permissions.labelRes
@@ -538,7 +537,7 @@ fun AgentChatInputSection(
             contract = ActivityResultContracts.RequestPermission(),
         ) { isGranted ->
             if (isGranted) {
-                actualViewModel.launchFloatingModeIn(FloatingMode.FULLSCREEN, colorScheme, typography)
+                actualViewModel.launchVoice(colorScheme, typography)
             } else {
                 actualViewModel.showToast(context.getString(R.string.microphone_permission_denied_toast))
             }
@@ -1137,8 +1136,7 @@ fun AgentChatInputSection(
                                                         }
                                                     }
                                                     else -> {
-                                                        actualViewModel.onFloatingButtonClick(
-                                                            FloatingMode.FULLSCREEN,
+                                                        actualViewModel.onVoiceButtonClick(
                                                             voicePermissionLauncher,
                                                             colorScheme,
                                                             typography,
@@ -1456,8 +1454,7 @@ fun AgentChatInputSection(
                                                             }
                                                         }
                                                         else -> {
-                                                            actualViewModel.onFloatingButtonClick(
-                                                                FloatingMode.FULLSCREEN,
+                                                            actualViewModel.onVoiceButtonClick(
                                                                 voicePermissionLauncher,
                                                                 colorScheme,
                                                                 typography,

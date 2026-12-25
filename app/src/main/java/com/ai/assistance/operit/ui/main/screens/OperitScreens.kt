@@ -142,7 +142,6 @@ sealed class Screen(
                 AIChatScreen(
                     padding = PaddingValues(0.dp),
                     viewModel = null,
-                    isFloatingMode = false,
                     hasBackgroundImage = hasBackgroundImage,
                     onNavigateBack = onGoBack,
                     onLoading = onLoading,
@@ -350,7 +349,6 @@ sealed class Screen(
                     AIChatScreen(
                             padding = PaddingValues(0.dp),
                             viewModel = null,
-                            isFloatingMode = false,
                             hasBackgroundImage = hasBackgroundImage,
                             onNavigateToTokenConfig = links.openDeepSeekKeys,
                             onNavigateToSettings = { navigateTo(Settings) },

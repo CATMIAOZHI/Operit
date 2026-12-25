@@ -46,7 +46,6 @@ import com.ai.assistance.operit.data.model.PromptFunctionType
 import com.ai.assistance.operit.data.repository.ChatTodoRepository
 import com.ai.assistance.operit.data.repository.observeChatTodos
 import com.ai.assistance.operit.R
-import com.ai.assistance.operit.ui.floating.FloatingMode
 import com.ai.assistance.operit.ui.permissions.ToolPermissionSystem
 import com.ai.assistance.operit.ui.permissions.ToolPermissionStop
 import kotlinx.coroutines.Dispatchers
@@ -556,7 +555,6 @@ class ChatViewModel(private val context: Context) : ViewModel() {
 
     // 悬浮窗相关
     val isFloatingMode: StateFlow<Boolean> by lazy { floatingWindowDelegate.isFloatingMode }
-    val moveTaskToBackEvents: SharedFlow<Unit> by lazy { floatingWindowDelegate.moveTaskToBackEvents }
 
     // 附件相关
     val attachments: StateFlow<List<AttachmentInfo>> by lazy { attachmentDelegate.attachments }
@@ -767,21 +765,6 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         // The quote chip follows the shown chat, like the draft text does.
         viewModelScope.launch {
             currentChatId.collect { syncReplyChat() }
-        }
-        // Messages sent here into Orbit's running reply show in the floating window too until their rows are in.
-        viewModelScope.launch {
-            pendingMessageQueueStore.states.collect { states ->
-                com.ai.assistance.operit.services.floating.FloatingOrbit.publishAppSending(
-                    states.flatMap { (chatId, state) ->
-                        state.messages.filter { it.isSteering }.map {
-                            com.ai.assistance.operit.services.floating.FloatingOrbit.Sending(
-                                id = Long.MIN_VALUE / 2 - it.id, chatId = chatId,
-                                content = it.steeringText ?: it.text, savedAt = it.savedAt, at = it.steeringAt,
-                            )
-                        }
-                    },
-                )
-            }
         }
         setupComposerPredictions()
 
@@ -2375,16 +2358,7 @@ class ChatViewModel(private val context: Context) : ViewModel() {
             com.ai.assistance.operit.core.chat.TurnInputInbox.Input(
                 text = preparedText,
                 consumed = { pendingMessageQueueStore.remove(chatId, item.id) },
-                saved = { rowTimestamp ->
-                    pendingMessageQueueStore.markSaved(chatId, item.id, rowTimestamp)
-                    com.ai.assistance.operit.services.floating.FloatingOrbit.appSaved(
-                        context,
-                        com.ai.assistance.operit.services.floating.FloatingOrbit.Sending(
-                            id = Long.MIN_VALUE / 2 - item.id, chatId = chatId, content = preparedText,
-                            savedAt = rowTimestamp, at = sentAt,
-                        ),
-                    )
-                },
+                saved = { rowTimestamp -> pendingMessageQueueStore.markSaved(chatId, item.id, rowTimestamp) },
                 returned = { pendingMessageQueueStore.returnSteer(chatId, item) },
                 // The turn only paused to compact its context: send the message once it goes on.
                 returnedForSummary = { pendingMessageQueueStore.returnSteer(chatId, item, sendLater = true) },
@@ -2673,56 +2647,17 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     fun clearToastEvent() = uiStateDelegate.clearToastEvent()
 
     // 悬浮窗相关方法
-    fun onFloatingButtonClick(
-        mode: FloatingMode,
+    /** The microphone button: opens the voice screen, or closes the voice window already open. */
+    fun onVoiceButtonClick(
         permissionLauncher: ActivityResultLauncher<String>,
         colorScheme: ColorScheme,
         typography: Typography,
-        moveTaskToBackOnReady: Boolean = false
     ) {
-        if (!mode.available) {
-            showToast(context.getString(R.string.floating_chat_temporarily_disabled))
-            return
-        }
-        viewModelScope.launch {
-            // 如果悬浮窗已经开启，则关闭它
-            if (isFloatingMode.value) {
-                toggleFloatingMode()
-                return@launch
-            }
-
-            when(mode) {
-                FloatingMode.WINDOW -> launchFloatingWindowWithPermissionCheck(permissionLauncher) {
-                    launchFloatingModeIn(
-                        mode = FloatingMode.WINDOW,
-                        colorScheme = colorScheme,
-                        typography = typography,
-                        moveTaskToBackOnReady = moveTaskToBackOnReady
-                    )
-                }
-                FloatingMode.FULLSCREEN -> launchFullscreenVoiceModeWithPermissionCheck(permissionLauncher, colorScheme, typography)
-                FloatingMode.SCREEN_OCR -> launchFloatingWindowWithPermissionCheck(permissionLauncher) {
-                    launchFloatingModeIn(
-                        mode = FloatingMode.SCREEN_OCR,
-                        colorScheme = colorScheme,
-                        typography = typography,
-                        moveTaskToBackOnReady = moveTaskToBackOnReady
-                    )
-                }
-                FloatingMode.BALL,
-                FloatingMode.VOICE_BALL,
-                FloatingMode.RESULT_DISPLAY -> {
-                    // 这些模式暂时不处理，或者可以添加默认行为
-                    AppLogger.d(TAG, "未实现的悬浮窗模式: $mode")
-                }
-            }
-        }
+        if (isFloatingMode.value) closeVoiceWindow()
+        else launchVoiceWithPermissionCheck(permissionLauncher, colorScheme, typography)
     }
 
-
-    fun toggleFloatingMode(colorScheme: ColorScheme? = null, typography: Typography? = null) {
-        floatingWindowDelegate.toggleFloatingMode(colorScheme, typography)
-    }
+    fun closeVoiceWindow() = floatingWindowDelegate.close()
 
     fun setMasterPermissionStop(stop: ToolPermissionStop) {
         // Take the choice now. Storage comes back a frame or two later, and until it does the menus
@@ -3281,63 +3216,10 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         toolPermissionSystem.setColorScheme(colorScheme)
     }
 
-    fun launchFloatingModeIn(
-            mode: FloatingMode,
-            colorScheme: ColorScheme? = null,
-            typography: Typography? = null,
-            moveTaskToBackOnReady: Boolean = false
-    ) {
-        floatingWindowDelegate.launchInMode(mode, colorScheme, typography, moveTaskToBackOnReady)
-    }
-    
-    /**
-     * 从Widget启动悬浮窗到指定模式（使用默认主题）
-     */
-    fun launchFloatingWindowInMode(mode: FloatingMode) {
-        launchFloatingModeIn(mode, null, null)
-    }
+    fun launchVoice(colorScheme: ColorScheme? = null, typography: Typography? = null) =
+        floatingWindowDelegate.launchVoice(colorScheme, typography)
 
-    fun launchWindowFloatingModeAfterMicPermissionGranted(
-            colorScheme: ColorScheme? = null,
-            typography: Typography? = null,
-            moveTaskToBackOnReady: Boolean = false
-    ) {
-        if (!FloatingMode.WINDOW.available) {
-            showToast(context.getString(R.string.floating_chat_temporarily_disabled))
-            return
-        }
-        if (!Settings.canDrawOverlays(context)) {
-            openOverlayPermissionSettings()
-            return
-        }
-
-        launchFloatingModeIn(
-            mode = FloatingMode.WINDOW,
-            colorScheme = colorScheme,
-            typography = typography,
-            moveTaskToBackOnReady = moveTaskToBackOnReady
-        )
-    }
-
-    fun launchFloatingWindowWithPermissionCheck(
-            launcher: ActivityResultLauncher<String>,
-            onPermissionGranted: () -> Unit
-    ) {
-        val hasMicPermission =
-                android.content.pm.PackageManager.PERMISSION_GRANTED ==
-                        context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-        val canDrawOverlays = Settings.canDrawOverlays(context)
-
-        if (!hasMicPermission) {
-            launcher.launch(Manifest.permission.RECORD_AUDIO)
-        } else if (!canDrawOverlays) {
-            openOverlayPermissionSettings()
-        } else {
-            onPermissionGranted()
-        }
-    }
-
-    fun launchFullscreenVoiceModeWithPermissionCheck(
+    private fun launchVoiceWithPermissionCheck(
             launcher: ActivityResultLauncher<String>,
             colorScheme: ColorScheme? = null,
             typography: Typography? = null
@@ -3353,7 +3235,7 @@ class ChatViewModel(private val context: Context) : ViewModel() {
             openOverlayPermissionSettings()
         } else {
             // Directly launch fullscreen voice mode
-            launchFloatingModeIn(FloatingMode.FULLSCREEN, colorScheme, typography)
+            launchVoice(colorScheme, typography)
         }
     }
 
@@ -3369,7 +3251,6 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     }
 
     override fun onCleared() {
-        com.ai.assistance.operit.services.floating.FloatingOrbit.publishAppSending(emptyList())
         super.onCleared()
         inputProcessingStateListenerJob?.cancel()
         voiceStateCollectionJob?.cancel()

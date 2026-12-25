@@ -16,15 +16,12 @@ import com.ai.assistance.operit.services.FloatingChatService
 import com.ai.assistance.operit.util.AppLogger
 import com.ai.assistance.operit.ui.floating.FloatingMode
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** 委托类，负责管理悬浮窗交互 */
+/** 委托类，负责从主界面打开、关闭语音窗口 */
 class FloatingWindowDelegate(
     private val context: Context,
     private val coroutineScope: CoroutineScope,
@@ -37,8 +34,6 @@ class FloatingWindowDelegate(
     // 悬浮窗状态
     private val _isFloatingMode = MutableStateFlow(false)
     val isFloatingMode: StateFlow<Boolean> = _isFloatingMode.asStateFlow()
-    private val _moveTaskToBackEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val moveTaskToBackEvents: SharedFlow<Unit> = _moveTaskToBackEvents.asSharedFlow()
 
     // 悬浮窗服务
     private var floatingService: FloatingChatService? = null
@@ -46,7 +41,6 @@ class FloatingWindowDelegate(
     private var floatingBinder: FloatingChatService.LocalBinder? = null
 
     private var isBoundToService: Boolean = false
-    private var moveTaskToBackOnWindowShownPending: Boolean = false
 
     private val serviceLifecycleReceiver =
         object : BroadcastReceiver() {
@@ -56,14 +50,7 @@ class FloatingWindowDelegate(
                         tryBindToRunningService()
                     }
                     FloatingChatService.ACTION_FLOATING_CHAT_SERVICE_STOPPED -> {
-                        moveTaskToBackOnWindowShownPending = false
                         disconnectFromService(updateFloatingMode = false)
-                    }
-                    FloatingChatService.ACTION_FLOATING_CHAT_WINDOW_SHOWN -> {
-                        if (moveTaskToBackOnWindowShownPending) {
-                            moveTaskToBackOnWindowShownPending = false
-                            _moveTaskToBackEvents.tryEmit(Unit)
-                        }
                     }
                     FloatingChatService.ACTION_FLOATING_CHAT_WINDOW_SHOW_FAILED -> {
                         disconnectFromService(updateFloatingMode = true)
@@ -106,7 +93,6 @@ class FloatingWindowDelegate(
             val filter = IntentFilter().apply {
                 addAction(FloatingChatService.ACTION_FLOATING_CHAT_SERVICE_STARTED)
                 addAction(FloatingChatService.ACTION_FLOATING_CHAT_SERVICE_STOPPED)
-                addAction(FloatingChatService.ACTION_FLOATING_CHAT_WINDOW_SHOWN)
                 addAction(FloatingChatService.ACTION_FLOATING_CHAT_WINDOW_SHOW_FAILED)
             }
             if (Build.VERSION.SDK_INT >= 33) {
@@ -158,68 +144,23 @@ class FloatingWindowDelegate(
         }
     }
 
-    /** 切换悬浮窗模式 */
-    fun toggleFloatingMode(colorScheme: ColorScheme? = null, typography: Typography? = null) {
-        val newMode = !_isFloatingMode.value
-
-        if (newMode) {
-            if (!FloatingMode.WINDOW.available) {
-                showChatWindowDisabled()
-                return
-            }
-            _isFloatingMode.value = true
-            moveTaskToBackOnWindowShownPending = false
-
-            clearFloatingCrashDisableFlag()
-
-            // 先启动并绑定服务
-            val intent = Intent(context, FloatingChatService::class.java)
-                .putExtra(FloatingChatService.EXTRA_OPENED_FROM_APP, true)
-            colorScheme?.let {
-                intent.putExtra("COLOR_SCHEME", it.toSerializable())
-            }
-            typography?.let {
-                intent.putExtra("TYPOGRAPHY", it.toSerializable())
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
-            isBoundToService = context.bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
-        } else {
-            moveTaskToBackOnWindowShownPending = false
-            // 统一调用关闭逻辑，确保服务被正确关闭
-            floatingService?.onClose()
-        }
+    /** 用户在主界面关闭语音窗口 */
+    fun close() {
+        floatingService?.onClose()
     }
 
-    /**
-     * 启动悬浮窗并指定一个初始模式
-     */
-    fun launchInMode(
-        mode: FloatingMode,
-        colorScheme: ColorScheme? = null,
-        typography: Typography? = null,
-        moveTaskToBackOnReady: Boolean = false
-    ) {
-        if (!mode.available) {
-            showChatWindowDisabled()
-            return
-        }
+    /** 打开全屏语音界面 */
+    fun launchVoice(colorScheme: ColorScheme? = null, typography: Typography? = null) {
+        val mode = FloatingMode.FULLSCREEN
         if (_isFloatingMode.value && floatingService != null) {
             // 如果服务已在运行，直接切换模式（仍按“从 App 打开”决定是否显示 Orbit）
             floatingService?.routeOpenedFromApp()
             floatingService?.switchToMode(mode)
-            if (moveTaskToBackOnReady) {
-                _moveTaskToBackEvents.tryEmit(Unit)
-            }
             AppLogger.d(TAG, "悬浮窗已在运行，直接切换到模式: $mode")
             return
         }
 
         _isFloatingMode.value = true
-        moveTaskToBackOnWindowShownPending = moveTaskToBackOnReady
 
         clearFloatingCrashDisableFlag()
 
@@ -250,16 +191,10 @@ class FloatingWindowDelegate(
         disconnectFromService(updateFloatingMode = true)
     }
 
-    private fun showChatWindowDisabled() {
-        android.widget.Toast.makeText(context, com.ai.assistance.operit.R.string.floating_chat_temporarily_disabled,
-            android.widget.Toast.LENGTH_SHORT).show()
-    }
-
     private fun disconnectFromService(updateFloatingMode: Boolean) {
         if (updateFloatingMode && _isFloatingMode.value) {
             _isFloatingMode.value = false
         }
-        moveTaskToBackOnWindowShownPending = false
         if (isBoundToService) {
             try {
                 context.unbindService(serviceConnection)

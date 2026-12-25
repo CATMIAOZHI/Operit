@@ -92,12 +92,6 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Set by the floating window, which has no screen of its own for sheets and dialogs: cards that
- * need one open Orbit in the app instead, and pictures and files open there on a tap.
- */
-internal val LocalOrbitCardsInApp = androidx.compose.runtime.compositionLocalOf<(() -> Unit)?> { null }
-
-/**
  * A card one of Orbit's tools put in the chat ([OrbitChatCards]): a secure entry card that opens
  * the entry sheet, a picture that opens full screen on a tap (with a save button there), a text file shown
  * right here, or any other file, which opens in another app.
@@ -105,15 +99,6 @@ internal val LocalOrbitCardsInApp = androidx.compose.runtime.compositionLocalOf<
 @Composable
 fun OrbitChatCard(source: String) {
     val card = remember(source) { runCatching { JSONObject(source.trim()) }.getOrNull() } ?: return
-    val inApp = LocalOrbitCardsInApp.current
-    // A connector card keeps its own look there, with a button that opens the chat in the app.
-    val connectorCard = card.optString("kind") == OrbitChatCards.OPEN_PAGE &&
-        card.optString("page") == OrbitChatCards.PAGE_CONNECTORS &&
-        com.ai.assistance.operit.features.orbit.OrbitConnectorCatalog.byId(card.optString("connector")) != null
-    if (inApp != null && card.optString("kind") in inAppKinds && !connectorCard) {
-        OrbitInAppCard(inApp)
-        return
-    }
     when (card.optString("kind")) {
         OrbitChatCards.VAULT_LOGIN, OrbitChatCards.VAULT_KEY, OrbitChatCards.VAULT_OAUTH, OrbitChatCards.VAULT_TOTP ->
             // Keyed by the card, so a reused slot never keeps showing an earlier card.
@@ -132,16 +117,6 @@ fun OrbitChatCard(source: String) {
         OrbitChatCards.OPEN_PAGE -> OrbitOpenPageCard(card)
     }
 }
-
-/** Cards that work in sheets or dialogs, so the floating window sends the user to the app for them. */
-private val inAppKinds = setOf(
-    OrbitChatCards.VAULT_LOGIN, OrbitChatCards.VAULT_KEY, OrbitChatCards.VAULT_OAUTH, OrbitChatCards.VAULT_TOTP,
-    OrbitChatCards.VAULT_TOTP_CODE,
-    OrbitChatCards.VAULT_TOTP_DELETE,
-    OrbitChatCards.APPROVAL, OrbitChatCards.PERMISSION, OrbitChatCards.CHATGPT_LOGIN,
-    OrbitChatCards.ACCOUNT_LOGIN, OrbitChatCards.SPEECH_SETTINGS, OrbitChatCards.WEIXIN_LOGIN,
-    OrbitChatCards.DATA_EXPORT, OrbitChatCards.OPEN_PAGE, OrbitChatCards.TASK,
-)
 
 /** All cards on screen, including repeated references to the same task, share one Room observer. */
 internal class OrbitTaskCardIndex {
@@ -592,7 +567,6 @@ internal fun OrbitChatGptLoginSheet(view: com.ai.assistance.operit.ui.features.c
 private fun AttachmentCard(card: JSONObject) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val inApp = LocalOrbitCardsInApp.current
     val name = card.optString("name").ifBlank { card.optString("path").substringAfterLast('/') }
     val path = card.optString("path")
     // Only Orbit's own files/ folder; a card naming anything else draws as missing.
@@ -628,7 +602,7 @@ private fun AttachmentCard(card: JSONObject) {
             shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.padding(vertical = 4.dp).clip(RoundedCornerShape(18.dp))
-                .orbitCardGestures(onClick = { if (inApp != null) inApp() else viewing = true })
+                .orbitCardGestures(onClick = { viewing = true })
                 .semantics(mergeDescendants = true) { contentDescription = label },
         ) {
             AsyncImage(
@@ -663,13 +637,8 @@ private fun AttachmentCard(card: JSONObject) {
         shape = RoundedCornerShape(16.dp),
         color = androidx.compose.ui.graphics.Color.Transparent,
         modifier = Modifier.widthIn(max = 300.dp).padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp))
-            .orbitCardGestures(onClick = {
-                when {
-                    inApp != null -> inApp()
-                    // Any file opens in Orbit first; one it cannot show gets its own page to open or share it.
-                    current != null -> previewing = true
-                }
-            }, enabled = current != null)
+            // Any file opens in Orbit first; one it cannot show gets its own page to open or share it.
+            .orbitCardGestures(onClick = { previewing = true }, enabled = current != null)
             .semantics(mergeDescendants = true) { contentDescription = label },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

@@ -1926,14 +1926,14 @@
     "tools": [
       {
         "name": "start_chat_service",
-        "description": "Start the floating chat service.",
+        "description": "Open the voice assistant, voice ball, result display, or screen text reader.",
         "parameters": "",
         "parametersStructured": [
           {
             "name": "initial_mode",
             "type": "string",
-            "description": "Specify VOICE_BALL, FULLSCREEN (voice assistant), RESULT_DISPLAY, or SCREEN_OCR. Floating chat windows and chat balls are temporarily disabled.",
-            "required": false,
+            "description": "What to open: FULLSCREEN (voice assistant), VOICE_BALL (voice ball), RESULT_DISPLAY, or SCREEN_OCR (screen text reader)",
+            "required": true,
             "default": null
           },
           {
@@ -1970,7 +1970,7 @@
       },
       {
         "name": "stop_chat_service",
-        "description": "Stop the floating chat service.",
+        "description": "Close the voice assistant, voice ball and similar windows.",
         "parameters": "",
         "parametersStructured": [],
         "details": "",

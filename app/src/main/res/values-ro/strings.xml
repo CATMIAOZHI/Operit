@@ -47,7 +47,6 @@
     <string name="floating_send">Trimite</string>
     <string name="floating_release_to_cancel">Eliberează pentru a anula</string>
     <string name="floating_release_to_finish">Se termină prin eliberarea mâinii</string>
-    <string name="floating_back_to_window">Revenire la modul fereastră</string>
     <string name="floating_shrink_to_ball">Reducere la o bilă vocală</string>
     <string name="floating_edit">Editare</string>
     <string name="floating_cancel">Anulare</string>
@@ -56,20 +55,11 @@
     <string name="floating_hold_to_speak">Ține apăsat pentru a vorbi</string>
     <string name="floating_edit_your_message">Editați mesajul dumneavoastră</string>
     <string name="floating_enter_or_edit_message">Introduceți sau editați mesajul dvs. aici...</string>
-    <string name="floating_fullscreen">Ecran complet</string>
-    <string name="floating_back_to_main">Înapoi la aplicația principală</string>
-    <string name="floating_minimize">Minimizare</string>
     <string name="floating_close">Închide</string>
-    <string name="floating_enter_your_question">Vă rugăm să introduceți întrebarea dumneavoastră...</string>
-    <string name="floating_using_tool">Se utilizează un instrument: %1$s</string>
-    <string name="floating_processing_tool_result">Se procesează rezultatele instrumentului: %1$s</string>
-    <string name="floating_error">Eroare: %1$s</string>
-    <string name="floating_processing">În curs de procesare...</string>
     <string name="floating_hold_microphone_to_speak">Ține apăsat butonul cu microfonul de mai jos pentru a începe să vorbești</string>
     <string name="floating_thinking">Mă gândesc...</string>
     <string name="floating_cannot_get_input_service">Nu se poate accesa serviciul de introducere a textului</string>
     <string name="floating_close_floating_window">Închide fereastra plutitoare</string>
-    <string name="floating_add_attachment">Atașează un fișier</string>
     <string name="floating_cannot_get_focus">Nu se poate obține focalizarea</string>
     <string name="floating_listening">Ascult acum...</string>
     <string name="floating_hold_microphone">Ține apăsat butonul microfonului</string>
@@ -87,7 +77,6 @@
     <string name="colorpicker_select_navigation_drawer_background">Alegeți culoarea de fundal a meniului lateral glisant</string>
     <string name="colorpicker_select_navigation_drawer_accent">Alege culoarea de evidențiere pentru meniul lateral glisant</string>
     <string name="colorpicker_select_history_icon">Alege culoarea pictogramei istoricului</string>
-    <string name="colorpicker_select_pip_icon">Alegeți culoarea pictogramei ferestrei plutitoare</string>
     <string name="colorpicker_select_cursor_user_bubble">Selectarea culorii ferestrei de mesaje pentru utilizator în modul de comandă</string>
     <string name="colorpicker_select_bubble_user_bubble">Selectarea culorii balonului de dialog al utilizatorului</string>
     <string name="colorpicker_select_bubble_ai_bubble">Alege modul dialogicAICuloarea bulelor</string>
@@ -140,9 +129,7 @@
 
     <!-- 附件面板 -->
     <string name="screen_content">Conținutul ecranului</string>
-    <string name="current_notifications">Anunțuri actuale</string>
     <string name="current_location">Poziția curentă</string>
-    <string name="screen_ocr_select">Selectare și recunoaștere</string>
 
     <!-- 模型建议对话框 -->
     <string name="model_suggestion_title">Recomandări privind modelul</string>
@@ -503,20 +490,6 @@
     <string name="theme_chat_input_water_glass">Câmpul de introducere a silicatului de sodiu</string>
     <string name="theme_chat_input_water_glass_desc">După activare, caseta de introducere transparentă va afișa un efect de sticlă lichidă</string>
 
-    <!-- Floating Window -->
-    <string name="floating_chat_window">Fereastră plutitoare de chat</string>
-    <string name="floating_chat_window_desc">Afișează pe ecran o fereastră flotantă, care permite accesul rapid la funcțiile de chat</string>
-    <string name="enable_floating_mode">Activarea modului fereastră plutitoare</string>
-    <string name="disable_floating_mode">Dezactivează modul fereastră plutitoare</string>
-    <string name="overlay_permission_required">Este necesară permisiunea pentru fereastra flotantă</string>
-    <string name="overlay_permission_denied">Nu s-a obținut permisiunea pentru fereastra plutitoare, astfel încât aceasta nu poate fi afișată</string>
-    <string name="close_floating_window">Închide fereastra plutitoare</string>
-
-    <!-- 麦克风权限 -->
-    <string name="microphone_permission">Permisiuni pentru microfon</string>
-    <string name="microphone_permission_desc">Permite aplicației să înregistreze sunet, pentru introducerea vocală și recunoașterea vocală</string>
-    <string name="microphone_permission_denied">Nu s-a obținut permisiunea pentru microfon, astfel încât funcția „fereastră plutitoare” nu poate fi activată</string>
-    <string name="microphone_permission_floating_required">Funcția „Fereastră flotantă” necesită permisiunea de acces la microfon pentru a permite interacțiunea vocală</string>
 
     <!-- AI Tools -->
     <string name="ai_tools_enabled">Este activatAIFuncțiile instrumentului</string>
@@ -1289,7 +1262,6 @@
 
     <string name="theme_chat_header_icons_color_title">Culoarea pictogramelor din bara de sus a ferestrei de chat</string>
     <string name="theme_chat_header_history_icon_color">Culoarea pictogramei istoricului</string>
-    <string name="theme_chat_header_pip_icon_color">Culoarea pictogramei ferestrei flotante</string>
     <string name="theme_chat_header_overlay_mode">Modul de acoperire</string>
     <string name="theme_chat_header_overlay_mode_desc">După activare, bara de sus transparentă va fi afișată ca un strat suprapus, fără a ocupa spațiul destinat mesajelor</string>
     <string name="theme_background_blur">Fundal estompat</string>
@@ -1367,13 +1339,10 @@
     <string name="permission_change_reminder">* Puteți modifica oricând permisiunile din setări</string>
     <string name="overlay_permission_grant_hint">Este necesară permisiunea pentru fereastra flotantă; vă rugăm să activați această permisiune din setări</string>
     <string name="parameter_details">Detalii privind parametrii</string>
-    <string name="floating_window_attachment_note">Atenție: În fereastra flotantă sunt acceptate doar atașamentele speciale\nPentru a adăuga un fișier sau o imagine, deschide fereastra completă a conversației</string>
     <string name="ai_assistant">AIasistent</string>
-    <string name="send_message">Trimite mesaj</string>
     <string name="chat_with_pet">Conversația cu animalul de companie</string>
     <string name="loading_failed">Încărcarea a eșuat: %1$s</string>
     <string name="loading">Se încarcă...</string>
-    <string name="floating_service_description">AfișareAIServiciul de ferestre plutitoare al asistentului</string>
     <string name="undo">Anulare</string>
     <string name="redo">Refacere</string>
     <string name="files">Document</string>
@@ -1589,7 +1558,6 @@
 
     <!-- 缺失的字符串 -->
     <string name="configure_speech_services">Configurarea serviciilor vocale</string>
-    <string name="microphone_permission_required_title">Este necesară autorizarea accesului la microfon</string>
     <string name="speech_services_settings">Setări servicii vocale</string>
     <string name="speech_services_settings_desc">Configurarea setărilor pentru transformarea textului în vorbire și recunoașterea vocală</string>
     <string name="wifi">WiFi</string>
@@ -2292,7 +2260,6 @@
     <string name="expand_verb">Extindeți</string>
     <string name="hide_history">Istoric ascuns</string>
     <string name="show_history">Istoric afișări</string>
-    <string name="open_floating_window">Activare fereastră flotantă</string>
     <string name="ungrouped">Neclasificate</string>
     <string name="manage_group">Grupuri de gestionare</string>
     <string name="rename_group">Redenumirea grupului</string>
@@ -4112,8 +4079,8 @@
     <string name="toolreg_missing_required_param">Lipsesc parametrii necesari: %1$s</string>
     <string name="toolreg_tasker_event_triggered_result">A fost declanșatTaskerEveniment: %1$s</string>
     <string name="toolreg_failed_trigger_tasker_event">DeclanșareTaskerEșecul evenimentului: %1$s</string>
-    <string name="toolreg_start_chat_service_desc">Activarea serviciului de conversație (fereastră plutitoare)</string>
-    <string name="toolreg_stop_chat_service_desc">Oprirea serviciului de chat (fereastră plutitoare)</string>
+    <string name="toolreg_start_chat_service_desc">Deschide asistentul vocal, bila vocală și ferestre similare</string>
+    <string name="toolreg_stop_chat_service_desc">Închide asistentul vocal, bila vocală și ferestre similare</string>
     <string name="toolreg_create_new_chat_desc">Crearea unei noi conversații</string>
     <string name="toolreg_create_new_chat_in_group_desc">Crearea unei noi conversații (Grupare: %1$s)</string>
     <string name="toolreg_list_chats_desc">Afișează toate conversațiile</string>
@@ -4598,8 +4565,6 @@
     <string name="tool_permission_instruction_title">Instrucțiuni de utilizare</string>
     <string name="tool_permission_instruction_content">1. de mai sus\"Permisiuni implicite la nivel global\"Controlează comportamentul implicit al tuturor instrumentelor.\n2. Instrumentele adăugate în fiecare dintre grupurile de mai jos reprezintă setările pentru instrumentul respectiv\"Regula excepției\", va suprascrie setarea implicită globală.\n3. Faceți din nou clic pe instrumentul din aceeași grupare sau debifați caseta de selectare din fereastra de dialog pentru a elimina configurația excepțională a instrumentului respectiv, astfel încât acesta să revină la setările implicite globale.</string>
     <string name="token_price_description">Setare de fiecare datăAPIPrețul în renminbi solicitat</string>
-    <string name="floating_chat_cancel">Anulare</string>
-    <string name="floating_chat_send">Trimite</string>
     <string name="folder_navigator_folder">Dosar</string>
     <string name="folder_navigator_all">Toate</string>
     <string name="file_manager_main_directory">Directorul principal</string>
@@ -5510,10 +5475,6 @@
     <string name="a11y_wizard_risk_acknowledgment">Am înțeles și sunt conștient de riscurile legate de blocarea contului sau de restricționarea funcționalităților altor aplicații ca urmare a accesului la funcțiile de accesibilitate și îmi asum pe propria răspundere consecințele.</string>
 
     <!-- UrlConfig -->
-
-    <!-- FloatingChatService -->
-    <string name="floating_chat_window_title">AIFereastra flotantă a asistentului</string>
-    <string name="floating_chat_running_in_background">AIAsistentul rulează în fundal</string>
 
     <!-- OCRUtils -->
     <string name="ocr_cannot_read_image">Nu se poate citi fișierul imagine: %1$s</string>

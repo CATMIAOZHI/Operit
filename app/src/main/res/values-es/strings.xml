@@ -28,7 +28,6 @@
 
     <!-- Attachment Panel -->
     <string name="screen_content">Contenido de pantalla</string>
-    <string name="current_notifications">Notificaciones actuales</string>
     <string name="current_location">Ubicación actual</string>
     
     <!-- Permission Request -->
@@ -94,14 +93,6 @@
     <string name="ai_response_placeholder">Esta es una respuesta simulada de la IA. En una aplicación real, aquí se integraría una llamada API de IA real.</string>
     <string name="network_unavailable">Conexión de red no disponible, verifique la configuración de su red</string>
     <string name="network_status">Estado de la red: %1$s</string>
-
-    <!-- Floating Window -->
-    <string name="floating_chat_window">Ventana flotante de chat</string>
-    <string name="enable_floating_mode">Habilitar modo de ventana flotante</string>
-    <string name="disable_floating_mode">Deshabilitar modo de ventana flotante</string>
-    <string name="overlay_permission_required">Se requiere permiso de superposición</string>
-    <string name="overlay_permission_denied">Permiso de superposición no otorgado, no se puede mostrar la ventana flotante</string>
-    <string name="close_floating_window">Cerrar ventana flotante</string>
 
     <!-- AI Tools -->
     <string name="ai_tools_enabled">Función de herramientas AI habilitada</string>
@@ -331,13 +322,10 @@
     <string name="ai_assistant_requests_operation">El Asistente IA solicita realizar la siguiente operación</string>
     <string name="permission_change_reminder">* Puede cambiar los permisos en configuración en cualquier momento</string>
     <string name="parameter_details">Detalles de Parámetros</string>
-    <string name="floating_window_attachment_note">Nota: Solo se admiten archivos adjuntos especiales en la ventana flotante\nPara agregar archivos o imágenes, abra la interfaz de chat completa</string>
     <string name="ai_assistant">Asistente IA</string>
-    <string name="send_message">Enviar Mensaje</string>
     <string name="chat_with_pet">Charlar con Mascota</string>
     <string name="loading_failed">Error de carga: %1$s</string>
     <string name="loading">Cargando...</string>
-    <string name="floating_service_description">Mostrar servicio de ventana flotante del asistente IA</string>
 
     <!-- Theme Options -->
     <string name="auto">Automático</string>
@@ -502,7 +490,6 @@
     <string name="theme_appbar_content_color_dark">Oscuro (esquema de color negro)</string>
     <string name="theme_chat_header_icons_color_title">Color de los iconos de la barra superior de chat</string>
     <string name="theme_chat_header_history_icon_color">Color del icono de historial</string>
-    <string name="theme_chat_header_pip_icon_color">Color del icono de ventana flotante</string>
     <string name="theme_chat_header_overlay_mode">Modo de superposición</string>
     <string name="theme_chat_header_overlay_mode_desc">Cuando está activado, la barra superior transparente se mostrará como una capa de superposición, sin ocupar espacio de los mensajes</string>
     <string name="theme_background_blur">Desenfoque de fondo</string>
@@ -1224,7 +1211,6 @@
     <string name="floating_send">Enviar</string>
     <string name="floating_release_to_cancel">Suelta para cancelar</string>
     <string name="floating_release_to_finish">Suelta para finalizar</string>
-    <string name="floating_back_to_window">Volver al modo ventana</string>
     <string name="floating_shrink_to_ball">Reducir a bola de voz</string>
     <string name="floating_edit">Editar</string>
     <string name="floating_cancel">Cancelar</string>
@@ -1233,20 +1219,11 @@
     <string name="floating_hold_to_speak">Mantén presionado para hablar</string>
     <string name="floating_edit_your_message">Edita tu mensaje</string>
     <string name="floating_enter_or_edit_message">Escribe o edita tu mensaje aquí...</string>
-    <string name="floating_fullscreen">Pantalla completa</string>
-    <string name="floating_back_to_main">Volver a la aplicación principal</string>
-    <string name="floating_minimize">Minimizar</string>
     <string name="floating_close">Cerrar</string>
-    <string name="floating_enter_your_question">Por favor, introduce tu pregunta...</string>
-    <string name="floating_using_tool">Usando herramienta: %1$s</string>
-    <string name="floating_processing_tool_result">Procesando resultado de herramienta: %1$s</string>
-    <string name="floating_error">Error: %1$s</string>
-    <string name="floating_processing">Procesando...</string>
     <string name="floating_hold_microphone_to_speak">Mantén presionado el micrófono de abajo para empezar a hablar</string>
     <string name="floating_thinking">Pensando...</string>
     <string name="floating_cannot_get_input_service">No se puede obtener el servicio de método de entrada</string>
     <string name="floating_close_floating_window">Cerrar ventana flotante</string>
-    <string name="floating_add_attachment">Añadir archivo adjunto</string>
     <string name="floating_cannot_get_focus">No se puede obtener el foco</string>
     <string name="floating_listening">Escuchando...</string>
     <string name="floating_hold_microphone">Mantén presionado el micrófono</string>
@@ -1261,7 +1238,6 @@
     <string name="colorpicker_select_navigation_drawer_background">Seleccionar color de fondo del menú lateral</string>
     <string name="colorpicker_select_navigation_drawer_accent">Seleccionar color de acento del menú lateral</string>
     <string name="colorpicker_select_history_icon">Seleccionar color del icono de historial</string>
-    <string name="colorpicker_select_pip_icon">Seleccionar color del icono de ventana flotante</string>
     <string name="colorpicker_select_cursor_user_bubble">Seleccionar color del cuadro de mensaje de usuario imperativo</string>
     <string name="colorpicker_select_bubble_user_bubble">Seleccionar color de burbuja de usuario en modo diálogo</string>
     <string name="colorpicker_select_bubble_ai_bubble">Seleccionar color de burbuja de IA en modo diálogo</string>
@@ -1353,7 +1329,6 @@
     <string name="patch_update_stage_downloading_meta_step">Descargando metadatos del parche (%1$d/%2$d)</string>
 
     <string name="error_title">Error</string>
-    <string name="screen_ocr_select">Seleccionar OCR</string>
     <string name="model_suggestion_title">Sugerencia de modelo</string>
     <string name="model_suggestion_message">Se detectó que el modelo que está usando actualmente tiene poca capacidad, lo que afectará la experiencia. Se recomienda cambiarlo por otro modelo más potente.</string>
     <string name="change_model">Cambiar modelo</string>
@@ -1670,11 +1645,6 @@
     <string name="theme_use_custom_navigation_drawer_accent_color_desc">Al activarlo, puede personalizar de forma unificada el color de la marca, subtítulos, estado de red y líneas divisorias</string>
     <string name="theme_statusbar_hidden">Ocultar barra de estado</string>
     <string name="theme_statusbar_hidden_desc">Al activarlo, la barra de estado se ocultará por completo, obteniendo más espacio de visualización</string>
-    <string name="floating_chat_window_desc">Muestra una ventana flotante en la pantalla para acceder rápidamente a la función de chat</string>
-    <string name="microphone_permission">Permiso de micrófono</string>
-    <string name="microphone_permission_desc">Permite que la aplicación grabe audio para entrada de voz y reconocimiento de voz</string>
-    <string name="microphone_permission_denied">No se ha obtenido el permiso de micrófono, no se puede activar la función de ventana flotante</string>
-    <string name="microphone_permission_floating_required">La función de ventana flotante necesita permiso de micrófono para admitir interacción por voz</string>
     <string name="disable_tools">Desactivar herramientas</string>
     <string name="disable_tools_desc">Al desactivarlo, la IA no podrá usar herramientas integradas, incluidas las del sistema de archivos, HTTP y consulta de memoria.</string>
     <string name="tools_disabled">Herramientas desactivadas</string>
@@ -2129,7 +2099,6 @@
     <string name="mcp_remote_header_value">Valor del encabezado</string>
     <string name="mcp_remote_add_header">Agregar encabezado</string>
     <string name="mcp_remote_remove_header">Eliminar encabezado</string>
-    <string name="microphone_permission_required_title">Se requiere permiso de micrófono</string>
     <string name="confirmation_code_copied">¡Código de confirmación copiado!</string>
 
     <string name="function_desc_role_response_planner">Se utiliza para determinar dinámicamente el orden de intervención y la estrategia de salto en un grupo, compatible con múltiples rondas de discusión.</string>
@@ -2512,7 +2481,6 @@
     <string name="expand_verb">Expandir</string>
     <string name="hide_history">Ocultar historial</string>
     <string name="show_history">Mostrar historial</string>
-    <string name="open_floating_window">Abrir ventana flotante</string>
     <string name="ungrouped">Sin agrupar</string>
     <string name="manage_group">Gestionar grupo</string>
     <string name="rename_group">Renombrar grupo</string>
@@ -3759,8 +3727,8 @@
     <string name="toolreg_missing_required_param">Falta parámetro requerido: %1$s</string>
     <string name="toolreg_tasker_event_triggered_result">Evento de Tasker disparado: %1$s</string>
     <string name="toolreg_failed_trigger_tasker_event">Error al disparar evento de Tasker: %1$s</string>
-    <string name="toolreg_start_chat_service_desc">Iniciar servicio de chat (ventana flotante)</string>
-    <string name="toolreg_stop_chat_service_desc">Detener servicio de chat (ventana flotante)</string>
+    <string name="toolreg_start_chat_service_desc">Abrir el asistente de voz, la bola de voz y ventanas similares</string>
+    <string name="toolreg_stop_chat_service_desc">Cerrar el asistente de voz, la bola de voz y ventanas similares</string>
     <string name="toolreg_create_new_chat_desc">Crear nuevo chat</string>
     <string name="toolreg_create_new_chat_in_group_desc">Crear nuevo chat (grupo: %1$s)</string>
     <string name="toolreg_list_chats_desc">Listar todos los chats</string>
@@ -3973,8 +3941,6 @@
     <string name="tool_permission_instruction_title">Instrucciones de uso</string>
     <string name="tool_permission_instruction_content">1. El \"permiso global predeterminado\" anterior controla el comportamiento predeterminado de todas las herramientas.\n2. Las herramientas agregadas en cada grupo a continuación establecen \"reglas de excepción\" para esa herramienta, que anularán el valor global predeterminado.\n3. Vuelva a hacer clic en la misma herramienta en el grupo, o desmarque la casilla en el cuadro de diálogo de selección, para eliminar la configuración de excepción de esa herramienta y hacer que vuelva a seguir el valor global predeterminado.</string>
     <string name="token_price_description">Establecer el precio en yuanes por cada solicitud API</string>
-    <string name="floating_chat_cancel">Cancelar</string>
-    <string name="floating_chat_send">Enviar</string>
     <string name="folder_navigator_folder">Carpeta</string>
     <string name="folder_navigator_all">Todo</string>
     <string name="file_manager_main_directory">Directorio principal</string>
@@ -4754,8 +4720,6 @@
     <string name="attachment_screen_content_formatted">【Contenido de pantalla】\n</string>
     <string name="attachment_current_time">【Hora actual】\n%1$s</string>
     <string name="a11y_wizard_risk_acknowledgment">He comprendido y acepto los riesgos de suspensión de cuenta o restricción de funciones en otras aplicaciones debido al permiso de accesibilidad, y asumo las consecuencias</string>
-    <string name="floating_chat_window_title">Ventana flotante de asistente AI</string>
-    <string name="floating_chat_running_in_background">El asistente AI se está ejecutando en segundo plano</string>
     <string name="ocr_cannot_read_image">No se puede leer el archivo de imagen: %1$s</string>
     <string name="ocr_cannot_decode_bitmap_from_uri">No se puede decodificar Bitmap desde la URI</string>
     <string name="ocr_cannot_open_uri_stream">No se puede abrir el flujo de entrada de la URI</string>

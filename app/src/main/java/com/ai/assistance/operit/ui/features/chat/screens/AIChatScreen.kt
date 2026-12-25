@@ -8,9 +8,7 @@ import android.provider.Settings
 import androidx.annotation.RequiresApi
 import com.ai.assistance.operit.util.AppLogger
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -114,7 +112,6 @@ private val NoChatHeader: @Composable () -> Unit = {}
 fun AIChatScreen(
         padding: PaddingValues = PaddingValues(),
         viewModel: ChatViewModel? = null,
-        isFloatingMode: Boolean = false,
         embedded: Boolean = false,
         onLoading: (Boolean) -> Unit = {},
         onError: (String) -> Unit = {},
@@ -168,26 +165,6 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     val sharedFileText by SharedFileHandler.sharedFileText.collectAsState()
     val sharedText by SharedFileHandler.sharedText.collectAsState()
 
-    // 添加麦克风权限请求启动器
-    val requestMicrophonePermissionLauncher =
-            rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.RequestPermission()
-            ) { isGranted ->
-                if (isGranted) {
-                    // This launcher is now used inside the ViewModel's permission check flow
-                    // It's kept here because it's tied to the composable lifecycle.
-                    // The actual logic is now triggered from within the ViewModel after the check.
-                } else {
-                    // 权限被拒绝
-                    android.widget.Toast.makeText(
-                                    context,
-                                    context.getString(R.string.microphone_permission_denied),
-                                    android.widget.Toast.LENGTH_SHORT
-                            )
-                            .show()
-                }
-            }
-
     // Get background image state
     val preferencesManager = remember { UserPreferencesManager.getInstance(context) }
     val displayPreferencesManager = remember { DisplayPreferencesManager.getInstance(context) }
@@ -203,7 +180,6 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     val chatHeaderHistoryIconColor by preferencesManager.chatHeaderHistoryIconColor.collectAsState(
             initial = null
     )
-    val chatHeaderPipIconColor by preferencesManager.chatHeaderPipIconColor.collectAsState(initial = null)
     val chatHeaderOverlayMode by preferencesManager.chatHeaderOverlayMode.collectAsState(initial = false)
     val showInputProcessingStatusPreference by preferencesManager.showInputProcessingStatus.collectAsState(initial = true)
     val enableEnterToSend by displayPreferencesManager.enableEnterToSend.collectAsState(initial = false)
@@ -314,7 +290,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     val hasNewerDisplayHistory by actualViewModel.hasNewerDisplayHistory.collectAsState()
     val isLoadingDisplayWindow by actualViewModel.isLoadingDisplayWindow.collectAsState()
     val popupMessage by actualViewModel.popupMessage.collectAsState()
-    val chatViewRuntime = if (isFloatingMode) "floating" else "main"
+    val chatViewRuntime = "main"
     val chatViewId = rememberSaveable { UUID.randomUUID().toString() }
     val currentChatView = remember(chatHistories, currentChatId) {
         chatHistories.find { it.id == currentChatId }
@@ -583,8 +559,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
             currentChatId,
             currentChatView?.workspace,
             currentChatView?.workspaceEnv,
-            currentChatView?.title,
-            chatViewRuntime
+            currentChatView?.title
         ) {
             val event =
                 if (hasDispatchedChatViewOpen) {
@@ -651,7 +626,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
         )
     }
 
-    // Floating window mode state
+    // Whether the voice window is open
     val isFloatingMode by actualViewModel.isFloatingMode.collectAsState()
     val canDrawOverlays = remember { mutableStateOf(Settings.canDrawOverlays(context)) }
 
@@ -1282,7 +1257,6 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
                                 currentChatId = currentChatId ?: "",
                                 chatHeaderTransparent = chatHeaderTransparent,
                                 chatHeaderHistoryIconColor = chatHeaderHistoryIconColor,
-                                chatHeaderPipIconColor = chatHeaderPipIconColor,
                                 chatHeaderOverlayMode = chatHeaderOverlayMode,
                                 chatStyle = chatStyle, // Pass chat style
                                 cursorUserBubbleLiquidGlass = cursorUserBubbleLiquidGlass,
@@ -1579,7 +1553,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
 
         // If floating mode is on but no permission, turn it off
         if (isFloatingMode && !canDrawOverlays.value) {
-            actualViewModel.toggleFloatingMode()
+            actualViewModel.closeVoiceWindow()
             Toast.makeText(
                             context,
                             context.getString(R.string.floating_window_permission_denied),

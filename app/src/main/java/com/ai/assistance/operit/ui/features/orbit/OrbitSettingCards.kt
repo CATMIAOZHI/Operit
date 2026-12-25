@@ -263,17 +263,6 @@ internal fun OrbitSpeechSettingsCard(orbitId: String) {
     }
 }
 
-/** In the floating window, a card that needs the app's screen: one button opens Orbit there. */
-@Composable
-internal fun OrbitInAppCard(open: () -> Unit) {
-    CardColumn {
-        CardHeading("external-link", stringResource(R.string.orbit_floating_card_title),
-            stringResource(R.string.orbit_floating_card_sub))
-        Spacer(Modifier.height(14.dp))
-        CardButton(stringResource(R.string.orbit_floating_card_open), enabled = true, onClick = open)
-    }
-}
-
 /** Opens one settings page from the chat: the WeChat link, the role cards, or the model settings. */
 @Composable
 internal fun OrbitOpenPageCard(card: JSONObject) {
@@ -317,15 +306,13 @@ internal fun OrbitOpenPageCard(card: JSONObject) {
 /**
  * One connector the user can connect from the chat: what it is, the accounts already connected,
  * and a button that opens its sign-in on the connectors page. A card for one account ("account")
- * that has to be signed in to again asks for that, and signs in to that account. In the floating
- * window the button opens the chat in the app instead.
+ * that has to be signed in to again asks for that, and signs in to that account.
  */
 @Composable
 internal fun OrbitConnectorCard(card: JSONObject) {
     val catalog = com.ai.assistance.operit.features.orbit.OrbitConnectorCatalog
     val connector = catalog.byId(card.optString("connector")) ?: return
     val open = LocalOrbitOpenConnector.current
-    val inApp = LocalOrbitCardsInApp.current
     // The chat this card is shown in, as the Orbit chat says: Orbit hears there once the user signs in.
     val chatId = LocalOrbitMessageHost.current?.chatId.orEmpty()
     val context = LocalContext.current
@@ -383,16 +370,13 @@ internal fun OrbitConnectorCard(card: JSONObject) {
         Spacer(Modifier.height(14.dp))
         CardButton(
             when {
-                inApp != null -> stringResource(R.string.orbit_floating_card_open)
                 relogin || reloginGone -> stringResource(R.string.orbit_connector_card_relogin)
                 emails.isEmpty() -> stringResource(R.string.orbit_connector_card_connect)
                 else -> stringResource(R.string.orbit_connector_card_add)
             },
-            enabled = inApp != null || (open != null && accounts != null && !reloginGone),
+            enabled = open != null && accounts != null && !reloginGone,
         ) {
-            if (inApp != null) {
-                inApp()
-            } else if (relogin) {
+            if (relogin) {
                 val targetLabel = targetAccount?.email ?: wanted
                 val targetId = wantedId ?: targetAccount?.id?.takeIf { it.isNotEmpty() }
                 open?.invoke(connector.id, targetLabel, targetId, chatId)

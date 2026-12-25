@@ -59,43 +59,6 @@ internal object FloatingOrbit {
     private val sendingState = MutableStateFlow<List<Sending>>(emptyList())
     val sending: StateFlow<List<Sending>> = sendingState
 
-    /** The app's own messages handed to Orbit's running reply (its queue); the window shows them too. */
-    private val appQueued = MutableStateFlow<List<Sending>>(emptyList())
-
-    /** Saved ones (they leave the queue at once), kept for a window that shows the chat from another runtime. */
-    private val appLingering = MutableStateFlow<List<Sending>>(emptyList())
-    private val appSendingState = MutableStateFlow<List<Sending>>(emptyList())
-    val appSending: StateFlow<List<Sending>> = appSendingState
-
-    private fun publishApp() {
-        val queued = appQueued.value
-        val queuedIds = queued.mapTo(hashSetOf()) { it.id }
-        appSendingState.value = queued + appLingering.value.filter { it.id !in queuedIds }
-    }
-
-    /** What the app's queue hands to running replies now. */
-    fun publishAppSending(list: List<Sending>) {
-        appQueued.value = list
-        publishApp()
-    }
-
-    /**
-     * The app's message [saved] has its row. The window may show the chat from another runtime that
-     * reloads only when the turn ends, so it stays shown there until then (each view hides it once
-     * that row is in).
-     */
-    fun appSaved(context: Context, saved: Sending) {
-        // Called where the turn saves rows (off the main thread); the app's queue is published on it.
-        pending.launch {
-            appLingering.update { list -> list.filterNot { it.id == saved.id } + saved }
-            publishApp()
-            withTimeoutOrNull(30 * 60_000L) { while (busyRuntime(context, saved.chatId) != null) delay(500) }
-            delay(10_000)
-            appLingering.update { list -> list.filterNot { it.id == saved.id && it.savedAt == saved.savedAt } }
-            publishApp()
-        }
-    }
-
     /**
      * Sends outlive the window: closing it must not drop a message the user already sent (its text
      * and attachments have left the composer). The chat runtimes live as long as the process.
@@ -336,55 +299,6 @@ internal object FloatingOrbit {
                 return@launch
             }
             dropAfterTurn(context, id, chatId)
-        }
-    }
-
-    /**
-     * A reply option tapped in the window: sent at once, or into the reply Orbit is writing.
-     * [onLost] runs on the main thread when it was dropped on the way: like the app, the option is
-     * watched while [waiting] (not saved yet), and lost after the chat sat idle with nothing to send.
-     */
-    fun sendOption(
-        context: Context, core: ChatServiceCore, chatId: String, text: String,
-        admissionAllowed: () -> Boolean, waiting: () -> Boolean, onLost: () -> Unit,
-    ) {
-        pending.launch {
-            // The WeChat channel is answered in WeChat; read its link first if the window came up cold.
-            if (isWeixinChannel(context, settings(context), chatId)) {
-                onLost()
-                return@launch
-            }
-            val busy = busyRuntime(context, chatId) != null
-            if (!admissionAllowed()) {
-                onLost()
-                return@launch
-            }
-            if (busy) {
-                val id = ids.incrementAndGet()
-                show(id, chatId, text)
-                if (!steer(context, core, chatId, text, emptyList(), id = id, onLost = onLost)) {
-                    sendWhenFree(context, core, chatId, text, emptyList(), shownAs = id to text, onLost = onLost)
-                }
-            } else if (!core.trySendUserMessageToExistingChat(
-                    chatId, text, ChatTurnOptions(useComposerReply = false),
-                    admissionAllowed = admissionAllowed,
-                )) {
-                if (!admissionAllowed()) {
-                    onLost()
-                    return@launch
-                }
-                sendWhenFree(context, core, chatId, text, emptyList(), onLost = onLost)
-            }
-            withTimeoutOrNull(30 * 60_000L) {
-                var idleSince = 0L
-                while (waiting()) {
-                    val now = System.currentTimeMillis()
-                    if (waitingToSend(chatId) || busyRuntime(context, chatId) != null) idleSince = 0L
-                    else if (idleSince == 0L) idleSince = now
-                    else if (now - idleSince >= 3_000) { onLost(); break }
-                    delay(500)
-                }
-            }
         }
     }
 

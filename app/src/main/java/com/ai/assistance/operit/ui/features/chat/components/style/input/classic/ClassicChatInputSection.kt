@@ -113,7 +113,6 @@ import kotlinx.coroutines.flow.first
 import com.ai.assistance.operit.data.preferences.ApiPreferences
 import com.ai.assistance.operit.data.preferences.OrbitPreferences
 import com.ai.assistance.operit.ui.features.chat.viewmodel.ChatViewModel
-import com.ai.assistance.operit.ui.floating.FloatingMode
 import com.ai.assistance.operit.ui.theme.isLiquidGlassSupported
 import com.ai.assistance.operit.ui.theme.isWaterGlassSupported
 import com.ai.assistance.operit.ui.theme.liquidGlass
@@ -351,11 +350,7 @@ fun ClassicChatInputSection(
             contract = ActivityResultContracts.RequestPermission()
         ) { isGranted ->
             if (isGranted) {
-                actualViewModel.launchFloatingModeIn(
-                    FloatingMode.FULLSCREEN,
-                    colorScheme,
-                    typography
-                )
+                actualViewModel.launchVoice(colorScheme, typography)
             } else {
                 actualViewModel.showToast(context.getString(R.string.microphone_permission_denied_toast))
             }
@@ -1108,8 +1103,7 @@ fun ClassicChatInputSection(
                                     }
 
                                     else -> {
-                                        actualViewModel.onFloatingButtonClick(
-                                            FloatingMode.FULLSCREEN,
+                                        actualViewModel.onVoiceButtonClick(
                                             voicePermissionLauncher,
                                             colorScheme,
                                             typography
