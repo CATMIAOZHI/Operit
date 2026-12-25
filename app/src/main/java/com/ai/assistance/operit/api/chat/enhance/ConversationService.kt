@@ -13,6 +13,7 @@ import com.ai.assistance.operit.core.chat.hooks.SummaryHookContext
 import com.ai.assistance.operit.core.chat.hooks.SummaryHookRegistry
 import com.ai.assistance.operit.core.chat.hooks.buildActivePromptHookMetadata
 import com.ai.assistance.operit.core.chat.hooks.toPromptTurns
+import com.ai.assistance.operit.core.chat.hooks.withContent
 import com.ai.assistance.operit.core.config.SystemPromptConfig
 import com.ai.assistance.operit.core.config.SystemToolPrompts
 import com.ai.assistance.operit.R
@@ -53,6 +54,7 @@ import org.json.JSONException
 import org.json.JSONObject
 import com.ai.assistance.operit.core.tools.ComputerDesktopActionResultData
 import com.ai.assistance.operit.util.LocaleUtils
+import com.ai.assistance.operit.api.chat.compaction.ContextCompaction
 import com.ai.assistance.operit.api.chat.enhance.MultiServiceManager
 import com.ai.assistance.operit.data.repository.CustomEmojiRepository
 import com.ai.assistance.operit.api.chat.llmprovider.MediaLinkBuilder
@@ -216,7 +218,11 @@ class ConversationService(
             val sanitizedMessages =
                 ChatUtils.stripOpenAiResponsesReasoningMetaTurns(
                     ChatUtils.stripGeminiThoughtSignatureMetaTurns(messages)
-                )
+                ).map { turn ->
+                    // The thinking is sent too (see below); what it says of tools must not read as calls.
+                    if (turn.kind != PromptTurnKind.ASSISTANT) turn
+                    else turn.withContent(ContextCompaction.withToolsInThinkingAsText(turn.content))
+                }
 
             // Get all model parameters from preferences (with enabled state)
             val modelParameters = multiServiceManager.getModelParametersForFunction(FunctionType.SUMMARY)
@@ -354,6 +360,9 @@ class ConversationService(
                     context = context,
                     chatHistory = preparedHistory,
                     modelParameters = modelParameters,
+                    // The summary covers the thinking too. A provider that sends it back in a field of
+                    // its own does so anyway; the others get it as text.
+                    preserveThinkInHistory = true,
                     statsCategory = com.ai.assistance.operit.data.stats.TokenStatCategory.SUMMARY
                 ).collect { content ->
                     contentBuilder.append(content)

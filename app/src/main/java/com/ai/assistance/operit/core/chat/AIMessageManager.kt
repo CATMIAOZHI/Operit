@@ -1175,8 +1175,8 @@ object AIMessageManager {
     }
 
     /**
-     * The summary request, sent again shorter each time the provider rejects it as too long: at
-     * 85%, 70%, 50% and then 35% of the transcript's first size. A fifth rejection is the error.
+     * The summary request, sent again shorter each time the provider rejects it as too long (see
+     * ContextCompaction.shorterTranscripts). A rejection of the shortest one is the error.
      */
     private suspend fun generateShrinkingOnOverflow(
         service: EnhancedAIService,
@@ -1185,21 +1185,19 @@ object AIMessageManager {
         config: ConversationSummaryConfig,
     ): String {
         val compaction = com.ai.assistance.operit.api.chat.compaction.ContextCompaction
-        val firstSize = conversation.sumOf { compaction.estimateTokens(it.second).toLong() }
-            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         var attempt = conversation
-        var step = 0
+        var shorter: Iterator<List<Pair<String, String>>>? = null
         while (true) {
             try {
                 return service.generateSummary(attempt, previousSummary, config)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (!compaction.isContextOverflow(e) || step >= compaction.SHRINK_STEPS.size) throw e
-                val target = (firstSize * compaction.SHRINK_STEPS[step]).toInt()
-                step++
-                AppLogger.w(TAG, "Summary request rejected as too long; retrying at about $target tokens")
-                attempt = compaction.shrinkTranscript(conversation, target)
+                if (!compaction.isContextOverflow(e)) throw e
+                val left = shorter ?: compaction.shorterTranscripts(conversation).iterator().also { shorter = it }
+                if (!left.hasNext()) throw e
+                attempt = left.next()
+                AppLogger.w(TAG, "Summary request rejected as too long; retrying with ${attempt.sumOf { it.second.length }} characters")
             }
         }
     }

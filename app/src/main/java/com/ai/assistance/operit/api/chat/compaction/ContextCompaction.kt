@@ -6,6 +6,7 @@ import com.ai.assistance.operit.core.chat.hooks.PromptTurn
 import com.ai.assistance.operit.core.chat.hooks.PromptTurnKind
 import com.ai.assistance.operit.core.chat.hooks.sourceRows
 import com.ai.assistance.operit.data.model.ChatMessage
+import com.ai.assistance.operit.util.ChatUtils
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
@@ -17,7 +18,7 @@ import kotlin.coroutines.CoroutineContext
  * - a summary can be written ahead of time in the background and swapped in when compaction is due,
  *   as long as the conversation it covers has not changed ([fingerprint]);
  * - a request the provider rejects as too long is compacted and sent once more ([isContextOverflow]),
- *   and a summary request rejected as too long is retried shorter ([SHRINK_STEPS], [shrinkTranscript]).
+ *   and a summary request rejected as too long is retried shorter ([shorterTranscripts]).
  */
 object ContextCompaction {
     /** Recent conversation kept word for word beside a new summary, in estimated tokens. */
@@ -41,10 +42,12 @@ object ContextCompaction {
      * near the line, so a new summary is written instead.
      */
     private const val HELD_TAIL_SHARE = 0.5
-    /** After each "too long" rejection a summary request aims at this share of its first size. */
-    val SHRINK_STEPS = listOf(0.85, 0.7, 0.5, 0.35)
+    /** Once its thinking is out, each "too long" rejection cuts a summary request to this share of the rest. */
+    private val SHRINK_STEPS = listOf(0.85, 0.7, 0.5, 0.35)
     /** Characters kept, from the start and from the end, of one message in a shortened transcript. */
     private val SHRINK_CLIPS = listOf(2_000, 600)
+    /** The role of the AI's messages in a transcript; only they hold thinking. */
+    private const val ASSISTANT_ROLE = "assistant"
 
     fun keepTokens(ceiling: Int): Int = minOf(KEEP_TOKENS, (ceiling * KEEP_SHARE).toInt()).coerceAtLeast(0)
 
@@ -207,6 +210,102 @@ object ContextCompaction {
     }
 
     private val rateLimitPattern = Regex("rate[_ ]limit|per min|tokens per minute|\\bTPM\\b|quota", RegexOption.IGNORE_CASE)
+
+    /**
+     * The sizes a summary request of [total] tokens aims at as one after the other is rejected as too
+     * long: without half of its thinking, without any ([bare] tokens are left), then [SHRINK_STEPS] of
+     * those. Each is clearly smaller than the one before, or it would only be rejected again.
+     */
+    fun shrinkTargets(total: Long, bare: Long): List<Int> {
+        var last = total
+        return (listOf(bare + (total - bare) / 2, bare) + SHRINK_STEPS.map { (bare * it).toLong() }).mapNotNull { step ->
+            if (step < 1 || step > last * 0.9) return@mapNotNull null
+            last = step
+            step.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        }
+    }
+
+    /**
+     * What a summary request of [transcript] sends after each "too long" rejection, shorter every time
+     * (see [shrinkTargets]): the oldest replies lose their thinking first, then [shrinkTranscript] cuts
+     * what is left.
+     */
+    fun shorterTranscripts(transcript: List<Pair<String, String>>): Sequence<List<Pair<String, String>>> = sequence {
+        // Worked out once for all tries: the replies can hold megabytes.
+        val bare = transcript.map { if (it.first == ASSISTANT_ROLE) it.first to withoutThinking(it.second) else it }
+        val sizes = transcript.map { estimateTokens(it.second) }
+        val bareSizes = bare.map { estimateTokens(it.second) }
+        val whole = sizes.sumOf { it.toLong() }
+        var lastSent = transcript
+        for (target in shrinkTargets(whole, bareSizes.sumOf { it.toLong() })) {
+            var total = whole
+            val lighter = transcript.mapIndexed { index, message ->
+                if (total <= target) return@mapIndexed message
+                total -= sizes[index] - bareSizes[index]
+                bare[index]
+            }
+            val shorter = shrinkTranscript(lighter, target)
+            // The thinking can sit in one reply, so that half of it and all of it leave the same text.
+            if (shorter == lastSent) continue
+            lastSent = shorter
+            yield(shorter)
+        }
+    }
+
+    /**
+     * A reply without its own thinking. Tool calls stay whole: a `<think>` in one (a searched log, a
+     * written file) is not the reply's thinking.
+     */
+    internal fun withoutThinking(content: String): String {
+        // Copied only from the first hidden part on: a reply can hold a written file of megabytes.
+        var copy: StringBuilder? = null
+        var wholeUntil = 0
+        fun keep(start: Int, end: Int) {
+            if (copy == null && start == wholeUntil) {
+                wholeUntil = end
+            } else {
+                val out = copy ?: StringBuilder().append(content, 0, wholeUntil).also { copy = it }
+                out.append(content, start, end)
+            }
+        }
+        ChatUtils.visitOutsideThinking(content, object : ChatUtils.OutsideThinkingVisitor {
+            override fun text(start: Int, end: Int) = keep(start, end)
+            override fun toolBlock(start: Int, end: Int) = keep(start, end)
+        })
+        return (copy?.toString() ?: content.substring(0, wholeUntil)).trim()
+    }
+
+    private val toolTagStart = java.util.regex.Pattern.compile("</?tool", java.util.regex.Pattern.CASE_INSENSITIVE)
+
+    /**
+     * A reply whose thinking no longer holds tool markup, only text that reads like it: a provider
+     * sending the thinking as text would take a call the model merely thought about for one it made.
+     */
+    internal fun withToolsInThinkingAsText(content: String): String {
+        // Copied only from the first such markup on: a reply can hold a written file of megabytes.
+        var copy: StringBuilder? = null
+        var copiedUntil = 0
+        var thinkingFrom = 0
+        val tags = toolTagStart.matcher(content)
+        fun thinkingUntil(end: Int) {
+            tags.region(thinkingFrom, end)
+            while (tags.find()) {
+                val out = copy ?: StringBuilder().also { copy = it }
+                out.append(content, copiedUntil, tags.start()).append("&lt;")
+                copiedUntil = tags.start() + 1
+            }
+        }
+        fun keep(start: Int, end: Int) {
+            thinkingUntil(start)
+            thinkingFrom = end
+        }
+        ChatUtils.visitOutsideThinking(content, object : ChatUtils.OutsideThinkingVisitor {
+            override fun text(start: Int, end: Int) = keep(start, end)
+            override fun toolBlock(start: Int, end: Int) = keep(start, end)
+        })
+        thinkingUntil(content.length)
+        return copy?.append(content, copiedUntil, content.length)?.toString() ?: content
+    }
 
     /**
      * A summary transcript cut down toward [targetTokens]: long messages are clipped to their start

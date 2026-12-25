@@ -22,26 +22,29 @@ internal object CheckpointSummary {
     private const val SMALL_SUMMARY_MODEL_BUDGET = 5_000
 
     /**
-     * Has [summarize] write the checkpoint of [history], quoting at most about [budget] tokens of it.
-     * The summary model may read less than that: each "too long" rejection sends a smaller share, the
-     * way the chat's own summary does, and the last try is small enough for a summary model with a far
-     * smaller window than this chat's, still with an excerpt of the latest progress.
+     * Has [summarize] write the checkpoint of [history], thinking included, quoting at most about
+     * [budget] tokens of it. The summary model may read less than that: each "too long" rejection sends
+     * less, the way the chat's own summary does, and the last try is small enough for a summary model
+     * with a far smaller window than this chat's, still with an excerpt of the latest progress.
      */
     suspend fun write(
         history: List<PromptTurn>,
         budget: Int,
         summarize: suspend (List<PromptTurn>) -> String,
     ): String {
-        val talk = readable(history)
-        // Counted once: a turn can hold megabytes, and every try needs the sizes.
-        val sizes = IntArray(talk.size) { ContextCompaction.estimateTokens(talk[it].content) }
-        val first = sizes.sumOf { it.toLong() }.coerceAtMost(budget.toLong()).toInt()
-        val shares = ContextCompaction.SHRINK_STEPS.map { (first * it).toInt() }
-        val budgets = listOf(first) + shares + minOf(shares.last(), SMALL_SUMMARY_MODEL_BUDGET)
+        val talk = Talk(readable(history))
+        val first = talk.tokens.coerceAtMost(budget.toLong()).toInt()
+        // Worked out only as far as needed: most requests fit at once.
+        val budgets = sequence {
+            yield(first)
+            val shorter = ContextCompaction.shrinkTargets(first.toLong(), minOf(first.toLong(), talk.bareTokens))
+            yieldAll(shorter)
+            yield(minOf(shorter.lastOrNull() ?: first, SMALL_SUMMARY_MODEL_BUDGET))
+        }
         var lastSent: List<PromptTurn>? = null
         var lastOverflow: Exception? = null
         for ((step, target) in budgets.withIndex()) {
-            val input = fit(talk, sizes, target, afterOverflow = step > 0)
+            val input = shorten(talk, target, afterOverflow = step > 0)
             // Cut no shorter at this step (earlier checkpoints alone fill it): sending it again would
             // only be rejected again.
             if (input == lastSent) continue
@@ -58,41 +61,51 @@ internal object CheckpointSummary {
         throw checkNotNull(lastOverflow)
     }
 
-    /**
-     * What the summary reads of [history]: no system prompts, and replies without their thinking and
-     * the providers' own data. A provider leaves those out of a chat it is sent, but cannot once they
-     * are quoted as text, and in a long run they can outgrow everything else together. Tool calls stay
-     * whole: a `<think>` in one (a searched log, a written file) is not the reply's own thinking.
-     */
+    /** The turns a summary reads; sizes are counted once, as a turn can hold megabytes and every try needs them. */
+    private class Talk(val turns: List<PromptTurn>) {
+        val sizes = sizesOf(turns)
+        val tokens = sizes.sumOf { it.toLong() }
+        /** The same turns with the replies' own thinking left out; one that was only thinking is blank. */
+        val bare by lazy {
+            turns.map { if (it.kind == PromptTurnKind.ASSISTANT) it.withContent(ContextCompaction.withoutThinking(it.content)) else it }
+        }
+        val bareSizes by lazy { sizesOf(bare) }
+        val bareTokens by lazy { bareSizes.sumOf { it.toLong() } }
+
+        private fun sizesOf(turns: List<PromptTurn>) =
+            IntArray(turns.size) { ContextCompaction.estimateTokens(turns[it].content) }
+    }
+
+    /** What the summary reads of [history]: no system prompts, and replies without the providers' own data. */
     private fun readable(history: List<PromptTurn>): List<PromptTurn> = history.mapNotNull { turn ->
         when (turn.kind) {
             PromptTurnKind.SYSTEM -> null
             PromptTurnKind.ASSISTANT -> turn.withContent(
-                ChatUtils.stripOpenAiResponsesReasoningMeta(
-                    ChatUtils.stripGeminiThoughtSignatureMeta(withoutThinking(turn.content))
-                )
+                ChatUtils.stripOpenAiResponsesReasoningMeta(ChatUtils.stripGeminiThoughtSignatureMeta(turn.content))
             ).takeIf { it.content.isNotBlank() }
             else -> turn
         }
     }
 
-    private fun withoutThinking(content: String): String {
-        // Copied only from the first hidden part on: a reply can hold a written file of megabytes.
-        var copy: StringBuilder? = null
-        var wholeUntil = 0
-        fun keep(start: Int, end: Int) {
-            if (copy == null && start == wholeUntil) {
-                wholeUntil = end
-            } else {
-                val out = copy ?: StringBuilder().append(content, 0, wholeUntil).also { copy = it }
-                out.append(content, start, end)
-            }
+    /**
+     * [talk] cut to about [budget] tokens. In a long run the thinking can outgrow everything else
+     * together, so the oldest replies lose theirs first; only then are the oldest turns left out.
+     */
+    private fun shorten(talk: Talk, budget: Int, afterOverflow: Boolean): List<PromptTurn> {
+        if (budget <= 0 || talk.tokens <= budget) return talk.turns
+        var total = talk.tokens
+        // The turns before this one go in without their thinking.
+        var bareUntil = 0
+        while (bareUntil < talk.turns.size && total > budget) {
+            total -= talk.sizes[bareUntil] - talk.bareSizes[bareUntil]
+            bareUntil++
         }
-        ChatUtils.visitOutsideThinking(content, object : ChatUtils.OutsideThinkingVisitor {
-            override fun text(start: Int, end: Int) = keep(start, end)
-            override fun toolBlock(start: Int, end: Int) = keep(start, end)
-        })
-        return (copy?.toString() ?: content.substring(0, wholeUntil)).trim()
+        val kept = talk.turns.indices.filter { it >= bareUntil || talk.bare[it].content.isNotBlank() }
+        return fit(
+            kept.map { if (it < bareUntil) talk.bare[it] else talk.turns[it] },
+            IntArray(kept.size) { kept[it].let { index -> if (index < bareUntil) talk.bareSizes[index] else talk.sizes[index] } },
+            budget, afterOverflow,
+        )
     }
 
     /**

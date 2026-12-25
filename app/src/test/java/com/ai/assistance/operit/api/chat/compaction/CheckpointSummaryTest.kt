@@ -32,14 +32,14 @@ class CheckpointSummaryTest {
         PromptTurn(PromptTurnKind.USER, "the task"),
     ) + (1..count).flatMap { step ->
         listOf(
-            PromptTurn(PromptTurnKind.ASSISTANT, "<think>${"pondering ".repeat(500)}</think>said $step."),
+            PromptTurn(PromptTurnKind.ASSISTANT, "<think>idea $step. ${"pondering ".repeat(500)}</think>said $step."),
             PromptTurn(PromptTurnKind.TOOL_RESULT, "result $step. " + "x".repeat(1_000)),
         )
     }
 
     @Test
-    fun thinkingAndProviderDataAreNotQuoted() = runBlocking {
-        val reply = "<think>secret plan</think>Found it." + ChatMarkupRegex.openAiResponsesReasoningMetaTag("b3BhcXVl")
+    fun thinkingIsQuotedAndProviderDataIsNot() = runBlocking {
+        val reply = "<think>first plan</think>Found it." + ChatMarkupRegex.openAiResponsesReasoningMetaTag("b3BhcXVl")
         val history = listOf(
             PromptTurn(PromptTurnKind.SYSTEM, "system prompt"),
             PromptTurn(PromptTurnKind.USER, "Explain the <think> tag"),
@@ -49,32 +49,32 @@ class CheckpointSummaryTest {
         var sent = ""
         val summary = CheckpointSummary.write(history, 100_000) { sent = it.single().content; "done" }
         assertEquals("done", summary)
-        assertTrue(sent.contains("Found it."))
-        // What a user or a tool wrote stays as it is.
-        assertTrue(sent.contains("Explain the <think> tag"))
-        listOf("secret plan", "only thinking", "b3BhcXVl", "system prompt").forEach { assertFalse(it, sent.contains(it)) }
+        listOf("Explain the <think> tag", "first plan", "Found it.", "only thinking").forEach { assertTrue(it, sent.contains(it)) }
+        listOf("b3BhcXVl", "system prompt").forEach { assertFalse(it, sent.contains(it)) }
     }
 
     @Test
-    fun aThinkTagInAToolCallHidesNothing() = runBlocking {
+    fun leavingThinkingOutKeepsAThinkTagInAToolCall() = runBlocking {
         // A reply holds its whole round: thinking, tool calls and text.
-        val round = "<think>plan</think><tool_a1 name=\"terminal\"><param name=\"command\">grep -n '<think>' app.log" +
-            "</param></tool_a1>\nThe log is clean."
+        val round = "<think>plan ${"pondering ".repeat(5_000)}</think><tool_a1 name=\"terminal\"><param name=\"command\">" +
+            "grep -n '<think>' app.log</param></tool_a1>\nThe log is clean."
         var sent = ""
-        CheckpointSummary.write(listOf(PromptTurn(PromptTurnKind.ASSISTANT, round)), 20_000) { sent = it.single().content; "done" }
-        assertFalse(sent.contains("plan"))
+        CheckpointSummary.write(listOf(PromptTurn(PromptTurnKind.ASSISTANT, round)), 5_000) { sent = it.single().content; "done" }
+        assertFalse(sent.contains("pondering"))
         assertTrue(sent.contains("app.log"))
         assertTrue(sent.contains("The log is clean."))
     }
 
     @Test
-    fun thinkingDoesNotPushOlderStepsOut() = runBlocking {
-        // With its thinking this history is several times the budget; without it, it fits whole.
+    fun theOldestThinkingGivesWayBeforeAnyStep() = runBlocking {
+        // With all its thinking this history is more than twice the budget.
         var sent = ""
-        CheckpointSummary.write(steps(50), 20_000) { sent = it.single().content; "done" }
+        CheckpointSummary.write(steps(50), 40_000) { sent = it.single().content; "done" }
         assertTrue(sent.contains("the task"))
-        assertTrue(sent.contains("result 1."))
-        assertTrue(sent.contains("result 50."))
+        (1..50).forEach { assertTrue("result $it", sent.contains("result $it.")) }
+        assertFalse(sent.contains("idea 1."))
+        assertTrue(sent.contains("idea 50."))
+        assertTrue(ContextCompaction.estimateTokens(sent) < 42_000)
     }
 
     @Test
@@ -95,18 +95,38 @@ class CheckpointSummaryTest {
 
     @Test
     fun theLastRejectionAndAnyOtherErrorAreReported() = runBlocking {
-        var tries = 0
+        val sizes = mutableListOf<Int>()
         var last: Exception? = null
         val rejected = runCatching {
-            CheckpointSummary.write(steps(50), 100_000) { tries++; throw tooLong().also { last = it } }
+            CheckpointSummary.write(steps(50), 100_000) { input ->
+                sizes += ContextCompaction.estimateTokens(input.single().content)
+                throw tooLong().also { last = it }
+            }
         }.exceptionOrNull()
         assertSame(last, rejected)
-        assertEquals(ContextCompaction.SHRINK_STEPS.size + 2, tries)
+        assertEquals(sizes.sortedDescending().distinct(), sizes)
+        assertTrue(sizes.last() < 6_000)
 
-        tries = 0
+        var tries = 0
         val offline = IOException("offline")
         assertSame(offline, runCatching { CheckpointSummary.write(steps(3), 100_000) { tries++; throw offline } }.exceptionOrNull())
         assertEquals(1, tries)
+    }
+
+    @Test
+    fun aSmallSummaryModelStillReadsEveryStepWithoutThinking() = runBlocking {
+        // Little is said, but much was thought: only without the thinking does it fit this model.
+        val history = listOf(PromptTurn(PromptTurnKind.USER, "the task")) + (1..5).map {
+            PromptTurn(PromptTurnKind.ASSISTANT, "<think>${"pondering ".repeat(900)}</think>said $it. " + "w".repeat(1_300))
+        }
+        var sent = ""
+        val summary = CheckpointSummary.write(history, 100_000) { input ->
+            sent = input.single().content
+            if (ContextCompaction.estimateTokens(sent) > 4_000) throw tooLong()
+            "checkpoint"
+        }
+        assertEquals("checkpoint", summary)
+        (1..5).forEach { assertTrue(sent.contains("said $it.")) }
     }
 
     @Test
