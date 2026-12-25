@@ -2244,7 +2244,6 @@
     <string name="function_type_memory">Memory Management</string>
     <string name="function_type_file_binding">File Binding Processing</string>
     <string name="function_type_ui_controller">UI Controller</string>
-    <string name="function_type_role_response_planner">Group Planner</string>
     <string name="function_type_permission_reviewer">Permission Approval</string>
     <string name="function_type_permission_risk_scorer">Review Risk Scoring</string>
 
@@ -2255,7 +2254,6 @@
     <string name="function_desc_memory">Process memories and store them in the memory library</string>
     <string name="function_desc_file_binding">Process intelligent binding and mixing of file content, providing more precise code processing capabilities. Recommend using fast, inexpensive models like Gemini Flash, not recommended to use DeepSeek R1</string>
     <string name="function_desc_ui_controller">Used for automatic traversal and operation of UI interfaces. The corresponding UI controller model is only activated when the user explicitly requests to use an "agent" for control, for example by choosing dedicated models such as autoglm-phone-9b.</string>
-    <string name="function_desc_role_response_planner">Dynamically plans speaking order and skip decisions in groups, supports multi-turn discussions</string>
     <string name="function_desc_permission_reviewer">Reviews tool calls independently in auto review mode and cannot execute the reviewed action. If review fails, times out, or returns no valid decision, the action is not executed and the failure is returned to AI without a manual approval dialog.</string>
     <string name="function_desc_permission_risk_scorer">Used by the “auto review” fast level to score the risk of the tool calls being dispatched. A cheap, fast model is enough. Left on the default configuration, it follows the Permission Approval model.</string>
 
@@ -3526,20 +3524,6 @@
     <string name="character_card_other_content_placeholder">Character background, experiences, etc...</string>
     <string name="character_card_tags">Tags</string>
     <string name="character_card_no_custom_tags">No tags available. Please create them in settings.</string>
-    <string name="character_groups">Groups</string>
-    <string name="character_group_tab_placeholder">Configure groups to let the system dynamically plan speaking order and support multi-turn discussions.</string>
-    <string name="character_group_empty_state">No groups yet</string>
-    <string name="character_group_member_count">Members: %1$d</string>
-    <string name="create_character_group">Create Group</string>
-    <string name="edit_character_group">Edit Group</string>
-    <string name="delete_character_group">Delete Group</string>
-    <string name="delete_character_group_confirm">Delete group \"%1$s\"?</string>
-    <string name="role_response_planner_planning">Planning group speaking order…</string>
-    <string name="role_response_planner_member_replying">Generating a reply from \"%1$s\"…</string>
-    <string name="role_response_planner_failed">Group planning failed</string>
-    <string name="group_members">Members</string>
-    <string name="group_add_member">Add member</string>
-    <string name="group_member_empty_hint">Add at least one character member</string>
     <string name="character_card_advanced_options">Advanced Options</string>
     <string name="character_card_chat_model_binding">Chat Model Binding</string>
     <string name="character_card_chat_model_follow_global">Follow Global</string>
@@ -4109,7 +4093,7 @@
     <string name="history_auto_switch_character">Auto Switch Character Card</string>
     <string name="history_auto_switch_character_desc">Automatically match bound character card when switching conversations</string>
     <string name="history_auto_switch_chat">Auto Switch Chat</string>
-    <string name="history_auto_switch_chat_desc">Switch to the latest conversation for the selected character card or group, or create one if none exists</string>
+    <string name="history_auto_switch_chat_desc">Switch to the latest conversation for the selected character card, or create one if none exists</string>
     <string name="voice_input">Voice Input</string>
     <string name="insert_attachment">Insert Attachment</string>
     <string name="remove_attachment">Remove Attachment</string>
@@ -4120,9 +4104,7 @@
     <string name="font_file_save_failed">Failed to save font file</string>
     <string name="unsupported_font_format">Unsupported file format, please select .ttf, .otf or .ttc font file</string>
     <string name="current_character">Current Character: %1$s</string>
-    <string name="current_character_group">Current Role Group: %1$s</string>
     <string name="theme_auto_bind_character_card">Theme settings will be automatically bound to this character card</string>
-    <string name="theme_auto_bind_character_group">Theme settings will be automatically bound to this role group</string>
     <string name="enable_custom_font">Enable Custom Font</string>
     <string name="use_system_or_custom_font">Use system font or custom font file</string>
     <string name="font_type_label">Font Type</string>
@@ -4153,7 +4135,7 @@
     <string name="no_chat_data_available">No chat data available.</string>
     <string name="chats_and_messages_count">%1$d conversations · %2$d messages</string>
     <string name="click_to_assign_to_card">Click to assign to existing character card</string>
-    <string name="search_by_title_group_card">Search by title, group or character card</string>
+    <string name="search_by_title_group_card">Search by title, group, character card or old group chat</string>
     <string name="filter_chat_history">Filter Chat History</string>
     <string name="no_chat_records_for_batch">No chat records available for batch operations.</string>
     <string name="no_matching_chats_adjust_filter">No matching chat records, please adjust filter conditions.</string>
@@ -6191,40 +6173,17 @@
     <string name="package_conflict_delete_success">Conflicting package source deleted</string>
     <string name="package_conflict_delete_failed">Failed to delete conflicting package source</string>
 
-    <!-- Character group strings synced from values/strings.xml -->
-    <string name="action_assign_to_group">Assign to Character Group</string>
-    <string name="apply_character_group">Apply Character Group</string>
-    <string name="assign_to_character_group_title">Assign to Character Group</string>
-    <string name="assigned_chats_to_character_group">Assigned %1$d chat(s) to character group "%2$s"</string>
     <string name="target_chat_folder_optional">Target chat folder (optional)</string>
     <string name="select_folder_or_ungrouped">Select a folder or ungrouped</string>
     <string name="apply_chat_folder">Apply chat folder</string>
     <string name="assigned_chats_to_folder">Moved %1$d chat(s) to "%2$s"</string>
-    <string name="assigned_to_character_group">Assigned to character group "%1$s"</string>
-    <string name="character_group_avatar">Group Avatar</string>
-    <string name="character_group_binding_prefix">Group</string>
-    <string name="character_group_label">Character Group: %1$s</string>
-    <string name="character_group_single_char">G</string>
-    <string name="character_group_statistics">Character Group Statistics</string>
-    <string name="character_group_statistics_subtitle">View the number of chats and messages under each character group</string>
-    <string name="click_to_manage_missing_group">Tap to manage missing character group entries</string>
+    <string name="old_group_chat">Old group chat</string>
+    <string name="old_group_chat_named">Old group chat: %1$s</string>
+    <string name="old_group_chats_not_counted">%1$d old group conversations are not counted here. You can sort them in bulk below.</string>
     <string name="enable_enter_to_send">Press Enter to Send</string>
     <string name="enable_enter_to_send_description">When enabled, pressing Enter in the chat input sends the message directly, and the keyboard send key will also show Send.</string>
-    <string name="missing_character_group_id">Missing character group (%1$s)</string>
-    <string name="missing_group_entry_action_message">There are %2$d chats under "%1$s". Please choose an action:</string>
-    <string name="missing_group_entry_action_title">Missing Character Group Entry</string>
-    <string name="no_available_character_groups_dropdown">No character groups available</string>
-    <string name="no_available_character_groups_toast">No character groups available. Please create one first.</string>
-    <string name="no_groups_create_first">No character groups available. Please create one first.</string>
-    <string name="please_select_a_character_group">Please select a character group</string>
-    <string name="remove_character_group_binding">Remove character group binding</string>
-    <string name="removed_character_group_binding">Removed character group binding for %1$d chat(s)</string>
-    <string name="select_group_or_unbind">Select a character group or unbind</string>
     <string name="show_chat_floating_dots_animation">Show chat floating dots animation</string>
     <string name="show_chat_floating_dots_animation_desc">Show floating dots animation in the chat area while the AI reply is loading</string>
-    <string name="target_character_group_optional">Target Character Group (Optional)</string>
-    <string name="unbound_character_group">Unbound Character Group</string>
-    <string name="unbound_chats_select_group">%1$d chat(s) need to be rebound to a character group. Please select the target character group:</string>
 
     <string name="supported_app_versions">Supported app versions</string>
     <string name="supported_app_versions_short">Compatible with %1$s</string>

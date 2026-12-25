@@ -1502,26 +1502,6 @@ class UserPreferencesManager private constructor(private val context: Context) {
         }
     }
 
-    fun getAiAvatarForCharacterGroupFlow(characterGroupId: String): Flow<String?> {
-        return context.userPreferencesDataStore.data.map { preferences ->
-            val prefix = getCharacterGroupThemePrefix(characterGroupId)
-            val key = stringPreferencesKey("${prefix}${KEY_CUSTOM_AI_AVATAR_URI.name}")
-            preferences[key]
-        }
-    }
-
-    suspend fun saveAiAvatarForCharacterGroup(characterGroupId: String, avatarUri: String?) {
-        context.userPreferencesDataStore.edit { preferences ->
-            val prefix = getCharacterGroupThemePrefix(characterGroupId)
-            val key = stringPreferencesKey("${prefix}${KEY_CUSTOM_AI_AVATAR_URI.name}")
-            if (avatarUri != null) {
-                preferences[key] = avatarUri
-            } else {
-                preferences.remove(key)
-            }
-        }
-    }
-
     // ========== 头像显式生命周期管理（独立于主题） ==========
 
     /** 显式复制角色卡 AI 头像到目标角色卡，不再依赖主题克隆。 */
@@ -1530,20 +1510,9 @@ class UserPreferencesManager private constructor(private val context: Context) {
         saveAiAvatarForCharacterCard(targetCardId, sourceUri)
     }
 
-    /** 显式复制角色群组 AI 头像到目标群组，不再依赖主题克隆。 */
-    suspend fun copyAiAvatarBetweenCharacterGroups(sourceGroupId: String, targetGroupId: String) {
-        val sourceUri = getAiAvatarForCharacterGroupFlow(sourceGroupId).first()
-        saveAiAvatarForCharacterGroup(targetGroupId, sourceUri)
-    }
-
     /** 显式删除角色卡 AI 头像偏好。 */
     suspend fun deleteAiAvatarForCharacterCard(characterCardId: String) {
         saveAiAvatarForCharacterCard(characterCardId, null)
-    }
-
-    /** 显式删除角色群组 AI 头像偏好。 */
-    suspend fun deleteAiAvatarForCharacterGroup(characterGroupId: String) {
-        saveAiAvatarForCharacterGroup(characterGroupId, null)
     }
 
     fun getCustomChatTitleForCharacterCardFlow(characterCardId: String): Flow<String?> {
@@ -1557,26 +1526,6 @@ class UserPreferencesManager private constructor(private val context: Context) {
     suspend fun saveCustomChatTitleForCharacterCard(characterCardId: String, title: String?) {
         context.userPreferencesDataStore.edit { preferences ->
             val prefix = getCharacterCardThemePrefix(characterCardId)
-            val key = stringPreferencesKey("${prefix}${KEY_CUSTOM_CHAT_TITLE.name}")
-            if (!title.isNullOrEmpty()) {
-                preferences[key] = title
-            } else {
-                preferences.remove(key)
-            }
-        }
-    }
-
-    fun getCustomChatTitleForCharacterGroupFlow(characterGroupId: String): Flow<String?> {
-        return context.userPreferencesDataStore.data.map { preferences ->
-            val prefix = getCharacterGroupThemePrefix(characterGroupId)
-            val key = stringPreferencesKey("${prefix}${KEY_CUSTOM_CHAT_TITLE.name}")
-            preferences[key]
-        }
-    }
-
-    suspend fun saveCustomChatTitleForCharacterGroup(characterGroupId: String, title: String?) {
-        context.userPreferencesDataStore.edit { preferences ->
-            val prefix = getCharacterGroupThemePrefix(characterGroupId)
             val key = stringPreferencesKey("${prefix}${KEY_CUSTOM_CHAT_TITLE.name}")
             if (!title.isNullOrEmpty()) {
                 preferences[key] = title
@@ -1993,13 +1942,10 @@ class UserPreferencesManager private constructor(private val context: Context) {
         clearFloatingColorSchemeCache()
     }
 
-    // ========== 角色卡/群组主题绑定功能 ==========
+    // ========== 角色卡主题绑定功能 ==========
 
     private fun getCharacterCardThemePrefix(characterCardId: String): String =
         "character_card_theme_${characterCardId}_"
-
-    private fun getCharacterGroupThemePrefix(characterGroupId: String): String =
-        "character_group_theme_${characterGroupId}_"
 
     private fun getAllStringThemeKeys(): List<Preferences.Key<String>> {
         return listOf(
@@ -2287,47 +2233,12 @@ class UserPreferencesManager private constructor(private val context: Context) {
         return hasThemeByPrefix(getCharacterCardThemePrefix(characterCardId))
     }
 
-    suspend fun copyCurrentThemeToCharacterGroup(characterGroupId: String) {
-        copyCurrentThemeToPrefix(getCharacterGroupThemePrefix(characterGroupId))
-    }
-
-    suspend fun cloneThemeBetweenCharacterGroups(
-        sourceCharacterGroupId: String,
-        targetCharacterGroupId: String
-    ) {
-        cloneThemeBetweenPrefixes(
-            getCharacterGroupThemePrefix(sourceCharacterGroupId),
-            getCharacterGroupThemePrefix(targetCharacterGroupId)
-        )
-    }
-
-    suspend fun switchToCharacterGroupTheme(characterGroupId: String) {
-        switchToThemeByPrefix(getCharacterGroupThemePrefix(characterGroupId))
-    }
-
-    suspend fun saveCurrentThemeToCharacterGroup(characterGroupId: String) {
-        copyCurrentThemeToCharacterGroup(characterGroupId)
-    }
-
-    suspend fun deleteCharacterGroupTheme(characterGroupId: String) {
-        deleteThemeByPrefix(getCharacterGroupThemePrefix(characterGroupId))
-    }
-
-    suspend fun hasCharacterGroupTheme(characterGroupId: String): Boolean {
-        return hasThemeByPrefix(getCharacterGroupThemePrefix(characterGroupId))
-    }
-
     suspend fun resolveThemePreferenceSnapshot(
         characterCardId: String? = null,
-        characterGroupId: String? = null
     ): ThemePreferenceSnapshot {
-        val normalizedGroupId = characterGroupId?.trim()?.takeIf { it.isNotBlank() }
         val normalizedCardId = characterCardId?.trim()?.takeIf { it.isNotBlank() }
 
         val sourcePrefix = when {
-            normalizedGroupId != null && hasCharacterGroupTheme(normalizedGroupId) ->
-                "character_group" to getCharacterGroupThemePrefix(normalizedGroupId)
-
             normalizedCardId != null && hasCharacterCardTheme(normalizedCardId) ->
                 "character_card" to getCharacterCardThemePrefix(normalizedCardId)
 
@@ -2337,7 +2248,6 @@ class UserPreferencesManager private constructor(private val context: Context) {
         val source = sourcePrefix.first
         val prefix = sourcePrefix.second
         val sourceId = when (source) {
-            "character_group" -> normalizedGroupId
             "character_card" -> normalizedCardId
             else -> null
         }

@@ -14,14 +14,13 @@ class ComposerPredictionEligibilityTest {
             InputProcessingState.Receiving("streaming"), InputProcessingState.ExecutingTool("tool"),
             InputProcessingState.ProcessingToolResult("tool"), InputProcessingState.Summarizing("continuation"),
             InputProcessingState.Error("failed"),
-        )) assertFalse(state.toString(), isComposerPredictionCompletion(state, options, false))
-        assertTrue(isComposerPredictionCompletion(InputProcessingState.Completed, options, false))
+        )) assertFalse(state.toString(), isComposerPredictionCompletion(state, options))
+        assertTrue(isComposerPredictionCompletion(InputProcessingState.Completed, options))
         for (internal in listOf(
             options.copy(isSubTask = true), options.copy(isCollaborationAgent = true),
             options.copy(deliveredByTool = true), options.copy(persistTurn = false),
             options.copy(hideUserMessage = true),
-        )) assertFalse(isComposerPredictionCompletion(InputProcessingState.Completed, internal, false))
-        assertFalse(isComposerPredictionCompletion(InputProcessingState.Completed, options, true))
+        )) assertFalse(isComposerPredictionCompletion(InputProcessingState.Completed, internal))
     }
 
     @Test fun descendantsMustSettleAndMailboxMustBeConsumedBeforePrediction() {

@@ -3,7 +3,6 @@ package com.ai.assistance.operit.services.core
 import android.content.Context
 import com.ai.assistance.operit.util.AppLogger
 import com.ai.assistance.operit.api.chat.EnhancedAIService
-import com.ai.assistance.operit.data.model.ActivePrompt
 import com.ai.assistance.operit.data.model.ApiKeyFormatValidator
 import com.ai.assistance.operit.data.model.ApiProviderType
 import com.ai.assistance.operit.data.model.CharacterCardChatModelBindingMode
@@ -217,14 +216,9 @@ class ApiConfigDelegate(
                     val globalMapping = functionalConfigManager.functionConfigMappingWithIndexFlow.map {
                         it[FunctionType.CHAT] ?: com.ai.assistance.operit.data.preferences.FunctionConfigMapping()
                     }
-                    when (prompt) {
-                        is ActivePrompt.CharacterCard -> combine(
-                            characterCardManager.getCharacterCardFlow(prompt.id), globalMapping,
-                        ) { card, mapping -> resolveEffectiveChatConfigTarget(card, mapping) }
-                        is ActivePrompt.CharacterGroup -> globalMapping.map {
-                            resolveEffectiveChatConfigTarget(null, it)
-                        }
-                    }
+                    combine(
+                        characterCardManager.getCharacterCardFlow(prompt.id), globalMapping,
+                    ) { card, mapping -> resolveEffectiveChatConfigTarget(card, mapping) }
                 }
 
     /**

@@ -24,16 +24,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material.icons.outlined.MoreVert
 import com.ai.assistance.operit.ui.components.CustomScaffold
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -50,13 +46,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.model.CharacterCard
-import com.ai.assistance.operit.data.model.CharacterGroupCard
-import com.ai.assistance.operit.data.model.GroupMemberConfig
 import com.ai.assistance.operit.data.model.PromptTag
 import com.ai.assistance.operit.data.model.TagType
 import com.ai.assistance.operit.data.preferences.CharacterCardBilingualData
 import com.ai.assistance.operit.data.preferences.CharacterCardManager
-import com.ai.assistance.operit.data.preferences.CharacterGroupCardManager
 import com.ai.assistance.operit.data.preferences.mergeReorderedVisibleCharacterCardIds
 import com.ai.assistance.operit.data.preferences.ActivePromptManager
 import com.ai.assistance.operit.data.model.ActivePrompt
@@ -80,8 +73,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.toArgb
 import com.ai.assistance.operit.ui.features.settings.components.CharacterCardDialog
-import com.ai.assistance.operit.ui.features.settings.components.CompactAvatarPicker
-import com.ai.assistance.operit.ui.features.settings.components.CompactTextFieldWithExpand
 import coil.compose.rememberAsyncImagePainter
 import com.ai.assistance.operit.ui.common.rememberLocal
 import com.ai.assistance.operit.util.ColorQrCodeUtil
@@ -102,7 +93,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
@@ -117,9 +107,8 @@ private val tavernCardImportReadLock = kotlinx.coroutines.sync.Mutex()
 private val tavernCardImportSaveLock = kotlinx.coroutines.sync.Mutex()
 
 /**
- * Role cards, tags and groups. A null link hides what leads to it: inside Orbit the tag market,
- * AI creation and chat management are Operit pages, so they are left out there. So are the groups
- * ([showGroups]): an Orbit chat never speaks as a group.
+ * Role cards and tags. A null link hides what leads to it: inside Orbit the tag market, AI creation
+ * and chat management are Operit pages, so they are left out there.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalAnimationApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -128,7 +117,6 @@ fun ModelPromptsSettingsScreen(
         onNavigateToMarket: (() -> Unit)? = {},
     onNavigateToPersonaGeneration: (() -> Unit)? = {},
     onNavigateToChatManagement: (() -> Unit)? = {},
-    showGroups: Boolean = true,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -138,18 +126,17 @@ fun ModelPromptsSettingsScreen(
 
     // 管理器
     val characterCardManager = remember { CharacterCardManager.getInstance(context) }
-    val characterGroupCardManager = remember { CharacterGroupCardManager.getInstance(context) }
     val activePromptManager = remember { ActivePromptManager.getInstance(context) }
     val promptTagManager = remember { PromptTagManager.getInstance(context) }
     val userPreferencesManager = remember { UserPreferencesManager.getInstance(context) }
 
-    // 获取当前活跃目标（角色卡或群组）
+    // 获取当前活跃角色卡
     val activePrompt by activePromptManager.activePromptFlow.collectAsState(
         initial = ActivePrompt.CharacterCard(CharacterCardManager.DEFAULT_CHARACTER_CARD_ID)
     )
 
     // 状态
-    var currentTab by remember { mutableStateOf(0) } // 0: 角色卡, 1: 标签, 2: 群组
+    var currentTab by remember { mutableStateOf(0) } // 0: 角色卡, 1: 标签
     var refreshTrigger by remember { mutableStateOf(0) }
 
     // 角色卡相关状态
@@ -167,15 +154,6 @@ fun ModelPromptsSettingsScreen(
     var showDeleteCharacterCardConfirm by remember { mutableStateOf(false) }
     var deletingCharacterCardId by remember { mutableStateOf("") }
     var deletingCharacterCardName by remember { mutableStateOf("") }
-
-    // 群组相关状态
-    var showAddGroupCardDialog by remember { mutableStateOf(false) }
-    var showEditGroupCardDialog by remember { mutableStateOf(false) }
-    var editingGroupCard by remember { mutableStateOf<CharacterGroupCard?>(null) }
-    var showDeleteGroupCardConfirm by remember { mutableStateOf(false) }
-    var deletingGroupCard by remember { mutableStateOf<CharacterGroupCard?>(null) }
-    // 新建群组草稿头像 URI（正式保存前暂存，避免空 ID 写入偏好）
-    var draftGroupCardAvatarUri by remember { mutableStateOf<String?>(null) }
 
     // 重置确认对话框状态
     var showResetDefaultConfirm by remember { mutableStateOf(false) }
@@ -235,38 +213,6 @@ fun ModelPromptsSettingsScreen(
         }
     }
 
-    val cropGroupAvatarLauncher = rememberLauncherForActivityResult(CropImageContract()) { result ->
-        if (result.isSuccessful) {
-            val croppedUri = result.uriContent
-            if (croppedUri != null) {
-                scope.launch {
-                    editingGroupCard?.let { group ->
-                        val filePrefix = if (group.id.isNotBlank()) "group_avatar_${group.id}" else "group_avatar_new"
-                        val internalUri = FileUtils.copyFileToInternalStorage(context, croppedUri, filePrefix)
-                        if (internalUri != null) {
-                            val internalUriStr = internalUri.toString()
-                            if (group.id.isNotBlank()) {
-                                // 编辑已有群组：直接保存
-                                userPreferencesManager.saveAiAvatarForCharacterGroup(group.id, internalUriStr)
-                                Toast.makeText(context, context.getString(R.string.avatar_updated), Toast.LENGTH_SHORT).show()
-                                refreshTrigger++
-                            } else {
-                                // 新建群组：保存到草稿状态，等正式 UUID 后迁移
-                                draftGroupCardAvatarUri = internalUriStr
-                                Toast.makeText(context, context.getString(R.string.avatar_updated), Toast.LENGTH_SHORT).show()
-                                refreshTrigger++
-                            }
-                        } else {
-                            Toast.makeText(context, context.getString(R.string.theme_copy_failed), Toast.LENGTH_LONG).show()
-                        }
-                    }
-                }
-            }
-        } else if (result.error != null) {
-            Toast.makeText(context, context.getString(R.string.avatar_crop_failed, result.error!!.message), Toast.LENGTH_LONG).show()
-        }
-    }
-
     fun launchAvatarCrop(uri: Uri) {
         val cropOptions = CropImageContractOptions(
             uri,
@@ -286,38 +232,11 @@ fun ModelPromptsSettingsScreen(
         cropAvatarLauncher.launch(cropOptions)
     }
 
-    fun launchGroupAvatarCrop(uri: Uri) {
-        val cropOptions = CropImageContractOptions(
-            uri,
-            CropImageOptions().apply {
-                guidelines = com.canhub.cropper.CropImageView.Guidelines.ON
-                outputCompressFormat = android.graphics.Bitmap.CompressFormat.PNG
-                outputCompressQuality = 90
-                fixAspectRatio = true
-                aspectRatioX = 1
-                aspectRatioY = 1
-                cropMenuCropButtonTitle = context.getString(R.string.theme_crop_done)
-                activityTitle = context.getString(R.string.crop_avatar)
-                toolbarColor = Color.Gray.toArgb()
-                toolbarTitleColor = Color.White.toArgb()
-            }
-        )
-        cropGroupAvatarLauncher.launch(cropOptions)
-    }
-
     val avatarImagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri != null) {
             launchAvatarCrop(uri)
-        }
-    }
-
-    val groupAvatarImagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            launchGroupAvatarCrop(uri)
         }
     }
 
@@ -673,7 +592,6 @@ fun ModelPromptsSettingsScreen(
     // 初始化
     LaunchedEffect(Unit) {
         characterCardManager.initializeIfNeeded()
-        characterGroupCardManager.initializeIfNeeded()
     }
 
     // 获取所有角色卡
@@ -682,9 +600,6 @@ fun ModelPromptsSettingsScreen(
         // Every card is read and decoded off the main thread, so opening the page stays smooth.
         allCharacterCards = withContext(Dispatchers.Default) { characterCardManager.getAllCharacterCards() }
     }
-    val allCharacterGroups by remember(characterGroupCardManager) {
-        characterGroupCardManager.allCharacterGroupCardsFlow.flowOn(Dispatchers.Default)
-    }.collectAsState(initial = emptyList())
 
     // 保存角色卡
     fun saveCharacterCard() {
@@ -809,70 +724,6 @@ fun ModelPromptsSettingsScreen(
         }
     }
 
-    // 保存群组角色卡
-    fun saveGroupCard() {
-        editingGroupCard?.let { group ->
-            scope.launch {
-                val isNew = group.id.isBlank()
-                if (isNew) {
-                    val newGroupId = characterGroupCardManager.createCharacterGroupCard(group)
-                    // 迁移草稿头像：createCharacterGroupCard 已写入默认拼图头像，
-                    // 草稿头像必须在创建完成后覆盖以确保自定义头像最终生效
-                    draftGroupCardAvatarUri?.let { draftUri ->
-                        userPreferencesManager.saveAiAvatarForCharacterGroup(newGroupId, draftUri)
-                        draftGroupCardAvatarUri = null
-                    }
-                    userPreferencesManager.saveCustomChatTitleForCharacterGroup(
-                        newGroupId,
-                        group.name.ifEmpty { null }
-                    )
-                } else {
-                    characterGroupCardManager.updateCharacterGroupCard(group)
-                    userPreferencesManager.saveCustomChatTitleForCharacterGroup(
-                        group.id,
-                        group.name.ifEmpty { null }
-                    )
-                }
-                showAddGroupCardDialog = false
-                showEditGroupCardDialog = false
-                editingGroupCard = null
-                showSaveSuccessMessage = true
-                refreshTrigger++
-            }
-        }
-    }
-
-    fun duplicateGroupCard(group: CharacterGroupCard) {
-        scope.launch {
-            val duplicatedName = group.name + context.getString(R.string.card_copy_suffix)
-            val newGroupId = characterGroupCardManager.duplicateCharacterGroupCard(group.id, duplicatedName)
-            if (!newGroupId.isNullOrBlank()) {
-                userPreferencesManager.saveCustomChatTitleForCharacterGroup(
-                    newGroupId,
-                    duplicatedName.ifEmpty { null }
-                )
-            }
-            showDuplicateSuccessMessage = true
-            refreshTrigger++
-        }
-    }
-
-    fun confirmDeleteGroupCard() {
-        val group = deletingGroupCard ?: return
-        scope.launch {
-            characterGroupCardManager.deleteCharacterGroupCard(group.id)
-            val currentPrompt = activePrompt
-            if (currentPrompt is ActivePrompt.CharacterGroup && currentPrompt.id == group.id) {
-                activePromptManager.setActivePrompt(
-                    ActivePrompt.CharacterCard(CharacterCardManager.DEFAULT_CHARACTER_CARD_ID)
-                )
-            }
-            deletingGroupCard = null
-            showDeleteGroupCardConfirm = false
-            refreshTrigger++
-        }
-    }
-
     // 删除标签
     fun deleteTag(id: String) {
         scope.launch {
@@ -940,23 +791,6 @@ fun ModelPromptsSettingsScreen(
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(stringResource(R.string.tags), fontSize = 12.sp)
-                        }
-                    }
-                    if (showGroups) Tab(
-                        selected = currentTab == 2,
-                        onClick = { currentTab = 2 }
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(vertical = 10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.People,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(stringResource(R.string.character_groups), fontSize = 12.sp)
                         }
                     }
                 }
@@ -1064,36 +898,6 @@ fun ModelPromptsSettingsScreen(
                         isImporting = isTagImporting,
                         isExporting = isTagExporting,
                         onNavigateToMarket = onNavigateToMarket
-                    )
-                    2 -> GroupCardTab(
-                        groups = allCharacterGroups,
-                        characterCards = allCharacterCards,
-                        activePrompt = activePrompt,
-                        onAddGroup = {
-                            editingGroupCard = CharacterGroupCard(
-                                id = "",
-                                name = "",
-                                description = ""
-                            )
-                            showAddGroupCardDialog = true
-                        },
-                        onEditGroup = { group ->
-                            editingGroupCard = group
-                            showEditGroupCardDialog = true
-                        },
-                        onDeleteGroup = { group ->
-                            deletingGroupCard = group
-                            showDeleteGroupCardConfirm = true
-                        },
-                        onDuplicateGroup = { group ->
-                            duplicateGroupCard(group)
-                        },
-                        onSetActiveGroup = { groupId ->
-                            scope.launch {
-                                activePromptManager.setActivePrompt(ActivePrompt.CharacterGroup(groupId))
-                                refreshTrigger++
-                            }
-                        }
                     )
                 }
             }
@@ -1381,101 +1185,6 @@ fun ModelPromptsSettingsScreen(
                 editingTag = it
                 saveTag()
                                         }
-        )
-    }
-
-    if (showAddGroupCardDialog) {
-        GroupCardDialog(
-            group = editingGroupCard ?: CharacterGroupCard(id = "", name = ""),
-            allCharacterCards = allCharacterCards,
-            userPreferencesManager = userPreferencesManager,
-            draftAvatarUri = draftGroupCardAvatarUri,
-            onDismiss = {
-                showAddGroupCardDialog = false
-                editingGroupCard = null
-                draftGroupCardAvatarUri = null
-            },
-            onSave = { group ->
-                editingGroupCard = group
-                saveGroupCard()
-            },
-            onAvatarChange = {
-                groupAvatarImagePicker.launch("image/*")
-            },
-            onAvatarReset = {
-                scope.launch {
-                    editingGroupCard?.let { group ->
-                        if (group.id.isNotBlank()) {
-                            userPreferencesManager.saveAiAvatarForCharacterGroup(group.id, null)
-                        } else {
-                            draftGroupCardAvatarUri = null
-                        }
-                        Toast.makeText(context, context.getString(R.string.avatar_reset), Toast.LENGTH_SHORT).show()
-                        refreshTrigger++
-                    }
-                }
-            }
-        )
-    }
-
-    if (showEditGroupCardDialog) {
-        GroupCardDialog(
-            group = editingGroupCard ?: CharacterGroupCard(id = "", name = ""),
-            allCharacterCards = allCharacterCards,
-            userPreferencesManager = userPreferencesManager,
-            onDismiss = {
-                showEditGroupCardDialog = false
-                editingGroupCard = null
-            },
-            onSave = { group ->
-                editingGroupCard = group
-                saveGroupCard()
-            },
-            onAvatarChange = {
-                groupAvatarImagePicker.launch("image/*")
-            },
-            onAvatarReset = {
-                scope.launch {
-                    editingGroupCard?.let { group ->
-                        userPreferencesManager.saveAiAvatarForCharacterGroup(group.id, null)
-                        Toast.makeText(context, context.getString(R.string.avatar_reset), Toast.LENGTH_SHORT).show()
-                        refreshTrigger++
-                    }
-                }
-            }
-        )
-    }
-
-    if (showDeleteGroupCardConfirm && deletingGroupCard != null) {
-        AlertDialog(
-            onDismissRequest = {
-                showDeleteGroupCardConfirm = false
-                deletingGroupCard = null
-            },
-            title = { Text(stringResource(R.string.delete_character_group)) },
-            text = {
-                Text(
-                    stringResource(
-                        R.string.delete_character_group_confirm,
-                        deletingGroupCard?.name ?: ""
-                    )
-                )
-            },
-            confirmButton = {
-                Button(onClick = { confirmDeleteGroupCard() }) {
-                    Text(stringResource(R.string.delete))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showDeleteGroupCardConfirm = false
-                        deletingGroupCard = null
-                    }
-                ) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
         )
     }
 
@@ -2371,7 +2080,7 @@ fun CharacterCardTab(
                 ) { isDragging ->
                     CharacterCardItem(
                         characterCard = characterCard,
-                        isActive = (activePrompt as? ActivePrompt.CharacterCard)?.id == characterCard.id,
+                        isActive = activePrompt.id == characterCard.id,
                         allTags = allTags,
                         onEdit = { onEditCharacterCard(characterCard) },
                         onDelete = { onDeleteCharacterCard(characterCard) },
@@ -2412,7 +2121,7 @@ fun CharacterCardTab(
             } else {
                 CharacterCardItem(
                     characterCard = characterCard,
-                    isActive = (activePrompt as? ActivePrompt.CharacterCard)?.id == characterCard.id,
+                    isActive = activePrompt.id == characterCard.id,
                     allTags = allTags,
                     onEdit = { onEditCharacterCard(characterCard) },
                     onDelete = { onDeleteCharacterCard(characterCard) },
@@ -2466,7 +2175,7 @@ fun CharacterCardTab(
                 items(collapsedCharacterCards, key = { "collapsed-${it.id}" }) { characterCard ->
                     CharacterCardItem(
                         characterCard = characterCard,
-                        isActive = (activePrompt as? ActivePrompt.CharacterCard)?.id == characterCard.id,
+                        isActive = activePrompt.id == characterCard.id,
                         allTags = allTags,
                         onEdit = { onEditCharacterCard(characterCard) },
                         onDelete = { onDeleteCharacterCard(characterCard) },
@@ -2935,552 +2644,6 @@ fun TagTab(
                     onEdit = { onEditTag(tag) },
                     onDelete = { onDeleteTag(tag) }
                 )
-            }
-        }
-    }
-}
-
-@Composable
-fun GroupCardTab(
-    groups: List<CharacterGroupCard>,
-    characterCards: List<CharacterCard>,
-    activePrompt: ActivePrompt,
-    onAddGroup: () -> Unit,
-    onEditGroup: (CharacterGroupCard) -> Unit,
-    onDeleteGroup: (CharacterGroupCard) -> Unit,
-    onDuplicateGroup: (CharacterGroupCard) -> Unit,
-    onSetActiveGroup: (String) -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = stringResource(R.string.character_groups),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            IconButton(onClick = onAddGroup, modifier = Modifier.size(32.dp)) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = stringResource(R.string.create),
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-
-        if (groups.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = stringResource(R.string.character_group_empty_state),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(groups, key = { it.id }) { group ->
-                    val memberNames = group.members.mapNotNull { member ->
-                        characterCards.firstOrNull { it.id == member.characterCardId }?.name
-                    }
-                    GroupCardItem(
-                        group = group,
-                        isActive = (activePrompt as? ActivePrompt.CharacterGroup)?.id == group.id,
-                        memberNames = memberNames,
-                        onEdit = { onEditGroup(group) },
-                        onDelete = { onDeleteGroup(group) },
-                        onDuplicate = { onDuplicateGroup(group) },
-                        onSetActive = { onSetActiveGroup(group.id) }
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun GroupCardItem(
-    group: CharacterGroupCard,
-    isActive: Boolean,
-    memberNames: List<String>,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
-    onDuplicate: () -> Unit,
-    onSetActive: () -> Unit
-) {
-    val context = LocalContext.current
-    val userPreferencesManager = remember { UserPreferencesManager.getInstance(context) }
-    val groupAvatarUri by remember(group.id) {
-        userPreferencesManager.getAiAvatarForCharacterGroupFlow(group.id)
-    }.collectAsState(initial = null)
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        border = BorderStroke(
-            width = 0.5.dp,
-            color = if (isActive) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant
-            }
-        )
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SettingsListAvatar(
-                        avatarUri = groupAvatarUri,
-                        fallbackIcon = Icons.Default.Group,
-                        contentDescription = "Group Avatar"
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = group.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (isActive) {
-                                AssistChip(
-                                    onClick = {},
-                                    label = { Text(stringResource(R.string.currently_active), fontSize = 10.sp) },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Default.Check,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    },
-                                    modifier = Modifier.height(24.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                var showMenu by remember { mutableStateOf(false) }
-                Box {
-                    IconButton(
-                        onClick = { showMenu = true },
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            Icons.Outlined.MoreVert,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
-                    DropdownMenu(
-                        expanded = showMenu,
-                        onDismissRequest = { showMenu = false },
-                        modifier = Modifier.background(
-                            MaterialTheme.colorScheme.surfaceContainer,
-                            RoundedCornerShape(8.dp)
-                        )
-                    ) {
-                        if (!isActive) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.set_active)) },
-                                onClick = {
-                                    onSetActive()
-                                    showMenu = false
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Default.Check,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.edit)) },
-                            onClick = {
-                                onEdit()
-                                showMenu = false
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Default.Edit,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.duplicate)) },
-                            onClick = {
-                                onDuplicate()
-                                showMenu = false
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Default.ContentCopy,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.delete)) },
-                            onClick = {
-                                onDelete()
-                                showMenu = false
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Default.Delete,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
-                                    tint = MaterialTheme.colorScheme.error
-                                )
-                            },
-                            colors = MenuDefaults.itemColors(
-                                textColor = MaterialTheme.colorScheme.error
-                            )
-                        )
-                    }
-                }
-            }
-
-            if (group.description.isNotBlank()) {
-                Text(
-                    text = group.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2
-                )
-            }
-
-            Text(
-                text = stringResource(R.string.character_group_member_count, group.members.size),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            if (memberNames.isNotEmpty()) {
-                Text(
-                    text = memberNames.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun GroupCardDialog(
-    group: CharacterGroupCard,
-    allCharacterCards: List<CharacterCard>,
-    userPreferencesManager: UserPreferencesManager,
-    onDismiss: () -> Unit,
-    onSave: (CharacterGroupCard) -> Unit,
-    onAvatarChange: () -> Unit,
-    onAvatarReset: () -> Unit,
-    draftAvatarUri: String? = null,
-) {
-    var name by remember(group.id) { mutableStateOf(group.name) }
-    var description by remember(group.id) { mutableStateOf(group.description) }
-    var members by remember(group.id) {
-        mutableStateOf(group.members.sortedBy { it.orderIndex })
-    }
-
-    var addMemberMenuExpanded by remember { mutableStateOf(false) }
-    var selectedAddMemberId by remember { mutableStateOf<String?>(null) }
-
-    val selectableCards = remember(allCharacterCards, members) {
-        val existing = members.map { it.characterCardId }.toSet()
-        allCharacterCards.filter { it.id !in existing }
-    }
-
-    if (selectedAddMemberId == null && selectableCards.isNotEmpty()) {
-        selectedAddMemberId = selectableCards.first().id
-    }
-
-    val avatarUri by remember(group.id, draftAvatarUri) {
-        if (group.id.isNotBlank()) {
-            userPreferencesManager.getAiAvatarForCharacterGroupFlow(group.id)
-        } else {
-            kotlinx.coroutines.flow.flowOf(draftAvatarUri)
-        }
-    }.collectAsState(initial = null)
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false
-        )
-    ) {
-        Card(
-            modifier = Modifier
-                .fillMaxWidth(0.95f)
-                .wrapContentHeight()
-                .imePadding(),
-            shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surface
-            ),
-            border = BorderStroke(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant
-            )
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp)
-            ) {
-                // 头部区域 - 头像 + 基本信息
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // 紧凑型头像
-                    CompactAvatarPicker(
-                        avatarUri = avatarUri,
-                        onAvatarChange = onAvatarChange,
-                        onAvatarReset = onAvatarReset
-                    )
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    // 基本信息
-                    Column(
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        CompactTextFieldWithExpand(
-                            value = name,
-                            onValueChange = { name = it },
-                            label = stringResource(R.string.group_name),
-                            singleLine = true,
-                            onExpandClick = { /* 可选：添加全屏编辑 */ }
-                        )
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        CompactTextFieldWithExpand(
-                            value = description,
-                            onValueChange = { description = it },
-                            label = stringResource(R.string.description_optional),
-                            maxLines = 2,
-                            onExpandClick = { /* 可选：添加全屏编辑 */ }
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // 可滚动内容区域
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 320.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    // 群组成员标题
-                    Text(
-                        text = stringResource(R.string.group_members),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-
-                    // 添加成员
-                    if (selectableCards.isNotEmpty()) {
-                        val selectedCardName = selectableCards.firstOrNull { it.id == selectedAddMemberId }?.name ?: ""
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            OutlinedTextField(
-                                value = selectedCardName,
-                                onValueChange = {},
-                                readOnly = true,
-                                label = { Text(stringResource(R.string.group_add_member), fontSize = 11.sp) },
-                                trailingIcon = {
-                                    Icon(
-                                        if (addMemberMenuExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                                shape = RoundedCornerShape(6.dp)
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .matchParentSize()
-                                    .clickable { addMemberMenuExpanded = !addMemberMenuExpanded }
-                            )
-                            DropdownMenu(
-                                expanded = addMemberMenuExpanded,
-                                onDismissRequest = { addMemberMenuExpanded = false }
-                            ) {
-                                selectableCards.forEach { card ->
-                                    DropdownMenuItem(
-                                        text = { Text(card.name, fontSize = 12.sp) },
-                                        onClick = {
-                                            selectedAddMemberId = card.id
-                                            addMemberMenuExpanded = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(4.dp))
-
-                        OutlinedButton(
-                            onClick = {
-                                val selected = selectedAddMemberId ?: return@OutlinedButton
-                                members = (members + GroupMemberConfig(
-                                    characterCardId = selected,
-                                    orderIndex = members.size
-                                )).mapIndexed { index, member -> member.copy(orderIndex = index) }
-                                val next = selectableCards.firstOrNull { it.id != selected }?.id
-                                selectedAddMemberId = next
-                            },
-                            modifier = Modifier.height(32.dp),
-                            shape = RoundedCornerShape(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(R.string.add), fontSize = 12.sp)
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    // 成员列表
-                    if (members.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.group_member_empty_hint),
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 8.dp),
-                            textAlign = TextAlign.Center
-                        )
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            members.forEachIndexed { index, member ->
-                                val cardName = allCharacterCards.firstOrNull { it.id == member.characterCardId }?.name
-                                    ?: member.characterCardId
-                                Card(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    colors = CardDefaults.cardColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-                                    ),
-                                    shape = RoundedCornerShape(6.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = cardName,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        IconButton(
-                                            onClick = {
-                                                members = members.toMutableList().also { it.removeAt(index) }
-                                                    .mapIndexed { orderIndex, it -> it.copy(orderIndex = orderIndex) }
-                                            },
-                                            modifier = Modifier.size(28.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Default.Delete,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // 操作按钮
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
-                        Text(stringResource(R.string.cancel), fontSize = 13.sp)
-                    }
-
-                    Button(
-                        onClick = {
-                            val normalizedName = name.trim()
-                            if (normalizedName.isBlank()) return@Button
-
-                            val normalizedMembers = members.mapIndexed { order, member ->
-                                member.copy(orderIndex = order)
-                            }
-
-                            onSave(
-                                group.copy(
-                                    name = normalizedName,
-                                    description = description.trim(),
-                                    members = normalizedMembers,
-                                    updatedAt = System.currentTimeMillis()
-                                )
-                            )
-                        },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
-                        Text(stringResource(R.string.save), fontSize = 13.sp)
-                    }
-                }
             }
         }
     }

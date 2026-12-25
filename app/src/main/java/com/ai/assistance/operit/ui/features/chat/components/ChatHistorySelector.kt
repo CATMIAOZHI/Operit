@@ -137,13 +137,11 @@ import com.ai.assistance.operit.ui.features.chat.historytree.HistoryTreeProjecti
 import com.ai.assistance.operit.ui.features.chat.historytree.UNGROUPED_FOLDER_STABLE_KEY
 import com.ai.assistance.operit.ui.features.chat.historytree.buildVisibleHistoryTree
 import com.ai.assistance.operit.data.model.CharacterCard
-import com.ai.assistance.operit.data.model.CharacterGroupCard
 import com.ai.assistance.operit.data.model.ActivePrompt
 import com.ai.assistance.operit.data.repository.ChatHistoryManager
 import com.ai.assistance.operit.data.repository.HistorySiblingKind
 import com.ai.assistance.operit.data.repository.HistorySiblingSnapshot
 import com.ai.assistance.operit.data.preferences.CharacterCardManager
-import com.ai.assistance.operit.data.preferences.CharacterGroupCardManager
 import com.ai.assistance.operit.ui.common.rememberLocal
 import me.saket.swipe.SwipeAction
 import me.saket.swipe.SwipeableActionsBox
@@ -171,6 +169,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import com.ai.assistance.operit.data.preferences.OldCharacterGroups
 
 private data class GroupTarget(
     val folderId: String,
@@ -258,29 +257,22 @@ internal fun buildVisibleHistorySiblingSnapshot(
 ): List<HistorySiblingSnapshot> =
     buildHistorySiblingSnapshot(parentFolderId, folders, chats.filterNot { it.isHidden })
 
-internal fun resolveBindingForCreate(
+/** The role card a new chat is made for; null leaves it to the active card, with its opening message. */
+internal fun resolveCardNameForCreate(
     historyDisplayMode: ChatHistoryDisplayMode,
-    activePrompt: ActivePrompt,
     activeCharacterCardName: String?
-): Pair<String?, String?> {
-    if (historyDisplayMode == ChatHistoryDisplayMode.BY_FOLDER) {
-        return when (val prompt = activePrompt) {
-            is ActivePrompt.CharacterGroup -> Pair(null, prompt.id)
-            is ActivePrompt.CharacterCard -> Pair(null, null)
-        }
-    }
-    return when (val prompt = activePrompt) {
-        is ActivePrompt.CharacterGroup -> Pair(null, prompt.id)
-        is ActivePrompt.CharacterCard -> Pair(activeCharacterCardName, null)
-    }
-}
+): String? =
+    activeCharacterCardName.takeIf { historyDisplayMode != ChatHistoryDisplayMode.BY_FOLDER }
+
+/** A role card (or none) that the edit dialog can bind a chat to. */
+private data class ChatBindingOption(val label: String, val characterCardName: String?)
 
 private sealed interface HistoryListItem {
     data class CharacterHeader(
         val key: String,
         val name: String,
         val characterCardName: String? = null,
-        val characterGroupId: String? = null
+        val isOldGroup: Boolean = false,
     ) : HistoryListItem
     data class Header(
         val key: String, 
@@ -711,14 +703,12 @@ fun ChatHistorySelector(
         modifier: Modifier = Modifier,
         onNewChat: (
             characterCardName: String?,
-            characterGroupId: String?,
             inheritGroupFromCurrent: Boolean,
         ) -> Unit,
         onCreateFolderWithInitialChat: (
             parentFolderId: String?,
             folderName: String,
             characterCardName: String?,
-            characterGroupId: String?,
             onResult: (Result<String>) -> Unit,
         ) -> Unit,
         onSelectChat: (String) -> Unit,
@@ -726,7 +716,7 @@ fun ChatHistorySelector(
         onUpdateChatTitle: (chatId: String, newTitle: String) -> Unit,
         onRegenerateChatTitle: (String) -> Unit,
         regeneratingTitleIds: Set<String>,
-        onUpdateChatBinding: (chatId: String, characterCardName: String?, characterGroupId: String?) -> Unit,
+        onUpdateChatBinding: (chatId: String, characterCardName: String?) -> Unit,
         chatHistories: List<ChatHistory>,
         orderingChatHistories: List<ChatHistory>,
         searchableChatHistories: List<ChatHistory>,
@@ -790,13 +780,10 @@ fun ChatHistorySelector(
     val renameGroupText = stringResource(R.string.rename_group)
     val chatHistoryManager = remember { ChatHistoryManager.getInstance(context) }
     val characterCardManager = remember { CharacterCardManager.getInstance(context) }
-    val characterGroupCardManager = remember { CharacterGroupCardManager.getInstance(context) }
     val coroutineScope = rememberCoroutineScope()
     val deleteAnimationDurationMs = 220L
     var deletingChatIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var availableCharacterCards by remember { mutableStateOf<List<CharacterCard>>(emptyList()) }
-    var availableCharacterGroups by remember { mutableStateOf<List<CharacterGroupCard>>(emptyList()) }
-    var resolvedGroupNameById by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     val folderChoiceLabels =
         remember(chatFolders) {
             val byId = chatFolders.associateBy { it.id }
@@ -1025,21 +1012,11 @@ fun ChatHistorySelector(
             availableCharacterCards = cards
         }
     }
-    LaunchedEffect(Unit) {
-        characterGroupCardManager.allCharacterGroupCardsFlow.collectLatest { groups ->
-            availableCharacterGroups = groups
-        }
-    }
-    val groupNameById = remember(availableCharacterGroups, resolvedGroupNameById) {
-        val fromList = availableCharacterGroups.associate { it.id to it.name }
-        fromList + resolvedGroupNameById
-    }
+    // Chats of the removed role groups are still listed under their group's name.
+    val oldGroupNameById by
+        remember { OldCharacterGroups.namesFlow(context) }.collectAsState(initial = emptyMap())
     val activeCharacterCardName = remember(activePrompt, availableCharacterCards) {
-        when (val prompt = activePrompt) {
-            is ActivePrompt.CharacterCard ->
-                availableCharacterCards.firstOrNull { it.id == prompt.id }?.name
-            is ActivePrompt.CharacterGroup -> null
-        }
+        availableCharacterCards.firstOrNull { it.id == activePrompt.id }?.name
     }
     val actualLazyListState = lazyListState ?: rememberLazyListState()
     val historyTimeContext = rememberCurrentLocalDateContext()
@@ -1170,32 +1147,16 @@ fun ChatHistorySelector(
             searchCandidateHistories
         }
     }
-    val groupIdsInFilteredHistories = remember(filteredHistories) {
-        filteredHistories
-            .mapNotNull { it.characterGroupId?.trim()?.takeIf { id -> id.isNotBlank() } }
-            .toSet()
-    }
-    LaunchedEffect(groupIdsInFilteredHistories, groupNameById) {
-        val missingIds = groupIdsInFilteredHistories.filter { groupNameById[it].isNullOrBlank() }
-        if (missingIds.isEmpty()) {
-            return@LaunchedEffect
-        }
-        val fetched = mutableMapOf<String, String>()
-        missingIds.forEach { groupId ->
-            val groupName = runCatching {
-                characterGroupCardManager.getCharacterGroupCard(groupId)?.name
-            }.getOrNull()?.takeIf { it.isNotBlank() }
-            if (!groupName.isNullOrBlank()) {
-                fetched[groupId] = groupName
-            }
-        }
-        if (fetched.isNotEmpty()) {
-            resolvedGroupNameById = resolvedGroupNameById + fetched
-        }
-    }
 
     val unboundCharacterText = stringResource(R.string.unbound_character_card)
-    val groupPrefix = stringResource(R.string.character_group_binding_prefix)
+    val oldGroupLabelFormat = stringResource(R.string.old_group_chat_named)
+    val oldGroupLabelById =
+        remember(oldGroupNameById, oldGroupLabelFormat) {
+            oldGroupNameById.mapValues { (_, name) -> oldGroupLabelFormat.format(name) }
+        }
+    val oldGroupChatText = stringResource(R.string.old_group_chat)
+    fun oldGroupLabel(characterGroupId: String): String =
+        oldGroupLabelById[characterGroupId] ?: oldGroupChatText
     val flatItems =
         remember(
             filteredHistories,
@@ -1204,8 +1165,8 @@ fun ChatHistorySelector(
             collapsedCharacters,
             selectedCategory,
             historyDisplayMode,
-            groupNameById,
-            groupPrefix,
+            oldGroupLabelById,
+            oldGroupChatText,
             unboundCharacterText,
             searchQuery,
             ungroupedText,
@@ -1262,25 +1223,18 @@ fun ChatHistorySelector(
                     val key: String,
                     val displayName: String,
                     val characterCardName: String?,
-                    val characterGroupId: String?,
+                    val isOldGroup: Boolean = false,
                 )
 
                 fun bindingBucket(history: ChatHistory): BindingBucket {
                     val characterGroupId =
                         history.characterGroupId?.trim()?.takeIf { it.isNotBlank() }
                     if (characterGroupId != null) {
-                        val groupName = groupNameById[characterGroupId]
                         return BindingBucket(
                             key = "binding:group:$characterGroupId",
-                            displayName =
-                                groupName?.takeIf { it.isNotBlank() }
-                                    ?.let { "$groupPrefix: $it" }
-                                    ?: context.getString(
-                                        R.string.missing_character_group_id,
-                                        characterGroupId,
-                                    ),
+                            displayName = oldGroupLabel(characterGroupId),
                             characterCardName = null,
-                            characterGroupId = characterGroupId,
+                            isOldGroup = true,
                         )
                     }
                     val characterCardName =
@@ -1290,14 +1244,12 @@ fun ChatHistorySelector(
                             key = "binding:card:$characterCardName",
                             displayName = characterCardName,
                             characterCardName = characterCardName,
-                            characterGroupId = null,
                         )
                     } else {
                         BindingBucket(
                             key = "binding:unbound",
                             displayName = unboundCharacterText,
                             characterCardName = null,
-                            characterGroupId = null,
                         )
                     }
                 }
@@ -1310,7 +1262,7 @@ fun ChatHistorySelector(
                                 key = bucket.key,
                                 name = bucket.displayName,
                                 characterCardName = bucket.characterCardName,
-                                characterGroupId = bucket.characterGroupId,
+                                isOldGroup = bucket.isOldGroup,
                             )
                         if (bucket.key in collapsedCharacters) {
                             listOf(header)
@@ -2968,64 +2920,22 @@ fun ChatHistorySelector(
     if (chatToEdit != null) {
         val editingChat = chatToEdit!!
         var newTitle by remember(editingChat) { mutableStateOf(editingChat.title) }
-        var selectedCharacterCardName by remember(editingChat) {
-            mutableStateOf(editingChat.characterCardName)
-        }
-        var selectedCharacterGroupId by remember(editingChat) {
-            mutableStateOf(editingChat.characterGroupId)
-        }
+        // Null until another binding is picked, so saving only the title leaves an old group chat as it is.
+        var pickedBinding by remember(editingChat) { mutableStateOf<ChatBindingOption?>(null) }
         var bindingMenuExpanded by remember { mutableStateOf(false) }
-        data class ChatBindingOption(
-            val label: String,
-            val characterCardName: String?,
-            val characterGroupId: String?
-        )
         val unboundLabel = stringResource(R.string.unbound_character_card)
         val bindingLabel = stringResource(R.string.bind_character_card)
         val bindingHint = stringResource(R.string.chat_binding_scope_hint)
-        val groupPrefix = stringResource(R.string.character_group_binding_prefix)
-        val bindingOptions = remember(availableCharacterCards, availableCharacterGroups, unboundLabel, groupPrefix) {
-            buildList {
-                add(ChatBindingOption(unboundLabel, null, null))
-                availableCharacterCards.forEach { card ->
-                    add(ChatBindingOption(card.name, card.name, null))
-                }
-                availableCharacterGroups.forEach { group ->
-                    add(ChatBindingOption("$groupPrefix: ${group.name}", null, group.id))
-                }
-            }
+        val bindingOptions = remember(availableCharacterCards, unboundLabel) {
+            listOf(ChatBindingOption(unboundLabel, null)) +
+                availableCharacterCards.map { ChatBindingOption(it.name, it.name) }
         }
-        val normalizedSelectedCharacterGroupId =
-            selectedCharacterGroupId?.trim()?.takeIf { it.isNotBlank() }
-        val missingCharacterGroupLabel =
-            stringResource(
-                R.string.missing_character_group_id,
-                normalizedSelectedCharacterGroupId ?: "",
-            )
-        val selectedBindingLabel = remember(
-            selectedCharacterCardName,
-            normalizedSelectedCharacterGroupId,
-            groupNameById,
-            unboundLabel,
-            groupPrefix,
-            missingCharacterGroupLabel,
-        ) {
-            when {
-                normalizedSelectedCharacterGroupId != null -> {
-                    val groupName =
-                        groupNameById[normalizedSelectedCharacterGroupId]?.takeIf {
-                            it.isNotBlank()
-                        }
-                    if (!groupName.isNullOrBlank()) {
-                        "$groupPrefix: $groupName"
-                    } else {
-                        missingCharacterGroupLabel
-                    }
-                }
-                !selectedCharacterCardName.isNullOrBlank() -> selectedCharacterCardName!!
-                else -> unboundLabel
-            }
-        }
+        val oldGroupId = editingChat.characterGroupId?.trim()?.takeIf { it.isNotBlank() }
+        val selectedBindingLabel =
+            pickedBinding?.label
+                ?: oldGroupId?.let(::oldGroupLabel)
+                ?: editingChat.characterCardName?.takeIf { it.isNotBlank() }
+                ?: unboundLabel
         val density = LocalDensity.current
         var bindingMenuWidth by remember { mutableStateOf(0.dp) }
         val dropdownClickSource = remember { MutableInteractionSource() }
@@ -3076,8 +2986,7 @@ fun ChatHistorySelector(
                                     DropdownMenuItem(
                                             text = { Text(option.label) },
                                             onClick = {
-                                                selectedCharacterCardName = option.characterCardName
-                                                selectedCharacterGroupId = option.characterGroupId
+                                                pickedBinding = option
                                                 bindingMenuExpanded = false
                                             }
                                     )
@@ -3097,16 +3006,11 @@ fun ChatHistorySelector(
                                 if (newTitle != editingChat.title) {
                                     onUpdateChatTitle(editingChat.id, newTitle)
                                 }
-                                if (
-                                    selectedCharacterCardName != editingChat.characterCardName ||
-                                    selectedCharacterGroupId != editingChat.characterGroupId
-                                ) {
-                                    onUpdateChatBinding(
-                                        editingChat.id,
-                                        selectedCharacterCardName,
-                                        selectedCharacterGroupId
-                                    )
-                                }
+                                pickedBinding
+                                    ?.takeIf {
+                                        oldGroupId != null || it.characterCardName != editingChat.characterCardName
+                                    }
+                                    ?.let { onUpdateChatBinding(editingChat.id, it.characterCardName) }
                                 chatToEdit = null
                             }
                     ) {
@@ -3357,18 +3261,10 @@ fun ChatHistorySelector(
                                         return@Button
                                     }
                                     isCreatingFolder = true
-                                    val (characterCardName, characterGroupId) =
-                                        resolveBindingForCreate(
-                                            historyDisplayMode = historyDisplayMode,
-                                            activePrompt = activePrompt,
-                                            activeCharacterCardName =
-                                                activeCharacterCardName,
-                                        )
                                     onCreateFolderWithInitialChat(
                                         newFolderParentId,
                                         normalizedGroupName,
-                                        characterCardName,
-                                        characterGroupId,
+                                        resolveCardNameForCreate(historyDisplayMode, activeCharacterCardName),
                                     ) { result ->
                                         result.onSuccess {
                                             newGroupName = ""
@@ -3488,14 +3384,8 @@ fun ChatHistorySelector(
                 }
             },
             onNewChat = { inheritGroupFromCurrent ->
-                val (characterCardName, characterGroupId) = resolveBindingForCreate(
-                    historyDisplayMode = historyDisplayMode,
-                    activePrompt = activePrompt,
-                    activeCharacterCardName = activeCharacterCardName
-                )
                 onNewChat(
-                    characterCardName,
-                    characterGroupId,
+                    resolveCardNameForCreate(historyDisplayMode, activeCharacterCardName),
                     inheritGroupFromCurrent,
                 )
             },
@@ -3590,38 +3480,15 @@ fun ChatHistorySelector(
                     when (item) {
                         is HistoryListItem.CharacterHeader -> {
                         val userPreferencesManager = remember { UserPreferencesManager.getInstance(context) }
-                        val groupId = item.characterGroupId?.trim()?.takeIf { it.isNotBlank() }
-                        val groupAvatarUri by remember(groupId) {
-                            groupId?.let { userPreferencesManager.getAiAvatarForCharacterGroupFlow(it) }
-                                ?: flowOf(null)
-                        }.collectAsState(initial = null)
-                        val groupFallbackMemberCardId = remember(groupId, availableCharacterGroups) {
-                            val group = if (groupId.isNullOrBlank()) null else {
-                                availableCharacterGroups.firstOrNull { it.id == groupId }
-                            }
-                            val sortedMembers = group?.members?.sortedBy { it.orderIndex }.orEmpty()
-                            sortedMembers.firstOrNull()?.characterCardId
-                        }
-                        val groupFallbackMemberAvatarUri by remember(groupFallbackMemberCardId) {
-                            groupFallbackMemberCardId?.let {
-                                userPreferencesManager.getAiAvatarForCharacterCardFlow(it)
-                            } ?: flowOf(null)
-                        }.collectAsState(initial = null)
                         val characterCardId = remember(item.characterCardName, availableCharacterCards) {
                             val cardName = item.characterCardName?.takeIf { it.isNotBlank() } ?: return@remember null
                             availableCharacterCards.firstOrNull { it.name == cardName }?.id
                         }
-                        val characterCardAvatarUri by remember(characterCardId) {
+                        val avatarUri by remember(characterCardId) {
                             characterCardId?.let { userPreferencesManager.getAiAvatarForCharacterCardFlow(it) }
                                 ?: flowOf(null)
                         }.collectAsState(initial = null)
-                        val avatarUri =
-                            if (!groupId.isNullOrBlank()) {
-                                groupAvatarUri ?: groupFallbackMemberAvatarUri
-                            } else {
-                                characterCardAvatarUri
-                            }
-                        
+
                         val isExpanded = !collapsedCharacters.contains(item.key)
                         val stateDescription = if (isExpanded) {
                             stringResource(R.string.expanded)
@@ -3683,7 +3550,7 @@ fun ChatHistorySelector(
                                         )
                                     } else {
                                         Icon(
-                                            imageVector = if (!groupId.isNullOrBlank()) Icons.Default.Groups else Icons.Default.Person,
+                                            imageVector = if (item.isOldGroup) Icons.Default.Groups else Icons.Default.Person,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier

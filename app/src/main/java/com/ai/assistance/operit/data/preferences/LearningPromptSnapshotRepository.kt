@@ -184,10 +184,10 @@ class LearningPromptSnapshotRepository private constructor(root: File, chatId: S
             val data = read()
             if (data.optString("_app_version") != appVersion) return@withLock null
             val systems = data.optJSONObject("_systems") ?: return@withLock null
-            // Lane: roleCard|proxyCard|promptFunctionType|groupHint.
+            // Lane: roleCard|proxyCard|promptFunctionType.
             fun isTextChat(lane: String) = lane.split('|').let {
                 (roleCardId == null || it.getOrNull(0) == roleCardId) &&
-                    it.getOrNull(1).isNullOrEmpty() && it.getOrNull(2) == "CHAT" && it.getOrNull(3) != "true"
+                    it.getOrNull(1).isNullOrEmpty() && it.getOrNull(2) == "CHAT"
             }
             val lanes = systems.keys().asSequence().toList()
             // With a role card given, only that card's text chat prompt counts.

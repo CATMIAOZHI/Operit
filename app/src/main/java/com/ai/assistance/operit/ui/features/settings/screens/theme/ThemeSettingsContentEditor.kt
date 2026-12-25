@@ -22,10 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.ai.assistance.operit.data.model.ActivePrompt
 import com.ai.assistance.operit.data.model.CharacterCard
-import com.ai.assistance.operit.data.model.CharacterGroupCard
 import com.ai.assistance.operit.data.preferences.ActivePromptManager
 import com.ai.assistance.operit.data.preferences.CharacterCardManager
-import com.ai.assistance.operit.data.preferences.CharacterGroupCardManager
 import com.ai.assistance.operit.data.preferences.DisplayPreferencesManager
 import com.ai.assistance.operit.data.preferences.UserPreferencesManager
 import com.ai.assistance.operit.ui.features.settings.components.SettingsSearchFocus
@@ -42,10 +40,8 @@ internal data class ThemeSettingsShared(
     val scope: CoroutineScope,
     val activePrompt: ActivePrompt,
     val activeCharacterCard: CharacterCard?,
-    val activeCharacterGroup: CharacterGroupCard?,
     val activeThemeTargetName: String?,
     val activeThemeTargetAvatarUri: String?,
-    val isGroupThemeTarget: Boolean,
     val saveThemeSettingsWithCharacterCard: SaveThemeSettingsAction,
 )
 
@@ -58,23 +54,13 @@ internal fun ThemeSettingsContent() {
     val displayPreferencesManager = remember { DisplayPreferencesManager.getInstance(context) }
     val scope = rememberCoroutineScope()
     val characterCardManager = remember { CharacterCardManager.getInstance(context) }
-    val characterGroupCardManager = remember { CharacterGroupCardManager.getInstance(context) }
     val activePromptManager = remember { ActivePromptManager.getInstance(context) }
 
     val activePrompt by activePromptManager.activePromptFlow.collectAsState(
         initial = ActivePrompt.CharacterCard(CharacterCardManager.DEFAULT_CHARACTER_CARD_ID),
     )
     val activeCharacterCard by remember(activePrompt) {
-        when (val prompt = activePrompt) {
-            is ActivePrompt.CharacterCard -> characterCardManager.getCharacterCardFlow(prompt.id)
-            is ActivePrompt.CharacterGroup -> flowOf(null)
-        }
-    }.collectAsState(initial = null)
-    val activeCharacterGroup by remember(activePrompt) {
-        when (val prompt = activePrompt) {
-            is ActivePrompt.CharacterGroup -> characterGroupCardManager.getCharacterGroupCardFlow(prompt.id)
-            is ActivePrompt.CharacterCard -> flowOf(null)
-        }
+        characterCardManager.getCharacterCardFlow(activePrompt.id)
     }.collectAsState(initial = null)
 
     ThemeSettingsContentEditor(
@@ -83,7 +69,6 @@ internal fun ThemeSettingsContent() {
         scope = scope,
         activePrompt = activePrompt,
         activeCharacterCard = activeCharacterCard,
-        activeCharacterGroup = activeCharacterGroup,
     )
 }
 
@@ -94,15 +79,10 @@ internal fun ThemeSettingsContentEditor(
     scope: CoroutineScope,
     activePrompt: ActivePrompt,
     activeCharacterCard: CharacterCard?,
-    activeCharacterGroup: CharacterGroupCard?,
 ) {
     val context = LocalContext.current
     val activeCardAvatarUri by remember(activeCharacterCard?.id) {
         activeCharacterCard?.id?.let { preferencesManager.getAiAvatarForCharacterCardFlow(it) }
-            ?: flowOf(null)
-    }.collectAsState(initial = null)
-    val activeGroupAvatarUri by remember(activeCharacterGroup?.id) {
-        activeCharacterGroup?.id?.let { preferencesManager.getAiAvatarForCharacterGroupFlow(it) }
             ?: flowOf(null)
     }.collectAsState(initial = null)
     val hasBackgroundImage by preferencesManager.useBackgroundImage.collectAsState(initial = false)
@@ -114,23 +94,13 @@ internal fun ThemeSettingsContentEditor(
     var selectedThemeTab by remember { mutableStateOf(searchTab ?: ThemeSettingsTab.BASIC) }
     var saveToast by remember { mutableStateOf<ThemeSettingsToast?>(null) }
     val scrollState = rememberScrollState()
-    val activeThemeTargetName = activeCharacterGroup?.name ?: activeCharacterCard?.name
-    val activeThemeTargetAvatarUri = activeGroupAvatarUri ?: activeCardAvatarUri
-    val isGroupThemeTarget = activePrompt is ActivePrompt.CharacterGroup
+    val activeThemeTargetName = activeCharacterCard?.name
+    val activeThemeTargetAvatarUri = activeCardAvatarUri
 
     fun saveThemeToActiveTarget() {
         scope.launch {
-            when (activePrompt) {
-                is ActivePrompt.CharacterGroup -> {
-                    activeCharacterGroup?.id?.let {
-                        preferencesManager.saveCurrentThemeToCharacterGroup(it)
-                    }
-                }
-                is ActivePrompt.CharacterCard -> {
-                    activeCharacterCard?.id?.let {
-                        preferencesManager.saveCurrentThemeToCharacterCard(it)
-                    }
-                }
+            activeCharacterCard?.id?.let {
+                preferencesManager.saveCurrentThemeToCharacterCard(it)
             }
         }
     }
@@ -149,10 +119,8 @@ internal fun ThemeSettingsContentEditor(
         scope = scope,
         activePrompt = activePrompt,
         activeCharacterCard = activeCharacterCard,
-        activeCharacterGroup = activeCharacterGroup,
         activeThemeTargetName = activeThemeTargetName,
         activeThemeTargetAvatarUri = activeThemeTargetAvatarUri,
-        isGroupThemeTarget = isGroupThemeTarget,
         saveThemeSettingsWithCharacterCard = ::saveThemeSettingsWithCharacterCard,
     )
 
@@ -202,11 +170,7 @@ internal fun ThemeSettingsContentEditor(
                     onReset = {
                         scope.launch {
                             preferencesManager.resetThemeSettings()
-                            if (isGroupThemeTarget) {
-                                activeCharacterGroup?.id?.let { preferencesManager.deleteCharacterGroupTheme(it) }
-                            } else {
-                                activeCharacterCard?.id?.let { preferencesManager.deleteCharacterCardTheme(it) }
-                            }
+                            activeCharacterCard?.id?.let { preferencesManager.deleteCharacterCardTheme(it) }
                             saveToast = ThemeSettingsToast(R.string.theme_reset_done)
                         }
                     },

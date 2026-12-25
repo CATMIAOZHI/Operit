@@ -324,7 +324,7 @@
     <string name="history_auto_switch_character">自动切换角色卡</string>
     <string name="history_auto_switch_character_desc">切换对话时自动匹配绑定的角色卡</string>
     <string name="history_auto_switch_chat">自动切换聊天</string>
-    <string name="history_auto_switch_chat_desc">切换角色卡或群组时自动进入对应的最新对话，没有则创建</string>
+    <string name="history_auto_switch_chat_desc">切换角色卡时自动进入对应的最新对话，没有则创建</string>
     
     <!-- Terminal Screen -->
     <string name="termux_not_installed">Termux 未安装</string>
@@ -2264,7 +2264,6 @@
     <string name="function_type_file_binding">文件绑定处理</string>
     <string name="function_type_ui_controller">UI控制器</string>
     <string name="function_type_translation">翻译功能</string>
-    <string name="function_type_role_response_planner">群组规划</string>
     <string name="function_type_permission_reviewer">权限审批</string>
     <string name="function_type_permission_risk_scorer">审核风险评分</string>
     <string name="function_type_image_recognition">图像识别</string>
@@ -2279,7 +2278,6 @@
     <string name="function_desc_file_binding">处理文件内容的智能绑定与混合，提供更精确的代码处理能力。建议使用快速的廉价模型如Gemini Flash，不建议使用DeepSeek R1</string>
     <string name="function_desc_ui_controller">用于UI界面的自动遍历与操作，对应的 UI 控制器模型仅在用户明确要求使用“智能体”控制时才会启用，例如可选择 autoglm 等专用模型。</string>
     <string name="function_desc_translation">提供多语言翻译功能，支持文本内容的语言转换。建议使用支持多语言的模型。</string>
-    <string name="function_desc_role_response_planner">用于在群组中动态决定本轮发言顺序与跳过策略，支持多轮讨论</string>
     <string name="function_desc_permission_reviewer">用于“自动审核”档位独立审查工具调用。审批代理不能执行被审核操作；失败、超时或无有效结果时，操作不执行，原因直接返回给 AI，不弹出人工审批。</string>
     <string name="function_desc_permission_risk_scorer">用于“自动审核”快速档的异步风险评分：派发工具时用一个轻量模型判断当前这组操作的风险高低。用便宜、响应快的模型就够。保持默认配置时跟随“权限审批”的模型。</string>
     <string name="function_desc_image_recognition">用于图像内容识别和分析，调用read_file工具读取图片时支持intent参数进行深度理解。建议使用支持视觉的多模态模型。</string>
@@ -3474,21 +3472,9 @@
     <string name="character_card_other_content_placeholder">角色背景、经历等...</string>
     <string name="character_card_tags">标签</string>
     <string name="character_card_no_custom_tags">没有可用标签。请在设置中创建。</string>
-    <string name="character_groups">群组</string>
-    <string name="character_group_binding_prefix">群组</string>
-    <string name="character_group_tab_placeholder">配置群组后，系统会自动规划本轮发言顺序，支持多轮讨论，角色可跳过本轮。</string>
-    <string name="character_group_empty_state">暂无群组</string>
-    <string name="character_group_member_count">成员：%1$d</string>
-    <string name="create_character_group">新建群组</string>
-    <string name="edit_character_group">编辑群组</string>
-    <string name="delete_character_group">删除群组</string>
-    <string name="delete_character_group_confirm">确定删除群组「%1$s」吗？</string>
-    <string name="role_response_planner_planning">正在规划群组发言顺序…</string>
-    <string name="role_response_planner_member_replying">正在生成「%1$s」的回复…</string>
-    <string name="role_response_planner_failed">群组规划失败</string>
-    <string name="group_members">成员列表</string>
-    <string name="group_add_member">添加成员</string>
-    <string name="group_member_empty_hint">请先添加至少一个角色卡成员</string>
+    <string name="old_group_chat">旧群聊</string>
+    <string name="old_group_chat_named">旧群聊：%1$s</string>
+    <string name="old_group_chats_not_counted">另有 %1$d 个旧群聊对话没有算进来，可以在下面批量整理。</string>
     <string name="character_card_advanced_options">高级选项</string>
     <string name="character_card_chat_model_binding">对话模型绑定</string>
     <string name="character_card_chat_model_follow_global">跟随全局</string>
@@ -3533,7 +3519,6 @@
     <string name="character_card_fullscreen_edit_placeholder">在此输入内容...</string>
     <string name="character_card_fullscreen_edit">大屏编辑</string>
     <string name="character_card_avatar">头像</string>
-    <string name="character_group_avatar">群聊头像</string>
     <string name="character_card_default_avatar">默认头像</string>
     <string name="character_card_reset">重置</string>
     <string name="character_card_add">添加</string>
@@ -4135,9 +4120,7 @@
     <string name="font_file_save_failed">字体文件保存失败</string>
     <string name="unsupported_font_format">不支持的文件格式，请选择 .ttf, .otf 或 .ttc 字体文件</string>
     <string name="current_character">当前角色: %1$s</string>
-    <string name="current_character_group">当前角色群聊: %1$s</string>
     <string name="theme_auto_bind_character_card">主题设置将自动绑定到此角色卡</string>
-    <string name="theme_auto_bind_character_group">主题设置将自动绑定到此角色群聊</string>
     <string name="enable_custom_font">启用自定义字体</string>
     <string name="use_system_or_custom_font">使用系统字体或自定义字体文件</string>
     <string name="font_type_label">字体类型</string>
@@ -4153,7 +4136,6 @@
     
     <!-- Chat History Batch -->
     <string name="no_available_character_cards_toast">暂无可用角色卡，请先创建一个角色卡</string>
-    <string name="no_available_character_groups_toast">暂无可用角色群聊，请先创建一个角色群聊</string>
     <string name="please_select_chats_first">请先选择聊天记录</string>
     <string name="chats_unbound_from_card">已移除 %1$d 条对话的角色卡绑定</string>
     <string name="chats_assigned_to_character">已将 %1$d 条对话归类到「%2$s」</string>
@@ -4169,7 +4151,7 @@
     <string name="no_chat_data_available">暂无聊天数据可供统计。</string>
     <string name="chats_and_messages_count">%1$d 个对话 · %2$d 条消息</string>
     <string name="click_to_assign_to_card">点击归类到现有角色卡</string>
-    <string name="search_by_title_group_card">按标题、分组、角色卡或角色群聊搜索</string>
+    <string name="search_by_title_group_card">按标题、分组、角色卡或旧群聊搜索</string>
     <string name="filter_chat_history">筛选聊天记录</string>
     <string name="no_chat_records_for_batch">暂无聊天记录，无法进行批量操作。</string>
     <string name="no_matching_chats_adjust_filter">没有匹配的聊天记录，请调整筛选条件。</string>
@@ -4178,22 +4160,14 @@
     <string name="assign_to_character_card_title">归类到角色卡</string>
     <string name="unbound_chats_select_card">共有 %1$d 条聊天记录未绑定角色卡。请选择要归类到的目标角色卡：</string>
     <string name="no_cards_create_first">暂无可用角色卡，请先创建一个角色卡。</string>
-    <string name="assign_to_character_group_title">归类到角色群聊</string>
-    <string name="unbound_chats_select_group">共有 %1$d 条聊天记录需要重新绑定角色群聊。请选择目标角色群聊：</string>
-    <string name="no_groups_create_first">暂无可用角色群聊，请先创建一个角色群聊。</string>
     <string name="assign_action">归类</string>
     <string name="select_all_current_list">全选</string>
     <string name="target_character_card_optional">目标角色卡（可选）</string>
     <string name="select_card_or_unbind">请选择一个角色卡或取消绑定</string>
     <string name="remove_character_card_binding">移除角色卡绑定</string>
     <string name="no_available_character_cards_dropdown">暂无可用角色卡</string>
-    <string name="target_character_group_optional">目标角色群聊（可选）</string>
-    <string name="select_group_or_unbind">请选择一个角色群聊或取消绑定</string>
-    <string name="remove_character_group_binding">移除角色群聊绑定</string>
-    <string name="no_available_character_groups_dropdown">暂无可用角色群聊</string>
     <string name="cancel_selection">取消选择</string>
     <string name="character_card_label">角色卡：%1$s</string>
-    <string name="character_group_label">角色群聊：%1$s</string>
     <string name="chat_records_label">聊天记录</string>
     <string name="group_label">分组：%1$s</string>
     <string name="unnamed_conversation">未命名对话</string>
@@ -4287,8 +4261,6 @@
     <string name="removed_character_card_binding">已移除 %1$d 条对话的角色卡绑定</string>
     <string name="assigned_chats_to_character_card">已将 %1$d 条对话归类到「%2$s」</string>
     <string name="assigned_chats_to_group">已将 %1$d 条对话分组到「%2$s」</string>
-    <string name="removed_character_group_binding">已移除 %1$d 条对话的角色群聊绑定</string>
-    <string name="assigned_chats_to_character_group">已将 %1$d 条对话归类到角色群聊「%2$s」</string>
     <string name="target_chat_folder_optional">目标对话文件夹（可选）</string>
     <string name="select_folder_or_ungrouped">选择文件夹或未分组</string>
     <string name="apply_chat_folder">应用对话文件夹</string>
@@ -4297,12 +4269,9 @@
     <string name="delete_failed">删除失败: %1$s</string>
     <string name="character_card_statistics">角色卡统计</string>
     <string name="character_card_statistics_subtitle">查看每个角色卡下的对话与消息数量</string>
-    <string name="character_group_statistics">角色群聊统计</string>
-    <string name="character_group_statistics_subtitle">查看每个角色群聊下的对话与消息数量</string>
     <string name="missing_card_entry_action_title">缺失角色卡条目</string>
     <string name="missing_card_entry_action_message">「%1$s」下共有 %2$d 条对话，请选择操作：</string>
     <string name="action_assign_to_card">归类到角色卡</string>
-    <string name="action_assign_to_group">归类到角色群聊</string>
     <string name="action_delete_residual_chats">删除残留对话</string>
     <string name="delete_residual_chats_confirmation">确定要删除「%1$s」下的 %2$d 条残留对话吗？\n\n已锁定的对话会被跳过，此操作不可撤销。</string>
     <string name="deleted_residual_chats_count">已删除 %1$d 条残留对话</string>
@@ -4313,19 +4282,11 @@
       <string name="subagent_model_fallback_transcript_note">[系统提示] 此 Subagent 配置的模型在重试后仍因欠费、额度、账号或模型不可用而失败。现已切换到主 Agent 本回合使用的模型。请根据已有对话继续完成原任务，不要重复已经完成并可能产生副作用的工具操作。</string>
       <string name="subagent_search_parent_label">Subagent · 来自“%1$s”</string>
     <string name="click_to_manage_missing_card">点击处理缺失角色卡条目</string>
-    <string name="missing_group_entry_action_title">缺失角色群聊条目</string>
-    <string name="missing_group_entry_action_message">「%1$s」下共有 %2$d 条对话，请选择操作：</string>
-    <string name="click_to_manage_missing_group">点击处理缺失角色群聊条目</string>
-    <string name="missing_character_group_id">缺失角色群聊（%1$s）</string>
-    <string name="unbound_character_group">未绑定角色群聊</string>
-    <string name="please_select_a_character_group">请选择一个角色群聊</string>
-    <string name="assigned_to_character_group">已归类到角色群聊「%1$s」</string>
     <string name="character_fallback">角</string>
     <string name="selected_chats_count">已选择 %1$d / %2$d 条</string>
     <string name="apply_changes">应用更改</string>
     <string name="apply_group">应用分组</string>
     <string name="apply_character_card">应用角色卡</string>
-    <string name="apply_character_group">应用角色群聊</string>
     <string name="delete_selected_chats">删除选中的聊天记录 (%1$d)</string>
     <string name="delete_selected_chats_confirmation">确定要删除选中的 %1$d 条聊天记录吗？\n\n已锁定的对话会被跳过，此操作不可撤销。</string>
     <string name="deleted_selected_chats_count">已删除 %1$d 条聊天记录</string>
@@ -5712,7 +5673,6 @@
     <string name="admin_shell_requires_permission">需要root权限或adb权限</string>
     <string name="default_option">默认</string>
     <string name="character_card_single_char">单字符</string>
-    <string name="character_group_single_char">群</string>
     <string name="advanced_import_key">导入密钥</string>
     <string name="model_custom_params">自定义参数</string>
     <string name="mcp_merge_config">合并配置</string>

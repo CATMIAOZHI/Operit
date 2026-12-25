@@ -219,20 +219,7 @@ fun PersonaCardGenerationScreen(
             val cards = characterCardManager.getAllCharacterCards()
             val tags = tagManager.getAllTags()
 
-            val currentPrompt = activePromptManager.getActivePrompt()
-            var currentId = when (currentPrompt) {
-                is ActivePrompt.CharacterCard -> currentPrompt.id
-                is ActivePrompt.CharacterGroup -> null
-            }
-
-            // 如果没有活跃角色卡，则使用第一张卡
-            if (currentId == null && cards.isNotEmpty()) {
-                val firstCardId = cards.first().id
-                activePromptManager.setActivePrompt(ActivePrompt.CharacterCard(firstCardId))
-                currentId = firstCardId
-            }
-
-            Triple(cards, tags, currentId ?: "")
+            Triple(cards, tags, activePromptManager.getActivePrompt().id)
         }
 
         withContext(Dispatchers.Main) {
@@ -303,20 +290,8 @@ fun PersonaCardGenerationScreen(
             val result = withContext(Dispatchers.IO) {
                 characterCardManager.initializeIfNeeded()
                 val cards = characterCardManager.getAllCharacterCards()
-                val currentPrompt = activePromptManager.getActivePrompt()
-                var id = when (currentPrompt) {
-                    is ActivePrompt.CharacterCard -> currentPrompt.id
-                    is ActivePrompt.CharacterGroup -> null
-                }
-
-                // 如果没有活跃角色卡，则使用第一张卡
-                if (id == null && cards.isNotEmpty()) {
-                    val firstCardId = cards.first().id
-                    activePromptManager.setActivePrompt(ActivePrompt.CharacterCard(firstCardId))
-                    id = firstCardId
-                }
-
-                Triple(cards, id ?: "", characterCardManager.getCharacterCard(id ?: ""))
+                val id = activePromptManager.getActivePrompt().id
+                Triple(cards, id, characterCardManager.getCharacterCard(id))
             }
 
             withContext(Dispatchers.Main) {

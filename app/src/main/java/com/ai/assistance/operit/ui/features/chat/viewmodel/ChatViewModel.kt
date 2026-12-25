@@ -97,7 +97,6 @@ import com.ai.assistance.operit.services.core.submitEditedQuestion
 import com.ai.assistance.operit.services.ChatServiceUiBridge
 import com.ai.assistance.operit.services.EmptyChatServiceUiBridge
 import com.ai.assistance.operit.ui.features.chat.util.MessageImageGenerator
-import com.ai.assistance.operit.ui.features.chat.components.CharacterSelectorTarget
 import com.ai.assistance.operit.ui.features.chat.components.style.input.common.PendingQueueMessageItem
 enum class ChatHistoryDisplayMode {
     BY_CHARACTER_CARD,
@@ -292,7 +291,7 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         val chatId = currentChatId.value ?: return null
         if (displayedChatId.value != chatId || chatId in activeStreamingChatIds.value) return null
         val metadata = chatHistories.value.firstOrNull { it.id == chatId } ?: return null
-        if (metadata.chatKind == ChatKind.SUBAGENT.name || metadata.characterGroupId != null || metadata.isHidden) return null
+        if (metadata.chatKind == ChatKind.SUBAGENT.name || metadata.isHidden) return null
         val snapshot = messageProcessingDelegate.composerPredictionSnapshots.value[chatId] ?: return null
         val last = chatHistory.value.lastOrNull() ?: return null
         if (last.sender != "ai" || last.timestamp.toString() != snapshot.sourceMessageId || last.contentStream != null) return null
@@ -1045,13 +1044,11 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     // 聊天历史相关方法
     fun createNewChat(
         characterCardName: String? = null,
-        characterGroupId: String? = null,
         inheritGroupFromCurrent: Boolean = true,
     ) {
         invalidateCurrentComposerPrediction()
         chatHistoryDelegate.createNewChat(
             characterCardName = characterCardName,
-            characterGroupId = characterGroupId,
             inheritGroupFromCurrent = inheritGroupFromCurrent,
         )
     }
@@ -1060,14 +1057,12 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         parentFolderId: String?,
         folderName: String,
         characterCardName: String?,
-        characterGroupId: String?,
         onResult: (Result<String>) -> Unit,
     ) {
         chatHistoryDelegate.createFolderWithInitialChat(
             parentFolderId = parentFolderId,
             folderName = folderName,
             characterCardName = characterCardName,
-            characterGroupId = characterGroupId,
             onResult = onResult,
         )
     }
@@ -1080,7 +1075,7 @@ class ChatViewModel(private val context: Context) : ViewModel() {
 
         if (_autoSwitchCharacterCard.value) {
             viewModelScope.launch {
-                autoSwitchCharacterTargetForChat(chatId)
+                autoSwitchCharacterForChat(chatId)
             }
         }
     }
@@ -1158,63 +1153,36 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         chatHistoryDelegate.showChatHistorySelector(show)
     }
 
-    fun switchActiveCharacterTarget(target: CharacterSelectorTarget) {
+    fun switchActiveCharacter(characterCardId: String) {
         invalidateCurrentComposerPrediction()
         viewModelScope.launch {
-            when (target) {
-                is CharacterSelectorTarget.CharacterCardTarget -> {
-                    activePromptManager.setActivePrompt(ActivePrompt.CharacterCard(target.id))
-                }
-                is CharacterSelectorTarget.CharacterGroupTarget -> {
-                    activePromptManager.setActivePrompt(ActivePrompt.CharacterGroup(target.id))
-                }
-            }
+            activePromptManager.setActivePrompt(ActivePrompt.CharacterCard(characterCardId))
 
             if (_autoSwitchChatOnCharacterSelect.value) {
-                autoSwitchChatForCharacterTarget(target)
+                autoSwitchChatForCharacter(characterCardId)
             }
         }
     }
 
-    private suspend fun autoSwitchCharacterTargetForChat(chatId: String) {
+    private suspend fun autoSwitchCharacterForChat(chatId: String) {
         val targetHistory = chatHistories.value.firstOrNull { it.id == chatId } ?: return
+        // An old group chat is bound to no card, so opening it keeps the active one.
+        if (!targetHistory.characterGroupId.isNullOrBlank()) return
         runCatching {
-            activePromptManager.activateForChatBinding(
-                characterCardName = targetHistory.characterCardName,
-                characterGroupId = targetHistory.characterGroupId
-            )
+            activePromptManager.activateForChatBinding(targetHistory.characterCardName)
         }.onFailure { throwable ->
             AppLogger.w(TAG, "Auto switch character target failed: ${throwable.message}")
         }
     }
 
-    private suspend fun autoSwitchChatForCharacterTarget(target: CharacterSelectorTarget) {
+    private suspend fun autoSwitchChatForCharacter(characterCardId: String) {
         runCatching {
-            when (target) {
-                is CharacterSelectorTarget.CharacterCardTarget -> {
-                    val targetCard = characterCardManager.getCharacterCard(target.id)
-                    val latestChat = findLatestChatForCharacterCard(targetCard)
-                    if (latestChat != null) {
-                        switchChat(latestChat.id)
-                    } else {
-                        chatHistoryDelegate.createNewChat(characterCardId = target.id)
-                    }
-                }
-                is CharacterSelectorTarget.CharacterGroupTarget -> {
-                    val targetGroupId = target.id.trim()
-                    val latestChat =
-                        chatHistories.value
-                            .asSequence()
-                            .filter { history ->
-                                history.characterGroupId?.trim() == targetGroupId
-                            }
-                            .maxByOrNull { it.updatedAt }
-                    if (latestChat != null) {
-                        switchChat(latestChat.id)
-                    } else {
-                        chatHistoryDelegate.createNewChat(characterGroupId = targetGroupId)
-                    }
-                }
+            val targetCard = characterCardManager.getCharacterCard(characterCardId)
+            val latestChat = findLatestChatForCharacterCard(targetCard)
+            if (latestChat != null) {
+                switchChat(latestChat.id)
+            } else {
+                chatHistoryDelegate.createNewChat(characterCardId = characterCardId)
             }
         }.onFailure { throwable ->
             AppLogger.w(TAG, "Auto switch chat for character target failed: ${throwable.message}")
@@ -1307,9 +1275,9 @@ class ChatViewModel(private val context: Context) : ViewModel() {
                     return@launch
                 }
 
-                // 检查是否是群聊
+                // 旧群聊的历史里有多个角色，总结要保留角色名
                 val currentChat = chatHistoryDelegate.chatHistories.value.firstOrNull { it.id == currentChatId }
-                val isGroupChat = currentChat?.characterGroupId != null
+                val isGroupChat = !currentChat?.characterGroupId.isNullOrBlank()
                 val summaryConfig = messageCoordinationDelegate.readSummaryConfig(currentChatId)
 
                 val summaryMessage = AIMessageManager.summarizeMemory(
@@ -3251,20 +3219,6 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     /** 更新指定聊天绑定的角色卡 */
     fun updateChatCharacterCardBinding(chatId: String, characterCardName: String?) {
         chatHistoryDelegate.updateChatCharacterCard(chatId, characterCardName)
-    }
-
-    /** 更新指定聊天绑定的群组角色卡 */
-    fun updateChatCharacterGroupBinding(chatId: String, characterGroupId: String?) {
-        chatHistoryDelegate.updateChatCharacterGroup(chatId, characterGroupId)
-    }
-
-    /** 同时更新指定聊天绑定的角色卡与群组 */
-    fun updateChatCharacterBinding(
-        chatId: String,
-        characterCardName: String?,
-        characterGroupId: String?
-    ) {
-        chatHistoryDelegate.updateChatCharacterBinding(chatId, characterCardName, characterGroupId)
     }
 
     /** 初始化语音服务 */

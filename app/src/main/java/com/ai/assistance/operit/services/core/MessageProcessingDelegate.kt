@@ -130,9 +130,7 @@ class MessageProcessingDelegate(
         private val isTurnCancellationRequested: (String) -> Boolean,
         private val onTokenLimitExceeded: suspend (
             chatId: String?,
-            roleCardId: String?,
-            isGroupOrchestrationTurn: Boolean,
-            groupParticipantNamesText: String?
+            roleCardId: String?
         ) -> Unit,
         /** Compacts a chat inside a running turn; null where the chat is compacted by stopping the turn. */
         private val turnCompactorFor: (chatId: String, turnStartTimestamp: Long) -> com.ai.assistance.operit.api.chat.compaction.TurnCompactor? =
@@ -477,37 +475,6 @@ class MessageProcessingDelegate(
 
     fun setInputProcessingStateForChat(chatId: String, state: EnhancedInputProcessingState) {
         setChatInputProcessingState(chatId, state)
-    }
-
-    suspend fun buildUserMessageContentForGroupOrchestration(
-        messageText: String,
-        attachments: List<AttachmentInfo>,
-        workspacePath: String?,
-        workspaceEnv: String?,
-        replyToMessage: ChatMessage?,
-        multimodalCapabilities: ModelMultimodalCapabilities,
-        chatId: String? = null
-    ): String = withContext(Dispatchers.IO) {
-        val totalStartTime = messageTimingNow()
-
-        val finalMessageContent = AIMessageManager.buildUserMessageContent(
-            context = context,
-            messageText = messageText,
-            attachments = attachments,
-            workspacePath = workspacePath,
-            workspaceEnv = workspaceEnv,
-            replyToMessage = replyToMessage,
-            enableDirectAudioProcessing = multimodalCapabilities.audio,
-            enableDirectVideoProcessing = multimodalCapabilities.video,
-            chatId = chatId
-        )
-        logMessageTiming(
-            stage = "delegate.groupOrchestration.buildUserMessageContent",
-            startTimeMs = totalStartTime,
-            details =
-                "attachments=${attachments.size}, capabilities=$multimodalCapabilities, finalLength=${finalMessageContent.length}"
-        )
-        finalMessageContent
     }
 
     /** A user message's content and the model it was built for; it goes to that model. */
@@ -1009,9 +976,6 @@ class MessageProcessingDelegate(
             chatModelConfigIdOverride: String? = null,
             chatModelIndexOverride: Int? = null,
             memorySpaceIdOverride: String? = null,
-            suppressUserMessageInHistory: Boolean = false,
-            isGroupOrchestrationTurn: Boolean = false,
-            groupParticipantNamesText: String? = null,
             turnOptions: ChatTurnOptions = ChatTurnOptions()
     ): Boolean {
         val rawMessageText = messageTextOverride ?: _userMessage.value.text
@@ -1026,8 +990,7 @@ class MessageProcessingDelegate(
                 )
             }
         }
-        // 群组编排模式下，允许空消息（后续成员不需要用户消息）
-        if (rawMessageText.isBlank() && attachments.isEmpty() && !isAutoContinuation && !isGroupOrchestrationTurn) {
+        if (rawMessageText.isBlank() && attachments.isEmpty() && !isAutoContinuation) {
             AppLogger.d(
                 TAG,
                 "sendUserMessage忽略: 空消息且无附件, chatId=$chatId, autoContinuation=$isAutoContinuation"
@@ -1048,7 +1011,7 @@ class MessageProcessingDelegate(
         if (!admitted) {
             AppLogger.w(
                 TAG,
-                "sendUserMessage忽略: chat正在处理中, chatId=$chatId, roleCardId=$roleCardId, override=${!messageTextOverride.isNullOrBlank()}, suppressUserMessageInHistory=$suppressUserMessageInHistory"
+                "sendUserMessage忽略: chat正在处理中, chatId=$chatId, roleCardId=$roleCardId, override=${!messageTextOverride.isNullOrBlank()}"
             )
             rejectRegisteredTurn("Chat is already processing another turn")
             return false
@@ -1110,9 +1073,6 @@ class MessageProcessingDelegate(
                 chatModelConfigIdOverride = chatModelConfigIdOverride,
                 chatModelIndexOverride = chatModelIndexOverride,
                 memorySpaceIdOverride = memorySpaceIdOverride,
-                suppressUserMessageInHistory = suppressUserMessageInHistory,
-                isGroupOrchestrationTurn = isGroupOrchestrationTurn,
-                groupParticipantNamesText = groupParticipantNamesText,
                 turnOptions = turnOptions,
                 chatRuntime = chatRuntime,
                 composerPredictionGeneration = composerPredictionGeneration,
@@ -1218,9 +1178,6 @@ class MessageProcessingDelegate(
         val chatModelConfigIdOverride: String?,
         val chatModelIndexOverride: Int?,
         val memorySpaceIdOverride: String?,
-        val suppressUserMessageInHistory: Boolean,
-        val isGroupOrchestrationTurn: Boolean,
-        val groupParticipantNamesText: String?,
         val turnOptions: ChatTurnOptions,
         val chatRuntime: ChatRuntime,
         val composerPredictionGeneration: String,
@@ -1341,14 +1298,9 @@ class MessageProcessingDelegate(
         )
 
         // 自动继续且原本消息为空时，不添加到聊天历史（虽然会发送"继续"给AI）
-        // 群组编排模式下，空消息也不添加到聊天历史
         val shouldAddUserMessageToChat =
             effectivePersistTurn &&
-            !suppressUserMessageInHistory &&
             !(isAutoContinuation &&
-                    originalMessageText.isBlank() &&
-                    attachments.isEmpty()) &&
-            !(isGroupOrchestrationTurn &&
                     originalMessageText.isBlank() &&
                     attachments.isEmpty())
         val userMessageTimestamp = turnOptions.userMessageTimestamp ?: ChatMessageTimestampAllocator.next()
@@ -1511,8 +1463,6 @@ class MessageProcessingDelegate(
                     roleCardId = effectiveRoleCardId,
                     currentRoleName = currentRoleName,
                     splitHistoryByRole = true,
-                    groupOrchestrationMode = isGroupOrchestrationTurn,
-                    groupParticipantNamesText = groupParticipantNamesText,
                     chatModelConfigIdOverride = chatModelConfigIdOverride,
                     chatModelIndexOverride = chatModelIndexOverride,
                     memorySpaceIdOverride = memorySpaceIdOverride,
@@ -1526,10 +1476,10 @@ class MessageProcessingDelegate(
         val loadChatHistoryStartTime = messageTimingNow()
         // A message sent again is sent once: its old copy is already gone, kept out here too.
         // A subagent's turn sends only what follows its checkpoint (filtered again below), so the
-        // rows the checkpoint replaced are not read at all. A group turn keeps its own filtering.
+        // rows the checkpoint replaced are not read at all.
         val chatHistory = getRuntimeChatHistory(
             activeChatId,
-            turnOptions.collaborationHistoryCutoff.takeUnless { isGroupOrchestrationTurn },
+            turnOptions.collaborationHistoryCutoff,
         ).let { history ->
             turnOptions.resendsMessageTimestamp?.let { old -> history.filterNot { it.timestamp == old } }
                 ?: history
@@ -1560,29 +1510,13 @@ class MessageProcessingDelegate(
             ) tokenUsageThreshold else Double.MAX_VALUE
         val effectiveOnTokenLimitExceeded = if (effectiveEnableSummary) {
             suspend {
-                onTokenLimitExceeded(
-                    activeChatId,
-                    effectiveRoleCardId,
-                    isGroupOrchestrationTurn,
-                    groupParticipantNamesText
-                )
+                onTokenLimitExceeded(activeChatId, effectiveRoleCardId)
             }
         } else {
             null
         }
 
         // 2. 使用 AIMessageManager 发送消息
-        // 群组编排模式下，只有当消息内容不为空时才添加 [From user] 前缀
-        val requestMessageContent =
-            if (isGroupOrchestrationTurn &&
-                finalMessageContent.trimStart().isNotEmpty() &&
-                !finalMessageContent.trimStart().startsWith("[From user]")
-            ) {
-                "[From user]\n$finalMessageContent"
-            } else {
-                finalMessageContent
-            }
-
         requestSentAt = System.currentTimeMillis()
         requestStartElapsed = messageTimingNow()
         chatRuntime.requestSentAt = requestSentAt
@@ -1609,18 +1543,10 @@ class MessageProcessingDelegate(
             AIMessageManager.sendMessage(
             enhancedAiService = service,
             chatId = activeChatId,
-            messageContent = requestMessageContent,
-            // 仅在群组编排中去掉当前用户消息，避免重复拼接。
-            chatHistory = if (isGroupOrchestrationTurn && (userMessageAdded || prebuiltUserMessage != null)) {
-                // The orchestrator already persisted this turn. Remove only that message;
-                // concurrent history updates may have appended other messages after it.
-                val sentTimestamp = prebuiltUserMessage?.timestamp ?: userMessage.timestamp
-                chatHistory.filterNot { it.sender == "user" && it.timestamp == sentTimestamp }
-            } else {
-                turnOptions.collaborationHistoryCutoff?.let { cutoff ->
-                    chatHistory.filter { it.timestamp > cutoff }
-                } ?: chatHistory
-            },
+            messageContent = finalMessageContent,
+            chatHistory = turnOptions.collaborationHistoryCutoff?.let { cutoff ->
+                chatHistory.filter { it.timestamp > cutoff }
+            } ?: chatHistory,
             workspacePath = workspacePath,
             workspaceEnv = workspaceEnv,
             promptFunctionType = promptFunctionType,
@@ -1639,7 +1565,7 @@ class MessageProcessingDelegate(
             // chat and the next wake-up starts from it instead of the whole history.
             turnCompactor = if ((effectiveOnTokenLimitExceeded != null || turnInPlaceCompactionChatId == activeChatId) &&
                 activeChatId != null &&
-                !isGroupOrchestrationTurn && !turnOptions.isCollaborationAgent
+                !turnOptions.isCollaborationAgent
             ) {
                 turnCompactorFor(activeChatId, if (userMessageAdded) userMessage.timestamp else aiMessageTimestamp)
             } else {
@@ -1652,8 +1578,6 @@ class MessageProcessingDelegate(
             // An Orbit chat has one companion whose name can change; every reply in it is its own,
             // so replies signed with an earlier name must not be read back as someone else's.
             splitHistoryByRole = orbitOfChat == null,
-            groupOrchestrationMode = isGroupOrchestrationTurn,
-            groupParticipantNamesText = groupParticipantNamesText,
             proxySenderName = proxySenderNameOverride,
             onToolInvocation = { toolName ->
                 recordCurrentTurnToolInvocation(chatId, toolName)
@@ -1732,7 +1656,7 @@ class MessageProcessingDelegate(
         logMessageTiming(
             stage = "delegate.prepareResponseStream",
             startTimeMs = prepareResponseStreamStartTime,
-            details = "chatId=$activeChatId, requestLength=${requestMessageContent.length}, history=${chatHistory.size}"
+            details = "chatId=$activeChatId, requestLength=${finalMessageContent.length}, history=${chatHistory.size}"
         )
 
         // AIMessageManager 已返回可重放的共享流，这里直接复用，避免在 viewModelScope 上再包一层。
@@ -1786,7 +1710,7 @@ class MessageProcessingDelegate(
             )
         }
         chatRuntime.canSteer = effectivePersistTurn &&
-            (!turnOptions.isSubTask || turnOptions.isCollaborationAgent) && !isGroupOrchestrationTurn
+            (!turnOptions.isSubTask || turnOptions.isCollaborationAgent)
         if (chatRuntime.canSteer) {
             com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator
                 .getInstance(context).deliverPending(chatId)
@@ -2302,7 +2226,7 @@ class MessageProcessingDelegate(
                     if (compactionSnapshot != null && chatId != null && compactionGeneration != null &&
                         finalInputStateAfterSend is com.ai.assistance.operit.data.model.InputProcessingState.Completed &&
                         turnOptions.persistTurn && !turnOptions.isSubTask &&
-                        !turnOptions.isCollaborationAgent && !isGroupOrchestrationTurn
+                        !turnOptions.isCollaborationAgent
                     ) {
                         com.ai.assistance.operit.api.chat.compaction.CompactionSnapshots.put(
                             chatId, compactionSnapshot, assistantMessageTimestampForTurn ?: Long.MAX_VALUE,
@@ -2323,8 +2247,8 @@ class MessageProcessingDelegate(
                     turnOptions
                 )
                 try {
-                    // Persistence and all tool rounds have settled. Group orchestration and
-                    // internal/delivered turns do not represent a completed owner conversation.
+                    // Persistence and all tool rounds have settled. Internal and delivered turns
+                    // do not represent a completed owner conversation.
                     val prediction = assistantMessageTimestampForTurn?.toString()?.let(service::takeComposerPredictionSnapshot)
                         ?.let { snapshot ->
                             getLatestChatMessage(chatId)?.takeIf {
@@ -2334,7 +2258,7 @@ class MessageProcessingDelegate(
                         }
                     if (prediction != null && composerPredictionGenerations[chatId] == composerPredictionGeneration &&
                         com.ai.assistance.operit.api.chat.prediction.isComposerPredictionCompletion(
-                            finalInputStateAfterSend, turnOptions, isGroupOrchestrationTurn,
+                            finalInputStateAfterSend, turnOptions,
                         )
                     ) {
                         _composerPredictionSnapshots.update {
@@ -2405,8 +2329,6 @@ class MessageProcessingDelegate(
         chatModelConfigIdOverride: String?,
         chatModelIndexOverride: Int?,
         memorySpaceIdOverride: String?,
-        groupOrchestrationMode: Boolean,
-        groupParticipantNamesText: String?,
         onVariantPreviewStarted: suspend (ChatMessage) -> Unit,
         onVariantReady: suspend (ChatMessage) -> Unit,
     ) {
@@ -2485,21 +2407,11 @@ class MessageProcessingDelegate(
             var firstResponseElapsed: Long? = null
             val requestSentAt = System.currentTimeMillis()
             val requestStartElapsed = messageTimingNow()
-            val effectiveRequestMessageContent =
-                if (groupOrchestrationMode &&
-                    requestMessageContent.trimStart().isNotEmpty() &&
-                    !requestMessageContent.trimStart().startsWith("[From user]")
-                ) {
-                    "[From user]\n$requestMessageContent"
-                } else {
-                    requestMessageContent
-                }
-
             val responseStream =
                 AIMessageManager.sendMessage(
                     enhancedAiService = service,
                     chatId = chatId,
-                    messageContent = effectiveRequestMessageContent,
+                    messageContent = requestMessageContent,
                     chatHistory = requestHistory,
                     workspacePath = workspacePath,
                     workspaceEnv = workspaceEnv,
@@ -2513,8 +2425,6 @@ class MessageProcessingDelegate(
                     roleCardId = roleCardId,
                     currentRoleName = currentRoleName,
                     splitHistoryByRole = true,
-                    groupOrchestrationMode = groupOrchestrationMode,
-                    groupParticipantNamesText = groupParticipantNamesText,
                     onToolInvocation = { toolName ->
                         recordCurrentTurnToolInvocation(chatId, toolName)
                     },
@@ -2655,7 +2565,7 @@ class MessageProcessingDelegate(
             // the whole request from staying on this chat's service for the life of the app.
             serviceForTerminalCleanup?.takeCompactionSnapshot(targetMessageTimestamp.toString())
             if (prediction != null && exceptionToPropagate == null &&
-                terminalState is EnhancedInputProcessingState.Completed && !groupOrchestrationMode
+                terminalState is EnhancedInputProcessingState.Completed
             ) {
                 _composerPredictionSnapshots.update {
                     if (composerPredictionGenerations[chatId] == composerPredictionGeneration)
@@ -2694,7 +2604,7 @@ class MessageProcessingDelegate(
         )
         onTurnComplete(activeChatId, service, nextWindowSize, turnOptions)
         if (chatId != null && com.ai.assistance.operit.api.chat.prediction.isComposerPredictionCompletion(
-                EnhancedInputProcessingState.Completed, turnOptions, groupOrchestration = false)
+                EnhancedInputProcessingState.Completed, turnOptions)
         ) {
             com.ai.assistance.operit.data.updates.AppUpdateOffer.onUserTurnCompleted(context, chatId)
         }

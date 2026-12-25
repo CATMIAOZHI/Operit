@@ -29,7 +29,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
-import com.ai.assistance.operit.data.model.ActivePrompt
 import com.ai.assistance.operit.data.preferences.ActivePromptManager
 import com.ai.assistance.operit.data.preferences.UserPreferencesManager
 import com.ai.assistance.operit.ui.features.settings.components.SettingsDialogStyle
@@ -72,11 +71,7 @@ internal fun OrbitTextSettingsPage(onBack: () -> Unit) {
     val save: (suspend () -> Unit) -> Unit = { action ->
         scope.launch {
             action()
-            when (val prompt = activePrompts.getActivePrompt()) {
-                is ActivePrompt.CharacterGroup -> preferences.saveCurrentThemeToCharacterGroup(prompt.id)
-                is ActivePrompt.CharacterCard -> preferences.saveCurrentThemeToCharacterCard(prompt.id)
-                else -> Unit
-            }
+            preferences.saveCurrentThemeToCharacterCard(activePrompts.getActivePrompt().id)
         }
     }
 

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   CheckIcon,
-  GroupIcon,
   PersonIcon,
   SortIcon
 } from '../util/chatIcons';
@@ -9,7 +8,6 @@ import type {
   WebActivePromptSnapshot,
   WebActivePromptTarget,
   WebCharacterCardSelectorItem,
-  WebCharacterGroupSelectorItem,
   WebCharacterSelectorResponse
 } from '../util/chatTypes';
 
@@ -50,11 +48,9 @@ function sortCards(
 
 function SelectorAvatar({
   avatarUrl,
-  fallback,
   label
 }: {
   avatarUrl?: string | null;
-  fallback: 'group' | 'card';
   label: string;
 }) {
   if (avatarUrl) {
@@ -67,7 +63,7 @@ function SelectorAvatar({
 
   return (
     <span className="character-selector-avatar is-fallback">
-      {fallback === 'group' ? <GroupIcon size={18} /> : <PersonIcon size={18} />}
+      <PersonIcon size={18} />
     </span>
   );
 }
@@ -87,35 +83,10 @@ function CharacterCardRow({
       onClick={onClick}
       type="button"
     >
-      <SelectorAvatar avatarUrl={card.avatar_url} fallback="card" label={card.name} />
+      <SelectorAvatar avatarUrl={card.avatar_url} label={card.name} />
       <span className="character-selector-item-copy">
         <strong>{card.name}</strong>
         {card.description ? <small>{card.description}</small> : null}
-      </span>
-      {selected ? <CheckIcon size={16} /> : null}
-    </button>
-  );
-}
-
-function CharacterGroupRow({
-  group,
-  selected,
-  onClick
-}: {
-  group: WebCharacterGroupSelectorItem;
-  selected: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      className={`character-selector-item ${selected ? 'is-selected' : ''}`}
-      onClick={onClick}
-      type="button"
-    >
-      <SelectorAvatar avatarUrl={group.avatar_url} fallback="group" label={group.name} />
-      <span className="character-selector-item-copy">
-        <strong>{group.name}</strong>
-        <small>{`成员：${group.member_count}`}</small>
       </span>
       {selected ? <CheckIcon size={16} /> : null}
     </button>
@@ -160,7 +131,7 @@ export function CharacterSelectorPanel({
     return sortCards(selector?.cards ?? [], sortOption);
   }, [selector?.cards, sortOption]);
 
-  const totalCount = (selector?.cards.length ?? 0) + (selector?.groups.length ?? 0);
+  const totalCount = selector?.cards.length ?? 0;
 
   function updateSortOption(nextValue: CharacterSelectorSortOption) {
     setSortOption(nextValue);
@@ -230,52 +201,28 @@ export function CharacterSelectorPanel({
             {loading && !selector ? (
               <div className="character-selector-empty">
                 <strong>正在加载角色</strong>
-                <span>稍等一下，角色卡和群组马上就绪。</span>
+                <span>稍等一下，角色卡马上就绪。</span>
               </div>
             ) : selector ? (
-              <>
-                {selector.groups.length ? (
-                  <section className="character-selector-section">
-                    <span className="character-selector-section-title">群组</span>
-                    <div className="character-selector-section-list">
-                      {selector.groups.map((group) => (
-                        <CharacterGroupRow
-                          group={group}
-                          key={group.id}
-                          onClick={() => {
-                            onSelectTarget({ type: 'character_group', id: group.id });
-                          }}
-                          selected={
-                            activePrompt?.type === 'character_group' && activePrompt.id === group.id
-                          }
-                        />
-                      ))}
-                    </div>
-                  </section>
-                ) : null}
-
-                <section className="character-selector-section">
-                  <span className="character-selector-section-title">角色卡</span>
-                  <div className="character-selector-section-list">
-                    {sortedCards.map((card) => (
-                      <CharacterCardRow
-                        card={card}
-                        key={card.id}
-                        onClick={() => {
-                          onSelectTarget({ type: 'character_card', id: card.id });
-                        }}
-                        selected={
-                          activePrompt?.type === 'character_card' && activePrompt.id === card.id
-                        }
-                      />
-                    ))}
-                  </div>
-                </section>
-              </>
+              <section className="character-selector-section">
+                <span className="character-selector-section-title">角色卡</span>
+                <div className="character-selector-section-list">
+                  {sortedCards.map((card) => (
+                    <CharacterCardRow
+                      card={card}
+                      key={card.id}
+                      onClick={() => {
+                        onSelectTarget({ type: 'character_card', id: card.id });
+                      }}
+                      selected={activePrompt?.id === card.id}
+                    />
+                  ))}
+                </div>
+              </section>
             ) : (
               <div className="character-selector-empty">
                 <strong>暂时没有可用角色</strong>
-                <span>当前没有拿到角色卡或群组数据。</span>
+                <span>当前没有拿到角色卡数据。</span>
               </div>
             )}
           </div>

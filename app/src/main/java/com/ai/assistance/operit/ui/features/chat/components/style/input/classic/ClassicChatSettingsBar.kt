@@ -79,7 +79,6 @@ import com.ai.assistance.operit.data.model.resolveFavoriteModelIndex
 import com.ai.assistance.operit.data.preferences.CharacterCardManager
 import com.ai.assistance.operit.data.preferences.ApiPreferences
 import com.ai.assistance.operit.data.preferences.ActivePromptManager
-import com.ai.assistance.operit.data.model.ActivePrompt
 import com.ai.assistance.operit.data.preferences.FunctionalConfigManager
 import com.ai.assistance.operit.data.preferences.FunctionConfigMapping
 import com.ai.assistance.operit.data.preferences.MemorySearchSettingsPreferences
@@ -386,20 +385,14 @@ fun ClassicChatSettingsBar(
                 return@CharacterCardMemoryBindingSwitchConfirmDialog
             }
             scope.launch {
-                val activePrompt = activePromptManager.getActivePrompt()
-                val activeCard = when (activePrompt) {
-                    is ActivePrompt.CharacterCard -> characterCardManager.getCharacterCard(activePrompt.id)
-                    is ActivePrompt.CharacterGroup -> null
-                }
-                if (activeCard != null) {
-                    characterCardManager.updateCharacterCard(
-                        activeCard.copy(
-                            memoryProfileBindingMode = CharacterCardMemoryProfileBindingMode.FIXED_PROFILE,
-                            memoryProfileId = profileId,
-                        )
+                val activeCard = characterCardManager.getCharacterCard(activePromptManager.getActivePrompt().id)
+                characterCardManager.updateCharacterCard(
+                    activeCard.copy(
+                        memoryProfileBindingMode = CharacterCardMemoryProfileBindingMode.FIXED_PROFILE,
+                        memoryProfileId = profileId,
                     )
-                    EnhancedAIService.refreshServiceForFunction(context, FunctionType.CHAT)
-                }
+                )
+                EnhancedAIService.refreshServiceForFunction(context, FunctionType.CHAT)
                 showMemoryDropdown = false
                 showCharacterCardMemoryBindingSwitchConfirm = false
                 pendingCharacterCardMemorySelection = null

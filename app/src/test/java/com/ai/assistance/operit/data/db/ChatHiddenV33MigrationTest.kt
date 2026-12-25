@@ -158,9 +158,8 @@ class ChatHiddenV33MigrationTest {
                     1,
                     cardStats.single { it.characterCardName == "card-x" }.chatCount,
                 )
-                // 群组 stats 只统计未绑定角色卡的可见行（legacy）；隐藏行不得进入。
-                val groupStats = dao.getCharacterGroupChatStats().first()
-                assertEquals(1, groupStats.sumOf { it.chatCount })
+                // 未绑定角色卡的只有可见的 legacy 行；隐藏行不得进入。
+                assertEquals(2, cardStats.sumOf { it.chatCount })
 
                 // 隐藏入口 / 按 ID 打开 / 全量（归档、子树删除）仍能看到隐藏行。
                 assertEquals(listOf("hidden-1"), dao.observeHiddenChats().first().map { it.id })

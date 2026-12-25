@@ -285,7 +285,7 @@
     <string name="history_auto_switch_character">Alihkan Kartu Karakter Otomatis</string>
     <string name="history_auto_switch_character_desc">Secara otomatis mencocokkan kartu karakter yang terikat saat beralih percakapan</string>
     <string name="history_auto_switch_chat">Alihkan Obrolan Otomatis</string>
-    <string name="history_auto_switch_chat_desc">Secara otomatis masuk ke percakapan terbaru yang sesuai saat beralih kartu karakter atau grup, buat jika tidak ada</string>
+    <string name="history_auto_switch_chat_desc">Secara otomatis masuk ke percakapan terbaru yang sesuai saat beralih kartu karakter, buat jika tidak ada</string>
     <string name="termux_not_installed">Termux Tidak Terpasang</string>
     <string name="termux_not_running">Termux Tidak Berjalan</string>
     <string name="termux_command">Perintah Termux</string>
@@ -1857,7 +1857,6 @@
     <string name="function_type_file_binding">Pemrosesan Pengikatan File</string>
     <string name="function_type_ui_controller">Pengontrol UI</string>
     <string name="function_type_translation">Fungsi Terjemahan</string>
-    <string name="function_type_role_response_planner">Perencanaan Grup</string>
     <string name="function_type_image_recognition">Pengenalan Gambar</string>
     <string name="function_type_audio_recognition">Pengenalan Audio</string>
     <string name="function_type_video_recognition">Pengenalan Video</string>
@@ -1868,7 +1867,6 @@
     <string name="function_desc_file_binding">Memproses pengikatan dan pencampuran konten file secara cerdas, menyediakan kemampuan pemrosesan kode yang lebih presisi. Disarankan menggunakan model cepat dan murah seperti Gemini Flash, tidak disarankan menggunakan DeepSeek R1</string>
     <string name="function_desc_ui_controller">Digunakan untuk navigasi dan operasi otomatis antarmuka UI, model pengontrol UI terkait hanya akan diaktifkan ketika pengguna secara eksplisit meminta penggunaan kontrol "Agen", misalnya dapat memilih model khusus seperti autoglm.</string>
     <string name="function_desc_translation">Menyediakan fungsi terjemahan multibahasa, mendukung konversi bahasa untuk konten teks. Disarankan menggunakan model yang mendukung multibahasa.</string>
-    <string name="function_desc_role_response_planner">Digunakan untuk menentukan urutan giliran bicara dan strategi skip secara dinamis dalam grup, mendukung diskusi multi-ronde</string>
     <string name="function_desc_image_recognition">Digunakan untuk pengenalan dan analisis konten gambar, mendukung parameter intent untuk pemahaman mendalam saat memanggil alat read_file untuk membaca gambar. Disarankan menggunakan model multimodal yang mendukung visi.</string>
     <string name="function_desc_audio_recognition">Digunakan untuk pengenalan dan analisis konten audio, dapat menggunakan parameter intent untuk pemahaman mendalam (seperti transkripsi/ringkasan/pengenalan konten pembicaraan) saat memanggil alat read_file untuk membaca audio. Disarankan menggunakan model yang mendukung input audio atau transkripsi berkualitas tinggi.</string>
     <string name="function_desc_video_recognition">Digunakan untuk pengenalan dan analisis konten video, dapat menggunakan parameter intent untuk pemahaman mendalam (seperti pemahaman ekstraksi frame/deskripsi adegan/ringkasan percakapan) saat memanggil alat read_file untuk membaca video. Disarankan menggunakan model multimodal yang mendukung input video/gambar.</string>
@@ -2520,7 +2518,6 @@
     <string name="character_card_fullscreen_edit_placeholder">Masukkan konten di sini...</string>
     <string name="character_card_fullscreen_edit">Edit layar penuh</string>
     <string name="character_card_avatar">Avatar</string>
-    <string name="character_group_avatar">Avatar grup chat</string>
     <string name="character_card_default_avatar">Avatar default</string>
     <string name="character_card_reset">Reset</string>
     <string name="character_card_add">Tambah</string>
@@ -2644,18 +2641,6 @@
     <string name="choose_mcp_community_to_get_plugins">Pilih komunitas MCP berkualitas berikut untuk mendapatkan plugin:</string>
     <string name="loading_your_plugins">Memuat plugin Anda...</string>
 
-    <string name="character_group_empty_state">Belum ada grup</string>
-    <string name="character_group_member_count">Anggota: %1$d</string>
-    <string name="create_character_group">Buat grup baru</string>
-    <string name="edit_character_group">Edit grup</string>
-    <string name="delete_character_group">Hapus grup</string>
-    <string name="delete_character_group_confirm">Yakin ingin menghapus grup "%1$s"?</string>
-    <string name="role_response_planner_planning">Merencanakan urutan bicara grup...</string>
-    <string name="role_response_planner_member_replying">Membuat balasan untuk "%1$s"...</string>
-    <string name="role_response_planner_failed">Perencanaan grup gagal</string>
-    <string name="group_members">Daftar anggota</string>
-    <string name="group_add_member">Tambahkan anggota</string>
-    <string name="group_member_empty_hint">Harap tambahkan setidaknya satu anggota kartu karakter terlebih dahulu</string>
     <string name="character_card_advanced_options">Opsi lanjutan</string>
     <string name="character_card_chat_model_binding">Pengikatan model obrolan</string>
     <string name="character_card_chat_model_follow_global">Ikuti global</string>
@@ -2719,9 +2704,6 @@
     <string name="character_card_other_content_placeholder">Latar belakang karakter, pengalaman, dll...</string>
     <string name="character_card_tags">Tag</string>
     <string name="character_card_no_custom_tags">Tidak ada tag yang tersedia. Silakan buat di pengaturan.</string>
-    <string name="character_groups">Grup</string>
-    <string name="character_group_binding_prefix">Grup</string>
-    <string name="character_group_tab_placeholder">Setelah grup dikonfigurasi, sistem akan secara otomatis merencanakan urutan bicara di ronde ini, mendukung diskusi multi-ronde, karakter dapat melewati ronde ini.</string>
 
     <string name="manage_my_artifacts">Kelola entri saya</string>
     <string name="screen_title_artifact_manage">Kelola Skrip dan Paket Alat</string>
@@ -3042,22 +3024,14 @@
     <string name="font_file_save_failed">Gagal menyimpan file font</string>
     <string name="unsupported_font_format">Format file tidak didukung, pilih file font .ttf, .otf, atau .ttc</string>
 
-    <string name="assign_to_character_group_title">Kelompokkan ke Grup Karakter</string>
-    <string name="unbound_chats_select_group">Ada %1$d riwayat obrolan yang perlu dikaitkan ulang ke grup karakter. Silakan pilih grup karakter tujuan:</string>
-    <string name="no_groups_create_first">Belum ada grup karakter yang tersedia, silakan buat grup karakter terlebih dahulu.</string>
     <string name="assign_action">Kelompokkan</string>
     <string name="select_all_current_list">Pilih Semua</string>
     <string name="target_character_card_optional">Kartu Karakter Tujuan (opsional)</string>
     <string name="select_card_or_unbind">Silakan pilih kartu karakter atau batalkan pengikatan</string>
     <string name="remove_character_card_binding">Hapus Pengikatan Kartu Karakter</string>
     <string name="no_available_character_cards_dropdown">Belum ada kartu karakter yang tersedia</string>
-    <string name="target_character_group_optional">Grup Karakter Tujuan (opsional)</string>
-    <string name="select_group_or_unbind">Silakan pilih grup karakter atau batalkan pengikatan</string>
-    <string name="remove_character_group_binding">Hapus Pengikatan Grup Karakter</string>
-    <string name="no_available_character_groups_dropdown">Belum ada grup karakter yang tersedia</string>
     <string name="cancel_selection">Batalkan Pilihan</string>
     <string name="character_card_label">Kartu Karakter: %1$s</string>
-    <string name="character_group_label">Grup Karakter: %1$s</string>
     <string name="chat_records_label">Riwayat Obrolan</string>
     <string name="group_label">Grup: %1$s</string>
     <string name="unnamed_conversation">Percakapan Tanpa Nama</string>
@@ -3089,9 +3063,7 @@
     <string name="global_permission_switch">Sakelar Izin Global</string>
 
     <string name="current_character">Karakter saat ini: %1$s</string>
-    <string name="current_character_group">Grup karakter saat ini: %1$s</string>
     <string name="theme_auto_bind_character_card">Pengaturan tema akan otomatis terikat ke kartu karakter ini</string>
-    <string name="theme_auto_bind_character_group">Pengaturan tema akan otomatis terikat ke grup karakter ini</string>
     <string name="enable_custom_font">Aktifkan font kustom</string>
     <string name="use_system_or_custom_font">Gunakan font sistem atau file font kustom</string>
     <string name="font_type_label">Jenis Font</string>
@@ -3105,7 +3077,6 @@
     <string name="current_font_file_path">Path file font saat ini:\n%1$s</string>
     <string name="font_size_scale_label">Skala Ukuran Font (%1$s)</string>
     <string name="no_available_character_cards_toast">Belum ada kartu karakter yang tersedia, silakan buat kartu karakter terlebih dahulu</string>
-    <string name="no_available_character_groups_toast">Belum ada grup karakter yang tersedia, silakan buat grup karakter terlebih dahulu</string>
     <string name="please_select_chats_first">Silakan pilih riwayat obrolan terlebih dahulu</string>
     <string name="chats_unbound_from_card">Pembatalan ikatan kartu karakter dari %1$d percakapan</string>
     <string name="chats_assigned_to_character">%1$d percakapan telah dikategorikan ke dalam "%2$s"</string>
@@ -3121,7 +3092,10 @@
     <string name="no_chat_data_available">Belum ada data obrolan yang tersedia untuk dihitung.</string>
     <string name="chats_and_messages_count">%1$d percakapan · %2$d pesan</string>
     <string name="click_to_assign_to_card">Klik untuk mengategorikan ke kartu karakter yang ada</string>
-    <string name="search_by_title_group_card">Cari berdasarkan judul, grup, kartu karakter, atau grup karakter</string>
+    <string name="search_by_title_group_card">Cari berdasarkan judul, grup, kartu karakter, atau obrolan grup lama</string>
+    <string name="old_group_chat">Obrolan grup lama</string>
+    <string name="old_group_chat_named">Obrolan grup lama: %1$s</string>
+    <string name="old_group_chats_not_counted">%1$d percakapan grup lama tidak dihitung di sini. Kamu bisa merapikannya sekaligus di bawah.</string>
     <string name="filter_chat_history">Saring Riwayat Obrolan</string>
     <string name="no_chat_records_for_batch">Belum ada riwayat obrolan, tidak dapat melakukan operasi massal.</string>
     <string name="no_matching_chats_adjust_filter">Tidak ada riwayat obrolan yang cocok, silakan sesuaikan kriteria penyaringan.</string>
@@ -3257,18 +3231,13 @@
     <string name="removed_character_card_binding">Menghapus %1$d binding kartu karakter percakapan</string>
     <string name="assigned_chats_to_character_card">Telah mengkategorikan %1$d percakapan ke dalam "%2$s"</string>
     <string name="assigned_chats_to_group">Telah mengelompokkan %1$d percakapan ke dalam "%2$s"</string>
-    <string name="removed_character_group_binding">Menghapus %1$d binding grup percakapan karakter</string>
-    <string name="assigned_chats_to_character_group">Telah mengkategorikan %1$d percakapan ke dalam grup percakapan karakter "%2$s"</string>
     <string name="deleted_unbound_workspaces">Menghapus %1$d ruang kerja tanpa binding</string>
     <string name="delete_failed">Gagal menghapus: %1$s</string>
     <string name="character_card_statistics">Statistik Kartu Karakter</string>
     <string name="character_card_statistics_subtitle">Lihat jumlah percakapan dan pesan di bawah setiap kartu karakter</string>
-    <string name="character_group_statistics">Statistik Grup Percakapan Karakter</string>
-    <string name="character_group_statistics_subtitle">Lihat jumlah percakapan dan pesan di bawah setiap grup percakapan karakter</string>
     <string name="missing_card_entry_action_title">Entri Kartu Karakter Hilang</string>
     <string name="missing_card_entry_action_message">Total %2$d percakapan di bawah "%1$s", silakan pilih tindakan:</string>
     <string name="action_assign_to_card">Kategorikan ke Kartu Karakter</string>
-    <string name="action_assign_to_group">Kategorikan ke Grup Percakapan Karakter</string>
     <string name="action_delete_residual_chats">Hapus Percakapan Sisa</string>
     <string name="delete_residual_chats_confirmation">Yakin ingin menghapus %2$d percakapan sisa di bawah "%1$s"?\n\nPercakapan yang terkunci akan dilewati, tindakan ini tidak dapat dibatalkan.</string>
     <string name="deleted_residual_chats_count">Menghapus %1$d percakapan sisa</string>
@@ -3276,19 +3245,11 @@
     <string name="confirm_delete_chat">Konfirmasi Hapus Obrolan</string>
     <string name="delete_chat_confirmation">Yakin ingin menghapus obrolan "%1$s"?\n\nTindakan ini tidak dapat dibatalkan.</string>
     <string name="click_to_manage_missing_card">Klik untuk menangani entri kartu karakter yang hilang</string>
-    <string name="missing_group_entry_action_title">Entri Grup Percakapan Karakter Hilang</string>
-    <string name="missing_group_entry_action_message">Total %2$d percakapan di bawah "%1$s", silakan pilih tindakan:</string>
-    <string name="click_to_manage_missing_group">Klik untuk menangani entri grup percakapan karakter yang hilang</string>
-    <string name="missing_character_group_id">Grup Percakapan Karakter Hilang (%1$s)</string>
-    <string name="unbound_character_group">Grup Percakapan Karakter Tidak Terikat</string>
-    <string name="please_select_a_character_group">Silakan pilih grup percakapan karakter</string>
-    <string name="assigned_to_character_group">Telah dikategorikan ke grup percakapan karakter "%1$s"</string>
     <string name="character_fallback">Kar</string>
     <string name="selected_chats_count">Terpilih %1$d / %2$d item</string>
     <string name="apply_changes">Terapkan Perubahan</string>
     <string name="apply_group">Terapkan Pengelompokan</string>
     <string name="apply_character_card">Terapkan Kartu Karakter</string>
-    <string name="apply_character_group">Terapkan Grup Percakapan Karakter</string>
     <string name="delete_selected_chats">Hapus Riwayat Obrolan Terpilih (%1$d)</string>
     <string name="delete_selected_chats_confirmation">Yakin ingin menghapus %1$d riwayat obrolan terpilih?\n\nPercakapan yang terkunci akan dilewati, tindakan ini tidak dapat dibatalkan.</string>
     <string name="deleted_selected_chats_count">Menghapus %1$d riwayat obrolan</string>
@@ -4313,7 +4274,6 @@
     <string name="admin_shell_requires_permission">Diperlukan izin root atau izin adb</string>
     <string name="default_option">Default</string>
     <string name="character_card_single_char">Karakter tunggal</string>
-    <string name="character_group_single_char">Grup</string>
     <string name="advanced_import_key">Impor kunci</string>
     <string name="model_custom_params">Parameter kustom</string>
     <string name="mcp_merge_config">Gabungkan konfigurasi</string>

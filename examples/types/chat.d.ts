@@ -64,7 +64,6 @@ export namespace Chat {
         | 'MEMORY'
         | 'UI_CONTROLLER'
         | 'TRANSLATION'
-        | 'ROLE_RESPONSE_PLANNER'
         | 'IMAGE_RECOGNITION'
         | 'AUDIO_RECOGNITION'
         | 'VIDEO_RECOGNITION';

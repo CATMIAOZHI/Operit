@@ -535,8 +535,6 @@ class ConversationService(private val context: Context) {
             promptFunctionType: PromptFunctionType,
             customSystemPromptTemplate: String? = null,
             roleCardId: String? = null,
-            enableGroupOrchestrationHint: Boolean = false,
-            groupParticipantNamesText: String? = null,
             proxySenderName: String? = null,
             hasImageRecognition: Boolean = false,
             hasAudioRecognition: Boolean = false,
@@ -577,8 +575,6 @@ class ConversationService(private val context: Context) {
                             "workspacePath" to workspacePath,
                             "workspaceEnv" to workspaceEnv,
                             "customSystemPromptTemplate" to customSystemPromptTemplate,
-                            "enableGroupOrchestrationHint" to enableGroupOrchestrationHint,
-                            "groupParticipantNamesText" to groupParticipantNamesText,
                             "proxySenderName" to proxySenderName,
                             "hasImageRecognition" to hasImageRecognition,
                             "hasAudioRecognition" to hasAudioRecognition,
@@ -608,8 +604,6 @@ class ConversationService(private val context: Context) {
                         promptFunctionType = promptFunctionType,
                         customSystemPromptTemplate = customSystemPromptTemplate,
                         roleCardId = roleCardId,
-                        enableGroupOrchestrationHint = enableGroupOrchestrationHint,
-                        groupParticipantNamesText = groupParticipantNamesText,
                         proxySenderName = proxySenderName,
                         hasImageRecognition = hasImageRecognition,
                         hasAudioRecognition = hasAudioRecognition,
@@ -822,8 +816,6 @@ class ConversationService(private val context: Context) {
             promptFunctionType: PromptFunctionType,
             customSystemPromptTemplate: String?,
             roleCardId: String?,
-            enableGroupOrchestrationHint: Boolean,
-            groupParticipantNamesText: String?,
             proxySenderName: String?,
             hasImageRecognition: Boolean,
             hasAudioRecognition: Boolean,
@@ -938,10 +930,6 @@ class ConversationService(private val context: Context) {
                 allowedPackageNames = roleCardToolAccess.allowedPackageNames,
                 allowedSkillNames = roleCardToolAccess.allowedSkillNames,
                 allowedMcpServerNames = roleCardToolAccess.allowedMcpServerNames,
-                enableGroupOrchestrationHint = enableGroupOrchestrationHint,
-                groupOrchestrationRoleName = activeCard?.name?.takeIf { it.isNotBlank() }
-                    ?: context.getString(R.string.app_name),
-                groupParticipantNamesText = groupParticipantNamesText.orEmpty(),
                 hookMetadata = activePromptMetadata,
                 dispatchSystemPromptComposeHooks = dispatchSystemPromptComposeHooks,
                 dispatchToolPromptComposeHooks = dispatchToolPromptComposeHooks
@@ -1026,8 +1014,7 @@ class ConversationService(private val context: Context) {
         return try {
             // Hooks and configuration tracking run even when the exact model prefix is already bound.
             val system = composeBaseSystem()
-            val lane = listOf(roleCardId.orEmpty(), proxyCard?.id.orEmpty(), promptFunctionType.name,
-                enableGroupOrchestrationHint.toString()).joinToString("|")
+            val lane = listOf(roleCardId.orEmpty(), proxyCard?.id.orEmpty(), promptFunctionType.name).joinToString("|")
             learningSnapshot.resolveSystem(promptRevisions, "$useToolCallApi:FULL", lane, setOf("true:CLI", "false:CLI")) {
                 composePersonalLayers(system)
             } to useEnglish

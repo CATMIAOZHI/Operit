@@ -456,31 +456,11 @@ data class WebCharacterCardSelectorItem(
 )
 
 @Serializable
-data class WebCharacterGroupSelectorItem(
-    @SerialName("id")
-    val id: String,
-    @SerialName("name")
-    val name: String,
-    @SerialName("description")
-    val description: String = "",
-    @SerialName("member_count")
-    val memberCount: Int,
-    @SerialName("avatar_url")
-    val avatarUrl: String? = null,
-    @SerialName("created_at")
-    val createdAt: Long,
-    @SerialName("updated_at")
-    val updatedAt: Long
-)
-
-@Serializable
 data class WebCharacterSelectorResponse(
     @SerialName("active_prompt")
     val activePrompt: WebActivePromptSnapshot,
     @SerialName("cards")
-    val cards: List<WebCharacterCardSelectorItem>,
-    @SerialName("groups")
-    val groups: List<WebCharacterGroupSelectorItem>
+    val cards: List<WebCharacterCardSelectorItem>
 )
 
 @Serializable

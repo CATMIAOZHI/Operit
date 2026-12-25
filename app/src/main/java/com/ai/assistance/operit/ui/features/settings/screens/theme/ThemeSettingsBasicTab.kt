@@ -82,7 +82,6 @@ internal fun ThemeSettingsBasicTab(
     ThemeSettingsCharacterBindingInfoCard(
         aiAvatarUri = shared.activeThemeTargetAvatarUri,
         activeCharacterName = shared.activeThemeTargetName,
-        isGroupTarget = shared.isGroupThemeTarget,
         cardColors = cardColors,
     )
 

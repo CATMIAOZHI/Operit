@@ -68,7 +68,6 @@ class SubagentRunRepository internal constructor(
                     parentChatId = parent.id,
                     chatKind = ChatKind.SUBAGENT.name,
                     characterCardName = parent.characterCardName,
-                    characterGroupId = parent.characterGroupId,
                     isHidden = request.childHidden,
                     hiddenReason = request.childHiddenReason,
                 )

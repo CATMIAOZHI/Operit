@@ -8,8 +8,7 @@ import com.ai.assistance.operit.data.model.InputProcessingState
 internal fun isComposerPredictionCompletion(
     state: InputProcessingState?,
     options: ChatTurnOptions,
-    groupOrchestration: Boolean,
-): Boolean = state is InputProcessingState.Completed && !groupOrchestration &&
+): Boolean = state is InputProcessingState.Completed &&
     options.persistTurn && !options.isSubTask && !options.isCollaborationAgent &&
     !options.deliveredByTool && !options.hideUserMessage && options.functionType == FunctionType.CHAT
 

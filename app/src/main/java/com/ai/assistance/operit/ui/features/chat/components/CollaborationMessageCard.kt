@@ -18,12 +18,10 @@ import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.SubagentRunEntity
 import com.ai.assistance.operit.data.preferences.ActivePromptManager
 import com.ai.assistance.operit.data.preferences.CharacterCardManager
-import com.ai.assistance.operit.data.preferences.CharacterGroupCardManager
 import com.ai.assistance.operit.data.preferences.UserPreferencesManager
 import com.ai.assistance.operit.data.repository.SubagentRunRepository
 import com.ai.assistance.operit.ui.features.chat.components.part.permissionDenialDisplayText
 import com.ai.assistance.operit.ui.features.chat.components.part.resolveSubagentDisplayedTool
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
 internal data class CollaborationDisplayMessage(
@@ -362,8 +360,7 @@ internal fun collaborationSenderIsMainAgent(sender: String): Boolean =
  * agent's own path and mark, which is what tells a family of agents apart.
  *
  * The chain is the chat's own: the active card's picture with the system cards' built-in picture
- * filled in, or for a character group the group's picture and then its first member's, and only
- * failing all of them the global AI picture.
+ * filled in, and only failing that the global AI picture.
  */
 @Composable
 internal fun rememberMainAgentRole(sender: String): MainAgentRole? {
@@ -371,7 +368,6 @@ internal fun rememberMainAgentRole(sender: String): MainAgentRole? {
     val context = LocalContext.current
     val preferences = remember(context) { UserPreferencesManager.getInstance(context) }
     val characterCardManager = remember(context) { CharacterCardManager.getInstance(context) }
-    val groupCardManager = remember(context) { CharacterGroupCardManager.getInstance(context) }
     val activePromptManager = remember(context) { ActivePromptManager.getInstance(context) }
     val activePrompt by
         remember(activePromptManager) { activePromptManager.activePromptFlow }
@@ -379,43 +375,19 @@ internal fun rememberMainAgentRole(sender: String): MainAgentRole? {
                 initial =
                     ActivePrompt.CharacterCard(CharacterCardManager.DEFAULT_CHARACTER_CARD_ID)
             )
-    val cardId = (activePrompt as? ActivePrompt.CharacterCard)?.id
-    val groupId = (activePrompt as? ActivePrompt.CharacterGroup)?.id
+    val cardId = activePrompt.id
     val card by
-        remember(characterCardManager, cardId) {
-                cardId?.let { characterCardManager.getCharacterCardFlow(it) } ?: flowOf(null)
-            }
+        remember(characterCardManager, cardId) { characterCardManager.getCharacterCardFlow(cardId) }
             .collectAsState(initial = null)
     val cardAvatarUri by
-        remember(preferences, cardId) { avatarUriFlow(preferences, cardId) }
-            .collectAsState(initial = null)
-    val groupAvatarUri by
-        remember(preferences, groupId) {
-                groupId?.let { preferences.getAiAvatarForCharacterGroupFlow(it) } ?: flowOf(null)
-            }
-            .collectAsState(initial = null)
-    val group by
-        remember(groupCardManager, groupId) {
-                groupId?.let { groupCardManager.getCharacterGroupCardFlow(it) } ?: flowOf(null)
-            }
-            .collectAsState(initial = null)
-    val firstMemberCardId =
-        remember(group) {
-            group?.members?.sortedBy { it.orderIndex }?.firstOrNull()?.characterCardId
-        }
-    val firstMemberAvatarUri by
-        remember(preferences, firstMemberCardId) {
-                avatarUriFlow(preferences, firstMemberCardId)
-            }
+        remember(preferences, cardId) { preferences.getResolvedAiAvatarForCharacterCardFlow(cardId) }
             .collectAsState(initial = null)
     val globalAvatarUri by preferences.customAiAvatarUri.collectAsState(initial = null)
     return MainAgentRole(
-        name = card?.name?.takeIf { it.isNotBlank() } ?: group?.name?.takeIf { it.isNotBlank() },
+        name = card?.name?.takeIf { it.isNotBlank() },
         avatarUri =
             preferredAvatarUri(
                 cardAvatarUri = cardAvatarUri,
-                groupAvatarUri = groupAvatarUri,
-                firstMemberAvatarUri = firstMemberAvatarUri,
                 globalAvatarUri = globalAvatarUri,
             ),
     )
@@ -441,15 +413,7 @@ internal fun collaborationRowTitle(sender: String, roleName: String?): String =
  */
 internal fun preferredAvatarUri(
     cardAvatarUri: String?,
-    groupAvatarUri: String?,
-    firstMemberAvatarUri: String?,
     globalAvatarUri: String?,
 ): String? =
-    listOf(cardAvatarUri, groupAvatarUri, firstMemberAvatarUri, globalAvatarUri)
+    listOf(cardAvatarUri, globalAvatarUri)
         .firstOrNull { !it.isNullOrBlank() }
-
-private fun avatarUriFlow(
-    preferences: UserPreferencesManager,
-    characterCardId: String?,
-): Flow<String?> =
-    characterCardId?.let { preferences.getResolvedAiAvatarForCharacterCardFlow(it) } ?: flowOf(null)

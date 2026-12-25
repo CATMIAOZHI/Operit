@@ -98,38 +98,13 @@ function writeStoredValue(key: string, value: string) {
 }
 
 function buildCreateChatBinding(activePrompt: WebActivePromptSnapshot | null) {
-  if (!activePrompt) {
-    return {
-      character_card_name: null,
-      character_group_id: null
-    };
-  }
-
-  if (activePrompt.type === 'character_group') {
-    return {
-      character_card_name: null,
-      character_group_id: activePrompt.id
-    };
-  }
-
-  return {
-    character_card_name: activePrompt.name,
-    character_group_id: null
-  };
+  return { character_card_name: activePrompt?.name ?? null };
 }
 
 function resolvePromptTargetForChat(
   chat: WebChatSummary,
   characterSelector: WebCharacterSelectorResponse | null
 ): WebActivePromptTarget | null {
-  const groupId = normalizeBindingValue(chat.character_group_id);
-  if (groupId) {
-    return {
-      type: 'character_group',
-      id: groupId
-    };
-  }
-
   const characterCardName = normalizeBindingValue(chat.character_card_name);
   if (!characterCardName) {
     return null;
@@ -151,18 +126,11 @@ function matchesPromptTarget(
   target: WebActivePromptTarget,
   characterSelector: WebCharacterSelectorResponse | null
 ) {
-  if (target.type === 'character_group') {
-    return normalizeBindingValue(chat.character_group_id) === normalizeBindingValue(target.id);
-  }
-
   const card = characterSelector?.cards.find((item) => item.id === target.id);
   if (!card) {
     return false;
   }
-  return (
-    !normalizeBindingValue(chat.character_group_id) &&
-    normalizeBindingValue(chat.character_card_name) === normalizeBindingValue(card.name)
-  );
+  return normalizeBindingValue(chat.character_card_name) === normalizeBindingValue(card.name);
 }
 
 function normalizeBindingValue(value?: string | null) {
@@ -171,10 +139,6 @@ function normalizeBindingValue(value?: string | null) {
 }
 
 type DeleteReplacementTarget =
-  | {
-      kind: 'group';
-      characterGroupId: string;
-    }
   | {
       kind: 'card';
       characterCardName: string;
@@ -188,14 +152,6 @@ function resolveDeleteReplacementTarget(
   chat: WebChatSummary,
   activePrompt: WebActivePromptSnapshot | null
 ): DeleteReplacementTarget {
-  const characterGroupId = normalizeBindingValue(chat.character_group_id);
-  if (characterGroupId) {
-    return {
-      kind: 'group',
-      characterGroupId
-    };
-  }
-
   const characterCardName = normalizeBindingValue(chat.character_card_name);
   if (characterCardName) {
     return {
@@ -205,25 +161,13 @@ function resolveDeleteReplacementTarget(
     };
   }
 
-  if (activePrompt?.type === 'character_group') {
-    const activeGroupId = normalizeBindingValue(activePrompt.id);
-    if (activeGroupId) {
-      return {
-        kind: 'group',
-        characterGroupId: activeGroupId
-      };
-    }
-  }
-
-  if (activePrompt?.type === 'character_card') {
-    const activeCardName = normalizeBindingValue(activePrompt.name);
-    if (activeCardName) {
-      return {
-        kind: 'card',
-        characterCardName: activeCardName,
-        includeUnboundChats: true
-      };
-    }
+  const activeCardName = normalizeBindingValue(activePrompt?.name);
+  if (activeCardName) {
+    return {
+      kind: 'card',
+      characterCardName: activeCardName,
+      includeUnboundChats: true
+    };
   }
 
   return {
@@ -235,45 +179,20 @@ function matchesDeleteReplacementTarget(
   chat: WebChatSummary,
   target: DeleteReplacementTarget
 ) {
-  const characterGroupId = normalizeBindingValue(chat.character_group_id);
   const characterCardName = normalizeBindingValue(chat.character_card_name);
 
-  if (target.kind === 'group') {
-    return characterGroupId === target.characterGroupId;
-  }
-
   if (target.kind === 'card') {
-    if (characterGroupId) {
-      return false;
-    }
     if (target.includeUnboundChats) {
       return characterCardName === null || characterCardName === target.characterCardName;
     }
     return characterCardName === target.characterCardName;
   }
 
-  return characterGroupId === null && characterCardName === null;
+  return characterCardName === null;
 }
 
 function buildCreateChatBindingFromDeleteTarget(target: DeleteReplacementTarget) {
-  if (target.kind === 'group') {
-    return {
-      character_card_name: null,
-      character_group_id: target.characterGroupId
-    };
-  }
-
-  if (target.kind === 'card') {
-    return {
-      character_card_name: target.characterCardName,
-      character_group_id: null
-    };
-  }
-
-  return {
-    character_card_name: null,
-    character_group_id: null
-  };
+  return { character_card_name: target.kind === 'card' ? target.characterCardName : null };
 }
 
 function formatOutgoingAttachments(uploads: WebUploadedAttachment[]) {
@@ -548,7 +467,6 @@ export interface ChatViewModelActions {
       locked?: boolean;
       update_locked?: boolean;
       character_card_name?: string | null;
-      character_group_id?: string | null;
       update_binding?: boolean;
     }
   ) => Promise<WebChatSummary | null>;
@@ -1495,7 +1413,6 @@ export function useChatViewModel(): ChatViewModel {
       locked?: boolean;
       update_locked?: boolean;
       character_card_name?: string | null;
-      character_group_id?: string | null;
       update_binding?: boolean;
     }
   ) {

@@ -17,7 +17,6 @@ import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.ChatMessageLocatorPreview
 import com.ai.assistance.operit.data.model.CharacterCard
 import com.ai.assistance.operit.data.model.CharacterCardChatModelBindingMode
-import com.ai.assistance.operit.data.model.CharacterGroupCard
 import com.ai.assistance.operit.data.model.FunctionType
 import com.ai.assistance.operit.data.model.InputProcessingState
 import com.ai.assistance.operit.data.model.SYSTEM_UNGROUPED_FOLDER_ID
@@ -27,7 +26,6 @@ import com.ai.assistance.operit.data.model.selectableForBinding
 import com.ai.assistance.operit.data.model.getValidModelIndex
 import com.ai.assistance.operit.data.preferences.ActivePromptManager
 import com.ai.assistance.operit.data.preferences.CharacterCardManager
-import com.ai.assistance.operit.data.preferences.CharacterGroupCardManager
 import com.ai.assistance.operit.data.preferences.DisplayPreferencesManager
 import com.ai.assistance.operit.data.preferences.ExternalHttpApiPreferences
 import com.ai.assistance.operit.data.preferences.FunctionConfigMapping
@@ -81,6 +79,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import com.ai.assistance.operit.util.stream.SharedStream
 import androidx.compose.ui.graphics.toArgb
+import com.ai.assistance.operit.data.preferences.OldCharacterGroups
 
 class WebChatHttpBridge(
     context: Context,
@@ -95,7 +94,6 @@ class WebChatHttpBridge(
     private val displayPreferencesManager = DisplayPreferencesManager.getInstance(appContext)
     private val activePromptManager = ActivePromptManager.getInstance(appContext)
     private val characterCardManager = CharacterCardManager.getInstance(appContext)
-    private val characterGroupCardManager = CharacterGroupCardManager.getInstance(appContext)
     private val functionalConfigManager = FunctionalConfigManager(appContext)
     private val modelConfigManager = ModelConfigManager(appContext)
     private val inputSettingsBridge = WebChatInputSettingsBridge(appContext, core)
@@ -334,53 +332,30 @@ class WebChatHttpBridge(
             )
         }
 
+        if (targetType != ACTIVE_PROMPT_TYPE_CHARACTER_CARD) {
+            return jsonResponse(
+                NanoHTTPD.Response.Status.BAD_REQUEST,
+                WebErrorResponse("Unsupported active prompt type: $targetType")
+            )
+        }
+
         val response = runBlocking {
-            when (targetType) {
-                ACTIVE_PROMPT_TYPE_CHARACTER_CARD -> {
-                    val cardExists = characterCardManager.getAllCharacterCards().any { it.id == targetId }
-                    if (!cardExists) {
-                        return@runBlocking null
-                    }
-                    activePromptManager.setActivePrompt(ActivePrompt.CharacterCard(targetId))
-                }
-
-                ACTIVE_PROMPT_TYPE_CHARACTER_GROUP -> {
-                    val groupExists = characterGroupCardManager.getCharacterGroupCard(targetId) != null
-                    if (!groupExists) {
-                        return@runBlocking null
-                    }
-                    activePromptManager.setActivePrompt(ActivePrompt.CharacterGroup(targetId))
-                }
-
-                else -> return@runBlocking null
+            if (characterCardManager.getAllCharacterCards().none { it.id == targetId }) {
+                return@runBlocking null
             }
-
+            activePromptManager.setActivePrompt(ActivePrompt.CharacterCard(targetId))
             buildCharacterSelectorResponse()
-        }
-
-        return when {
-            targetType != ACTIVE_PROMPT_TYPE_CHARACTER_CARD &&
-                targetType != ACTIVE_PROMPT_TYPE_CHARACTER_GROUP ->
-                jsonResponse(
-                    NanoHTTPD.Response.Status.BAD_REQUEST,
-                    WebErrorResponse("Unsupported active prompt type: $targetType")
-                )
-
-            response == null ->
-                jsonResponse(
-                    NanoHTTPD.Response.Status.NOT_FOUND,
-                    WebErrorResponse("Active prompt target not found")
-                )
-
-            else ->
-                jsonResponse(NanoHTTPD.Response.Status.OK, response)
-        }
+        } ?: return jsonResponse(
+            NanoHTTPD.Response.Status.NOT_FOUND,
+            WebErrorResponse("Active prompt target not found")
+        )
+        return jsonResponse(NanoHTTPD.Response.Status.OK, response)
     }
 
     private fun handleListChats(): NanoHTTPD.Response {
         val chats = runBlocking {
             val histories = chatHistoryManager.getVisibleChatHistoriesSnapshot()
-            val characterGroupNamesById = resolveCharacterGroupNames(histories)
+            val oldGroupNamesById = resolveOldGroupNames(histories)
             val bindingAvatarUrlByChatId = resolveBindingAvatarUrls(histories)
             val folderNamesById =
                 chatHistoryManager.getChatFoldersSnapshot().associate { it.id to it.name }
@@ -388,7 +363,7 @@ class WebChatHttpBridge(
             histories.map { history ->
                 buildChatSummary(
                     history = history,
-                    characterGroupName = history.characterGroupId?.let(characterGroupNamesById::get),
+                    characterGroupName = history.characterGroupId?.let(oldGroupNamesById::get),
                     bindingAvatarUrl = bindingAvatarUrlByChatId[history.id],
                     group = history.folderId?.let(folderNamesById::get),
                 )
@@ -447,11 +422,7 @@ class WebChatHttpBridge(
 
             if (!isSameSelection) {
                 if (selectorBefore.lockedByCharacterCard) {
-                    val activePrompt = activePromptManager.getActivePrompt()
-                    if (activePrompt !is ActivePrompt.CharacterCard) {
-                        return@runBlocking null
-                    }
-                    val activeCard = characterCardManager.getCharacterCard(activePrompt.id)
+                    val activeCard = characterCardManager.getCharacterCard(activePromptManager.getActivePrompt().id)
                     characterCardManager.updateCharacterCard(
                         activeCard.copy(
                             chatModelBindingMode = CharacterCardChatModelBindingMode.FIXED_CONFIG,
@@ -497,6 +468,7 @@ class WebChatHttpBridge(
                 WebErrorResponse("Use either group or folder_id, not both")
             )
         }
+        if (!request.characterGroupId.isNullOrBlank()) return characterGroupsRemovedResponse()
 
         val created =
             try {
@@ -509,14 +481,12 @@ class WebChatHttpBridge(
                                 chatHistoryManager.resolveOrCreateLegacyFolderId(
                                     groupName = it,
                                     characterCardName = request.characterCardName,
-                                    characterGroupId = request.characterGroupId,
                                 )
                             }
                             ?: request.folderId?.trim()?.takeIf { it.isNotBlank() }
                     val newChat = chatHistoryManager.createNewChat(
                         folderId = folderId,
                         characterCardName = request.characterCardName?.trim()?.takeIf { it.isNotBlank() },
-                        characterGroupId = request.characterGroupId?.trim()?.takeIf { it.isNotBlank() },
                         // Made current only below, after it has taken what was picked with none open.
                         setAsCurrentChat = false
                     )
@@ -667,14 +637,7 @@ class WebChatHttpBridge(
             )
         }
 
-        val normalizedCharacterCardName = request.characterCardName?.trim()?.takeIf { it.isNotBlank() }
-        val normalizedCharacterGroupId = request.characterGroupId?.trim()?.takeIf { it.isNotBlank() }
-        if (hasBindingChange && normalizedCharacterCardName != null && normalizedCharacterGroupId != null) {
-            return jsonResponse(
-                NanoHTTPD.Response.Status.BAD_REQUEST,
-                WebErrorResponse("Chat binding cannot target both a character card and a character group")
-            )
-        }
+        if (hasBindingChange && !request.characterGroupId.isNullOrBlank()) return characterGroupsRemovedResponse()
 
         val updated =
             try {
@@ -701,6 +664,13 @@ class WebChatHttpBridge(
             )
         }
     }
+
+    /** Group chats were removed; the old ones stay readable, but nothing can be bound to a group. */
+    private fun characterGroupsRemovedResponse(): NanoHTTPD.Response =
+        jsonResponse(
+            NanoHTTPD.Response.Status.BAD_REQUEST,
+            WebErrorResponse("Character groups are no longer supported")
+        )
 
     private fun handleReorderChats(session: NanoHTTPD.IHTTPSession): NanoHTTPD.Response {
         val request = parseJsonRequest<WebReorderChatsRequest>(session)
@@ -1427,7 +1397,7 @@ class WebChatHttpBridge(
     }
 
     private suspend fun buildChatSummary(history: ChatHistory): WebChatSummary {
-        val characterGroupName = resolveCharacterGroupName(history.characterGroupId)
+        val characterGroupName = history.characterGroupId?.let(resolveOldGroupNames(listOf(history))::get)
         val bindingAvatarUrl = resolveBindingAvatarUrls(listOf(history))[history.id]
         val group =
             history.folderId?.let { folderId ->
@@ -1462,31 +1432,9 @@ class WebChatHttpBridge(
         )
     }
 
-    private suspend fun resolveCharacterGroupName(groupId: String?): String? {
-        val normalizedGroupId = groupId?.trim()?.takeIf { it.isNotBlank() } ?: return null
-        return try {
-            characterGroupCardManager.getCharacterGroupCard(normalizedGroupId)?.name
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private suspend fun resolveCharacterGroupNames(histories: List<ChatHistory>): Map<String, String> {
-        val groupIds = histories
-            .mapNotNull { it.characterGroupId?.trim()?.takeIf { groupId -> groupId.isNotBlank() } }
-            .toSet()
-        if (groupIds.isEmpty()) {
-            return emptyMap()
-        }
-
-        return try {
-            characterGroupCardManager.getAllCharacterGroupCards()
-                .asSequence()
-                .filter { it.id in groupIds }
-                .associate { it.id to it.name }
-        } catch (_: Exception) {
-            emptyMap()
-        }
+    private suspend fun resolveOldGroupNames(histories: List<ChatHistory>): Map<String, String> {
+        if (histories.all { it.characterGroupId.isNullOrBlank() }) return emptyMap()
+        return OldCharacterGroups.namesFlow(appContext).first()
     }
 
     private suspend fun resolveBindingAvatarUrls(histories: List<ChatHistory>): Map<String, String> {
@@ -1497,9 +1445,6 @@ class WebChatHttpBridge(
         val characterCardNames = histories
             .mapNotNull { it.characterCardName?.trim()?.takeIf { name -> name.isNotBlank() } }
             .toSet()
-        val characterGroupIds = histories
-            .mapNotNull { it.characterGroupId?.trim()?.takeIf { id -> id.isNotBlank() } }
-            .toSet()
 
         val characterCardsByName = if (characterCardNames.isEmpty()) {
             emptyMap()
@@ -1508,14 +1453,6 @@ class WebChatHttpBridge(
                 .getOrDefault(emptyList())
                 .associateBy { it.name }
         }
-        val characterGroupsById = if (characterGroupIds.isEmpty()) {
-            emptyMap()
-        } else {
-            runCatching { characterGroupCardManager.getAllCharacterGroupCards() }
-                .getOrDefault(emptyList())
-                .associateBy { it.id }
-        }
-
         val cardAvatarUrlByName = mutableMapOf<String, String>()
         characterCardNames.forEach { cardName ->
             val cardId = characterCardsByName[cardName]?.id ?: return@forEach
@@ -1528,51 +1465,15 @@ class WebChatHttpBridge(
             }
         }
 
-        val groupAvatarUrlById = mutableMapOf<String, String>()
-        characterGroupIds.forEach { groupId ->
-            val directGroupAvatarSource = runCatching {
-                userPreferencesManager.getAiAvatarForCharacterGroupFlow(groupId).first()
-            }.getOrNull()?.trim()?.takeIf { it.isNotBlank() }
-            val fallbackMemberCardId = characterGroupsById[groupId]
-                ?.members
-                ?.sortedBy { it.orderIndex }
-                ?.firstOrNull()
-                ?.characterCardId
-                ?.trim()
-                ?.takeIf { it.isNotBlank() }
-            val fallbackMemberAvatarSource = if (directGroupAvatarSource.isNullOrBlank()) {
-                fallbackMemberCardId?.let { cardId ->
-                    runCatching {
-                        userPreferencesManager.getAiAvatarForCharacterCardFlow(cardId).first()
-                    }.getOrNull()?.trim()?.takeIf { it.isNotBlank() }
-                }
-            } else {
-                null
-            }
-
-            val resolvedSource = directGroupAvatarSource ?: fallbackMemberAvatarSource ?: return@forEach
-            val registeredAssetUrl = registerAsset(resolvedSource, guessMimeType(resolvedSource))
-            if (!registeredAssetUrl.isNullOrBlank()) {
-                groupAvatarUrlById[groupId] = registeredAssetUrl
-            }
-        }
-
         return histories.mapNotNull { history ->
-            val groupId = history.characterGroupId?.trim()?.takeIf { it.isNotBlank() }
             val cardName = history.characterCardName?.trim()?.takeIf { it.isNotBlank() }
-            val avatarUrl = when {
-                !groupId.isNullOrBlank() -> groupAvatarUrlById[groupId]
-                !cardName.isNullOrBlank() -> cardAvatarUrlByName[cardName]
-                else -> null
-            }
-            avatarUrl?.let { history.id to it }
+            cardName?.let(cardAvatarUrlByName::get)?.let { history.id to it }
         }.toMap()
     }
 
     private suspend fun buildCharacterSelectorResponse(): WebCharacterSelectorResponse {
         val allCards = characterCardManager.getAllCharacterCards()
-        val allGroups = characterGroupCardManager.getAllCharacterGroupCards()
-        val activePrompt = resolveActivePromptSnapshot(allCards, allGroups)
+        val activePrompt = resolveActivePromptSnapshot(allCards)
 
         val cards = allCards.map { card ->
             WebCharacterCardSelectorItem(
@@ -1584,59 +1485,22 @@ class WebChatHttpBridge(
                 updatedAt = card.updatedAt
             )
         }
-        val groups = allGroups.map { group ->
-            WebCharacterGroupSelectorItem(
-                id = group.id,
-                name = group.name,
-                description = group.description,
-                memberCount = group.members.size,
-                avatarUrl = resolveCharacterGroupAvatarUrl(group),
-                createdAt = group.createdAt,
-                updatedAt = group.updatedAt
-            )
-        }
-
         return WebCharacterSelectorResponse(
             activePrompt = activePrompt,
-            cards = cards,
-            groups = groups
+            cards = cards
         )
     }
 
-    private suspend fun resolveActivePromptSnapshot(
-        allCards: List<CharacterCard>,
-        allGroups: List<CharacterGroupCard>
-    ): WebActivePromptSnapshot {
-        val activePrompt = activePromptManager.getActivePrompt()
-        return when (activePrompt) {
-            is ActivePrompt.CharacterGroup -> {
-                val group = allGroups.firstOrNull { it.id == activePrompt.id }
-                if (group != null) {
-                    WebActivePromptSnapshot(
-                        type = ACTIVE_PROMPT_TYPE_CHARACTER_GROUP,
-                        id = group.id,
-                        name = group.name,
-                        avatarUrl = resolveCharacterGroupAvatarUrl(group)
-                    )
-                } else {
-                    resolveDefaultCharacterPromptSnapshot(allCards)
-                }
-            }
-
-            is ActivePrompt.CharacterCard -> {
-                val card = allCards.firstOrNull { it.id == activePrompt.id }
-                if (card != null) {
-                    WebActivePromptSnapshot(
-                        type = ACTIVE_PROMPT_TYPE_CHARACTER_CARD,
-                        id = card.id,
-                        name = card.name,
-                        avatarUrl = resolveCharacterCardAvatarUrl(card.id)
-                    )
-                } else {
-                    resolveDefaultCharacterPromptSnapshot(allCards)
-                }
-            }
-        }
+    private suspend fun resolveActivePromptSnapshot(allCards: List<CharacterCard>): WebActivePromptSnapshot {
+        val activeCardId = activePromptManager.getActivePrompt().id
+        val card = allCards.firstOrNull { it.id == activeCardId }
+            ?: return resolveDefaultCharacterPromptSnapshot(allCards)
+        return WebActivePromptSnapshot(
+            type = ACTIVE_PROMPT_TYPE_CHARACTER_CARD,
+            id = card.id,
+            name = card.name,
+            avatarUrl = resolveCharacterCardAvatarUrl(card.id)
+        )
     }
 
     private suspend fun resolveModelSelectorState(): WebModelSelectorState {
@@ -1644,23 +1508,12 @@ class WebChatHttpBridge(
         modelConfigManager.initializeIfNeeded()
 
         val configSummaries = modelConfigManager.getAllConfigSummaries()
-        val activePrompt = activePromptManager.getActivePrompt()
-        val lockedCard = when (activePrompt) {
-            is ActivePrompt.CharacterCard -> {
-                val card = characterCardManager.getCharacterCard(activePrompt.id)
-                if (
-                    CharacterCardChatModelBindingMode.normalize(card.chatModelBindingMode) ==
-                        CharacterCardChatModelBindingMode.FIXED_CONFIG &&
-                        !card.chatModelConfigId.isNullOrBlank()
-                ) {
-                    card
-                } else {
-                    null
-                }
+        val lockedCard =
+            characterCardManager.getCharacterCard(activePromptManager.getActivePrompt().id).takeIf { card ->
+                CharacterCardChatModelBindingMode.normalize(card.chatModelBindingMode) ==
+                    CharacterCardChatModelBindingMode.FIXED_CONFIG &&
+                    !card.chatModelConfigId.isNullOrBlank()
             }
-
-            is ActivePrompt.CharacterGroup -> null
-        }
 
         val currentConfigMapping = if (lockedCard != null) {
             FunctionConfigMapping(
@@ -1728,30 +1581,6 @@ class WebChatHttpBridge(
             userPreferencesManager.getAiAvatarForCharacterCardFlow(cardId).first()
         }.getOrNull()?.trim()?.takeIf { it.isNotBlank() } ?: return null
         return registerAsset(avatarSource, guessMimeType(avatarSource))
-    }
-
-    private suspend fun resolveCharacterGroupAvatarUrl(group: CharacterGroupCard): String? {
-        val directGroupAvatarSource = runCatching {
-            userPreferencesManager.getAiAvatarForCharacterGroupFlow(group.id).first()
-        }.getOrNull()?.trim()?.takeIf { it.isNotBlank() }
-        val fallbackMemberCardId = group.members
-            .sortedBy { it.orderIndex }
-            .firstOrNull()
-            ?.characterCardId
-            ?.trim()
-            ?.takeIf { it.isNotBlank() }
-        val fallbackMemberAvatarSource = if (directGroupAvatarSource.isNullOrBlank()) {
-            fallbackMemberCardId?.let { cardId ->
-                runCatching {
-                    userPreferencesManager.getAiAvatarForCharacterCardFlow(cardId).first()
-                }.getOrNull()?.trim()?.takeIf { it.isNotBlank() }
-            }
-        } else {
-            null
-        }
-
-        val resolvedSource = directGroupAvatarSource ?: fallbackMemberAvatarSource ?: return null
-        return registerAsset(resolvedSource, guessMimeType(resolvedSource))
     }
 
     private suspend fun resolveMessageAvatarUrl(
@@ -2365,13 +2194,9 @@ class WebChatHttpBridge(
     }
 
     private suspend fun resolveThemePreferenceSnapshot(): ThemePreferenceSnapshot {
-        return when (val activePrompt = activePromptManager.getActivePrompt()) {
-            is ActivePrompt.CharacterGroup ->
-                userPreferencesManager.resolveThemePreferenceSnapshot(characterGroupId = activePrompt.id)
-
-            is ActivePrompt.CharacterCard ->
-                userPreferencesManager.resolveThemePreferenceSnapshot(characterCardId = activePrompt.id)
-        }
+        return userPreferencesManager.resolveThemePreferenceSnapshot(
+            characterCardId = activePromptManager.getActivePrompt().id
+        )
     }
 
     private suspend fun resolveDisplayPreferencesSnapshot(
@@ -2545,11 +2370,9 @@ class WebChatHttpBridge(
         if (!switched) {
             return false
         }
-        if (syncActivePromptFromBinding) {
-            activePromptManager.activateForChatBinding(
-                characterCardName = chatMeta.characterCardName,
-                characterGroupId = chatMeta.characterGroupId
-            )
+        // An old group chat is bound to no card, so opening it keeps the active one.
+        if (syncActivePromptFromBinding && chatMeta.characterGroupId.isNullOrBlank()) {
+            activePromptManager.activateForChatBinding(chatMeta.characterCardName)
         }
         return true
     }
@@ -2959,7 +2782,6 @@ class WebChatHttpBridge(
         private const val STREAM_EVENT_ASSISTANT_DONE = "assistant_done"
         private const val STREAM_EVENT_ERROR = "error"
         private const val ACTIVE_PROMPT_TYPE_CHARACTER_CARD = "character_card"
-        private const val ACTIVE_PROMPT_TYPE_CHARACTER_GROUP = "character_group"
         private val json = Json {
             ignoreUnknownKeys = true
             encodeDefaults = true
