@@ -222,6 +222,7 @@ private fun problemText(problem: BrowserExtensionProblem): String =
             BrowserExtensionProblem.UNSUPPORTED -> R.string.web_session_extensions_unsupported
             BrowserExtensionProblem.NEEDS_NEWER -> R.string.web_session_extensions_needs_newer
             BrowserExtensionProblem.CONTROLS_NETWORK -> R.string.web_session_extensions_controls_network
+            BrowserExtensionProblem.OWN_PAGES -> R.string.web_session_extensions_own_pages
             BrowserExtensionProblem.ENGINE -> R.string.web_session_extensions_engine_failed
         }
     )

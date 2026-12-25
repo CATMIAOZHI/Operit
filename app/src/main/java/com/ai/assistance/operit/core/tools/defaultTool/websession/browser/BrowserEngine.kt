@@ -61,6 +61,9 @@ internal interface BrowserEngine {
     /** The extensions installed for [profileName]'s tabs, the ones switched off too. */
     fun listExtensions(profileName: String): List<BrowserEngineExtension>
 
+    /** Whether an extension may have a background script or pages of its own; without them it only changes websites. Any thread. */
+    val loadsExtensionPages: Boolean get() = true
+
     /**
      * Installs the unpacked extension in [dir], or puts it in the place of the one with its ID.
      * The engine runs it from [dir] at every start, so the folder stays. [onDone] gets its ID, or

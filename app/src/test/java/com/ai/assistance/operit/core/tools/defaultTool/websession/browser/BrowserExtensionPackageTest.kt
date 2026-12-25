@@ -192,6 +192,20 @@ class BrowserExtensionPackageTest {
         assertEquals(BrowserExtensionProblem.NOT_A_PACKAGE, adopt("no json"))
     }
 
+    /** The engine of 0.24.0 knows no address of an extension's own. */
+    @Test
+    fun refusesOwnPagesWhereTheEngineLoadsNone() {
+        fun adopt(fields: String, loadsPages: Boolean = false) = problemOf {
+            adoptExtension(unpacked("manifest.json" to """{"manifest_version":3,"name":"A"$fields}"""), null, "158", loadsPages)
+        }
+        val worker = ""","background":{"service_worker":"background.js"}"""
+        assertEquals(BrowserExtensionProblem.OWN_PAGES, adopt(worker))
+        assertEquals(BrowserExtensionProblem.OWN_PAGES, adopt(""","action":{"default_popup":"popup.html"}"""))
+        assertEquals(BrowserExtensionProblem.OWN_PAGES, adopt(""","options_ui":{"page":"options.html"}"""))
+        assertNull(adopt(""","action":{},"content_scripts":[{"matches":["<all_urls>"],"js":["a.js"]}]"""))
+        assertNull(adopt(worker, loadsPages = true))
+    }
+
     @Test
     fun networkPermissionsCannotBeAskedForLater() {
         val dir = unpacked("manifest.json" to """{"manifest_version":3,"name":"A","optional_permissions":["privacy","bookmarks","proxy"]}""")

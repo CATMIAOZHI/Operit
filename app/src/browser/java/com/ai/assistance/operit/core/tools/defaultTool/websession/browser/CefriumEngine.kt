@@ -369,6 +369,10 @@ internal object CefriumEngine : BrowserEngine {
         return found.map { BrowserEngineExtension(it.id, it.name, it.version, it.isEnabled, File(it.path)) }
     }
 
+    // 0.24.0 starts without registering chrome-extension: addresses, so it takes every script or page an
+    // extension names for an invalid one ("Invalid value for 'background.service_worker'").
+    override val loadsExtensionPages: Boolean get() = Cefrium.getVersion() != "0.24.0"
+
     override fun loadExtension(profileName: String, dir: File, onDone: (id: String?, error: String?) -> Unit) {
         engineStarting.set(true)
         profile(profileName).loadUnpackedExtension(dir) { id, error ->
