@@ -191,7 +191,8 @@ class ConversationService(
             messages: List<PromptTurn>,
             previousSummary: String?,
             multiServiceManager: MultiServiceManager,
-            summaryConfig: ConversationSummaryConfig = ConversationSummaryConfig()
+            summaryConfig: ConversationSummaryConfig = ConversationSummaryConfig(),
+            showsProgress: Boolean = true,
     ): String {
         // A summary written ahead in the background runs on its own provider: replacing or dropping
         // it closes that provider's connection, and it never shares the foreground summary's.
@@ -291,7 +292,7 @@ class ConversationService(
             val contentBuilder = StringBuilder()
             // A summary written ahead in the background shows no progress: the bar belongs to whatever runs now.
             fun showProgress(progress: Float, message: String) {
-                if (!quiet) ToolProgressBus.update(ToolProgressBus.SUMMARY_PROGRESS_TOOL_NAME, progress, message)
+                if (showsProgress && !quiet) ToolProgressBus.update(ToolProgressBus.SUMMARY_PROGRESS_TOOL_NAME, progress, message)
             }
 
             showProgress(0.05f, context.getString(R.string.conversation_summary_preparing))
