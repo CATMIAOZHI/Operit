@@ -47,7 +47,7 @@ class GlobalExceptionHandler(
         // Then the log is moved aside for the crash page, with the report next to it, so a new start
         // of the app cannot reset it first and a crash page that never opens loses nothing.
         val crashId = if (!mainProcess) null else try {
-            com.ai.assistance.operit.ui.features.toolbox.screens.logcat.LogcatExportHelper.setAsideCrashedLog(
+            com.ai.assistance.operit.util.LogcatExportHelper.setAsideCrashedLog(
                 context, stackTrace.take(MAX_SAVED_REPORT_CHARS), logFlushed,
             )
         } catch (_: Throwable) {

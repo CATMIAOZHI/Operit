@@ -25,8 +25,6 @@
     <string name="nav_memory_base">Baza de date</string>
     <string name="nav_assistant_config">Configurarea asistentului</string>
     <string name="nav_terminal">Terminal</string>
-    <string name="nav_toolbox">Trusa de scule</string>
-    <string name="nav_item_agreement">Acordul de utilizare</string>
 
     <!-- Chat Module -->
     <string name="chat_fullscreen_input">Introducere pe ecran complet</string>
@@ -118,7 +116,6 @@
     <string name="nav_group_plugins">Plugin</string>
     <string name="nav_group_system">Sistem</string>
     <string name="menu">Meniu</string>
-    <string name="token_config">Obțineți cheia</string>
     <string name="package_category_plugin">Plugin</string>
     <string name="desktop_pet_start">Pornește animalul de companie de pe birou</string>
 
@@ -126,15 +123,6 @@
 
     <string name="memory_analysis_question">Întrebare:</string>
     <string name="memory_analysis_solution">Soluție:</string>
-    <string name="url_tab_chat">Conversație</string>
-    <string name="url_tab_projects">Proiect</string>
-    <string name="url_tab_artifacts">Piesa de prelucrat</string>
-    <string name="url_tab_settings">Setări</string>
-    <string name="url_tab_account">Cont</string>
-    <string name="url_tab_history">Istorie</string>
-    <string name="url_tab_help">Ajutor</string>
-    <string name="url_tab_explore">Explorare</string>
-    <string name="url_tab_create">Creare</string>
     <string name="web_session_dialog_title_alert">Mesaj pe pagină</string>
     <string name="web_session_dialog_title_confirm">Confirmare pagină</string>
     <string name="web_session_dialog_title_prompt">Introducere pe pagină</string>
@@ -240,7 +228,6 @@
     <string name="tool_permissions">Setări privind permisiunile instrumentelor</string>
     <string name="about">Despre</string>
     <string name="terminal">Terminal</string>
-    <string name="toolbox">Trusa de scule</string>
     <string name="mcp">MCP</string>
     <string name="token_config_title">DeepSeek TokenConfigurație</string>
     <string name="character_card_change_title">Cartea personajului a fost modificată</string>
@@ -258,7 +245,6 @@
     <string name="chat_binding_scope_hint">Afectează doar legăturile din această conversație și nu modifică mesajele existente</string>
     <string name="confirm_delete">Confirmă ștergerea</string>
     <string name="delete_warning">Ștergerea tuturor istoricului conversațiilor va face ca acestea să nu mai poată fi recuperate. Vă recomandăm să exportați o copie de rezervă înainte de a efectua această operațiune.</string>
-    <string name="export_success">Exportul s-a realizat cu succes</string>
     <string name="import_success">Importul s-a realizat cu succes</string>
     <string name="operation_failed">Operațiunea a eșuat</string>
     <string name="danger_zone">Zonă periculoasă</string>
@@ -528,7 +514,6 @@
 
     <!-- 麦克风权限 -->
     <string name="microphone_permission">Permisiuni pentru microfon</string>
-    <string name="microphone_permission_required">Este necesară autorizarea pentru microfon</string>
     <string name="microphone_permission_desc">Permite aplicației să înregistreze sunet, pentru introducerea vocală și recunoașterea vocală</string>
     <string name="microphone_permission_denied">Nu s-a obținut permisiunea pentru microfon, astfel încât funcția „fereastră plutitoare” nu poate fi activată</string>
     <string name="microphone_permission_floating_required">Funcția „Fereastră flotantă” necesită permisiunea de acces la microfon pentru a permite interacțiunea vocală</string>
@@ -645,21 +630,17 @@
     <string name="installed">Instalat</string>
     <string name="service_running">Funcționarea serviciului: %1$s</string>
     <string name="permission_status">Starea permisiunilor: %1$s</string>
-    <string name="yes">Da</string>
-    <string name="no">Nu</string>
     <string name="authorized">Autorizat</string>
     <string name="install_shizuku">Instalare Shizuku</string>
     <string name="open_shizuku">Deschide Shizuku Aplicații</string>
     <string name="show_help">Afișează ajutorul</string>
     <string name="hide_help">Ascunde ajutorul</string>
     <string name="request_permission">SolicitareShizukuDrepturi</string>
-    <string name="screen_title_html_packager">HTML Packager</string>
     <string name="execute_shell">ExecutareshellComandă</string>
     <string name="enter_command">IntroducereADBComandă</string>
     <string name="show_samples">Afișează exemple de comenzi</string>
     <string name="hide_samples">Ascunde exemplele de comenzi</string>
     <string name="select_example">Alegeți o comandă de exemplu:</string>
-    <string name="execute_command">Executare comandă</string>
     <string name="result_placeholder">Rezultatele vor fi afișate aici</string>
     <string name="executing">În curs de execuție...</string>
     <string name="command_success">Comanda a fost executată cu succes:\n%1$s</string>
@@ -826,26 +807,15 @@
     <string name="sherpa_k2_ncnn_init_success">Motorul de recunoaștere vocală în timp real a fost inițializat cu succes</string>
 
     <!-- File Manager -->
-    <string name="files_selected">A fost selectat %1$d un fișier</string>
-    <string name="file_count">%1$d proiect</string>
 
     <!-- Search Dialog -->
     <string name="search_files">Căutare fișiere</string>
-    <string name="searching">Se efectuează căutarea...</string>
-    <string name="case_sensitive">Distingerea între majuscule și minuscule</string>
-    <string name="use_wildcard">Utilizarea caracterelor joker</string>
 
     <!-- File Operations -->
-    <string name="new_folder">Creare folder nou</string>
-    <string name="folder_name">Numele folderului</string>
-    <string name="create_folder">Crearea unui dosar</string>
-    <string name="open">Deschide</string>
     <string name="copy">Copiere</string>
     <string name="cut">Tăiere</string>
     <string name="paste">Lipiți</string>
-    <string name="share">Distribuie</string>
     <string name="rename">Redenumire</string>
-    <string name="loading_files">Se încarcă fișierul...</string>
 
     <!-- ErrorDialog -->
     <string name="request_failed">Cererea a eșuat</string>
@@ -1330,7 +1300,6 @@
     <string name="pip_package_install_success">PIP Pachetul a fost instalat cu succes</string>
     <string name="pip_package_install_failed">PIP Eroare la instalarea pachetului</string>
     <string name="please_press_back_to_return">Vă rugăm să apăsați tasta „Înapoi” pentru a reveni la pagina anterioară</string>
-    <string name="please_input_command">Vă rugăm să introduceți comanda</string>
     <string name="background_image_migrated">Imaginea de fundal a fost mutată în memoria internă</string>
     <string name="background_image_access_failed">Nu se poate accesa imaginea de fundal veche; funcția de imagine de fundal a fost dezactivată</string>
     <string name="avatar_updated">Imaginea de profil a fost actualizată</string>
@@ -1414,34 +1383,9 @@
     <string name="complete_update_content">📋 Detalii complete despre actualizare</string>
     <string name="view_release">Vezi postarea</string>
     <string name="streaming_rendering">Renderizare în flux (Streaming)</string>
-    <string name="microphone_permission_description">Funcția de recunoaștere vocală necesită utilizarea microfonului pentru a vă înregistra vocea. Vă rugăm să acordați permisiunea de acces la microfon pentru a putea continua să utilizați această funcție.</string>
-    <string name="speech_recognition_demo">Demonstrație de recunoaștere vocală</string>
     <!-- ... -->
-    <string name="request_microphone_permission">Solicitarea permisiunii de acces la microfon</string>
-    <string name="recognition_result">Rezultatele identificării</string>
-    <string name="speech_recognition_result_placeholder">Rezultatele recunoașterii vocale vor fi afișate aici</string>
-    <string name="copy_text">Copiați textul</string>
     <string name="no_text_to_copy">Nu există text care poate fi copiat</string>
-    <string name="recognition_settings">Setări de recunoaștere</string>
-    <string name="recognition_engine">Motor de recunoaștere</string>
-    <string name="sherpa_ncnn_best">Sherpa-ncnn (Cel mai bun)</string>
     <string name="switch_engine">Schimbarea motorului</string>
-    <string name="recognition_language">Recunoașterea limbii</string>
-    <string name="start_recording">Începe înregistrarea</string>
-    <string name="stop_recording">Oprește înregistrarea</string>
-    <string name="start_recognition">Începe recunoașterea</string>
-    <string name="stop_recognition">Oprire recunoaștere</string>
-    <string name="speech_engine_initialized">Motorul de recunoaștere vocală a fost inițializat</string>
-    <string name="speech_engine_not_initialized">Motorul de recunoaștere vocală nu a fost inițializat</string>
-    <string name="recognizing">Se efectuează recunoașterea...</string>
-    <string name="not_recognizing">Necunoscut</string>
-    <string name="engine_init_failed">Motor %s Inițializarea a eșuat.</string>
-    <string name="recognition_error">Eroare de recunoaștere: %s</string>
-    <string name="start_recognition_error">Începe identificarea erorilor: %s</string>
-    <string name="stop_recognition_error">Oprirea erorilor de recunoaștere: %s</string>
-    <string name="speech_usage_steps">1. Selectați motorul vocal\n2. Faceți clic pe butonul „Începe înregistrarea”\n3. Vorbește clar\n4. Apăsați pentru a opri înregistrarea\n5. Aștept rezultatele transcrierii</string>
-    <string name="speech_engine_note">Notă: Diferitele motoare de recunoaștere vocală pot avea niveluri diferite de precizie și pot suporta limbi diferite</string>
-    <string name="usage_instructions">Instrucțiuni de utilizare</string>
     <string name="speech_recognition_instructions">1. Selectarea motorului de recunoaștere (AndroidNativ/Sherpa-ncnn/Whisper(Offline)\n2. Selectați limba de afișare (chineză)/(engleză etc.)\n3. Faceți clic pe butonul „Începe înregistrarea”\n4. După ce ați terminat de vorbit, apăsați butonul „Oprire”\n5. Vizualizați rezultatele identificării</string>
     <string name="activity_monitor">ActivityMonitorizare</string>
     <string name="smart_build">Construcție inteligentă</string>
@@ -1487,34 +1431,10 @@
     <string name="control_info">Informații despre controale</string>
     <string name="current_activity_title">În prezentActivity</string>
     <string name="dimensions">Dimensiuni: %1$d×%2$dpx</string>
-    <string name="ffmpeg_command">FFmpegComandă</string>
-    <string name="common_command_templates">Șabloane de comenzi uzuale</string>
-    <string name="ffmpeg_template_note">Atenție: Când utilizați șablonul, vă rugăm săinput.mp4șioutput.mp4Înlocuiți cu calea reală către fișier</string>
-    <string name="ffmpeg_help">FFmpegAjutor</string>
-    <string name="ffmpeg_description">FFmpegEste un instrument puternic de procesare audio și video. În această interfață, puteți efectua directFFmpegComandă.</string>
 
     <!-- FFmpeg Command Templates -->
-    <string name="ffmpeg_video_conversion_desc">Convertiți videoclipul înMP4Format</string>
-    <string name="ffmpeg_video_compression">Compresia video</string>
-    <string name="ffmpeg_video_compression_desc">Reducerea dimensiunii fișierelor video</string>
-    <string name="ffmpeg_video_trim">Decuparea videoclipurilor</string>
-    <string name="ffmpeg_video_trim_desc">Decuparea unor segmente specifice dintr-un videoclip</string>
-    <string name="ffmpeg_extract_audio">Extragerea fișierului audio</string>
-    <string name="ffmpeg_extract_audio_desc">Extragerea sunetului din videoclip</string>
-    <string name="ffmpeg_create_gif">GIFRealizare</string>
-        <string name="ffmpeg_create_gif_desc">Convertiți videoclipul înGIF</string>
-    <string name="ffmpeg_input_placeholder">IntroducereFFmpegComandă, nu este necesar să conțină\'ffmpeg\'Prefix</string>
-    <string name="ffmpeg_common_parameters">Parametri obișnuiți</string>
-    <string name="ffmpeg_get_info_failed">Eroare la preluarea informațiilor</string>
-    <string name="ffmpeg_view_more_info">Vezi mai multe informații</string>
-    <string name="ffmpeg_executing_command">Se execută comanda, vă rugăm să așteptați...</string>
 
     <!-- Tool Tester Screen -->
-    <string name="ai_tools_availability_test">AITestarea accesibilității instrumentelor</string>
-    <string name="ai_tools_grouped_desc">ToateAIInstrumentele au fost grupate în funcție de funcționalitate; faceți clic pe casetă pentru a vizualiza detalii și a efectua operațiuni.</string>
-    <string name="test_input_field">Câmp de introducere a datelor de testare (utilizat pentruUITestare)</string>
-    <string name="batch_testing_in_progress">Se efectuează teste în serie...</string>
-    <string name="start_comprehensive_test">Începerea testării complet automatizate</string>
 
     <!-- Terminal Components -->
     <string name="terminal_yes_y">Da (Y)</string>
@@ -1590,154 +1510,24 @@
     <string name="tool_category_system">Instrumente de sistem</string>
 
     <!-- Tool Names -->
-    <string name="tool_test_center">Centrul de testare a uneltelor</string>
-    <string name="tool_test_center_desc">TestareAIDisponibilitatea și starea funcțională a instrumentelor</string>
-    <string name="tool_file_manager">Manager de fișiere</string>
-    <string name="tool_file_manager_desc">Răsfoirea și gestionarea fișierelor de pe dispozitive, cu suport pentru diverse operații</string>
-    <string name="tool_tts">Conversie text-voce</string>
-    <string name="tool_tts_desc">Convertește textul în vorbire, cu posibilitatea de a regla viteza și tonul vocii</string>
-    <string name="tts_title">Demonstrație de conversie text-voce</string>
-    <string name="tts_input_text">Introduceți textul</string>
-    <string name="tts_input_hint">Vă rugăm să introduceți textul pe care doriți să îl transformați în vorbire</string>
-    <string name="tts_speech_settings">Setări audio</string>
-    <string name="tts_speech_rate">Viteza de vorbire: %sx</string>
-    <string name="tts_speech_pitch">Tonul: %sx</string>
     <string name="tts_play">Redare</string>
-    <string name="tts_play_speech">Redare audio</string>
-    <string name="tts_stop">Oprire</string>
-    <string name="tts_stop_speech">Oprește redarea</string>
-    <string name="tts_engine_initialized">Motorul vocal a fost inițializat</string>
-    <string name="tts_engine_not_initialized">Motorul vocal nu a fost inițializat</string>
-    <string name="tts_playing">Se redă...</string>
-    <string name="tts_not_playing">Nu a fost redat</string>
-    <string name="tts_error">Eroare</string>
-    <string name="tts_error_details">Detalii despre eroare:</string>
-    <string name="tts_debug_info">Informații de depanare:</string>
-    <string name="tts_clear_error">Eliminarea erorilor</string>
-    <string name="tts_clear_error_message">Ștergerea mesajelor de eroare</string>
-    <string name="tts_usage_instructions">Instrucțiuni de utilizare</string>
-    <string name="tts_accessibility_note">Atenție: La prima utilizare, trebuie să activați serviciile de accesibilitate din setările sistemului.</string>
-    <string name="tts_init_failed">Eșec la inițializarea motorului vocal</string>
-    <string name="tts_init_error">Eroare la inițializarea motorului vocal</string>
-    <string name="tts_init_error_details">Metoda de inițializare a serviciului returnează false, dar nu s-a generat nicio excepție</string>
-    <string name="tts_speak_failed">Eșec la redarea textului</string>
-    <string name="tts_speak_error">Eroare la redarea textului: %s</string>
-    <string name="tts_speak_error_details">TTS Serviciul a returnat o stare de eroare; vă rugăm să verificați configurația și conexiunea la rețea</string>
-    <string name="tts_stop_error">Eroare la oprirea redării: %s</string>
-    <string name="tts_input_empty">Vă rugăm să introduceți textul pe care doriți să îl transformați în vorbire</string>
-    <string name="tts_debug_service_type">Tipuri de servicii: %s</string>
-    <string name="tts_debug_params">Parametrii cererii: Text=\'%1$s\', viteza de vorbire=%2$sx, tonul=%3$sx</string>
-    <string name="tts_debug_params_with_service">Parametrii cererii: Text=\'%1$s\', viteza de vorbire=%2$sx, tonul=%3$sx\nTipuri de servicii: %4$s</string>
-    <string name="tts_usage_instructions_content">1. Introduceți în câmpul de introducere textul pe care doriți să îl transformați în vorbire\n2. Reglarea vitezei de vorbire și a tonului\n3. Faceți clic pe butonul „Redare audio” pentru a începe redarea\n4. Faceți clic pe butonul „Oprește redarea” pentru a opri redarea\n5. Dacă apare o eroare, consultați informațiile detaliate despre eroare și informațiile de depanare\n6. Utilizați butonul „Ștergeți mesajele de eroare” pentru a șterge mesajele de eroare afișate</string>
-    <string name="tool_speech_recognition">Recunoașterea vocală</string>
-    <string name="tool_speech_recognition_desc">Conversia vorbirii în text, cu suport pentru mai multe motoare și limbi</string>
-    <string name="tool_permission_manager">Gestionarea permisiunilor aplicațiilor</string>
-    <string name="tool_permission_manager_desc">Gestionați permisiunile aplicațiilor de pe telefonul mobil pentru a vă proteja confidențialitatea și securitatea</string>
-    <string name="tool_user_agreement">Acordul de utilizare</string>
-    <string name="tool_user_agreement_desc">Consultați Termenii și condițiile de utilizare și Politica de confidențialitate ale aplicației</string>
-    <string name="tool_default_assistant_guide">Setările implicite ale Asistentului</string>
-    <string name="tool_default_assistant_guide_desc">SetăriOperitAsistența vocală este setată ca asistență implicită a sistemului</string>
-    <string name="tool_terminal">Terminalul de comenzi</string>
-    <string name="tool_terminal_desc">Un terminal de linie de comandă puternic, care execută comenzi de sistem</string>
     <string name="tool_terminal_auto_config">Configurarea automată a terminalelor</string>
     <string name="tool_terminal_auto_config_desc">Configurare și instalare automatăPython,PIPinstrumente de dezvoltare etc.</string>
-    <string name="tool_ui_debugger">UIInstrumente de depanare</string>
-    <string name="tool_ui_debugger_desc">Debugarea și analiza elementelor interfeței, cu suport pentru căutarea elementelor și interacțiunea cu acestea</string>
-    <string name="ui_debugger_title">UIInstrumente de depanare</string>
-    <string name="ui_debugger_description">Faceți clic pe butonul din colțul din dreapta jos pentru a activa fereastra plutitoare și a începeUIDepanare</string>
-    <string name="ui_debugger_launch_floating">Activare fereastră flotantă</string>
     <string name="ui_debugger_start_float">Activare fereastră flotantă</string>
-    <string name="tool_ffmpeg_toolbox">FFmpegTrusa de scule</string>
-    <string name="tool_ffmpeg_toolbox_desc">Un instrument puternic de procesare audio și video, care oferă funcții precum conversie, decupare și îmbinare</string>
-    <string name="tool_shell_executor">Executor de comenzi</string>
-    <string name="tool_shell_executor_desc">ExecutareShellExecutați comanda și vizualizați rezultatul; sunt disponibile presetări pentru comenzile uzuale</string>
-    <string name="shell_executor_input_hint">IntroducereShellComandă</string>
-    <string name="shell_executor_command">Comandă</string>
-    <string name="shell_executor_clear">Ștergere</string>
-    <string name="shell_executor_execute">Executare</string>
-    <string name="shell_executor_clear_history">Ștergerea istoricului</string>
-    <string name="shell_executor_show_presets">Afișează comenzile prestabilite</string>
-    <string name="shell_executor_hide_presets">Comandă de ascundere a presetărilor</string>
-    <string name="shell_executor_executing">Se execută comanda...</string>
-    <string name="shell_executor_common_commands">Comenzi frecvente</string>
-    <string name="shell_executor_category_system">Informații despre sistem</string>
-    <string name="shell_executor_category_file">Operațiuni cu fișiere</string>
-    <string name="shell_executor_category_network">Instrumente online</string>
-    <string name="shell_executor_category_hardware">Informații despre hardware</string>
-    <string name="shell_executor_category_package">Gestionarea aplicațiilor</string>
-    <string name="shell_executor_input_command_hint">Introduceți comanda și faceți clic pe „Executare”</string>
-    <string name="shell_executor_view_results">Vizualizarea rezultatelor executării comenzii</string>
-    <string name="shell_executor_view_presets">Vizualizare comenzi prestabilite</string>
-    <string name="shell_executor_error_title">Eroare de execuție</string>
-    <string name="shell_executor_confirm">Confirmare</string>
-    <string name="shell_executor_stdout">Ieșire standard:</string>
-    <string name="shell_executor_stderr">Eroare de standard:</string>
-    <string name="shell_executor_output">Ieșire</string>
-    <string name="shell_executor_exit_code">Cod de ieșire: %s</string>
-    <string name="shell_executor_re_execute">Reexecutare</string>
-    <string name="shell_executor_expand">Extindeți</string>
-    <string name="shell_executor_collapse">Afișează</string>
-    <string name="shell_executor_execute_failed">Eșecul executării comenzii: %s</string>
-    <string name="tool_log_viewer">Vizualizator de jurnale</string>
-    <string name="tool_log_viewer_desc">Captarea și vizualizarea în timp real a jurnalelor de sistem și ale aplicațiilor, cu funcții de filtrare și căutare</string>
-    <string name="tool_sql_viewer">SQL Vizualizator</string>
-    <string name="tool_sql_viewer_desc">Vizualizarea tabelelor din baza de date a aplicației și executarea acestora SQL Comandă</string>
-    <string name="tool_token_config_desc">Deschide API Pagina de obținere și configurare a cheilor, care facilitează integrarea rapidă a modelului</string>
-    <string name="screen_title_sql_viewer">SQL Vizualizator</string>
     <string name="sql_viewer_title">SQL Vizualizator</string>
-    <string name="sql_viewer_input_label">SQL Introducere</string>
-    <string name="sql_viewer_run">Executare</string>
-    <string name="sql_viewer_clear">Golește</string>
-    <string name="sql_viewer_page_size">Pe fiecare pagină</string>
-    <string name="sql_viewer_paging">Paginare</string>
-    <string name="sql_viewer_tables_chip">Lista tabelelor</string>
-    <string name="sql_viewer_schema_chip">Structura tabelului</string>
-    <string name="sql_viewer_row_count">În total %1$d Bine / %2$d Listă</string>
-    <string name="sql_viewer_affected_rows">Numărul de rânduri afectate:%1$d</string>
-    <string name="sql_viewer_load_more">Încărcă mai multe</string>
-    <string name="sql_viewer_empty_sql">SQL Nu poate fi gol</string>
-    <string name="sql_viewer_controls">Control</string>
-    <string name="sql_viewer_empty_state">Nu există rezultate momentan; faceți clic pe butonul din colțul din dreapta sus pentru a continua SQL</string>
-    <string name="tool_process_limit_remover">Eliminarea restricțiilor procesului „Illusion”</string>
-    <string name="tool_process_limit_remover_desc">AdministrareAndroid 12+Limita numărului de procese fantomă, care permite un număr mai mare de subprocese în fundal</string>
 
-    <string name="tool_html_packager">HTMLMașină de ambalat</string>
-    <string name="tool_html_packager_desc">VaHTMLFișierul și dependențele sale sunt împachetate într-un singur fișierHTMLFișiere, ușor de partajat și de implementat</string>
 
 
     <!-- Process Limit Remover Screen -->
-    <string name="process_limit_title">Eliminarea restricțiilor procesului „Illusion”</string>
-    <string name="process_limit_subtitle">AdministrareAndroid 12+Limita numărului de procese iluzorii</string>
-    <string name="process_limit_info_title">Despre limitele procesului „Iluzie”</string>
-    <string name="process_limit_what_is_title">Ce este limitarea proceselor fantomă?</string>
-    <string name="process_limit_what_is_desc">Android 12+ S-a introdus procesul „Iluzie” (Phantom Processes) mecanism utilizat pentru a limita numărul de subprocese care rulează în fundal, împiedicând aplicația să consume resursele sistemului prin crearea unui număr mare de subprocese.</string>
-    <string name="process_limit_benefits_title">Rolul eliminării restricțiilor</string>
-    <string name="process_limit_benefits_desc">• Permite aplicațiilor să creeze mai multe procese secundare în fundal\n• Îmbunătățirea capacității de execuție a sarcinilor din fundal\n• Evitarea întreruperii neașteptate a proceselor fiice de către sistem\n• Potrivit pentru aplicațiile care necesită procesare cu mai multe procese</string>
-    <string name="process_limit_warnings_title">Precauții</string>
-    <string name="process_limit_warnings_desc">• Se acceptă doar Android 12 și versiunile ulterioare\n• Poate crește consumul de energie și utilizarea memoriei\n• Este necesar ADB Shell Drepturi sau Root Drepturi\n• După repornirea dispozitivului, setările se vor anula și va fi necesar să le efectuați din nou</string>
-    <string name="process_limit_action_remove">Eliminarea restricțiilor</string>
     <string name="process_limit_action_remove_desc">AnulareAndroidLimita numărului de procese fantomă din sistem</string>
-    <string name="process_limit_action_restore">Restabilirea restricțiilor</string>
     <string name="process_limit_action_restore_desc">RestaurareAndroidLimita implicită a proceselor „Phantom” din sistem</string>
-    <string name="process_limit_status_checking">Se verifică…</string>
-    <string name="process_limit_status_removed">Restricția a fost eliminată (valoare maximă:%s)</string>
-    <string name="process_limit_status_limited">Restricționat (restricție actuală:%s (un proces)</string>
-    <string name="process_limit_status_default">Limita implicită (fără valori personalizate setate)</string>
-    <string name="process_limit_status_unknown">Stare necunoscută</string>
     <string name="process_limit_status_unsupported">Dispozitivul actual nu acceptă această funcție (este necesar Android 12+)</string>
-    <string name="process_limit_current_status">Starea actuală</string>
     <string name="process_limit_choose_action">Selectați operațiunea</string>
     <string name="process_limit_execute">Executare</string>
     <string name="process_limit_executing">Se execută…</string>
-    <string name="process_limit_success_title">Execuție reușită</string>
-    <string name="process_limit_error_title">Execuție eșuată</string>
-    <string name="process_limit_execution_history">Istoric de execuție</string>
-    <string name="process_limit_no_history">Nu există istoric de executare</string>
     <string name="process_limit_output">Ieșire</string>
-    <string name="process_limit_error_output">Afișarea erorilor</string>
     <string name="process_limit_exit_code">Cod de ieșire:%d</string>
     <string name="process_limit_command">Comandă</string>
-    <string name="toolbox_description">O colecție de instrumente practice și ușor de utilizat, care vă sporesc eficiența în muncă</string>
 
     <!-- MCP Config Screen -->
     <string name="import_or_connect_mcp_service">Importare sau conectareMCPServicii</string>
@@ -1841,46 +1631,8 @@
     <string name="mcp_plugin">MCP Plugin</string>
 
     <!-- Toolbox Permission Manager -->
-    <string name="toolbox_permissions_search_hint">Aplicație de căutare</string>
-    <string name="toolbox_permissions_system_apps">Aplicații ale sistemului</string>
-    <string name="toolbox_permissions_app_count">În total %d O aplicație</string>
-    <string name="toolbox_permissions_loading_apps">Se încarcă lista de aplicații…</string>
-    <string name="toolbox_permissions_no_match">Nu s-au găsit aplicații corespunzătoare</string>
-    <string name="toolbox_permissions_try_other_keywords">Încercați să efectuați o căutare folosind alte cuvinte-cheie</string>
-    <string name="toolbox_permissions_try_system_apps">Încearcă să bifezi opțiunea „Aplicații de sistem” pentru a vedea mai multe aplicații</string>
-    <string name="toolbox_permissions_no_apps">Nu s-a găsit nicio aplicație</string>
-    <string name="toolbox_permissions_reset">Resetarea permisiunilor</string>
-    <string name="toolbox_permissions_overview">Prezentare generală a permisiunilor</string>
-    <string name="toolbox_permissions_total">Drepturi totale</string>
-    <string name="toolbox_permissions_granted">Autorizat</string>
-    <string name="toolbox_permissions_dangerous">Permisiuni periculoase</string>
-    <string name="toolbox_permissions_loading_info">Se încarcă informațiile privind permisiunile…</string>
-    <string name="toolbox_permissions_no_special">Aplicația nu solicită nicio autorizație specială</string>
-    <string name="toolbox_permissions_no_special_desc">Aceasta înseamnă că aplicația nu are nevoie de acces la date sau funcții sensibile</string>
-    <string name="toolbox_permissions_count_suffix">o autorizație</string>
-    <string name="toolbox_permissions_view">Drepturi de vizualizare</string>
-    <string name="toolbox_permissions_get_error">Eșec la obținerea permisiunilor: %s</string>
-    <string name="toolbox_permissions_modify_error">Eșecul modificării drepturilor de acces: %s</string>
-    <string name="toolbox_permissions_reset_error">Eșecul resetării permisiunilor: %s</string>
-    <string name="try_different_keywords">Încercați să efectuați o căutare folosind alte cuvinte-cheie</string>
-    <string name="try_show_system_apps">Încearcă să bifezi opțiunea „Aplicații de sistem” pentru a vedea mai multe aplicații</string>
-    <string name="no_apps_found_anywhere">Nu s-a găsit nicio aplicație</string>
 
     <!-- Permission Groups -->
-    <string name="permission_group_activity">Recunoașterea activităților</string>
-    <string name="permission_group_calendar">Calendar</string>
-    <string name="permission_group_call_log">Istoric apeluri</string>
-    <string name="permission_group_camera">Aparat foto</string>
-    <string name="permission_group_contacts">Persoană de contact</string>
-    <string name="permission_group_location">Locație</string>
-    <string name="permission_group_microphone">Microfon</string>
-    <string name="permission_group_phone">Telefon</string>
-    <string name="permission_group_sensors">Senzor</string>
-    <string name="permission_group_sms">Mesaj text</string>
-    <string name="permission_group_storage">Stocare</string>
-    <string name="permission_group_other_granted">Alte permisiuni acordate</string>
-    <string name="permission_group_other_denied">Alte permisiuni neautorizate</string>
-    <string name="permission_group_other">Alte permisiuni</string>
 
     <string name="target_format">Formatul țintă</string>
     <string name="start_conversion">Începe conversia</string>
@@ -1904,22 +1656,14 @@
     <string name="start">Început</string>
     <string name="open_file">Deschideți fișierul</string>
     <string name="system_app">Aplicații ale sistemului</string>
-    <string name="dangerous_permission">Permisiuni periculoase</string>
-    <string name="granted">Autorizat</string>
-    <string name="not_granted">Neautorizat</string>
 
     <!-- Toolbox Screen -->
-    <string name="toolbox_title">Trusa de scule</string>
-    <string name="toolbox_subtitle">Set de instrumente de dezvoltare și administrare a sistemelor</string>
-    <string name="toolbox_no_tools">În această categorie nu există încă instrumente</string>
-    <string name="toolbox_animation_loading">Se încarcă instrumentele...</string>
 
     <!-- File Manager -->
     <string name="file_manager_title">Manager de fișiere</string>
     <string name="file_manager_dual_pane">Modul cu două plăci</string>
     <string name="file_manager_multi_select">Modul de selecție multiplă</string>
     <string name="file_manager_search">Căutare fișiere</string>
-    <string name="file_manager_search_hint">Introduceți numele fișierului sau cuvintele cheie</string>
     <string name="file_manager_new_folder">Creare folder nou</string>
     <string name="file_manager_copy">Copiere</string>
     <string name="file_manager_cut">Tăiere</string>
@@ -1928,16 +1672,13 @@
     <string name="file_manager_sort_by">Modul de sortare</string>
     <string name="file_manager_sort_date">După dată</string>
     <string name="file_manager_sort_type">După tip</string>
-    <string name="file_manager_loading">Se încarcă lista de fișiere...</string>
     <string name="file_manager_empty_folder">Acest dosar este gol</string>
     <string name="file_manager_permission_denied">Drepturi insuficiente, nu se poate accesa acest director</string>
-    <string name="file_manager_operation_failed">Operațiunea asupra fișierului a eșuat</string>
     <string name="file_manager_zoom_in">Mărire</string>
     <string name="file_manager_zoom_out">Reducere</string>
     <string name="file_manager_view_grid">Vizualizare în grilă</string>
     <string name="file_manager_view_list">Vizualizare listă</string>
     <string name="file_manager_navigate_up">Înapoi la directorul superior</string>
-    <string name="file_manager_show_hidden">Afișează fișierele ascunse</string>
     <string name="file_manager_items_selected">A fost selectat %d Punct</string>
     <string name="file_manager_clipboard_empty">Clipboardul este gol</string>
 
@@ -1952,33 +1693,11 @@
     <string name="file_menu_share">Distribuie</string>
     <string name="file_menu_rename">Redenumire</string>
     <string name="file_menu_batch_rename">Redenumire în bloc</string>
-    <string name="file_compress">Comprimare</string>
     <string name="file_menu_compress">Fișiere comprimate</string>
-    <string name="file_menu_extract">Despachetați fișierul</string>
-    <string name="file_dialog_new_name">Noua denumire</string>
-    <string name="file_dialog_rename_prefix">Prefix</string>
-    <string name="file_dialog_rename_keep_original">Păstrați numele original al fișierului</string>
-    <string name="file_dialog_rename_start_number">Numărul de ordine inițial</string>
-    <string name="file_dialog_rename_suffix">Sufix</string>
-    <string name="file_dialog_rename_preview">Exemplu: %1$s%2$s.%3$s%4$s</string>
-    <string name="file_dialog_rename_original">Numele original al fișierului</string>
-    <string name="file_dialog_compress_title">Fișiere comprimate</string>
-    <string name="file_dialog_compress_filename">Numele fișierului comprimat</string>
-    <string name="file_dialog_compress_button">Comprimare</string>
-    <string name="file_dialog_extract_title">Despachetați fișierul</string>
-    <string name="file_dialog_extract_message">Sunteți sigur că doriți să dezarhivați? %s Nu-i așa?</string>
-    <string name="file_dialog_extract_button">Dezarhivare</string>
-    <string name="file_dialog_delete_single">Sunteți sigur că doriți să ștergeți? %s Nu-i așa?</string>
-    <string name="file_dialog_delete_multiple">Sunteți sigur că doriți să ștergeți elementele selectate? %d Este vorba despre un proiect?</string>
-    <string name="file_error_open_failed">Nu s-a putut deschide fișierul</string>
     <string name="file_error_open">Eroare la deschiderea fișierului: %s</string>
-    <string name="file_error_share_failed">Eșecul partajării fișierului</string>
     <string name="file_error_share">Eroare la partajarea fișierelor: %s</string>
-    <string name="file_error_compress_failed">Eșecul comprimării</string>
     <string name="file_error_compress">Eroare de comprimare: %s</string>
-    <string name="file_error_extract_failed">Decomprimarea a eșuat</string>
     <string name="file_error_extract">Eroare de dezarhivare: %s</string>
-    <string name="file_error_rename_failed">Eroare la redenumirea în bloc: %s</string>
 <string name="file_op_failed">Operațiunea a eșuat: %s</string>
     <string name="file_op_confirm_delete">Confirmă ștergerea</string>
     <string name="file_op_confirm_delete_message">Sunteți sigur că doriți să ștergeți fișierele selectate? Această acțiune nu poate fi anulată.</string>
@@ -2026,13 +1745,11 @@
     <string name="terminal_auto_config_applying">Se aplică configurația...</string>
 
     <!-- FFmpeg Toolbox -->
-    <string name="ffmpeg_toolbox_title">FFmpegTrusa de scule</string>
     <string name="ffmpeg_input_file">Fișier de intrare</string>
     <string name="ffmpeg_output_file">Fișier de ieșire</string>
     <string name="ffmpeg_select_input">Selectați fișierul de intrare</string>
     <string name="ffmpeg_select_output">Selectați calea de ieșire</string>
     <string name="ffmpeg_conversion_type">Tip de conversie</string>
-    <string name="ffmpeg_video_conversion">Conversia fișierelor video</string>
     <string name="ffmpeg_audio_conversion">Conversie audio</string>
     <string name="ffmpeg_image_conversion">Conversia imaginilor</string>
     <string name="ffmpeg_start_conversion">Începe conversia</string>
@@ -2051,7 +1768,6 @@
     <string name="ffmpeg_duration">Durata</string>
     <string name="ffmpeg_file_size">Dimensiunea fișierului</string>
     <string name="ffmpeg_format">Format</string>
-    <string name="ffmpeg_processing">Se procesează...</string>
     <string name="ffmpeg_cancel">Anulare</string>
     <string name="ffmpeg_no_file_selected">Nu s-a selectat niciun fișier</string>
     <string name="ffmpeg_invalid_file">Format de fișier nevalid</string>
@@ -2081,11 +1797,6 @@
     <string name="logcat_no_logs">Nu există date de jurnal în acest moment</string>
     <string name="logcat_permission_required">Este necesar să aveți permisiunea de a citi jurnalele</string>
     <string name="logcat_logs_saved">Jurnalul a fost salvat în %s</string>
-    <string name="logcat_export_title">Exportarea jurnalelor aplicației</string>
-    <string name="logcat_management">Gestionarea jurnalelor aplicațiilor</string>
-    <string name="logcat_description">Puteți exporta toate jurnalele interne generate în timpul rulării aplicației într-un fișier, în scopul depanării și al analizei problemelor.</string>
-    <string name="logcat_save_to_file">Salvarea jurnalului într-un fișier</string>
-    <string name="logcat_clear_all">Șterge toate jurnalele</string>
 
     <!-- Speech-to-Text -->
     <string name="stt_title">Recunoașterea vocală</string>
@@ -2320,76 +2031,8 @@
     <string name="speech_services_info_stt_desc">STT Serviciul transformă vocea în text. Suportă funcția integrată de Sherpa NCNN și Sherpa MNN Motoarele pot rula pe dispozitivul local, fără a fi necesară o conexiune la internet.Sherpa MNN integrat VADFuncția (de detectare a activității vocale) permite îmbunătățirea preciziei recunoașterii și a eficienței utilizării resurselor.</string>
 
     <!-- Permission Names -->
-    <string name="perm_name_camera">Aparat foto</string>
-    <string name="perm_name_read_contacts">Citirea contactelor</string>
-    <string name="perm_name_write_contacts">Salvare în agenda de contacte</string>
-    <string name="perm_name_get_accounts">Obținerea informațiilor despre cont</string>
-    <string name="perm_name_access_fine_location">Poziția exactă</string>
-    <string name="perm_name_access_coarse_location">Locația aproximativă</string>
-    <string name="perm_name_access_background_location">Locația din culise</string>
-    <string name="perm_name_read_call_log">Citirea istoricului apelurilor</string>
-    <string name="perm_name_write_call_log">Înregistrare în istoricul apelurilor</string>
-    <string name="perm_name_process_outgoing_calls">Gestionarea apelurilor efectuate</string>
-    <string name="perm_name_read_phone_state">Citirea stării telefonului</string>
-    <string name="perm_name_read_phone_numbers">Citirea numărului de telefon</string>
-    <string name="perm_name_call_phone">A efectua un apel telefonic</string>
-    <string name="perm_name_answer_phone_calls">Răspunsul la apeluri</string>
-    <string name="perm_name_add_voicemail">Adăugare căsuță vocală</string>
-    <string name="perm_name_use_sip">UtilizareSIPServicii</string>
-    <string name="perm_name_accept_handover">Comutarea apelurilor</string>
-    <string name="perm_name_body_sensors">Senzori corporali</string>
-    <string name="perm_name_body_sensors_background">Senzori corporali din fundal</string>
-    <string name="perm_name_activity_recognition">Recunoașterea activităților</string>
-    <string name="perm_name_read_calendar">Citirea calendarului</string>
-    <string name="perm_name_write_calendar">Adaugă în calendar</string>
-    <string name="perm_name_read_external_storage">Citire și stocare</string>
-    <string name="perm_name_write_external_storage">Scriere în memorie</string>
-    <string name="perm_name_manage_external_storage">Gestionarea tuturor documentelor</string>
-    <string name="perm_name_read_media_images">Citire fotografii</string>
-    <string name="perm_name_read_media_video">Redare video</string>
-    <string name="perm_name_read_media_audio">Citirea fișierelor audio</string>
-    <string name="perm_name_record_audio">Înregistrare audio</string>
-    <string name="perm_name_send_sms">Trimite un SMS</string>
-    <string name="perm_name_receive_sms">Primirea mesajelor SMS</string>
-    <string name="perm_name_read_sms">Citirea mesajelor text</string>
-    <string name="perm_name_receive_wap_push">RecepțieWAPNotificări push</string>
-    <string name="perm_name_receive_mms">Primirea mesajelor MMS</string>
 
     <!-- Permission Descriptions -->
-    <string name="perm_desc_camera">Permite aplicației să utilizeze camera pentru a face fotografii și a înregistra videoclipuri</string>
-    <string name="perm_desc_read_contacts">Permite aplicației să acceseze datele din agenda ta de contacte</string>
-    <string name="perm_desc_write_contacts">Permite aplicației să modifice datele de contact ale utilizatorului</string>
-    <string name="perm_desc_get_accounts">Permite accesul la lista de conturi de pe dispozitiv</string>
-    <string name="perm_desc_access_fine_location">Permite aplicației să acceseze locația ta exactă</string>
-    <string name="perm_desc_access_coarse_location">Permite aplicației să acceseze locația ta aproximativă</string>
-    <string name="perm_desc_access_background_location">Permite aplicației să acceseze locația în fundal</string>
-    <string name="perm_desc_read_call_log">Permite aplicației să acceseze istoricul apelurilor tale</string>
-    <string name="perm_desc_write_call_log">Permite aplicației să acceseze istoricul apelurilor tale</string>
-    <string name="perm_desc_process_outgoing_calls">Permite aplicației să gestioneze apelurile efectuate</string>
-    <string name="perm_desc_read_phone_state">Permite accesul la starea telefonului</string>
-    <string name="perm_desc_read_phone_numbers">Permite citirea numărului de telefon al dispozitivului</string>
-    <string name="perm_desc_call_phone">Permite aplicației să efectueze apeluri direct, fără a fi necesară confirmarea</string>
-    <string name="perm_desc_answer_phone_calls">Permite aplicației să preia apelurile primite</string>
-    <string name="perm_desc_add_voicemail">Permite aplicației să adauge o căsuță vocală</string>
-    <string name="perm_desc_use_sip">Permite aplicației să utilizezeSIPServicii</string>
-    <string name="perm_desc_accept_handover">Permite comutarea apelurilor de la o aplicație la alta</string>
-    <string name="perm_desc_body_sensors">Permite accesul la datele senzorilor corporali(Cum ar fi ritmul cardiac)</string>
-    <string name="perm_desc_body_sensors_background">Permite accesul la senzorii corporali în fundal</string>
-    <string name="perm_desc_activity_recognition">Permite aplicației să-ți monitorizeze activitatea fizică</string>
-    <string name="perm_desc_read_calendar">Permite aplicației să acceseze evenimentele din calendarul tău</string>
-    <string name="perm_desc_write_calendar">Permite aplicației să adauge sau să modifice evenimente din calendar</string>
-    <string name="perm_desc_read_external_storage">Permite aplicației să acceseze spațiul de stocare</string>
-    <string name="perm_desc_write_external_storage">Permite aplicației să scrie în spațiul tău de stocare</string>
-    <string name="perm_desc_manage_external_storage">Permite gestionarea tuturor fișierelor</string>
-    <string name="perm_desc_read_media_images">Permite aplicației să acceseze fotografiile tale</string>
-    <string name="perm_desc_read_media_video">Permite aplicației să acceseze videoclipurile tale</string>
-    <string name="perm_desc_read_media_audio">Permite aplicației să acceseze fișierele tale audio</string>
-    <string name="perm_desc_record_audio">Permite aplicației să înregistreze sunet</string>
-    <string name="perm_desc_send_sms">Permite aplicației să trimită mesaje text</string>
-    <string name="perm_desc_receive_sms">Permite aplicației să primească mesaje SMS</string>
-    <string name="perm_desc_read_sms">Permite aplicației să citească mesajele text</string>
-    <string name="perm_desc_receive_wap_push">Permite aplicației să primeascăWAPNotificări push</string>
-    <string name="perm_desc_receive_mms">Permite aplicației să primească mesaje MMS</string>
 
     <!-- OperitTerminal Wizard Card -->
     <string name="operit_terminal_wizard_title">OperitTerminal Ghidul de configurare</string>
@@ -2453,101 +2096,19 @@
 
     <!-- Functional Prompt Config Screen -->
     <string name="advanced_config_notice">Dacă doriți să modificați configurările avansate, cum ar fi șabloanele de mesaje ale sistemului, accesați pagina „Gestionare toate mesajele”.</string>
-    <string name="perm_default_desc">Permite aplicației să acceseze funcțiile sistemului</string>
-    <string name="debug_info">Informații de depanare</string>
-    <string name="error_info">Mesaj de eroare</string>
-    <string name="requested_permissions_count">Permisiunile solicitate: %1$dbuc., autorizat: %2$dun</string>
-    <string name="requested_permissions_list">Permisiunile solicitate: %s</string>
-    <string name="granted_permissions_list">Drepturi acordate: %s</string>
-    <string name="permission_error_desc">A apărut o eroare la obținerea permisiunilor: %s</string>
 
     <!-- Tool Tester Screen -->
-    <string name="parameters_label">Parametri:</string>
-    <string name="detailed_result">Rezultate detaliate:</string>
-    <string name="retest">Retestare</string>
 
     <!-- Tool Test Groups -->
-    <string name="env_setup_group">Pregătirea mediului (Executare secvențială)</string>
-    <string name="basic_http_group">Bazele șiHTTP (în paralel)</string>
-    <string name="file_readonly_group">Fișier numai pentru citire (în paralel)</string>
-    <string name="file_write_group">Scrierea fișierelor (Ordinea)</string>
-    <string name="system_group">Sistem (în paralel)</string>
-    <string name="ui_automation_group">UIAutomatizare (În paralel, poate eșua)</string>
-    <string name="cleanup_group">Curățarea mediului (Executare automată)</string>
 
     <!-- Tool Test Names -->
-    <string name="create_test_dir">Crearea unui director de testare</string>
-    <string name="download_test_image">Descărcați imaginea de testare</string>
-    <string name="create_text_file">Crearea unui fișier text</string>
     <string name="write_small_file_test">Scrierea în fișiere mici</string>
-    <string name="write_large_file_test">Scrierea fișierelor mari</string>
-    <string name="delay_test">Întârziere</string>
-    <string name="device_info_test">Informații despre echipament</string>
-    <string name="http_get_test">HTTP GET</string>
-    <string name="file_upload_test">Încărcarea fișierelor</string>
-    <string name="manage_cookies_test">AdministrareCookie</string>
-    <string name="visit_web_test">Accesați pagina web</string>
-    <string name="use_package_test">Utilizarea pachetului</string>
-    <string name="query_memory_test">Consultarea bazei de date</string>
     <string name="list_files_test">Afișează fișierele</string>
-    <string name="file_exists_test">Fișierul există?</string>
-    <string name="ocr_read_test">OCRCitire</string>
-    <string name="chunk_read_test">Citire pe segmente</string>
-    <string name="file_info_test">Informații despre fișier</string>
-    <string name="find_files_test">Căutare fișiere</string>
-    <string name="copy_file_test">Copierea fișierelor</string>
-    <string name="move_file_test">Mutarea fișierelor</string>
-    <string name="zip_files_test">Fișiere comprimate</string>
-    <string name="unzip_files_test">Despachetați fișierul</string>
-    <string name="list_apps_test">Afișează aplicațiile</string>
-    <string name="get_notifications_test">Primire de notificări</string>
-    <string name="device_location_test">Amplasarea echipamentului</string>
-    <string name="read_system_setting_test">Citirea setărilor sistemului</string>
-    <string name="write_system_setting_test">Configurarea sistemului</string>
-    <string name="page_info_test">Informații despre pagină</string>
-    <string name="simulate_key_test">Taste virtuale</string>
-    <string name="text_input_test">Introducerea textului</string>
     <string name="click_input_test">Faceți clic pe câmpul de introducere(ID)</string>
-    <string name="simulate_tap_test">Simularea clicurilor</string>
-    <string name="simulate_swipe_test">Alunecare simulată</string>
-    <string name="cleanup_test_dir">Ștergerea directorului de testare</string>
 
     <!-- Tool Test Descriptions -->
-    <string name="create_test_dir_desc">Creați directorul rădăcină pentru toate fișierele de testare.</string>
-    <string name="download_test_image_desc">Descărcați o imagine pentru testele ulterioare.</string>
-    <string name="create_text_file_desc">Creați un fișier text pentru testare.</string>
     <string name="write_small_file_test_desc">Scrierea într-un fișier text mic, pentru a verifica abilitățile de bază de scriere.</string>
-    <string name="write_large_file_test_desc">Scrierea într-un fișier text de dimensiuni mari, verificarea scrierii pe blocuri.</string>
-    <string name="delay_test_desc">Întârzierea apelurilor către instrumentele de testare</string>
-    <string name="device_info_test_desc">Obțineți detalii despre dispozitiv</string>
-    <string name="http_get_test_desc">TestareGETSolicitare</string>
-    <string name="file_upload_test_desc">Testează încărcarea fișierelor înhttpbin</string>
-    <string name="manage_cookies_test_desc">Obținețigoogle.comalCookie</string>
-    <string name="visit_web_test_desc">AccesBaiduși extrage conținutul</string>
-    <string name="use_package_test_desc">Testarea activării unui pachet inexistent</string>
-    <string name="query_memory_test_desc">Testarea bazei de date de interogări</string>
-    <string name="list_files_test_desc">Afișează fișierele din directorul de testare</string>
-    <string name="file_exists_test_desc">Verifică dacă fișierul de testare există</string>
-    <string name="ocr_read_test_desc">Citirea conținutului imaginii de test</string>
-    <string name="chunk_read_test_desc">Citirea primei părți a fișierului de testare</string>
-    <string name="file_info_test_desc">Obținerea informațiilor despre fișierul de testare</string>
-    <string name="find_files_test_desc">Căutarea fișierelor în directorul de testare</string>
-    <string name="copy_file_test_desc">Copierea fișierului de testare</string>
-    <string name="move_file_test_desc">Mutarea și redenumirea fișierelor</string>
-    <string name="zip_files_test_desc">Comprimarea directorului de testare</string>
-    <string name="unzip_files_test_desc">Dezarhivați fișierul de testare</string>
-    <string name="list_apps_test_desc">Obținerea listei aplicațiilor instalate de utilizator</string>
-    <string name="get_notifications_test_desc">Obțineți cele mai recente5Notificare</string>
-    <string name="device_location_test_desc">Obținerea poziției unui dispozitiv cu precizie redusă</string>
-    <string name="read_system_setting_test_desc">Obținerea timpului de expirare pentru închiderea ecranului</string>
-    <string name="write_system_setting_test_desc">Încearcă să scrii o opțiune de configurare inofensivă</string>
-    <string name="page_info_test_desc">Obține informații despre ecranul curentUIStructură</string>
-    <string name="simulate_key_test_desc">Simularea apăsării butonului de volum+</string>
-    <string name="text_input_test_desc">Introduceți textul în caseta de testare de mai sus</string>
     <string name="click_input_test_desc">Prin setarea pentru câmpul de introduceretestTagÎn calitate deIDFaceți clic și așteptați rezultatul pozitiv.</string>
-    <string name="simulate_tap_test_desc">în(1,1)Dă clic aici, eșec preconizat</string>
-    <string name="simulate_swipe_test_desc">Glisează pe o distanță scurtă în centrul ecranului</string>
-    <string name="cleanup_test_dir_desc">Ștergeți toate fișierele și directoarele de testare.</string>
 
     <!-- Additional missing strings -->
     <string name="termux_auth_failed">TermuxAutentificare eșuată</string>
@@ -2702,27 +2263,9 @@
     <string name="chat_ai_service_init_failed">InițializareAIEroare la prestarea serviciului: %1$s</string>
     <string name="chat_need_overlay_permission_start_voice_assistant">Este necesară permisiunea pentru fereastra flotantă pentru a porni asistentul vocal</string>
     <string name="chat_clipboard_label_message">Mesaje de chat</string>
-    <string name="export_in_progress_title">Se exportă</string>
-    <string name="export_prepare_base_apk">Bazele pregătiriiAPKDocument...</string>
     <string name="export_extract_apk">DezarhivareAPK...</string>
-    <string name="export_modify_app_info">Modificarea informațiilor despre aplicație...</string>
-    <string name="export_change_app_icon">Schimbarea pictogramei aplicației...</string>
-    <string name="export_pack_web_content">Împachetarea conținutului paginii web...</string>
-    <string name="export_prepare_signing">Pregătire pentru semnare...</string>
-    <string name="export_signing_apk">SemnăturăAPK...</string>
-    <string name="export_finish_packaging">Am terminat de împachetat...</string>
     <string name="export_completed">Exportul s-a finalizat!</string>
-    <string name="export_sign_apk_failed">SemnăturăAPKEșec: %1$s</string>
     <string name="export_failed_with_reason">Eșec la exportare: %1$s</string>
-    <string name="export_prepare_windows_template">PregătireWindowsȘabloane de aplicații...</string>
-    <string name="export_copy_template">Copierea șablonului aplicației...</string>
-    <string name="export_extract_template">Despachetarea șabloanelor de aplicații...</string>
-    <string name="export_copy_web_content">Copierea conținutului paginii web...</string>
-    <string name="export_pack_app">Aplicație de împachetare...</string>
-    <string name="export_cleanup_temp_files">Ștergerea fișierelor temporare...</string>
-    <string name="export_process_failed">Procesul de exportare a eșuat: %1$s</string>
-    <string name="export_invalid_package_name_format">Formatul este incorect; ar trebui să fie com.example.app</string>
-    <string name="export_invalid_version_format">Formatul este incorect; ar trebui să fie 1.0.0</string>
     <string name="export_apk_extract_dir_missing">APKDirectorul de destulare nu există</string>
     <string name="chat_generate_share_image_failed">Generarea imaginii a eșuat: %1$s</string>
     <string name="chat_processing_attachment">Se procesează atașamentul...</string>
@@ -3396,18 +2939,7 @@
     <string name="screen_title_chat_history_settings">Gestionarea istoricului conversațiilor</string>
     <string name="screen_title_chat_backup_settings">Backup și recuperare date</string>
     <string name="screen_title_language_settings">Setări de limbă</string>
-    <string name="screen_title_file_manager">Manager de fișiere</string>
-    <string name="screen_title_terminal">Terminalul de comenzi</string>
-    <string name="screen_title_app_permissions">Gestionarea permisiunilor aplicațiilor</string>
-    <string name="screen_title_ui_debugger">UIInstrumente de depanare</string>
-    <string name="screen_title_shell_executor">Executor de comenzi</string>
-    <string name="screen_title_logcat">Vizualizator de jurnale</string>
-    <string name="screen_title_ffmpeg_toolbox">FFmpegTrusa de scule</string>
-    <string name="screen_title_tool_tester">Centrul de testare a uneltelor</string>
-    <string name="screen_title_text_to_speech">Conversie text-voce</string>
-    <string name="screen_title_speech_to_text">Recunoașterea vocală</string>
     <string name="screen_title_process_limit_remover">Eliminarea restricțiilor procesului „Illusion”</string>
-    <string name="screen_title_default_assistant_guide">Setările implicite ale Asistentului</string>
     <string name="screen_title_skill_detail">Skill Detalii</string>
     <string name="screen_title_skill_manage">Gestionează-mi Skill</string>
     <string name="screen_title_mcp_manage">Gestionarea pluginurilor mele</string>
@@ -3612,14 +3144,6 @@
     <string name="delete_tag_confirm">Sunteți sigur că doriți să ștergeți eticheta „%1$s„? Această acțiune este ireversibilă.”</string>
 
     <!-- Token Config WebView & URL Config Dialog -->
-    <string name="custom_url_config">PersonalizareURLConfigurație</string>
-    <string name="config_name_label">Denumirea configurației</string>
-    <string name="signin_url">Pagina de autentificareURL</string>
-    <string name="tab_config">TabConfigurație</string>
-    <string name="tab_number">Tab %1$d</string>
-    <string name="title_label">Titlu</string>
-    <string name="url_label">URL</string>
-    <string name="settings_config">Setări</string>
 
     <!-- Terminal Environment Wizard -->
 
@@ -3943,28 +3467,11 @@
     <string name="time_just_now">Chiar acum</string>
 
     <!-- 默认助手设置引导 -->
-    <string name="default_assistant_guide_title">Setarea asistentului vocal implicit</string>
-    <string name="default_assistant_guide_subtitle">SăOperitSă fiu asistentul tău inteligent</string>
-    <string name="default_assistant_guide_intro">VaOperitDupă ce l-ați setat ca asistent implicit al sistemului, puteți, prin apăsarea îndelungatăHomeApăsați tasta sau folosiți activarea vocală pentru pornire rapidăOperitAsistentul vocal, pentru o experiență mai comodăAIExperiența interactivă.</string>
-    <string name="default_assistant_guide_steps_title">Pași de configurare</string>
 
     <!-- 步骤1: 设置为默认助理 -->
-    <string name="default_assistant_guide_step1_title">Setează ca asistent implicit</string>
-    <string name="default_assistant_guide_step1_desc">Va Operit Setați ca aplicație implicită de asistență digitală a sistemului</string>
-    <string name="default_assistant_guide_step1_detail1">• Deschideți Setări sistem → Aplicații → Aplicații implicite → Aplicația Asistent digital</string>
-    <string name="default_assistant_guide_step1_detail2">• Găsiți și selectați „Operit Ry” din lista de aplicații a asistentului</string>
-    <string name="default_assistant_guide_step1_detail_android12">Android 12+: Setări → Aplicații → Aplicații implicite → Aplicația Asistent digital → Aplicația implicită pentru Asistentul digital</string>
-    <string name="default_assistant_guide_open_settings">Deschideți setările Asistentului</string>
 
     <!-- 步骤2: 配置启动手势 -->
-    <string name="default_assistant_guide_open_gesture_settings">Deschide setările pentru gesturi</string>
-    <string name="default_assistant_guide_step2_title">Configurarea gesturilor de pornire</string>
-    <string name="default_assistant_guide_step2_desc">Setări pentru activare rapidă Operit asistent</string>
-    <string name="default_assistant_guide_step2_detail1">• Apăsați și țineți apăsatHomeTastă: cea mai utilizată metodă, disponibilă pe majoritatea dispozitivelor</string>
-    <string name="default_assistant_guide_step2_detail2">• Glisați în sus din partea de jos a ecranului: anumite dispozitive care acceptă gesturile pentru ecranul integral</string>
     <string name="default_assistant_guide_step2_detail_android12">Android 12+: Setări → Aplicații → Aplicații implicite → Aplicația Asistent digital → Aplicația implicită pentru Asistentul digital</string>
-    <string name="default_assistant_guide_step2_detail3">• Activare vocală: „Hey Google„sau cuvântul de activare specificat de dispozitiv (dacă dispozitivul acceptă această funcție)</string>
-    <string name="default_assistant_guide_step2_note">Atenție: setările gesturilor pot varia în funcție de marca telefonului; vă rugăm să verificați opțiunile disponibile în setările sistemului</string>
 
     <!-- 步骤4: 测试语音助手 -->
     <string name="default_assistant_guide_step4_title">Testarea asistentului vocal</string>
@@ -3973,15 +3480,8 @@
     <string name="default_assistant_guide_step4_detail2">• Dacă dispozitivul acceptă activarea prin comandă vocală, spuneți „Hey Google„Este posibil ca și cuvintele de activare specificate de dispozitiv să declanșeze această funcție” Operit</string>
 
     <!-- 步骤3: 测试助手功能 -->
-    <string name="default_assistant_guide_step3_title">Funcția Asistent de testare</string>
-    <string name="default_assistant_guide_step3_desc">După finalizarea configurării, efectuați un test Operit Se poate activa în mod normal?</string>
-    <string name="default_assistant_guide_step3_detail1">• Folosiți gesturile pe care le-ați configurat (de exemplu, apăsarea îndelungatăHome(Tastă) Activare asistent</string>
-    <string name="default_assistant_guide_step3_detail2">• Dacă operațiunea are succes, ar trebui să vedeți Operit Interfața asistentului vocal</string>
-    <string name="default_assistant_guide_step3_detail3">• Puteți încerca să interacționați cu asistentul vorbind sau introducând text</string>
 
     <!-- 疑难解答 -->
-    <string name="default_assistant_guide_troubleshooting_title">Ai vreo problemă?</string>
-    <string name="default_assistant_guide_troubleshooting_content">Dacă nu îl găsiți în listăOperit, vă rugăm să vă asigurați că:\n\n• Aplicația a fost instalată corect și nu a fost dezactivată\n• Au fost acordate permisiunile necesare (microfon, fereastră flotantă etc.)\n• Încercați să reconfigurați dispozitivul după ce îl reporniți\n\nAnumite sisteme personalizate pot restricționa utilizarea aplicațiilor terțe ca asistenți impliciți; în acest caz, puteți utiliza în continuare aplicația prin intermediul funcției de fereastră plutitoare din cadrul acesteiaOperit.</string>
 
     <!-- Voice Interaction Service -->
     <string name="voice_interaction_service_name">Operit Ry asistent</string>
@@ -4066,19 +3566,8 @@
     <string name="open_link_failed">Nu s-a putut deschide linkul: %1$s</string>
     <string name="visit">Acces</string>
     <string name="confirm_link_safety">Vă rugăm să vă asigurați că linkul este sigur înainte de a-l accesa</string>
-    <string name="select_export_platform">Alegeți platforma de export</string>
-    <string name="configure_android_app">ConfigurațieAndroidAplicații</string>
-    <string name="configure_windows_app">ConfigurațieWindowsAplicații</string>
-    <string name="package_name_label">Numele pachetului</string>
-    <string name="app_name_label">Numele aplicației</string>
 
-    <string name="version_name">Denumirea versiunii</string>
-    <string name="version_code">Numărul versiunii</string>
-    <string name="app_icon">Pictograma aplicației:</string>
-    <string name="click_select_icon">Faceți clic pe pictograma de selectare</string>
     <string name="exporting">Se exportă</string>
-    <string name="export_failed">Eșec la exportare</string>
-    <string name="file_saved_to">Fișierul a fost salvat în:</string>
     <string name="token_limit_warning">Token Avertisment privind depășirea limitelor</string>
     <string name="token_limit_warning_message">Știrea a depășitTokenLimita maximă; continuarea trimiterii ar putea duce la pierderea contextului sauAINu înțeleg. Să continuăm?</string>
     <string name="continue_send">Continuă trimiterea</string>
@@ -4493,84 +3982,13 @@
     <string name="about_version_unknown">Necunoscut</string>
 
     <!-- Default Assistant Guide -->
-    <string name="default_assist_collapse">Afișează</string>
-    <string name="default_assist_expand">Extindeți</string>
 
     <!-- FFmpeg Toolbox -->
-    <string name="ffmpeg_param_input">-i: Fișier de intrare</string>
-    <string name="ffmpeg_param_video_codec">-c:v: Codificator video</string>
-    <string name="ffmpeg_param_audio_codec">-c:a: Codificator audio</string>
-    <string name="ffmpeg_param_video_bitrate">-b:v: Rata de biți a videoclipului</string>
-    <string name="ffmpeg_param_audio_bitrate">-b:a: Rata de biți audio</string>
-    <string name="ffmpeg_param_resolution">-s: Rezoluție</string>
-    <string name="ffmpeg_param_framerate">-r: Rata de cadre</string>
-    <string name="ffmpeg_command_success">Comanda a fost executată cu succes</string>
-    <string name="ffmpeg_command_failed">Executarea comenzii a eșuat</string>
-    <string name="ffmpeg_command_label">Comandă: %1$s</string>
-    <string name="ffmpeg_return_code">Cod de returnare: %1$s</string>
-    <string name="ffmpeg_processing_time">Timpul de procesare: %1$sms</string>
 
     <!-- UI Debugger -->
-    <string name="uidebugger_current_interface">Interfața de analiză curentă</string>
-    <string name="uidebugger_package_name">Numele pachetului: %1$s</string>
-    <string name="uidebugger_close_ui_analysis">ÎnchideUIAnaliză</string>
-    <string name="uidebugger_ui_analysis">UIAnaliză</string>
-    <string name="uidebugger_collapse_panel">Panou rabatabil</string>
-    <string name="uidebugger_activity_monitor">ActivityMonitorizare</string>
 
-    <string name="uidebugger_activity_monitor_listening">Se ascultăActivityEveniment</string>
-    <string name="uidebugger_activity_monitor_stopped">Monitorizarea a fost oprită</string>
-    <string name="uidebugger_activity_monitor_current_activity">Evenimente curente</string>
-    <string name="uidebugger_activity_monitor_waiting">În curs de monitorizare, în așteptareActivityEveniment...</string>
-    <string name="uidebugger_activity_monitor_click_to_start">Faceți clic pe butonul „Începe monitorizarea” pentru a începe monitorizareaActivityEveniment</string>
-    <string name="uidebugger_activity_monitor_event_log">Jurnalul evenimentelor (%1$d)</string>
-    <string name="uidebugger_activity_monitor_item_activity">Eveniment: %1$s</string>
-    <string name="uidebugger_activity_monitor_item_text">Text: %1$s</string>
-    <string name="uidebugger_activity_monitor_item_package">Geantă: %1$s</string>
-    <string name="uidebugger_activity_monitor_item_click">Faceți clic</string>
-    <string name="uidebugger_activity_monitor_item_long_click">Apăsați și țineți apăsat</string>
-    <string name="uidebugger_activity_monitor_item_swipe">glisare</string>
-    <string name="uidebugger_activity_monitor_item_text_input">Introducere</string>
-    <string name="uidebugger_activity_monitor_item_key_press">Taste</string>
-    <string name="uidebugger_activity_monitor_item_scroll">Derulare</string>
-    <string name="uidebugger_activity_monitor_item_gesture">Gesturi</string>
-    <string name="uidebugger_activity_monitor_item_app_switch">Comutarea între aplicații</string>
-    <string name="uidebugger_activity_monitor_item_screen_change">Modificări ale paginii</string>
-    <string name="uidebugger_activity_monitor_item_system_event">Evenimente de sistem</string>
 
-    <string name="uidebugger_action_click_success">Clic reușit</string>
-    <string name="uidebugger_action_click_failed">Eșec la clic</string>
-    <string name="uidebugger_action_highlighted">Elementele evidențiate</string>
-    <string name="uidebugger_action_selected">Element selectat</string>
-    <string name="uidebugger_action_failed">Operațiunea a eșuat</string>
-    <string name="uidebugger_error_wrong_result_type">Eroare privind tipul de date returnat</string>
-    <string name="uidebugger_error_fetch_ui_failed">ObținețiUIEroare de informare</string>
-    <string name="uidebugger_error_refresh_failed">Actualizarea a eșuat</string>
-    <string name="uidebugger_activity_monitor_already_running">Monitorizarea este în curs de desfășurare</string>
-    <string name="uidebugger_activity_monitor_permission_insufficient">Drepturi insuficiente: %1$s</string>
-    <string name="uidebugger_activity_monitor_started">ActivityMonitorizarea a fost activată</string>
-    <string name="uidebugger_activity_monitor_start_failed_with_reason">Eșec la inițializarea monitorizării: %1$s</string>
-    <string name="uidebugger_activity_monitor_stop_failed">Eșecul opririi monitorizării</string>
-    <string name="uidebugger_activity_monitor_stop_failed_with_reason">Eșecul opririi monitorizării: %1$s</string>
 
-    <string name="uidebugger_element_type_button">Buton</string>
-    <string name="uidebugger_element_type_text">Text</string>
-    <string name="uidebugger_element_type_input">Câmp de introducere</string>
-    <string name="uidebugger_element_type_image">Imagine</string>
-    <string name="uidebugger_element_type_view">Vizualizare</string>
-    <string name="uidebugger_element_type_generic">UIElement</string>
-    <string name="uidebugger_element_detail_class_name">Numele clasei: %1$s</string>
-    <string name="uidebugger_element_detail_package_name">Numele pachetului: %1$s</string>
-    <string name="uidebugger_element_detail_activity_name">Activity: %1$s</string>
-    <string name="uidebugger_element_detail_resource_id">ResurseID: %1$s</string>
-    <string name="uidebugger_element_detail_content_desc">Descrierea conținutului: %1$s</string>
-    <string name="uidebugger_element_detail_text">Text: %1$s</string>
-    <string name="uidebugger_element_detail_bounds">Graniță: [%1$d, %2$d, %3$d, %4$d]</string>
-    <string name="uidebugger_element_detail_clickable">Se poate face clic pe: %1$s</string>
-    <string name="uidebugger_element_info_title">Informații despre controale</string>
-    <string name="uidebugger_element_info_current_activity">În prezentActivity</string>
-    <string name="uidebugger_element_info_package_name">Numele pachetului: %1$s</string>
-    <string name="uidebugger_element_info_size_px">Dimensiuni: %1$d×%2$dpx</string>
 
     <!-- Logcat -->
     <string name="logcat_no_logs_to_save">Nu există jurnale care pot fi salvate</string>
@@ -4939,11 +4357,6 @@
     <string name="gemini_reference_sources_title">\n**📄 Surse de referință:**\n\n</string>
 
     <!-- APK Editor -->
-    <string name="apk_editor_repack_failed">APKEșecul reambalării</string>
-    <string name="apk_editor_unsigned_apk_not_found">NesemnateAPKFișierul nu există sau este gol: %1$s</string>
-    <string name="apk_editor_signature_incomplete">Informațiile privind semnătura sunt incomplete; vă rugăm să apelați mai întâiwithSignatureMetoda de configurare a informațiilor de semnătură</string>
-    <string name="apk_editor_unknown_sign_error">Eroare de semnătură necunoscută</string>
-    <string name="apk_editor_sign_failed">APKEșec la semnare: %1$s</string>
     <string name="apk_editor_extract_first">Vă rugăm să apelați mai întâiextractInstrucțiuni de dezarhivareAPK</string>
     <string name="apk_editor_change_package_failed">Eșecul modificării numelui pachetului</string>
     <string name="apk_editor_change_app_name_failed">Eșecul modificării numelui aplicației</string>
@@ -5074,19 +4487,10 @@
     <string name="memory_search_hint2">Căutare în memorie</string>
 
     <!-- UI Debugger -->
-    <string name="uidebugger_stop_monitoring">Oprire ascultare</string>
-    <string name="uidebugger_start_monitoring">Începe monitorizarea</string>
-    <string name="uidebugger_clear">Ștergere</string>
 
     <!-- Auto GLM Tool Screen -->
 
     <!-- HTML Packager Screen -->
-    <string name="htmlpackager_step1_title">Pasul 1: Selectați folderul proiectului</string>
-    <string name="htmlpackager_select_folder">Selectați un folder</string>
-    <string name="htmlpackager_selected">Selectat: %1$s</string>
-    <string name="htmlpackager_step2_title">Pasul 2: Specificarea fișierului de intrare</string>
-    <string name="htmlpackager_main_html">PrincipalHTMLDocument</string>
-    <string name="htmlpackager_generate_package">Generarea pachetului de instalare</string>
 
     <!-- Common Expand/Collapse -->
     <string name="common_expand">Extindeți</string>
@@ -5098,11 +4502,6 @@
     <!-- Auto GLM One Click Tool Screen -->
 
     <!-- UI Debugger Components -->
-    <string name="uidebugger_create_new_package">Crearea unui pachet de configurare nou</string>
-    <string name="uidebugger_app_name">Numele aplicației</string>
-    <string name="uidebugger_description_optional">Descriere (opțional)</string>
-    <string name="uidebugger_create">Creare</string>
-    <string name="uidebugger_cancel2">Anulare</string>
 
     <!-- Stream Markdown Demo -->
 
@@ -5178,10 +4577,6 @@
     <string name="foldernav_refresh_folders">Reîmprospătează lista de foldere</string>
     <string name="foldernav_new_folder">Creare folder nou</string>
     <string name="foldernav_folder">Dosar</string>
-    <string name="uidebugger_copy_activity_name">CopiereActivityDenumire</string>
-    <string name="uidebugger_close_panel">Închide panoul</string>
-    <string name="uidebugger_minimize">Minimizare</string>
-    <string name="activity_monitor_close">Închide</string>
     <string name="theme_background_preview">Previzualizare imagine de fundal</string>
     <string name="theme_recrop">Redimensionare</string>
     <string name="theme_default_character_card">Cartea de personaj implicită</string>
@@ -5205,12 +4600,9 @@
     <string name="token_price_description">Setare de fiecare datăAPIPrețul în renminbi solicitat</string>
     <string name="floating_chat_cancel">Anulare</string>
     <string name="floating_chat_send">Trimite</string>
-    <string name="file_list_folder">Dosar</string>
     <string name="folder_navigator_folder">Dosar</string>
     <string name="folder_navigator_all">Toate</string>
     <string name="file_manager_main_directory">Directorul principal</string>
-    <string name="file_manager_search_failed">Căutarea a eșuat</string>
-    <string name="file_manager_search_error">Eroare de căutare: %1$s</string>
     <string name="mcp_server">MCP server</string>
     <string name="mcp_install">Instalare</string>
     <string name="mcp_uninstall">Dezinstalare</string>
@@ -5283,57 +4675,8 @@
     <string name="import_key_suffix">Cheia de import %1$s</string>
     <string name="custom_parameters">Parametri personalizați</string>
     <string name="filediff_tool_result">Rezultatele executării instrumentului</string>
-    <string name="ffmpeg_use_template">Utilizați acest șablon</string>
 
     <!-- Shell Executor Preset Commands -->
-    <string name="shell_cmd_test">Comenzi de testare</string>
-    <string name="shell_cmd_test_command">echo „Testarea executorului de comenzi a reușit”</string>
-    <string name="shell_cmd_test_desc">O comandă simplă de testare</string>
-    <string name="shell_cmd_sys_info">Informații despre sistem</string>
-    <string name="shell_cmd_sys_info_cmd">uname -a</string>
-    <string name="shell_cmd_sys_info_desc">Afișează informațiile despre nucleul sistemului</string>
-    <string name="shell_cmd_disk">Utilizarea discului</string>
-    <string name="shell_cmd_disk_cmd">df -h</string>
-    <string name="shell_cmd_disk_desc">Afișează utilizarea spațiului pe disc</string>
-    <string name="shell_cmd_memory">Informații despre memorie</string>
-    <string name="shell_cmd_memory_cmd">cat /proc/meminfo</string>
-    <string name="shell_cmd_memory_desc">Afișează detalii privind utilizarea memoriei</string>
-    <string name="shell_cmd_cpu">CPUInformații</string>
-    <string name="shell_cmd_cpu_cmd">cat /proc/cpuinfo</string>
-    <string name="shell_cmd_cpu_desc">AfișareCPUInformații detaliate</string>
-    <string name="shell_cmd_network">Interfață de rețea</string>
-    <string name="shell_cmd_network_cmd">ip addr</string>
-    <string name="shell_cmd_network_desc">Afișează informațiile despre interfața de rețea</string>
-    <string name="shell_cmd_route">Tabelul de rutare</string>
-    <string name="shell_cmd_route_cmd">ip route</string>
-    <string name="shell_cmd_route_desc">Afișează informațiile din tabelul de rutare</string>
-    <string name="shell_cmd_connection">Conexiune la internet</string>
-    <string name="shell_cmd_connection_cmd">cat /proc/net/tcp</string>
-    <string name="shell_cmd_connection_desc">Afișează starea conexiunii la rețea</string>
-    <string name="shell_cmd_installed_apps">Aplicații instalate</string>
-    <string name="shell_cmd_installed_apps_cmd">pm list packages</string>
-    <string name="shell_cmd_installed_apps_desc">Afișează numele tuturor pachetelor de aplicații instalate</string>
-    <string name="shell_cmd_system_apps">Aplicații ale sistemului</string>
-    <string name="shell_cmd_system_apps_cmd">pm list packages -s</string>
-    <string name="shell_cmd_system_apps_desc">Afișează toate aplicațiile de sistem</string>
-    <string name="shell_cmd_3rd_apps">Aplicații terțe</string>
-    <string name="shell_cmd_3rd_apps_cmd">pm list packages -3</string>
-    <string name="shell_cmd_3rd_apps_desc">Afișează toate aplicațiile terțe</string>
-    <string name="shell_cmd_current_dir">Directorul curent</string>
-    <string name="shell_cmd_current_dir_cmd">ls -la</string>
-    <string name="shell_cmd_current_dir_desc">Afișează toate fișierele din directorul curent</string>
-    <string name="shell_cmd_root_dir">Directorul rădăcină</string>
-    <string name="shell_cmd_root_dir_cmd">ls -la /</string>
-    <string name="shell_cmd_root_dir_desc">Afișează toate fișierele din directorul rădăcină</string>
-    <string name="shell_cmd_storage">Spațiu de stocare</string>
-    <string name="shell_cmd_storage_cmd">ls -lh /sdcard</string>
-    <string name="shell_cmd_storage_desc">Afișează fișierele din spațiul de stocare extern</string>
-    <string name="shell_cmd_process">Lista proceselor</string>
-    <string name="shell_cmd_process_cmd">ps</string>
-    <string name="shell_cmd_process_desc">Afișează lista proceselor sistemului</string>
-    <string name="shell_cmd_properties">Proprietățile sistemului</string>
-    <string name="shell_cmd_properties_cmd">getprop</string>
-    <string name="shell_cmd_properties_desc">Afișează toate proprietățile sistemului</string>
 
     <!-- Workflow -->
 
@@ -5374,27 +4717,6 @@
     <string name="demo_result_placeholder">Rezultatele vor fi afișate aici</string>
 
     <!-- File Types -->
-    <string name="file_type_pdf">PDF Document</string>
-    <string name="file_type_jpeg">JPEG Imagine</string>
-    <string name="file_type_png">PNG Imagine</string>
-    <string name="file_type_gif">GIF Imagine</string>
-    <string name="file_type_bmp">BMP Imagine</string>
-    <string name="file_type_mp3">MP3 Audio</string>
-    <string name="file_type_wav">WAV Audio</string>
-    <string name="file_type_ogg">OGG Audio</string>
-    <string name="file_type_mp4">MP4 Video</string>
-    <string name="file_type_avi">AVI Video</string>
-    <string name="file_type_mkv">MKV Video</string>
-    <string name="file_type_mov">MOV Video</string>
-    <string name="file_type_zip">ZIP Fișiere comprimate</string>
-    <string name="file_type_rar">RAR Fișiere comprimate</string>
-    <string name="file_type_7z">7Z Fișiere comprimate</string>
-    <string name="file_type_tar">TAR Fișiere comprimate</string>
-    <string name="file_type_txt">Document text</string>
-    <string name="file_type_doc">Word Document</string>
-    <string name="file_type_xls">Excel Tabel</string>
-    <string name="file_type_ppt">PowerPoint Prezentare</string>
-    <string name="file_type_unknown">Document</string>
 
     <!-- Skill Market Error Messages -->
 
@@ -5741,18 +5063,6 @@
     <string name="apk_unnamed_function">(Funcție fără nume)</string>
     <string name="apk_unknown_error">Eroare necunoscută</string>
     <string name="apk_extract_failed">APKDecomprimarea a eșuat: %1$s</string>
-    <string name="apk_unsigned_not_exist">NesemnateAPKFișierul nu există: %1$s</string>
-    <string name="apk_keystore_not_exist">Fișierul cu cheile nu există: %1$s</string>
-    <string name="apk_keystore_load_failed_both">UtilizarePKCS12șiJKSNiciunul dintre formatele menționate nu permite încărcarea magazinului de chei pentru semnare.\nPKCS12Eroare: %1$s\nJKSEroare: %2$s</string>
-    <string name="apk_sign_failed">APKEșec la semnare: %1$s</string>
-    <string name="apk_get_keystore_instance_failed">Obțineți%1$sEșecul instanței de magazin de chei</string>
-    <string name="apk_load_keystore_failed">Se încarcă%1$sEroare la nivelul bazei de chei: %2$s</string>
-    <string name="apk_keystore_no_aliases">%1$sNu există niciun alias de cheie în magazinul de chei</string>
-    <string name="apk_load_keystore_format_failed">cu%1$sEroare la încărcarea fișierului de chei: %2$s</string>
-    <string name="apk_key_not_private_key">Cheia găsită nu este de tip cheie privată: %1$s</string>
-    <string name="apk_cert_not_x509">Certificatul nu esteX509CertificateTip: %1$s</string>
-    <string name="apk_signer_execution_failed">ApkSignerExecuție eșuată: %1$s</string>
-    <string name="apk_sign_with_keystore_failed">UtilizareKeyStoreSemnăturăAPKEșec: %1$s</string>
 
     <!-- Gemini Provider -->
     <string name="gemini_establishing">Se stabilește conexiunea...</string>
@@ -5804,8 +5114,6 @@
     <string name="waifu_config_bound_to_card">Asociere cu cartea personajului</string>
     <string name="advanced_import_key">Cheia de import</string>
     <string name="model_custom_params">Parametri personalizați</string>
-    <string name="file_manager_home">Pagina principală</string>
-    <string name="file_manager_new_tab">Pagină nouă</string>
     <string name="mcp_merge_config">Configurare combinată</string>
     <string name="mcp_manage_env_variables">Gestionarea variabilelor de mediu</string>
     <string name="mcp_error_no_zip_selected">Nu s-a selectat nimicZIPDocument</string>
@@ -6076,20 +5384,14 @@
     <string name="accessibility_tts_init_failed">SistemTTSEroare la inițializare, cod de stare: %1$d</string>
 
     <!-- ApkReverseEngineer -->
-    <string name="apk_key_not_found_in_keystore">Aliasul nu a fost găsit în magazinul de chei\'%1$s\'cheia</string>
-    <string name="apk_cannot_get_cert_chain">Nu se poate obține aliasul\'%1$s\'Lanțul de certificate</string>
 
     <!-- ExeEditor -->
-    <string name="exe_editor_change_icon_first">Vă rugăm să apelați mai întâichangeIconCum se setează o pictogramă nouă</string>
-    <string name="exe_editor_change_icon_failed">ÎnlocuireEXEEroare la afișarea pictogramei</string>
 
     <!-- RootAuthorizer -->
     <string name="root_authorizer_not_initialized">RootActuatorul nu a fost inițializat sau nu existăRootDrepturi</string>
     <string name="root_authorizer_execute_error">Eroare de execuție: %1$s</string>
 
     <!-- StandardActionListener -->
-    <string name="standard_action_listener_started">StandardUIMonitorizarea operațiunilor a fost activată</string>
-    <string name="standard_action_listener_start_failed">Eșec la pornire: %1$s</string>
 
     <!-- RootShellExecutor -->
     <string name="root_shell_error">Eroare: %1$s</string>
@@ -6125,12 +5427,6 @@
     <string name="sys_op_cannot_get_location">Nu se pot obține informații despre locație. Asigurați-vă că serviciile de localizare sunt activate.</string>
 
     <!-- AdminActionListener -->
-    <string name="admin_device_admin_component_name_not_set">Numele componentei „Administrator echipamente” nu a fost configurat</string>
-    <string name="admin_device_admin_permission_not_activated">Drepturile de administrator de dispozitiv ale aplicației nu sunt activate</string>
-    <string name="admin_need_device_admin_permission">Sunt necesare drepturi de administrator de echipamente pentru a monitoriza sistemulUIOperațiuni</string>
-    <string name="admin_already_listening">Se află deja în monitorizare</string>
-    <string name="admin_ui_listener_started">Administrator de echipamenteUIMonitorizarea operațiunilor a fost activată</string>
-    <string name="admin_start_failed">Eșec la pornire: %1$s</string>
 
     <!-- MarkdownConverter -->
     <string name="markdown_parse_failed">Analiză Markdown Eroare de formatare: %1$s</string>
@@ -6158,9 +5454,6 @@
     <string name="shizuku_install_unknown">Necunoscut</string>
 
     <!-- RootActionListener -->
-    <string name="root_no_root_permission">Nu se află pe echipamentRootDrepturi</string>
-    <string name="root_check_permission_error">VerificareRootEroare de permisiuni: %1$s</string>
-    <string name="root_ui_listener_started">Root UIMonitorizarea operațiunilor a fost activată</string>
 
     <!-- MCPLocalServer -->
     <string name="mcp_local_auto_detected_server">Recunoscute automat prin profiluri MCP server</string>
@@ -6198,8 +5491,6 @@
     <string name="plan_execution_graph_valid">Diagrama de execuție este valabilă</string>
 
     <!-- AccessibilityActionListener -->
-    <string name="a11y_service_not_enabled">Serviciile pentru persoane cu dizabilități nu sunt activate</string>
-    <string name="a11y_ui_listener_started">AccesibilitateUIMonitorizarea operațiunilor a fost activată</string>
 
     <!-- ActionManager -->
 
@@ -6219,10 +5510,6 @@
     <string name="a11y_wizard_risk_acknowledgment">Am înțeles și sunt conștient de riscurile legate de blocarea contului sau de restricționarea funcționalităților altor aplicații ca urmare a accesului la funcțiile de accesibilitate și îmi asum pe propria răspundere consecințele.</string>
 
     <!-- UrlConfig -->
-    <string name="url_config_api_key">API Cheie</string>
-    <string name="url_config_usage">Doza</string>
-    <string name="url_config_top_up">Reîncărcare</string>
-    <string name="url_config_profile">Date personale</string>
 
     <!-- FloatingChatService -->
     <string name="floating_chat_window_title">AIFereastra flotantă a asistentului</string>
@@ -6234,7 +5521,6 @@
     <string name="ocr_cannot_open_uri_stream">Nu se poate deschideURIfluxul de intrare</string>
 
     <!-- DebuggerActionListener -->
-    <string name="debugger_ui_listener_started">DebuggerUIMonitorizarea operațiunilor a fost activată</string>
 
     <!-- ModelConfigManager -->
     <string name="model_config_default_name">Configurația implicită</string>
@@ -6321,10 +5607,6 @@
     <string name="conversation_markup_tools_call">Instrumente `%1$s` Apel</string>
 
     <!-- SAF Bookmark / Repository -->
-    <string name="repo_bookmark_name">Denumirea depozitului</string>
-    <string name="repo_bookmark_name_label">Denumire</string>
-    <string name="repo_bookmark_name_empty">Câmpul „Nume” nu poate fi lăsat necompletat</string>
-    <string name="repo_bookmark_name_exists">Numele există deja, vă rugăm să alegeți altul</string>
     <string name="repo_bookmark_delete">Ștergere</string>
 
     <string name="mcp_config_invalid_tag">Nul</string>

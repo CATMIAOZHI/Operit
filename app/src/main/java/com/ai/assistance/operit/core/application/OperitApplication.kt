@@ -268,7 +268,7 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
                         mainApplicationInitialized = true
                         MemoryDiagnostics.start(this, mainProcess = isMainAppProcess())
                         if (isMainAppProcess()) applicationScope.launch {
-                            com.ai.assistance.operit.ui.features.toolbox.screens.logcat.LogcatExportHelper
+                            com.ai.assistance.operit.util.LogcatExportHelper
                                 .cleanUpSavedCrashes(applicationContext)
                         }
                         MainApplicationInitResult.Initialized
@@ -585,7 +585,7 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
         }
         
         if (isMainAppProcess()) {
-            applicationScope.launch(Dispatchers.IO) { RetiredWorkflowSchedules.cancelOnce(applicationContext) }
+            applicationScope.launch(Dispatchers.IO) { RetiredFeatures.cleanUp(applicationContext) }
         }
 
         applicationScope.launch {

@@ -24,7 +24,6 @@ import androidx.compose.material.icons.filled.ListAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -61,7 +60,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
-import com.ai.assistance.operit.core.tools.system.Terminal
 import com.ai.assistance.operit.data.terminal.startup.TerminalStartupLaunchMode
 import com.ai.assistance.operit.data.terminal.startup.TerminalStartupServiceConfig
 import com.ai.assistance.operit.data.terminal.startup.TerminalStartupServiceManager
@@ -78,7 +76,7 @@ import com.ai.assistance.operit.ui.features.settings.components.SettingsDialogBu
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TerminalStartupServicesScreen(onOpenTerminal: (() -> Unit)?) {
+fun TerminalStartupServicesScreen() {
     val context = LocalContext.current
     val repository = remember { TerminalStartupServiceRepository.getInstance(context) }
     val loadErrorMessage = remember(repository) { repository.loadErrorMessage() }
@@ -188,15 +186,6 @@ fun TerminalStartupServicesScreen(onOpenTerminal: (() -> Unit)?) {
                             ) {
                                 Icon(Icons.Default.Stop, stringResource(R.string.terminal_startup_stop))
                             }
-                            // Hosts without a terminal page (Orbit) leave this out.
-                            if (onOpenTerminal != null) IconButton(
-                                onClick = {
-                                    val sessionId = manager.getManagedSessionId(service.id) ?: return@IconButton
-                                    Terminal.getInstance(context).switchToSession(sessionId)
-                                    onOpenTerminal()
-                                },
-                                enabled = !isDeleting && manager.getManagedSessionId(service.id) != null
-                            ) { Icon(Icons.Default.Terminal, stringResource(R.string.terminal_startup_open_terminal)) }
                             IconButton(
                                 onClick = { logServiceId = service.id },
                                 enabled = !isDeleting,

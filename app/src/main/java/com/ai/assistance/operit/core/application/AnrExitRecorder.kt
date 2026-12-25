@@ -4,7 +4,7 @@ import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
-import com.ai.assistance.operit.ui.features.toolbox.screens.logcat.LogcatExportHelper
+import com.ai.assistance.operit.util.LogcatExportHelper
 import com.ai.assistance.operit.util.AppLogger
 import java.io.Writer
 

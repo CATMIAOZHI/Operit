@@ -1,4 +1,4 @@
-package com.ai.assistance.operit.ui.features.toolbox.screens.logcat
+package com.ai.assistance.operit.util
 
 import android.content.ContentValues
 import android.content.Context

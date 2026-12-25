@@ -11,6 +11,7 @@ import com.ai.assistance.operit.ui.common.icons.MaterialIconNameResolver
 import com.ai.assistance.operit.ui.main.screens.Screen
 import com.ai.assistance.operit.ui.main.screens.ScreenRouteRegistry
 import com.ai.assistance.operit.ui.common.NavItem
+import com.ai.assistance.operit.util.AppLogger
 
 object AppRouteCatalog {
     fun build(context: Context): AppNavigationModel {
@@ -61,9 +62,7 @@ object AppRouteCatalog {
             routes = ScreenRouteRegistry.hostRouteSpecs(context) + toolPkgRoutes,
             navigationEntries =
                 (
-                    ScreenRouteRegistry.mainSidebarEntries(context) +
-                        ScreenRouteRegistry.toolboxEntries(context) +
-                        toolPkgNavigationEntries
+                    ScreenRouteRegistry.mainSidebarEntries(context) + toolPkgNavigationEntries
                     )
                     .sortedWith(
                         compareBy<NavigationEntrySpec>({ it.surface.ordinal }, { it.order }, { it.title })
@@ -97,5 +96,31 @@ object AppRouteCatalog {
         source: RouteEntrySource = RouteEntrySource.DEFAULT
     ): RouteEntry {
         return ScreenRouteRegistry.toEntry(screen = screen, source = source)
+    }
+}
+
+/** Runs the function a plugin's navigation entry has instead of a page. Blocking: not for the main thread. */
+internal fun PackageManager.runNavigationEntryAction(entry: NavigationEntrySpec) {
+    val action = entry.action ?: return
+    val ownerPackageName = entry.ownerPackageName ?: return
+    runToolPkgNavigationEntryAction(
+        containerPackageName = ownerPackageName,
+        entryId = entry.entryId,
+        functionName = action.functionName,
+        inlineFunctionSource = action.functionSource,
+        eventPayload =
+            mapOf(
+                "entryId" to entry.entryId,
+                "routeId" to entry.routeId,
+                "surface" to entry.surface.name.lowercase(),
+                "title" to entry.title,
+                "description" to entry.description
+            )
+    ).onFailure { error ->
+        AppLogger.e(
+            "AppRouteCatalog",
+            "ToolPkg navigation action failed: entryId=${entry.entryId}, package=$ownerPackageName",
+            error
+        )
     }
 }

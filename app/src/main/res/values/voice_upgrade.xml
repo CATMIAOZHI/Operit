@@ -44,7 +44,6 @@
     <string name="voice_end_conversation">结束语音</string>
     <string name="voice_draft_ready">已转为文字，可编辑后发送</string>
     <string name="voice_task_continues">播报已停止，任务仍在继续</string>
-    <string name="voice_test_current">试用当前配置</string>
     <string name="voice_duplex">允许语音插话</string>
     <string name="voice_duplex_hint">实验功能：支持的播放器经有线、USB 或 LE Audio 耳机播报时可插话，转写后确认发送。</string>
     <string name="voice_draft_wait">等待任务结束</string>

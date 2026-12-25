@@ -97,7 +97,7 @@ python3 ./tools/example_packages/sync_example_packages.py --no-hot-reload
 ./gradlew assembleDebug
 ```
 
-本地构建需要手动依赖时，按 [Android 编译指南](./BUILDING.md) 下载并放置 `models.zip`、`subpack.zip`、`jniLibs.zip` 和 `libs.zip`，不要将这些文件提交到 Git。
+本地构建需要手动依赖时，按 [Android 编译指南](./BUILDING.md) 下载并放置 `models.zip`、`jniLibs.zip` 和 `libs.zip`，不要将这些文件提交到 Git。
 
 内置工具提示词在 `app/src/main/resources/operit/prompts/internal-tools-en.json` 和
 `internal-tools-zh.json` 中维护。文件包含分类、工具和参数的完整字段（含空字符串与

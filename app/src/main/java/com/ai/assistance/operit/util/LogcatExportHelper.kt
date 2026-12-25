@@ -1,4 +1,4 @@
-package com.ai.assistance.operit.ui.features.toolbox.screens.logcat
+package com.ai.assistance.operit.util
 
 import android.content.ContentValues
 import android.content.Context
@@ -6,9 +6,6 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import com.ai.assistance.operit.R
-import com.ai.assistance.operit.util.AppLogger
-import com.ai.assistance.operit.util.LogFlushResult
-import com.ai.assistance.operit.util.MemoryDiagnostics
 import java.io.BufferedOutputStream
 import java.io.BufferedWriter
 import java.io.File

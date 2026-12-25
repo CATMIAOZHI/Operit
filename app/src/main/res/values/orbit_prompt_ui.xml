@@ -146,7 +146,10 @@
     <string name="orbit_components_row">离线语音模型等可选组件</string>
     <string name="orbit_help_row">常见问题和使用说明</string>
     <string name="orbit_agreement_row">用户协议和隐私说明</string>
-    <string name="orbit_plugin_settings">插件设置</string>
+    <string name="orbit_tool_records_title">工具调用记录</string>
+    <string name="orbit_tool_records_desc">出错的工具调用，以及自动修好后再执行的调用</string>
+    <string name="orbit_plugin_settings">主应用插件的设置</string>
+    <string name="orbit_plugin_settings_desc">主应用里开着的插件，设置页都在这里，不受下面工具包开关的影响。</string>
     <string name="orbit_clear_logins_title">清除浏览器登录</string>
     <string name="orbit_clear_logins_desc_own">清掉 Orbit 浏览器里登录过的网站</string>
     <string name="orbit_clear_logins_desc_shared">现在和主应用共用登录，会连主应用浏览器的登录一起清掉</string>

@@ -15,7 +15,7 @@ import com.ai.assistance.operit.data.model.AITool
 import com.ai.assistance.operit.data.model.ToolInvocation
 import com.ai.assistance.operit.data.model.ToolParameter
 import com.ai.assistance.operit.data.model.ToolResult
-import com.ai.assistance.operit.ui.features.toolbox.screens.logcat.ToolErrorExportHelper
+import com.ai.assistance.operit.util.ToolErrorExportHelper
 import java.io.File
 import java.io.FilterOutputStream
 import java.util.UUID

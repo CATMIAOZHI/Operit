@@ -74,6 +74,10 @@ import com.ai.assistance.operit.core.tools.packTool.PackageManager
 import com.ai.assistance.operit.data.preferences.OrbitProfile
 import com.ai.assistance.operit.features.orbit.OrbitPackages
 import com.ai.assistance.operit.ui.features.packages.dialogs.ToolPkgWidgetPinButtons
+import com.ai.assistance.operit.ui.main.LocalAppNavigationModel
+import com.ai.assistance.operit.ui.main.navigation.NavigationEntrySpec
+import com.ai.assistance.operit.ui.main.navigation.NavigationSurface
+import com.ai.assistance.operit.ui.main.navigation.runNavigationEntryAction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -215,9 +219,29 @@ internal fun OrbitPackagesPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenMc
     // The package whose details are open; kept while the page slides away.
     var detail by remember { mutableStateOf<PackageRow?>(null) }
     var detailShown by remember { mutableStateOf(false) }
-    // A plugin's own settings screen, opened from its details on top of them.
-    var plugin by remember { mutableStateOf<PackageManager.ToolPkgToolboxUiModule?>(null) }
+    // The pages the app's enabled plugins bring along (a worldbook, a remote connection's settings).
+    val navigation = LocalAppNavigationModel.current
+    val pluginEntries = remember(navigation) {
+        navigation?.navigationEntries.orEmpty().filter { it.surface == NavigationSurface.TOOLBOX }
+    }
+    // The one that is open; kept while it slides away.
+    var plugin by remember { mutableStateOf<PluginPage?>(null) }
     var pluginShown by remember { mutableStateOf(false) }
+
+    fun openPlugin(entry: NavigationEntrySpec) {
+        if (entry.action != null) {
+            scope.launch(Dispatchers.IO) { packageManager.runNavigationEntryAction(entry) }
+            return
+        }
+        // Looked up inside the plugin itself: two plugins may both call a page "settings", and a
+        // plugin may write its own page's name in another case.
+        val owner = entry.ownerPackageName ?: return
+        val module = navigation?.routes?.firstOrNull {
+            it.ownerPackageName == owner && it.routeId.equals(entry.routeId, ignoreCase = true)
+        }?.toolPkgUiModuleId ?: return
+        plugin = PluginPage(owner, module, entry.title)
+        pluginShown = true
+    }
 
     fun reason(e: Exception, fallback: Int): String = when (e) {
         is OrbitPackages.NeedsMissingException ->
@@ -323,6 +347,28 @@ internal fun OrbitPackagesPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenMc
         }
         // The MCP servers, with Orbit's own switch for each; hidden while searching packages.
         if (query.isBlank()) item(key = "mcp") { OrbitMcpSection(orbit, onManage = onOpenMcp) }
+        if (query.isBlank() && pluginEntries.isNotEmpty()) item(key = "plugin-pages") {
+            SectionTitle(stringResource(R.string.orbit_plugin_settings))
+            Text(
+                stringResource(R.string.orbit_plugin_settings_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp),
+            )
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            ) {
+                Column {
+                    pluginEntries.forEachIndexed { index, entry ->
+                        if (index > 0) HorizontalDivider(Modifier.padding(start = 16.dp, end = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        PluginPageItem(entry) { openPlugin(entry) }
+                    }
+                }
+            }
+        }
         if (query.isBlank() && state.widgets.isNotEmpty()) item(key = "desktop-widgets") {
             SectionTitle(stringResource(R.string.toolpkg_widget_host_label))
             ToolPkgWidgetPinButtons(state.widgets)
@@ -445,15 +491,40 @@ internal fun OrbitPackagesPage(orbit: OrbitProfile, onBack: () -> Unit, onOpenMc
                 onBack = { detailShown = false },
                 onToggle = { toggle(row.name, it, on) },
                 onRemove = { detailShown = false; remove(row.name) },
-                onOpenPlugin = { module ->
-                    plugin = module
-                    pluginShown = true
-                },
             )
         }
     }
     OrbitCoverPage(visible = pluginShown, onDismiss = { pluginShown = false }) {
-        plugin?.let { module -> OrbitPluginSettingsPage(module, onBack = { pluginShown = false }) }
+        plugin?.let { page ->
+            OrbitPluginSettingsPage(page.packageName, page.moduleId, page.title, onBack = { pluginShown = false })
+        }
+    }
+}
+
+private class PluginPage(val packageName: String, val moduleId: String, val title: String)
+
+/** One page a plugin brings along: its icon, its name, and what the plugin is for. */
+@Composable
+private fun PluginPageItem(entry: NavigationEntrySpec, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface),
+            contentAlignment = Alignment.Center,
+        ) { Icon(entry.icon, contentDescription = null, modifier = Modifier.size(18.dp)) }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(entry.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            entry.description?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Icon(orbitIcon("chevron-right"), contentDescription = null, modifier = Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -466,22 +537,11 @@ private fun OrbitPackageDetailPage(
     onBack: () -> Unit,
     onToggle: (Boolean) -> Unit,
     onRemove: () -> Unit,
-    onOpenPlugin: (PackageManager.ToolPkgToolboxUiModule) -> Unit,
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val pkg by produceState<ToolPackage?>(null, row.name) {
         value = withContext(Dispatchers.IO) { runCatching { packageManager.resolvePackageForDisplay(row.name) }.getOrNull() }
-    }
-    // Screens a plugin package brings for its own settings.
-    val plugins by produceState(emptyList<PackageManager.ToolPkgToolboxUiModule>(), row.name) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                if (packageManager.isToolPkgContainer(row.name)) {
-                    packageManager.getToolPkgContainerDetails(row.name, context)?.toolboxUiModules.orEmpty()
-                } else emptyList()
-            }.getOrDefault(emptyList())
-        }
     }
     LazyColumn(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
@@ -527,27 +587,6 @@ private fun OrbitPackageDetailPage(
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp))
                     }
                     Switch(checked = on || row.required, onCheckedChange = null, enabled = !row.required)
-                }
-            }
-            plugins.forEach { module ->
-                Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                            .clickable { onOpenPlugin(module) }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.orbit_plugin_settings), style = MaterialTheme.typography.bodyLarge)
-                            if (module.title.isNotBlank() && plugins.size > 1) {
-                                Text(module.title, style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        Icon(orbitIcon("chevron-right"), null, Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
                 }
             }
         }

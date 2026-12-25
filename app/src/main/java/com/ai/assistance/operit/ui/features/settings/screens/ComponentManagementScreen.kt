@@ -6,8 +6,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Android
-import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Mic
@@ -126,8 +124,7 @@ fun ComponentManagementScreen() {
                 Text(
                     stringResource(model?.descriptionRes ?: when (group.labelRes) {
                         R.string.resource_terminal -> R.string.component_terminal_detail
-                        R.string.resource_offline_speech -> R.string.voice_legacy_description
-                        else -> R.string.component_export_detail
+                        else -> R.string.voice_legacy_description
                     }),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -246,8 +243,6 @@ private fun componentIcon(labelRes: Int, isVoiceModel: Boolean): ImageVector = w
     isVoiceModel -> Icons.Default.RecordVoiceOver
     labelRes == R.string.resource_terminal -> Icons.Default.Terminal
     labelRes == R.string.resource_offline_speech -> Icons.Default.Mic
-    labelRes == R.string.resource_android_export -> Icons.Default.Android
-    labelRes == R.string.resource_windows_export -> Icons.Default.DesktopWindows
     else -> Icons.Default.Extension
 }
 

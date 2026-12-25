@@ -19,8 +19,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The app's downloadable parts (the terminal environment, offline speech, local voices, export
- * templates) as Orbit sees them: what is there, and installing some once the user approved.
+ * The app's downloadable parts (the terminal environment, offline speech, local voices) as
+ * Orbit sees them: what is there, and installing some once the user approved.
  * Downloads run in the background; Orbit hears how they went in a hidden note.
  */
 internal object OrbitComponents {
@@ -56,8 +56,7 @@ internal object OrbitComponents {
     private fun what(id: String): String = when {
         id == OnDemandResources.terminalComponentId -> "Ubuntu terminal environment for the terminal tool (needed for running commands, Python, git and the like)"
         id.startsWith("voice-") -> "local voice model for reading replies aloud offline"
-        id.contains("speech", ignoreCase = true) -> "offline speech recognition for voice input"
-        else -> "template for exporting a web project as an Android or Windows app"
+        else -> "offline speech recognition for voice input"
     }
 
     fun list(context: Context): JSONObject {

@@ -1,4 +1,4 @@
-package com.ai.assistance.operit.ui.features.toolbox.screens.logcat
+package com.ai.assistance.operit.ui.features.orbit
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,8 +13,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -40,6 +41,9 @@ import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.tools.ToolErrorPage
 import com.ai.assistance.operit.core.tools.ToolErrorRecord
 import com.ai.assistance.operit.core.tools.ToolErrorRepository
+import com.ai.assistance.operit.ui.features.settings.components.SettingsAlertDialog
+import com.ai.assistance.operit.ui.features.settings.components.SettingsDialogTextButton
+import com.ai.assistance.operit.util.ToolErrorExportHelper
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.CancellationException
@@ -73,7 +77,9 @@ internal fun ToolErrorPanel(modifier: Modifier = Modifier) {
         loading = true
         failure = null
         val query = "$days:$page:$tool"
-        if (previousQuery != query) recordListState.scrollToItem(0)
+        // Turning a page goes to its first record, right below the header; a new filter goes to the top.
+        // Only asked for, never waited for: the list isn't on screen until the first records arrive.
+        if (previousQuery != query) recordListState.requestScrollToItem(if (page > 0) 1 else 0)
         previousQuery = query
         repository.changes.collectLatest {
             try {
@@ -89,74 +95,86 @@ internal fun ToolErrorPanel(modifier: Modifier = Modifier) {
         }
     }
 
-    Column(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.tool_errors_scope), style = MaterialTheme.typography.bodySmall)
-        if (recordingFailed) {
-            Text(stringResource(R.string.tool_errors_recording_failed), color = MaterialTheme.colorScheme.error)
-        }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(listOf(0 to R.string.tool_errors_all_time, 1 to R.string.tool_errors_day,
-                7 to R.string.tool_errors_week, 14 to R.string.tool_errors_fortnight,
-                30 to R.string.tool_errors_month)) { (value, label) ->
-                FilterChip(selected = days == value, onClick = {
-                    days = value; tool = null; page = 0; exportMessage = null
-                }, label = { Text(stringResource(label)) })
+    val header: @Composable () -> Unit = {
+        Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.tool_errors_scope), style = MaterialTheme.typography.bodySmall)
+            if (recordingFailed) {
+                Text(stringResource(R.string.tool_errors_recording_failed), color = MaterialTheme.colorScheme.error)
             }
-        }
-        data?.let { snapshot ->
-            Text(
-                stringResource(R.string.tool_errors_totals, snapshot.counts.sumOf { it.count }, snapshot.counts.size),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Text(
-                stringResource(R.string.tool_errors_breakdown, snapshot.counts.sumOf { it.failures }, snapshot.counts.sumOf { it.parameterIssues }),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            LazyRow(state = toolListState, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    FilterChip(selected = tool == null, onClick = { tool = null; page = 0 },
-                        label = { Text(stringResource(R.string.tool_errors_all_tools)) })
-                }
-                items(snapshot.counts, key = { it.toolName }) { count ->
-                    FilterChip(selected = tool == count.toolName,
-                        onClick = { tool = count.toolName; page = 0 },
-                        label = { Text("${count.toolName} · ${count.count}") })
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(listOf(0 to R.string.tool_errors_all_time, 1 to R.string.tool_errors_day,
+                    7 to R.string.tool_errors_week, 14 to R.string.tool_errors_fortnight,
+                    30 to R.string.tool_errors_month)) { (value, label) ->
+                    FilterChip(selected = days == value, onClick = {
+                        days = value; tool = null; page = 0; exportMessage = null
+                    }, label = { Text(stringResource(label)) })
                 }
             }
-        }
-        Button(
-            enabled = !exporting && !loading && failure == null && (data?.total ?: 0) > 0,
-            modifier = Modifier.fillMaxWidth(),
-            onClick = {
-                exporting = true
-                exportMessage = null
-                val selectedTool = tool
-                val selectedSince = since
-                scope.launch {
-                    try {
-                        val saved = ToolErrorExportHelper.export(context, selectedTool, selectedSince)
-                        exportMessage = savedFormat.format(saved.path)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        exportMessage = failedFormat.format(e.message ?: e.javaClass.simpleName)
-                    } finally {
-                        exporting = false
+            data?.let { snapshot ->
+                Text(
+                    stringResource(R.string.tool_errors_totals, snapshot.counts.sumOf { it.count }, snapshot.counts.size),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    stringResource(R.string.tool_errors_breakdown, snapshot.counts.sumOf { it.failures }, snapshot.counts.sumOf { it.parameterIssues }),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                LazyRow(state = toolListState, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        FilterChip(selected = tool == null, onClick = { tool = null; page = 0 },
+                            label = { Text(stringResource(R.string.tool_errors_all_tools)) })
+                    }
+                    items(snapshot.counts, key = { it.toolName }) { count ->
+                        FilterChip(selected = tool == count.toolName,
+                            onClick = { tool = count.toolName; page = 0 },
+                            label = { Text("${count.toolName} · ${count.count}") })
                     }
                 }
-            },
-        ) {
-            Text(stringResource(if (exporting) R.string.tool_errors_exporting else R.string.tool_errors_export))
+            }
+            Button(
+                enabled = !exporting && !loading && failure == null && (data?.total ?: 0) > 0,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    exporting = true
+                    exportMessage = null
+                    val selectedTool = tool
+                    val selectedSince = since
+                    scope.launch {
+                        try {
+                            val saved = ToolErrorExportHelper.export(context, selectedTool, selectedSince)
+                            exportMessage = savedFormat.format(saved.path)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            exportMessage = failedFormat.format(e.message ?: e.javaClass.simpleName)
+                        } finally {
+                            exporting = false
+                        }
+                    }
+                },
+            ) {
+                Text(stringResource(if (exporting) R.string.tool_errors_exporting else R.string.tool_errors_export))
+            }
+            exportMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
-        exportMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+
+    Column(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp))
         else Spacer(Modifier.height(4.dp))
+        failure?.let {
+            Text(it, color = MaterialTheme.colorScheme.error, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
         val snapshot = data
-        if (snapshot != null) {
+        if (snapshot == null) {
+            // The list waits for its records: shown without them, it would forget how far it was scrolled.
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { header() }
+        } else {
+            // The header scrolls away with the records, so a short window still has room for them.
             LazyColumn(state = recordListState, modifier = Modifier.weight(1f)) {
-                if (snapshot.records.isEmpty()) item { Text(stringResource(R.string.tool_errors_empty)) }
-                items(snapshot.records, key = { it.id }) { record ->
+                item(key = "header") { header() }
+                if (snapshot.records.isEmpty()) item(key = "empty") { Text(stringResource(R.string.tool_errors_empty)) }
+                items(snapshot.records, key = { "record:${it.id}" }) { record ->
                     Column(
                         Modifier.fillMaxWidth().clickable(enabled = !loading) { detail = record }.padding(vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -184,7 +202,7 @@ internal fun ToolErrorPanel(modifier: Modifier = Modifier) {
         }
     }
     detail?.let { record ->
-        AlertDialog(
+        SettingsAlertDialog(
             onDismissRequest = { detail = null },
             title = { Text(record.toolName) },
             text = {
@@ -203,7 +221,7 @@ internal fun ToolErrorPanel(modifier: Modifier = Modifier) {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { detail = null }) { Text(stringResource(R.string.tool_errors_close)) } },
+            confirmButton = { SettingsDialogTextButton(onClick = { detail = null }) { Text(stringResource(R.string.tool_errors_close)) } },
         )
     }
 }
