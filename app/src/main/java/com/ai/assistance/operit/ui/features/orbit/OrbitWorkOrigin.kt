@@ -104,7 +104,7 @@ internal fun OrbitRunEntity.asOf(process: OrbitProcess.TaskRun): OrbitRunEntity 
 @Composable
 internal fun OrbitOriginCard(
     origin: OrbitWorkOrigin,
-    /** The model it last answered with; empty while unknown. */
+    /** The config and model it last answered with; empty while unknown. */
     model: String,
     /** The draft a background run left for Orbit, which names the chat it went to. */
     delivery: OrbitDeliveryEntity?,

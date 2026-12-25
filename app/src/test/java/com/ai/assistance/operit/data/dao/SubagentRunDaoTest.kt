@@ -87,6 +87,8 @@ class SubagentRunDaoTest {
             suspend fun counts(background: Boolean?) = dao.countAgentRows(chats, "orbit", skipped, "v2", "reviewer", background)
             assertEquals(listOf("queued", "task", "old", "run1", "nested", "new"), rows(null).map { it.id })
             assertEquals(listOf("queued", "task", "old"), rows(null, 3).map { it.id })
+            assertEquals(listOf("queued", "task"),
+                dao.getAgentRows(chats, "orbit", skipped, "v2", "reviewer", null, 50, liveOnly = true).map { it.id })
             assertEquals(SubagentRunCounts(total = 6, live = 2), counts(null))
             // What a background task did, its own run included, and what the chats sent.
             assertEquals(listOf("task", "run1"), rows(true).map { it.id })

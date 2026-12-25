@@ -168,15 +168,18 @@ interface SubagentRunDao {
     @Query("SELECT DISTINCT parentChatId FROM subagent_runs WHERE parentChatId GLOB 'orbit-task-*'")
     suspend fun getTaskRunChatIds(): List<String>
 
-    /** The rows of the agents page: working ones first, then the latest to end; without [runs] only the subagents. */
+    /**
+     * The rows of the agents page: working ones first, then the latest to end; without [runs] only the subagents,
+     * with [liveOnly] only those still working.
+     */
     @Query(
         AGENT_ROWS + "SELECT page.*, " + TOP_TITLE +
-            "FROM (SELECT * FROM shown WHERE :runs OR taskId = '' " +
+            "FROM (SELECT * FROM shown WHERE (:runs OR taskId = '') AND (live OR NOT :liveOnly) " +
             "ORDER BY live DESC, at DESC, createdAt DESC, id DESC LIMIT :limit) AS page " +
             "ORDER BY live DESC, at DESC, createdAt DESC, id DESC"
     )
     suspend fun getAgentRows(chatIds: List<String>, orbitId: String, skippedRuns: String, ownerType: String, reviewerId: String,
-        background: Boolean?, limit: Int, runs: Boolean = true): List<OrbitAgentRow>
+        background: Boolean?, limit: Int, runs: Boolean = true, liveOnly: Boolean = false): List<OrbitAgentRow>
 
     /** The latest automatic permission reviews of what those chats, background runs and their agents did. */
     @Query(

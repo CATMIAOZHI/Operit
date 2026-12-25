@@ -22,7 +22,13 @@ import kotlinx.coroutines.ensureActive
 internal data class ModelSwitch(val from: String, val to: String)
 
 /** Who wrote a reply: its provider ("TYPE/config name", or older just "TYPE") and model. */
-internal data class ReplyModel(val provider: String, val modelName: String)
+internal data class ReplyModel(val provider: String, val modelName: String) {
+    /** Which model of which config, like "My DeepSeek / deepseek-chat"; older replies know only the type of the provider. */
+    val label: String get() {
+        val config = provider.substringAfter('/').trim().ifEmpty { provider.trim().removeSuffix("/") }
+        return if (config.isEmpty()) modelName else "$config / $modelName"
+    }
+}
 
 /**
  * The name a read-only subagent chat shows its own replies under, in place of the empty name or
@@ -106,8 +112,10 @@ internal fun modelSwitchesIn(
             val typeNow = providerType(now)
             val sameType = typeBefore.isEmpty() || typeNow.isEmpty() || typeBefore == typeNow
             if (!sameName || !sameType) {
-                // The same model through another provider needs the provider to tell them apart.
-                switches[index] = ModelSwitch(modelLabel(before, sameName), modelLabel(now, sameName))
+                // Configs of one name for two providers need the provider to tell them apart.
+                val alike = before.label == now.label
+                fun words(model: ReplyModel) = if (alike) "${model.provider.trim()} / ${model.modelName}" else model.label
+                switches[index] = ModelSwitch(words(before), words(now))
             }
         }
         previousByRole[role] = now
@@ -224,9 +232,6 @@ private const val ORBIT_SEED_ROW_BUDGET = 400
 
 /** How much text an Orbit chat reads at most to find the replies before its page. */
 private const val ORBIT_SEED_BYTE_BUDGET = 4L * 1024 * 1024
-
-private fun modelLabel(model: ReplyModel, withProvider: Boolean): String =
-    if (withProvider && model.provider.isNotBlank()) "${model.provider.trim()} / ${model.modelName}" else model.modelName
 
 /**
  * A quiet line above the first reply of the new model, like Codex's "Model changed"; drawn like

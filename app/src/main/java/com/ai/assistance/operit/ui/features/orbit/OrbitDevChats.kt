@@ -98,17 +98,9 @@ internal class OrbitDevChats(
         }
 
         private fun agentChat(context: Context, orbit: OrbitProfile, row: OrbitAgentRow, icon: String?, time: Long): OrbitDevChat {
-            val top = OrbitWork.listLine(row.topTitle.orEmpty())
-            val from = when {
-                row.fromTask && top.isEmpty() -> context.getString(R.string.orbit_agents_background_task)
-                row.fromTask -> context.getString(R.string.orbit_agents_from_task, top)
-                row.topChatId == orbit.chatId -> context.getString(R.string.orbit_dev_chats_from, context.getString(R.string.orbit_chats_main))
-                else -> (orbit.sideChats.firstOrNull { it.chatId == row.topChatId }?.title ?: top).takeIf { it.isNotBlank() }
-                    ?.let { context.getString(R.string.orbit_dev_chats_from, it) }.orEmpty()
-            }
             return OrbitDevChat(
                 row.chatId, OrbitSubagents.titleOf(row), icon, time, row.live, row.status == SubagentRunStatus.FAILED.name,
-                stateOf(context, row.status, row.live), from,
+                stateOf(context, row.status, row.live), OrbitSubagents.sourceOf(context, orbit, row),
             )
         }
 

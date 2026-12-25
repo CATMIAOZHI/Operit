@@ -8,9 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -71,18 +69,16 @@ internal fun OrbitApprovalRecordsPage(orbit: OrbitProfile, onBack: () -> Unit) {
     }
 }
 
-/** A page that is one list under its title. [state] is given by a page whose rows come later than the list. */
+/** A page that is one list under its title. */
 @Composable
 internal fun HistoryList(
     title: String,
     onBack: () -> Unit,
-    state: LazyListState = rememberLazyListState(),
     content: LazyListScope.() -> Unit,
 ) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         LazyColumn(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
-            state = state,
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
         ) {
             item(key = "header") { OrbitPageHeader(title, onBack) }

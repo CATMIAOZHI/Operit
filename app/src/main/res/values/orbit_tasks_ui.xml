@@ -71,7 +71,14 @@
     <string name="orbit_agents_more">再显示 %1$d 个</string>
     <string name="orbit_agents_empty">还没有子代理。%1$s 把活儿分给子代理后，会列在这里</string>
     <string name="orbit_agents_empty_tasks">还没有后台任务干过活。交给子代理在后台做的任务，每次运行都会列在这里</string>
+    <string name="orbit_agents_empty_working">现在没有正在干活的</string>
+    <string name="orbit_agents_empty_chats">还没有从聊天里派出的子代理</string>
+    <string name="orbit_agents_empty_unfinished">没有失败或中途停下的</string>
+    <string name="orbit_agents_none">没有找到，换个词或筛选试试</string>
+    <string name="orbit_agents_search">搜名字、任务或聊天</string>
     <string name="orbit_agents_filter_all">全部</string>
+    <string name="orbit_agents_filter_working">进行中</string>
+    <string name="orbit_agents_filter_unfinished">没做完</string>
     <string name="orbit_agents_filter_tasks">后台任务</string>
     <string name="orbit_agents_filter_chats">聊天里派的</string>
     <string name="orbit_agents_background_task">后台任务</string>

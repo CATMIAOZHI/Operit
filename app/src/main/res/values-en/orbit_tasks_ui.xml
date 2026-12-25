@@ -74,7 +74,14 @@
     <string name="orbit_agents_more">Show %1$d more</string>
     <string name="orbit_agents_empty">No subagents yet. When %1$s hands work to one, it shows up here</string>
     <string name="orbit_agents_empty_tasks">No background task has done any work yet. Every run of a task given to a subagent shows up here</string>
+    <string name="orbit_agents_empty_working">None at work right now</string>
+    <string name="orbit_agents_empty_chats">No subagent was sent from a chat yet</string>
+    <string name="orbit_agents_empty_unfinished">None failed or stopped partway</string>
+    <string name="orbit_agents_none">Nothing found. Try other words or another filter</string>
+    <string name="orbit_agents_search">Search names, tasks, chats</string>
     <string name="orbit_agents_filter_all">All</string>
+    <string name="orbit_agents_filter_working">In progress</string>
+    <string name="orbit_agents_filter_unfinished">Didn\'t finish</string>
     <string name="orbit_agents_filter_tasks">Background tasks</string>
     <string name="orbit_agents_filter_chats">Sent from chats</string>
     <string name="orbit_agents_background_task">Background task</string>
