@@ -687,23 +687,6 @@ fun FunctionConfigCard(
                                                         .collect { chunk -> buffer.append(chunk) }
                                                     buffer.toString()
                                                 }
-                                                FunctionType.ROLE_RESPONSE_PLANNER -> {
-                                                    val parameters =
-                                                        modelConfigManager.getModelParametersForConfigSnapshot(configWithSelectedModel)
-                                                    val prompt =
-                                                        "Connection test: return {\"order\":[{\"id\":\"test\",\"speak\":true}]} only."
-                                                    val buffer = StringBuilder()
-                                                    service.sendMessage(
-                                                        context,
-                                                        listOf(PromptTurn(kind = PromptTurnKind.USER, content = prompt)),
-                                                        parameters,
-                                                        stream = false,
-                                                        enableRetry = false,
-                                                        statsCategory = com.ai.assistance.operit.data.stats.TokenStatCategory.CONNECTION_TEST
-                                                    )
-                                                        .collect { chunk -> buffer.append(chunk) }
-                                                    buffer.toString()
-                                                }
                                                 FunctionType.PERMISSION_REVIEWER -> {
                                                     val parameters =
                                                         modelConfigManager.getModelParametersForConfigSnapshot(configWithSelectedModel)
@@ -1078,7 +1061,6 @@ fun getFunctionDisplayName(functionType: FunctionType): String {
         FunctionType.MEMORY -> stringResource(id = R.string.function_type_memory)
         FunctionType.UI_CONTROLLER -> stringResource(id = R.string.function_type_ui_controller)
         FunctionType.TRANSLATION -> stringResource(id = R.string.function_type_translation)
-        FunctionType.ROLE_RESPONSE_PLANNER -> stringResource(id = R.string.function_type_role_response_planner)
         FunctionType.PERMISSION_REVIEWER -> stringResource(id = R.string.function_type_permission_reviewer)
         FunctionType.PERMISSION_RISK_SCORER ->
             stringResource(id = R.string.function_type_permission_risk_scorer)
@@ -1098,7 +1080,6 @@ fun getFunctionDescription(functionType: FunctionType): String {
         FunctionType.MEMORY -> stringResource(id = R.string.function_desc_memory)
         FunctionType.UI_CONTROLLER -> stringResource(id = R.string.function_desc_ui_controller)
         FunctionType.TRANSLATION -> stringResource(id = R.string.function_desc_translation)
-        FunctionType.ROLE_RESPONSE_PLANNER -> stringResource(id = R.string.function_desc_role_response_planner)
         FunctionType.PERMISSION_REVIEWER -> stringResource(id = R.string.function_desc_permission_reviewer)
         FunctionType.PERMISSION_RISK_SCORER ->
             stringResource(id = R.string.function_desc_permission_risk_scorer)

@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.coroutineContext
+import com.ai.assistance.operit.data.preferences.ActivePromptManager
 
 class ChatMemoryRebuildManager private constructor(private val context: Context) {
 
@@ -239,12 +240,14 @@ class ChatMemoryRebuildManager private constructor(private val context: Context)
         activeProfileId: String
     ): String {
         com.ai.assistance.operit.features.orbit.OrbitMemoryScope.resolve(context, history.id, null)?.let { return it }
-        if (!history.characterGroupId.isNullOrBlank()) {
-            return activeProfileId
+        val cards = CharacterCardManager.getInstance(context)
+        val card = if (!history.characterGroupId.isNullOrBlank()) {
+            // An old group chat goes on with the active card, so its memories belong where its turns write.
+            cards.getCharacterCard(ActivePromptManager.getInstance(context).resolveActiveCardIdForSend())
+        } else {
+            val cardName = history.characterCardName ?: return activeProfileId
+            cards.getAllCharacterCards().firstOrNull { it.name == cardName }
         }
-        val cardName = history.characterCardName ?: return activeProfileId
-        val card = CharacterCardManager.getInstance(context).getAllCharacterCards()
-            .firstOrNull { it.name == cardName }
         return if (
             card != null &&
                 CharacterCardMemoryProfileBindingMode.normalize(card.memoryProfileBindingMode) ==

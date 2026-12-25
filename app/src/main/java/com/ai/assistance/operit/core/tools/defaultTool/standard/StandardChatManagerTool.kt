@@ -42,7 +42,6 @@ import com.ai.assistance.operit.core.tools.MessageSendStreamEventData
 import com.ai.assistance.operit.core.tools.StringResultData
 import com.ai.assistance.operit.data.model.ChatHistory
 import com.ai.assistance.operit.data.model.AITool
-import com.ai.assistance.operit.data.model.ActivePrompt
 import com.ai.assistance.operit.data.model.ChatTurnOptions
 import com.ai.assistance.operit.data.model.InputProcessingState
 import com.ai.assistance.operit.data.model.PromptFunctionType
@@ -1460,11 +1459,7 @@ class StandardChatManagerTool(private val context: Context) {
                 tool.parameters.find { it.name == "character_card_id" }?.value?.trim()
             val characterCardId =
                 requestedCharacterCardId?.takeIf { it.isNotBlank() }
-                    ?: when (val activePrompt =
-                        ActivePromptManager.getInstance(appContext).getActivePrompt()) {
-                        is ActivePrompt.CharacterCard -> activePrompt.id
-                        is ActivePrompt.CharacterGroup -> null
-                    }
+                    ?: ActivePromptManager.getInstance(appContext).getActivePrompt().id
             var characterCardName: String? = null
             if (!characterCardId.isNullOrBlank()) {
                 val roleCardManager = CharacterCardManager.getInstance(appContext)

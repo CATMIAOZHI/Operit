@@ -231,12 +231,10 @@ class ChatServiceCore(
             speakMessageHandler = { text, _, _ ->
                 AppLogger.d(TAG, "朗读消息: $text")
             },
-            onTokenLimitExceeded = { chatId, roleCardId, isGroupOrchestrationTurn, groupParticipantNamesText ->
+            onTokenLimitExceeded = { chatId, roleCardId ->
                 messageCoordinationDelegate.handleTokenLimitExceeded(
                     chatId = chatId,
                     roleCardId = roleCardId,
-                    isGroupOrchestrationTurn = isGroupOrchestrationTurn,
-                    groupParticipantNamesText = groupParticipantNamesText
                 )
             },
             turnCompactorFor = { chatId, turnStartTimestamp ->

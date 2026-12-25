@@ -28,7 +28,6 @@ import com.ai.assistance.operit.api.chat.ChatRuntimeHolder
 import com.ai.assistance.operit.api.chat.ChatRuntimeSlot
 import com.ai.assistance.operit.api.voice.VoiceServiceFactory
 import com.ai.assistance.operit.data.model.AttachmentInfo
-import com.ai.assistance.operit.data.model.ActivePrompt
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.InputProcessingState
 import com.ai.assistance.operit.data.preferences.ActivePromptManager
@@ -559,19 +558,15 @@ class FloatingChatService : Service(), FloatingWindowCallback {
                         val activePrompt =
                             ActivePromptManager.getInstance(applicationContext).getActivePrompt()
                         val activeCard =
-                            when (activePrompt) {
-                                is ActivePrompt.CharacterCard ->
-                                    CharacterCardManager.getInstance(applicationContext)
-                                        .getCharacterCard(activePrompt.id)
-                                is ActivePrompt.CharacterGroup -> null
-                            }
+                            CharacterCardManager.getInstance(applicationContext)
+                                .getCharacterCard(activePrompt.id)
                         val folderId =
                             ChatHistoryManager.getInstance(applicationContext)
-                                .resolveOrCreateLegacyFolderId(group, activeCard?.name)
+                                .resolveOrCreateLegacyFolderId(group, activeCard.name)
                         boundCore.createNewChat(
                             folderId = folderId,
                             inheritGroupFromCurrent = false,
-                            characterCardId = activeCard?.id,
+                            characterCardId = activeCard.id,
                         )
                     }
                 }

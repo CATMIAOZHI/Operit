@@ -73,9 +73,7 @@ import com.ai.assistance.operit.ui.main.SharedFileHandler
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.sample
-import kotlinx.coroutines.flow.flowOf
 import com.ai.assistance.operit.data.preferences.CharacterCardManager
-import com.ai.assistance.operit.data.preferences.CharacterGroupCardManager
 import com.ai.assistance.operit.ui.common.rememberLocal
 import com.ai.assistance.operit.ui.main.components.LocalIsCurrentScreen
 import com.ai.assistance.operit.ui.main.components.LocalSetScreenSoftInputMode
@@ -650,22 +648,12 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
         )
     val coroutineScope = rememberCoroutineScope()
     val characterCardManager = remember { CharacterCardManager.getInstance(context) }
-    val characterGroupCardManager = remember { CharacterGroupCardManager.getInstance(context) }
     val activePromptManager = remember { ActivePromptManager.getInstance(context) }
     val activePrompt by activePromptManager.activePromptFlow.collectAsState(
         initial = ActivePrompt.CharacterCard(CharacterCardManager.DEFAULT_CHARACTER_CARD_ID)
     )
     val activeCharacterCard by remember(activePrompt) {
-        when (val prompt = activePrompt) {
-            is ActivePrompt.CharacterCard -> characterCardManager.getCharacterCardFlow(prompt.id)
-            is ActivePrompt.CharacterGroup -> flowOf(null)
-        }
-    }.collectAsState(initial = null)
-    val activeCharacterGroup by remember(activePrompt) {
-        when (val prompt = activePrompt) {
-            is ActivePrompt.CharacterGroup -> characterGroupCardManager.getCharacterGroupCardFlow(prompt.id)
-            is ActivePrompt.CharacterCard -> flowOf(null)
-        }
+        characterCardManager.getCharacterCardFlow(activePrompt.id)
     }.collectAsState(initial = null)
     var historyDisplayMode by rememberLocal(
         "chat_history_display_mode",
@@ -818,30 +806,18 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     ) else displayedChatHistory
     val displayedChatHistories = remember(
         chatHistories,
-        activePrompt,
         activeCharacterCard,
-        activeCharacterGroup,
         historyDisplayMode
     ) {
         when (historyDisplayMode) {
             ChatHistoryDisplayMode.CURRENT_CHARACTER_ONLY -> {
-                when (activePrompt) {
-                    is ActivePrompt.CharacterGroup -> {
-                        val group = activeCharacterGroup ?: return@remember emptyList()
-                        visibleAllChatHistories.filter { history ->
-                            history.characterGroupId == group.id
-                        }
-                    }
-                    is ActivePrompt.CharacterCard -> {
-                        val activeCard = activeCharacterCard ?: return@remember emptyList()
-                        visibleAllChatHistories.filter { history ->
-                            val historyCard = history.characterCardName
-                            if (activeCard.isDefault) {
-                                historyCard == null || historyCard == activeCard.name
-                            } else {
-                                historyCard == activeCard.name
-                            }
-                        }
+                val activeCard = activeCharacterCard ?: return@remember emptyList()
+                visibleAllChatHistories.filter { history ->
+                    val historyCard = history.characterCardName
+                    if (activeCard.isDefault) {
+                        historyCard == null || historyCard == activeCard.name
+                    } else {
+                        historyCard == activeCard.name
                     }
                 }
             }
@@ -857,7 +833,6 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     LaunchedEffect(
         activePrompt,
         activeCharacterCard,
-        activeCharacterGroup,
         displayedChatHistories,
         currentChatId,
         chatHistories,
@@ -866,11 +841,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
         if (historyDisplayMode != ChatHistoryDisplayMode.CURRENT_CHARACTER_ONLY) {
             return@LaunchedEffect
         }
-        val hasActiveTarget = when (activePrompt) {
-            is ActivePrompt.CharacterGroup -> activeCharacterGroup != null
-            is ActivePrompt.CharacterCard -> activeCharacterCard != null
-        }
-        if (!hasActiveTarget || displayedChatHistories.isEmpty()) {
+        if (activeCharacterCard == null || displayedChatHistories.isEmpty()) {
             return@LaunchedEffect
         }
         val currentId = currentChatId ?: ""
@@ -881,8 +852,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     val characterCardBoundChatModelConfigId =
         activeCharacterCard
             ?.takeIf {
-                activePrompt is ActivePrompt.CharacterCard &&
-                    CharacterCardChatModelBindingMode.normalize(it.chatModelBindingMode) ==
+                CharacterCardChatModelBindingMode.normalize(it.chatModelBindingMode) ==
                     CharacterCardChatModelBindingMode.FIXED_CONFIG &&
                     !it.chatModelConfigId.isNullOrBlank()
             }
@@ -892,8 +862,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     val characterCardBoundMemoryProfileId =
         activeCharacterCard
             ?.takeIf {
-                activePrompt is ActivePrompt.CharacterCard &&
-                    CharacterCardMemoryProfileBindingMode.normalize(it.memoryProfileBindingMode) ==
+                CharacterCardMemoryProfileBindingMode.normalize(it.memoryProfileBindingMode) ==
                     CharacterCardMemoryProfileBindingMode.FIXED_PROFILE &&
                     !it.memoryProfileId.isNullOrBlank()
             }
@@ -970,8 +939,8 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     val onVerticalDragChange = remember { { it: Float -> verticalDrag = it } }
     val dragThreshold = 40f // 与PhoneLayout保持一致
     val onSwitchCharacter = remember(actualViewModel) {
-        { target: CharacterSelectorTarget ->
-            actualViewModel.switchActiveCharacterTarget(target)
+        { characterCardId: String ->
+            actualViewModel.switchActiveCharacter(characterCardId)
         }
     }
 

@@ -25,7 +25,6 @@ import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -41,9 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.model.CharacterCard
-import com.ai.assistance.operit.data.model.CharacterGroupCard
 import com.ai.assistance.operit.data.preferences.CharacterCardManager
-import com.ai.assistance.operit.data.preferences.CharacterGroupCardManager
 import com.ai.assistance.operit.data.preferences.ActivePromptManager
 import com.ai.assistance.operit.data.preferences.mergeReorderedVisibleCharacterCardIds
 import com.ai.assistance.operit.data.model.ActivePrompt
@@ -54,7 +51,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.rememberAsyncImagePainter
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.flowOf
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
@@ -62,11 +58,6 @@ private enum class CharacterSelectorSortOption {
     DEFAULT,
     NAME_ASC,
     CREATED_DESC
-}
-
-sealed interface CharacterSelectorTarget {
-    data class CharacterCardTarget(val id: String) : CharacterSelectorTarget
-    data class CharacterGroupTarget(val id: String) : CharacterSelectorTarget
 }
 
 private fun applyCharacterSelectorSort(
@@ -88,23 +79,20 @@ private fun applyCharacterSelectorSort(
 fun CharacterSelectorPanel(
     isVisible: Boolean,
     onDismiss: () -> Unit,
-    onSelectCharacter: (CharacterSelectorTarget) -> Unit,
+    onSelectCharacter: (characterCardId: String) -> Unit,
     onOpenCharacterSettings: () -> Unit
 ) {
     val context = LocalContext.current
     val characterCardManager = remember { CharacterCardManager.getInstance(context) }
-    val characterGroupCardManager = remember { CharacterGroupCardManager.getInstance(context) }
     val activePromptManager = remember { ActivePromptManager.getInstance(context) }
     val scope = rememberCoroutineScope()
     var allCards by remember { mutableStateOf<List<CharacterCard>>(emptyList()) }
-    var allGroups by remember { mutableStateOf<List<CharacterGroupCard>>(emptyList()) }
     val collapsedCharacterCardIds by
         characterCardManager.collapsedCharacterCardIdsFlow.collectAsState(initial = emptySet())
     val activePrompt by activePromptManager.activePromptFlow.collectAsState(
         initial = ActivePrompt.CharacterCard(CharacterCardManager.DEFAULT_CHARACTER_CARD_ID)
     )
-    val activeCardId = (activePrompt as? ActivePrompt.CharacterCard)?.id
-    val activeGroupId = (activePrompt as? ActivePrompt.CharacterGroup)?.id
+    val activeCardId = activePrompt.id
     val sortOptionNameState = rememberLocal(
         key = "ModelPromptsSettingsScreen.CharacterCardTab.sortOption",
         defaultValue = CharacterSelectorSortOption.DEFAULT.name
@@ -130,7 +118,7 @@ fun CharacterSelectorPanel(
             sortedCards.partition { it.id !in collapsedCharacterCardIds }
         }
     val lazyListState = rememberLazyListState()
-    val characterCardStartIndex = if (allGroups.isNotEmpty()) allGroups.size + 3 else 1
+    val characterCardStartIndex = 1
     val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
         if (sortOption != CharacterSelectorSortOption.DEFAULT) {
             return@rememberReorderableLazyListState
@@ -158,7 +146,6 @@ fun CharacterSelectorPanel(
     LaunchedEffect(isVisible) {
         if (isVisible) {
             allCards = characterCardManager.getAllCharacterCards()
-            allGroups = characterGroupCardManager.getAllCharacterGroupCards()
         }
     }
 
@@ -220,7 +207,7 @@ fun CharacterSelectorPanel(
                             )
                             Spacer(modifier = Modifier.weight(1f))
                             Text(
-                                text = context.getString(R.string.character_count, allCards.size + allGroups.size),
+                                text = context.getString(R.string.character_count, allCards.size),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -305,27 +292,6 @@ fun CharacterSelectorPanel(
                             modifier = Modifier.heightIn(max = 320.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            if (allGroups.isNotEmpty()) {
-                                item {
-                                    Text(
-                                        text = stringResource(R.string.character_groups),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
-                                    )
-                                }
-                                items(allGroups, key = { it.id }) { group ->
-                                    CharacterGroupItem(
-                                        group = group,
-                                        isSelected = group.id == activeGroupId,
-                                        onClick = {
-                                            onSelectCharacter(CharacterSelectorTarget.CharacterGroupTarget(group.id))
-                                            onDismiss()
-                                        }
-                                    )
-                                }
-                                item { Spacer(modifier = Modifier.height(4.dp)) }
-                            }
                             item {
                                 Text(
                                     text = stringResource(R.string.character_cards),
@@ -342,9 +308,7 @@ fun CharacterSelectorPanel(
                                     ) { isDragging ->
                                         CharacterItem(
                                             card = card,
-                                            isSelected =
-                                                activeGroupId.isNullOrBlank() &&
-                                                    card.id == activeCardId,
+                                            isSelected = card.id == activeCardId,
                                             onToggleCollapsed = {
                                                 scope.launch {
                                                     characterCardManager
@@ -383,11 +347,7 @@ fun CharacterSelectorPanel(
                                                 )
                                             },
                                             onClick = {
-                                                onSelectCharacter(
-                                                    CharacterSelectorTarget.CharacterCardTarget(
-                                                        card.id
-                                                    )
-                                                )
+                                                onSelectCharacter(card.id)
                                                 onDismiss()
                                             }
                                         )
@@ -395,8 +355,7 @@ fun CharacterSelectorPanel(
                                 } else {
                                     CharacterItem(
                                         card = card,
-                                        isSelected =
-                                            activeGroupId.isNullOrBlank() && card.id == activeCardId,
+                                        isSelected = card.id == activeCardId,
                                         onToggleCollapsed = {
                                             scope.launch {
                                                 characterCardManager
@@ -404,9 +363,7 @@ fun CharacterSelectorPanel(
                                             }
                                         },
                                         onClick = {
-                                            onSelectCharacter(
-                                                CharacterSelectorTarget.CharacterCardTarget(card.id)
-                                            )
+                                            onSelectCharacter(card.id)
                                             onDismiss()
                                         }
                                     )
@@ -449,9 +406,7 @@ fun CharacterSelectorPanel(
                                     items(collapsedCards, key = { "collapsed-${it.id}" }) { card ->
                                         CharacterItem(
                                             card = card,
-                                            isSelected =
-                                                activeGroupId.isNullOrBlank() &&
-                                                    card.id == activeCardId,
+                                            isSelected = card.id == activeCardId,
                                             isCollapsed = true,
                                             onToggleCollapsed = {
                                                 scope.launch {
@@ -460,11 +415,7 @@ fun CharacterSelectorPanel(
                                                 }
                                             },
                                             onClick = {
-                                                onSelectCharacter(
-                                                    CharacterSelectorTarget.CharacterCardTarget(
-                                                        card.id
-                                                    )
-                                                )
+                                                onSelectCharacter(card.id)
                                                 onDismiss()
                                             }
                                         )
@@ -601,119 +552,6 @@ fun CharacterItem(
             }
             
             // 选中状态指示器（右侧）
-            if (isSelected) {
-                Spacer(modifier = Modifier.width(6.dp))
-                Icon(
-                    Icons.Rounded.Check,
-                    contentDescription = "Selected",
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun CharacterGroupItem(
-    group: CharacterGroupCard,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    val context = LocalContext.current
-    val userPreferencesManager = remember { UserPreferencesManager.getInstance(context) }
-    val groupAvatarUri by remember(group.id) {
-        userPreferencesManager.getAiAvatarForCharacterGroupFlow(group.id)
-    }.collectAsState(initial = null)
-    val representativeMemberCardId = remember(group.members) {
-        val sortedMembers = group.members.sortedBy { it.orderIndex }
-        sortedMembers.firstOrNull()?.characterCardId
-    }
-    val fallbackMemberAvatarUri by remember(representativeMemberCardId) {
-        representativeMemberCardId
-            ?.let { userPreferencesManager.getAiAvatarForCharacterCardFlow(it) }
-            ?: flowOf(null)
-    }.collectAsState(initial = null)
-    val displayAvatarUri = groupAvatarUri ?: fallbackMemberAvatarUri
-
-    val backgroundColor = if (isSelected) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-    }
-
-    val borderColor = if (isSelected) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
-    } else {
-        Color.Transparent
-    }
-
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() },
-        shape = RoundedCornerShape(12.dp),
-        color = backgroundColor,
-        border = androidx.compose.foundation.BorderStroke(
-            width = if (isSelected) 1.dp else 0.dp,
-            color = borderColor
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (displayAvatarUri != null) Color.Transparent
-                        else MaterialTheme.colorScheme.secondaryContainer
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                if (displayAvatarUri != null) {
-                    Image(
-                        painter = rememberAsyncImagePainter(model = Uri.parse(displayAvatarUri)),
-                        contentDescription = "Group Avatar",
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
-                    )
-                } else {
-                    Icon(
-                        Icons.Rounded.Groups,
-                        contentDescription = "Group Avatar",
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(
-                modifier = Modifier.weight(1f).padding(end = if (isSelected) 4.dp else 0.dp)
-            ) {
-                Text(
-                    text = group.name,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = stringResource(R.string.character_group_member_count, group.members.size),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
             if (isSelected) {
                 Spacer(modifier = Modifier.width(6.dp))
                 Icon(

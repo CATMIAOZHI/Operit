@@ -153,7 +153,7 @@ fun ChatScreenContent(
         historyListState: LazyListState,
         showCharacterSelector: Boolean,
         onShowCharacterSelectorChange: (Boolean) -> Unit,
-        onSwitchCharacter: (CharacterSelectorTarget) -> Unit,
+        onSwitchCharacter: (characterCardId: String) -> Unit,
         onOpenCharacterSettings: () -> Unit,
         onExitHiddenReadingAuditRun: () -> Unit,
         chatAreaHorizontalPadding: Float = 16f,
@@ -1584,11 +1584,9 @@ fun ChatHistorySelectorPanel(
                 modifier = Modifier.fillMaxSize().padding(top = 8.dp),
                 onNewChat = {
                     characterCardName,
-                    characterGroupId,
                     inheritGroupFromCurrent ->
                     actualViewModel.createNewChat(
                         characterCardName = characterCardName,
-                        characterGroupId = characterGroupId,
                         inheritGroupFromCurrent = inheritGroupFromCurrent,
                     )
                     // 创建新对话后自动收起侧边框
@@ -1598,13 +1596,11 @@ fun ChatHistorySelectorPanel(
                     parentFolderId,
                     folderName,
                     characterCardName,
-                    characterGroupId,
                     onResult ->
                     actualViewModel.createFolderWithInitialChat(
                         parentFolderId = parentFolderId,
                         folderName = folderName,
                         characterCardName = characterCardName,
-                        characterGroupId = characterGroupId,
                     ) { result ->
                         onResult(result)
                         if (result.isSuccess) {
@@ -1623,9 +1619,7 @@ fun ChatHistorySelectorPanel(
                 },
                 onRegenerateChatTitle = actualViewModel::regenerateChatTitle,
                 regeneratingTitleIds = regeneratingTitleIds,
-                onUpdateChatBinding = { chatId, characterCardName, characterGroupId ->
-                    actualViewModel.updateChatCharacterBinding(chatId, characterCardName, characterGroupId)
-                },
+                onUpdateChatBinding = actualViewModel::updateChatCharacterCardBinding,
                 chatHistories = chatHistories,
                 orderingChatHistories = orderingChatHistories,
                 searchableChatHistories = searchableChatHistories,

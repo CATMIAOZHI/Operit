@@ -138,14 +138,12 @@ class CollaborationMessagePresentationTest {
     }
 
     @Test fun theMainRoleCardsOwnPictureOutranksEveryOtherOne() {
-        assertEquals("card", preferredAvatarUri("card", "group", "member", "global"))
-        assertEquals("group", preferredAvatarUri(null, "group", "member", "global"))
-        assertEquals("member", preferredAvatarUri(null, null, "member", "global"))
-        assertEquals("global", preferredAvatarUri(null, null, null, "global"))
+        assertEquals("card", preferredAvatarUri("card", "global"))
+        assertEquals("global", preferredAvatarUri(null, "global"))
         // A blank value is no picture at all, so it never hides one behind it.
-        assertEquals("global", preferredAvatarUri("", " ", "  ", "global"))
-        assertNull(preferredAvatarUri(null, null, null, null))
-        assertNull(preferredAvatarUri("", " ", null, "  "))
+        assertEquals("global", preferredAvatarUri(" ", "global"))
+        assertNull(preferredAvatarUri(null, null))
+        assertNull(preferredAvatarUri("", "  "))
     }
 
     @Test fun aFragmentWearsTheSameWordsAsItsRowInTheTranscript() {

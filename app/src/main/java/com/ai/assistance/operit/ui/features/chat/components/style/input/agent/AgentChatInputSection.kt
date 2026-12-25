@@ -142,7 +142,6 @@ import com.ai.assistance.operit.data.model.selectableForBinding
 import com.ai.assistance.operit.data.model.partitionConfigsByCollapsedIds
 import com.ai.assistance.operit.data.preferences.CharacterCardManager
 import com.ai.assistance.operit.data.preferences.ActivePromptManager
-import com.ai.assistance.operit.data.model.ActivePrompt
 import com.ai.assistance.operit.data.preferences.ApiPreferences
 import com.ai.assistance.operit.data.preferences.FunctionConfigMapping
 import com.ai.assistance.operit.data.preferences.FunctionalConfigManager
@@ -326,20 +325,14 @@ fun AgentChatInputSection(
                 return@CharacterCardMemoryBindingSwitchConfirmDialog
             }
             scope.launch {
-                val activePrompt = activePromptManager.getActivePrompt()
-                val activeCard = when (activePrompt) {
-                    is ActivePrompt.CharacterCard -> characterCardManager.getCharacterCard(activePrompt.id)
-                    is ActivePrompt.CharacterGroup -> null
-                }
-                if (activeCard != null) {
-                    characterCardManager.updateCharacterCard(
-                        activeCard.copy(
-                            memoryProfileBindingMode = CharacterCardMemoryProfileBindingMode.FIXED_PROFILE,
-                            memoryProfileId = profileId,
-                        ),
-                    )
-                    EnhancedAIService.refreshServiceForFunction(context, FunctionType.CHAT)
-                }
+                val activeCard = characterCardManager.getCharacterCard(activePromptManager.getActivePrompt().id)
+                characterCardManager.updateCharacterCard(
+                    activeCard.copy(
+                        memoryProfileBindingMode = CharacterCardMemoryProfileBindingMode.FIXED_PROFILE,
+                        memoryProfileId = profileId,
+                    ),
+                )
+                EnhancedAIService.refreshServiceForFunction(context, FunctionType.CHAT)
                 showCharacterCardMemoryBindingSwitchConfirm = false
                 pendingCharacterCardMemorySelection = null
             }

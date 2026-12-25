@@ -535,12 +535,6 @@ class CharacterCardManager private constructor(private val context: Context) {
         switchToCharacterCardTheme(id)
     }
 
-    // 清空活跃角色卡
-    suspend fun clearActiveCharacterCard() {
-        dataStore.edit { preferences ->
-            preferences.remove(ACTIVE_CHARACTER_CARD_ID)
-        }
-    }
     
     // 组合提示词（角色设定 + 其他内容 + 标签 + 高级自定义）
     suspend fun combinePrompts(
@@ -634,6 +628,9 @@ class CharacterCardManager private constructor(private val context: Context) {
         if (needsDefaultThemeMigration) {
             AppLogger.d("CharacterCardManager", "Missing character cards detected. Migrating current theme to Operit.")
             userPreferencesManager.copyCurrentThemeToCharacterCard(DEFAULT_CHARACTER_CARD_ID)
+        }
+        OldCharacterGroups.leaveActiveGroup(context) {
+            setActiveCharacterCard(activeCharacterCardIdFlow.first() ?: DEFAULT_CHARACTER_CARD_ID)
         }
         ensureBuiltInSystemAvatar(DEFAULT_CHARACTER_CARD_ID)
         ensureBuiltInSystemAvatar(RAINY_CHARACTER_CARD_ID)

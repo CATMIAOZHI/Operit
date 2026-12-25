@@ -40,7 +40,6 @@ import com.ai.assistance.operit.data.model.ChatMessageLocatorPreview
 import com.ai.assistance.operit.data.model.ChatTodoPriority
 import com.ai.assistance.operit.data.model.ChatTodoStatus
 import com.ai.assistance.operit.data.model.CharacterCardChatStats
-import com.ai.assistance.operit.data.model.CharacterGroupChatStats
 import com.ai.assistance.operit.data.model.MessageEntity
 import com.ai.assistance.operit.data.model.MessageVariantEntity
 import com.ai.assistance.operit.data.model.SYSTEM_UNGROUPED_FOLDER_ID
@@ -2243,8 +2242,6 @@ class ChatHistoryManager private constructor(private val context: Context) {
     // 角色卡聊天统计
     val characterCardStatsFlow: Flow<List<CharacterCardChatStats>> =
         chatDao.getCharacterCardChatStats()
-    val characterGroupStatsFlow: Flow<List<CharacterGroupChatStats>> =
-        chatDao.getCharacterGroupChatStats()
 
     /**
      * 根据角色卡过滤聊天历史
@@ -3403,7 +3400,6 @@ class ChatHistoryManager private constructor(private val context: Context) {
     private fun buildNewChatHistory(
         folderId: String?,
         characterCardName: String?,
-        characterGroupId: String?,
         contextPolicyJson: String,
         chatId: String? = null,
     ): ChatHistory {
@@ -3422,7 +3418,6 @@ class ChatHistoryManager private constructor(private val context: Context) {
             outputTokens = 0,
             folderId = folderId,
             characterCardName = characterCardName,
-            characterGroupId = characterGroupId,
             contextPolicyJson = contextPolicyJson,
         )
     }
@@ -3432,7 +3427,6 @@ class ChatHistoryManager private constructor(private val context: Context) {
         folderId: String? = null,
         inheritGroupFromChatId: String? = null,
         characterCardName: String? = null,
-        characterGroupId: String? = null,
         setAsCurrentChat: Boolean = true,
         /** A caller that must find the chat again after a crash picks its id up front. */
         chatId: String? = null,
@@ -3449,7 +3443,6 @@ class ChatHistoryManager private constructor(private val context: Context) {
                 buildNewChatHistory(
                     folderId = finalFolderId,
                     characterCardName = characterCardName,
-                    characterGroupId = characterGroupId,
                     contextPolicyJson = contextPolicy,
                     chatId = chatId,
                 )
@@ -3523,7 +3516,6 @@ class ChatHistoryManager private constructor(private val context: Context) {
         parentFolderId: String?,
         folderName: String,
         characterCardName: String?,
-        characterGroupId: String?,
         openingMessage: ChatMessage? = null,
         chatId: String? = null,
     ): ChatHistory {
@@ -3532,7 +3524,6 @@ class ChatHistoryManager private constructor(private val context: Context) {
                 folderId = null,
                 chatId = chatId,
                 characterCardName = characterCardName,
-                characterGroupId = characterGroupId,
                 contextPolicyJson = com.ai.assistance.operit.data.preferences.ChatContextPreferences(context)
                     .defaults.first().encode(),
             )
@@ -3615,7 +3606,6 @@ class ChatHistoryManager private constructor(private val context: Context) {
         pinned: Boolean?,
         updateBinding: Boolean,
         characterCardName: String?,
-        characterGroupId: String?,
     ): Boolean {
         val updated =
             chatMutex(chatId).withLock {
@@ -3638,12 +3628,7 @@ class ChatHistoryManager private constructor(private val context: Context) {
                     locked?.let { chatDao.updateChatLocked(chatId, it, timestamp) }
                     pinned?.let { chatDao.updateChatPinned(chatId, it, timestamp) }
                     if (updateBinding) {
-                        chatDao.updateChatCharacterBinding(
-                            chatId = chatId,
-                            characterCardName = characterCardName,
-                            characterGroupId = characterGroupId,
-                            timestamp = timestamp,
-                        )
+                        chatDao.updateChatCharacterCardName(chatId, characterCardName, timestamp)
                     }
                     true
                 }
@@ -4709,82 +4694,6 @@ class ChatHistoryManager private constructor(private val context: Context) {
     }
 
     /**
-     * 将指定角色群组下的对话转移到新的角色群组
-     * @return 受影响的对话数量
-     */
-    suspend fun reassignChatsToCharacterGroup(
-        sourceCharacterGroupId: String?,
-        targetCharacterGroupId: String
-    ): Int {
-        return withContext(Dispatchers.IO) {
-            try {
-                val updated = if (sourceCharacterGroupId == null) {
-                    chatDao.assignCharacterGroupToUnbound(targetCharacterGroupId)
-                } else {
-                    chatDao.renameCharacterGroupBinding(sourceCharacterGroupId, targetCharacterGroupId)
-                }
-                AppLogger.d(
-                    TAG,
-                    "角色群组聊天重分配: ${sourceCharacterGroupId ?: "未绑定"} -> $targetCharacterGroupId, 更新 $updated 条记录"
-                )
-                updated
-            } catch (e: Exception) {
-                AppLogger.e(
-                    TAG,
-                    "重命名角色群组绑定失败: ${sourceCharacterGroupId ?: "未绑定"} -> $targetCharacterGroupId",
-                    e
-                )
-                throw e
-            }
-        }
-    }
-
-    // 更新聊天绑定的群组角色卡
-    suspend fun updateChatCharacterGroupId(chatId: String, characterGroupId: String?) {
-        chatMutex(chatId).withLock {
-            try {
-                chatDao.updateChatCharacterGroupId(chatId, characterGroupId)
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "Failed to update chat character group for chat $chatId", e)
-                throw e
-            }
-        }
-    }
-
-    // 同时更新聊天绑定的角色卡与群组
-    suspend fun updateChatCharacterBinding(
-        chatId: String,
-        characterCardName: String?,
-        characterGroupId: String?
-    ) {
-        chatMutex(chatId).withLock {
-            try {
-                chatDao.updateChatCharacterBinding(chatId, characterCardName, characterGroupId)
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "Failed to update chat character binding for chat $chatId", e)
-                throw e
-            }
-        }
-    }
-
-    /**
-     * 清理绑定已删除角色群组的对话（将characterGroupId设为null）
-     * @return 受影响的对话数量
-     */
-    suspend fun clearCharacterGroupBinding(characterGroupId: String): Int {
-        return withContext(Dispatchers.IO) {
-            try {
-                val updated = chatDao.clearCharacterGroupBinding(characterGroupId)
-                AppLogger.d(TAG, "已清理绑定角色群组 '$characterGroupId' 的对话: $updated")
-                updated
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "清理角色群组绑定失败: $characterGroupId", e)
-                throw e
-            }
-        }
-    }
-
-    /**
      * 批量删除绑定到缺失角色卡（或未绑定）的未锁定对话
      * @return 实际删除的对话数量
      */
@@ -4865,47 +4774,6 @@ class ChatHistoryManager private constructor(private val context: Context) {
                 chatDao.updateCharacterCardForChats(chatIds, targetCharacterCardName)
             } catch (e: Exception) {
                 AppLogger.e(TAG, "批量更新聊天角色卡失败: $targetCharacterCardName, chatIds=$chatIds", e)
-                throw e
-            }
-        }
-    }
-
-    /**
-     * 批量为特定聊天更新角色群组绑定
-     * @return 受影响的对话数量
-     */
-    suspend fun assignCharacterGroupToChats(
-        chatIds: List<String>,
-        targetCharacterGroupId: String?
-    ): Int {
-        if (chatIds.isEmpty()) {
-            return 0
-        }
-        return withContext(Dispatchers.IO) {
-            try {
-                chatDao.updateCharacterGroupForChats(chatIds, targetCharacterGroupId)
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "批量更新聊天角色群组失败: $targetCharacterGroupId, chatIds=$chatIds", e)
-                throw e
-            }
-        }
-    }
-
-    /**
-     * 批量为特定聊天移除角色群组绑定
-     * @return 受影响的对话数量
-     */
-    suspend fun clearCharacterGroupBindingForChats(
-        chatIds: List<String>
-    ): Int {
-        if (chatIds.isEmpty()) {
-            return 0
-        }
-        return withContext(Dispatchers.IO) {
-            try {
-                chatDao.clearCharacterGroupForChats(chatIds)
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "批量清理聊天角色群组失败: chatIds=$chatIds", e)
                 throw e
             }
         }

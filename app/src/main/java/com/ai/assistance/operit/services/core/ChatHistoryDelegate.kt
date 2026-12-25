@@ -31,7 +31,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import com.ai.assistance.operit.data.preferences.CharacterCardManager
 import com.ai.assistance.operit.data.preferences.ActivePromptManager
-import com.ai.assistance.operit.data.model.ActivePrompt
 import com.ai.assistance.operit.data.model.ChatMessageTimestampAllocator
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CancellationException
@@ -1022,13 +1021,11 @@ class ChatHistoryDelegate(
             ChatSelectionMode.LOCAL_ONLY -> Unit
         }
 
-        // 监听活跃目标变更：仅当当前为角色卡时才同步开场白
+        // 监听活跃角色卡变更，同步开场白
         coroutineScope.launch {
-            activePromptManager.activePromptFlow.collect { activePrompt ->
-                if (activePrompt is ActivePrompt.CharacterCard) {
-                    val chatId = _currentChatId.value ?: return@collect
-                    syncOpeningStatementIfNoUserMessage(chatId)
-                }
+            activePromptManager.activePromptFlow.collect {
+                val chatId = _currentChatId.value ?: return@collect
+                syncOpeningStatementIfNoUserMessage(chatId)
             }
         }
     }
@@ -1202,11 +1199,6 @@ class ChatHistoryDelegate(
             ) {
                 return@withLock
             }
-            if (!chatMeta?.characterGroupId.isNullOrBlank()) {
-                AppLogger.d(TAG, "聊天 $chatId 绑定群组角色卡，跳过开场白同步")
-                return@withLock
-            }
-
             val hasUserMessage = chatHistoryManager.hasUserMessage(chatId)
             
             AppLogger.d(
@@ -1221,18 +1213,8 @@ class ChatHistoryDelegate(
 
             val boundCardName = chatMeta?.characterCardName
             val boundCard = boundCardName?.let { characterCardManager.findCharacterCardByName(it) }
-            val activePrompt = activePromptManager.getActivePrompt()
-            val activeCard = when (activePrompt) {
-                is ActivePrompt.CharacterCard -> characterCardManager.getCharacterCard(activePrompt.id)
-                is ActivePrompt.CharacterGroup -> null
-            }
-            val effectiveCard = boundCard ?: activeCard
-
-            // 如果没有有效的角色卡，使用默认角色卡
-            if (effectiveCard == null) {
-                AppLogger.d(TAG, "没有有效的角色卡，跳过开场白处理")
-                return@withLock
-            }
+            val effectiveCard = boundCard
+                ?: characterCardManager.getCharacterCard(activePromptManager.getActivePrompt().id)
 
             val opening = effectiveCard.openingStatement
             val roleName = effectiveCard.name
@@ -1241,7 +1223,9 @@ class ChatHistoryDelegate(
             }
             AppLogger.d(TAG, "获取角色卡信息 - 名称: $roleName, 开场白长度: ${opening.length}, 是否为空: ${opening.isBlank()}, 绑定角色卡: $boundCardName")
 
-            // 使用数据库中的消息作为基准，但优先使用内存中的消息（如果已加载）
+            // The messages in memory are still another chat's, or none: loading this one syncs it
+            // afterwards. Checked right before they are read, with nothing suspending in between.
+            if (_currentChatId.value != chatId || _displayedChatId.value != chatId) return@withLock
             val currentMessages = _chatHistory.value.toMutableList()
             val existingIndex = currentMessages.indexOfFirst { it.sender == "ai" }
             AppLogger.d(TAG, "当前消息数量: ${currentMessages.size}, 现有AI消息索引: $existingIndex")
@@ -1308,49 +1292,19 @@ class ChatHistoryDelegate(
 
     private data class ResolvedNewChatTarget(
         val characterCardName: String?,
-        val characterGroupId: String?,
         val openingMessage: ChatMessage?,
     )
 
     private suspend fun resolveNewChatTarget(
         characterCardName: String? = null,
-        characterGroupId: String? = null,
         characterCardId: String? = null,
     ): ResolvedNewChatTarget {
-        val activePrompt = activePromptManager.getActivePrompt()
-        val effectiveCharacterGroupId =
-            characterGroupId?.takeIf { it.isNotBlank() }
-                ?: (
-                    activePrompt as? ActivePrompt.CharacterGroup
-                )?.id?.takeIf {
-                    characterCardName == null && characterCardId.isNullOrBlank()
-                }
-        val activeCard =
-            (activePrompt as? ActivePrompt.CharacterCard)
-                ?.let { characterCardManager.getCharacterCard(it.id) }
         val resolvedCard =
-            if (effectiveCharacterGroupId == null) {
-                characterCardId
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let { characterCardManager.getCharacterCard(it) }
-                    ?: activeCard
-            } else {
-                null
-            }
-
-        val effectiveCharacterCardName =
-            if (effectiveCharacterGroupId == null) {
-                characterCardName ?: resolvedCard?.name
-            } else {
-                null
-            }
+            characterCardManager.getCharacterCard(
+                characterCardId?.takeIf { it.isNotBlank() } ?: activePromptManager.getActivePrompt().id
+            )
         val openingMessage =
-            if (
-                effectiveCharacterGroupId == null &&
-                    characterCardName == null &&
-                    resolvedCard != null &&
-                    resolvedCard.openingStatement.isNotBlank()
-            ) {
+            if (characterCardName == null && resolvedCard.openingStatement.isNotBlank()) {
                 ChatMessage(
                     sender = "ai",
                     content = resolvedCard.openingStatement,
@@ -1363,8 +1317,7 @@ class ChatHistoryDelegate(
                 null
             }
         return ResolvedNewChatTarget(
-            characterCardName = effectiveCharacterCardName,
-            characterGroupId = effectiveCharacterGroupId,
+            characterCardName = characterCardName ?: resolvedCard.name,
             openingMessage = openingMessage,
         )
     }
@@ -1389,7 +1342,6 @@ class ChatHistoryDelegate(
                 firstChat.persist {
                     chatHistoryManager.createNewChat(
                         characterCardName = target.characterCardName,
-                        characterGroupId = target.characterGroupId,
                         setAsCurrentChat = false,
                         chatId = id,
                     ).id
@@ -1446,7 +1398,6 @@ class ChatHistoryDelegate(
     /** 创建新的聊天 */
     fun createNewChat(
         characterCardName: String? = null,
-        characterGroupId: String? = null,
         folderId: String? = null,
         inheritGroupFromCurrent: Boolean = true,
         setAsCurrentChat: Boolean = true,
@@ -1468,7 +1419,6 @@ class ChatHistoryDelegate(
             val target =
                 resolveNewChatTarget(
                     characterCardName = characterCardName,
-                    characterGroupId = characterGroupId,
                     characterCardId = characterCardId,
                 )
 
@@ -1478,7 +1428,6 @@ class ChatHistoryDelegate(
                 folderId = folderId,
                 inheritGroupFromChatId = inheritGroupFromChatId,
                 characterCardName = target.characterCardName,
-                characterGroupId = target.characterGroupId,
                 setAsCurrentChat = false,
                 chatId = id,
             )
@@ -1499,7 +1448,6 @@ class ChatHistoryDelegate(
         parentFolderId: String?,
         folderName: String,
         characterCardName: String? = null,
-        characterGroupId: String? = null,
         characterCardId: String? = null,
         onResult: (Result<String>) -> Unit,
     ) {
@@ -1515,14 +1463,12 @@ class ChatHistoryDelegate(
                     val target =
                         resolveNewChatTarget(
                             characterCardName = characterCardName,
-                            characterGroupId = characterGroupId,
                             characterCardId = characterCardId,
                         )
                     chatHistoryManager.createFolderWithInitialChat(
                         parentFolderId = parentFolderId,
                         folderName = folderName,
                         characterCardName = target.characterCardName,
-                        characterGroupId = target.characterGroupId,
                         openingMessage = target.openingMessage,
                         chatId = id,
                     ).id
@@ -1678,16 +1624,10 @@ class ChatHistoryDelegate(
     private data class ChatDeletionReplacementTarget(
         val characterCardName: String? = null,
         val characterCardId: String? = null,
-        val characterGroupId: String? = null,
         val includeUnboundChats: Boolean = false
     )
 
     private suspend fun resolveDeletionReplacementTarget(chat: ChatHistory): ChatDeletionReplacementTarget {
-        val normalizedGroupId = chat.characterGroupId?.trim()?.takeIf { it.isNotBlank() }
-        if (!normalizedGroupId.isNullOrBlank()) {
-            return ChatDeletionReplacementTarget(characterGroupId = normalizedGroupId)
-        }
-
         val normalizedCardName = chat.characterCardName?.trim()?.takeIf { it.isNotBlank() }
         if (!normalizedCardName.isNullOrBlank()) {
             val matchedCard = runCatching {
@@ -1700,55 +1640,24 @@ class ChatHistoryDelegate(
             )
         }
 
-        return when (val activePrompt = runCatching { activePromptManager.getActivePrompt() }.getOrNull()) {
-            is ActivePrompt.CharacterGroup -> {
-                ChatDeletionReplacementTarget(
-                    characterGroupId = activePrompt.id.trim().takeIf { it.isNotBlank() }
-                )
-            }
-
-            is ActivePrompt.CharacterCard -> {
-                val activeCard = runCatching {
-                    characterCardManager.getCharacterCard(activePrompt.id)
-                }.getOrNull()
-                if (activeCard != null) {
-                    ChatDeletionReplacementTarget(
-                        characterCardName = activeCard.name,
-                        characterCardId = activeCard.id,
-                        includeUnboundChats = activeCard.isDefault
-                    )
-                } else {
-                    ChatDeletionReplacementTarget()
-                }
-            }
-
-            null -> ChatDeletionReplacementTarget()
-        }
+        val activeCard = runCatching {
+            characterCardManager.getCharacterCard(activePromptManager.getActivePrompt().id)
+        }.getOrNull() ?: return ChatDeletionReplacementTarget()
+        return ChatDeletionReplacementTarget(
+            characterCardName = activeCard.name,
+            characterCardId = activeCard.id,
+            includeUnboundChats = activeCard.isDefault
+        )
     }
 
     private fun matchesDeletionReplacementTarget(
         history: ChatHistory,
         target: ChatDeletionReplacementTarget
     ): Boolean {
-        val historyGroupId = history.characterGroupId?.trim()?.takeIf { it.isNotBlank() }
         val historyCardName = history.characterCardName?.trim()?.takeIf { it.isNotBlank() }
-
-        if (!target.characterGroupId.isNullOrBlank()) {
-            return historyGroupId == target.characterGroupId
-        }
-
-        if (!target.characterCardName.isNullOrBlank()) {
-            if (!historyGroupId.isNullOrBlank()) {
-                return false
-            }
-            return if (target.includeUnboundChats) {
-                historyCardName == null || historyCardName == target.characterCardName
-            } else {
-                historyCardName == target.characterCardName
-            }
-        }
-
-        return historyGroupId == null && historyCardName == null
+        if (target.characterCardName.isNullOrBlank()) return historyCardName == null
+        return historyCardName == target.characterCardName ||
+            (target.includeUnboundChats && historyCardName == null)
     }
 
     private fun findLatestDeletionReplacementChat(
@@ -1796,7 +1705,6 @@ class ChatHistoryDelegate(
 
         createNewChat(
             characterCardName = target.characterCardName,
-            characterGroupId = target.characterGroupId,
             inheritGroupFromCurrent = true,
             setAsCurrentChat = true,
             characterCardId = target.characterCardId
@@ -2037,30 +1945,16 @@ class ChatHistoryDelegate(
         }
     }
 
-    /** 更新聊天绑定的角色卡 */
+    /** 更新聊天绑定的角色卡；旧群聊选了角色卡后，就成为这张卡的普通聊天。 */
     fun updateChatCharacterCard(chatId: String, characterCardName: String?) {
-        updateChatCharacterBinding(chatId, characterCardName, null)
-    }
-
-    /** 更新聊天绑定的群组角色卡 */
-    fun updateChatCharacterGroup(chatId: String, characterGroupId: String?) {
-        updateChatCharacterBinding(chatId, null, characterGroupId)
-    }
-
-    /** 同时更新聊天绑定的角色卡与群组 */
-    fun updateChatCharacterBinding(
-        chatId: String,
-        characterCardName: String?,
-        characterGroupId: String?
-    ) {
         coroutineScope.launch {
-            chatHistoryManager.updateChatCharacterBinding(chatId, characterCardName, characterGroupId)
+            chatHistoryManager.updateChatCharacterCardName(chatId, characterCardName)
 
             val updatedHistories = _chatHistories.value.map {
                 if (it.id == chatId) {
                     it.copy(
                         characterCardName = characterCardName,
-                        characterGroupId = characterGroupId,
+                        characterGroupId = null,
                         updatedAt = LocalDateTime.now()
                     )
                 } else {

@@ -421,8 +421,6 @@ class EnhancedAIService private constructor(
         var characterName: String? = null,
         var avatarUri: String? = null,
         var roleCardId: String? = null,
-        var enableGroupOrchestrationHint: Boolean = false,
-        var groupParticipantNamesText: String? = null,
         var proxySenderName: String? = null,
         var callbacks: SendMessageCallbacks? = null,
         var onToolInvocation: (suspend (String) -> Unit)? = null,
@@ -1454,8 +1452,6 @@ class EnhancedAIService private constructor(
         enableThinking: Boolean = false,
         customSystemPromptTemplate: String? = null,
         roleCardId: String? = null,
-        enableGroupOrchestrationHint: Boolean = false,
-        groupParticipantNamesText: String? = null,
         proxySenderName: String? = null,
         isSubTask: Boolean = false,
         chatModelConfigIdOverride: String? = null,
@@ -1480,8 +1476,6 @@ class EnhancedAIService private constructor(
                 promptFunctionType = promptFunctionType,
                 customSystemPromptTemplate = customSystemPromptTemplate,
                 roleCardId = roleCardId,
-                enableGroupOrchestrationHint = enableGroupOrchestrationHint,
-                groupParticipantNamesText = groupParticipantNamesText,
                 proxySenderName = proxySenderName,
                 isSubTask = isSubTask,
                 functionType = functionType,
@@ -1613,8 +1607,6 @@ class EnhancedAIService private constructor(
         val characterName = options.characterName
         val avatarUri = options.avatarUri
         val roleCardId = options.roleCardId
-        val enableGroupOrchestrationHint = options.enableGroupOrchestrationHint
-        val groupParticipantNamesText = options.groupParticipantNamesText
         val proxySenderName = options.proxySenderName
         val callbacks = options.callbacks
         val notifyReplyOverride = options.notifyReplyOverride
@@ -1763,8 +1755,6 @@ class EnhancedAIService private constructor(
                                     promptFunctionType,
                                     customSystemPromptTemplate,
                                     roleCardId,
-                                    enableGroupOrchestrationHint,
-                                    groupParticipantNamesText,
                                     proxySenderName,
                                     isSubTask,
                                     functionType,
@@ -2301,7 +2291,6 @@ class EnhancedAIService private constructor(
                                 chatModelIndexOverride,
                                 memorySpaceIdOverride,
                                 stream,
-                                enableGroupOrchestrationHint,
                                 disableWarning
                             )
                         }
@@ -2416,7 +2405,6 @@ class EnhancedAIService private constructor(
             chatModelIndexOverride: Int? = null,
             memorySpaceIdOverride: String? = null,
             stream: Boolean = true,
-            enableGroupOrchestrationHint: Boolean = false,
             disableWarning: Boolean = false
     ) {
         suspend fun finishTurn() {
@@ -2435,7 +2423,6 @@ class EnhancedAIService private constructor(
                     chatModelConfigIdOverride = chatModelConfigIdOverride,
                     chatModelIndexOverride = chatModelIndexOverride,
                     memorySpaceIdOverride = memorySpaceIdOverride, stream = stream,
-                    enableGroupOrchestrationHint = enableGroupOrchestrationHint,
                     disableWarning = disableWarning, inputOnly = true,
                 )
                 return
@@ -2561,7 +2548,6 @@ class EnhancedAIService private constructor(
                         chatModelIndexOverride = chatModelIndexOverride,
                         memorySpaceIdOverride = memorySpaceIdOverride,
                         stream = stream,
-                        enableGroupOrchestrationHint = enableGroupOrchestrationHint,
                         toolResultOverrideMessage = pureThinkingWarning,
                         disableWarning = disableWarning
                 )
@@ -2692,7 +2678,6 @@ class EnhancedAIService private constructor(
                         chatModelIndexOverride = chatModelIndexOverride,
                         memorySpaceIdOverride = memorySpaceIdOverride,
                         stream = stream,
-                        enableGroupOrchestrationHint = enableGroupOrchestrationHint,
                         toolResultOverrideMessage = warningStatus,
                         disableWarning = disableWarning
                 )
@@ -2729,7 +2714,6 @@ class EnhancedAIService private constructor(
                         chatModelIndexOverride,
                         memorySpaceIdOverride,
                         stream = stream,
-                        enableGroupOrchestrationHint = enableGroupOrchestrationHint,
                         disableWarning = disableWarning
                 )
                 return
@@ -3075,7 +3059,6 @@ class EnhancedAIService private constructor(
         chatModelIndexOverride: Int? = null,
         memorySpaceIdOverride: String? = null,
         stream: Boolean = true,
-        enableGroupOrchestrationHint: Boolean = false,
         toolResultOverrideMessage: String? = null,
         disableWarning: Boolean = false
     ) {
@@ -3302,7 +3285,7 @@ class EnhancedAIService private constructor(
                         allToolResults, context, functionType, promptFunctionType, collector, enableThinking,
                         enableMemoryAutoUpdate, onNonFatalError, onTokenLimitExceeded, maxTokens, tokenUsageThreshold, isSubTask,
                         characterName, avatarUri, roleCardId, chatId, onToolInvocation, notifyReplyOverride,
-                        chatModelConfigIdOverride, chatModelIndexOverride, memorySpaceIdOverride, stream, enableGroupOrchestrationHint,
+                        chatModelConfigIdOverride, chatModelIndexOverride, memorySpaceIdOverride, stream,
                         disableWarning = disableWarning
                     )
                 }
@@ -3331,7 +3314,6 @@ class EnhancedAIService private constructor(
                     chatModelIndexOverride = chatModelIndexOverride,
                     memorySpaceIdOverride = memorySpaceIdOverride,
                     stream = stream,
-                    enableGroupOrchestrationHint = enableGroupOrchestrationHint,
                     toolResultMessageOverride = toolResultOverrideMessage,
                     disableWarning = disableWarning
                 )
@@ -3384,7 +3366,6 @@ class EnhancedAIService private constructor(
             chatModelIndexOverride: Int? = null,
             memorySpaceIdOverride: String? = null,
             stream: Boolean = true,
-            enableGroupOrchestrationHint: Boolean = false,
             toolResultMessageOverride: String? = null,
             disableWarning: Boolean = false,
             inputOnly: Boolean = false,
@@ -3864,7 +3845,6 @@ class EnhancedAIService private constructor(
                         chatModelIndexOverride,
                         memorySpaceIdOverride,
                         stream,
-                        enableGroupOrchestrationHint,
                         disableWarning
                     )
                 } catch (e: CancellationException) {
@@ -4070,8 +4050,6 @@ class EnhancedAIService private constructor(
             promptFunctionType: PromptFunctionType,
             customSystemPromptTemplate: String? = null,
             roleCardId: String?,
-            enableGroupOrchestrationHint: Boolean,
-            groupParticipantNamesText: String? = null,
             proxySenderName: String? = null,
             isSubTask: Boolean = false,
             functionType: FunctionType = FunctionType.CHAT,
@@ -4112,8 +4090,6 @@ class EnhancedAIService private constructor(
                 promptFunctionType,
                 customSystemPromptTemplate,
                 roleCardId,
-                enableGroupOrchestrationHint,
-                groupParticipantNamesText,
                 proxySenderName,
                 hasImageRecognition,
                 hasAudioRecognition,

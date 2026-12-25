@@ -419,7 +419,6 @@ internal fun OrbitRoleCardsPage(onBack: () -> Unit) {
                 onNavigateToMarket = null,
                 onNavigateToPersonaGeneration = null,
                 onNavigateToChatManagement = null,
-                showGroups = false,
             )
         }
     }

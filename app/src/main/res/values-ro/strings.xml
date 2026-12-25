@@ -248,7 +248,7 @@
     <string name="history_auto_switch_character">Comutare automată a cărților de personaj</string>
     <string name="history_auto_switch_character_desc">Potrivirea automată a cărților de personaj asociate la schimbarea dialogului</string>
     <string name="history_auto_switch_chat">Comutare automată între conversații</string>
-    <string name="history_auto_switch_chat_desc">La schimbarea cărții de personaj sau a grupului, se accesează automat cea mai recentă conversație corespunzătoare; dacă aceasta nu există, se creează una</string>
+    <string name="history_auto_switch_chat_desc">La schimbarea cărții de personaj, se accesează automat cea mai recentă conversație corespunzătoare; dacă aceasta nu există, se creează una</string>
 
     <!-- Terminal Screen -->
     <string name="termux_not_installed">Termux Nu este instalat</string>
@@ -2044,7 +2044,6 @@
     <string name="function_type_file_binding">Procesarea legării fișierelor</string>
     <string name="function_type_ui_controller">UIControler</string>
     <string name="function_type_translation">Funcția de traducere</string>
-    <string name="function_type_role_response_planner">Planificarea grupurilor</string>
     <string name="function_type_image_recognition">Recunoașterea imaginilor</string>
     <string name="function_type_audio_recognition">Recunoașterea sunetelor</string>
     <string name="function_type_video_recognition">Recunoașterea imaginilor video</string>
@@ -2057,7 +2056,6 @@
     <string name="function_desc_file_binding">Combinarea și integrarea inteligentă a conținutului documentelor, oferind o capacitate mai precisă de procesare a codului. Se recomandă utilizarea unor modele rapide și ieftine, cum ar fiGemini Flash, nu se recomandă utilizareaDeepSeek R1</string>
     <string name="function_desc_ui_controller">utilizat pentruUIParcurgerea și operațiunile automate ale interfeței, corespunzătoare UI Modelul de controlor este activat numai atunci când utilizatorul solicită în mod explicit utilizarea controlului de tip „agent inteligent”, de exemplu, opțional autoglm și alte modele specializate.</string>
     <string name="function_desc_translation">Oferă funcții de traducere multilingvă, permițând conversia limbii conținutului text. Se recomandă utilizarea unui model care acceptă mai multe limbi.</string>
-    <string name="function_desc_role_response_planner">Se utilizează pentru a stabili în mod dinamic, în cadrul unui grup, ordinea de intervenție și strategia de omitere pentru runda curentă, fiind compatibil cu discuțiile pe mai multe runde</string>
     <string name="function_desc_image_recognition">Utilizat pentru recunoașterea și analiza conținutului imaginilor, apelareread_fileInstrumentul acceptă citirea imaginilorintentÎnțelegerea aprofundată a parametrilor. Se recomandă utilizarea unor modele multimodale care integrează informații vizuale.</string>
     <string name="function_desc_audio_recognition">Utilizat pentru recunoașterea și analiza conținutului audio, apelread_fileInstrumentul poate fi utilizat atunci când se citește un fișier audiointentÎnțelegerea aprofundată a parametrilor (de exemplu, transcrierea/Concluzii/(Recunoașterea conținutului vorbirii). Se recomandă utilizarea unui model care acceptă intrare audio sau care oferă transcriere de înaltă calitate.</string>
     <string name="function_desc_video_recognition">Utilizat pentru recunoașterea și analiza conținutului video, apelareread_filePoate fi utilizat atunci când instrumentul citește un fișier videointentÎnțelegerea aprofundată a parametrilor (de exemplu, înțelegerea prin extragerea cadrelor)/Descrierea scenei/Rezumatul discuției). Se recomandă utilizarea unui videoclip/Model multimodal de introducere a imaginilor.</string>
@@ -2987,21 +2985,6 @@
     <string name="character_card_other_content_placeholder">Contextul personajului, experiențele sale etc....</string>
     <string name="character_card_tags">Etichete</string>
     <string name="character_card_no_custom_tags">Nu există etichete disponibile. Vă rugăm să creați una în setări.</string>
-    <string name="character_groups">Grupuri</string>
-    <string name="character_group_binding_prefix">Grupuri</string>
-    <string name="character_group_tab_placeholder">După configurarea grupurilor, sistemul va stabili automat ordinea de intervenție pentru runda curentă; se acceptă discuții pe mai multe runde, iar participanții pot sări peste runda curentă.</string>
-    <string name="character_group_empty_state">Nu există grupuri în acest moment</string>
-    <string name="character_group_member_count">Membri:%1$d</string>
-    <string name="create_character_group">Creare grup nou</string>
-    <string name="edit_character_group">Grupuri de editori</string>
-    <string name="delete_character_group">Ștergere grup</string>
-    <string name="delete_character_group_confirm">Confirmă ștergerea grupului „%1$s„?”</string>
-    <string name="role_response_planner_planning">Se planifică ordinea intervențiilor în grup…</string>
-    <string name="role_response_planner_member_replying">Se generează „%1$sRăspunsul la „...”…</string>
-    <string name="role_response_planner_failed">Eșecul planificării grupului</string>
-    <string name="group_members">Lista membrilor</string>
-    <string name="group_add_member">Adăugare membru</string>
-    <string name="group_member_empty_hint">Te rugăm să adaugi mai întâi cel puțin un membru al echipei</string>
     <string name="character_card_advanced_options">Opțiuni avansate</string>
     <string name="character_card_chat_model_binding">Asocierea modelului de dialog</string>
     <string name="character_card_chat_model_follow_global">Urmăriți situația generală</string>
@@ -3046,7 +3029,6 @@
     <string name="character_card_fullscreen_edit_placeholder">Introduceți conținutul aici...</string>
     <string name="character_card_fullscreen_edit">Editare pe ecran mare</string>
     <string name="character_card_avatar">Avatar</string>
-    <string name="character_group_avatar">Avatar pentru chatul de grup</string>
     <string name="character_card_default_avatar">Imagine de profil implicită</string>
     <string name="character_card_reset">Resetare</string>
     <string name="character_card_add">Adăugare</string>
@@ -3517,9 +3499,7 @@
     <string name="font_file_save_failed">Eșec la salvarea fișierului de fonturi</string>
     <string name="unsupported_font_format">Format de fișier neacceptat. Vă rugăm să selectați .ttf, .otf sau .ttc Fișiere de fonturi</string>
     <string name="current_character">Personajul actual: %1$s</string>
-    <string name="current_character_group">Discuție de grup a personajelor actuale: %1$s</string>
     <string name="theme_auto_bind_character_card">Setările temei se vor asocia automat la această carte de rol</string>
-    <string name="theme_auto_bind_character_group">Setările temei se vor aplica automat la această discuție de grup a rolului</string>
     <string name="enable_custom_font">Activarea fonturilor personalizate</string>
     <string name="use_system_or_custom_font">Utilizarea fonturilor de sistem sau a fișierelor de fonturi personalizate</string>
     <string name="font_type_label">Tipul de font</string>
@@ -3535,7 +3515,6 @@
 
     <!-- Chat History Batch -->
     <string name="no_available_character_cards_toast">Nu există încă nicio fișă de personaj disponibilă; te rugăm să creezi mai întâi o fișă de personaj</string>
-    <string name="no_available_character_groups_toast">Momentan nu există niciun grup de chat pentru personaje disponibil; te rugăm să creezi mai întâi un grup de chat pentru personaje</string>
     <string name="please_select_chats_first">Vă rugăm să selectați mai întâi istoricul conversațiilor</string>
     <string name="chats_unbound_from_card">A fost eliminat %1$d Asocierea cărților de personaj la dialoguri</string>
     <string name="chats_assigned_to_character">A fost %1$d Dialogul respectiv a fost clasificat în categoria „%2$s»</string>
@@ -3551,7 +3530,10 @@
     <string name="no_chat_data_available">Nu există date privind conversațiile disponibile pentru statistici.</string>
     <string name="chats_and_messages_count">%1$d Un dialog · %2$d Un mesaj</string>
     <string name="click_to_assign_to_card">Faceți clic pentru a clasifica în cartea de personaje existentă</string>
-    <string name="search_by_title_group_card">Căutare după titlu, grupuri, fișe de personaj sau chat-uri de grup ale personajelor</string>
+    <string name="search_by_title_group_card">Căutare după titlu, grupuri, fișe de personaj sau chat-uri de grup vechi</string>
+    <string name="old_group_chat">Chat de grup vechi</string>
+    <string name="old_group_chat_named">Chat de grup vechi: %1$s</string>
+    <string name="old_group_chats_not_counted">%1$d conversații de grup vechi nu sunt numărate aici. Le poți organiza în bloc mai jos.</string>
     <string name="filter_chat_history">Filtrarea istoricului conversațiilor</string>
     <string name="no_chat_records_for_batch">Nu există încă istoricul conversațiilor, astfel încât nu se pot efectua operațiuni în bloc.</string>
     <string name="no_matching_chats_adjust_filter">Nu s-au găsit înregistrări de chat corespunzătoare. Vă rugăm să modificați criteriile de filtrare.</string>
@@ -3560,22 +3542,14 @@
     <string name="assign_to_character_card_title">Clasificat în categoria „Cărți de personaj”</string>
     <string name="unbound_chats_select_card">În total %1$d Acest istoric de conversație nu este asociat cu nicio carte de personaj. Vă rugăm să selectați cartea de personaj la care doriți să îl atribuiți:</string>
     <string name="no_cards_create_first">Nu există încă nicio fișă de personaj disponibilă; te rugăm să creezi mai întâi o fișă de personaj.</string>
-    <string name="assign_to_character_group_title">Clasificat în grupul de chat al personajelor</string>
-    <string name="unbound_chats_select_group">În total %1$d Istoricul conversației necesită reasocierea cu grupul de chat al personajului. Vă rugăm să selectați grupul de chat al personajului dorit:</string>
-    <string name="no_groups_create_first">Nu există încă niciun grup de chat pentru personaje; te rugăm să creezi mai întâi unul.</string>
     <string name="assign_action">Clasificare</string>
     <string name="select_all_current_list">Selectează tot</string>
     <string name="target_character_card_optional">Cartea personajului țintă (opțional)</string>
     <string name="select_card_or_unbind">Vă rugăm să alegeți o carte de personaj sau să anulați asocierea</string>
     <string name="remove_character_card_binding">Eliminarea legării cărților de personaj</string>
     <string name="no_available_character_cards_dropdown">Nu există carduri de personaj disponibile momentan</string>
-    <string name="target_character_group_optional">Discuție de grup cu personajele țintă (opțional)</string>
-    <string name="select_group_or_unbind">Vă rugăm să selectați un grup de chat cu personaje sau să anulați asocierea</string>
-    <string name="remove_character_group_binding">Eliminarea asocierii cu grupul de chat al personajului</string>
-    <string name="no_available_character_groups_dropdown">Nu există în prezent grupuri de chat disponibile pentru personaje</string>
     <string name="cancel_selection">Anulează selecția</string>
     <string name="character_card_label">Cartea personajului:%1$s</string>
-    <string name="character_group_label">Chat de grup pentru personaje:%1$s</string>
     <string name="chat_records_label">Istoric de conversații</string>
     <string name="group_label">Grupuri:%1$s</string>
     <string name="unnamed_conversation">Dialog fără titlu</string>
@@ -3661,18 +3635,13 @@
     <string name="removed_character_card_binding">A fost eliminat %1$d Asocierea cărților de personaj la dialoguri</string>
     <string name="assigned_chats_to_character_card">A fost %1$d Dialogul respectiv a fost clasificat în categoria „%2$s»</string>
     <string name="assigned_chats_to_group">A fost %1$d Gruparea dialogurilor în „%2$s»</string>
-    <string name="removed_character_group_binding">A fost eliminat %1$d Asocierea personajelor dintr-un dialog cu o conversație de grup</string>
-    <string name="assigned_chats_to_character_group">A fost %1$d Mesajul a fost clasificat în grupul de chat al personajelor „%2$s»</string>
     <string name="deleted_unbound_workspaces">A fost șters %1$d Un spațiu de lucru fără asociere</string>
     <string name="delete_failed">Ștergerea a eșuat: %1$s</string>
     <string name="character_card_statistics">Statistici privind cărțile de personaj</string>
     <string name="character_card_statistics_subtitle">Afișează numărul de conversații și mesaje de sub fiecare carte de personaj</string>
-    <string name="character_group_statistics">Statistici privind grupurile de chat ale personajelor</string>
-    <string name="character_group_statistics_subtitle">Vizualizează numărul de conversații și mesaje din fiecare grup de chat al personajelor</string>
     <string name="missing_card_entry_action_title">Intrări lipsă din lista de personaje</string>
     <string name="missing_card_entry_action_message">„%1$s»În total, sub această rubrică se află %2$d Dialog, vă rugăm să selectați o acțiune:</string>
     <string name="action_assign_to_card">Clasificat în categoria „Cărți de personaj”</string>
-    <string name="action_assign_to_group">Clasificat în grupul de chat al personajelor</string>
     <string name="action_delete_residual_chats">Ștergerea conversațiilor rămase</string>
     <string name="delete_residual_chats_confirmation">Sunteți sigur că doriți să ștergeți „%1$s» sub %2$d Mai există vreo conversație rămasă?\n\nConversațiile blocate vor fi omise; această acțiune este ireversibilă.</string>
     <string name="deleted_residual_chats_count">A fost șters %1$d Rămân câteva dialoguri</string>
@@ -3680,19 +3649,11 @@
     <string name="confirm_delete_chat">Confirmă ștergerea conversației</string>
     <string name="delete_chat_confirmation">Ești sigur că vrei să ștergi conversația „%1$s” nu-i așa?\n\nAceastă acțiune este ireversibilă.</string>
     <string name="click_to_manage_missing_card">Faceți clic pentru a procesa intrările cu cărți de personaj lipsă</string>
-    <string name="missing_group_entry_action_title">Lipsesc intrările din chatul de grup ale personajelor</string>
-    <string name="missing_group_entry_action_message">„%1$s»În total, sub această rubrică se află %2$d Dialog, vă rugăm să selectați o acțiune:</string>
-    <string name="click_to_manage_missing_group">Faceți clic pentru a rezolva problemele legate de intrările lipsă din grupurile de chat</string>
-    <string name="missing_character_group_id">Discuție de grup cu personaje lipsă (%1$s)</string>
-    <string name="unbound_character_group">Chat de grup fără personaje asociate</string>
-    <string name="please_select_a_character_group">Vă rugăm să alegeți un grup de chat cu personaje</string>
-    <string name="assigned_to_character_group">A fost clasificat în grupul de chat al personajelor „%1$s»</string>
     <string name="character_fallback">colț</string>
     <string name="selected_chats_count">A fost selectat %1$d / %2$d articol</string>
     <string name="apply_changes">Modificări ale aplicației</string>
     <string name="apply_group">Gruparea aplicațiilor</string>
     <string name="apply_character_card">Utilizarea cărților de rol</string>
-    <string name="apply_character_group">Grupuri de chat pentru roluri în aplicație</string>
     <string name="delete_selected_chats">Șterge istoricul conversațiilor selectate (%1$d)</string>
     <string name="delete_selected_chats_confirmation">Sunteți sigur că doriți să ștergeți elementele selectate? %1$d Există vreo înregistrare a conversației?\n\nConversațiile blocate vor fi omise; această acțiune este ireversibilă.</string>
     <string name="deleted_selected_chats_count">A fost șters %1$d Istoric de conversație</string>
@@ -5005,7 +4966,6 @@
     <string name="admin_shell_requires_permission">Este necesarrootDrepturi sauadbDrepturi</string>
     <string name="default_option">Implicit</string>
     <string name="character_card_single_char">Un singur caracter</string>
-    <string name="character_group_single_char">Grup</string>
     <string name="advanced_import_key">Cheia de import</string>
     <string name="model_custom_params">Parametri personalizați</string>
     <string name="mcp_merge_config">Configurare combinată</string>

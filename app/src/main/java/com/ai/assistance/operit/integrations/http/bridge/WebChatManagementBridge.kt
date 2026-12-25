@@ -25,7 +25,6 @@ internal class WebChatManagementBridge(
         val normalizedFolderId = request.folderId?.trim()?.takeIf { it.isNotBlank() }
         val normalizedGroup = request.group?.trim()?.takeIf { it.isNotBlank() }
         val normalizedCharacterCardName = request.characterCardName?.trim()?.takeIf { it.isNotBlank() }
-        val normalizedCharacterGroupId = request.characterGroupId?.trim()?.takeIf { it.isNotBlank() }
         val currentBinding = if (request.updateGroup) currentChatMeta(chatId) else null
         val folderCharacterCardName =
             if (request.updateBinding) {
@@ -33,12 +32,7 @@ internal class WebChatManagementBridge(
             } else {
                 normalizedCharacterCardName ?: currentBinding?.characterCardName
             }
-        val folderCharacterGroupId =
-            if (request.updateBinding) {
-                normalizedCharacterGroupId
-            } else {
-                normalizedCharacterGroupId ?: currentBinding?.characterGroupId
-            }
+        val folderCharacterGroupId = currentBinding?.characterGroupId.takeIf { !request.updateBinding }
         val resolvedFolderId =
             if (request.updateGroup) {
                 normalizedGroup?.let {
@@ -62,17 +56,13 @@ internal class WebChatManagementBridge(
                 pinned = request.pinned.takeIf { request.updatePinned },
                 updateBinding = request.updateBinding,
                 characterCardName = normalizedCharacterCardName,
-                characterGroupId = normalizedCharacterGroupId,
             )
         if (!updated) {
             return null
         }
         if (request.updateBinding) {
             if (core.currentChatId.value == chatId) {
-                activePromptManager.activateForChatBinding(
-                    characterCardName = normalizedCharacterCardName,
-                    characterGroupId = normalizedCharacterGroupId
-                )
+                activePromptManager.activateForChatBinding(normalizedCharacterCardName)
             }
         }
         return currentChatMeta(chatId)?.let { buildChatSummary(it) }
