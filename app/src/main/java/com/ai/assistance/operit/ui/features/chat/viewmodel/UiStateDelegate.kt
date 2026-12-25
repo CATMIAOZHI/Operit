@@ -1,6 +1,5 @@
 package com.ai.assistance.operit.ui.features.chat.viewmodel
 
-import android.content.Intent
 import com.ai.assistance.operit.data.model.AiReference
 import com.ai.assistance.operit.ui.permissions.PermissionLevel
 import com.ai.assistance.operit.ui.permissions.ToolPermissionStop
@@ -38,10 +37,6 @@ class UiStateDelegate {
     /** The same choice as the permission slider shows it: the level plus its reuse level. */
     private val _masterPermissionStop = MutableStateFlow(ToolPermissionStop.DEFAULT)
     val masterPermissionStop: StateFlow<ToolPermissionStop> = _masterPermissionStop.asStateFlow()
-
-    // 文件选择器请求
-    private val _fileChooserRequest = MutableStateFlow<Intent?>(null)
-    val fileChooserRequest: StateFlow<Intent?> = _fileChooserRequest.asStateFlow()
 
     /** 显示错误消息 */
     fun showErrorMessage(message: String) {
@@ -84,15 +79,5 @@ class UiStateDelegate {
     fun updateMasterPermissionStop(stop: ToolPermissionStop) {
         _masterPermissionStop.value = stop
         _masterPermissionLevel.value = stop.level
-    }
-
-    /** 请求文件选择器 */
-    fun requestFileChooser(intent: Intent) {
-        _fileChooserRequest.value = intent
-    }
-
-    /** 清除文件选择器请求 */
-    fun clearFileChooserRequest() {
-        _fileChooserRequest.value = null
     }
 }

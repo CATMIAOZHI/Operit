@@ -23,10 +23,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.ScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.CodeOff
-import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,25 +35,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ai.assistance.operit.R
-import com.ai.assistance.operit.core.tools.AIToolHandler
 import com.ai.assistance.operit.core.tools.ChatTodoTool
-import com.ai.assistance.operit.data.model.AITool
 import com.ai.assistance.operit.data.model.ApiProviderType
 import com.ai.assistance.operit.data.model.AttachmentInfo
 import com.ai.assistance.operit.data.model.CharacterCardChatModelBindingMode
 import com.ai.assistance.operit.data.model.CharacterCardMemoryProfileBindingMode
 import com.ai.assistance.operit.data.model.ChatKind
 import com.ai.assistance.operit.data.model.InputProcessingState
-import com.ai.assistance.operit.data.model.ToolParameter
 import com.ai.assistance.operit.data.preferences.ApiPreferences
 import com.ai.assistance.operit.data.preferences.DisplayPreferencesManager
 import com.ai.assistance.operit.data.preferences.UserPreferencesManager
@@ -76,22 +67,12 @@ import com.ai.assistance.operit.ui.features.chat.components.style.input.common.C
 import com.ai.assistance.operit.ui.features.chat.components.style.input.classic.ClassicChatSettingsBar
 import com.ai.assistance.operit.ui.features.chat.components.style.input.common.PendingQueueMessageItem
 import com.ai.assistance.operit.ui.features.chat.components.style.bubble.BubbleImageStyleConfig
-import com.ai.assistance.operit.ui.features.chat.components.AndroidExportDialog
-import com.ai.assistance.operit.ui.features.chat.components.ExportCompleteDialog
-import com.ai.assistance.operit.ui.features.chat.components.ExportPlatformDialog
-import com.ai.assistance.operit.ui.features.chat.components.ExportProgressDialog
-import com.ai.assistance.operit.ui.features.chat.components.WindowsExportDialog
 import com.ai.assistance.operit.ui.features.chat.webview.MentionSuggestionPanelStyle
-import com.ai.assistance.operit.ui.features.chat.webview.workspace.WorkspaceScreen
 import com.ai.assistance.operit.ui.features.chat.webview.MentionSuggestionPanel
-import com.ai.assistance.operit.ui.features.chat.webview.computer.ComputerScreen
 import com.ai.assistance.operit.ui.features.chat.viewmodel.ChatViewModel
-import com.ai.assistance.operit.ui.main.LocalTopBarActions
 import com.ai.assistance.operit.ui.main.navigation.AppRouterGateway
-import com.ai.assistance.operit.ui.main.components.LocalAppBarContentColor
 import com.ai.assistance.operit.ui.main.screens.GestureStateHolder
 import com.ai.assistance.operit.ui.main.SharedFileHandler
-import java.io.File
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.sample
@@ -318,10 +299,8 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
             actualViewModel.disableUserPreferenceDescription.collectAsState()
     val summaryTokenThreshold by actualViewModel.summaryTokenThreshold.collectAsState()
     val isAutoReadEnabled by actualViewModel.isAutoReadEnabled.collectAsState()
-    // The workspace and the terminal belong to the normal chat page, the chat list to any chat
-    // not shown on Orbit's behalf. The chat inside Orbit shares this view model but has no top
-    // bar to close them, so it never shows them (they stay as they were for the chat page).
-    val ownsChatPanels = !embedded && chatIdOverride == null && !transcriptOnly
+    // The chat list belongs to any chat not shown on Orbit's behalf. The chat inside Orbit shares
+    // this view model but has no top bar to close the list, so it never shows it.
     val chatHistorySelectorState by actualViewModel.showChatHistorySelector.collectAsState()
     val showChatHistorySelector = chatHistorySelectorState && chatIdOverride == null && !transcriptOnly
     val chatHistories by actualViewModel.chatHistories.collectAsState()
@@ -329,7 +308,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     val currentChatId by actualViewModel.currentChatId.collectAsState()
     if (chatIdOverride != null) {
         LaunchedEffect(chatIdOverride, currentChatId) {
-            if (currentChatId != chatIdOverride) actualViewModel.switchChat(chatIdOverride, refreshWorkspace = false)
+            if (currentChatId != chatIdOverride) actualViewModel.switchChat(chatIdOverride)
         }
     }
     val hasNewerDisplayHistory by actualViewModel.hasNewerDisplayHistory.collectAsState()
@@ -629,8 +608,6 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     // 从ViewModel收集新的状态
     val shouldShowConfigDialog by actualViewModel.shouldShowConfigDialog.collectAsState()
     val isWorkspaceOpen by actualViewModel.isWorkspaceOpen.collectAsState()
-    val workspacePreparingState by actualViewModel.isWorkspacePreparing.collectAsState()
-    val isWorkspacePreparing = workspacePreparingState && ownsChatPanels
 
     // 添加模型建议对话框状态
     var showModelSuggestionDialog by remember { mutableStateOf(false) }
@@ -673,9 +650,6 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
             }
         )
     }
-
-    // 添加WebView刷新相关状态
-    val webViewRefreshCounter by actualViewModel.webViewRefreshCounter.collectAsState()
 
     // Floating window mode state
     val isFloatingMode by actualViewModel.isFloatingMode.collectAsState()
@@ -1028,59 +1002,23 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
         }
     }
 
-    // 收集WebView显示状态
-    val showWebViewState by actualViewModel.showWebView.collectAsState()
-    val showWebView = showWebViewState && ownsChatPanels
-    // 收集AI电脑显示状态
-    val showAiComputerState by actualViewModel.showAiComputer.collectAsState()
-    val showAiComputer = showAiComputerState && ownsChatPanels
     com.ai.assistance.operit.pet.PetViewedChatObserver(
         currentChatId.takeIf {
-            !isFloatingMode && isCurrentScreen && !showChatHistorySelector &&
-                !showWebView && !showAiComputer && !isWorkspacePreparing && !showConfig &&
+            !isFloatingMode && isCurrentScreen && !showChatHistorySelector && !showConfig &&
                 displayedChatId == currentChatId && !isLoadingDisplayWindow &&
                 !hasNewerDisplayHistory
         },
     )
     val shouldUseChatLocalImeHandling =
-        embedded &&
-            inputStyle == UserPreferencesManager.INPUT_STYLE_AGENT &&
-            !showWebView &&
-            !showAiComputer
-    var hasEverShownWebView by remember { mutableStateOf(false) }
-    LaunchedEffect(showWebView, isWorkspacePreparing) {
-        if (showWebView || isWorkspacePreparing) {
-            hasEverShownWebView = true
-        }
-    }
+        embedded && inputStyle == UserPreferencesManager.INPUT_STYLE_AGENT
     // 当手势状态改变时，通知父组件
-    LaunchedEffect(chatScreenGestureConsumed, showWebView) {
+    LaunchedEffect(chatScreenGestureConsumed) {
         val finalGestureState = chatScreenGestureConsumed
         // 同时更新全局状态持有者，确保PhoneLayout能够访问到状态
         GestureStateHolder.isChatScreenGestureConsumed = finalGestureState
         onGestureConsumed(finalGestureState)
     }
 
-    // 处理文件选择器请求
-    val fileChooserRequest by actualViewModel.uiStateDelegate.fileChooserRequest.collectAsState()
-    val fileChooserLauncher =
-            rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.StartActivityForResult()
-            ) { result ->
-                // 处理文件选择结果
-                actualViewModel.handleFileChooserResult(result.resultCode, result.data)
-                // 清除请求
-                actualViewModel.uiStateDelegate.clearFileChooserRequest()
-            }
-
-    // 启动文件选择器
-    LaunchedEffect(fileChooserRequest) {
-        fileChooserRequest?.let { fileChooserLauncher.launch(it) }
-    }
-
-    // 从CompositionLocal获取设置TopBar Actions的函数
-    val setTopBarActions = LocalTopBarActions.current
-    val appBarContentColor = LocalAppBarContentColor.current
     val setScreenSoftInputMode = LocalSetScreenSoftInputMode.current
     val setUseScreenImePadding = LocalSetUseScreenImePadding.current
     val requestedSoftInputMode =
@@ -1090,7 +1028,6 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
             android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
     val shouldUseGlobalImePadding = !shouldUseChatLocalImeHandling
-    val hasBoundWorkspace = !currentChatView?.workspace.isNullOrBlank()
 
     SideEffect {
         if (isCurrentScreen && !embedded) {
@@ -1099,78 +1036,6 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
         }
     }
 
-
-    // 当showWebView或showAiComputer状态改变时，更新TopAppBar的actions
-    // 使用DisposableEffect确保当AIChatScreen离开组合时，actions被清空
-    LaunchedEffect(isCurrentScreen, embedded, showWebView, showAiComputer, isWorkspacePreparing, appBarContentColor, hasBoundWorkspace) {
-        if (isCurrentScreen && !embedded && !transcriptOnly) {
-            setTopBarActions {
-                // AI电脑模式切换按钮
-                IconButton(
-                        enabled = !isWorkspacePreparing,
-                        onClick = {
-                            actualViewModel.onAiComputerButtonClick()
-                        }
-                ) {
-                    Icon(
-                            imageVector = Icons.Default.Terminal,
-                            contentDescription = stringResource(R.string.ai_computer),
-                            tint =
-                            if (showAiComputer) MaterialTheme.colorScheme.primaryContainer
-                            else appBarContentColor
-                    )
-                }
-
-                // Web开发模式切换按钮
-                IconButton(
-                        enabled = !isWorkspacePreparing,
-                        onClick = {
-                            actualViewModel.onWorkspaceButtonClick()
-                        }
-                ) {
-                    if (isWorkspacePreparing) {
-                        CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = appBarContentColor
-                        )
-                    } else {
-                        Icon(
-                                imageVector =
-                                if (hasBoundWorkspace) Icons.Default.Code
-                                else Icons.Default.CodeOff,
-                                contentDescription =
-                                if (hasBoundWorkspace) stringResource(R.string.workspace)
-                                else stringResource(R.string.setup_workspace),
-                                tint =
-                                if (showWebView) MaterialTheme.colorScheme.primaryContainer
-                                else appBarContentColor
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    // 导出相关状态
-    var showExportPlatformDialog by remember { mutableStateOf(false) }
-    var showAndroidExportDialog by remember { mutableStateOf(false) }
-    var showWindowsExportDialog by remember { mutableStateOf(false) }
-    var showExportProgressDialog by remember { mutableStateOf(false) }
-    var exportJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    DisposableEffect(exportJob) {
-        val completion = exportJob?.invokeOnCompletion {
-            if (it is kotlinx.coroutines.CancellationException) showExportProgressDialog = false
-        }
-        onDispose { completion?.dispose() }
-    }
-    var showExportCompleteDialog by remember { mutableStateOf(false) }
-    var exportProgress by remember { mutableStateOf(0f) }
-    var exportStatus by remember { mutableStateOf("") }
-    var exportSuccess by remember { mutableStateOf(false) }
-    var exportFilePath by remember { mutableStateOf<String?>(null) }
-    var exportErrorMessage by remember { mutableStateOf<String?>(null) }
-    var webContentDir by remember { mutableStateOf<File?>(null) }
     var showCharacterSelector by remember { mutableStateOf(false) }
 
     var bottomBarHeightPx by remember { mutableStateOf(0) }
@@ -1342,7 +1207,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
                         val longScreenshotEnabled =
                             com.ai.assistance.operit.ui.features.chat.components.LocalLongScreenshotEnabled.current &&
                                 !isFloatingMode && isCurrentScreen && !showChatHistorySelector && !showCharacterSelector &&
-                                !showWebView && !showAiComputer && !isWorkspacePreparing && !showConfig
+                                !showConfig
                         androidx.compose.runtime.CompositionLocalProvider(
                             com.ai.assistance.operit.ui.features.chat.components.LocalLongScreenshotEnabled provides longScreenshotEnabled,
                             com.ai.assistance.operit.ui.features.chat.components.LocalOrbitTurnFloor provides orbitTurnFloor,
@@ -1677,221 +1542,6 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
         contextEditor?.takeIf { recordContentReady }?.let { target ->
             com.ai.assistance.operit.ui.features.chat.components.ChatContextEditorDialog(
                 target, actualViewModel::dismissContextEditor, actualViewModel::saveContextEditor, contextEditorSaving)
-        }
-
-        val workspaceOverlayModifier =
-            if (!embedded && showWebView) {
-                Modifier
-                    .fillMaxSize()
-                    .clipToBounds()
-            } else {
-                Modifier
-                    .size(0.dp)
-                    .clearAndSetSemantics {}
-            }
-
-        // Web开发模式作为浮层，现在位于Scaffold外部，可以覆盖整个屏幕
-        Layout(
-            modifier = workspaceOverlayModifier,
-            content = {
-                // The content is composed unconditionally, keeping it "alive"
-                val currentChat = chatHistories.find { it.id == currentChatId }
-                if (hasEverShownWebView && currentChat != null) {
-                    WorkspaceScreen(
-                        actualViewModel = actualViewModel,
-                        currentChat = currentChat,
-                        isVisible = !embedded && showWebView, // Pass visibility state
-                        onExportClick = { workDir ->
-                            webContentDir = workDir
-                            AppLogger.d(
-                                "AIChatScreen",
-                                "正在导出工作区: ${workDir.absolutePath}, 聊天ID: $currentChatId"
-                            )
-                            showExportPlatformDialog = true
-                        }
-                    )
-                }
-            }
-        ) { measurables, constraints ->
-            if (measurables.isEmpty()) {
-                layout(0, 0) {}
-            } else {
-                if (!embedded && showWebView) {
-                    val placeable = measurables.first().measure(constraints)
-                    layout(placeable.width, placeable.height) {
-                        placeable.placeRelative(0, 0)
-                    }
-                } else {
-                    // 当不可见时，我们让布局大小为0，并且完全不测量或放置子项。
-                    // 这可以跳过子项昂贵的测量/布局过程，从而解决性能问题，
-                    // 同时由于它仍在组合中，因此可以保持其状态。
-                    layout(0, 0) {}
-                }
-            }
-        }
-
-        // AI电脑模式作为浮层：关闭时完全移出组合，确保 SurfaceView 被释放，避免机型相关残影
-        if (!embedded && showAiComputer) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clipToBounds()
-            ) {
-                ComputerScreen()
-            }
-        }
-
-        AnimatedVisibility(
-            visible = !embedded && isWorkspacePreparing,
-            enter = fadeIn(animationSpec = tween(180)),
-            exit = fadeOut(animationSpec = tween(120))
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {},
-                contentAlignment = Alignment.Center
-            ) {
-                ElevatedCard {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        CircularProgressIndicator()
-                        Text(
-                            text = stringResource(R.string.workspace_opening),
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = stringResource(R.string.workspace_opening_hint),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-
-        // 导出平台选择对话框
-        if (showExportPlatformDialog) {
-            ExportPlatformDialog(
-                    onDismiss = { showExportPlatformDialog = false },
-                    onSelectAndroid = {
-                        showExportPlatformDialog = false
-                        showAndroidExportDialog = true
-                    },
-                    onSelectWindows = {
-                        showExportPlatformDialog = false
-                        showWindowsExportDialog = true
-                    }
-            )
-        }
-
-        // Android导出设置对话框
-        if (showAndroidExportDialog && webContentDir != null) {
-            AndroidExportDialog(
-                    workDir = webContentDir!!,
-                    onDismiss = { showAndroidExportDialog = false },
-                    onExport = { packageName, appName, iconUri, versionName, versionCode ->
-                        showAndroidExportDialog = false
-                        showExportProgressDialog = true
-                        exportProgress = 0f
-                        exportStatus = context.getString(R.string.export_starting)
-
-                        // 启动导出过程
-                        exportJob = coroutineScope.launch {
-                            exportAndroidApp(
-                                    context = context,
-                                    packageName = packageName,
-                                    appName = appName,
-                                    versionName = versionName,
-                                    versionCode = versionCode,
-                                    iconUri = iconUri,
-                                    webContentDir = webContentDir!!,
-                                    onProgress = { progress, status ->
-                                        exportProgress = progress
-                                        exportStatus = status
-                                    },
-                                    onComplete = { success, filePath, errorMessage ->
-                                        showExportProgressDialog = false
-                                        exportSuccess = success
-                                        exportFilePath = filePath
-                                        exportErrorMessage = errorMessage
-                                        showExportCompleteDialog = true
-                                    }
-                            )
-                        }
-                    }
-            )
-        }
-
-        // Windows导出设置对话框
-        if (showWindowsExportDialog && webContentDir != null) {
-            WindowsExportDialog(
-                    workDir = webContentDir!!,
-                    onDismiss = { showWindowsExportDialog = false },
-                    onExport = { appName, iconUri ->
-                        showWindowsExportDialog = false
-                        showExportProgressDialog = true
-                        exportProgress = 0f
-                        exportStatus = context.getString(R.string.export_starting)
-
-                        // 启动导出过程
-                        exportJob = coroutineScope.launch {
-                            exportWindowsApp(
-                                    context = context,
-                                    appName = appName,
-                                    iconUri = iconUri,
-                                    webContentDir = webContentDir!!,
-                                    onProgress = { progress, status ->
-                                        exportProgress = progress
-                                        exportStatus = status
-                                    },
-                                    onComplete = { success, filePath, errorMessage ->
-                                        showExportProgressDialog = false
-                                        exportSuccess = success
-                                        exportFilePath = filePath
-                                        exportErrorMessage = errorMessage
-                                        showExportCompleteDialog = true
-                                    }
-                            )
-                        }
-                    }
-            )
-        }
-
-        // 导出进度对话框
-        if (showExportProgressDialog) {
-            ExportProgressDialog(
-                    progress = exportProgress,
-                    status = exportStatus,
-                    onCancel = {
-                        exportJob?.cancel()
-                        showExportProgressDialog = false
-                    }
-            )
-        }
-
-        // 导出完成对话框
-        if (showExportCompleteDialog) {
-            ExportCompleteDialog(
-                    success = exportSuccess,
-                    filePath = exportFilePath,
-                    errorMessage = exportErrorMessage,
-                    onDismiss = { showExportCompleteDialog = false },
-                    onOpenFile = { path ->
-                        val tool = AITool(
-                            name = if (path.endsWith(".apk", ignoreCase = true)) "install_app" else "open_file",
-                            parameters = listOf(ToolParameter("path", path))
-                        )
-                        AIToolHandler.getInstance(context).executeTool(tool)
-                    }
-            )
         }
 
         // Orbit's own one sits above its message box, which the setup screen does not have.

@@ -6,7 +6,6 @@ import com.ai.assistance.operit.core.chat.messageTimingNow
 import com.ai.assistance.operit.core.tools.javascript.JsTimeoutConfig
 import com.ai.assistance.operit.data.model.Workflow
 import com.ai.assistance.operit.data.repository.WorkflowRepository
-import com.ai.assistance.operit.ui.features.chat.webview.workspace.WorkspaceConfigReader
 import com.ai.assistance.operit.util.AppLogger
 import java.io.File
 import java.nio.charset.StandardCharsets
@@ -464,100 +463,6 @@ internal class PackageManagerToolPkgFacade(
                 WorkflowRepository(packageManager.contextInternal).createWorkflow(importedWorkflow)
                     .getOrThrow()
             }
-        }
-    }
-
-    fun getToolPkgWorkspaceTemplates(
-        resolveContext: Context? = null
-    ): List<PackageManager.ToolPkgWorkspaceTemplate> {
-        packageManager.ensureInitialized()
-        val enabledSet = packageManager.getEnabledPackageNameSetInternal()
-        val localizationContext = resolveContext ?: packageManager.contextInternal
-        return packageManager.toolPkgContainersInternal.values
-            .filter { container -> enabledSet.contains(container.packageName) }
-            .flatMap { container ->
-                buildToolPkgWorkspaceTemplates(
-                    container = container,
-                    localizationContext = localizationContext
-                )
-            }
-    }
-
-    fun importToolPkgWorkspaceTemplate(
-        containerPackageName: String,
-        templateId: String,
-        destinationDir: File
-    ): Result<PackageManager.ToolPkgWorkspaceTemplateImportResult> {
-        packageManager.ensureInitialized()
-        return runCatching {
-            val normalizedContainerPackageName = packageManager.normalizePackageName(containerPackageName)
-            val runtime =
-                packageManager.toolPkgContainersInternal[normalizedContainerPackageName]
-                    ?: throw IllegalArgumentException("ToolPkg container not found: $containerPackageName")
-            val enabledSet = packageManager.getEnabledPackageNameSetInternal()
-            if (!enabledSet.contains(runtime.packageName)) {
-                throw IllegalStateException("ToolPkg container is not enabled: ${runtime.packageName}")
-            }
-
-            val template =
-                runtime.workspaceTemplates.firstOrNull {
-                    it.id.equals(templateId.trim(), ignoreCase = true)
-                } ?: throw IllegalArgumentException("Workspace template not found: $templateId")
-            val resource =
-                runtime.resources.firstOrNull {
-                    it.key.equals(template.resourceKey, ignoreCase = true)
-                } ?: throw IllegalStateException(
-                    "Workspace template resource not found: ${template.resourceKey}"
-                )
-            if (!ToolPkgArchiveParser.isDirectoryResourceMime(resource.mime)) {
-                throw IllegalStateException(
-                    "Workspace template resource must be a directory: ${template.resourceKey}"
-                )
-            }
-
-            if (destinationDir.exists()) {
-                if (!destinationDir.isDirectory) {
-                    throw IllegalArgumentException(
-                        "Workspace destination is not a directory: ${destinationDir.absolutePath}"
-                    )
-                }
-                if (!destinationDir.listFiles().isNullOrEmpty()) {
-                    throw IllegalArgumentException(
-                        "Workspace destination must be empty: ${destinationDir.absolutePath}"
-                    )
-                }
-            } else if (!destinationDir.mkdirs()) {
-                throw IllegalStateException(
-                    "Failed to create workspace destination: ${destinationDir.absolutePath}"
-                )
-            }
-
-            val copied =
-                packageManager.copyToolPkgResourceDirectory(
-                    runtime = runtime,
-                    normalizedResourcePath = resource.path,
-                    destinationDir = destinationDir
-                )
-            if (!copied) {
-                throw IllegalStateException(
-                    "Workspace template directory is invalid: ${template.resourceKey}"
-                )
-            }
-
-            if (!WorkspaceConfigReader.hasConfig(destinationDir.absolutePath)) {
-                throw IllegalStateException(
-                    "Workspace template is missing .operit/config.json: ${template.id}"
-                )
-            }
-
-            val config = WorkspaceConfigReader.readConfig(destinationDir.absolutePath)
-            PackageManager.ToolPkgWorkspaceTemplateImportResult(
-                containerPackageName = runtime.packageName,
-                toolPkgId = runtime.packageName,
-                templateId = template.id,
-                workspacePath = destinationDir.absolutePath,
-                workspaceConfig = config
-            )
         }
     }
 

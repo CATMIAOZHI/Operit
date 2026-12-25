@@ -109,7 +109,6 @@
     <string name="chat_display_mode">Display Mode</string>
     <string name="chat_autoglm_warning">Using autoglm as the main conversation model is prohibited. The conversation model and UI control model are separated. Please choose any other smart large model. If you have questions, please read the documentation carefully to learn about the model configuration mechanism.</string>
     <string name="chat_model_count">%d models</string>
-    <string name="chat_starting_export">Starting export...</string>
     <string name="chat_reply_instruction">User is replying to your previous message:</string>
     <string name="chat_workspace_status">Workspace Status</string>
     <string name="attach_local_storage_repo">Attach Local Storage Repository</string>
@@ -1581,9 +1580,7 @@
     <string name="download">Download</string>
     <string name="ok">OK</string>
     <string name="dialog_title_prompt">Prompt</string>
-    <string name="ai_computer">AI Computer</string>
     <string name="code_editor">Code Editor</string>
-    <string name="export_starting">Starting export...</string>
     <string name="floating_window_permission_denied">Floating window permission not granted, floating window mode closed</string>
     <string name="floating_chat_temporarily_disabled">Floating chat is temporarily disabled</string>
     <string name="workflow_floating_chat_skipped">Floating chat is temporarily disabled. This step was skipped. Subsequent messages will be processed in the background.</string>
@@ -1683,21 +1680,10 @@
     <string name="command_execution_failed">Command execution failed</string>
     <string name="please_start_termux_first">Please start Termux first</string>
     <string name="all_tools_reregistered">All tools reregistered</string>
-    <string name="webview_ssl_cert_error">SSL certificate error</string>
-    <string name="webview_ssl_error_untrusted">Certificate authority is not trusted</string>
-    <string name="webview_ssl_error_expired">Certificate has expired</string>
-    <string name="webview_ssl_error_idmismatch">Hostname mismatch</string>
-    <string name="webview_ssl_error_notyetvalid">Certificate is not yet valid</string>
-    <string name="webview_ssl_error_date_invalid">Invalid certificate date</string>
-    <string name="webview_ssl_error_unknown">Unknown SSL error</string>
     <string name="web_ssl_error_badge">SSL Error</string>
-    <string name="webview_security_warning_title">Security warning</string>
-    <string name="webview_choose_file">Choose file</string>
     <string name="downloaded_file">Downloaded: %1$s</string>
     <string name="download_failed">Download failed: %1$s</string>
     <string name="download_started">Download started: %1$s</string>
-    <string name="download_success">Download successful: %1$s</string>
-    <string name="download_start">Download started: %1$s</string>
     <string name="deploy_date">Deploy: %1$s</string>
     <string name="termux_start_command_sent">Termux start command sent</string>
     <string name="termux_start_failed">Termux start failed</string>
@@ -1762,31 +1748,6 @@
     <string name="redo">Redo</string>
     <string name="files">Files</string>
     <string name="export">Export</string>
-    <string name="setup_workspace">Setup Workspace</string>
-    <string name="workspace_description">Provide a dedicated file environment for your AI projects</string>
-    <string name="workspace_select_language_type_title">Select Language Type</string>
-    <string name="workspace_select_language_type_prompt">Select a default workspace template to create</string>
-    <string name="workspace_project_type_blank_title">Blank Workspace</string>
-    <string name="workspace_project_type_blank_description">Create an empty workspace folder without any template files</string>
-    <string name="workspace_project_type_office_title">Office Documents</string>
-    <string name="workspace_project_type_office_description">For document editing, file processing, and general office tasks</string>
-    <string name="workspace_project_type_web_title">Web Project</string>
-    <string name="workspace_project_type_web_description">For web development (HTML/CSS/JavaScript), auto-starts a local server</string>
-    <string name="workspace_project_type_node_title">Node.js Project</string>
-    <string name="workspace_project_type_node_description">For Node.js backend development, includes quick npm command buttons</string>
-    <string name="workspace_project_type_typescript_title">TypeScript Project</string>
-    <string name="workspace_project_type_typescript_description">TypeScript + pnpm, type-safe development with live compilation via tsc watch</string>
-    <string name="workspace_project_type_python_title">Python Project</string>
-    <string name="workspace_project_type_python_description">For Python development, supports pip and an HTTP server</string>
-    <string name="workspace_project_type_java_title">Java Project</string>
-    <string name="workspace_project_type_java_description">For Java development, supports Gradle and Maven builds</string>
-    <string name="workspace_project_type_go_title">Go Project</string>
-    <string name="workspace_project_type_go_description">For Go development, includes go mod and build commands</string>
-    <string name="workspace_project_type_android_title">Android Project</string>
-    <string name="workspace_project_type_android_description">For Android development with quick Gradle task shortcuts</string>
-    <string name="workspace_project_type_flutter_title">Flutter Project</string>
-    <string name="workspace_project_type_flutter_description">For Flutter cross-platform development, includes the current stable app template and common command shortcuts</string>
-    <string name="please_select_or_create_conversation">Please select or create a conversation first</string>
     <string name="latest">Latest</string>
     <string name="main_highlights">✨ Main Highlights</string>
     <string name="complete_update_content">📋 Complete Update Content</string>
@@ -2400,12 +2361,8 @@
     <string name="file_manager_copy">Copy</string>
     <string name="file_manager_cut">Cut</string>
     <string name="file_manager_paste">Paste</string>
-    <string name="file_manager_delete">Delete</string>
     <string name="file_manager_properties">Properties</string>
-    <string name="file_manager_refresh">Refresh</string>
     <string name="file_manager_sort_by">Sort by</string>
-    <string name="file_manager_sort_name">Name</string>
-    <string name="file_manager_sort_size">Size</string>
     <string name="file_manager_sort_date">Date</string>
     <string name="file_manager_sort_type">Type</string>
     <string name="file_manager_loading">Loading file list...</string>
@@ -2420,18 +2377,6 @@
     <string name="file_manager_show_hidden">Show hidden files</string>
     <string name="file_manager_items_selected">%d items selected</string>
     <string name="file_manager_clipboard_empty">Clipboard is empty</string>
-    <string name="file_manager_create_new_file">Create New File</string>
-    <string name="file_manager_file_name">File Name</string>
-    <string name="file_manager_create_file">Create File</string>
-    <string name="file_manager_create_folder">Create Folder</string>
-    <string name="file_manager_cancel">Cancel</string>
-    <string name="file_manager_hide_dot_files">Hide .files</string>
-    <string name="file_manager_show_dot_files">Show .files</string>
-    <string name="file_manager_sort">Sort</string>
-    <string name="file_manager_sort_by_modified">By Modified Time</string>
-    <string name="file_manager_new">New</string>
-    <string name="file_manager_return">Return</string>
-    <string name="file_manager_bind_current_folder">Bind Current Folder</string>
 
     <!-- File Operations -->
     <string name="file_op_copy_success">Copy successful</string>
@@ -3444,80 +3389,12 @@
     <string name="workspace_error_fetch_suggestions">System error, please check workspace configuration</string>
 
     <!-- Workspace Project Types (Project templates) -->
-    <string name="workspace_project_blank_title">Blank Workspace</string>
-    <string name="workspace_project_blank_description">This is a blank workspace with only basic directory structure. You can edit .operit/config.json to configure project type, server, and commands, such as: server.enabled, preview.type, commands, etc.</string>
-    <string name="workspace_project_web_title">Web Project</string>
-    <string name="workspace_project_web_description">HTML/CSS/JavaScript web development with local server enabled</string>
-    <string name="workspace_project_node_title">Node.js Project</string>
-    <string name="workspace_project_node_description">Uses npm for dependency management, suitable for backend development and build tools</string>
-    <string name="workspace_project_typescript_title">TypeScript Project</string>
-    <string name="workspace_project_typescript_description">Uses pnpm and TypeScript, provides type safety and real-time compilation</string>
-    <string name="workspace_project_python_title">Python Project</string>
-    <string name="workspace_project_python_description">Supports virtual environments and pip package management, suitable for data analysis and development</string>
-    <string name="workspace_project_java_title">Java Project</string>
-    <string name="workspace_project_java_description">Standard Gradle project structure, supports building, testing, and packaging</string>
-    <string name="workspace_project_go_title">Go Project</string>
-    <string name="workspace_project_go_description">High-performance concurrent programming using Go Modules for dependency management</string>
-    <string name="workspace_project_office_title">Office Documents</string>
-    <string name="workspace_project_office_description">For document editing, file processing, and general office tasks</string>
-    <string name="workspace_project_android_title">Android Project</string>
-    <string name="workspace_project_android_description">For Android development with quick Gradle task shortcuts</string>
-    <string name="workspace_project_flutter_title">Flutter Project</string>
-    <string name="workspace_project_flutter_description">Flutter cross-platform app template with base structure for Android, iOS, Web, and desktop</string>
 
     <!-- Workspace UI -->
-    <string name="workspace_preview">Preview</string>
-    <string name="workspace_close_menu">Close Menu</string>
-    <string name="workspace_open_menu">Open Menu</string>
     <string name="workspace_unsaved">Unsaved</string>
-    <string name="workspace_close">Close</string>
-    <string name="workspace_close_preview">Close Preview</string>
-    <string name="workspace_project_suffix">Project</string>
-    <string name="workspace_click_buttons_below">Click buttons below to execute commands</string>
-    <string name="workspace_no_commands_configured">No commands configured\n\nYou can add command button configurations in .operit/config.json</string>
-    <string name="workspace_path_label">Workspace Path</string>
-    <string name="workspace_rename_action">Rename Workspace</string>
-    <string name="workspace_rename_title">Rename Workspace</string>
-    <string name="workspace_rename_hint">This will update both the current chat title and the workspace folder name. The new name must be unique within the app-managed workspaces.</string>
-    <string name="workspace_rename_name_empty">Name cannot be empty</string>
-    <string name="workspace_rename_name_invalid">Name cannot contain / or \\ and cannot be . or ..</string>
-    <string name="workspace_rename_name_exists">A workspace with this name already exists. Please choose another one</string>
-    <string name="workspace_rename_only_managed_supported">Only app-managed internal workspaces can be renamed right now</string>
-    <string name="workspace_rename_chat_missing">The current chat no longer exists, so the workspace cannot be renamed</string>
-    <string name="workspace_rename_failed">Failed to rename workspace</string>
-    <string name="workspace_rename_success">Workspace renamed to %1$s</string>
-    <string name="workspace_rename_save_first">Please save all modified files before renaming the workspace</string>
 
     <!-- Workspace Commands (Command labels) -->
-    <string name="workspace_preview_button_label_browser">Browser Preview</string>
-    <string name="workspace_cmd_python_venv_create">Create Virtual Environment</string>
-    <string name="workspace_cmd_python_venv_activate">Activate Virtual Environment</string>
-    <string name="workspace_cmd_python_pip_install">Install Dependencies</string>
-    <string name="workspace_cmd_python_pip_list">View Installed Packages</string>
-    <string name="workspace_cmd_python_run">Run main.py</string>
-    <string name="workspace_cmd_java_gradle_init">Initialize Gradle Wrapper</string>
-    <string name="workspace_cmd_java_gradle_build">Build Project</string>
-    <string name="workspace_cmd_java_gradle_run">Run Program</string>
-    <string name="workspace_cmd_java_gradle_test">Run Tests</string>
-    <string name="workspace_cmd_java_gradle_jar">Package JAR</string>
-    <string name="workspace_cmd_java_gradle_clean">Clean Build</string>
-    <string name="workspace_cmd_java_gradle_tasks">View All Tasks</string>
-    <string name="workspace_cmd_android_setup_env">Initialize Android Build Environment</string>
     <string name="workspace_cmd_android_gradle_tasks">Initialize Gradle</string>
-    <string name="workspace_cmd_android_assemble_debug">Assemble Debug APK</string>
-    <string name="workspace_cmd_android_assemble_release">Assemble Release APK</string>
-    <string name="workspace_cmd_android_install_debug">Install Debug APK</string>
-    <string name="workspace_cmd_android_share_release_apk">Share Release APK</string>
-    <string name="workspace_cmd_android_lint">Run Lint</string>
-    <string name="workspace_cmd_android_test">Run Tests</string>
-    <string name="workspace_cmd_flutter_setup_env">Initialize Environment</string>
-    <string name="workspace_cmd_flutter_doctor">Check Flutter Environment</string>
-    <string name="workspace_cmd_flutter_pub_get">Get Dependencies</string>
-    <string name="workspace_cmd_flutter_run_web">Start Web Preview</string>
-    <string name="workspace_cmd_flutter_analyze">Static Analysis</string>
-    <string name="workspace_cmd_flutter_test">Run Tests</string>
-    <string name="workspace_cmd_flutter_build_apk">Build APK</string>
-    <string name="workspace_cmd_flutter_build_web">Build Web</string>
 
     <string name="chat_added_files_count">Added %1$d file(s)</string>
     <string name="chat_process_shared_files_failed">Failed to process shared files: %1$s</string>
@@ -3554,23 +3431,8 @@
     <string name="chat_prepare_shared_target_failed">Failed to prepare the target conversation for attachments</string>
     <string name="chat_please_create_new_chat">Please create a new chat</string>
     <string name="chat_processing_shared_files">Processing shared files...</string>
-    <string name="chat_start_workspace_server_failed">Failed to start workspace service</string>
-    <string name="workspace_opening">Opening workspace...</string>
-    <string name="workspace_opening_hint">Starting the local preview service, please wait</string>
-    <string name="chat_update_workspace_server_failed">Failed to update web workspace: %1$s</string>
-    <string name="chat_stop_workspace_server_failed">Failed to stop web workspace: %1$s</string>
-    <string name="chat_terminal_requires_android_8">Terminal features require Android 8.0 or higher</string>
     <string name="chat_create_dedicated_terminal_session_failed">Failed to create dedicated terminal session</string>
     <string name="chat_create_workspace_terminal_session_failed">Failed to create workspace terminal session</string>
-    <string name="chat_execute_command_failed">Command execution failed: %1$s</string>
-    <string name="workspace_command_already_running">A workspace command is already running</string>
-    <string name="workspace_command_running">Command running</string>
-    <string name="workspace_command_cancelling">Cancelling command...</string>
-    <string name="workspace_command_finished">Execution complete</string>
-    <string name="workspace_command_waiting_output">Waiting for command output...</string>
-    <string name="workspace_command_no_output">Command produced no output</string>
-    <string name="workspace_command_hide">Hide</string>
-    <string name="chat_start_ai_computer_failed">Failed to start AI computer: %1$s</string>
     <string name="chat_ai_computer_closed_due_to_workspace">AI computer closed (workspace opened)</string>
     <string name="ai_planning_desc">Will perform task decomposition and trigger multiple sub-agents to collect information, then summarize. Sub-agents have the same tool-calling capabilities as the chat agent. This can be very time-consuming, only recommended when collecting information.</string>
     <string name="thinking_mode">Thinking Mode</string>
@@ -4560,17 +4422,9 @@
     <string name="settings_saved_message">Settings saved</string>
 
     <string name="settings_section_account">Account</string>
-    <string name="github_account_not_logged_in">Not logged in</string>
     <string name="github_account_login_desc">Login with GitHub to use MCP market publish/manage features</string>
     <string name="github_account_logout_desc">Logout from current GitHub account</string>
 
-    <string name="github_account_info_title">Account info</string>
-    <string name="github_account_info_id">ID</string>
-    <string name="github_account_info_public_repos">Public repos</string>
-    <string name="github_account_info_followers">Followers</string>
-    <string name="github_account_info_following">Following</string>
-    <string name="github_account_info_not_available">Login to view account info</string>
-    <string name="github_account_not_logged_in_desc">Please login to GitHub first</string>
     
     <!-- Character Card Dialog -->
     <string name="character_card_description">Description</string>
@@ -4796,9 +4650,6 @@
     <string name="author_colon">Author:</string>
     <string name="share_colon">Share:</string>
     <string name="downloading_progress">Downloading %1$s</string>
-    <string name="download_file_description">Downloading file...</string>
-    <string name="download_complete">Download complete: %1$s</string>
-    <string name="download_incomplete">Download incomplete: %1$s</string>
     <string name="extracting_progress">Extracting...</string>
     <string name="installing_progress">Installing...</string>
     <string name="after_logging_in_you_can">After logging in to GitHub, you can:</string>
@@ -5499,18 +5350,7 @@
     <string name="select_file_to_reference">Select file to reference</string>
     <string name="workspace_directory_invalid">Workspace directory does not exist or is invalid</string>
     <string name="chat_not_bound_to_workspace">Current chat not bound to workspace</string>
-    <string name="file_browser">File Browser</string>
-    <string name="unbind_workspace_title">Unbind Workspace</string>
     <string name="unbind">Unbind</string>
-    <string name="unbind_workspace_confirm">Are you sure you want to unbind the workspace for this chat? You will no longer be able to access workspace files and context information.</string>
-    <string name="save_changes_question">Save changes?</string>
-    <string name="file_modified_save_prompt">File \'%1$s\' has been modified, save changes?</string>
-    <string name="dont_save">Don\'t Save</string>
-    <string name="format_code">Format Code</string>
-    <string name="create_default_workspace">Create Default</string>
-    <string name="create_new_workspace_in_app">Create new workspace in app</string>
-    <string name="select_existing_workspace">Select Existing</string>
-    <string name="select_folder_from_device">Select a folder from device</string>
     
     <!-- Global Display Settings -->
     <string name="global_display_settings_description">These settings control global display behavior, independent of character cards and theme configurations.</string>
@@ -7565,7 +7405,6 @@
     <string name="message_image_capture_failed">Image capture failed: %1$s</string>
 
     <!-- WorkspaceConfig -->
-    <string name="workspace_browser_preview">Browser Preview</string>
 
     <!-- PerformEdit -->
     <string name="perform_edit_edittext_empty">EditText cannot be empty</string>
@@ -8304,9 +8143,6 @@
     <string name="pkg_toolpkg_workspace_templates">Workspace templates: %1$d</string>
     <string name="pkg_toolpkg_registered_workflow_templates">Workflow templates</string>
     <string name="pkg_toolpkg_registered_workspace_templates">Workspace templates</string>
-    <string name="workspace_template_importing">Importing plugin template...</string>
-    <string name="workspace_project_type_toolpkg_section">Plugin workspace templates</string>
-    <string name="workspace_template_import_failed">Failed to import plugin workspace template</string>
     <string name="workflow_template_toolpkg_section">Plugin templates</string>
 
     <string name="web_session_dialog_title_alert">Page Alert</string>

@@ -3,7 +3,6 @@ package com.ai.assistance.operit.services
 import com.ai.assistance.operit.data.model.ChatMessage
 
 interface ChatServiceUiBridge {
-    fun updateWebServerForCurrentChat(chatId: String)
     fun resetAttachmentPanelState()
     /** The quote picked in [chatId]'s composer (each chat keeps its own, like its draft); null [chatId] is the shown chat. */
     fun clearReplyToMessage(chatId: String? = null)
@@ -13,8 +12,6 @@ interface ChatServiceUiBridge {
 }
 
 object EmptyChatServiceUiBridge : ChatServiceUiBridge {
-    override fun updateWebServerForCurrentChat(chatId: String) = Unit
-
     override fun resetAttachmentPanelState() = Unit
 
     override fun clearReplyToMessage(chatId: String?) = Unit

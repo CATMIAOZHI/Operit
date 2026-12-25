@@ -194,7 +194,7 @@ abstract class ReadmeScreenshots internal constructor(private val demo: Demo, pr
         // The input box shows Orbit's own controls only in a chat that belongs to an Orbit.
         runBlocking { saveOrbit() }
         val viewModel = ChatViewModel(context)
-        viewModel.switchChat(orbit.chatId, scrollToBottom = false, refreshWorkspace = false)
+        viewModel.switchChat(orbit.chatId, scrollToBottom = false)
         val reactions = demo.chat.filter { it.reaction != null }.associate { it.time.toString() to it.reaction!! }
         compose.setContent {
             OrbitAppearanceTheme(orbit, updateAppAppearance = false) {

@@ -36,7 +36,6 @@
     <string name="chat_display_mode">Modul de afișare</string>
     <string name="chat_autoglm_warning">Utilizarea este interzisăautoglmCa model principal de dialog. Modelul de dialog șiuiModelele de control sunt separate; vă rugăm să alegeți orice alt model inteligent. Dacă aveți întrebări, vă rugăm să citiți cu atenție documentația pentru a înțelege mecanismul de configurare a modelelor din cadrul software-ului.</string>
     <string name="chat_model_count">%dun model</string>
-    <string name="chat_starting_export">Începe exportul...</string>
     <string name="chat_reply_instruction">Utilizatorul îți răspunde la mesajul tău anterior:</string>
     <string name="chat_workspace_status">Starea zonei de lucru</string>
     <string name="attach_local_storage_repo">Adăugarea unui depozit de stocare local</string>
@@ -1410,9 +1409,7 @@
     <string name="download">Descărcați</string>
     <string name="ok">Confirmare</string>
     <string name="dialog_title_prompt">Sfat</string>
-    <string name="ai_computer">AICalculator</string>
     <string name="code_editor">Editor de cod</string>
-    <string name="export_starting">Începe exportul...</string>
     <string name="floating_window_permission_denied">Nu s-a obținut permisiunea pentru fereastra plutitoare; modul fereastră plutitoare a fost dezactivat</string>
     <string name="select_download_source">Alegeți sursa de descărcare</string>
     <string name="select_download_source_desc">Vă rugăm să alegeți sursa de descărcare potrivită pentru mediul dvs. de rețea:</string>
@@ -1641,21 +1638,10 @@
     <string name="command_execution_failed">Executarea comenzii a eșuat</string>
     <string name="please_start_termux_first">Vă rugăm să porniți mai întâiTermux</string>
     <string name="all_tools_reregistered">Toate instrumentele au fost înregistrate din nou</string>
-    <string name="webview_ssl_cert_error">SSLEroare de certificat de securitate</string>
-    <string name="webview_ssl_error_untrusted">Autoritatea de certificare nu este de încredere</string>
-    <string name="webview_ssl_error_expired">Certificatul a expirat</string>
-    <string name="webview_ssl_error_idmismatch">Numele de gazdă din certificat nu corespunde</string>
-    <string name="webview_ssl_error_notyetvalid">Certificatul nu a intrat încă în vigoare</string>
-    <string name="webview_ssl_error_date_invalid">Data certificatului nu este valabilă</string>
-    <string name="webview_ssl_error_unknown">NecunoscutSSLEroare</string>
     <string name="web_ssl_error_badge">SSLAnomalii</string>
-    <string name="webview_security_warning_title">Avertisment de siguranță</string>
-    <string name="webview_choose_file">Selectează fișierul</string>
     <string name="downloaded_file">Descărcat: %1$s</string>
     <string name="download_failed">Descărcarea a eșuat: %1$s</string>
     <string name="download_started">Începe descărcarea: %1$s</string>
-    <string name="download_success">Descărcarea s-a realizat cu succes: %1$s</string>
-    <string name="download_start">Începe descărcarea: %1$s</string>
     <string name="deploy_date">Durata implementării: %1$s</string>
     <string name="termux_start_command_sent">Trimis și pornitTermuxComandă</string>
     <string name="termux_start_failed">PornireTermuxEșec</string>
@@ -1712,34 +1698,6 @@
     <string name="redo">Refacere</string>
     <string name="files">Document</string>
     <string name="export">Exportare</string>
-    <string name="setup_workspace">Configurarea spațiului de lucru</string>
-    <string name="workspace_description">Pentru dumneavoastrăAIProiectul oferă un mediu de lucru dedicat pentru documente</string>
-    <string name="workspace_select_language_type_title">Alegeți tipul de limbă</string>
-    <string name="workspace_select_language_type_prompt">Vă rugăm să selectați tipul de spațiu de lucru implicit pe care doriți să îl creați</string>
-    <string name="workspace_template_importing">Se importă șablonul pluginului...</string>
-    <string name="workspace_project_type_blank_title">Spațiu de lucru gol</string>
-    <string name="workspace_project_type_blank_description">Se creează doar un director de lucru gol, care nu conține niciun fișier șablon</string>
-    <string name="workspace_project_type_office_title">Documente de birou</string>
-    <string name="workspace_project_type_office_description">Pentru editarea documentelor, gestionarea fișierelor și sarcini generale de birou</string>
-    <string name="workspace_project_type_web_title">Web Proiect</string>
-    <string name="workspace_project_type_web_description">Potrivit pentru dezvoltarea de pagini web, suportă HTML/CSS/JavaScript, pornirea automată a serverului local</string>
-    <string name="workspace_project_type_android_title">Android Proiect</string>
-    <string name="workspace_project_type_android_description">Se aplică în cazul Android Dezvoltarea proiectelor, incluzând Gradle Butoane rapide pentru sarcini frecvente</string>
-    <string name="workspace_project_type_flutter_title">Flutter Proiect</string>
-    <string name="workspace_project_type_flutter_description">Se aplică în cazul Flutter Dezvoltare multiplataformă, cu șabloane de aplicații din versiunea stabilă actuală și comenzi uzuale integrate</string>
-    <string name="workspace_project_type_node_title">Node.js Proiect</string>
-    <string name="workspace_project_type_node_description">Se aplică în cazul Node.js Dezvoltare backend, oferind npm Butoane rapide pentru comenzi</string>
-    <string name="workspace_project_type_typescript_title">TypeScript Proiect</string>
-    <string name="workspace_project_type_typescript_description">TypeScript + pnpm, care susține dezvoltarea cu siguranță de tip și tsc watch Compilare în timp real</string>
-    <string name="workspace_project_type_python_title">Python Proiect</string>
-    <string name="workspace_project_type_python_description">Se aplică în cazul Python Dezvoltare, asistență pip și HTTP server</string>
-    <string name="workspace_project_type_java_title">Java Proiect</string>
-    <string name="workspace_project_type_java_description">Se aplică în cazul Java Dezvoltare, asistență Gradle și Maven Construirea</string>
-    <string name="workspace_project_type_go_title">Go Proiect</string>
-    <string name="workspace_project_type_go_description">Se aplică în cazul Go Dezvoltare, furnizare go mod și build Comandă</string>
-    <string name="workspace_project_type_toolpkg_section">Șabloane pentru spațiul de lucru al pluginurilor</string>
-    <string name="workspace_template_import_failed">Eșecul importării șablonului spațiului de lucru al pluginului</string>
-    <string name="please_select_or_create_conversation">Vă rugăm să selectați sau să creați mai întâi o conversație</string>
     <string name="latest">Cele mai recente</string>
     <string name="main_highlights">✨ Principalele puncte forte</string>
     <string name="complete_update_content">📋 Detalii complete despre actualizare</string>
@@ -2261,12 +2219,8 @@
     <string name="file_manager_copy">Copiere</string>
     <string name="file_manager_cut">Tăiere</string>
     <string name="file_manager_paste">Lipiți</string>
-    <string name="file_manager_delete">Ștergere</string>
     <string name="file_manager_properties">Proprietăți</string>
-    <string name="file_manager_refresh">Reîmprospătare</string>
     <string name="file_manager_sort_by">Modul de sortare</string>
-    <string name="file_manager_sort_name">După nume</string>
-    <string name="file_manager_sort_size">După mărime</string>
     <string name="file_manager_sort_date">După dată</string>
     <string name="file_manager_sort_type">După tip</string>
     <string name="file_manager_loading">Se încarcă lista de fișiere...</string>
@@ -2281,18 +2235,6 @@
     <string name="file_manager_show_hidden">Afișează fișierele ascunse</string>
     <string name="file_manager_items_selected">A fost selectat %d Punct</string>
     <string name="file_manager_clipboard_empty">Clipboardul este gol</string>
-    <string name="file_manager_create_new_file">Crearea unui fișier nou</string>
-    <string name="file_manager_file_name">Numele fișierului</string>
-    <string name="file_manager_create_file">Crearea unui fișier</string>
-    <string name="file_manager_create_folder">Crearea unui dosar</string>
-    <string name="file_manager_cancel">Anulare</string>
-    <string name="file_manager_hide_dot_files">Ascunde.Document</string>
-    <string name="file_manager_show_dot_files">Afișare.Document</string>
-    <string name="file_manager_sort">Sortare</string>
-    <string name="file_manager_sort_by_modified">După data modificării</string>
-    <string name="file_manager_new">Creare nouă</string>
-    <string name="file_manager_return">Înapoi</string>
-    <string name="file_manager_bind_current_folder">Asociere cu folderul curent</string>
 
     <!-- File Operations -->
     <string name="file_op_copy_success">Copierea s-a realizat cu succes</string>
@@ -3058,80 +3000,12 @@
     <string name="workspace_error_fetch_suggestions">Eroare de sistem. Vă rugăm să verificați configurația spațiului de lucru.</string>
 
     <!-- Workspace Project Types (项目模板) -->
-    <string name="workspace_project_blank_title">Spațiu de lucru gol</string>
-    <string name="workspace_project_blank_description">Acesta este un spațiu de lucru gol, care conține doar structura de directoare de bază. Poți edita .operit/config.json Configurați tipul de proiect, serverul și comenzile, de exemplu:server.enabled,preview.type,commands etc.</string>
-    <string name="workspace_project_web_title">Web Proiect</string>
-    <string name="workspace_project_web_description">HTML/CSS/JavaScript Dezvoltare web, serverul local este activat</string>
-    <string name="workspace_project_node_title">Node.js Proiect</string>
-    <string name="workspace_project_node_description">Utilizare npm Gestionarea dependențelor, destinată dezvoltării backend și instrumentelor de compilare</string>
-    <string name="workspace_project_typescript_title">TypeScript Proiect</string>
-    <string name="workspace_project_typescript_description">Utilizare pnpm și TypeScript, oferind siguranță de tip și compilare în timp real</string>
-    <string name="workspace_project_python_title">Python Proiect</string>
-    <string name="workspace_project_python_description">Suportă medii virtuale și pip Gestionarea pachetelor, potrivită pentru analiza datelor și dezvoltare</string>
-    <string name="workspace_project_java_title">Java Proiect</string>
-    <string name="workspace_project_java_description">Standard Gradle Structura proiectului, care permite compilarea, testarea și împachetarea</string>
-    <string name="workspace_project_go_title">Go Proiect</string>
-    <string name="workspace_project_go_description">Programare concurentă de înaltă performanță, utilizând Go Modules Gestionarea dependențelor</string>
-    <string name="workspace_project_office_title">Documente de birou</string>
-    <string name="workspace_project_office_description">Pentru editarea documentelor, gestionarea fișierelor și sarcini generale de birou</string>
-    <string name="workspace_project_android_title">Android Proiect</string>
-    <string name="workspace_project_android_description">Se aplică în cazul Android Dezvoltare de proiecte, furnizare Gradle Butoane rapide pentru sarcini frecvente</string>
-    <string name="workspace_project_flutter_title">Flutter Proiect</string>
-    <string name="workspace_project_flutter_description">Flutter Șabloane de aplicații multiplatformă, care includ Android,iOS,Web și infrastructura pentru desktop</string>
 
     <!-- Workspace UI -->
-    <string name="workspace_preview">Previzualizare</string>
-    <string name="workspace_close_menu">Închide meniul</string>
-    <string name="workspace_open_menu">Deschide meniul</string>
     <string name="workspace_unsaved">Nu s-a salvat</string>
-    <string name="workspace_close">Închide</string>
-    <string name="workspace_close_preview">Închide previzualizarea</string>
-    <string name="workspace_project_suffix">Proiect</string>
-    <string name="workspace_click_buttons_below">Faceți clic pe butonul de mai jos pentru a executa comanda</string>
-    <string name="workspace_no_commands_configured">Nu există încă comenzi de configurare\n\nSe poate .operit/config.json Configurarea butonului de comandă în „Mijloc”</string>
-    <string name="workspace_path_label">Calea către zona de lucru</string>
-    <string name="workspace_rename_action">Redenumirea spațiului de lucru</string>
-    <string name="workspace_rename_title">Redenumirea spațiului de lucru</string>
-    <string name="workspace_rename_hint">Titlul conversației curente și numele folderului din spațiul de lucru vor fi modificate simultan; noul nume trebuie să fie unic în cadrul aplicației.</string>
-    <string name="workspace_rename_name_empty">Câmpul „Nume” nu poate fi lăsat necompletat</string>
-    <string name="workspace_rename_name_invalid">Numele nu poate conține / sau \\, și nici nu poate fi . sau ..</string>
-    <string name="workspace_rename_name_exists">Numele acestui spațiu de lucru există deja; vă rugăm să alegeți altul.</string>
-    <string name="workspace_rename_only_managed_supported">În prezent, se acceptă doar redenumirea spațiilor de lucru create în cadrul aplicației</string>
-    <string name="workspace_rename_chat_missing">Nu există nicio conversație în prezent, nu se poate redenumi spațiul de lucru</string>
-    <string name="workspace_rename_failed">Eșecul operațiunii de redenumire a spațiului de lucru</string>
-    <string name="workspace_rename_success">Zona de lucru a fost redenumită %1$s</string>
-    <string name="workspace_rename_save_first">Vă rugăm să salvați mai întâi fișierele modificate, apoi să redenumiți spațiul de lucru</string>
 
     <!-- Workspace Commands (命令标签) -->
-    <string name="workspace_preview_button_label_browser">Previzualizare în browser</string>
-    <string name="workspace_cmd_python_venv_create">Crearea unui mediu virtual</string>
-    <string name="workspace_cmd_python_venv_activate">Activarea mediului virtual</string>
-    <string name="workspace_cmd_python_pip_install">Instalarea dependențelor</string>
-    <string name="workspace_cmd_python_pip_list">Vizualizare pachete instalate</string>
-    <string name="workspace_cmd_python_run">Rulare main.py</string>
-    <string name="workspace_cmd_java_gradle_init">Inițializare Gradle Wrapper</string>
-    <string name="workspace_cmd_java_gradle_build">Realizarea proiectului</string>
-    <string name="workspace_cmd_java_gradle_run">Rularea programului</string>
-    <string name="workspace_cmd_java_gradle_test">Test de funcționare</string>
-    <string name="workspace_cmd_java_gradle_jar">Ambalare JAR</string>
-    <string name="workspace_cmd_java_gradle_clean">Curățarea compilării</string>
-    <string name="workspace_cmd_java_gradle_tasks">Vezi toate sarcinile</string>
-    <string name="workspace_cmd_android_setup_env">Inițializarea mediului</string>
     <string name="workspace_cmd_android_gradle_tasks">Inițializare Gradle</string>
-    <string name="workspace_cmd_android_assemble_debug">Construirea Debug APK</string>
-    <string name="workspace_cmd_android_assemble_release">Construirea Release APK</string>
-    <string name="workspace_cmd_android_install_debug">Instalare Debug APK</string>
-    <string name="workspace_cmd_android_share_release_apk">Distribuie Release APK</string>
-    <string name="workspace_cmd_android_lint">Rulare Lint</string>
-    <string name="workspace_cmd_android_test">Test de funcționare</string>
-    <string name="workspace_cmd_flutter_setup_env">Inițializarea mediului</string>
-    <string name="workspace_cmd_flutter_doctor">Verificare Flutter Mediul</string>
-    <string name="workspace_cmd_flutter_pub_get">Obținerea dependențelor</string>
-    <string name="workspace_cmd_flutter_run_web">Pornire Web Previzualizare</string>
-    <string name="workspace_cmd_flutter_analyze">Verificare statică</string>
-    <string name="workspace_cmd_flutter_test">Test de funcționare</string>
-    <string name="workspace_cmd_flutter_build_apk">Construirea APK</string>
-    <string name="workspace_cmd_flutter_build_web">Construirea Web</string>
 
     <string name="chat_added_files_count">A fost adăugat %1$d un fișier</string>
     <string name="chat_process_shared_files_failed">Eroare la procesarea partajării fișierului: %1$s</string>
@@ -3168,23 +3042,8 @@
     <string name="chat_prepare_shared_target_failed">Eșecul dialogului de pregătire a obiectivului anexei</string>
     <string name="chat_please_create_new_chat">Vă rugăm să creați o conversație nouă</string>
     <string name="chat_processing_shared_files">Se procesează partajarea fișierului...</string>
-    <string name="chat_start_workspace_server_failed">Eroare la pornirea serviciului spațiului de lucru</string>
-    <string name="workspace_opening">Se deschide spațiul de lucru...</string>
-    <string name="workspace_opening_hint">Se inițializează serviciul de previzualizare locală. Vă rugăm să așteptați puțin.</string>
-    <string name="chat_update_workspace_server_failed">ActualizareWebEroare în spațiul de lucru: %1$s</string>
-    <string name="chat_stop_workspace_server_failed">OprireWebEroare în spațiul de lucru: %1$s</string>
-    <string name="chat_terminal_requires_android_8">Cerințe privind funcționalitatea terminalului Android 8.0 sau o versiune ulterioară</string>
     <string name="chat_create_dedicated_terminal_session_failed">Nu se poate crea o sesiune de terminal independentă</string>
     <string name="chat_create_workspace_terminal_session_failed">Nu se poate crea o sesiune de terminal în spațiul de lucru</string>
-    <string name="chat_execute_command_failed">Executarea comenzii a eșuat: %1$s</string>
-    <string name="workspace_command_already_running">O comandă din spațiul de lucru existent este în curs de execuție</string>
-    <string name="workspace_command_running">Comanda este în curs de execuție</string>
-    <string name="workspace_command_cancelling">Se anulează comanda...</string>
-    <string name="workspace_command_finished">Execuție finalizată</string>
-    <string name="workspace_command_waiting_output">Se așteaptă afișarea comenzii...</string>
-    <string name="workspace_command_no_output">Comanda nu a generat nicio ieșire</string>
-    <string name="workspace_command_hide">Ascunde</string>
-    <string name="chat_start_ai_computer_failed">PornireAIEroare la computer: %1$s</string>
     <string name="chat_ai_computer_closed_due_to_workspace">AIComputerul a fost oprit (din cauza deschiderii spațiului de lucru)</string>
     <string name="thinking_mode">Modul de gândire</string>
     <string name="thinking_mode_desc">Raționamentul integrat poate fi activat în prezent pentru Gemini, Qwen3, Claude, Doubao, NVIDIA și SiliconFlow.</string>
@@ -3969,17 +3828,9 @@
     <string name="settings_saved_message">Setările au fost salvate</string>
 
     <string name="settings_section_account">Cont</string>
-    <string name="github_account_not_logged_in">Nu sunteți autentificat</string>
     <string name="github_account_login_desc">Utilizare GitHub Autentificați-vă pentru a utiliza MCP Comunicat de presă/Funcții de administrare etc.</string>
     <string name="github_account_logout_desc">Ieșire din pagina curentă GitHub Starea de conectare</string>
 
-    <string name="github_account_info_title">Informații despre cont</string>
-    <string name="github_account_info_id">ID</string>
-    <string name="github_account_info_public_repos">Depozit public</string>
-    <string name="github_account_info_followers">fani</string>
-    <string name="github_account_info_following">Urmăriți</string>
-    <string name="github_account_info_not_available">După autentificare, puteți vizualiza informațiile contului</string>
-    <string name="github_account_not_logged_in_desc">Vă rugăm să vă autentificați mai întâi GitHub Cont</string>
 
     <!-- 角色卡对话框 -->
     <string name="character_card_description">Descriere</string>
@@ -4308,9 +4159,6 @@
     <string name="author_colon">Autorul:</string>
     <string name="share_colon">Distribuie:</string>
     <string name="downloading_progress">Se descarcă %1$s</string>
-    <string name="download_file_description">Se descarcă fișierul...</string>
-    <string name="download_complete">Descărcarea s-a încheiat: %1$s</string>
-    <string name="download_incomplete">Descărcarea nu s-a finalizat: %1$s</string>
     <string name="extracting_progress">Se dezarhivează...</string>
     <string name="installing_progress">Se instalează...</string>
     <string name="after_logging_in_you_can">Autentificare GitHub După crearea contului, puteți:</string>
@@ -5217,18 +5065,7 @@
     <string name="select_file_to_reference">Selectați fișierul pe care doriți să îl citați</string>
     <string name="workspace_directory_invalid">Directorul zonei de lucru nu există sau este invalid</string>
     <string name="chat_not_bound_to_workspace">Dialogul curent nu este asociat cu niciun spațiu de lucru</string>
-    <string name="file_browser">Explorator de fișiere</string>
-    <string name="unbind_workspace_title">Dezactivarea spațiului de lucru</string>
     <string name="unbind">A dezactiva legarea</string>
-    <string name="unbind_workspace_confirm">Sunteți sigur că doriți să dezactivați asocierea spațiului de lucru cu conversația curentă? După dezactivare, nu veți mai putea accesa fișierele și informațiile contextuale din spațiul de lucru.</string>
-    <string name="save_changes_question">Doriți să salvați modificările?</string>
-    <string name="file_modified_save_prompt">Document \'%1$s\' S-au făcut modificări. Doriți să salvați modificările?</string>
-    <string name="dont_save">Nu se salvează</string>
-    <string name="format_code">Formatarea codului</string>
-    <string name="create_default_workspace">Creare implicită</string>
-    <string name="create_new_workspace_in_app">Crearea unui spațiu de lucru nou în aplicație</string>
-    <string name="select_existing_workspace">Alegeți una dintre opțiunile existente</string>
-    <string name="select_folder_from_device">Alegeți un folder din dispozitiv</string>
 
     <!-- Global Display Settings -->
     <string name="global_display_settings_description">Aceste setări controlează comportamentul general de afișare, independent de configurările fișelor de personaj și ale temelor.</string>
@@ -7262,7 +7099,6 @@
     <string name="message_image_capture_failed">Eșec la capturarea imaginii: %1$s</string>
 
     <!-- WorkspaceConfig -->
-    <string name="workspace_browser_preview">Previzualizare în browser</string>
 
     <!-- PerformEdit -->
     <string name="perform_edit_edittext_empty">EditTextNu poate fi gol</string>

@@ -177,23 +177,6 @@ class GitHubAuthPreferences(private val context: Context) {
         if (isAuthSessionCurrent(preferences)) preferences[ACCESS_TOKEN] else null
     }
 
-    // 用户信息Flow
-    val userInfoFlow: Flow<GitHubUser?> = sessionAwarePreferencesFlow.map { preferences ->
-        if (!isAuthSessionCurrent(preferences)) {
-            return@map null
-        }
-        val userInfoJson = preferences[USER_INFO]
-        if (userInfoJson != null) {
-            try {
-                json.decodeFromString<GitHubUser>(userInfoJson)
-            } catch (e: Exception) {
-                null
-            }
-        } else {
-            null
-        }
-    }
-
     // 最后登录时间Flow
     val lastLoginTimeFlow: Flow<Long> = context.githubAuthDataStore.data.map { preferences ->
         preferences[LAST_LOGIN_TIME] ?: 0L

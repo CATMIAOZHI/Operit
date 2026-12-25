@@ -23,13 +23,10 @@ import com.ai.assistance.operit.api.chat.ChatRuntimeSlot
 import com.ai.assistance.operit.api.chat.EnhancedAIService
 import com.ai.assistance.operit.api.chat.protocol.ExecutableToolProtocolParser
 import com.ai.assistance.operit.core.chat.AIMessageManager
-import com.ai.assistance.operit.core.tools.AIToolHandler
-import com.ai.assistance.operit.core.tools.FileOperationData
 import com.ai.assistance.operit.data.collects.ApiProviderConfigs
 import com.ai.assistance.operit.data.model.ApiKeyFormatValidator
 import com.ai.assistance.operit.data.model.ApiProviderType
 import com.ai.assistance.operit.data.model.AttachmentInfo
-import com.ai.assistance.operit.data.model.AITool
 import com.ai.assistance.operit.data.model.ChatHistory
 import com.ai.assistance.operit.data.model.ChatKind
 import com.ai.assistance.operit.data.model.ChatMessage
@@ -46,15 +43,12 @@ import com.ai.assistance.operit.api.chat.prediction.ComposerPredictionService
 import com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator
 import com.ai.assistance.operit.data.model.FunctionType
 import com.ai.assistance.operit.data.model.PromptFunctionType
-import com.ai.assistance.operit.data.model.ToolParameter
 import com.ai.assistance.operit.data.repository.ChatTodoRepository
 import com.ai.assistance.operit.data.repository.observeChatTodos
 import com.ai.assistance.operit.R
-import com.ai.assistance.operit.ui.features.chat.webview.LocalWebServer
 import com.ai.assistance.operit.ui.floating.FloatingMode
 import com.ai.assistance.operit.ui.permissions.ToolPermissionSystem
 import com.ai.assistance.operit.ui.permissions.ToolPermissionStop
-import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
@@ -83,21 +77,12 @@ import com.ai.assistance.operit.data.preferences.ActivePromptManager
 import com.ai.assistance.operit.data.preferences.CharacterCardManager
 import com.ai.assistance.operit.data.model.ActivePrompt
 import com.ai.assistance.operit.util.WaifuMessageProcessor
-import com.ai.assistance.operit.ui.features.chat.webview.workspace.CommandConfig
-import com.ai.assistance.operit.ui.features.chat.webview.workspace.WorkspaceCommandExecutionState
-import com.ai.assistance.operit.ui.features.chat.webview.workspace.WorkspaceConfigReader
-import com.ai.assistance.operit.ui.features.chat.webview.workspace.WorkspacePreviewRefreshBus
-import com.ai.assistance.operit.ui.features.chat.webview.workspace.WorkspacePreviewRefreshEvent
-import com.ai.assistance.operit.ui.features.chat.webview.workspace.toWorkspaceCommandOutputEntries
-import com.ai.assistance.operit.core.tools.system.Terminal
 import com.ai.assistance.operit.util.TtsCleaner
 import com.ai.assistance.operit.util.TtsSegmenter
 import com.ai.assistance.operit.ui.features.chat.util.findMentionTokens
 import com.ai.assistance.operit.ui.features.chat.util.findMentionTokenEndingAtCursor
 import com.ai.assistance.operit.ui.features.chat.util.isMentionContinuation
 import android.net.Uri
-import android.os.Build
-import androidx.annotation.RequiresApi
 import java.io.File
 // 使用 services/core 的 Delegate 类
 import com.ai.assistance.operit.services.core.MessageProcessingDelegate
@@ -108,7 +93,6 @@ import com.ai.assistance.operit.services.core.AttachmentDelegate
 import com.ai.assistance.operit.services.core.MessageCoordinationDelegate
 import com.ai.assistance.operit.services.core.ComposerSubmission
 import com.ai.assistance.operit.data.model.InputProcessingState
-import com.ai.assistance.operit.data.model.WorkspaceRenameResult
 import com.ai.assistance.operit.services.ChatServiceCore
 import com.ai.assistance.operit.services.core.submitEditedQuestion
 import com.ai.assistance.operit.services.ChatServiceUiBridge
@@ -256,26 +240,11 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     // API服务
     private var enhancedAiService: EnhancedAIService? = null
 
-    // 工具处理器
-    private val toolHandler = AIToolHandler.getInstance(context)
     private val chatRuntimeHolder = ChatRuntimeHolder.getInstance(context)
 
     // 工具权限系统
     private val toolPermissionSystem = ToolPermissionSystem.getInstance(context)
     
-    // 终端管理器（用于执行工作区命令）
-    private val terminal: Terminal? by lazy {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Terminal.getInstance(context)
-        } else {
-            null
-        }
-    }
-    
-    // 工作区终端会话映射表：workspacePath -> sessionId
-    private val workspaceTerminalSessions = mutableMapOf<String, String>()
-    private var workspaceCommandExecutionJob: Job? = null
-    private var workspaceOpenJob: Job? = null
     private var inputProcessingStateListenerJob: Job? = null
 
     private lateinit var mainChatCore: ChatServiceCore
@@ -670,27 +639,12 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     private val _attachmentPanelState = MutableStateFlow(false)
     val attachmentPanelState: StateFlow<Boolean> = _attachmentPanelState
 
-    // 添加WebView显示状态的状态流
-    private val _showWebView = MutableStateFlow(false)
-    val showWebView: StateFlow<Boolean> = _showWebView.asStateFlow()
-
-    private val _isWorkspacePreparing = MutableStateFlow(false)
-    val isWorkspacePreparing: StateFlow<Boolean> = _isWorkspacePreparing.asStateFlow()
-
     // 添加工作区状态
     val isWorkspaceOpen: StateFlow<Boolean> by lazy {
         combine(currentChatId, chatHistories) { id, histories ->
             histories.find { it.id == id }?.workspace?.isNotBlank() == true
         }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     }
-
-    // 添加AI电脑显示状态的状态流
-    private val _showAiComputer = MutableStateFlow(false)
-    val showAiComputer: StateFlow<Boolean> = _showAiComputer
-
-    // 添加WebView刷新控制流 - 使用Int计数器避免重复刷新问题
-    private val _webViewRefreshCounter = MutableStateFlow(0)
-    val webViewRefreshCounter: StateFlow<Int> = _webViewRefreshCounter
 
     // 控制 @ mention 建议面板的可见性
     private val _showMentionSuggestionPanel = MutableStateFlow(false)
@@ -804,14 +758,6 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     private val _mentionSuggestionTriggerChar = MutableStateFlow<Char?>(null)
     val mentionSuggestionTriggerChar: StateFlow<Char?> = _mentionSuggestionTriggerChar.asStateFlow()
 
-    private val _workspaceCommandExecutionState =
-        MutableStateFlow<WorkspaceCommandExecutionState?>(null)
-    val workspaceCommandExecutionState: StateFlow<WorkspaceCommandExecutionState?> =
-        _workspaceCommandExecutionState.asStateFlow()
-
-    // 文件选择相关回调
-    private var fileChooserCallback: ((Int, Intent?) -> Unit)? = null
-
     init {
         // Initialize delegates in correct order to avoid circular references
         initializeDelegates()
@@ -894,10 +840,6 @@ class ChatViewModel(private val context: Context) : ViewModel() {
 
         enhancedAiService = mainChatCore.getEnhancedAiService()
         val bridge = object : ChatServiceUiBridge {
-                    override fun updateWebServerForCurrentChat(chatId: String) {
-                        this@ChatViewModel.updateWebServerForCurrentChat(chatId)
-                    }
-
                     override fun resetAttachmentPanelState() {
                         this@ChatViewModel.resetAttachmentPanelState()
                     }
@@ -1147,27 +1089,11 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         )
     }
 
-    /** [refreshWorkspace] is false for a chat shown inside Orbit, which never shows the chat page's workspace. */
-    fun switchChat(chatId: String, scrollToBottom: Boolean = true, refreshWorkspace: Boolean = true) {
+    fun switchChat(chatId: String, scrollToBottom: Boolean = true) {
         invalidateCurrentComposerPrediction()
         messageProcessingDelegate.invalidateComposerPrediction(chatId)
         chatHistoryDelegate.switchChat(chatId, scrollToBottom = scrollToBottom)
         chatRuntimeHolder.syncMainChatSelectionToFloating(chatId)
-
-        // 如果当前WebView正在显示，则更新工作区并触发刷新
-        if (refreshWorkspace && _showWebView.value) {
-            viewModelScope.launch {
-                try {
-                    prepareWorkspaceServerForCurrentChat(chatId)
-                    refreshWebView()
-                } catch (e: Exception) {
-                    AppLogger.e(TAG, "切换聊天后更新工作区服务失败", e)
-                    uiStateDelegate.showErrorMessage(
-                        context.getString(R.string.chat_update_workspace_server_failed, e.message ?: "")
-                    )
-                }
-            }
-        }
 
         if (_autoSwitchCharacterCard.value) {
             viewModelScope.launch {
@@ -3350,173 +3276,6 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         _attachmentPanelState.value = isExpanded
     }
 
-    // WebView控制方法
-    fun toggleWebView() {
-        if (_showWebView.value) {
-            workspaceOpenJob?.cancel()
-            _isWorkspacePreparing.value = false
-            _showWebView.value = false
-            return
-        }
-
-        if (_isWorkspacePreparing.value) {
-            AppLogger.d(TAG, "工作区正在准备中，忽略重复打开请求")
-            return
-        }
-
-        workspaceOpenJob?.cancel()
-        workspaceOpenJob = viewModelScope.launch {
-            _isWorkspacePreparing.value = true
-            try {
-                if (_showAiComputer.value) {
-                    _showAiComputer.value = false
-                    AppLogger.d(TAG, "AI电脑已关闭（由于打开工作区）")
-                }
-
-                val chatId = awaitWorkspaceChatId()
-                if (chatId != null) {
-                    prepareWorkspaceServerForCurrentChat(chatId)
-                } else {
-                    AppLogger.w(TAG, "打开工作区时未获取到聊天ID，将直接显示工作区页面")
-                }
-
-                _showWebView.value = true
-            } catch (e: CancellationException) {
-                AppLogger.d(TAG, "工作区打开流程已取消")
-                throw e
-            } catch (e: IOException) {
-                AppLogger.e(TAG, "Failed to start workspace web server", e)
-                showErrorMessage(context.getString(R.string.chat_start_workspace_server_failed))
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "打开工作区失败", e)
-                uiStateDelegate.showErrorMessage(
-                    context.getString(R.string.chat_update_workspace_server_failed, e.message ?: "")
-                )
-            } finally {
-                _isWorkspacePreparing.value = false
-            }
-        }
-    }
-
-    private suspend fun awaitWorkspaceChatId(): String? {
-        currentChatId.value?.let { return it }
-
-        createNewChat()
-
-        var waitCount = 0
-        while (currentChatId.value == null && waitCount < 10) {
-            delay(100)
-            waitCount++
-        }
-
-        return currentChatId.value
-    }
-
-    private fun isWorkspaceServerEnabled(workspacePath: String, workspaceEnv: String?): Boolean {
-        if (workspaceEnv?.startsWith("repo:", ignoreCase = true) == true) {
-            return false
-        }
-        return WorkspaceConfigReader.readConfig(workspacePath).server.enabled
-    }
-
-    private suspend fun prepareWorkspaceServer(workspacePath: String, workspaceEnv: String?): Boolean {
-        return withContext(Dispatchers.IO) {
-            val webServer = LocalWebServer.getInstance(context, LocalWebServer.ServerType.WORKSPACE)
-            val serverEnabled = isWorkspaceServerEnabled(workspacePath, workspaceEnv)
-
-            if (!serverEnabled) {
-                if (webServer.isRunning()) {
-                    webServer.stop()
-                }
-                false
-            } else {
-                if (!webServer.isRunning()) {
-                    webServer.start()
-                }
-                webServer.updateChatWorkspace(workspacePath, workspaceEnv)
-                true
-            }
-        }
-    }
-
-    private suspend fun prepareWorkspaceServerForCurrentChat(chatId: String) {
-        val chat = chatHistories.value.find { it.id == chatId }
-        val workspacePath = chat?.workspace
-        val workspaceEnv = chat?.workspaceEnv
-
-        if (workspacePath == null) {
-            AppLogger.w(TAG, "Chat $chatId has no workspace bound. Web server not updated.")
-            return
-        }
-
-        if (prepareWorkspaceServer(workspacePath, workspaceEnv)) {
-            AppLogger.d(TAG, "Web服务器工作空间已更新为: $workspacePath env=$workspaceEnv for chat $chatId")
-        } else {
-            AppLogger.d(TAG, "工作区服务器已按配置禁用: $workspacePath env=$workspaceEnv for chat $chatId")
-        }
-    }
-
-
-    // 更新当前聊天ID的Web服务器工作空间
-    fun updateWebServerForCurrentChat(chatId: String) {
-        viewModelScope.launch {
-            try {
-                prepareWorkspaceServerForCurrentChat(chatId)
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "更新Web服务器工作空间失败", e)
-                uiStateDelegate.showErrorMessage(
-                    context.getString(R.string.chat_update_workspace_server_failed, e.message ?: "")
-                )
-            }
-        }
-    }
-
-    // 强制WebView刷新
-    fun refreshWebView() {
-        _webViewRefreshCounter.value += 1
-    }
-
-    private fun notifyWorkspacePreviewRefresh(
-        workspacePath: String,
-        workspaceEnv: String?,
-        affectedPaths: List<String>,
-        source: String
-    ) {
-        WorkspacePreviewRefreshBus.tryEmit(
-            WorkspacePreviewRefreshEvent(
-                workspacePath = workspacePath,
-                workspaceEnv = workspaceEnv,
-                affectedPaths = affectedPaths,
-                source = source
-            )
-        )
-    }
-
-    private fun resolveWorkspaceEnvForPath(workspacePath: String): String? {
-        val activeChatId = currentChatId.value
-        val activeChat =
-            chatHistories.value.firstOrNull { history ->
-                history.id == activeChatId && history.workspace == workspacePath
-            }
-        if (activeChat != null) {
-            return activeChat.workspaceEnv
-        }
-        return chatHistories.value.firstOrNull { it.workspace == workspacePath }?.workspaceEnv
-    }
-
-    // 用于启动文件选择器并处理结果
-    fun startFileChooserForResult(intent: Intent, callback: (Int, Intent?) -> Unit) {
-        fileChooserCallback = callback
-        // 通过UIStateDelegate广播一个请求，让Activity处理文件选择
-        uiStateDelegate.requestFileChooser(intent)
-    }
-
-    // 供Activity调用，处理文件选择结果
-    fun handleFileChooserResult(resultCode: Int, data: Intent?) {
-        fileChooserCallback?.invoke(resultCode, data)
-        fileChooserCallback = null
-    }
-
     /** 设置权限系统的颜色方案 */
     fun setPermissionSystemColorScheme(colorScheme: ColorScheme?) {
         toolPermissionSystem.setColorScheme(colorScheme)
@@ -3695,392 +3454,6 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     ) {
         chatHistoryDelegate.updateChatCharacterBinding(chatId, characterCardName, characterGroupId)
     }
-
-    /** 更新指定聊天的标题 */
-    fun bindChatToWorkspace(chatId: String, workspace: String, workspaceEnv: String? = null) {
-        // 1. Persist the change
-        chatHistoryDelegate.bindChatToWorkspace(chatId, workspace, workspaceEnv)
-
-        // 2. Update the web server with the new path and refresh
-        viewModelScope.launch {
-            try {
-                if (prepareWorkspaceServer(workspace, workspaceEnv)) {
-                    AppLogger.d(TAG, "Web server workspace updated to: $workspace env=$workspaceEnv for chat $chatId")
-                } else {
-                    AppLogger.d(TAG, "Workspace server disabled by config for: $workspace env=$workspaceEnv")
-                }
-
-                // 3. Trigger a refresh of the WebView
-                refreshWebView()
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "Failed to update web server workspace after binding", e)
-                uiStateDelegate.showErrorMessage(
-                    context.getString(R.string.chat_update_workspace_server_failed, e.message ?: "")
-                )
-            }
-        }
-    }
-
-    /** 解绑聊天的工作区 */
-    fun unbindChatFromWorkspace(chatId: String) {
-        // 1. Persist the change
-        chatHistoryDelegate.unbindChatFromWorkspace(chatId)
-
-        // 2. Stop the web server or clear workspace
-        viewModelScope.launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    val webServer = LocalWebServer.getInstance(context, LocalWebServer.ServerType.WORKSPACE)
-                    if (webServer.isRunning()) {
-                        webServer.stop()
-                    }
-                }
-                AppLogger.d(TAG, "Web server stopped after unbinding workspace for chat $chatId")
-
-                // 3. Trigger a refresh of the WebView
-                refreshWebView()
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "Failed to stop web server after unbinding", e)
-                uiStateDelegate.showErrorMessage(
-                    context.getString(R.string.chat_stop_workspace_server_failed, e.message ?: "")
-                )
-            }
-        }
-    }
-
-    suspend fun renameWorkspace(
-        chatId: String,
-        newWorkspaceName: String
-    ): WorkspaceRenameResult {
-        val result = chatHistoryDelegate.renameWorkspaceAndChat(chatId, newWorkspaceName)
-        runCatching {
-            if (prepareWorkspaceServer(result.workspacePath, result.workspaceEnv)) {
-                AppLogger.d(
-                    TAG,
-                    "Web server workspace renamed to: ${result.workspacePath} env=${result.workspaceEnv} for chat $chatId"
-                )
-            } else {
-                AppLogger.d(
-                    TAG,
-                    "Workspace server disabled by config after rename: ${result.workspacePath} env=${result.workspaceEnv}"
-                )
-            }
-            refreshWebView()
-        }.onFailure { e ->
-            AppLogger.e(TAG, "Failed to refresh workspace after rename", e)
-            uiStateDelegate.showErrorMessage(
-                context.getString(R.string.chat_update_workspace_server_failed, e.message ?: "")
-            )
-        }
-        return result
-    }
-
-    /** 在工作区中执行命令（来自 config.json 按钮） */
-    @RequiresApi(Build.VERSION_CODES.O)
-    fun executeCommandInWorkspace(command: CommandConfig, workspacePath: String) {
-        val toolName = command.tool?.trim().orEmpty()
-        if (toolName.isNotEmpty()) {
-            executeWorkspaceTool(command, workspacePath, toolName)
-            return
-        }
-
-        val commandText = command.command?.trim().orEmpty()
-        if (commandText.isBlank()) {
-            uiStateDelegate.showErrorMessage(
-                context.getString(R.string.chat_execute_command_failed, "No command/tool configured")
-            )
-            return
-        }
-
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            uiStateDelegate.showErrorMessage(context.getString(R.string.chat_terminal_requires_android_8))
-            return
-        }
-        val terminalInstance = terminal ?: return
-
-        if (command.usesDedicatedSession) {
-            executeBackgroundWorkspaceCommand(command, workspacePath, commandText)
-            return
-        }
-
-        if (workspaceCommandExecutionJob?.isActive == true) {
-            uiStateDelegate.showToast(context.getString(R.string.workspace_command_already_running))
-            return
-        }
-
-        workspaceCommandExecutionJob = viewModelScope.launch {
-            var sessionId: String? = null
-            try {
-                AppLogger.d(TAG, "Executing workspace command: $commandText in $workspacePath")
-                
-                val workspaceDir = File(workspacePath)
-
-                // 使用工作区的共享会话
-                var sharedSessionId = workspaceTerminalSessions[workspacePath]
-
-                // 如果会话不存在或已关闭，创建新会话
-                if (sharedSessionId == null || terminalInstance.terminalState.value.sessions.none { it.id == sharedSessionId }) {
-                    val workspaceName = workspaceDir.name.take(4) // 只取前4位
-
-                    sharedSessionId = terminalInstance.createSession("Workspace: $workspaceName")
-
-                    // 保存会话 ID
-                    workspaceTerminalSessions[workspacePath] = sharedSessionId
-
-                    AppLogger.d(
-                        TAG,
-                        "Created new workspace terminal session $sharedSessionId for $workspacePath"
-                    )
-                }
-
-                sessionId = sharedSessionId
-
-                val activeSessionId = sessionId ?: return@launch
-
-                terminalInstance.executeCommand(activeSessionId, "cd \"${workspaceDir.absolutePath}\"")
-
-                _workspaceCommandExecutionState.value =
-                    WorkspaceCommandExecutionState(
-                        workspacePath = workspacePath,
-                        commandLabel = command.label,
-                        commandText = commandText,
-                        sessionId = activeSessionId,
-                        usesDedicatedSession = command.usesDedicatedSession
-                    )
-
-                terminalInstance.executeCommandFlow(activeSessionId, commandText).collect { event ->
-                    val currentState = _workspaceCommandExecutionState.value
-                    if (currentState?.sessionId != activeSessionId) {
-                        return@collect
-                    }
-
-                    if (event.isCompleted) {
-                        val finalEntries = event.outputChunk.toWorkspaceCommandOutputEntries()
-                        _workspaceCommandExecutionState.value =
-                            currentState.copy(
-                                outputEntries =
-                                    finalEntries.takeIf { it.isNotEmpty() }
-                                        ?: currentState.outputEntries,
-                                isRunning = false,
-                                isCancelling = false
-                            )
-                        notifyWorkspacePreviewRefresh(
-                            workspacePath = workspacePath,
-                            workspaceEnv = resolveWorkspaceEnvForPath(workspacePath),
-                            affectedPaths = listOf(workspacePath),
-                            source = "workspace_command:${command.id}"
-                        )
-                    } else {
-                        val appendedEntries = event.outputChunk.toWorkspaceCommandOutputEntries()
-                        if (appendedEntries.isEmpty()) {
-                            return@collect
-                        }
-                        _workspaceCommandExecutionState.value =
-                            currentState.copy(
-                                outputEntries = currentState.outputEntries + appendedEntries
-                            )
-                    }
-                }
-
-                val currentState = _workspaceCommandExecutionState.value
-                if (currentState?.sessionId == activeSessionId && !currentState.isVisible) {
-                    _workspaceCommandExecutionState.value = null
-                }
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "Failed to execute workspace command", e)
-                if (_workspaceCommandExecutionState.value?.sessionId == sessionId) {
-                    _workspaceCommandExecutionState.value = null
-                }
-                uiStateDelegate.showErrorMessage(
-                    context.getString(R.string.chat_execute_command_failed, e.message ?: "")
-                )
-            } finally {
-                workspaceCommandExecutionJob = null
-            }
-        }
-    }
-
-    @RequiresApi(Build.VERSION_CODES.O)
-    private fun executeBackgroundWorkspaceCommand(
-        command: CommandConfig,
-        workspacePath: String,
-        commandText: String
-    ) {
-        viewModelScope.launch {
-            try {
-                AppLogger.d(TAG, "Executing background workspace command: $commandText in $workspacePath")
-
-                val terminalInstance = terminal ?: run {
-                    uiStateDelegate.showErrorMessage(context.getString(R.string.chat_terminal_requires_android_8))
-                    return@launch
-                }
-                val workspaceDir = File(workspacePath)
-                val sessionTitle = command.sessionTitle ?: command.label
-                val dedicatedSessionId = terminalInstance.createSession(sessionTitle)
-
-                terminalInstance.executeCommand(dedicatedSessionId, "cd \"${workspaceDir.absolutePath}\"")
-                terminalInstance.sendInput(dedicatedSessionId, commandText + "\r")
-                openAiComputerForTerminalSession()
-
-                AppLogger.d(
-                    TAG,
-                    "Background workspace command started in dedicated terminal session $dedicatedSessionId"
-                )
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "Failed to execute background workspace command", e)
-                uiStateDelegate.showErrorMessage(
-                    context.getString(R.string.chat_execute_command_failed, e.message ?: "")
-                )
-            }
-        }
-    }
-
-    private fun openAiComputerForTerminalSession() {
-        if (_showWebView.value) {
-            _showWebView.value = false
-            AppLogger.d(TAG, "工作区已关闭（由于打开后台命令终端）")
-        }
-        _showAiComputer.value = true
-    }
-
-    fun dismissWorkspaceCommandExecutionDialog(workspacePath: String) {
-        val currentState = _workspaceCommandExecutionState.value ?: return
-        if (currentState.workspacePath != workspacePath) {
-            return
-        }
-        _workspaceCommandExecutionState.value =
-            if (currentState.isRunning) {
-                currentState.copy(isVisible = false)
-            } else {
-                null
-            }
-    }
-
-    @RequiresApi(Build.VERSION_CODES.O)
-    fun cancelWorkspaceCommandExecution() {
-        val currentState = _workspaceCommandExecutionState.value ?: return
-        if (!currentState.isRunning || currentState.isCancelling || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            return
-        }
-
-        _workspaceCommandExecutionState.value = currentState.copy(isCancelling = true)
-        terminal?.sendInterruptSignal(currentState.sessionId)
-    }
-
-    private fun executeWorkspaceTool(command: CommandConfig, workspacePath: String, toolName: String) {
-        viewModelScope.launch {
-            try {
-                val workspaceDir = File(workspacePath)
-                val toolParameters = command.toolParameters.map { (name, value) ->
-                    ToolParameter(
-                        name = name,
-                        value = resolveWorkspaceToolParameterValue(name, value, workspaceDir)
-                    )
-                }
-                val tool = AITool(
-                    name = toolName,
-                    parameters = toolParameters,
-                    description = "Workspace action: ${command.label}"
-                )
-
-                AppLogger.d(TAG, "Executing workspace tool: $toolName with ${toolParameters.size} params")
-                val result = withContext(Dispatchers.IO) { toolHandler.executeTool(tool) }
-
-                if (!result.success) {
-                    uiStateDelegate.showErrorMessage(
-                        context.getString(
-                            R.string.chat_execute_command_failed,
-                            result.error ?: "Tool execution failed"
-                        )
-                    )
-                } else {
-                    val affectedPaths =
-                        when (val data = result.result) {
-                            is FileOperationData -> listOf(data.path)
-                            else -> listOf(workspacePath)
-                        }
-                    notifyWorkspacePreviewRefresh(
-                        workspacePath = workspacePath,
-                        workspaceEnv = resolveWorkspaceEnvForPath(workspacePath),
-                        affectedPaths = affectedPaths,
-                        source = "workspace_tool:$toolName"
-                    )
-                }
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "Failed to execute workspace tool", e)
-                uiStateDelegate.showErrorMessage(
-                    context.getString(R.string.chat_execute_command_failed, e.message ?: "")
-                )
-            }
-        }
-    }
-
-    private fun resolveWorkspaceToolParameterValue(name: String, rawValue: String, workspaceDir: File): String {
-        val workspacePath = workspaceDir.absolutePath
-        val expanded = rawValue
-            .replace("${'$'}WORKSPACE", workspacePath)
-            .replace("${'$'}{WORKSPACE}", workspacePath)
-
-        if (!isPathLikeToolParameter(name)) {
-            return expanded
-        }
-
-        val trimmed = expanded.trim()
-        if (trimmed.isEmpty() || trimmed.contains("://")) {
-            return expanded
-        }
-
-        val file = File(trimmed)
-        if (file.isAbsolute) {
-            return trimmed
-        }
-
-        return File(workspaceDir, trimmed).absolutePath
-    }
-
-    private fun isPathLikeToolParameter(name: String): Boolean {
-        val lowered = name.lowercase()
-        return lowered.contains("path") || lowered.contains("file") || lowered.contains("dir")
-    }
-
-    fun onWorkspaceButtonClick() {
-        toggleWebView()
-    }
-
-    fun onAiComputerButtonClick() {
-        toggleAiComputer()
-    }
-
-    // AI电脑控制方法
-    fun toggleAiComputer() {
-        viewModelScope.launch {
-            // 如果要显示AI电脑，先关闭工作区
-            if (!_showAiComputer.value && _showWebView.value) {
-                _showWebView.value = false
-                AppLogger.d(TAG, "工作区已关闭（由于打开AI电脑）")
-            }
-            
-            val newShowState = !_showAiComputer.value
-            _showAiComputer.value = newShowState
-            
-            if (newShowState) {
-                // 初始化AI电脑管理器
-                try {
-                    AppLogger.d(TAG, "AI电脑已启动")
-                } catch (e: Exception) {
-                    AppLogger.e(TAG, "启动AI电脑失败", e)
-                    _showAiComputer.value = false
-                    uiStateDelegate.showErrorMessage(
-                        context.getString(R.string.chat_start_ai_computer_failed, e.message ?: "")
-                    )
-                }
-            } else {
-                AppLogger.d(TAG, "AI电脑已关闭")
-            }
-        }
-    }
-
-
 
     /** 初始化语音服务 */
     private fun initializeVoiceService() {

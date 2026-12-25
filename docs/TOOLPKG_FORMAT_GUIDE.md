@@ -164,7 +164,7 @@ windows_control.toolpkg (ZIP 压缩包)
 | `resources` | array | 否 | 资源文件列表，可以是任意类型的文件 |
 | `wasm_modules` | array | 否 | 企业核心算法模块列表，当前用于声明和校验 `.wasm` 产物 |
 | `workflow_templates` | array | 否 | 注册到宿主“工作流”入口的工作流模板列表 |
-| `workspace_templates` | array | 否 | 注册到宿主“工作区创建”入口的工作区模板列表 |
+| `workspace_templates` | array | 否 | 工作区模板列表，只在包管理的详情弹窗里展示 |
 
 #### 压缩发布
 
@@ -685,7 +685,7 @@ ToolPkg 现在可以通过 `manifest` 直接注册工作流模板。注册后，
 
 #### 3.2.8 Workspace Templates（工作区模板）
 
-ToolPkg 也可以通过 `manifest` 注册工作区模板。注册后，模板会出现在宿主当前的“工作区 -> 创建默认”入口里，也会显示在包管理的详情弹窗中。
+ToolPkg 也可以通过 `manifest` 注册工作区模板。注册后，模板会显示在包管理的详情弹窗中。Orbit 没有工作区界面，不能从模板创建工作区；这个字段保留是为了兼容已有的包。
 
 示例：
 
@@ -729,7 +729,6 @@ ToolPkg 也可以通过 `manifest` 注册工作区模板。注册后，模板会
 要求：
 - `resource_key` 必须引用一个目录资源，常见 `mime` 可写 `inode/directory` 或 `application/x-directory`
 - 目录内容里必须包含 `.operit/config.json`
-- 宿主导入时会把整个目录复制到当前 chat 的 workspace 目录
 
 建议目录结构：
 

@@ -118,7 +118,6 @@
     <string name="chat_display_mode">显示模式</string>
     <string name="chat_autoglm_warning">禁止使用autoglm作为对话主模型。对话模型和ui控制模型是分离的，请选择任意一个别的聪明的大模型。如有疑问，请仔细阅读文档学习软件的模型配置机制。</string>
     <string name="chat_model_count">%d个模型</string>
-    <string name="chat_starting_export">开始导出...</string>
     <string name="chat_reply_instruction">用户正在回复你之前的这条消息：</string>
     <string name="chat_workspace_status">工作区状态</string>
     <string name="attach_local_storage_repo">附加本地储存仓库</string>
@@ -1561,9 +1560,7 @@
     <string name="download">去下载</string>
     <string name="ok">确定</string>
     <string name="dialog_title_prompt">提示</string>
-    <string name="ai_computer">AI电脑</string>
     <string name="code_editor">代码编辑器</string>
-    <string name="export_starting">开始导出...</string>
     <string name="floating_window_permission_denied">未获得悬浮窗权限，已关闭悬浮窗模式</string>
     <string name="floating_chat_temporarily_disabled">聊天悬浮窗已暂时停用</string>
     <string name="workflow_floating_chat_skipped">聊天悬浮窗已暂时停用，已跳过此步骤。后续消息将在后台处理。</string>
@@ -1801,21 +1798,10 @@
     <string name="command_execution_failed">命令执行失败</string>
     <string name="please_start_termux_first">请先启动Termux</string>
     <string name="all_tools_reregistered">已重新注册所有工具</string>
-    <string name="webview_ssl_cert_error">SSL安全证书错误</string>
-    <string name="webview_ssl_error_untrusted">证书颁发机构不受信任</string>
-    <string name="webview_ssl_error_expired">证书已过期</string>
-    <string name="webview_ssl_error_idmismatch">证书主机名不匹配</string>
-    <string name="webview_ssl_error_notyetvalid">证书尚未生效</string>
-    <string name="webview_ssl_error_date_invalid">证书日期无效</string>
-    <string name="webview_ssl_error_unknown">未知SSL错误</string>
     <string name="web_ssl_error_badge">SSL异常</string>
-    <string name="webview_security_warning_title">安全警告</string>
-    <string name="webview_choose_file">选择文件</string>
     <string name="downloaded_file">已下载: %1$s</string>
     <string name="download_failed">下载失败: %1$s</string>
     <string name="download_started">开始下载: %1$s</string>
-    <string name="download_success">下载成功: %1$s</string>
-    <string name="download_start">开始下载: %1$s</string>
     <string name="deploy_date">部署时间: %1$s</string>
     <string name="termux_start_command_sent">已发送启动Termux命令</string>
     <string name="termux_start_failed">启动Termux失败</string>
@@ -1880,34 +1866,6 @@
     <string name="redo">重做</string>
     <string name="files">文件</string>
     <string name="export">导出</string>
-    <string name="setup_workspace">设置工作区</string>
-    <string name="workspace_description">为您的AI项目提供一个专属的文件环境</string>
-    <string name="workspace_select_language_type_title">选择语言类型</string>
-    <string name="workspace_select_language_type_prompt">请选择要创建的默认工作区类型</string>
-    <string name="workspace_template_importing">正在导入插件模板...</string>
-    <string name="workspace_project_type_blank_title">空白工作区</string>
-    <string name="workspace_project_type_blank_description">仅创建一个空的工作区目录，不包含任何模板文件</string>
-    <string name="workspace_project_type_office_title">办公文档</string>
-    <string name="workspace_project_type_office_description">用于文档编辑、文件处理和通用办公任务</string>
-    <string name="workspace_project_type_web_title">Web 项目</string>
-    <string name="workspace_project_type_web_description">适用于网页开发，支持 HTML/CSS/JavaScript，自动启动本地服务器</string>
-    <string name="workspace_project_type_android_title">Android 项目</string>
-    <string name="workspace_project_type_android_description">适用于 Android 工程开发，包含 Gradle 常用任务快捷按钮</string>
-    <string name="workspace_project_type_flutter_title">Flutter 项目</string>
-    <string name="workspace_project_type_flutter_description">适用于 Flutter 跨平台开发，内置当前稳定版应用模板和常用命令</string>
-    <string name="workspace_project_type_node_title">Node.js 项目</string>
-    <string name="workspace_project_type_node_description">适用于 Node.js 后端开发，提供 npm 命令快捷按钮</string>
-    <string name="workspace_project_type_typescript_title">TypeScript 项目</string>
-    <string name="workspace_project_type_typescript_description">TypeScript + pnpm，支持类型安全开发和 tsc watch 实时编译</string>
-    <string name="workspace_project_type_python_title">Python 项目</string>
-    <string name="workspace_project_type_python_description">适用于 Python 开发，支持 pip 和 HTTP 服务器</string>
-    <string name="workspace_project_type_java_title">Java 项目</string>
-    <string name="workspace_project_type_java_description">适用于 Java 开发，支持 Gradle 和 Maven 构建</string>
-    <string name="workspace_project_type_go_title">Go 项目</string>
-    <string name="workspace_project_type_go_description">适用于 Go 开发，提供 go mod 和 build 命令</string>
-    <string name="workspace_project_type_toolpkg_section">插件工作区模板</string>
-    <string name="workspace_template_import_failed">导入插件工作区模板失败</string>
-    <string name="please_select_or_create_conversation">请先选择或创建一个对话</string>
     <string name="latest">最新</string>
     <string name="main_highlights">✨ 主要亮点</string>
     <string name="complete_update_content">📋 完整更新内容</string>
@@ -2429,12 +2387,8 @@
     <string name="file_manager_copy">复制</string>
     <string name="file_manager_cut">剪切</string>
     <string name="file_manager_paste">粘贴</string>
-    <string name="file_manager_delete">删除</string>
     <string name="file_manager_properties">属性</string>
-    <string name="file_manager_refresh">刷新</string>
     <string name="file_manager_sort_by">排序方式</string>
-    <string name="file_manager_sort_name">按名称</string>
-    <string name="file_manager_sort_size">按大小</string>
     <string name="file_manager_sort_date">按日期</string>
     <string name="file_manager_sort_type">按类型</string>
     <string name="file_manager_loading">正在加载文件列表...</string>
@@ -2449,18 +2403,6 @@
     <string name="file_manager_show_hidden">显示隐藏文件</string>
     <string name="file_manager_items_selected">已选择 %d 项</string>
     <string name="file_manager_clipboard_empty">剪贴板为空</string>
-    <string name="file_manager_create_new_file">创建新文件</string>
-    <string name="file_manager_file_name">文件名</string>
-    <string name="file_manager_create_file">创建文件</string>
-    <string name="file_manager_create_folder">创建文件夹</string>
-    <string name="file_manager_cancel">取消</string>
-    <string name="file_manager_hide_dot_files">隐藏.文件</string>
-    <string name="file_manager_show_dot_files">显示.文件</string>
-    <string name="file_manager_sort">排序</string>
-    <string name="file_manager_sort_by_modified">按修改时间</string>
-    <string name="file_manager_new">新建</string>
-    <string name="file_manager_return">返回</string>
-    <string name="file_manager_bind_current_folder">绑定当前文件夹</string>
 
     <!-- File Operations -->
     <string name="file_op_copy_success">复制成功</string>
@@ -3335,80 +3277,12 @@
     <string name="workspace_error_fetch_suggestions">系统错误，请检查工作区配置</string>
 
     <!-- Workspace Project Types (项目模板) -->
-    <string name="workspace_project_blank_title">空白工作区</string>
-    <string name="workspace_project_blank_description">这是一个空白工作区，只包含基础目录结构。你可以编辑 .operit/config.json 来配置项目类型、服务器和命令，例如：server.enabled、preview.type、commands 等。</string>
-    <string name="workspace_project_web_title">Web 项目</string>
-    <string name="workspace_project_web_description">HTML/CSS/JavaScript 网页开发，本地服务器已启用</string>
-    <string name="workspace_project_node_title">Node.js 项目</string>
-    <string name="workspace_project_node_description">使用 npm 管理依赖，适用于后端开发和构建工具</string>
-    <string name="workspace_project_typescript_title">TypeScript 项目</string>
-    <string name="workspace_project_typescript_description">使用 pnpm 和 TypeScript，提供类型安全和实时编译</string>
-    <string name="workspace_project_python_title">Python 项目</string>
-    <string name="workspace_project_python_description">支持虚拟环境和 pip 包管理，适用于数据分析和开发</string>
-    <string name="workspace_project_java_title">Java 项目</string>
-    <string name="workspace_project_java_description">标准 Gradle 项目结构，支持构建、测试和打包</string>
-    <string name="workspace_project_go_title">Go 项目</string>
-    <string name="workspace_project_go_description">高性能并发编程，使用 Go Modules 管理依赖</string>
-    <string name="workspace_project_office_title">办公文档</string>
-    <string name="workspace_project_office_description">用于文档编辑、文件处理和通用办公任务</string>
-    <string name="workspace_project_android_title">Android 项目</string>
-    <string name="workspace_project_android_description">适用于 Android 工程开发，提供 Gradle 常用任务快捷按钮</string>
-    <string name="workspace_project_flutter_title">Flutter 项目</string>
-    <string name="workspace_project_flutter_description">Flutter 跨平台应用模板，包含 Android、iOS、Web 和桌面端基础结构</string>
 
     <!-- Workspace UI -->
-    <string name="workspace_preview">预览</string>
-    <string name="workspace_close_menu">关闭菜单</string>
-    <string name="workspace_open_menu">打开菜单</string>
     <string name="workspace_unsaved">未保存</string>
-    <string name="workspace_close">关闭</string>
-    <string name="workspace_close_preview">关闭预览</string>
-    <string name="workspace_project_suffix">项目</string>
-    <string name="workspace_click_buttons_below">点击下方按钮执行命令</string>
-    <string name="workspace_no_commands_configured">暂无配置命令\n\n可以在 .operit/config.json 中添加命令按钮配置</string>
-    <string name="workspace_path_label">工作区路径</string>
-    <string name="workspace_rename_action">重命名工作区</string>
-    <string name="workspace_rename_title">重命名工作区</string>
-    <string name="workspace_rename_hint">会同步修改当前聊天标题和工作区文件夹名称，新名称在应用工作区内必须唯一。</string>
-    <string name="workspace_rename_name_empty">名称不能为空</string>
-    <string name="workspace_rename_name_invalid">名称不能包含 / 或 \\，也不能是 . 或 ..</string>
-    <string name="workspace_rename_name_exists">该工作区名称已存在，请换一个</string>
-    <string name="workspace_rename_only_managed_supported">当前只支持重命名应用内部创建的工作区</string>
-    <string name="workspace_rename_chat_missing">当前聊天不存在，无法重命名工作区</string>
-    <string name="workspace_rename_failed">重命名工作区失败</string>
-    <string name="workspace_rename_success">工作区已重命名为 %1$s</string>
-    <string name="workspace_rename_save_first">请先保存当前已修改的文件，再重命名工作区</string>
 
     <!-- Workspace Commands (命令标签) -->
-    <string name="workspace_preview_button_label_browser">浏览器预览</string>
-    <string name="workspace_cmd_python_venv_create">创建虚拟环境</string>
-    <string name="workspace_cmd_python_venv_activate">激活虚拟环境</string>
-    <string name="workspace_cmd_python_pip_install">安装依赖</string>
-    <string name="workspace_cmd_python_pip_list">查看已安装包</string>
-    <string name="workspace_cmd_python_run">运行 main.py</string>
-    <string name="workspace_cmd_java_gradle_init">初始化 Gradle Wrapper</string>
-    <string name="workspace_cmd_java_gradle_build">构建项目</string>
-    <string name="workspace_cmd_java_gradle_run">运行程序</string>
-    <string name="workspace_cmd_java_gradle_test">运行测试</string>
-    <string name="workspace_cmd_java_gradle_jar">打包 JAR</string>
-    <string name="workspace_cmd_java_gradle_clean">清理构建</string>
-    <string name="workspace_cmd_java_gradle_tasks">查看所有任务</string>
-    <string name="workspace_cmd_android_setup_env">初始化环境</string>
     <string name="workspace_cmd_android_gradle_tasks">初始化 Gradle</string>
-    <string name="workspace_cmd_android_assemble_debug">构建 Debug APK</string>
-    <string name="workspace_cmd_android_assemble_release">构建 Release APK</string>
-    <string name="workspace_cmd_android_install_debug">安装 Debug APK</string>
-    <string name="workspace_cmd_android_share_release_apk">分享 Release APK</string>
-    <string name="workspace_cmd_android_lint">运行 Lint</string>
-    <string name="workspace_cmd_android_test">运行测试</string>
-    <string name="workspace_cmd_flutter_setup_env">初始化环境</string>
-    <string name="workspace_cmd_flutter_doctor">检查 Flutter 环境</string>
-    <string name="workspace_cmd_flutter_pub_get">获取依赖</string>
-    <string name="workspace_cmd_flutter_run_web">启动 Web 预览</string>
-    <string name="workspace_cmd_flutter_analyze">静态检查</string>
-    <string name="workspace_cmd_flutter_test">运行测试</string>
-    <string name="workspace_cmd_flutter_build_apk">构建 APK</string>
-    <string name="workspace_cmd_flutter_build_web">构建 Web</string>
 
     <string name="chat_added_files_count">已添加 %1$d 个文件</string>
     <string name="chat_process_shared_files_failed">处理分享文件失败: %1$s</string>
@@ -3445,23 +3319,8 @@
     <string name="chat_prepare_shared_target_failed">准备附件目标对话失败</string>
     <string name="chat_please_create_new_chat">请新建对话</string>
     <string name="chat_processing_shared_files">正在处理分享文件...</string>
-    <string name="chat_start_workspace_server_failed">启动工作区服务失败</string>
-    <string name="workspace_opening">正在打开工作区...</string>
-    <string name="workspace_opening_hint">正在启动本地预览服务，请稍候</string>
-    <string name="chat_update_workspace_server_failed">更新Web工作空间失败: %1$s</string>
-    <string name="chat_stop_workspace_server_failed">停止Web工作空间失败: %1$s</string>
-    <string name="chat_terminal_requires_android_8">终端功能需要 Android 8.0 或更高版本</string>
     <string name="chat_create_dedicated_terminal_session_failed">无法创建独立终端会话</string>
     <string name="chat_create_workspace_terminal_session_failed">无法创建工作区终端会话</string>
-    <string name="chat_execute_command_failed">命令执行失败: %1$s</string>
-    <string name="workspace_command_already_running">已有工作区命令正在运行</string>
-    <string name="workspace_command_running">命令运行中</string>
-    <string name="workspace_command_cancelling">正在取消命令...</string>
-    <string name="workspace_command_finished">执行完成</string>
-    <string name="workspace_command_waiting_output">正在等待命令输出...</string>
-    <string name="workspace_command_no_output">命令没有输出</string>
-    <string name="workspace_command_hide">隐藏</string>
-    <string name="chat_start_ai_computer_failed">启动AI电脑失败: %1$s</string>
     <string name="chat_ai_computer_closed_due_to_workspace">AI电脑已关闭（由于打开工作区）</string>
     <string name="thinking_mode">思考模式</string>
     <string name="thinking_mode_desc">目前可为 Gemini、Qwen3、Claude、豆包、NVIDIA 和硅基流动启用内置思考功能。</string>
@@ -4497,17 +4356,9 @@
     <string name="settings_saved_message">设置已保存</string>
 
     <string name="settings_section_account">账号</string>
-    <string name="github_account_not_logged_in">未登录</string>
     <string name="github_account_login_desc">使用 GitHub 登录以使用 MCP 市场发布/管理等功能</string>
     <string name="github_account_logout_desc">退出当前 GitHub 登录状态</string>
 
-    <string name="github_account_info_title">账号信息</string>
-    <string name="github_account_info_id">ID</string>
-    <string name="github_account_info_public_repos">公开仓库</string>
-    <string name="github_account_info_followers">粉丝</string>
-    <string name="github_account_info_following">关注</string>
-    <string name="github_account_info_not_available">登录后可查看账号信息</string>
-    <string name="github_account_not_logged_in_desc">请先登录 GitHub 账号</string>
     
     <!-- 角色卡对话框 -->
     <string name="character_card_description">描述</string>
@@ -4836,9 +4687,6 @@
     <string name="author_colon">作者:</string>
     <string name="share_colon">分享:</string>
     <string name="downloading_progress">下载中 %1$s</string>
-    <string name="download_file_description">正在下载文件...</string>
-    <string name="download_complete">下载完成: %1$s</string>
-    <string name="download_incomplete">下载未完成: %1$s</string>
     <string name="extracting_progress">解压中...</string>
     <string name="installing_progress">安装中...</string>
     <string name="after_logging_in_you_can">登录 GitHub 账户后，您可以：</string>
@@ -5899,18 +5747,7 @@
     <string name="select_file_to_reference">选择要引用的文件</string>
     <string name="workspace_directory_invalid">工作区目录不存在或无效</string>
     <string name="chat_not_bound_to_workspace">当前对话未绑定工作区</string>
-    <string name="file_browser">文件浏览器</string>
-    <string name="unbind_workspace_title">解绑工作区</string>
     <string name="unbind">解绑</string>
-    <string name="unbind_workspace_confirm">确定要解绑当前聊天的工作区吗？解绑后将无法访问工作区文件和上下文信息。</string>
-    <string name="save_changes_question">保存更改？</string>
-    <string name="file_modified_save_prompt">文件 \'%1$s\' 已修改，是否保存更改？</string>
-    <string name="dont_save">不保存</string>
-    <string name="format_code">格式化代码</string>
-    <string name="create_default_workspace">创建默认</string>
-    <string name="create_new_workspace_in_app">在应用内创建新工作区</string>
-    <string name="select_existing_workspace">选择现有</string>
-    <string name="select_folder_from_device">从设备中选择一个文件夹</string>
     
     <!-- Global Display Settings -->
     <string name="global_display_settings_description">这些设置控制全局显示行为，独立于角色卡和主题配置。</string>
@@ -8086,7 +7923,6 @@
     <string name="message_image_capture_failed">图片捕获失败: %1$s</string>
 
     <!-- WorkspaceConfig -->
-    <string name="workspace_browser_preview">浏览器预览</string>
 
     <!-- PerformEdit -->
     <string name="perform_edit_edittext_empty">EditText不能为空</string>
