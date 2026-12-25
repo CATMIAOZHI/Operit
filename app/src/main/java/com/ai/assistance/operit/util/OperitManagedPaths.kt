@@ -5,11 +5,11 @@ import android.os.Environment
 import java.io.File
 
 /**
- * Central path layer for Operit-managed user content (Skills, MCP, workflows).
+ * Central path layer for Operit-managed user content (Skills, MCP).
  *
  * Phase 1 of the storage migration introduces this class as the single source of truth for the
  * three content roots. It is purely additive: existing call sites in [SkillManager],
- * [WorkflowRepository], [MCPLocalServer] and [MCPRepository] still resolve the legacy
+ * [MCPLocalServer] and [MCPRepository] still resolve the legacy
  * `Download/Operit/...` paths themselves, and their behavior is unchanged. Later phases will
  * retarget those call sites at the internal roots declared here.
  *
@@ -19,7 +19,7 @@ import java.io.File
  * - The public `Download/Operit` tree is an optional, read-only compatibility source whose
  *   existence must never be recreated by the act of probing it. Legacy accessors therefore
  *   return [File] handles without calling [File.mkdirs].
- * - Runtime state (MCP server status, workflow execution logs) lives under
+ * - Runtime state (MCP server status) lives under
  *   [Context.noBackupFilesDir] so that raw-snapshot restore does not roll back a half-finished
  *   storage migration, mirroring [com.ai.assistance.operit.data.backup.MigrationStateStore].
  */
@@ -51,10 +51,6 @@ class OperitManagedPaths(context: Context) {
     val internalMcpPackages: File
         get() = ensureDir(File(internalMcpRoot, MCP_PACKAGES_DIR_NAME))
 
-    /** `filesDir/operit/workflows/definitions`. */
-    val internalWorkflows: File
-        get() = ensureDir(File(internalRoot, "$WORKFLOWS_DIR_NAME/$WORKFLOW_DEFINITIONS_DIR_NAME"))
-
     // ------------------------------------------------------------------
     // Runtime state (noBackupFilesDir). Excluded from raw snapshots so that
     // a snapshot restore cannot re-enter or revert a storage migration.
@@ -66,10 +62,6 @@ class OperitManagedPaths(context: Context) {
     /** `noBackupFilesDir/operit/mcp/server_status.json`. Regenerable runtime cache. */
     val internalMcpStatus: File
         get() = File(ensureDir(File(noBackupRoot, MCP_DIR_NAME)), MCP_STATUS_FILE_NAME)
-
-    /** `noBackupFilesDir/operit/workflows/execution_logs`. */
-    val internalWorkflowLogs: File
-        get() = ensureDir(File(noBackupRoot, "$WORKFLOWS_DIR_NAME/$WORKFLOW_LOGS_DIR_NAME"))
 
     // ------------------------------------------------------------------
     // Legacy compatibility sources (Download/Operit).
@@ -93,13 +85,6 @@ class OperitManagedPaths(context: Context) {
     /** `Download/Operit/mcp_plugins` (matches `OperitPaths.mcpPluginsDir`). Non-creating. */
     val legacyMcp: File
         get() = File(legacyRoot, LEGACY_MCP_PLUGINS_DIR_NAME)
-
-    /**
-     * `Download/Operit/workflow` (singular — matches `WorkflowRepository.WORKFLOW_DIR`).
-     * Non-creating.
-     */
-    val legacyWorkflows: File
-        get() = File(legacyRoot, LEGACY_WORKFLOW_DIR_NAME)
 
     /**
      * Returns [legacyRoot] only when it already exists as a directory, else null. Use this for
@@ -127,17 +112,12 @@ class OperitManagedPaths(context: Context) {
         private const val MCP_CONFIG_FILE_NAME = "mcp_config.json"
         private const val MCP_PACKAGES_DIR_NAME = "packages"
         private const val MCP_STATUS_FILE_NAME = "server_status.json"
-        private const val WORKFLOWS_DIR_NAME = "workflows"
-        private const val WORKFLOW_DEFINITIONS_DIR_NAME = "definitions"
-        private const val WORKFLOW_LOGS_DIR_NAME = "execution_logs"
 
         // Legacy directory names must exactly match the historical hardcodes:
         //   SkillManager     -> Download/Operit/skills
         //   OperitPaths       -> Download/Operit/mcp_plugins
-        //   WorkflowRepository -> Download/Operit/workflow   (singular)
         const val LEGACY_OPERIT_DIR_NAME = "Operit"
         const val LEGACY_SKILLS_DIR_NAME = "skills"
         const val LEGACY_MCP_PLUGINS_DIR_NAME = "mcp_plugins"
-        const val LEGACY_WORKFLOW_DIR_NAME = "workflow"
     }
 }

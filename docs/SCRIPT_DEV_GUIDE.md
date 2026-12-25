@@ -513,7 +513,6 @@ METADATA
 -   `Search`
 -   `System`
 -   `Utility`
--   `Workflow`
 -   `Other`（系统默认兜底分类）
 
 ### 3.3. 使用内置工具 (Tools)

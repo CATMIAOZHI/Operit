@@ -604,7 +604,7 @@ dependencies {
     // Tasker Plugin Library
     implementation("com.joaomgcd:taskerpluginlibrary:0.4.10")
     
-    // WorkManager for scheduled workflows
+    // WorkManager for scheduled background work
     implementation(libs.work.runtime.ktx)
 
     // Network dependencies
@@ -756,7 +756,7 @@ val verifySherpaRuntime by tasks.registering {
 }
 tasks.named("preBuild") { dependsOn(verifySherpaRuntime) }
 
-// The workflow receiver security test validates dependency-contributed Tasker components in the
+// TaskerManifestTest checks which components the Tasker library contributes to the
 // actual merged manifest, so keep that artifact fresh whenever the debug JVM suite runs.
 tasks.matching { it.name == "testDebugUnitTest" }.configureEach {
     dependsOn("processDebugMainManifest")

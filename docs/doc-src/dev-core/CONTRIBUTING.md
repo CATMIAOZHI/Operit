@@ -4,7 +4,7 @@
 
 ## 贡献类型
 
-- Android 应用、工具调用、工作流、数据和 UI：主要位于 `app/`
+- Android 应用、工具调用、数据和 UI：主要位于 `app/`
 - WebChat：位于 `web-chat/`，构建结果会同步到 Android assets
 - 脚本、Skill、Plugin、MCP 和示例包：位于 `examples/`，格式说明见 [ToolPkg 指南](../../TOOLPKG_FORMAT_GUIDE.md)
 - 文档和协作资料：位于 `docs/`

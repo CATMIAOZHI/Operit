@@ -113,7 +113,6 @@
     <string name="chathistory_internal_storage">Memorie internă</string>
     <string name="chathistory_external_storage">Stocare externă</string>
 
-    <string name="nav_workflow">Flux de lucru</string>
     <string name="nav_group_ai_features">AI Funcții</string>
     <string name="nav_group_tools">Instrumente</string>
     <string name="nav_group_plugins">Plugin</string>
@@ -124,97 +123,6 @@
     <string name="desktop_pet_start">Pornește animalul de companie de pe birou</string>
 
     <!-- 工作流相关 -->
-    <string name="workflow_list_title">Lista fluxurilor de lucru</string>
-    <string name="workflow_create">Crearea unui flux de lucru</string>
-    <string name="workflow_name">Denumirea fluxului de lucru</string>
-    <string name="workflow_description">Descriere</string>
-    <string name="workflow_nodes">nod</string>
-    <string name="workflow_trigger">Declanșarea execuției</string>
-    <string name="workflow_delete">Ștergere flux de lucru</string>
-    <string name="workflow_empty_state">Nu există încă un flux de lucru; faceți clic în colțul din dreapta sus pentru a crea unul</string>
-    <string name="workflow_nodes_empty">Nu există noduri momentan</string>
-    <string name="workflow_nodes_empty_hint_add">Faceți clic în colțul din dreapta sus + Butonul „Adăugare nod”</string>
-    <string name="workflow_create_connection">Crearea conexiunii</string>
-    <string name="workflow_delete_connection">Șterge legătura</string>
-    <string name="workflow_select_target_node">Selectați nodul țintă</string>
-    <string name="workflow_manage_connections">Gestionarea conexiunilor</string>
-    <string name="workflow_existing_connections">Există deja o conexiune</string>
-    <string name="workflow_close">Închide</string>
-    <string name="workflow_action_trigger">Declanșarea fluxului de lucru</string>
-    <string name="workflow_action_add_node">Adăugare nod</string>
-    <string name="workflow_action_edit_workflow">Fluxul de lucru de editare</string>
-    <string name="workflow_open_action_menu">Deschide meniul de operațiuni</string>
-    <string name="workflow_action_edit_node">Editare nod</string>
-    <string name="workflow_action_delete_node">Ștergerea unui nod</string>
-    <string name="workflow_source_node_format">Nodul sursă: %1$s</string>
-    <string name="workflow_no_connectable_nodes">Nu există noduri la care să se poată conecta</string>
-    <string name="workflow_connection_condition_arrow_format">→ %1$s</string>
-    <string name="workflow_edit_connection_condition">Editare</string>
-    <string name="workflow_edit_connection_condition_title">Condiții de conectare la redacție</string>
-    <string name="workflow_connection_condition_default_true">true(Implicit)</string>
-    <string name="workflow_connection_condition_default_none">Fără condiții</string>
-    <string name="workflow_connection_condition_regex_format">Expresie regulată: %1$s</string>
-    <string name="workflow_connection_condition_default_true_branch">Implicit(true ramificație)</string>
-    <string name="workflow_connection_condition_default_no_condition">Implicit(Fără condiții)</string>
-    <string name="workflow_connection_condition_false_branch">false ramificație</string>
-    <string name="workflow_connection_condition_custom">Personalizare(Expresie regulată/Text)</string>
-    <string name="workflow_schedule_dialog_title">Configurare programată</string>
-    <string name="workflow_schedule_type_label">Tipuri de temporizare</string>
-    <string name="workflow_schedule_type_interval">Interval fix</string>
-    <string name="workflow_schedule_type_specific_time">La o anumită oră</string>
-    <string name="workflow_schedule_type_cron">CronExpresie</string>
-    <string name="workflow_interval_unit_minutes">minute</string>
-    <string name="workflow_interval_unit_hours">oră</string>
-    <string name="workflow_interval_unit_days">Cerul</string>
-    <string name="workflow_interval_config_title">Configurare la intervale fixe</string>
-    <string name="workflow_interval_value_label">interval</string>
-    <string name="workflow_interval_unit_label">Unitate</string>
-    <string name="workflow_schedule_min_interval_hint">Atenție:WorkManager Intervalul minim este de 15 minute</string>
-    <string name="workflow_specific_time_config_title">Configurare pentru un interval de timp specific</string>
-    <string name="workflow_date_label">Data</string>
-    <string name="workflow_time_label">Ora</string>
-    <string name="workflow_select_date">Alegeți data</string>
-    <string name="workflow_select_time">Alegeți ora</string>
-    <string name="workflow_schedule_execute_time_format">Durata de execuție:%1$s</string>
-    <string name="workflow_cron_config_title">Cron Configurarea expresiilor</string>
-    <string name="workflow_select_preset_template">Alegeți un șablon prestabilit</string>
-    <string name="workflow_preset_template_label">Șabloane prestabilite</string>
-    <string name="workflow_cron_expression_label">Cron Expresie</string>
-    <string name="workflow_cron_expression_placeholder">0 0 * * *</string>
-    <string name="workflow_cron_format_help">Format: minute, ore, zile, luni, săptămâni\nSuportă: valori fixe,*,*/N</string>
-    <string name="workflow_common_settings_title">Setări generale</string>
-    <string name="workflow_repeat_label">Executare repetată</string>
-    <string name="workflow_schedule_enabled_label">Activare programare</string>
-    <string name="workflow_cron_preset_daily_midnight">În fiecare noapte, la miezul nopții</string>
-    <string name="workflow_cron_preset_daily_9am">În fiecare dimineață9punct</string>
-    <string name="workflow_cron_preset_daily_noon">În fiecare zi, la prânz12punct</string>
-    <string name="workflow_cron_preset_daily_6pm">În fiecare după-amiază6punct</string>
-    <string name="workflow_cron_preset_every_2_hours">În fiecare2oră</string>
-    <string name="workflow_cron_preset_every_6_hours">În fiecare6oră</string>
-    <string name="workflow_cron_preset_every_15_minutes">În fiecare15minute</string>
-    <string name="workflow_cron_preset_every_30_minutes">În fiecare30minute</string>
-    <string name="workflow_cron_preset_every_monday_midnight">În fiecare luni, la miezul nopții</string>
-    <string name="workflow_cron_preset_workday_9am">Dimineața, în zilele lucrătoare9punct</string>
-    <string name="workflow_node_label_trigger">Declanșare</string>
-    <string name="workflow_node_label_execute">Executare</string>
-    <string name="workflow_node_label_condition">Condiții</string>
-    <string name="workflow_node_label_logic">Logică</string>
-    <string name="workflow_node_label_extract">Operație</string>
-    <string name="workflow_node_label_unknown">Necunoscut</string>
-    <string name="workflow_node_skipped">Sari peste</string>
-    <string name="workflow_not_found">Fluxul de lucru nu există</string>
-    <string name="workflow_confirm_delete_title">Confirmă ștergerea</string>
-    <string name="workflow_confirm_delete_workflow_message">Sunteți sigur că doriți să ștergeți fluxul de lucru „%1$s" ? Această operațiune nu poate fi anulată.</string>
-    <string name="workflow_confirm_delete_node_message">Sunteți sigur că doriți să ștergeți nodul „%1$s" nu-i așa?</string>
-    <string name="workflow_execution_result_title">Rezultatul executării</string>
-    <string name="workflow_view_logs">Vizualizează jurnalul</string>
-    <string name="workflow_execution_log_title">Ultimul jurnal de execuție</string>
-    <string name="workflow_execution_log_node_title">Jurnalul nodului:%1$s</string>
-    <string name="workflow_execution_log_empty">Nu există jurnale de execuție</string>
-    <string name="workflow_execution_log_empty_for_node">Acest nod nu are încă jurnale de execuție:%1$s</string>
-    <string name="workflow_edit_dialog_title">Fluxul de lucru de editare</string>
-    <string name="workflow_enabled_label">Activarea fluxului de lucru</string>
-    <string name="workflow_disabled">A fost dezactivat</string>
 
     <string name="memory_analysis_question">Întrebare:</string>
     <string name="memory_analysis_solution">Soluție:</string>
@@ -227,98 +135,18 @@
     <string name="url_tab_help">Ajutor</string>
     <string name="url_tab_explore">Explorare</string>
     <string name="url_tab_create">Creare</string>
-    <string name="workflow_node_dialog_title_add">Adăugare nod</string>
-    <string name="workflow_node_dialog_title_edit">Editare nod</string>
-    <string name="workflow_node_type_label">Tipuri de noduri</string>
-    <string name="workflow_node_name_label">Numele nodului (dacă se lasă necompletat, se generează automat)</string>
-    <string name="workflow_node_description_label">Descriere (opțional)</string>
-    <string name="workflow_node_type_trigger">Nod de declanșare</string>
-    <string name="workflow_node_type_execute">Nod de execuție</string>
-    <string name="workflow_node_type_condition">Nod condițional</string>
-    <string name="workflow_node_type_logic">Nod logic</string>
-    <string name="workflow_node_type_extract">Nod de calcul</string>
-    <string name="workflow_trigger_type_label">Tipul de declanșare</string>
-    <string name="workflow_trigger_type_manual">Declanșare manuală</string>
-    <string name="workflow_trigger_type_schedule">Declanșare programată</string>
-    <string name="workflow_trigger_type_tasker">Tasker Declanșare</string>
-    <string name="workflow_trigger_type_intent">Intent Declanșare</string>
-    <string name="workflow_trigger_type_speech">Declanșare vocală</string>
-    <string name="workflow_trigger_type_app_open">Deschide App Când se declanșează</string>
-    <string name="workflow_trigger_fallback">Declanșator</string>
     <string name="web_session_dialog_title_alert">Mesaj pe pagină</string>
     <string name="web_session_dialog_title_confirm">Confirmare pagină</string>
     <string name="web_session_dialog_title_prompt">Introducere pe pagină</string>
     <string name="web_session_dialog_empty_message">(Mesaj gol)</string>
 
-    <string name="workflow_execute_config_title">Configurare de execuție</string>
-    <string name="workflow_tool_name_label">Denumirea instrumentului</string>
-    <string name="workflow_tool_name_placeholder">De exemplu: execute_shell</string>
-    <string name="workflow_tool_params_title">Parametrii uneltelor</string>
-    <string name="workflow_param_name_label">Numele parametrului</string>
-    <string name="workflow_param_value_label">Valorile parametrilor</string>
-    <string name="workflow_add_param">Adăugare parametri</string>
-    <string name="workflow_delete_param">Ștergerea parametrilor</string>
 
-    <string name="workflow_condition_config_title">Configurarea condițiilor</string>
-    <string name="workflow_operator_label">Operator</string>
-    <string name="workflow_left_value_label">Valoarea din stânga</string>
-    <string name="workflow_right_value_label">valoare dreaptă</string>
-    <string name="workflow_condition_contains">Include</string>
-    <string name="workflow_condition_not_contains">Nu include</string>
 
-    <string name="workflow_logic_config_title">Configurare logică</string>
-    <string name="workflow_logic_operator_label">Operații logice</string>
 
-    <string name="workflow_extract_config_title">Configurația operațiunilor</string>
-    <string name="workflow_mode_label">Modul</string>
-    <string name="workflow_extract_mode_regex">Expresie regulată</string>
-    <string name="workflow_extract_mode_sub">Extras</string>
-    <string name="workflow_extract_mode_concat">Îmbinare</string>
-    <string name="workflow_extract_mode_random_int">Număr aleatoriu</string>
-    <string name="workflow_extract_mode_random_string">Șiruri de caractere aleatorii</string>
-    <string name="workflow_regex_expression_label">Expresii regulate</string>
-    <string name="workflow_json_path_label">JSON Cale</string>
-    <string name="workflow_group_index_label">Număr de grup</string>
-    <string name="workflow_default_value_label">Valoarea implicită</string>
-    <string name="workflow_start_index_label">Indice inițial</string>
-    <string name="workflow_length_label">Lungime (-1 (până la final)</string>
-    <string name="workflow_source_label">Sursă</string>
-    <string name="workflow_concat_item_label">Element de îmbinare</string>
-    <string name="workflow_add_concat_item">Adăugare element de îmbinare</string>
-    <string name="workflow_delete_concat_item">Ștergere element de îmbinare</string>
-    <string name="workflow_use_fixed_value">Utilizarea valorilor fixe</string>
-    <string name="workflow_use_random_value">Utilizarea valorilor aleatorii</string>
-    <string name="workflow_fixed_integer_label">Număr întreg fix</string>
-    <string name="workflow_min_value_label">Valoarea minimă</string>
-    <string name="workflow_max_value_label">Valoarea maximă</string>
-    <string name="workflow_fixed_string_label">Șir fix</string>
-    <string name="workflow_string_length_label">Lungime</string>
-    <string name="workflow_charset_label">Set de caractere</string>
 
-    <string name="workflow_configure_schedule_trigger">Configurarea declanșării programate</string>
-    <string name="workflow_schedule_configured">Temporizatorul a fost configurat</string>
-    <string name="workflow_trigger_config_title">Configurarea declanșării</string>
-    <string name="workflow_trigger_config_json_label">Configurarea declanșării (JSON)</string>
-    <string name="workflow_trigger_config_json_placeholder">{"key": "value"}</string>
-    <string name="workflow_speech_trigger_help">Notă: Declanșarea vocală se bazează pe recunoașterea vocală în fundal (STT) evenimentul de text generat (partial/final) pentru a se potrivi pattern. Trebuie activată opțiunea „Monitorizare permanentă”, iar modul de recunoaștere la trezire trebuie setat la „STT”. Dacă în prezent se utilizează „activarea șabloanelor personalizate”, deoarece nu generează STT În cazul evenimentelor de text, acest declanșator nu se activează.</string>
-    <string name="workflow_app_open_trigger_help">Notă: Se declanșează numai la prima accesare a interfeței după pornirea la rece a aplicației, inclusiv atunci când aplicația este lansată prin apăsarea pictogramei sau prin redirecționare din afară. Trecerea obișnuită din fundal în prim-plan nu declanșează acest eveniment.</string>
 
-    <string name="workflow_select_predecessor_node">Selectarea nodului din față</string>
-    <string name="workflow_no_available_predecessor_nodes">Nu există noduri preliminare disponibile</string>
-    <string name="workflow_use_static_value">Utilizarea valorilor statice</string>
-    <string name="workflow_unknown_node">[Nod necunoscut]</string>
 
-    <string name="workflow_schema_required">Obligatoriu</string>
-    <string name="workflow_schema_optional">Opțional</string>
-    <string name="workflow_schema_default_format">, Implicit: %1$s</string>
-    <string name="workflow_schema_hint_format">%1$s(%2$s): %3$s%4$s</string>
 
-    <string name="workflow_example_format">De exemplu: %1$s</string>
-    <string name="workflow_default_execute_action">Efectuarea acțiunii</string>
-    <string name="workflow_node_default_name_condition">Evaluarea condițiilor</string>
-    <string name="workflow_node_default_name_logic">Raționament logic</string>
-    <string name="workflow_node_default_name_extract">Operație</string>
-    <string name="workflow_node_fallback">nod</string>
 
     <string name="error_title">Eroare</string>
 
@@ -341,7 +169,6 @@
 
     <!-- 助手配置界面 -->
     <string name="assistant_config_title">Configurarea asistentului</string>
-    <string name="operation_success">Operațiunea a reușit</string>
     <string name="error_occurred_simple">A apărut o eroare</string>
     <string name="function_config_title">Configurația funcțiilor</string>
     <string name="function_config_desc">Chat, Voce și Mini-aplicații vor selecta automat configurația cuvintelor-cheie corespunzătoare, în funcție de modul de utilizare</string>
@@ -928,12 +755,10 @@
     <string name="pkg_toolpkg_resources">Numărul de resurse:%1$d</string>
     <string name="pkg_toolpkg_wasm_modules">WASM Număr de module:%1$d</string>
     <string name="pkg_toolpkg_ui_modules">UI Număr de module:%1$d</string>
-    <string name="pkg_toolpkg_workflow_templates">Numărul de șabloane de flux de lucru:%1$d</string>
     <string name="pkg_toolpkg_workspace_templates">Numărul de șabloane din zona de lucru:%1$d</string>
     <string name="pkg_toolpkg_empty_subpackages">Acesta ToolPkg Nu s-au declarat subpachete</string>
     <string name="pkg_toolpkg_tool_count">Număr de unelte:%1$d</string>
     <string name="pkg_toolpkg_subpackage_toggle_failed">Eșec la activarea subpachetului. Vă rugăm să încercați din nou.</string>
-    <string name="pkg_toolpkg_registered_workflow_templates">Șabloane de flux de lucru</string>
     <string name="pkg_toolpkg_registered_workspace_templates">Șabloane pentru spațiul de lucru</string>
     <string name="pkg_plugin_config_open_action">Deschide configurația</string>
     <string name="automation_json_only">Se acceptă doarJSONDocument</string>
@@ -3224,7 +3049,6 @@
     <string name="add_custom_ai_style">Adăugare personalizatăAIStil</string>
     <string name="add_custom_tag">Adăugare etichete personalizate</string>
     <string name="enter_tag_name">Introduceți numele etichetei (maxim10(caractere)</string>
-    <string name="add_action">Adăugare</string>
     <string name="confirm_action">Confirmare</string>
     <string name="profile_config_title">Configurați „%s»</string>
     <string name="editing_profile_id">Se editează configurațiaID: %s</string>
@@ -4116,44 +3940,7 @@
 
 
     <!-- 工作流执行状态 -->
-    <string name="workflow_execution_running">Se execută…</string>
-    <string name="workflow_execution_success">Execuție reușită</string>
-    <string name="workflow_execution_failed">Execuție eșuată</string>
-    <string name="workflow_node_pending">În așteptare</string>
-    <string name="workflow_node_running">În curs de execuție</string>
-    <string name="workflow_node_success">Succes</string>
-    <string name="workflow_node_failed">Eșec</string>
-    <string name="workflow_create_blank">Creează un document gol</string>
-    <string name="workflow_create_from_template">Creare nouă din șablon</string>
-    <string name="workflow_delete_selected_with_count">Șterge selecția (%1$d)</string>
-    <string name="workflow_selected_count">A fost selectat %1$d Un flux de lucru</string>
-    <string name="workflow_confirm_delete_selected_workflows_message">Sunteți sigur că doriți să ștergeți elementele selectate? %1$d Un flux de lucru? Această operațiune nu poate fi anulată.</string>
-    <string name="workflow_start_creation">Începeți să creați un flux de lucru</string>
-    <string name="workflow_automation_desc">Automatizați-vă fluxurile de lucru</string>
-    <string name="workflow_new">Creare flux de lucru nou</string>
-    <string name="workflow_select_template_type">Alegeți tipul de șablon</string>
-    <string name="workflow_template_intent_chat_broadcast_title">IntentȘablon de transmitere a dialogului</string>
-    <string name="workflow_template_intent_chat_broadcast_desc">IntentDeclanșare -&gt; Fereastra plutitoare de dialog -&gt; Închide -&gt; Transmisie de retur radioAIRezultate</string>
-    <string name="workflow_template_chat_title">Șabloane de dialog</string>
-    <string name="workflow_template_chat_desc">Activare fereastră flotantă -&gt; Crearea unei conversații -&gt; Trimite mesaj</string>
-    <string name="workflow_template_condition_title">Evaluare (comparare condițională)</string>
-    <string name="workflow_template_condition_desc">Accesați pagina web -&gt; Evaluarea cuvintelor-cheie -&gt; Urmărirea ramificațiilor</string>
-    <string name="workflow_template_logic_and_title">Logică (AND)</string>
-    <string name="workflow_template_logic_and_desc">Conținutul paginii web -&gt; CondițiiA/B -&gt; AND -&gt; ramificație</string>
-    <string name="workflow_template_logic_or_title">Logică (OR)</string>
-    <string name="workflow_template_logic_or_desc">Conținutul paginii web -&gt; CondițiiA/B -&gt; OR -&gt; ramificație</string>
-    <string name="workflow_template_extract_title">Operație (Operator)</string>
-    <string name="workflow_template_extract_desc">Operație visit_key -&gt; Link către rezultatele căutării</string>
-    <string name="workflow_template_error_branch_title">Ramificația eșuată (On Error)</string>
-    <string name="workflow_template_error_branch_desc">Eroare la nodul principal -&gt; Ramificație pentru gestionarea erorilor; Succes -&gt; Ramificație normală</string>
-    <string name="workflow_template_speech_trigger_title">Declanșare vocală</string>
-    <string name="workflow_template_speech_trigger_desc">Regula de potrivire pentru recunoașterea vocală -&gt; Efectuarea acțiunii</string>
-    <string name="workflow_template_toolpkg_section">Șabloane de pluginuri</string>
-    <string name="workflow_action_create">Creare</string>
     <string name="time_just_now">Chiar acum</string>
-    <string name="time_minutes_ago">%1$d Acum câteva minute</string>
-    <string name="time_hours_ago">%1$d Acum câteva ore</string>
-    <string name="time_days_ago">%1$d acum câteva zile</string>
 
     <!-- 默认助手设置引导 -->
     <string name="default_assistant_guide_title">Setarea asistentului vocal implicit</string>
@@ -4907,16 +4694,6 @@
     <string name="toolreg_missing_required_param">Lipsesc parametrii necesari: %1$s</string>
     <string name="toolreg_tasker_event_triggered_result">A fost declanșatTaskerEveniment: %1$s</string>
     <string name="toolreg_failed_trigger_tasker_event">DeclanșareTaskerEșecul evenimentului: %1$s</string>
-    <string name="toolreg_get_all_workflows_desc">Afișează lista completă a fluxurilor de lucru</string>
-    <string name="toolreg_create_workflow_desc">Crearea unui flux de lucru: %1$s</string>
-    <string name="toolreg_get_workflow_desc">Obțineți detalii despre fluxul de lucru: %1$s</string>
-    <string name="toolreg_update_workflow_with_name_desc">Actualizarea fluxului de lucru: %1$s (Noua denumire: %2$s)</string>
-    <string name="toolreg_update_workflow_desc">Actualizarea fluxului de lucru: %1$s</string>
-    <string name="toolreg_patch_workflow_desc">Fluxul de lucru pentru actualizarea diferențelor: %1$s</string>
-    <string name="toolreg_enable_workflow_desc">Activarea fluxului de lucru: %1$s</string>
-    <string name="toolreg_disable_workflow_desc">Dezactivarea fluxului de lucru: %1$s</string>
-    <string name="toolreg_delete_workflow_desc">Ștergere flux de lucru: %1$s</string>
-    <string name="toolreg_trigger_workflow_desc">Declanșarea fluxului de lucru: %1$s</string>
     <string name="toolreg_start_chat_service_desc">Activarea serviciului de conversație (fereastră plutitoare)</string>
     <string name="toolreg_stop_chat_service_desc">Oprirea serviciului de chat (fereastră plutitoare)</string>
     <string name="toolreg_create_new_chat_desc">Crearea unei noi conversații</string>
@@ -5434,7 +5211,6 @@
     <string name="file_manager_main_directory">Directorul principal</string>
     <string name="file_manager_search_failed">Căutarea a eșuat</string>
     <string name="file_manager_search_error">Eroare de căutare: %1$s</string>
-    <string name="workflow_node">nod</string>
     <string name="mcp_server">MCP server</string>
     <string name="mcp_install">Instalare</string>
     <string name="mcp_uninstall">Dezinstalare</string>
@@ -5560,86 +5336,6 @@
     <string name="shell_cmd_properties_desc">Afișează toate proprietățile sistemului</string>
 
     <!-- Workflow -->
-    <string name="workflow_load_failed">Eroare la încărcarea fluxului de lucru</string>
-    <string name="workflow_create_failed">Eșecul creării fluxului de lucru</string>
-    <string name="workflow_update_condition_failed">Eșecul actualizării condițiilor de conectare</string>
-    <string name="workflow_update_failed">Eșecul actualizării fluxului de lucru</string>
-    <string name="workflow_delete_failed">Eșecul ștergerii fluxului de lucru</string>
-    <string name="workflow_trigger_failed">Eșecul declanșării fluxului de lucru</string>
-    <string name="workflow_execute_failed">Execuție eșuată: %1$s</string>
-    <string name="workflow_add_node_failed">Eșec la adăugarea nodului</string>
-    <string name="workflow_delete_node_failed">Eșec la ștergerea nodului</string>
-    <string name="workflow_update_node_failed">Eșecul actualizării nodului</string>
-    <string name="workflow_connection_exists">Conexiunea există deja</string>
-    <string name="workflow_create_connection_failed">Eșec la crearea conexiunii</string>
-    <string name="workflow_delete_connection_failed">Eșec la ștergerea legăturii</string>
-    <string name="workflow_cannot_schedule">Nu se poate programa fluxul de lucru</string>
-    <string name="workflow_schedule_failed">Eșecul procesului de programare a fluxului de lucru</string>
-    <string name="workflow_cancel_schedule_failed">Eșecul anulării programării</string>
-    <string name="workflow_template_intent">IntentȘablon de transmitere a dialogului %1$s</string>
-    <string name="workflow_template_voice">Șabloane declanșate de voce %1$s</string>
-    <string name="workflow_template_failure">Șablon pentru ramuri eșuate %1$s</string>
-    <string name="workflow_template_chat">Șabloane de dialog %1$s</string>
-    <string name="workflow_template_judgment">Șablon de evaluare %1$s</string>
-    <string name="workflow_template_logic_and">LogicăANDȘablon %1$s</string>
-    <string name="workflow_template_logic_or">LogicăORȘablon %1$s</string>
-    <string name="workflow_template_calculate">Șabloane de calcul %1$s</string>
-    <string name="workflow_trigger_intent">IntentDeclanșare</string>
-    <string name="workflow_trigger_floating">Activare fereastră flotantă</string>
-    <string name="workflow_trigger_create_chat">Crearea unei conversații</string>
-    <string name="workflow_action_extract_message">ExtragereIntentȘtiri (message)</string>
-    <string name="workflow_action_send_intent">Trimite mesaj (de laIntent)</string>
-    <string name="workflow_action_stop_floating">Oprire fereastră flotantă</string>
-    <string name="workflow_action_broadcast_result">Trimitere feedback prin difuzareAIRezultate</string>
-    <string name="workflow_action_close_screens">Închide toate ecranele virtuale</string>
-    <string name="workflow_trigger_manual">Declanșare manuală</string>
-    <string name="workflow_action_visit_web">Accesați pagina web</string>
-    <string name="workflow_action_calculate_visit_key">Operație visit_key</string>
-    <string name="workflow_action_check_keyword">Pagina web conține cuvintele-cheie?</string>
-    <string name="workflow_action_open_first_link">Rezultat -&gt; Deschide pagina1un link</string>
-    <string name="workflow_action_visit_backup">Niciun rezultat -&gt; Accesați pagina de rezervă</string>
-    <string name="workflow_condition_a">CondițiiA: Include Example Domain</string>
-    <string name="workflow_condition_b">CondițiiB: Include More information</string>
-    <string name="workflow_action_logic_judgment">Raționament logic</string>
-    <string name="workflow_action_logic_true">Logica este adevărată -&gt; Deschide pagina1un link</string>
-    <string name="workflow_action_logic_false">Logica este falsă -&gt; Accesați pagina de rezervă</string>
-    <string name="workflow_action_calculate_fixed">Operații cu numere fixe</string>
-    <string name="workflow_action_calculate_random">Operații cu numere aleatorii</string>
-    <string name="workflow_action_calculate_fixed_string">Operații cu șiruri de caractere fixe</string>
-    <string name="workflow_action_calculate_random_string">Operații cu șiruri de caractere aleatorii</string>
-    <string name="workflow_action_calculate_concat">Operare, îmbinare</string>
-    <string name="workflow_action_calculate_substring">Operații, extragere</string>
-    <string name="workflow_condition_random">Condiții: Numere aleatorii &gt; 50</string>
-    <string name="workflow_action_show_result">Rezultatele afișate (Toast)</string>
-    <string name="workflow_action_main">Acțiune (vă rugăm să configurați)</string>
-    <string name="workflow_action_success_branch">Succes -&gt; Ramificație normală</string>
-    <string name="workflow_action_error_branch">Eșec -&gt; Ramificația de gestionare a erorilor</string>
-    <string name="workflow_trigger_voice">Declanșare vocală</string>
-    <string name="workflow_param_message_hello">Bună ziua</string>
-    <string name="workflow_action_start_chat">Activare fereastră flotantă</string>
-    <string name="workflow_action_create_chat">Crearea unei conversații</string>
-    <string name="workflow_action_extract_intent">ExtragereIntentȘtiri (message)</string>
-    <string name="workflow_action_stop_chat">Oprire fereastră flotantă</string>
-    <string name="workflow_action_send_broadcast">Trimitere feedback prin difuzareAIRezultate</string>
-    <string name="workflow_action_close_displays">Închide toate ecranele virtuale</string>
-    <string name="workflow_action_send">Trimite mesaj</string>
-    <string name="workflow_condition_check_keywords">Pagina web conține cuvintele-cheie?</string>
-    <string name="workflow_action_match_open_link">Rezultat -&gt; Deschide pagina1un link</string>
-    <string name="workflow_action_no_match_backup">Niciun rezultat -&gt; Accesați pagina de rezervă</string>
-    <string name="workflow_action_visit_open_first_link">Deschide pagina1un link</string>
-    <string name="workflow_error_execute_failed">Eșecul executării fluxului de lucru: %1$s</string>
-    <string name="workflow_error_update_failed">Eșecul actualizării fluxului de lucru</string>
-    <string name="workflow_error_delete_failed">Eșecul ștergerii fluxului de lucru</string>
-    <string name="workflow_error_trigger_failed">Eșecul declanșării fluxului de lucru</string>
-    <string name="workflow_error_add_node_failed">Eșec la adăugarea nodului</string>
-    <string name="workflow_error_delete_node_failed">Eșec la ștergerea nodului</string>
-    <string name="workflow_error_update_node_failed">Eșecul actualizării nodului</string>
-    <string name="workflow_error_connection_exists">Conexiunea există deja</string>
-    <string name="workflow_error_create_connection_failed">Eșec la crearea conexiunii</string>
-    <string name="workflow_error_delete_connection_failed">Eșec la ștergerea legăturii</string>
-    <string name="workflow_error_cannot_schedule">Nu se poate programa fluxul de lucru</string>
-    <string name="workflow_error_schedule_failed">Eșecul procesului de programare a fluxului de lucru</string>
-    <string name="workflow_error_cancel_schedule_failed">Eșecul anulării programării</string>
 
     <!-- Plan Execution Task (UI error messages shown to users) -->
     <string name="plan_error_graph_validation_failed">Eșecul verificării diagramei de execuție</string>
@@ -5856,38 +5552,6 @@
     <string name="phone_agent_executing">Operațiune în curs de execuție...</string>
 
     <!-- Workflow Executor -->
-    <string name="workflow_skip">Sari peste</string>
-    <string name="workflow_condition_type_mismatch">Incompatibilitate între tipurile de comparație:left=\'%1$s\', right=\'%2$s\'</string>
-    <string name="workflow_condition_not_met">Condiția nu este îndeplinită</string>
-    <string name="workflow_node_execute_exception">Anomalii la executarea nodului: %1$s</string>
-    <string name="workflow_non_execution_node">Nod neexecutiv</string>
-    <string name="workflow_node_no_action_type">nod %1$s Nu există nicio configurare actionType</string>
-    <string name="workflow_unknown_error">Eroare necunoscută</string>
-    <string name="workflow_in_list_type_mismatch">IN Tipurile de liste nu se potrivesc: conțin atât cifre, cât și caractere non-numerice right=\'%1$s\'</string>
-    <string name="workflow_log_start_execution">Începe executarea fluxului de lucru: %1$s (%2$s)</string>
-    <string name="workflow_log_no_trigger_node">Nodul de declanșare nu a fost activat în fluxul de lucru</string>
-    <string name="workflow_log_trigger_node_not_exist">Nodul de declanșare specificat nu există: %1$s</string>
-    <string name="workflow_log_scheduled_trigger">Declanșare programată: Se execută numai nodul de declanșare specificat %1$s</string>
-    <string name="workflow_log_manual_trigger">Declanșare manuală: Execută toate nodurile de tip declanșare manuală</string>
-    <string name="workflow_log_no_manual_trigger_node">Nu există noduri de declanșare de tipul celor declanșate manual</string>
-    <string name="workflow_log_will_execute_trigger_nodes">Se va executa %1$d un nod de declanșare: %2$s</string>
-    <string name="workflow_log_mark_trigger_node">Marcarea nodului de declanșare: %1$s (%2$s)</string>
-    <string name="workflow_log_circular_dependency">Fluxul de lucru prezintă dependențe ciclice și nu poate fi executat</string>
-    <string name="workflow_log_execution_complete">Executarea fluxului de lucru s-a încheiat: %1$s</string>
-    <string name="workflow_log_execution_exception">Anomalii în executarea fluxului de lucru</string>
-    <string name="workflow_log_node_already_executed">Nodul a fost executat, se sare peste el: %1$s</string>
-    <string name="workflow_log_node_not_exist">Nodul nu există: %1$s</string>
-    <string name="workflow_log_condition_not_met_skip">Condițiile nodului nu sunt îndeplinite; se omite execuția: %1$s (%2$s)</string>
-    <string name="workflow_log_execute_node">Nod de execuție: %1$s (%2$s)</string>
-    <string name="workflow_log_node_failed">Eșecul executării nodului: %1$s</string>
-    <string name="workflow_log_skip_non_execute_node">Sari peste nodurile care nu sunt de execuție: %1$s</string>
-    <string name="workflow_log_call_tool">Instrumente de apelare: %1$s, parametri: %2$d un</string>
-    <string name="workflow_log_node_success">Executarea nodului a reușit: %1$s, rezultatul: %2$s</string>
-    <string name="workflow_log_node_error">Eșecul executării nodului: %1$s, eroare: %2$s</string>
-    <string name="workflow_log_node_exception">Anomalii la executarea nodului: %1$s</string>
-    <string name="workflow_error_referenced_node_failed">Nod de referință %1$s Execuție eșuată</string>
-    <string name="workflow_error_referenced_node_not_completed">Nod de referință %1$s Execuția nu a fost încă finalizată</string>
-    <string name="workflow_error_fixed_value_must_be_int">Valoarea fixă trebuie să fie un număr întreg: \'%1$s\'</string>
 
     <!-- Skill Manager -->
     <string name="skill_error_cannot_read_file">Nu se poate citi fișierul: %1$s</string>
@@ -6150,7 +5814,6 @@
     <string name="avatar_reset">Resetare</string>
 
     <!-- WorkflowExecutor (新增) -->
-    <string name="workflow_node_execution_exception">Anomalii la executarea nodului: %1$s</string>
 
     <!-- MessageCoordinationDelegate (新增) -->
     <string name="chat_cannot_create_new">Nu se poate crea o conversație nouă. Vă rugăm să încercați din nou.</string>
@@ -6264,8 +5927,6 @@
     <string name="openai_image_omitted">Conținutul imaginii a fost omis; modelul actual nu acceptă procesarea imaginilor</string>
 
     <!-- WorkflowExecutor (新增) -->
-    <string name="workflow_non_execute_node">Nod neexecutiv</string>
-    <string name="workflow_node_no_action">Nodul nu este configurat actionType</string>
 
     <!-- StandardTerminalCommandExecutor -->
     <string name="terminal_error_missing_session_name">Lipsesc parametrii: session_name</string>
@@ -6476,9 +6137,6 @@
     <string name="markdown_import_from">De la Markdown Import</string>
 
     <!-- WorkflowRepository -->
-    <string name="workflow_not_exist">Fluxul de lucru nu există: %1$s</string>
-    <string name="workflow_disabled_message">Fluxul de lucru a fost dezactivat: %1$s</string>
-    <string name="workflow_execute_success">Flux de lucru \'%1$s\' Execuție reușită</string>
 
     <!-- StatefulPathFinder -->
     <string name="pathfinder_start_node_not_exist">Nodul inițial \'%1$s\' Nu există</string>
@@ -6808,13 +6466,6 @@
     <string name="max_concurrent_requests_desc">Dacă se depășește acest prag, se va intra în coada de așteptare. Completați 0 Sau lăsați câmpul gol pentru a indica că nu există restricții.</string>
     <string name="request_queue_controls">Controlul cozii de solicitări</string>
     <string name="request_queue_controls_desc">Implicit, opțiunea este ascunsă. Se utilizează pentru a limita frecvența cererilor și numărul de conexiuni simultane; în cazul depășirii limitelor, cererile vor fi puse în coadă de așteptare.</string>
-    <string name="workflow_execution_cancelled">Executarea fluxului de lucru a fost anulată</string>
-    <string name="workflow_cancel_requested">S-a trimis cererea de anulare</string>
-    <string name="workflow_not_running">Fluxul de lucru nu se execută în prezent</string>
-    <string name="workflow_error_cancel_failed">Anularea fluxului de lucru a eșuat</string>
-    <string name="workflow_already_running">Fluxul de lucru „%1$s„Se execută”</string>
-    <string name="workflow_log_node_cancelled">Nodul „%1$s”Execuția a fost anulată”</string>
-    <string name="workflow_log_execution_cancelled">Fluxul de lucru „%1$s”Execuția a fost anulată”</string>
     <string name="package_conflict_delete_source">Ștergerea fișierului sursă</string>
     <string name="package_conflict_delete_success">Fișierele sursă ale pachetului conflictual au fost șterse</string>
     <string name="package_conflict_delete_failed">Eșecul ștergerii fișierului sursă al pachetului conflictual</string>
@@ -6825,4 +6476,5 @@
     <string name="notification_kind_review_changes">Trebuie modificat</string>
     <string name="notification_kind_entry_curated">Selectat în selecția de top</string>
 
+    <string name="orbit_run_time">Ora</string>
 </resources>

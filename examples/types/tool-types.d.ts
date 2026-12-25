@@ -15,7 +15,7 @@ import {
     BluetoothBleServicesData, BluetoothBleNotificationData,
     UIPageResultData, UIActionResultData, CombinedOperationResultData, AutomationExecutionResultData,
     CalculationResultData, FFmpegResultData, ADBResultData, IntentResultData, TerminalCommandResultData, HiddenTerminalCommandResultData, TerminalSessionScreenResultData, MusicPlaybackResultData,
-    FilePartContentData, FileApplyResultData, WorkflowListResultData, WorkflowResultData, WorkflowDetailResultData,
+    FilePartContentData, FileApplyResultData,
     ChatServiceStartResultData, ChatCreationResultData, ChatListResultData, ChatFindResultData, AgentStatusResultData,
     ChatSwitchResultData, ChatTitleUpdateResultData, ChatDeleteResultData, MessageSendResultData, MemoryQueryResultData, MemoryLinkResultData, MemoryLinkQueryResultData, GrepResultData,
     ChatMessagesResultData, ChatCallResultData, CharacterCardListResultData,
@@ -193,15 +193,6 @@ export interface ToolResultMap {
     'music_seek': MusicPlaybackResultData;
     'music_set_volume': MusicPlaybackResultData;
     'music_status': MusicPlaybackResultData;
-
-    // Workflow operations
-    'get_all_workflows': WorkflowListResultData;
-    'create_workflow': WorkflowDetailResultData;
-    'get_workflow': WorkflowDetailResultData;
-    'update_workflow': WorkflowDetailResultData;
-    'patch_workflow': WorkflowDetailResultData;
-    'delete_workflow': string;
-    'trigger_workflow': string;
 
     // Chat Manager operations
     'start_chat_service': ChatServiceStartResultData;

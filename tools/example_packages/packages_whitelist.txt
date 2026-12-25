@@ -22,7 +22,6 @@ system_tools.js
 tavily.js
 time.js
 various_search.js
-workflow.js
 xai_draw.js
 openai_draw.js
 ollama_search.js

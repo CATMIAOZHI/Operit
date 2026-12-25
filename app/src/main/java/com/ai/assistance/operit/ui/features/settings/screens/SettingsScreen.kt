@@ -51,7 +51,6 @@ import com.ai.assistance.operit.core.tools.skill.SkillManager
 import com.ai.assistance.operit.data.mcp.MCPRepository
 import com.ai.assistance.operit.data.preferences.LegacyStoragePreferences
 import com.ai.assistance.operit.data.preferences.UserPreferencesManager
-import com.ai.assistance.operit.data.repository.WorkflowRepository
 import com.ai.assistance.operit.ui.features.settings.components.SettingsCard
 import com.ai.assistance.operit.ui.features.settings.components.SettingsInfoBanner
 import com.ai.assistance.operit.ui.features.settings.components.SettingsNavRow
@@ -126,7 +125,6 @@ fun SettingsScreen(
         val legacyStorage = remember { LegacyStoragePreferences.getInstance(context) }
         val skillManager = remember { SkillManager.getInstance(context) }
         val mcpRepository = remember { MCPRepository.getInstance(context) }
-        val workflowRepository = remember { WorkflowRepository(context.applicationContext) }
         val scope = rememberCoroutineScope()
         var showClearCookieConfirm by remember { mutableStateOf(false) }
 
@@ -142,7 +140,6 @@ fun SettingsScreen(
 
         val readLegacySkills = legacyStorage.readLegacySkillsFlow().collectAsState(initial = false).value
         val readLegacyMcp = legacyStorage.readLegacyMcpFlow().collectAsState(initial = false).value
-        val readLegacyWorkflows = legacyStorage.readLegacyWorkflowsFlow().collectAsState(initial = false).value
         val apiPreferences = remember { com.ai.assistance.operit.data.preferences.ApiPreferences.getInstance(context) }
         // Null until read, so the switch cannot be flipped from a guessed value.
         val terminalToolsOn = remember(apiPreferences) { apiPreferences.enableTerminalToolsFlow }
@@ -255,17 +252,6 @@ fun SettingsScreen(
                                                 updateLegacySwitch("mcp", "Failed to update legacy MCP switch") {
                                                         legacyStorage.setReadLegacyMcp(enabled)
                                                         mcpRepository.onLegacyReadSwitchChanged(enabled)
-                                                }
-                                        }
-                                ),
-                                SettingsEntry(
-                                        stringResource(R.string.settings_legacy_workflows_title),
-                                        stringResource(R.string.settings_legacy_workflows_description),
-                                        Icons.Default.FolderOpen,
-                                        toggle = SettingsToggle(readLegacyWorkflows, legacyEnabled) { enabled ->
-                                                updateLegacySwitch("workflows", "Failed to update legacy workflow switch") {
-                                                        legacyStorage.setReadLegacyWorkflows(enabled)
-                                                        workflowRepository.onLegacyReadSwitchChanged(enabled)
                                                 }
                                         }
                                 )

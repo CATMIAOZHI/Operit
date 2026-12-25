@@ -7,6 +7,7 @@
     <string name="orbit_run_wait_browser">正在等你交还浏览器</string>
     <string name="orbit_run_read_file">读取文件</string>
     <string name="orbit_run_write_file">写入文件</string>
+    <string name="orbit_run_time">时间</string>
     <string name="orbit_chats_pin">置顶</string>
     <string name="orbit_chats_unpin">取消置顶</string>
     <string name="orbit_chats_pinned">已置顶</string>

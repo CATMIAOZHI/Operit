@@ -287,7 +287,7 @@ internal object TerminalTools {
         JsonObject(Json.parseToJsonElement(data.toJson()).jsonObject + extra)
 
     private inline fun respond(context: Context, tool: AITool, block: () -> JsonElement): ToolResult = try {
-        // Checked here too: packages and workflows call the tools without going through a chat's tool list.
+        // Checked here too: packages call the tools without going through a chat's tool list.
         val chatId = ToolExecutionManager.currentToolRuntimeContext()?.callerChatId
         if (!kotlinx.coroutines.runBlocking { available(context, chatId) }) {
             throw Failure(context.getString(R.string.terminal_tools_switched_off))

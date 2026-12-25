@@ -459,7 +459,6 @@ fun OperitApp(
         NavItem.Packages,
         NavItem.MemoryBase,
         NavItem.Toolbox,
-        NavItem.Workflow,
         NavItem.Settings,
         NavItem.Help,
         NavItem.About
