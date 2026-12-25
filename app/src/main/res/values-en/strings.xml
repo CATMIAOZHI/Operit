@@ -40,8 +40,6 @@
     <string name="phone_control_waiting">Thinking</string>
     <string name="phone_control_acting">Acting</string>
     <string name="phone_control_retry">Thinking</string>
-    <string name="accessibility_adb_enable">Enable accessibility via ADB</string>
-    <string name="accessibility_adb_enabling">Enabling…</string>
     <string name="accessibility_adb_unavailable">Start Shizuku and authorize Operit to enable the service using ADB privileges.</string>
     <string name="accessibility_adb_service_missing">A unique Operit accessibility service was not found. Install or update the component first.</string>
     <string name="accessibility_adb_failed">Could not enable service: %1$s</string>
@@ -519,7 +517,6 @@
     <string name="voice_keyword_attachments_type_label">Type</string>
 
     <!-- NavItem class identifiers -->
-    <string name="shizuku_commands">Permissions</string>
     <string name="tool_permissions">Tool Permission Settings</string>
     <string name="about">About</string>
     <string name="terminal">Terminal</string>
@@ -970,7 +967,6 @@
     <string name="yes">Yes</string>
     <string name="no">No</string>
     <string name="authorized">Authorized</string>
-    <string name="unauthorized">Unauthorized</string>
     <string name="install_shizuku">Install Shizuku</string>
     <string name="open_shizuku">Open Shizuku App</string>
     <string name="show_help">Show help</string>
@@ -1233,14 +1229,8 @@
     <string name="permission_guide_selected">Selected</string>
     
     <!-- Wizard Cards Common -->
-    <string name="wizard_collapse">Collapse</string>
-    <string name="wizard_expand">Expand</string>
-    <string name="wizard_open_docs">Official Docs</string>
     
     <!-- RootWizardCard -->
-    <string name="root_wizard_title">Root Permission Setup Wizard</string>
-    <string name="root_wizard_step1">Step 1: Root Device</string>
-    <string name="root_wizard_step2">Step 2: Grant Root Permission</string>
     <string name="root_wizard_completed">Root Permission Setup Complete</string>
     <string name="root_wizard_success_message">Congratulations! Root permission has been granted. You can now perform privileged operations.</string>
     <string name="root_wizard_test_command">Test Root Command</string>
@@ -1254,30 +1244,10 @@
     <string name="root_wizard_risk_details">1. ROOT operations carry risk and may void your warranty\n2. Some apps may refuse to run on rooted devices\n3. Improper ROOT operations may cause system instability</string>
     
     <!-- ShizukuWizardCard -->
-    <string name="shizuku_wizard_title">Shizuku Setup Wizard</string>
-    <string name="shizuku_wizard_update_title">Shizuku Update Wizard</string>
-    <string name="shizuku_wizard_step1">Step 1: Install Shizuku App</string>
-    <string name="shizuku_wizard_step2">Step 2: Start Shizuku Service</string>
-    <string name="shizuku_wizard_step3">Step 3: Grant Shizuku Permission</string>
-    <string name="shizuku_wizard_completed">Shizuku Setup Complete</string>
-    <string name="shizuku_wizard_install_message">Shizuku is a tool that grants apps advanced permissions without requiring root. We need to install this app first.</string>
-    <string name="shizuku_wizard_install_bundled">Install Bundled Version</string>
-    <string name="shizuku_wizard_start_message">Shizuku is installed. Now you need to start the Shizuku service. Please follow one of the methods below:</string>
-    <string name="shizuku_wizard_method1_title">Method 1: In-App Start (Recommended)</string>
-    <string name="shizuku_wizard_method1_steps">1. Click the \"Open Shizuku\" button below\n2. In the Shizuku app, select \"Start via Wireless Debugging\"\n3. Follow the prompts to enable \"Developer Options\" and \"Wireless Debugging\"\n4. Allow Shizuku to get wireless debugging permissions</string>
-    <string name="shizuku_wizard_method2_title">Method 2: Start via USB</string>
-    <string name="shizuku_wizard_method2_steps">1. Install ADB tools on your computer\n2. Connect your phone to your computer via USB\n3. Execute in computer command line:\n   adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/files/start.sh</string>
-    <string name="shizuku_wizard_open_shizuku">Open Shizuku</string>
-    <string name="shizuku_wizard_permission_message">Shizuku service is running. Now you need to grant permission to this app. Click the button below and select \"Allow\" in the dialog that appears.</string>
     <string name="shizuku_wizard_permission_notice">Note: If you don\'t see the authorization dialog, check:</string>
     <string name="shizuku_wizard_permission_notice_details">1. Whether the Shizuku service is running\n2. Try restarting the Shizuku service\n3. Confirm you\'ve allowed overlay display permission</string>
-    <string name="shizuku_wizard_grant_permission">Grant Shizuku Permission</string>
-    <string name="shizuku_wizard_success_message">Congratulations! Shizuku is fully set up. You can now use debugging permission features.</string>
-    <string name="shizuku_wizard_update_available">New Version Available</string>
-    <string name="shizuku_wizard_update_message">The app has a newer version of Shizuku built in. We recommend updating for better compatibility and features.</string>
     <string name="shizuku_wizard_current_version">Current version: %1$s</string>
     <string name="shizuku_wizard_latest_version">Latest version: %1$s</string>
-    <string name="shizuku_wizard_update">Update Shizuku</string>
     
     <!-- TermuxWizardCard -->
     <string name="termux_wizard_title">Termux Setup Wizard</string>
@@ -1323,7 +1293,6 @@
     <string name="termux_wizard_success_message">You can now use Termux for various command line operations</string>
     <string name="termux_wizard_open">Open Termux</string>
     
-    <!-- ShizukuDemoScreen -->
     <string name="shizuku_demo_loading">Loading application status...</string>
     <string name="shizuku_demo_permission_failed">Cannot open permission settings</string>
     <string name="shizuku_demo_overlay_failed">Cannot open overlay settings</string>
@@ -1332,8 +1301,6 @@
     <string name="shizuku_demo_title">Setup Wizard</string>
     <string name="shizuku_demo_download_failed">Cannot open download link</string>
     <string name="shizuku_demo_extract_failed">Failed to extract APK, please try again later</string>
-    <string name="shizuku_demo_install_notify">Shizuku installation started, please follow system prompts to complete installation</string>
-    <string name="shizuku_demo_update_notify">Shizuku update started, please follow system prompts to complete installation</string>
     <string name="shizuku_demo_install_failed">Installation failed: %1$s</string>
     <string name="shizuku_demo_update_failed">Update failed: %1$s</string>
     <string name="shizuku_demo_shizuku_not_found">Cannot find Shizuku app</string>
@@ -1348,55 +1315,12 @@
 
     <!-- Permission Level Cards -->
     <string name="permission_level">Permission Level</string>
-    <string name="permission_level_icon">Permission Level Icon</string>
-    <string name="set_as_current_level">Set as Current Level</string>
-    <string name="current_level_in_use">Currently in Use</string>
-    <string name="refresh_permission_status">Refresh Permission Status</string>
-    <string name="refreshing">Refreshing</string>
-    <string name="basic_permissions">Basic Permissions</string>
-    <string name="version_not_supported">Not Supported in Current Version</string>
-    <string name="status_granted">Granted</string>
-    <string name="status_not_granted">Not Granted</string>
-    <string name="accessibility_permission">Accessibility Permission</string>
-    <string name="accessibility_service">Accessibility Service</string>
-    <string name="admin_permission">Admin Permission</string>
-    <string name="debug_permission">Debug Permission</string>
-    <string name="shizuku_service">Shizuku Service</string>
-    <string name="root_permission">Root Permission</string>
-    <string name="root_access_permission">Root Access Permission</string>
-    <string name="status_not_installed">Not Installed</string>
-    <string name="status_not_running">Not Running</string>
-    <string name="status_update_needed">Update Needed</string>
-    <string name="storage_permission">Storage Permission</string>
-    <string name="overlay_permission">Overlay Permission</string>
-    <string name="battery_optimization">Battery Optimization Exemption</string>
-    <string name="location_permission">Location Permission</string>
-    <string name="operit_terminal">Operit Terminal</string>
     
     <!-- Permission Level Descriptions -->
-    <string name="permission_level_standard">Standard Permission</string>
-    <string name="permission_level_accessibility">Accessibility Permission</string>
-    <string name="permission_level_admin">Admin Permission</string>
-    <string name="permission_level_debugger">Debug Permission</string>
-    <string name="permission_level_root">Root Permission</string>
-    <string name="permission_level_standard_desc">Basic application permissions, no special system authorization required</string>
-    <string name="permission_level_accessibility_desc">Added accessibility service support, can simulate screen operations</string>
-    <string name="permission_level_admin_desc">Added device administrator permissions, can access more system functions</string>
-    <string name="permission_level_debugger_desc">Provides ADB-level system access through Shizuku</string>
-    <string name="permission_level_root_desc">Superuser permissions, can execute any system operations</string>
-    <string name="permission_level_standard_full_desc">Standard Permissions: Basic application permissions, no special privileges required</string>
-    <string name="permission_level_accessibility_full_desc">Accessibility Permissions: Allows the app to simulate user operations, requires enabling accessibility services</string>
-    <string name="permission_level_admin_full_desc">Admin Permissions: Allows the app to access more system functions, such as location services</string>
-    <string name="permission_level_debugger_full_desc">Debug Permissions: Allows advanced operations through ADB debugging functions, requires Shizuku service</string>
-    <string name="permission_level_root_full_desc">Root Permissions: Allows the app to run as superuser, requires a rooted device</string>
     
     <!-- Root Status Information -->
-    <string name="root_access_granted">App has gained Root access, can execute privileged commands</string>
-    <string name="device_rooted_request_permission">Device is rooted, click to request app permissions</string>
-    <string name="device_not_rooted">Device is not rooted, unable to obtain Root permissions</string>
     
     <!-- Toast Messages -->
-    <string name="toast_download_link_failed">Unable to open download link</string>
     <string name="toast_apk_extract_failed">Failed to extract APK, please try again later</string>
     <string name="toast_open_termux_first">Please start Termux first</string>
     <string name="toast_operation_failed">Operation failed: %1$s</string>
@@ -1619,17 +1543,6 @@
     <string name="no_mirrors_found">No available mirror sources found</string>
 
     <!-- Accessibility Wizard -->
-    <string name="accessibility_wizard_title">Accessibility Service Setup</string>
-    <string name="accessibility_wizard_step1">1. Install Provider App</string>
-    <string name="accessibility_wizard_step2">2. Enable Service</string>
-    <string name="accessibility_wizard_completed">Setup Complete</string>
-    <string name="accessibility_wizard_install_message">First, you need to install the Accessibility Service Provider app. This separate app handles all accessibility service functions.</string>
-    <string name="accessibility_wizard_install_provider">Install Provider App</string>
-    <string name="accessibility_wizard_enable_message">Now, enable the accessibility service in your device settings. This allows the provider app to analyze screen content.</string>
-    <string name="accessibility_wizard_enable_note">Important Note:</string>
-    <string name="accessibility_wizard_enable_note_details">You must select and enable \"Operit Accessibility Provider\" from the list of services.</string>
-    <string name="accessibility_wizard_open_settings">Open Accessibility Settings</string>
-    <string name="accessibility_wizard_success_message">Accessibility service is properly configured and ready to use!</string>
 
     <!-- Debugger Mode -->
     <string name="debugger_accessibility_fallback_title">Accessibility Acceleration (High Risk)</string>
@@ -1673,13 +1586,7 @@
     <string name="message_info_token_cached_short">Cached</string>
     <string name="message_info_unavailable">Not recorded</string>
     <string name="selected_content_copied">Selected content copied</string>
-    <string name="requesting_root_permission">Requesting Root permission...</string>
-    <string name="root_permission_granted">Root permission granted</string>
-    <string name="root_permission_denied">Root permission request denied</string>
-    <string name="command_execution_success">Command execution successful</string>
-    <string name="command_execution_failed">Command execution failed</string>
     <string name="please_start_termux_first">Please start Termux first</string>
-    <string name="all_tools_reregistered">All tools reregistered</string>
     <string name="web_ssl_error_badge">SSL Error</string>
     <string name="downloaded_file">Downloaded: %1$s</string>
     <string name="download_failed">Download failed: %1$s</string>
@@ -1705,13 +1612,6 @@
     <string name="battery_optimization_reminder">Please allow Termux battery optimization exemption in system settings</string>
     <string name="cannot_open_termux_battery_settings">Cannot open Termux battery optimization settings</string>
     <string name="copied_to_clipboard">Copied to clipboard</string>
-    <string name="cannot_open_permission_settings">Cannot open permission settings</string>
-    <string name="cannot_open_overlay_settings">Cannot open overlay settings</string>
-    <string name="cannot_open_battery_settings">Cannot open battery optimization settings</string>
-    <string name="cannot_open_accessibility_settings">Cannot open accessibility service settings</string>
-    <string name="accessibility_provider_installed">Service provider installed</string>
-    <string name="cannot_open_root_tutorial">Cannot open Root tutorial link</string>
-    <string name="cannot_find_shizuku_app">Cannot find Shizuku app</string>
     <string name="cannot_launch_shizuku_app">Cannot launch Shizuku app</string>
     <string name="cannot_open_docs_link">Cannot open documentation link</string>
     <string name="plugin_loading_skipped">Plugin loading skipped</string>
@@ -2014,7 +1914,6 @@
     <string name="tool_terminal_desc">Powerful command-line terminal for executing system commands</string>
     <string name="tool_terminal_auto_config">Terminal Auto Configuration</string>
     <string name="tool_terminal_auto_config_desc">Automatically install and configure Python, PIP and other development tools</string>
-    <string name="tool_terminal_auto_config_under_construction">Terminal auto configuration feature is being refactored...</string>
     <string name="tool_ui_debugger">UI Debug Tool</string>
     <string name="tool_ui_debugger_desc">Debug and analyze interface elements with element search and interaction support</string>
     <string name="ui_debugger_title">UI Debugging Tool</string>
@@ -3069,26 +2968,10 @@
     <string name="terminal_yes_y">Yes (Y)</string>
     <string name="test_input_field">Test Input Field</string>
     
-    <!-- ShizukuDemoScreen strings -->
-    <string name="loading_app_state">Loading application state...</string>
-    <string name="setup_wizard">Setup Wizard</string>
-    <string name="setup_wizard_icon_desc">Setup wizard icon</string>
-    <string name="cannot_start_shizuku_app">Cannot start Shizuku app</string>
-    <string name="cannot_open_doc_link">Cannot open documentation link</string>
     <string name="welcome_termux_config">Welcome to Termux configuration tool\nClick the corresponding button to start configuration</string>
     <string name="executing_task">Executing: %1$s...</string>
     
     <!-- Permission Level Features -->
-    <string name="feature_overlay_window">Overlay Window</string>
-    <string name="feature_file_operations">File Operations</string>
-    <string name="feature_screen_auto_click">Screen Auto Click</string>
-    <string name="feature_system_permission_modification">System Permission Modification</string>
-    <string name="feature_termux_support">Terminal Support</string>
-    <string name="feature_run_js">Virtual Screen</string>
-    <string name="feature_plugin_market_mcp">Plugin Market MCP</string>
-    <string name="supported">Supported</string>
-    <string name="not_supported">Not Supported</string>
-    <string name="permission_level_set_active">Set %1$s as the current active permission level</string>
     <string name="no_description">No description</string>
     <string name="builtin">Built-in</string>
     <string name="external">External</string>
@@ -4287,7 +4170,6 @@
     <string name="screen_title_language_settings">Language Settings</string>
     <string name="screen_title_file_manager">File Manager</string>
     <string name="screen_title_terminal">Command Terminal</string>
-    <string name="screen_title_terminal_auto_config">Terminal Auto Configuration</string>
     <string name="screen_title_app_permissions">App Permissions Manager</string>
     <string name="screen_title_ui_debugger">UI Debugger</string>
     <string name="screen_title_shell_executor">Shell Executor</string>
@@ -4545,15 +4427,6 @@
     <string name="settings_config">Settings</string>
     
     <!-- Terminal Environment Wizard -->
-    <string name="configure_terminal_environment">Configure Terminal Environment</string>
-    <string name="nodejs_pip_environment_ready">NodeJS and pip environment ready</string>
-    <string name="pnpm_installed_need_pip">pnpm installed, need to configure pip</string>
-    <string name="pip_installed_need_pnpm">pip installed, need to configure pnpm</string>
-    <string name="need_configure_nodejs_pip">Need to configure NodeJS and pip environment</string>
-    <string name="terminal_environment_setup_description">Need to configure NodeJS (pnpm) and pip environment in terminal to support MCP plugins. Click the button below to enter terminal configuration interface.</string>
-    <string name="go_to_terminal_config">Go to Terminal Configuration</string>
-    <string name="nodejs_pip_environment_configured">NodeJS and pip environment are configured and ready to use MCP plugins.</string>
-    <string name="open_terminal">Open Terminal</string>
     
     <!-- MCP Market Screen -->
     <string name="login_github_to_manage_mcp_plugins">Login to GitHub to publish and manage your MCP plugins</string>
@@ -6379,7 +6252,6 @@
     <string name="script_execute">Execute</string>
 
     <!-- Accessibility Wizard Card -->
-    <string name="a11y_update_now">Update Now</string>
 
     <!-- MCP Environment Variables Dialog -->
     <string name="mcp_var_name">Variable Name</string>
@@ -6651,28 +6523,6 @@
 
     <!-- Demo State Manager (UI default text and command descriptions) -->
     <string name="demo_result_placeholder">Results will be displayed here</string>
-    <string name="demo_cmd_get_android_version">Get Android version</string>
-    <string name="demo_cmd_list_packages">List installed package names</string>
-    <string name="demo_cmd_check_battery">Check battery status</string>
-    <string name="demo_cmd_list_settings">List system settings</string>
-    <string name="demo_cmd_open_webpage">Open webpage</string>
-    <string name="demo_cmd_list_activities">List active Activities</string>
-    <string name="demo_cmd_list_services">List system services</string>
-    <string name="demo_cmd_check_resolution">Check screen resolution</string>
-    <string name="demo_cmd_echo_hello">Print Hello OperitTerminal</string>
-    <string name="demo_cmd_list_files">List files and directories</string>
-    <string name="demo_cmd_show_user">Show current user</string>
-    <string name="demo_cmd_update_package_manager">Update package manager (Ubuntu)</string>
-    <string name="demo_cmd_install_python">Install Python (Ubuntu)</string>
-    <string name="demo_cmd_show_network">Show network information</string>
-    <string name="demo_cmd_remount_system">Remount system partition as writable</string>
-    <string name="demo_cmd_check_kernel">Check kernel version</string>
-    <string name="demo_cmd_list_data_dir">List /data directory contents</string>
-    <string name="demo_cmd_check_selinux">Check SELinux status</string>
-    <string name="demo_cmd_list_processes">List all processes</string>
-    <string name="demo_cmd_check_memory">Check memory information</string>
-    <string name="demo_cmd_list_features">List system features</string>
-    <string name="demo_cmd_check_power">Check power management status</string>
 
     <!-- File Types -->
     <string name="file_type_pdf">PDF Document</string>
@@ -7392,7 +7242,6 @@
     <!-- User profile document -->
     <string name="date_format_pattern">MMMM dd, yyyy</string>
 
-    <!-- StreamMarkdownDemo -->
 
     <!-- UpdateManager -->
     <string name="update_check_failed">Update check failed: %1$s</string>
@@ -7547,8 +7396,6 @@
 
     <!-- AccessibilityWizardCard -->
     <string name="a11y_wizard_risk_acknowledgment">I understand and acknowledge the risks of other apps banning or restricting account functions due to accessibility permissions, and I accept the consequences</string>
-    <string name="a11y_wizard_new_version_detected">New version detected</string>
-    <string name="a11y_wizard_installed_version">Installed: %1$s</string>
 
     <!-- UrlConfig -->
     <string name="url_config_api_key">API Key</string>
@@ -7973,8 +7820,6 @@
     <string name="screen_title_package_manage">Manage Packages</string>
     <string name="screen_title_package_publish">Publish Package</string>
 
-    <string name="sidebar_permission_short">Permissions</string>
-    <string name="sidebar_status_normal">Normal</string>
     <string name="colorpicker_select_navigation_drawer_background">Select Navigation Drawer Background Color</string>
     <string name="colorpicker_select_navigation_drawer_accent">Select Navigation Drawer Accent Color</string>
     <string name="theme_navigation_drawer_title">Navigation Drawer Settings</string>
@@ -9587,6 +9432,15 @@
     <string name="orbit_device_shizuku_guide">How to start it</string>
     <string name="orbit_device_shizuku_guide_url">https://shizuku.rikka.app/guide/setup/</string>
     <string name="orbit_device_shizuku_allow">Allow %1$s</string>
+    <string name="orbit_device_shizuku_newer">Shizuku has a newer version</string>
+    <string name="orbit_device_modes">How it controls the phone</string>
+    <string name="orbit_device_mode_off">Off</string>
+    <string name="orbit_device_mode_off_note">It can no longer tap the screen, install apps or change system settings</string>
+    <string name="orbit_device_root_denied">Root was not allowed. Allow it in your root manager.</string>
+    <string name="orbit_device_shizuku_denied">Shizuku did not allow it. You can tap Allow again.</string>
+    <string name="orbit_device_shizuku_steps">Set up Shizuku with the steps above first</string>
+    <string name="orbit_device_moving">Moving to Shizuku. %1$s stays in use until it is ready.</string>
+    <string name="orbit_device_move_cancel">Not now</string>
     <string name="orbit_permission_open_settings">Open settings</string>
     <string name="orbit_permission_in_settings">Android no longer asks for this; turn on %1$s here</string>
     <string name="orbit_task_timeout">Each run can take up to %1$d minutes</string>

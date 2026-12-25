@@ -18,20 +18,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import com.ai.assistance.operit.R
 import com.ai.assistance.operit.ui.features.toolbox.screens.apppermissions.AppPermissionsScreen
 import com.ai.assistance.operit.ui.features.toolbox.screens.ffmpegtoolbox.FFmpegToolboxScreen
 import com.ai.assistance.operit.ui.features.toolbox.screens.filemanager.FileManagerScreen
 import com.ai.assistance.operit.ui.features.toolbox.screens.logcat.LogcatScreen
 import com.ai.assistance.operit.ui.features.toolbox.screens.shellexecutor.ShellExecutorScreen
 import com.ai.assistance.operit.terminal.main.TerminalScreen as TerminalViewScreen
-// import com.ai.assistance.operit.ui.features.toolbox.screens.terminalconfig.TerminalAutoConfigScreen
 import com.ai.assistance.operit.ui.features.toolbox.screens.uidebugger.UIDebuggerScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -203,28 +200,12 @@ fun FileManagerToolScreen(navController: NavController) {
 /** 显示终端工具屏幕 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TerminalToolScreen(navController: NavController, forceShowSetup: Boolean = false) {
+fun TerminalToolScreen(navController: NavController) {
         val context = LocalContext.current
         val terminalManager = remember { TerminalManager.getInstance(context) }
-        val terminalEnv = rememberTerminalEnv(terminalManager = terminalManager, forceShowSetup = forceShowSetup)
+        val terminalEnv = rememberTerminalEnv(terminalManager = terminalManager)
         CustomScaffold() { paddingValues ->
                 Box(modifier = Modifier.padding(paddingValues)) { TerminalViewScreen(env = terminalEnv) }
-        }
-}
-
-/** 显示终端自动配置工具屏幕 */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun TerminalAutoConfigToolScreen(navController: NavController) {
-        CustomScaffold() { paddingValues ->
-                Box(modifier = Modifier.padding(paddingValues)) {
-                        // TODO: 需要重构以适配新的终端架构
-                        // TerminalAutoConfigScreen(navController = navController)
-                        Text(
-                            text = stringResource(R.string.tool_terminal_auto_config_under_construction),
-                            modifier = Modifier.padding(16.dp)
-                        )
-                }
         }
 }
 

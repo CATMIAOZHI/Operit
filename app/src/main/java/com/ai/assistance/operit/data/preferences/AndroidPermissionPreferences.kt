@@ -71,6 +71,9 @@ class AndroidPermissionPreferences(private val context: Context) {
                 normalizeSuCommand(preferences[CUSTOM_SU_COMMAND])
             }
 
+    /** Counts saves of the level, for a reader that keeps what it made for one level. */
+    val levelChanges = java.util.concurrent.atomic.AtomicInteger()
+
     /**
      * 保存首选权限级别
      * @param permissionLevel 要设置的权限级别
@@ -80,6 +83,7 @@ class AndroidPermissionPreferences(private val context: Context) {
         context.androidPermissionDataStore.edit { preferences ->
             preferences[PREFERRED_PERMISSION_LEVEL] = permissionLevel.name
         }
+        levelChanges.incrementAndGet()
     }
 
     suspend fun saveRootExecutionMode(mode: RootCommandExecutionMode) {

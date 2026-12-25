@@ -590,7 +590,7 @@ private fun OrbitVoiceChoice(title: String, subtitle: String?, selected: Boolean
     }
 }
 
-/** Device access in Orbit's settings: the same steps as the chat card, read again on every return. */
+/** Device access in Orbit's settings: the same steps as the chat card, then the ways to change or turn off. */
 @Composable
 internal fun OrbitDeviceAccessPage(name: String, onBack: () -> Unit) {
     OrbitPageBack(onBack = onBack)
@@ -603,7 +603,13 @@ internal fun OrbitDeviceAccessPage(name: String, onBack: () -> Unit) {
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    val setup = rememberDeviceSetup(tick)
+    val setup = rememberDeviceSetup(tick, checkUpdate = true)
+    val state = rememberDeviceAccessState()
+    // Once Shizuku does the work, the move to it is over.
+    val onShizuku = setup?.access?.run {
+        working && level == com.ai.assistance.operit.core.tools.system.AndroidPermissionLevel.DEBUGGER
+    } == true
+    androidx.compose.runtime.LaunchedEffect(onShizuku) { if (onShizuku) state.useShizuku = false }
     val context = LocalContext.current
     val english = remember(context) { com.ai.assistance.operit.util.LocaleUtils.usesEnglishPrompt(context) }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
@@ -617,6 +623,7 @@ internal fun OrbitDeviceAccessPage(name: String, onBack: () -> Unit) {
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
         )
-        DeviceAccessSteps(name, setup, onRefresh = { tick++ }, onBeginGrant = {})
+        DeviceAccessSteps(name, setup, onRefresh = { tick++ }, onBeginGrant = {}, state = state, canMove = true)
+        DeviceAccessModes(setup, state, onRefresh = { tick++ })
     }
 }

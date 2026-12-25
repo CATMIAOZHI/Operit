@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -42,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
@@ -140,7 +143,7 @@ private fun DeviceAccessBody(name: String, tick: Int, onRefresh: () -> Unit,
     onBeginGrant: (Boolean) -> Unit, onChecked: (Boolean, Int) -> Unit,
     onStepDone: (OrbitPermissionCards.DeviceStep, OrbitPermissionCards.DeviceStep) -> Unit): Boolean {
     val context = LocalContext.current
-    val setup = rememberDeviceSetup(tick, onChecked)
+    val setup = rememberDeviceSetup(tick, onChecked = onChecked)
     val english = remember(context) { com.ai.assistance.operit.util.LocaleUtils.usesEnglishPrompt(context) }
     val on = setup?.access?.working == true
     CardHeader("shield-check", stringResource(R.string.orbit_device_access_card_title, name),
@@ -164,20 +167,23 @@ internal data class DeviceSetup(
     val wirelessDebugging: Boolean = false,
 ) {
     /** The one Shizuku step the card shows. */
-    val step: OrbitPermissionCards.DeviceStep
-        get() = OrbitPermissionCards.deviceStep(access.working, shizukuInstalled, shizukuOutdated, shizukuRunning,
+    val step: OrbitPermissionCards.DeviceStep get() = stepWhen(access.working)
+
+    /** The Shizuku step still open when Shizuku itself is not in use yet, whatever else is. */
+    fun stepWhen(working: Boolean): OrbitPermissionCards.DeviceStep =
+        OrbitPermissionCards.deviceStep(working, shizukuInstalled, shizukuOutdated, shizukuRunning,
             developerOptions, wirelessDebugging)
 }
 
 @Volatile
 private var lastDeviceSetup: DeviceSetup? = null
 
-private fun readDeviceSetup(context: Context): DeviceSetup {
+private fun readDeviceSetup(context: Context, checkUpdate: Boolean): DeviceSetup {
     val access = OrbitPermissionCards.deviceAccess(context, fresh = true)
     val installed = com.ai.assistance.operit.core.tools.system.ShizukuAuthorizer.isShizukuInstalled(context)
     val running = installed && com.ai.assistance.operit.core.tools.system.ShizukuAuthorizer.isShizukuServiceRunning()
     val rooted = !access.working && com.ai.assistance.operit.core.tools.system.RootAuthorizer.isDeviceRooted()
-    val outdated = installed && !access.working && runCatching {
+    val outdated = installed && (!access.working || checkUpdate) && runCatching {
         // Read fresh: a Shizuku updated a moment ago must not still count as old.
         com.ai.assistance.operit.core.tools.system.ShizukuInstaller.clearCache()
         com.ai.assistance.operit.core.tools.system.ShizukuInstaller.isShizukuUpdateNeeded(context)
@@ -188,13 +194,16 @@ private fun readDeviceSetup(context: Context): DeviceSetup {
     ).also { lastDeviceSetup = it }
 }
 
-/** Reads the setup whenever [tick] changes; [onChecked] hears whether access works after each read. */
+/**
+ * Reads the setup whenever [tick] changes; [onChecked] hears whether access works after each read.
+ * [checkUpdate] also looks for a newer Shizuku once access works, for a page that offers it.
+ */
 @Composable
-internal fun rememberDeviceSetup(tick: Int, onChecked: (Boolean, Int) -> Unit = { _, _ -> }): DeviceSetup? {
+internal fun rememberDeviceSetup(tick: Int, checkUpdate: Boolean = false, onChecked: (Boolean, Int) -> Unit = { _, _ -> }): DeviceSetup? {
     val context = LocalContext.current
     val setup by produceState(lastDeviceSetup, tick) {
         val read = withContext(Dispatchers.IO) {
-            try { readDeviceSetup(context.applicationContext) }
+            try { readDeviceSetup(context.applicationContext, checkUpdate) }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { null }
         }
@@ -204,21 +213,71 @@ internal fun rememberDeviceSetup(tick: Int, onChecked: (Boolean, Int) -> Unit = 
     return setup
 }
 
+/** Saves [level] as the one tools use; the next call already runs with it. */
+private suspend fun useDeviceLevel(level: com.ai.assistance.operit.core.tools.system.AndroidPermissionLevel) {
+    // Leaving the page must not stop between the two, or the shell would go on with the old level.
+    withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+        com.ai.assistance.operit.data.preferences.androidPermissionPreferences.savePreferredPermissionLevel(level)
+        com.ai.assistance.operit.core.tools.system.AndroidShellExecutor.clearPreferredPermissionLevelCache()
+    }
+}
+
+/** Asks the phone's root manager; false when it refuses. */
+private suspend fun requestRoot(): Boolean = withContext(Dispatchers.IO) {
+    kotlinx.coroutines.suspendCancellableCoroutine { done ->
+        com.ai.assistance.operit.core.tools.system.RootAuthorizer.requestRootPermission { ok ->
+            if (done.isActive) done.resumeWith(Result.success(ok))
+        }
+    }
+}
+
+/** What the steps and, on the settings page, the choice of ways below them share. */
+@androidx.compose.runtime.Stable
+internal class DeviceAccessState(useShizuku: Boolean = false) {
+    /** Shizuku is being set up instead of Root. */
+    var useShizuku by mutableStateOf(useShizuku)
+    var busy by mutableStateOf(false)
+        private set
+    private var asked = 0
+    private var askingShizuku = false
+
+    /** Starts asking Root or [shizuku]; only the newest question's answer counts ([isCurrent]). */
+    fun ask(shizuku: Boolean = false): Int {
+        busy = true
+        askingShizuku = shizuku
+        return ++asked
+    }
+    fun isCurrent(ask: Int) = ask == asked
+    /** The question is answered, or nobody is left to answer it. */
+    fun end() {
+        asked++
+        busy = false
+    }
+    /** Shizuku that stops while its dialog is open never answers it. */
+    fun shizukuStopped() {
+        if (busy && askingShizuku) end()
+    }
+}
+
+@Composable
+internal fun rememberDeviceAccessState(): DeviceAccessState =
+    rememberSaveable(saver = androidx.compose.runtime.saveable.Saver({ it.useShizuku }, { DeviceAccessState(it) })) { DeviceAccessState() }
+
 /**
  * The rows that turn device access on. A rooted phone gets one row (with a way to Shizuku if its
  * root manager refuses); others see one Shizuku step at a time (install, developer options,
  * wireless debugging, start, allow), each with a button straight to where it is done. When a step
  * the user tapped is finished, [onStepDone] hears it (the chat card tells Orbit, which explains the
- * next one). Each step saves the level it needs, so nothing else has to be picked.
+ * next one). Each step saves the level it needs, so nothing else has to be picked. With [canMove]
+ * the Shizuku steps also show while Root still does the work, for someone moving over.
  */
 @Composable
 internal fun DeviceAccessSteps(name: String, setup: DeviceSetup?, onRefresh: () -> Unit, onBeginGrant: (Boolean) -> Unit,
-    onStepDone: ((OrbitPermissionCards.DeviceStep, OrbitPermissionCards.DeviceStep) -> Unit)? = null) {
+    onStepDone: ((OrbitPermissionCards.DeviceStep, OrbitPermissionCards.DeviceStep) -> Unit)? = null,
+    state: DeviceAccessState = rememberDeviceAccessState(), canMove: Boolean = false) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
-    var useShizuku by rememberSaveable { mutableStateOf(false) }
     // The step whose button was tapped; only a step the user worked on tells Orbit when it is done.
     var tappedStep by rememberSaveable { mutableStateOf<String?>(null) }
     // Shizuku says when its service starts or stops and when the user answers its dialog.
@@ -227,7 +286,11 @@ internal fun DeviceAccessSteps(name: String, setup: DeviceSetup?, onRefresh: () 
         com.ai.assistance.operit.core.tools.system.ShizukuAuthorizer.addStateChangeListener(listener)
         onDispose { com.ai.assistance.operit.core.tools.system.ShizukuAuthorizer.removeStateChangeListener(listener) }
     }
-    val step = setup?.step
+    val moving = canMove && state.useShizuku && setup?.access?.working == true &&
+        setup.access.level != com.ai.assistance.operit.core.tools.system.AndroidPermissionLevel.DEBUGGER
+    val step = if (moving) setup?.stepWhen(working = false) else setup?.step
+    val shizukuRunning = setup?.shizukuRunning
+    LaunchedEffect(shizukuRunning) { if (shizukuRunning == false) state.shizukuStopped() }
     LaunchedEffect(step, tappedStep) {
         val from = tappedStep?.let { t -> OrbitPermissionCards.DeviceStep.entries.firstOrNull { it.name == t } } ?: return@LaunchedEffect
         if (step != null && step.ordinal > from.ordinal) {
@@ -236,51 +299,52 @@ internal fun DeviceAccessSteps(name: String, setup: DeviceSetup?, onRefresh: () 
         }
     }
     val failed = stringResource(R.string.orbit_permission_failed)
+    val shizukuDenied = stringResource(R.string.orbit_device_shizuku_denied)
     fun use(level: com.ai.assistance.operit.core.tools.system.AndroidPermissionLevel) {
         scope.launch {
-            withContext(Dispatchers.IO) {
-                com.ai.assistance.operit.data.preferences.androidPermissionPreferences.savePreferredPermissionLevel(level)
-            }
-            com.ai.assistance.operit.core.tools.system.AndroidShellExecutor.clearPreferredPermissionLevelCache()
+            useDeviceLevel(level)
             // A read started before the level was saved (Shizuku reports the grant at once) may have
             // ended the attempt as failed; the attempt is counted again from the saved level.
             onBeginGrant(true)
-            busy = false
+            state.end()
             onRefresh()
         }
     }
     val s = setup ?: return
-    if (s.access.working) {
+    if (s.access.working && !moving) {
         PermissionRow(stringResource(R.string.orbit_device_access_title), on = true, action = "", enabled = false) {}
         return
     }
-    if (s.rooted && !useShizuku) {
+    if (s.rooted && !state.useShizuku) {
         val refused = stringResource(R.string.orbit_device_root_refused)
         PermissionRow(stringResource(R.string.orbit_device_root), on = false,
-            action = stringResource(R.string.orbit_permission_allow), enabled = !busy) {
-            busy = true
+            action = stringResource(R.string.orbit_permission_allow), enabled = !state.busy) {
+            val ask = state.ask()
             onBeginGrant(true)
             scope.launch {
-                val granted = withContext(Dispatchers.IO) {
-                    kotlinx.coroutines.suspendCancellableCoroutine { done ->
-                        com.ai.assistance.operit.core.tools.system.RootAuthorizer.requestRootPermission { ok ->
-                            if (done.isActive) done.resumeWith(Result.success(ok))
-                        }
-                    }
-                }
+                val granted = requestRoot()
+                if (!state.isCurrent(ask)) return@launch
                 if (granted) use(com.ai.assistance.operit.core.tools.system.AndroidPermissionLevel.ROOT)
                 else {
-                    busy = false
-                    useShizuku = true
+                    state.end()
+                    state.useShizuku = true
                     onBeginGrant(false)
                     Toast.makeText(context, refused, Toast.LENGTH_LONG).show()
                 }
             }
         }
-        StepLink(stringResource(R.string.orbit_device_use_shizuku)) { useShizuku = true }
+        StepLink(stringResource(R.string.orbit_device_use_shizuku)) {
+            // An answer from the root manager that comes later no longer counts.
+            state.end()
+            state.useShizuku = true
+        }
         return
     }
-    val current = s.step
+    val current = step ?: return
+    val english = remember(context) { com.ai.assistance.operit.util.LocaleUtils.usesEnglishPrompt(context) }
+    if (moving) Text(stringResource(R.string.orbit_device_moving, OrbitPermissionCards.levelLabel(english, s.access.level)),
+        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+        modifier = Modifier.padding(start = 18.dp, end = 12.dp, bottom = 10.dp))
     val steps = OrbitPermissionCards.deviceSteps
     Text(stringResource(R.string.orbit_device_step_count, steps.indexOf(current) + 1, steps.size),
         style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
@@ -304,7 +368,7 @@ internal fun DeviceAccessSteps(name: String, setup: DeviceSetup?, onRefresh: () 
             // An old Shizuku is updated over itself with the bundled one; it may not start or allow Operit.
             PermissionRow(stringResource(R.string.orbit_device_shizuku_install), on = false,
                 action = stringResource(if (s.shizukuOutdated) R.string.orbit_accessibility_update else R.string.orbit_accessibility_install_action),
-                enabled = !busy) {
+                enabled = !state.busy) {
                 tapped()
                 scope.launch {
                     val started = withContext(Dispatchers.IO) {
@@ -320,7 +384,7 @@ internal fun DeviceAccessSteps(name: String, setup: DeviceSetup?, onRefresh: () 
         }
         OrbitPermissionCards.DeviceStep.DEVELOPER -> {
             PermissionRow(stringResource(R.string.orbit_device_dev_options), on = false,
-                action = stringResource(R.string.orbit_device_open), enabled = !busy) {
+                action = stringResource(R.string.orbit_device_open), enabled = !state.busy) {
                 open(listOf(android.content.Intent(android.provider.Settings.ACTION_DEVICE_INFO_SETTINGS),
                     android.content.Intent(android.provider.Settings.ACTION_SETTINGS)))
             }
@@ -328,7 +392,7 @@ internal fun DeviceAccessSteps(name: String, setup: DeviceSetup?, onRefresh: () 
         }
         OrbitPermissionCards.DeviceStep.WIRELESS -> {
             PermissionRow(stringResource(R.string.orbit_device_wireless), on = false,
-                action = stringResource(R.string.orbit_device_open), enabled = !busy) {
+                action = stringResource(R.string.orbit_device_open), enabled = !state.busy) {
                 open(listOf(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
                     android.content.Intent(android.provider.Settings.ACTION_SETTINGS)))
             }
@@ -336,7 +400,7 @@ internal fun DeviceAccessSteps(name: String, setup: DeviceSetup?, onRefresh: () 
         }
         OrbitPermissionCards.DeviceStep.START -> {
             PermissionRow(stringResource(R.string.orbit_device_shizuku_start), on = false,
-                action = stringResource(R.string.orbit_device_open), enabled = !busy) {
+                action = stringResource(R.string.orbit_device_open), enabled = !state.busy) {
                 val launch = context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
                 if (launch == null) {
                     Toast.makeText(context, failed, Toast.LENGTH_SHORT).show()
@@ -347,16 +411,18 @@ internal fun DeviceAccessSteps(name: String, setup: DeviceSetup?, onRefresh: () 
         }
         OrbitPermissionCards.DeviceStep.ALLOW, OrbitPermissionCards.DeviceStep.DONE -> {
             PermissionRow(stringResource(R.string.orbit_device_shizuku_allow, name), on = false,
-                action = stringResource(R.string.orbit_permission_allow), enabled = !busy) {
-                busy = true
+                action = stringResource(R.string.orbit_permission_allow), enabled = !state.busy) {
+                val ask = state.ask(shizuku = true)
                 tapped()
                 com.ai.assistance.operit.core.tools.system.ShizukuAuthorizer.requestShizukuPermission { granted ->
                     scope.launch {
+                        if (!state.isCurrent(ask)) return@launch
                         if (granted) use(com.ai.assistance.operit.core.tools.system.AndroidPermissionLevel.DEBUGGER)
                         else {
-                            busy = false
+                            state.end()
                             onBeginGrant(false)
                             onRefresh()
+                            Toast.makeText(context, shizukuDenied, Toast.LENGTH_LONG).show()
                         }
                     }
                 }
@@ -375,6 +441,99 @@ internal fun DeviceAccessSteps(name: String, setup: DeviceSetup?, onRefresh: () 
                 context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(guide))
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             }.onFailure { Toast.makeText(context, failed, Toast.LENGTH_SHORT).show() }
+        }
+    }
+    if (moving) StepLink(stringResource(R.string.orbit_device_move_cancel)) {
+        state.end()
+        state.useShizuku = false
+    }
+}
+
+/**
+ * The ways Operit can control the phone, to change or turn off the one in use: Root (on a rooted
+ * phone), Shizuku, or neither. The mark stays on the way in use: Shizuku that is not ready yet is set
+ * up in the steps above first. A newer Shizuku bundled with Operit is offered here too.
+ */
+@Composable
+internal fun DeviceAccessModes(setup: DeviceSetup?, state: DeviceAccessState, onRefresh: () -> Unit) {
+    val s = setup ?: return
+    val root = com.ai.assistance.operit.core.tools.system.AndroidPermissionLevel.ROOT
+    val shizuku = com.ai.assistance.operit.core.tools.system.AndroidPermissionLevel.DEBUGGER
+    val off = com.ai.assistance.operit.core.tools.system.AndroidPermissionLevel.STANDARD
+    val level = s.access.level ?: off
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    // The setup looks for Root only while nothing works yet.
+    val rooted by produceState(s.rooted || level == root, s.rooted, level, s.access.working) {
+        if (s.rooted || level == root) value = true
+        else if (s.access.working && !value) value = withContext(Dispatchers.IO) {
+            runCatching { com.ai.assistance.operit.core.tools.system.RootAuthorizer.isDeviceRooted() }.getOrDefault(false)
+        }
+    }
+    val english = remember(context) { com.ai.assistance.operit.util.LocaleUtils.usesEnglishPrompt(context) }
+    val failed = stringResource(R.string.orbit_permission_failed)
+    val refused = stringResource(R.string.orbit_device_root_denied)
+    val steps = stringResource(R.string.orbit_device_shizuku_steps)
+    if (level == shizuku && s.access.working && s.shizukuOutdated) {
+        Spacer(Modifier.height(8.dp))
+        PermissionRow(stringResource(R.string.orbit_device_shizuku_newer), on = false,
+            action = stringResource(R.string.orbit_accessibility_update), enabled = true) {
+            scope.launch {
+                val started = withContext(Dispatchers.IO) {
+                    com.ai.assistance.operit.core.tools.system.ShizukuInstaller.installBundledShizuku(context.applicationContext)
+                }
+                if (!started) Toast.makeText(context, failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    fun pick(picked: com.ai.assistance.operit.core.tools.system.AndroidPermissionLevel) {
+        if (picked == level) {
+            // Tapped again, the way in use ends a move; one that stopped working shows its own steps.
+            state.useShizuku = picked == shizuku && !s.access.working
+            return
+        }
+        val ask = state.ask()
+        scope.launch {
+            try {
+                val ready = when (picked) {
+                    root -> requestRoot()
+                    shizuku -> withContext(Dispatchers.IO) {
+                        com.ai.assistance.operit.core.tools.system.ShizukuAuthorizer.isShizukuServiceRunning() &&
+                            com.ai.assistance.operit.core.tools.system.ShizukuAuthorizer.hasShizukuPermission()
+                    }
+                    else -> true
+                }
+                if (!state.isCurrent(ask)) return@launch
+                if (ready) useDeviceLevel(picked)
+                else Toast.makeText(context, if (picked == root) refused else steps, Toast.LENGTH_LONG).show()
+                state.useShizuku = picked == shizuku && !ready
+            } finally {
+                if (state.isCurrent(ask)) state.end()
+                onRefresh()
+            }
+        }
+    }
+    Text(stringResource(R.string.orbit_device_modes), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
+        modifier = Modifier.padding(start = 18.dp, top = 24.dp, bottom = 6.dp))
+    Surface(shape = RoundedCornerShape(24.dp), color = colors.surface, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.selectableGroup()) {
+            // Accessibility or device admin, picked in an older version, shows until something else is.
+            for (way in listOfNotNull(root.takeIf { rooted }, shizuku, level.takeIf { it != root && it != shizuku && it != off }, off)) {
+                val picked = way == level
+                Row(Modifier.fillMaxWidth().selectable(picked, enabled = !state.busy, role = Role.RadioButton) { pick(way) }
+                    .padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(if (way == off) stringResource(R.string.orbit_device_mode_off) else OrbitPermissionCards.levelLabel(english, way),
+                            style = MaterialTheme.typography.bodyLarge)
+                        if (way == off) Text(stringResource(R.string.orbit_device_mode_off_note),
+                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Icon(orbitIcon(if (picked) "circle-check" else "circle"), null, Modifier.size(24.dp),
+                        tint = if (picked) colors.primary else colors.onSurfaceVariant)
+                }
+            }
         }
     }
 }

@@ -5,6 +5,7 @@ import com.ai.assistance.operit.R
 import com.ai.assistance.operit.api.chat.enhance.ToolExecutionManager
 import com.ai.assistance.operit.features.reading.ReadingCompanionSubagentTools
 import com.ai.assistance.operit.ui.permissions.ToolPermissionDecision
+import com.ai.assistance.operit.core.tools.defaultTool.LevelTools
 import com.ai.assistance.operit.core.tools.defaultTool.ToolGetter
 import com.ai.assistance.operit.core.tools.defaultTool.standard.TaskToolExecutor
 import com.ai.assistance.operit.core.tools.defaultTool.standard.StandardWebVisitTool
@@ -1785,7 +1786,7 @@ fun registerAllTools(handler: AIToolHandler, context: Context) {
     )
 
     // 文件系统工具
-    val fileSystemTools = ToolGetter.getFileSystemTools(context)
+    val fileSystemTools by LevelTools { ToolGetter.getFileSystemTools(context, it) }
     /**
      * The model's own writes to one file are checked and written one at a time (see
      * [refuseModelOverwrite]); writes to other files go on side by side.
@@ -2038,7 +2039,7 @@ fun registerAllTools(handler: AIToolHandler, context: Context) {
     )
 
     // UI自动化工具
-    val uiTools = ToolGetter.getUITools(context)
+    val uiTools by LevelTools { ToolGetter.getUITools(context, it) }
 
     // 点击元素
     handler.registerSuspendTool(
@@ -2450,7 +2451,7 @@ fun registerAllTools(handler: AIToolHandler, context: Context) {
     )
 
     // 系统操作工具
-    val systemOperationTools = ToolGetter.getSystemOperationTools(context)
+    val systemOperationTools by LevelTools { ToolGetter.getSystemOperationTools(context, it) }
 
     handler.registerTool(
             name = "toast",
