@@ -111,4 +111,11 @@ class MainComposerClickTest {
             assertEquals(listOf(if (accepted) "submitted" else "rejected"), events)
         }
     }
+
+    @Test
+    fun rejectedEditSurvivesAlongsideTheNewerDraft() {
+        assertEquals("edit", draftWithRejectedEdit("", "edit"))
+        assertEquals("edit", draftWithRejectedEdit("edit", "edit"))
+        assertEquals("next\n\nedit", draftWithRejectedEdit("next", "edit"))
+    }
 }

@@ -457,27 +457,6 @@ object FunctionalPrompts {
         }
     }
 
-    fun waifuEmotionRule(emotionListText: String): String {
-        return "**表达情绪规则：你必须在每个句末判断句中包含的情绪或增强语气，并使用<emotion>标签在句末插入情绪状态。后续会根据情绪生成表情包。可用情绪包括：$emotionListText。例如：<emotion>happy</emotion>、<emotion>miss_you</emotion>等。如果没有这些情绪则不插入。**"
-    }
-
-    fun waifuNoCustomEmojiRule(): String {
-        return "**当前没有可用的自定义表情，请不要使用<emotion>标签。**"
-    }
-
-    fun waifuCustomPromptRule(customPrompt: String): String {
-        return customPrompt.trim()
-    }
-
-    fun waifuSelfieRule(waifuSelfiePrompt: String): String {
-        return buildString {
-            append("**绘图（自拍）**: 当你需要自拍时，你会调用绘图功能。")
-            append("\n*   **基础关键词**: `$waifuSelfiePrompt`。")
-            append("\n*   **自定义内容**: 你会根据主人的要求，在基础关键词后添加表情、动作、穿着、背景等描述。")
-            append("\n*   **合影**: 如果需要主人出镜，你会根据指令明确包含`2 girl` （2 girl 代表2个女孩主人也是女孩，主人为黑色长发可爱女生）等关键词。")
-        }
-    }
-
     fun translationSystemPrompt(): String {
         return "你是一个专业的翻译助手，能够准确翻译各种语言，并保持原文的语气和风格。"
     }

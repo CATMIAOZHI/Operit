@@ -2122,7 +2122,6 @@ data class MessageSendStreamEventData(
     val type: String,
     val chatId: String,
     val message: String,
-    val waifu: Boolean = false,
     val chunk: String? = null,
     val chunkIndex: Int? = null,
     val receivedChars: Int? = null

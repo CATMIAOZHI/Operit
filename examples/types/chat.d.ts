@@ -48,6 +48,11 @@ export namespace Chat {
     }
 
     interface SendMessageStreamingOptions extends SendMessageOptions {
+        /**
+         * @deprecated Sentence-by-sentence replies were removed. `true` now delivers the whole
+         * reply, without its thinking and tool blocks, as one chunk when it ends; omit it to
+         * receive chunks as they are written.
+         */
         waifu?: boolean;
         onIntermediateResult?: (event: MessageSendStreamEventData) => void;
     }
@@ -167,7 +172,7 @@ export namespace Chat {
      * @param chatId - Optional chat ID to send the message to (defaults to current chat)
      * @param roleCardId - Optional role card ID to use for this send
      * @param senderName - Optional display name when AI sends as user
-     * @param options - Optional per-turn controls, plus streaming callback and waifu-style chunk aggregation
+     * @param options - Optional per-turn controls, plus streaming callback
      * @returns Promise resolving to the final message send result
      */
     function sendMessageStreaming(

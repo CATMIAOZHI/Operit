@@ -1394,9 +1394,6 @@ export interface MessageSendStreamEventData {
     /** The original message content that was sent */
     message: string;
 
-    /** Whether waifu-style chunk aggregation is enabled for this stream */
-    waifu: boolean;
-
     /** Incremental chunk content for "chunk" events */
     chunk?: string | null;
 

@@ -49,7 +49,6 @@ import com.ai.assistance.operit.data.preferences.LegacyStorageInitializer
 import com.ai.assistance.operit.data.preferences.initAndroidPermissionPreferences
 import com.ai.assistance.operit.data.preferences.initUserPreferencesManager
 import com.ai.assistance.operit.data.preferences.preferencesManager
-import com.ai.assistance.operit.data.repository.CustomEmojiRepository
 import com.ai.assistance.operit.data.repository.SubagentRunRepository
 import com.ai.assistance.operit.data.stats.TokenStatsStartupCoordinator
 import com.ai.assistance.operit.data.pricing.ModelPricingCatalogRepository
@@ -61,7 +60,6 @@ import com.ai.assistance.operit.util.CrashRecoveryState
 import com.ai.assistance.operit.util.OperitPaths
 import com.ai.assistance.operit.util.SkillRepoZipPoolManager
 import com.ai.assistance.operit.util.SerializationSetup
-import com.ai.assistance.operit.util.WaifuMessageProcessor
 import com.ai.assistance.operit.core.tools.agent.ShowerController
 import com.ai.assistance.operit.ui.common.displays.VirtualDisplayOverlay
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
@@ -419,13 +417,6 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
             AppLogger.d(TAG, "【启动计时】功能提示词管理器初始化完成（异步） - ${System.currentTimeMillis() - characterStartTime}ms")
         }
 
-        // 初始化当前活跃角色目标的自定义表情
-        applicationScope.launch {
-            val emojiStartTime = System.currentTimeMillis()
-            CustomEmojiRepository.getInstance(applicationContext).initializeBuiltinEmojis()
-            AppLogger.d(TAG, "【启动计时】当前角色自定义表情初始化完成（异步） - ${System.currentTimeMillis() - emojiStartTime}ms")
-        }
-
         // Once a week, fetch the newest model catalogs and fill in what they know about each saved
         // model (protocol, inputs, context window); a failed download is tried again a day later.
         // Checked at each start and once a day in the background.
@@ -480,10 +471,6 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
         // 初始化PDFBox资源加载器
         PDFBoxResourceLoader.init(getApplicationContext());
         AppLogger.d(TAG, "【启动计时】PDFBox资源加载器初始化完成 - ${System.currentTimeMillis() - startTime}ms")
-
-        // Initialize WaifuMessageProcessor
-        WaifuMessageProcessor.initialize(applicationContext)
-        AppLogger.d(TAG, "【启动计时】WaifuMessageProcessor初始化完成 - ${System.currentTimeMillis() - startTime}ms")
 
         // 预加载数据库
         applicationScope.launch {

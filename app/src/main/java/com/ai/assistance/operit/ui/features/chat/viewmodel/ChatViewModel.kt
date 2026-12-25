@@ -75,7 +75,7 @@ import com.ai.assistance.operit.data.preferences.SpeechServiceProfilesPreference
 import com.ai.assistance.operit.data.preferences.ActivePromptManager
 import com.ai.assistance.operit.data.preferences.CharacterCardManager
 import com.ai.assistance.operit.data.model.ActivePrompt
-import com.ai.assistance.operit.util.WaifuMessageProcessor
+import com.ai.assistance.operit.util.ReplyPlainText
 import com.ai.assistance.operit.util.TtsCleaner
 import com.ai.assistance.operit.util.TtsSegmenter
 import com.ai.assistance.operit.ui.features.chat.util.findMentionTokens
@@ -2148,7 +2148,6 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     }
 
     internal fun showComposerRejection() = showSubmissionFeedback(R.string.chat_send_rejected_draft_kept)
-    internal fun showBufferedRejection() = showSubmissionFeedback(R.string.chat_waifu_send_rejected_kept)
 
     private fun showSubmissionFeedback(message: Int) {
         android.os.Handler(android.os.Looper.getMainLooper()).post {
@@ -2497,74 +2496,6 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     }
 
     fun isPendingQueueTargetBusy(chatId: String): Boolean = isChatBusy(chatId)
-
-    /**
-     * Hands a merged message over without waiting on anything, so the batch the timer took can
-     * no longer be cancelled on its way. The bubble stays until the send is taken; the turn then
-     * replaces exactly that row, and only while it is still the chat's last stored row: a message
-     * stored after it (by another window, say) makes the send fail instead of being dropped.
-     */
-    internal fun sendMergedVisibleMessage(buffered: BufferedComposerMessage, admissionAllowed: () -> Boolean, onAccepted: () -> Unit) {
-        val allowed = { admissionAllowed() && chatHistoryDelegate.selectionGeneration.value == buffered.selectionGeneration }
-        if (!allowed() || isCurrentTranscriptReadOnly() || !buffered.canSubmit(::composerReady, chatHistory.value.lastOrNull())) {
-            showBufferedRejection()
-            return
-        }
-        val lastMessage = buffered.message
-        val onlyThisRow = com.ai.assistance.operit.data.dao.ChatContentDao.TailMark(1, lastMessage.timestamp)
-        val replacing = com.ai.assistance.operit.data.model.EditedUserMessage(lastMessage.timestamp, lastMessage.content, onlyThisRow)
-        buffered.submit(messageCoordinationDelegate, allowed, replacing) { success ->
-            if (success) onAccepted() else showBufferedRejection()
-        }
-    }
-
-    internal suspend fun addVisibleComposerMessage(
-        click: MainComposerClick, text: String, noticeMessage: String?, admissionAllowed: () -> Boolean,
-    ): BufferedComposerMessage? {
-        val chatId = click.submission.sourceChatId ?: return null
-        if (!admissionAllowed() || !composerClickUnchanged(click) || isCurrentTranscriptReadOnly()) return null
-        val messageText = text.trim()
-        if (messageText.isBlank()) return null
-
-        val isFirstMessage = !chatHistoryDelegate.hasUserMessage(chatId)
-        if (!admissionAllowed() || !composerClickUnchanged(click)) return null
-        val fallbackTitle = if (isFirstMessage) {
-            context.getString(R.string.new_conversation).also { chatHistoryDelegate.updateChatTitle(chatId, it) }
-        } else {
-            null
-        }
-        val message = ChatMessage(
-            sender = "user",
-            content = messageText,
-            roleName = context.getString(R.string.message_role_user)
-        )
-        val admission = com.ai.assistance.operit.services.core.ComposerAdmission {
-            admissionAllowed() && composerClickUnchanged(click)
-        }
-        val buffered = BufferedComposerMessage(message, click, noticeMessage)
-        val added = withContext(kotlinx.coroutines.NonCancellable) {
-            chatHistoryDelegate.addMessageIfAllowed(message, chatId, admission = admission).also {
-                if (it) messageProcessingDelegate.clearSubmittedDraft(chatId, click.edit.text)
-            }
-        }
-        if (!added) return null
-        fallbackTitle?.let { titleToPreserve ->
-            viewModelScope.launch(Dispatchers.IO) {
-                try {
-                    val generatedTitle = EnhancedAIService.getChatInstance(context, chatId)
-                        .generateConversationTitle(userText = messageText)
-                        .trim()
-                    val currentTitle = chatHistoryDelegate.chatHistories.value.firstOrNull { it.id == chatId }?.title
-                    if (generatedTitle.isNotBlank() && currentTitle == titleToPreserve) {
-                        chatHistoryDelegate.updateChatTitle(chatId, generatedTitle)
-                    }
-                } catch (e: Exception) {
-                    AppLogger.e(TAG, "生成可见用户消息对话标题失败", e)
-                }
-            }
-        }
-        return buffered
-    }
 
     private fun mentionDraft(chatId: String?): String =
         if (chatId != null) messageProcessingDelegate.draftForChat(chatId)
@@ -3531,7 +3462,7 @@ class ChatViewModel(private val context: Context) : ViewModel() {
 
                 val cleanerRegexs = (own ?: speechServiceProfiles.getCurrentTtsProfile()).cleanerRegexs
                 val cleanedText = TtsCleaner.clean(message, cleanerRegexs)
-                val cleanMessage = WaifuMessageProcessor.cleanContentForWaifu(cleanedText)
+                val cleanMessage = ReplyPlainText.clean(cleanedText)
                 AppLogger.d(
                     TAG,
                     "speech[cleaned] rawLen=${message.length} cleanedLen=${cleanedText.length} finalLen=${cleanMessage.length} preview=\"${speechPreview(cleanMessage)}\""

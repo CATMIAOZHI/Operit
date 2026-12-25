@@ -25,10 +25,9 @@ import com.ai.assistance.operit.util.stream.TextStreamEventType
 import com.ai.assistance.operit.util.stream.TextStreamRevisionTracker
 import com.ai.assistance.operit.util.stream.replayAfter
 import com.ai.assistance.operit.util.TtsSegmenter
-import com.ai.assistance.operit.util.WaifuMessageProcessor
+import com.ai.assistance.operit.util.ReplyPlainText
 import com.ai.assistance.operit.data.preferences.ApiPreferences
 import com.ai.assistance.operit.data.preferences.CharacterCardManager
-import com.ai.assistance.operit.data.preferences.WaifuPreferences
 import com.ai.assistance.operit.data.preferences.FunctionalConfigManager
 import com.ai.assistance.operit.data.preferences.ModelConfigManager
 import com.ai.assistance.operit.data.preferences.UserPreferencesManager
@@ -1241,11 +1240,8 @@ class MessageProcessingDelegate(
         var serviceForTurnComplete: EnhancedAIService? = null
         var shouldNotifyTurnComplete = false
         var finalInputStateAfterSend: EnhancedInputProcessingState? = null
-        var isWaifuModeEnabled = false
         var didStreamAutoRead = false
         val effectiveRoleCardId = roleCardId
-        val waifuEmittedMessages = mutableListOf<ChatMessage>()
-        var syncWaifuMessageMetricsHandler: (suspend (ChatMessage) -> Unit)? = null
         var requestSentAt = 0L
         var requestStartElapsed = 0L
         var firstResponseElapsed: Long? = null
@@ -1778,15 +1774,6 @@ class MessageProcessingDelegate(
             "创建带流的AI消息, stream is null: ${aiMessage.contentStream == null}, timestamp: ${aiMessage.timestamp}"
         )
 
-        // 检查是否启用waifu模式来决定是否显示流式过程
-        val waifuPreferences = WaifuPreferences.getInstance(context)
-        // The main app's waifu mode (split sentences, typing delay, emotion stickers) is not an Orbit's.
-        isWaifuModeEnabled = waifuPreferences.enableWaifuModeFlow.first() &&
-            runCatching { com.ai.assistance.operit.features.orbit.OrbitMemoryScope.owner(context, chatId) }
-                .getOrNull() == null
-        val collaborationEnabled =
-            com.ai.assistance.operit.core.agent.collaboration.CollaborationToolPolicy
-                .visibility(context, chatId, turnOptions.isSubTask)["spawn_agent"] == true
         chatRuntime.prepareSteeringInput = { text, inputAttachments, reply ->
             AIMessageManager.buildUserMessageContent(
                 context = context, messageText = text, attachments = inputAttachments,
@@ -1798,94 +1785,24 @@ class MessageProcessingDelegate(
                 isSubTask = turnOptions.isSubTask, promptHooksEnabled = turnOptions.promptHooksEnabled,
             )
         }
-        chatRuntime.canSteer = effectivePersistTurn && (!isWaifuModeEnabled || collaborationEnabled) &&
+        chatRuntime.canSteer = effectivePersistTurn &&
             (!turnOptions.isSubTask || turnOptions.isCollaborationAgent) && !isGroupOrchestrationTurn
         if (chatRuntime.canSteer) {
             com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator
                 .getInstance(context).deliverPending(chatId)
         }
         toolBoundaryMessageReady.complete(
-            aiMessage.takeIf {
-                effectivePersistTurn && chatId != null && (!isWaifuModeEnabled || collaborationEnabled)
-            }
+            aiMessage.takeIf { effectivePersistTurn && chatId != null }
         )
-        val waifuCharDelay = waifuPreferences.waifuCharDelayFlow.first()
-        val waifuRemovePunctuation =
-            if (isWaifuModeEnabled) {
-                waifuPreferences.waifuRemovePunctuationFlow.first()
-            } else {
-                false
-            }
-
-        suspend fun emitWaifuSegment(segment: String) {
-            if (segment.isBlank()) return
-
-            val interrupt = waifuEmittedMessages.isEmpty()
-            val segmentMessage =
-                ChatMessage(
-                    sender = "ai",
-                    content = segment,
-                    contentStream = null,
-                    timestamp = ChatMessageTimestampAllocator.next(),
-                    roleName = currentRoleName,
-                    provider = provider,
-                    modelName = modelName,
-                    sentAt = requestSentAt
-                )
-
-            withContext(Dispatchers.Main) {
-                waifuEmittedMessages += segmentMessage
-                if (effectivePersistTurn && chatId != null) {
-                    addMessageToChat(chatId, segmentMessage)
-                }
-                if (effectivePersistTurn && !com.ai.assistance.operit.ui.permissions.UnattendedChats.contains(chatId) && getIsAutoReadEnabled()) {
-                    didStreamAutoRead = true
-                    AppLogger.d(
-                        TAG,
-                        "autoRead[waifuStream] interrupt=$interrupt len=${segment.length} preview=\"${speechPreview(segment)}\""
+        withContext(Dispatchers.Main) {
+            if (effectivePersistTurn && chatId != null) {
+                val initialContent =
+                    preferToolBoundarySnapshot(
+                        toolBoundaryContentSnapshot.get(),
+                        aiMessage.content,
                     )
-                    speakMessageHandler(segment, interrupt, chatId)
-                }
-                tryEmitScrollToBottomThrottled(chatId)
-            }
-        }
-
-        suspend fun syncWaifuMessageMetrics(sourceMessage: ChatMessage) {
-            if (!effectivePersistTurn || chatId == null || waifuEmittedMessages.isEmpty()) return
-
-            withContext(Dispatchers.Main) {
-                waifuEmittedMessages.indices.forEach { index ->
-                    val updatedMessage =
-                        waifuEmittedMessages[index].copy(
-                            inputTokens = sourceMessage.inputTokens,
-                            outputTokens = sourceMessage.outputTokens,
-                            cachedInputTokens = sourceMessage.cachedInputTokens,
-                            sentAt = sourceMessage.sentAt,
-                            outputDurationMs = sourceMessage.outputDurationMs,
-                            waitDurationMs = sourceMessage.waitDurationMs,
-                            completedAt = sourceMessage.completedAt,
-                        )
-                    waifuEmittedMessages[index] = updatedMessage
-                    addMessageToChat(chatId, updatedMessage)
-                }
-            }
-        }
-        syncWaifuMessageMetricsHandler = { sourceMessage ->
-            syncWaifuMessageMetrics(sourceMessage)
-        }
-
-        // 只有在非waifu模式下才添加初始的AI消息
-        if (!isWaifuModeEnabled) {
-            withContext(Dispatchers.Main) {
-                if (effectivePersistTurn && chatId != null) {
-                    val initialContent =
-                        preferToolBoundarySnapshot(
-                            toolBoundaryContentSnapshot.get(),
-                            aiMessage.content,
-                        )
-                    aiMessage.content = initialContent
-                    persistAssistantMessage(chatId, aiMessage.copy(content = initialContent))
-                }
+                aiMessage.content = initialContent
+                persistAssistantMessage(chatId, aiMessage.copy(content = initialContent))
             }
         }
 
@@ -1914,12 +1831,7 @@ class MessageProcessingDelegate(
                     var processedReplayCharCount = 0
                     val autoReadBuffer = StringBuilder()
                     var isFirstAutoReadSegment = true
-                    val autoReadStream =
-                        if (!isWaifuModeEnabled) {
-                            WaifuMessageProcessor.streamTtsText(sharedCharStream)
-                        } else {
-                            null
-                        }
+                    val autoReadStream = ReplyPlainText.forSpeech(sharedCharStream)
                     val revisableStream = sharedCharStream as? TextStreamEventCarrier
 
                     fun flushAutoReadSegment(segment: String, interrupt: Boolean) {
@@ -1942,7 +1854,6 @@ class MessageProcessingDelegate(
                     fun tryFlushAutoRead() {
                         // A turn that never enters the chat is not read aloud either.
                         if (!effectivePersistTurn || com.ai.assistance.operit.ui.permissions.UnattendedChats.contains(chatId) || !getIsAutoReadEnabled()) return
-                        if (isWaifuModeEnabled) return
                         while (true) {
                             val bufferBefore = autoReadBuffer.length
                             val cutIdx = TtsSegmenter.nextSegmentEnd(autoReadBuffer)
@@ -1961,7 +1872,7 @@ class MessageProcessingDelegate(
                     }
 
                     fun claimStreamingSnapshot(): Boolean {
-                        if (!effectivePersistTurn || isWaifuModeEnabled || chatId == null) return false
+                        if (!effectivePersistTurn || chatId == null) return false
                         while (true) {
                             val last = lastStreamingPersistAt.get()
                             val now = messageTimingNow()
@@ -2000,7 +1911,7 @@ class MessageProcessingDelegate(
                      * pages reading the record missed it until then. One saver runs at a time.
                      */
                     fun scheduleTrailingSnapshot() {
-                        if (!effectivePersistTurn || isWaifuModeEnabled || chatId == null) return
+                        if (!effectivePersistTurn || chatId == null) return
                         synchronized(revisionLock) {
                             if (trailingClosed || trailingRunning) return
                             trailingRunning = true
@@ -2080,51 +1991,26 @@ class MessageProcessingDelegate(
                                             scheduleTrailingSnapshot()
                                         }
                                     }
-                                    if (!isWaifuModeEnabled) {
-                                        tryEmitScrollToBottomThrottled(chatId)
-                                    }
+                                    tryEmitScrollToBottomThrottled(chatId)
                                 }
                             }
                         }
                     }
 
                     val autoReadJob =
-                        autoReadStream?.let { stream ->
-                            launch {
-                                try {
-                                    stream.collect { char ->
-                                        autoReadBuffer.append(char)
-                                        tryFlushAutoRead()
-                                    }
-                                } catch (e: kotlinx.coroutines.CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    // The primary collector reports the turn failure.
-                                    AppLogger.d(TAG, "自动朗读流结束: ${e.message}")
+                        launch {
+                            try {
+                                autoReadStream.collect { char ->
+                                    autoReadBuffer.append(char)
+                                    tryFlushAutoRead()
                                 }
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                // The primary collector reports the turn failure.
+                                AppLogger.d(TAG, "自动朗读流结束: ${e.message}")
                             }
                         }
-                    val waifuSegmentsJob =
-                        if (isWaifuModeEnabled) {
-                            launch {
-                                try {
-                                    WaifuMessageProcessor.streamSegmentsWithTypingQueue(
-                                        sourceStream = sharedCharStream,
-                                        removePunctuation = waifuRemovePunctuation,
-                                        charDelayMs = waifuCharDelay
-                                    ).collect { segment ->
-                                        emitWaifuSegment(segment)
-                                    }
-                                } catch (e: kotlinx.coroutines.CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    AppLogger.d(TAG, "Waifu 展示流结束: ${e.message}")
-                                }
-                            }
-                        } else {
-                            null
-                        }
-
                     try {
                         sharedCharStream.collect { chunk ->
                             drainRevisionEvents()
@@ -2154,9 +2040,7 @@ class MessageProcessingDelegate(
                             } else {
                                 scheduleTrailingSnapshot()
                             }
-                            if (!isWaifuModeEnabled) {
-                                tryEmitScrollToBottomThrottled(chatId)
-                            }
+                            tryEmitScrollToBottomThrottled(chatId)
                         }
                     } finally {
                         // The reply is saved whole when it ends; a pending partial save is not
@@ -2187,10 +2071,9 @@ class MessageProcessingDelegate(
                         toolBoundaryContentSnapshot.set(null)
                     }
 
-                    autoReadJob?.join()
-                    waifuSegmentsJob?.join()
+                    autoReadJob.join()
 
-                    if (effectivePersistTurn && !com.ai.assistance.operit.ui.permissions.UnattendedChats.contains(chatId) && getIsAutoReadEnabled() && !isWaifuModeEnabled) {
+                    if (effectivePersistTurn && !com.ai.assistance.operit.ui.permissions.UnattendedChats.contains(chatId) && getIsAutoReadEnabled()) {
                         val remaining = autoReadBuffer.toString()
                         autoReadBuffer.clear()
                         AppLogger.d(
@@ -2273,10 +2156,6 @@ class MessageProcessingDelegate(
         }
         aiMessage = aiMessage.copy(completedAt = System.currentTimeMillis())
 
-        if (isWaifuModeEnabled) {
-            syncWaifuMessageMetricsHandler?.invoke(aiMessage)
-        }
-
         val stateAfterStream =
             _inputProcessingStateByChatId.value[chatKey(chatId)]
         if (stateAfterStream !is EnhancedInputProcessingState.Error) {
@@ -2295,7 +2174,7 @@ class MessageProcessingDelegate(
         logMessageTiming(
             stage = "delegate.responseProcessingComplete",
             startTimeMs = responseStartTime,
-            details = "chatId=$activeChatId, waifu=$isWaifuModeEnabled, autoRead=$didStreamAutoRead"
+            details = "chatId=$activeChatId, autoRead=$didStreamAutoRead"
         )
     }
 
@@ -2357,11 +2236,7 @@ class MessageProcessingDelegate(
                         chatId = chatId,
                         activeChatId = activeChatId,
                         aiMessageProvider = { aiMessage },
-                        isWaifuModeEnabled = isWaifuModeEnabled,
-                        skipFinalAutoRead = didStreamAutoRead && !isWaifuModeEnabled,
-                        syncWaifuMessageMetrics = { sourceMessage ->
-                            syncWaifuMessageMetricsHandler?.invoke(sourceMessage)
-                        },
+                        skipFinalAutoRead = didStreamAutoRead,
                         calculateNextWindowSize = calculateNextWindowSize,
                         finalContentTransform = { replayContent ->
                             // The stream-collection exit already merged the tool-boundary
@@ -2829,9 +2704,7 @@ class MessageProcessingDelegate(
         chatId: String?,
         activeChatId: String?,
         aiMessageProvider: () -> ChatMessage,
-        isWaifuModeEnabled: Boolean,
         skipFinalAutoRead: Boolean,
-        syncWaifuMessageMetrics: suspend (ChatMessage) -> Unit,
         calculateNextWindowSize: (suspend () -> Int?)? = null,
         finalContentTransform: (String) -> String = { it },
         turnOptions: ChatTurnOptions = ChatTurnOptions(),
@@ -2842,7 +2715,7 @@ class MessageProcessingDelegate(
             val aiMessage = aiMessageProvider()
             // 优先使用共享流的全量重放缓存重建最终文本，避免完成信号早于收集协程处理尾部字符时丢字。
             val finalContent = finalContentTransform(resolveFinalContent(aiMessage))
-            if (dropWhenEmpty && finalContent.isBlank() && !isWaifuModeEnabled) {
+            if (dropWhenEmpty && finalContent.isBlank()) {
                 // The provider rejected the request as too long before writing anything; the
                 // compaction sends it again, so an empty reply row would stay behind as a blank bubble.
                 if (turnOptions.persistTurn && chatId != null) {
@@ -2854,31 +2727,25 @@ class MessageProcessingDelegate(
             val completedAt = System.currentTimeMillis()
 
             withContext(Dispatchers.IO) {
-                if (isWaifuModeEnabled) {
-                    syncWaifuMessageMetrics(aiMessage.copy(completedAt = completedAt))
-                    forceEmitScrollToBottom(chatId)
-                } else {
-                    // 普通模式，直接清理流
-                    val finalMessage =
-                        aiMessage.copy(
-                            content = finalContent,
-                            contentStream = null,
-                            completedAt = completedAt,
-                        )
-                    withContext(Dispatchers.Main) {
-                        if (turnOptions.persistTurn && chatId != null) {
-                            persistAssistantMessage(chatId, finalMessage)
-                        }
-                        AppLogger.d(
-                            TAG,
-                            "autoRead[final] enabled=${getIsAutoReadEnabled()} skipFinalAutoRead=$skipFinalAutoRead len=${finalContent.length} preview=\"${speechPreview(finalContent)}\""
-                        )
-                        // 如果启用了自动朗读，则朗读完整消息
-                        if (turnOptions.persistTurn && !com.ai.assistance.operit.ui.permissions.UnattendedChats.contains(chatId) && getIsAutoReadEnabled() && !skipFinalAutoRead) {
-                            speakMessageHandler(finalContent, true, chatId)
-                        }
-                        forceEmitScrollToBottom(chatId)
+                val finalMessage =
+                    aiMessage.copy(
+                        content = finalContent,
+                        contentStream = null,
+                        completedAt = completedAt,
+                    )
+                withContext(Dispatchers.Main) {
+                    if (turnOptions.persistTurn && chatId != null) {
+                        persistAssistantMessage(chatId, finalMessage)
                     }
+                    AppLogger.d(
+                        TAG,
+                        "autoRead[final] enabled=${getIsAutoReadEnabled()} skipFinalAutoRead=$skipFinalAutoRead len=${finalContent.length} preview=\"${speechPreview(finalContent)}\""
+                    )
+                    // 如果启用了自动朗读，则朗读完整消息
+                    if (turnOptions.persistTurn && !com.ai.assistance.operit.ui.permissions.UnattendedChats.contains(chatId) && getIsAutoReadEnabled() && !skipFinalAutoRead) {
+                        speakMessageHandler(finalContent, true, chatId)
+                    }
+                    forceEmitScrollToBottom(chatId)
                 }
             }
             if (turnOptions.persistTurn && !turnOptions.isSubTask && chatId != null) {
@@ -2888,10 +2755,10 @@ class MessageProcessingDelegate(
         } catch (e: UninitializedPropertyAccessException) {
             AppLogger.d(TAG, "AI消息未初始化，跳过流清理步骤")
         } catch (e: kotlinx.coroutines.CancellationException) {
-            AppLogger.d(TAG, "消息收尾阶段被取消，跳过waifu收尾处理")
+            AppLogger.d(TAG, "消息收尾阶段被取消，跳过收尾处理")
             throw e
         } catch (e: Exception) {
-            AppLogger.e(TAG, "处理waifu模式时出错", e)
+            AppLogger.e(TAG, "消息收尾时出错", e)
             try {
                 val aiMessage = aiMessageProvider()
                 val finalContent = aiMessage.content
@@ -2907,7 +2774,7 @@ class MessageProcessingDelegate(
                     }
                 }
             } catch (ex: Exception) {
-                AppLogger.e(TAG, "回退到普通模式也失败", ex)
+                AppLogger.e(TAG, "保存收尾消息也失败", ex)
             }
         }
         return false

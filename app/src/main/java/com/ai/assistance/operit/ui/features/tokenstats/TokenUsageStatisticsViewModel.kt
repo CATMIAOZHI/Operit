@@ -168,7 +168,7 @@ class TokenUsageStatisticsViewModel(
     },
 ) : ViewModel() {
 
-    // 只保存 applicationContext（进程级单例，无泄漏风险；与 CustomEmojiViewModel 同模式）
+    // 只保存 applicationContext（进程级单例，无泄漏风险）
     private val appContext: Context = context.applicationContext
     private val tag = "TokenUsageStatisticsViewModel"
 

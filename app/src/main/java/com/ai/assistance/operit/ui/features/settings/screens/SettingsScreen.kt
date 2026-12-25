@@ -115,7 +115,6 @@ fun SettingsScreen(
         navigateToStorage: () -> Unit,
         navigateToExternalHttpChatSettings: () -> Unit,
         navigateToPersonaCardGeneration: () -> Unit,
-        navigateToWaifuModeSettings: () -> Unit,
         navigateToTokenUsageStatistics: () -> Unit,
         navigateToContextSummarySettings: () -> Unit,
         navigateToLayoutAdjustmentSettings: () -> Unit
@@ -204,8 +203,7 @@ fun SettingsScreen(
                         icon = Icons.Default.Message,
                         entries = listOf(
                                 SettingsEntry(stringResource(R.string.settings_prompt_title), stringResource(R.string.settings_system_prompts_subtitle), Icons.Default.ChatBubble, navigateToModelPrompts),
-                                SettingsEntry(stringResource(R.string.persona_card_generation), stringResource(R.string.persona_card_generation_desc), Icons.Default.Face, navigateToPersonaCardGeneration),
-                                SettingsEntry(stringResource(R.string.waifu_mode_settings), stringResource(R.string.waifu_mode_settings_desc), Icons.Default.EmojiEmotions, navigateToWaifuModeSettings)
+                                SettingsEntry(stringResource(R.string.persona_card_generation), stringResource(R.string.persona_card_generation_desc), Icons.Default.Face, navigateToPersonaCardGeneration)
                         )
                 ),
                 SettingsGroup(
@@ -492,17 +490,6 @@ private fun settingsOptionEntries(pageOf: (String) -> SettingsEntry): List<Setti
                         R.string.speech_services_stt_profiles,
                         R.string.speech_services_tts_cleaner_title,
                         R.string.speech_services_test_tts
-                ),
-                page(R.string.waifu_mode_settings) to listOf(
-                        R.string.enable_waifu_mode,
-                        R.string.waifu_merge_send,
-                        R.string.typing_speed_settings,
-                        R.string.remove_punctuation,
-                        R.string.waifu_custom_prompt,
-                        R.string.enable_emoticons,
-                        R.string.manage_custom_emoji,
-                        R.string.enable_selfie_feature,
-                        R.string.appearance_prompt
                 ),
                 page(R.string.settings_tool_permissions) to listOf(
                         R.string.global_permission_switch,

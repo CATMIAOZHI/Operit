@@ -19,7 +19,7 @@ import com.ai.assistance.operit.api.speech.WakePhraseSnapshot
 import com.ai.assistance.operit.api.speech.SpeechServiceFactory
 import com.ai.assistance.operit.api.voice.VoiceServiceFactory
 import com.ai.assistance.operit.util.TtsCleaner
-import com.ai.assistance.operit.util.WaifuMessageProcessor
+import com.ai.assistance.operit.util.ReplyPlainText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -568,6 +568,6 @@ class SpeechInteractionManager(
     }
     
     fun cleanTextForTts(text: String, regexs: List<String>): String {
-        return WaifuMessageProcessor.cleanContentForWaifu(TtsCleaner.clean(text, regexs))
+        return ReplyPlainText.clean(TtsCleaner.clean(text, regexs))
     }
 }
