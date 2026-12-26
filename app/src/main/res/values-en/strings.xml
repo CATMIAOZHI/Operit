@@ -8063,7 +8063,7 @@
     <string name="orbit_backup_row">Back up or restore chats, memory, model configs and the database</string>
     <string name="orbit_about_row">Version, updates, update log and open-source licenses</string>
     <string name="orbit_app_lock">App lock</string>
-    <string name="orbit_app_lock_desc">Ask for your fingerprint, face or screen lock when Orbit opens. Asks again after the app has been away for over a minute</string>
+    <string name="orbit_app_lock_desc">Ask for your fingerprint, face or screen lock when Orbit opens. Asks again after the app has been away for over a minute. Message notifications you get while it is on only say “New messages”, not their content</string>
     <string name="orbit_app_lock_turn_on">Turn on app lock</string>
     <string name="orbit_app_lock_turn_off">Turn off app lock</string>
     <string name="orbit_app_lock_prompt_title">Unlock %1$s</string>
