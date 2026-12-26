@@ -33,18 +33,30 @@ object OrbitTaskScheduler {
     private var retryAt = 0L
     private const val BUSY_LANE_SAFETY_WAKE_MS = 30 * 60_000L
     private const val ALARM_REQUEST = 0x0B17
+    private class BusyRetry(val dueAt: Long, val chatId: String)
     /**
      * Events put back a minute for a busy chat, with the time they were put back to. The phone is in
      * use then, and an exact alarm each minute would only use up the ones the next task needs; any
      * other put-off (a digest morning, a failed read) keeps its alarm. Kept in memory: after a
      * restart such an event simply gets an alarm again.
      */
-    private val busyRetries = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val busyRetries = java.util.concurrent.ConcurrentHashMap<String, BusyRetry>()
     private const val BUSY_MARK_KEEP_MS = 10 * 60_000L
 
-    fun markBusyRetry(eventId: String, dueAt: Long) {
-        busyRetries[eventId] = dueAt
+    fun markBusyRetry(eventId: String, dueAt: Long, chatId: String) {
+        busyRetries[eventId] = BusyRetry(dueAt, chatId)
     }
+
+    /** The reply in [chatId] ended: the tasks put back for it are due now, and what waits is looked for at once. */
+    internal suspend fun chatFree(context: Context, chatId: String) {
+        val dao = com.ai.assistance.operit.data.db.AppDatabase.getDatabase(context).orbitTaskDao()
+        val now = System.currentTimeMillis()
+        for ((id, retry) in busyRetries) {
+            if (retry.chatId == chatId && retry.dueAt > now && dao.event(id)?.dueAt == retry.dueAt) dao.setEventDue(id, now)
+        }
+        wake(context)
+    }
+
     /**
      * One reschedule at a time: each reads the tasks and then sets or cancels the single wake-up, so
      * an older read finishing last could cancel or postpone a wake-up a newer task needs.
@@ -103,16 +115,19 @@ object OrbitTaskScheduler {
                 continue
             }
             due = minOf(due ?: retryAt, retryAt)
-            if (run == null && (event == null || busyRetries[event.id] != event.dueAt)) taskDue = minOf(taskDue ?: retryAt, retryAt)
+            if (run == null && (event == null || busyRetries[event.id]?.dueAt != event.dueAt)) taskDue = minOf(taskDue ?: retryAt, retryAt)
         }
         // A mark whose time is long past is done with; one written meanwhile is newer and stays,
         // as only the value read is removed.
-        for ((id, at) in busyRetries) if (at < now - BUSY_MARK_KEEP_MS) busyRetries.remove(id, at)
+        for ((id, retry) in busyRetries) if (retry.dueAt < now - BUSY_MARK_KEEP_MS) busyRetries.remove(id, retry)
         // A waiting task's request an older build let Orbit leave out asks again; it is then posted
         // as a message, so this happens once.
         repo.dao.reopenUntoldWaitingRequestsIfAny(active.id)
         for (delivery in repo.dao.pendingDeliveries(active.id)) {
-            val ready = OrbitDelivery.dueAt(context, delivery, now).coerceAtLeast(now + 60_000)
+            val at = OrbitDelivery.dueAt(context, delivery, now)
+            // The end of the reply it waits for looks for it; this only covers the process dying meanwhile.
+            val ready = if (at <= now && OrbitWake.isAwaited(delivery.chatId)) now + BUSY_LANE_SAFETY_WAKE_MS
+                else at.coerceAtLeast(now + 60_000)
             due = minOf(due ?: ready, ready)
         }
         // A killed process leaves HANDING rows; live slow replies retain a modest safety wake-up.

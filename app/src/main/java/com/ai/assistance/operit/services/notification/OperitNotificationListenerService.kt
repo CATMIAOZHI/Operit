@@ -140,6 +140,7 @@ class OperitNotificationListenerService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         OperitNotificationStore.upsert(sbn)
         OrbitNotificationHistory.record(this, sbn)
+        if (sbn.packageName == packageName) com.ai.assistance.operit.features.orbit.OrbitNotificationLog.passedOn(sbn)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {

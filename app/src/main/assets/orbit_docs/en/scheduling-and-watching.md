@@ -64,7 +64,7 @@ Ordinary reminders should generally use `ALWAYS`, unless the user asks for a dif
 Monitoring can use `CHANGES` to report relevant changes; `DIGEST` is for consolidated delivery.
 When the user has not requested routine status updates, keep unchanged and non-actionable checks quiet.
 
-Delivery also follows the reporting interval (proactive reports at least 15 minutes apart) and the daily digest.
+The result of a task the user scheduled is delivered as soon as it is done, or once the reply going on in that chat ends. Daily digests wait for 9 AM; only your own routines keep the 15 minute reporting interval.
 Permission to execute a task is different from permission to show system notifications.
 Use `pending` to inspect matters waiting for the user, awaiting verification, or requiring failure handling.
 

@@ -1,11 +1,19 @@
 package com.ai.assistance.operit.features.orbit
 
 import com.ai.assistance.operit.data.model.OrbitNotificationEntity
+import com.ai.assistance.operit.data.model.OrbitTaskEntity
 import java.time.Instant
 import java.time.ZoneId
 import java.time.LocalTime
 
 internal object OrbitDeliveryPolicy {
+    /**
+     * [policy] as it holds for [task]: only what Orbit does by itself keeps the reports' spacing, so it
+     * never crowds the chat. A task the user scheduled is told as soon as it can be.
+     */
+    fun of(policy: OrbitNotificationEntity, task: OrbitTaskEntity?): OrbitNotificationEntity =
+        if (task != null && OrbitRoutines.isRoutine(task)) policy else policy.copy(intervalMinutes = 0)
+
     /**
      * [graceMs]: how long after the digest time something still counts as that morning's. A task
      * coming due right at the digest time is queued a moment later; with a grace it goes that

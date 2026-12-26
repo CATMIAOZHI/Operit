@@ -538,6 +538,9 @@ interface OrbitTaskDao {
     @Query("SELECT * FROM orbit_runs WHERE id = :id")
     suspend fun run(id: String): OrbitRunEntity?
 
+    @Query("SELECT eventId FROM orbit_runs WHERE id = :id")
+    suspend fun runEventId(id: String): String?
+
     @Query("SELECT * FROM orbit_runs WHERE taskId = :taskId ORDER BY startedAt DESC LIMIT 1")
     suspend fun latestRun(taskId: String): OrbitRunEntity?
 
@@ -660,9 +663,6 @@ interface OrbitTaskDao {
         "WHERE d.orbitId = :orbitId AND d.state = 'PENDING' AND " + WAITING + " ORDER BY d.createdAt")
     suspend fun pendingWaitingRequests(orbitId: String): List<String>
 
-    @Query("UPDATE orbit_deliveries SET retryAt = :at WHERE id = :id AND state = 'PENDING'")
-    suspend fun postponeDelivery(id: String, at: Long)
-
     /**
      * Marks a posted waiting request told, only while its message is still there (deleting a chat
      * deletes its messages), in one statement. False leaves it waiting to be posted again.
@@ -766,6 +766,11 @@ interface OrbitTaskDao {
     @Query("UPDATE orbit_deliveries SET state='HANDING', handoffTurnId=:turnId, attempts=MIN(attempts+1,16) " +
         "WHERE id IN (:ids) AND state='PENDING'")
     suspend fun markHandedToOrbit(ids: List<String>, turnId: String)
+
+    /** Turn [turnId] was never taken (the chat got busy right then): its reports wait as before, and it was no attempt. */
+    @Query("UPDATE orbit_deliveries SET state='PENDING', handoffTurnId='', attempts=MAX(attempts-1,0) " +
+        "WHERE handoffTurnId=:turnId AND state='HANDING'")
+    suspend fun takeBackHandoff(turnId: String)
 
     @Transaction
     suspend fun finishDeliveries(ids: List<String>, turnId: String, now: Long) {
@@ -998,15 +1003,6 @@ interface OrbitTaskDao {
     @Query("UPDATE orbit_deliveries SET chatId = " + FOLLOWED_CHAT + ", messageTimestamp = NULL " +
         "WHERE id = :id AND state = 'PENDING' AND messageId IS NULL AND " + HAS_TASK_CHAT + " AND " + FOLLOWED_CHAT + " != orbit_deliveries.chatId")
     suspend fun followTaskChat(id: String, fallback: String): Int
-
-    /**
-     * How many of [ids] are still waiting to be told in [chatId], read only: a cheap check while a
-     * busy chat is waited for. The full check (which also settles stale rows) runs before sending.
-     */
-    @Query("SELECT COUNT(*) FROM orbit_deliveries d JOIN orbit_tasks t ON t.id = d.taskId WHERE d.id IN (:ids) " +
-        "AND d.chatId = :chatId AND d.state = 'PENDING' AND t.version = d.taskVersion " +
-        "AND t.state IN ('ACTIVE','DONE','WAITING_USER','VERIFY','PAUSED') AND (d.expiresAt <= 0 OR d.expiresAt > :now)")
-    suspend fun countStillPending(ids: List<String>, chatId: String, now: Long): Int
 
     /**
      * Moves where a task reports, with its results still waiting to be posted. Like [updateLabels]

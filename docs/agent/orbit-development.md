@@ -86,7 +86,10 @@ or failed model turn is surfaced as interrupted even if it did not submit a fina
 
 Chat messages and delivery receipts commit atomically, so delivery retries do not duplicate
 messages. Notification IDs are stable, but system notifications are not a database transaction.
-Delivery spacing (fixed at 15 minutes between proactive reports) delays messages and the automatic wakes of Orbit's own routines; a task the user scheduled wakes at its own time. Per-task digests delay both messages and task wakes; "run now" wakes at once. There are no quiet hours.
+Delivery spacing (fixed at 15 minutes between proactive reports) delays the reports and automatic wakes of Orbit's own routines only (`OrbitDeliveryPolicy.of`); a task the user scheduled wakes at its own time and is told as soon as it is done. Per-task digests delay both messages and task wakes; "run now" skips both rules. There are no quiet hours.
+What is due in a chat that is replying is parked with `OrbitWake.lookAgainWhenQuiet` and goes about a second after that reply ends, or about a minute after one the user stopped or that failed. A busy chat never counts as a failed attempt; only a refused or failed hand-off backs off (1 minute, doubling up to 6 hours).
+
+Message notifications are left out only while the chat itself is in front of the user (`OrbitChatInView`, fed by `OrbitScreen`), not whenever the app is open. What Orbit says on its own uses the high-importance channel `orbit_message`; the older `orbit_check_in` stays in use only if the user changed it. `OrbitNotificationLog` logs when each notification was handed to the system, when the system had it, when it was passed on to notification listeners, and why one was left out, never its text.
 Task wake-ups use WorkManager for everything due, plus one exact alarm for the next task time, so a sleeping phone does not put tasks off (keep-alive keeps the process, not the CPU, awake). Leaving battery optimization, which Orbit asks for, also allows exact alarms; the phone permissions page shows it. A restart, an update, a clock change or a granted permission sets the alarm again.
 
 ## Goals, artifacts and identity

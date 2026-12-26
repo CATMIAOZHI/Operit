@@ -138,8 +138,6 @@ class AIForegroundService : Service() {
         private const val ACTION_TOGGLE_WAKE_LISTENING = "com.ai.assistance.operit.action.TOGGLE_WAKE_LISTENING"
         const val ACTION_TOGGLE_PET = "com.ai.assistance.operit.action.TOGGLE_PET"
         private const val REQUEST_CODE_TOGGLE_WAKE_LISTENING = 9006
-        private const val REPLY_NOTIFICATION_TAG_PREFIX = "ai_reply:"
-
         private const val WAKE_RETRY_INITIAL_DELAY_MS = 650L
         private const val WAKE_RETRY_MAX_DELAY_MS = 30_000L
 
@@ -188,7 +186,7 @@ class AIForegroundService : Service() {
 
         private fun buildReplyNotificationTag(chatId: String?): String {
             val suffix = chatId?.ifBlank { "default" } ?: "default"
-            return "$REPLY_NOTIFICATION_TAG_PREFIX$suffix"
+            return "${com.ai.assistance.operit.features.orbit.OrbitNotificationLog.REPLY_TAG}$suffix"
         }
 
         /** Takes away [chatId]'s reply notification once the user is looking at that chat. */
@@ -346,26 +344,35 @@ class AIForegroundService : Service() {
             try {
                 AppLogger.d(TAG, "检查是否需要发送会话完成通知: chatId=$chatId")
 
-                if (ActivityLifecycleManager.getCurrentActivity() != null) {
-                    AppLogger.d(TAG, "应用在前台，无需发送会话完成通知")
-                    return
-                }
-
                 val appContext = context.applicationContext
                 val displayPreferences = DisplayPreferencesManager.getInstance(appContext)
                 // An Orbit chat follows that Orbit's own message-notification switch, under its
                 // name and picture, instead of the app's reply-notification setting.
-                val orbit = runCatching {
+                val orbitSettings = runCatching {
                     com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(appContext)
-                        .loadedSettingsBlocking().orbitForChat(chatId)
+                        .loadedSettingsBlocking()
                 }.getOrNull()
-                val shouldNotify = if (orbit != null) {
-                    notifyReplyOverride != false && orbit.messageNotifications
-                } else {
-                    notifyReplyOverride ?: runBlocking { displayPreferences.enableReplyNotification.first() }
+                val orbit = orbitSettings?.orbitForChat(chatId)
+                fun skipped(why: String) =
+                    com.ai.assistance.operit.features.orbit.OrbitNotificationLog.skipped(chatId, why)
+                // An Orbit reply is told unless its own chat is in front of the user: another page of
+                // the app, such as the browser, does not show it. Other chats go by the app being open.
+                fun seen() = if (orbit != null && chatId != null)
+                    com.ai.assistance.operit.features.orbit.OrbitChatInView.isRead(chatId)
+                    else ActivityLifecycleManager.getCurrentActivity() != null
+                if (seen()) {
+                    skipped(if (orbit != null) "the user is looking at it" else "the app is open")
+                    return
                 }
-                if (!shouldNotify) {
-                    AppLogger.d(TAG, "回复通知已禁用，跳过发送")
+
+                if (notifyReplyOverride == false) {
+                    skipped("this turn posts none of its own")
+                    return
+                }
+                val switchedOn = orbit?.messageNotifications ?: (notifyReplyOverride
+                    ?: runBlocking { displayPreferences.enableReplyNotification.first() })
+                if (!switchedOn) {
+                    skipped("message notifications are off")
                     return
                 }
                 val title = orbit?.name?.ifBlank { null } ?: characterName
@@ -466,11 +473,23 @@ class AIForegroundService : Service() {
                     appContext.getSystemService(Context.NOTIFICATION_SERVICE)
                         as NotificationManager
                 val tag = buildReplyNotificationTag(chatId)
-                // Building took a moment; if the app came to the front meanwhile, the chat is being read.
-                if (ActivityLifecycleManager.getCurrentActivity() != null) return
+                // Building took a moment; the chat may have come into view meanwhile.
+                if (seen()) {
+                    skipped("it came into view")
+                    return
+                }
+                // The app is in front but still locked: its lock page must not show what a chat says.
+                if (orbit != null && ActivityLifecycleManager.getCurrentActivity() != null &&
+                    com.ai.assistance.operit.features.orbit.OrbitAppLock.isLocked(appContext, orbitSettings, chatId)) {
+                    notificationBuilder.setStyle(null)
+                        .setContentText(appContext.getString(R.string.orbit_chats_unread))
+                }
                 activeReplyNotificationTags.add(tag)
-                manager.notify(tag, REPLY_NOTIFICATION_ID, notificationBuilder.build())
+                com.ai.assistance.operit.features.orbit.OrbitNotificationLog.post(
+                    manager, tag, REPLY_NOTIFICATION_ID, notificationBuilder.build())
                 AppLogger.d(TAG, "AI回复通知已发送: chatId=$chatId, tag=$tag")
+                // Opened right while it was posted: the chat already cleared its notifications by then.
+                if (orbit != null && chatId != null && seen()) cancelReplyNotification(appContext, chatId)
             } catch (e: Exception) {
                 AppLogger.e(TAG, "发送AI回复通知失败: ${e.message}", e)
             }
