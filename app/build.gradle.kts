@@ -213,8 +213,8 @@ android {
         targetSdk = 34
         // Every stable release increments versionCode by one, including a baseline update.
         // Stable and dev must agree; see docs/agent/dev-to-main-promotion.md.
-        versionCode = 100228
-        versionName = "1.12.2-ry.48"
+        versionCode = 100229
+        versionName = "1.12.2-ry.49"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
