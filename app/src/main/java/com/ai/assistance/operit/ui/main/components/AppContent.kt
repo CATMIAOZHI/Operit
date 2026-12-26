@@ -48,7 +48,6 @@ import com.ai.assistance.operit.data.preferences.UserPreferencesManager
 import com.ai.assistance.operit.ui.common.NavItem
 import com.ai.assistance.operit.ui.common.displays.FpsCounter
 import com.ai.assistance.operit.ui.main.NavigationTransitionSource
-import com.ai.assistance.operit.ui.main.LocalOpenAppDrawer
 import com.ai.assistance.operit.ui.main.TopBarTitleContent
 import com.ai.assistance.operit.ui.main.navigation.RouteEntry
 import com.ai.assistance.operit.ui.main.navigation.LocalRouteInstanceId
@@ -255,12 +254,7 @@ fun AppContent(
         }
     }
 
-    CompositionLocalProvider(
-        LocalAppBarContentColor provides appBarContentColor,
-        LocalOpenAppDrawer provides {
-            if (useTabletLayout) onToggleSidebar() else scope.launch { drawerState.open() }
-        },
-    ) {
+    CompositionLocalProvider(LocalAppBarContentColor provides appBarContentColor) {
         // 使用Scaffold来正确处理顶部栏和内容的布局
         // contentWindowInsets = WindowInsets(0) 让内容可以延伸到系统栏下方，使背景能够完全填充
         Scaffold(

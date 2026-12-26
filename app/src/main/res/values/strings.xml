@@ -6984,7 +6984,6 @@
     <string name="orbit_pillar_task_desc">持续执行计划、提醒与检查</string>
     <string name="orbit_choose_companion">选择陪伴角色</string>
     <string name="orbit_manage_role_cards">管理角色卡</string>
-    <string name="orbit_manage_role_cards_desc">Orbit 可以参考角色卡来定性格、换头像，改角色卡不会影响已有的 Orbit</string>
     <string name="orbit_memory_row">技能与学习</string>
     <string name="orbit_memory_row_desc">它学到的技能、学习记录和记忆改动历史</string>
     <string name="orbit_memory_unavailable">暂时无法打开这个 Orbit 的记忆，请重试。不会改用全局记忆。</string>
@@ -7048,6 +7047,12 @@
     <string name="orbit_notification_channel_desc">Orbit 主动找你时的通知</string>
     <string name="orbit_run_paused">Orbit 已暂停</string>
     <string name="orbit_section_my_orbits">我的 Orbit</string>
+    <string name="orbit_section_other_orbits">其他 Orbit</string>
+    <string name="orbit_paused_state">已暂停</string>
+    <string name="orbit_paused_note">聊天和记忆都还在。继续后，它才会回复你、执行任务。</string>
+    <string name="orbit_delete_row">删除 %1$s</string>
+    <string name="orbit_old_settings">旧版设置</string>
+    <string name="orbit_old_settings_desc">子代理、外部接口等以前的设置</string>
     <string name="orbit_paused_hint">只能有一个 Orbit。想重新开始，先删掉现在这个，再新建一个。</string>
     <string name="orbit_resume">继续</string>
     <string name="orbit_create">开始 Orbit</string>
@@ -7119,7 +7124,7 @@
     <string name="orbit_task_model_help">选好后会填入聊天框，由你告诉 %1$s 修改。</string>
     <string name="orbit_task_model_draft">请将任务「%1$s」（task_id=%2$s）的指定模型改为%3$s（model=%4$s），其他设置保持不变。</string>
     <string name="orbit_pause">暂停 %1$s</string>
-    <string name="orbit_pause_desc">暂停后可以换成别的角色，聊天记录会保留</string>
+    <string name="orbit_pause_desc">暂停后不回复，也不执行任务；聊天和记忆都会保留</string>
     <string name="orbit_quota_paused_error">本周额度和额外额度都用完了，%1$s 已暂停。可以在 %2$s 设置顶部调高额度，或等 %3$s 每周额度重置。</string>
     <string name="orbit_quota_weekly">每周额度</string>
     <string name="orbit_quota_weekly_reset">每周额度将在 %1$s 重置</string>
