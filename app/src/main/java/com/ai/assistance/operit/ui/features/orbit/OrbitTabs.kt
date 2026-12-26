@@ -376,7 +376,6 @@ private fun TabList(
     state: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
     content: LazyListScope.() -> Unit,
 ) {
-    val openDrawer = com.ai.assistance.operit.ui.main.LocalOpenAppDrawer.current
     val headerHeight = LocalOrbitTabHeaderHeight.current
     val header = headerHeight
     Box(Modifier.fillMaxSize()) {
@@ -391,12 +390,9 @@ private fun TabList(
         ) {
             item(key = "frame") {
                 Column {
-                    if (header == null) {
-                        OrbitCircleButton(orbitIcon("equal"), stringResource(R.string.menu), openDrawer)
-                    }
                     if (title != null) Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(top = if (header == null) 16.dp else 0.dp, bottom = 4.dp),
+                        modifier = Modifier.padding(bottom = 4.dp),
                     ) {
                         Text(
                             title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold,

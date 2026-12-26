@@ -7010,7 +7010,6 @@
     <string name="orbit_pillar_task_desc">Keeps up with plans, reminders and checks</string>
     <string name="orbit_choose_companion">Choose a companion</string>
     <string name="orbit_manage_role_cards">Manage role cards</string>
-    <string name="orbit_manage_role_cards_desc">Orbit can borrow a role card\'s character or picture; editing a card does not change Orbit</string>
     <string name="orbit_memory_row">Skills and learning</string>
     <string name="orbit_memory_row_desc">Skills it learned, its learning log and memory change history</string>
     <string name="orbit_memory_unavailable">This Orbit’s memory is unavailable. Please retry. Global memory will not be used instead.</string>
@@ -7074,6 +7073,12 @@
     <string name="orbit_notification_channel_desc">Notifications when Orbit reaches out</string>
     <string name="orbit_run_paused">Orbit is paused</string>
     <string name="orbit_section_my_orbits">My Orbits</string>
+    <string name="orbit_section_other_orbits">Other Orbits</string>
+    <string name="orbit_paused_state">Paused</string>
+    <string name="orbit_paused_note">Your chats and memory are kept. It replies and runs tasks again once you resume.</string>
+    <string name="orbit_delete_row">Delete %1$s</string>
+    <string name="orbit_old_settings">Older settings</string>
+    <string name="orbit_old_settings_desc">Subagents, external access and other earlier settings</string>
     <string name="orbit_paused_hint">There is one Orbit. To start over, delete this one first, then make a new one.</string>
     <string name="orbit_resume">Resume</string>
     <string name="orbit_create">Start Orbit</string>
@@ -7145,7 +7150,7 @@
     <string name="orbit_task_model_help">Your choice fills the chat box so you can ask %1$s to make the change.</string>
     <string name="orbit_task_model_draft">Change the model for task “%1$s” (task_id=%2$s) to %3$s (model=%4$s). Keep its other settings unchanged.</string>
     <string name="orbit_pause">Pause %1$s</string>
-    <string name="orbit_pause_desc">Pause to switch to another role; the chat is kept</string>
+    <string name="orbit_pause_desc">It stops replying and running tasks; chats and memory are kept</string>
     <string name="orbit_quota_paused_error">This week\'s allowance and the extra allowance are both used up, so %1$s is paused. Raise an allowance at the top of %2$s\'s settings, or wait for the weekly reset on %3$s.</string>
     <string name="orbit_quota_weekly">Weekly allowance</string>
     <string name="orbit_quota_weekly_reset">Resets %1$s</string>

@@ -12,7 +12,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -71,15 +70,6 @@ import com.ai.assistance.operit.util.AppLogger
 // 为TopAppBar的actions提供CompositionLocal
 // 它允许子组件（如AIChatScreen）向上提供它们的action Composable
 val LocalTopBarActions = compositionLocalOf<(@Composable (RowScope.() -> Unit)) -> Unit> { {} }
-
-/** Opens the side drawer (phone) or toggles the sidebar (tablet), for pages without a top bar. */
-val LocalOpenAppDrawer = compositionLocalOf<() -> Unit> { {} }
-
-/**
- * Told true when Orbit's list of Orbits (none running) comes on screen and false when it goes.
- * Inside Orbit it is the only page whose menu opens the app's sidebar on a tablet.
- */
-val LocalOrbitHomeShown = compositionLocalOf<(Boolean) -> Unit> { {} }
 
 class TopBarTitleContent(val content: @Composable () -> Unit)
 
@@ -399,28 +389,13 @@ fun OperitApp(
     // - 600dp and above: tablet
     val useTabletLayout = screenWidthDp >= 600
 
-    // Orbit fills the screen: on a tablet the sidebar shrinks to nothing there, so a first-run
-    // setup or a chat has no way out to the main app's pages beside it. Only Orbit's list of
-    // Orbits keeps its menu, which opens the sidebar until the user leaves that list.
-    // A count, since a list sliding out can overlap one sliding in.
-    var orbitHomeCount by remember { mutableIntStateOf(0) }
-    // Its own flag, so the main app's expanded or collapsed sidebar is as the user left it after Orbit.
-    var orbitSidebarOpen by remember { mutableStateOf(false) }
-    val reportOrbitHome = remember {
-        { shown: Boolean ->
-            orbitHomeCount += if (shown) 1 else -1
-            // Closed in the same step the list goes, before anything else can be tapped.
-            if (orbitHomeCount <= 0) orbitSidebarOpen = false
-        }
-    }
+    // Orbit fills the screen, running or paused: on a tablet the sidebar shrinks to nothing there and
+    // on a phone nothing opens the drawer, so Orbit never leads into the main app's menu.
     val inOrbit = currentScreen is Screen.Orbit
-    val orbitHomeShown = orbitHomeCount > 0
-    val sidebarExpanded = if (inOrbit) orbitSidebarOpen && orbitHomeShown else isTabletSidebarExpanded
-    // Back closes an open menu in Orbit first; there is nothing else on Orbit's list to go back to.
-    BackHandler(
-        enabled = inOrbit && if (useTabletLayout) sidebarExpanded else drawerState.isOpen,
-    ) {
-        if (useTabletLayout) orbitSidebarOpen = false else scope.launch { drawerState.close() }
+    val sidebarExpanded = !inOrbit && isTabletSidebarExpanded
+    // A drawer left open by the page before (a widget or shortcut opened Orbit) closes with back first.
+    BackHandler(enabled = inOrbit && !useTabletLayout && drawerState.isOpen) {
+        scope.launch { drawerState.close() }
     }
 
     val navItems = listOf(
@@ -515,11 +490,7 @@ fun OperitApp(
             enableNavigationAnimation = enableNavigationAnimation,
             navigationTransitionSource = navigationTransitionSource,
             onScreenChange = { screen -> navigateTo(screen) },
-            // In Orbit only its list may open the sidebar.
-            onToggleSidebar = {
-                if (!inOrbit) isTabletSidebarExpanded = !isTabletSidebarExpanded
-                else if (orbitHomeCount > 0) orbitSidebarOpen = !orbitSidebarOpen
-            },
+            onToggleSidebar = { isTabletSidebarExpanded = !isTabletSidebarExpanded },
             canGoBack = canGoBack,
             onGoBack = ::requestGoBack,
             isNavigatingBack = isNavigatingBack,
@@ -588,7 +559,6 @@ fun OperitApp(
                 topBarTitleContent = titleContent
             },
             com.ai.assistance.operit.ui.permissions.LocalToolPermissionsEntry provides toolPermissionsEntry,
-            LocalOrbitHomeShown provides reportOrbitHome,
         ) {
             if (useTabletLayout) {
                 // Tablet layout
