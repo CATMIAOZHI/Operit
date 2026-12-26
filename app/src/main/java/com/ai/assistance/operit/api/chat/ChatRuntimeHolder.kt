@@ -82,6 +82,10 @@ class ChatRuntimeHolder private constructor(context: Context) {
         return combine(quiet(mainCore), observeFloating(true, ::quiet)) { main, floating -> main && floating }
     }
 
+    /** How many turns ran to their end in [chatId] since the app started; one that was stopped does not count. */
+    fun completedTurns(chatId: String): Long = listOfNotNull(mainCore, floatingCore.value)
+        .sumOf { it.getMessageProcessingDelegate().getTurnCompleteCounter(chatId) }
+
     private fun observeStats() {
         runtimeScope.launch {
             combine(

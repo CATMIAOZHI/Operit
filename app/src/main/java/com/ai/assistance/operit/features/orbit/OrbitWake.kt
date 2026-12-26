@@ -10,6 +10,7 @@ import com.ai.assistance.operit.data.model.OrbitTaskEntity
 import com.ai.assistance.operit.data.preferences.OrbitProfile
 import com.ai.assistance.operit.ui.features.chat.components.OrbitSpeech
 import com.ai.assistance.operit.services.core.ChatTurnTerminalSignal
+import com.ai.assistance.operit.util.AppLogger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -19,6 +20,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -52,6 +54,75 @@ object OrbitWake {
     /** Stops the chat turn [turnId] if it is still running. */
     internal fun stopTurn(turnId: String) {
         turnStops[turnId]?.invoke()
+    }
+
+    private const val TAG = "OrbitWake"
+    private const val QUIET_SETTLE_MS = 1_000L
+    private const val STOPPED_PAUSE_MS = 60_000L
+
+    /** Chats with a reply going on that something due waits for. */
+    private val awaited = ConcurrentHashMap.newKeySet<String>()
+
+    /** True while the end of the reply in [chatId] will look for what is due by itself. */
+    internal fun isAwaited(chatId: String): Boolean = chatId in awaited
+
+    /**
+     * Something due waits for the reply going on in [chatId]: it is looked for again the moment that
+     * ends, instead of at some later wake-up. False when nothing goes on there, so nothing is waited for;
+     * still true in the short pause after the end, so nothing slips in ahead of it.
+     */
+    internal fun lookAgainWhenQuiet(context: Context, chatId: String): Boolean {
+        val app = context.applicationContext
+        val holder = ChatRuntimeHolder.getInstance(app)
+        if (chatId in awaited) return true
+        if (holder.isQuiet(chatId)) return false
+        if (awaited.add(chatId)) replyScope.launch {
+            val since = android.os.SystemClock.elapsedRealtime()
+            AppLogger.d(TAG, "Chat $chatId is busy; what is due there waits for its reply to end")
+            try {
+                awaitReplyEnd(holder.quietFlow(chatId), { holder.isQuiet(chatId) },
+                    { chatId in holder.streamingChatIdsNow() }, { holder.completedTurns(chatId) })
+            } finally {
+                awaited.remove(chatId)
+            }
+            AppLogger.d(TAG, "Chat $chatId is free after ${(android.os.SystemClock.elapsedRealtime() - since) / 1000} s")
+            try {
+                OrbitTaskScheduler.chatFree(app, chatId)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                AppLogger.w(TAG, "Could not look for what is due: ${e.message}")
+                OrbitTaskScheduler.wakeAfter(app, STOPPED_PAUSE_MS)
+            }
+        }
+        return true
+    }
+
+    /**
+     * Returns once the reply going on in a chat is over and nothing follows it: a message the user queued
+     * goes first, and a summary may still hold the chat. After a reply the user stopped (or that failed)
+     * it waits a while longer, so Orbit does not start talking again right after a stop; a new reply in
+     * that time counts by its own end. When only a summary held the chat from the start, no reply was
+     * stopped.
+     */
+    internal suspend fun awaitReplyEnd(quiet: kotlinx.coroutines.flow.Flow<Boolean>, isQuiet: () -> Boolean,
+        replying: () -> Boolean, completedTurns: () -> Long) {
+        var turns = completedTurns()
+        var finished = !replying()
+        while (true) {
+            quiet.first { it }
+            // Also lets the end of the turn be counted, which comes a moment after it.
+            delay(QUIET_SETTLE_MS)
+            val now = completedTurns()
+            if (now != turns) finished = true
+            turns = now
+            if (!isQuiet()) {
+                // The next reply counts by its own end; a summary running after a finished one changes nothing.
+                if (replying()) finished = false
+                continue
+            }
+            if (finished) return
+            if (withTimeoutOrNull(STOPPED_PAUSE_MS) { quiet.first { !it } } == null && isQuiet()) return
+        }
     }
 
     /**
@@ -357,7 +428,7 @@ object OrbitWake {
                 // The notice is saved in the chat now; a failed bookkeeping step must not make it look unsent.
                 if (sent) try { onSent() } catch (e: Exception) {
                     if (e is kotlinx.coroutines.CancellationException) throw e
-                    com.ai.assistance.operit.util.AppLogger.w("OrbitWake", "Notice sent but not recorded: ${e.message}")
+                    AppLogger.w(TAG, "Notice sent but not recorded: ${e.message}")
                 }
                 if (sent && announce) {
                     followup = replyScope.async(start = CoroutineStart.UNDISPATCHED) {

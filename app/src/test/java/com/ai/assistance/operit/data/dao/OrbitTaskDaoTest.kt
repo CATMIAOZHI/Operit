@@ -610,6 +610,19 @@ class OrbitTaskDaoTest {
         assertTrue(dao.pendingDeliveries("orbit").isEmpty())
     }
 
+    @Test fun `a hand-off the busy chat never took waits as before and is no attempt`() = runBlocking {
+        database.chatDao().insertChat(ChatEntity(id = "chat", title = "Orbit"))
+        dao.insertTask(definition())
+        assertTrue(dao.complete(checkNotNull(claim()), "", "report", "", 2000, "boot", 1001, 11))
+        val before = dao.pendingDeliveries("orbit").single()
+        dao.markHandedToOrbit(listOf(before.id), "turn")
+        assertTrue(dao.pendingDeliveries("orbit").isEmpty())
+        dao.takeBackHandoff("another turn")
+        assertTrue(dao.pendingDeliveries("orbit").isEmpty())
+        dao.takeBackHandoff("turn")
+        assertEquals(before, dao.pendingDeliveries("orbit").single())
+    }
+
     @Test fun `hidden manual checkin failure is terminal while user one shot remains resumable`() = runBlocking {
         dao.insertTask(definition("manual", "ONCE"))
         dao.insertTask(definition("user", "ASSIST").copy(scheduleMode = "ONCE"))

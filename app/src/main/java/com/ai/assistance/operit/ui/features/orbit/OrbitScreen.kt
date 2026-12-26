@@ -1073,7 +1073,8 @@ private fun OrbitChatPage(
         com.ai.assistance.operit.features.orbit.OrbitNavigation.consume(id)
     }
     // A report counts as seen only while its chat is really on screen: chat tab, app in front.
-    val lifecycleState by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val pageLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val lifecycleState by pageLifecycle.currentStateFlow.collectAsState()
     // Covered by the menu, the profile or a full page over it, the chat is not being read.
     // The profile is revealed under the back preview without changing the selected chat.
     val profileShown = showProfile && (!devView || devPicture != null || devEntering)
@@ -1100,6 +1101,13 @@ private fun OrbitChatPage(
     // Like a messenger: once the chat is in front of the user, its notifications are cleared.
     // The developer view may show one of its subagents instead; the chat itself is not read then.
     val chatReadable = chatOnScreen && !(devView && devSubChatId != null)
+    // While it is, a message in it needs no notification. A page kept drawn behind another does not count.
+    val chatInView = chatReadable && com.ai.assistance.operit.ui.main.components.LocalIsCurrentScreen.current
+    DisposableEffect(currentChatId, chatInView, pageLifecycle) {
+        val view = Any()
+        if (chatInView) com.ai.assistance.operit.features.orbit.OrbitChatInView.show(view, currentChatId, pageLifecycle)
+        onDispose { com.ai.assistance.operit.features.orbit.OrbitChatInView.hide(view) }
+    }
     LaunchedEffect(currentChatId, chatReadable) {
         if (chatReadable) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { com.ai.assistance.operit.features.orbit.OrbitDelivery.clearNotifications(context, currentChatId) }
