@@ -157,7 +157,8 @@ internal fun TotpCode(entry: OrbitVault.Entry, clock: State<Long>, large: Boolea
  * The vault's two-step verification tab: every saved key's current code, worked out on the phone.
  * A tap copies the code; a long press offers to pin, edit, copy the key or delete. Keys are added
  * here or from Orbit's card. [locked]: the vault asks for the user's check first ([loading]: its
- * setting is still being read); [checked] runs an action once the user has passed it.
+ * setting is still being read); [checked] runs an action once the user has passed it. [canAdd]:
+ * there is room for the plus.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -166,6 +167,7 @@ internal fun OrbitTotpTab(
     onBack: () -> Unit,
     locked: Boolean,
     loading: Boolean,
+    canAdd: Boolean,
     checked: (() -> Unit) -> Unit,
 ) {
     // Only short-lived codes are on this page, so screenshots are allowed; the keys stay on screens that block them.
@@ -235,7 +237,8 @@ internal fun OrbitTotpTab(
     val list = remember(found, filter) { if (filter == VaultFilter.ALL) found else found?.filter(filter.matches) }
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp,
+            bottom = if (locked) 24.dp else VaultAddClearance),
     ) {
         item(key = "header") {
             OrbitPageHeader(stringResource(R.string.orbit_totp_title), onBack)
@@ -245,7 +248,6 @@ internal fun OrbitTotpTab(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 16.dp),
             )
-            if (!locked) VaultAddButton(stringResource(R.string.orbit_totp_add)) { adding = true }
         }
         when {
             locked -> item(key = "locked") { VaultLockedView(loading) { checked {} } }
@@ -361,6 +363,7 @@ internal fun OrbitTotpTab(
             }
         }
     }
+    if (!locked && canAdd) VaultAddButton(stringResource(R.string.orbit_totp_add_title)) { adding = true }
     if (adding) OrbitTotpAddSheet(orbit, null, onClose = { adding = false }, locked = locked, onUnlock = { checked {} })
     // Locked again (the app left the screen): the sheets that show or change keys wait for the check.
     if (!locked) menu?.let { entry ->

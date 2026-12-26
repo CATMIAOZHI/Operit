@@ -8153,8 +8153,7 @@
     <string name="orbit_totp_title">Two-step verification</string>
     <string name="orbit_totp_row_desc">Sign-in codes for sites, like an authenticator app</string>
     <string name="orbit_totp_desc">The changing codes sites ask for at sign-in, worked out on this phone. %1$s needs your OK before it can get codes you added yourself, and never sees the key.</string>
-    <string name="orbit_totp_add">Add</string>
-    <string name="orbit_totp_empty">No two-step verification yet. Tap Add, then scan the site\'s QR code, paste the link or type the key. You can also bring over accounts exported from Google Authenticator.</string>
+    <string name="orbit_totp_empty">No two-step verification yet. Tap the plus at the bottom right, then scan the site\'s QR code, paste the link or type the key. You can also bring over accounts exported from Google Authenticator.</string>
     <string name="orbit_totp_hint">Tap to copy a code. Long press to pin, edit, copy the key or delete, and to choose whether %1$s can use one you added yourself.</string>
     <string name="orbit_totp_copy">Copy code</string>
     <string name="orbit_totp_copied">Code copied</string>
@@ -8246,8 +8245,8 @@
     <string name="orbit_vault_locked">This is locked. Verify it\'s you to see it.</string>
     <string name="orbit_vault_lock_title">Verify on opening</string>
     <string name="orbit_vault_lock_all">Ask on every page</string>
-    <string name="orbit_vault_lock_all_desc">When on, the vault, settings included, asks for your fingerprint or screen lock first. One check opens every page; leaving the vault or the app asks again</string>
-    <string name="orbit_vault_lock_page_desc">This page asks for your fingerprint or screen lock first. Leaving the vault or the app asks again</string>
+    <string name="orbit_vault_lock_all_desc">When on, the vault, settings included, asks for your fingerprint or screen lock first. One check opens every page; leaving the vault or the app asks again, though usually not when you come straight back within 5 minutes from importing or picking a backup file</string>
+    <string name="orbit_vault_lock_page_desc">This page asks for your fingerprint or screen lock first. Leaving the vault or the app asks again, though usually not when you come straight back within 5 minutes from importing or picking a backup file</string>
     <string name="orbit_totp_search_hint">Search sites or accounts</string>
     <string name="orbit_totp_backup_note">Two-step keys live only in this phone\'s vault and are not in ordinary backups. Before changing phones, export an encrypted vault backup and keep the sites\' recovery codes somewhere safe.</string>
     <string name="orbit_totp_recovery_note">Two-step keys stay on this phone and are not in ordinary backups. Keep the site\'s recovery codes somewhere safe so you can still sign in if the phone is lost.</string>
@@ -8291,6 +8290,7 @@
     <string name="orbit_vault_restore_failed">Could not restore. Please try again.</string>
     <string name="orbit_vault_restore_not_backup">This is not a vault backup file</string>
     <string name="orbit_vault_restore_damaged">The backup is incomplete or was changed; nothing was restored</string>
+    <string name="orbit_vault_reading_file">Reading the file…</string>
     <string name="orbit_vault_backup_working">Exporting the backup… it keeps going if you leave this page</string>
     <string name="orbit_totp_export_other">This QR code is not part of the export being imported. Keep scanning the same export, or tap Don\'t import to start another.</string>
     <string name="orbit_totp_import_invalid">Accounts not imported because their names can\'t be used: %1$d. Keep them in your old authenticator.</string>
@@ -8342,7 +8342,7 @@
     <string name="orbit_vault_tab_settings">Settings</string>
     <string name="orbit_vault_passwords_desc">Site and app passwords and passkeys. Tap an entry to view details or manage it; %1$s never sees the saved values.</string>
     <string name="orbit_vault_keys_desc">API keys and OAuth logins %1$s uses for services. Tap an entry to view details or manage it; %1$s never sees the saved values.</string>
-    <string name="orbit_vault_passwords_empty">No passwords yet. Add one above, import them in Settings, or let %1$s save one when it signs in.</string>
+    <string name="orbit_vault_passwords_empty">No passwords yet. Tap the plus at the bottom right to add one, import them in Settings, or let %1$s save one when it signs in.</string>
     <string name="orbit_vault_keys_empty">No API keys yet. When one is needed, %1$s shows a secure card in the chat.</string>
     <string name="orbit_vault_import_row">Import passwords</string>
     <string name="orbit_vault_import_row_desc">A CSV file exported from Chrome, Edge, Bitwarden or 1Password</string>

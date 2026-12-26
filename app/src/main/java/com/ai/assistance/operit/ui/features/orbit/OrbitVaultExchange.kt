@@ -3,12 +3,13 @@ package com.ai.assistance.operit.ui.features.orbit
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.res.Resources
 import android.widget.Toast
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -22,9 +23,12 @@ import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.preferences.OrbitProfile
 import com.ai.assistance.operit.features.orbit.OrbitVault
 import com.ai.assistance.operit.features.orbit.credentials.OrbitCxf
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Largest transfer read; a whole password manager is far smaller. */
 private const val MAX_EXCHANGE_CHARS = 16 * 1024 * 1024
@@ -33,7 +37,7 @@ private const val MAX_EXCHANGE_CHARS = 16 * 1024 * 1024
  * [counts] with what else the user should know of an import, for [ImportDoneSheet]; null when all of
  * it went in as it was, which a toast of [counts] says.
  */
-internal fun importDetails(resources: android.content.res.Resources, counts: String, result: OrbitVault.ImportResult): String? {
+internal fun importDetails(resources: Resources, counts: String, result: OrbitVault.ImportResult): String? {
     if (result.renamed + result.lostNotes + result.taken + result.invalid == 0) return null
     return listOfNotNull(
         counts,
@@ -55,28 +59,110 @@ internal fun ImportDoneSheet(message: String, onClose: () -> Unit) = TaskConfirm
     onConfirm = onClose,
 )
 
+/** After this long a transfer without an answer is given up, so it does not hold on to the screen it started from. */
+private const val EXCHANGE_GIVE_UP_MS = 30 * 60_000L
+
+/** An import from another password manager, from asking the phone until it is saved. */
+@Stable
+internal class VaultExchangeImport(scope: CoroutineScope) : VaultImport<OrbitCxf.Batch>(scope) {
+    /** Everything that came over was left out: how many, and why. */
+    var nothingKept by mutableStateOf<OrbitCxf.Batch?>(null)
+        private set
+    var unsupported by mutableStateOf(false)
+        private set
+    /** The other app has answered; what it sent is being read. */
+    private var answered = false
+
+    override val waiting get() = super.waiting || nothingKept != null || unsupported
+
+    override fun dismiss() {
+        super.dismiss()
+        nothingKept = null
+        unsupported = false
+    }
+
+    override fun forget() {
+        super.forget()
+        answered = false
+        nothingKept = null
+        unsupported = false
+    }
+
+    /** Opens the phone's list of apps to import from. */
+    fun start(activity: Activity, resources: Resources, session: VaultLockSession) {
+        // While the list is still opening, a second tap does nothing. Coming back through the home
+        // screen closes it without an answer: tapping again then starts a new one in its place.
+        if (waiting || answered || importing || session.out) return
+        reading?.cancel()
+        session.goOut()
+        val app = activity.applicationContext
+        reading = scope.launch {
+            val problem: String? = try {
+                val response = withTimeoutOrNull(EXCHANGE_GIVE_UP_MS) {
+                    ProviderEventsManager.create(activity)
+                        .importCredentials(activity, ImportCredentialsRequest(OrbitCxf.TYPES, emptySet()))
+                }
+                if (response == null) null else {
+                    answered = true
+                    val json = response.response.responseJson
+                    val batch = withContext(Dispatchers.Default) {
+                        if (json.length > MAX_EXCHANGE_CHARS) throw OrbitCxf.NotExchange()
+                        OrbitCxf.parse(json)
+                    }
+                    when {
+                        !batch.isEmpty -> found = batch
+                        batch.skipped > 0 -> nothingKept = batch
+                    }
+                    if (waiting) null else resources.getString(R.string.orbit_cxf_import_empty)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ImportCredentialsCancellationException) {
+                null
+            } catch (e: ImportCredentialsProviderConfigurationException) {
+                unsupported = true
+                null
+            } catch (e: ImportCredentialsNoExportOptionException) {
+                resources.getString(R.string.orbit_cxf_import_no_source)
+            } catch (e: OrbitCxf.TooMany) {
+                resources.getString(R.string.orbit_cxf_import_too_many, OrbitVault.MAX_FOUND)
+            } catch (e: Exception) {
+                resources.getString(R.string.orbit_cxf_import_failed)
+            }
+            session.comeBack()
+            answered = false
+            problem?.let { Toast.makeText(app, it, Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    fun save(app: Context, resources: Resources, orbitId: String) =
+        save(app, resources, R.string.orbit_cxf_import_failed) { batch ->
+            val result = OrbitVault.importExchange(app, orbitId, batch)
+            resources.getString(R.string.orbit_cxf_import_done, result.added, result.same, result.taken + result.invalid) to result
+        }
+}
+
 /**
  * Importing straight from another password manager on the phone (Google Password Manager, Bitwarden
  * and others) through the FIDO credential exchange: the returned function opens the phone's list of
- * apps to import from. What comes back is shown for the user to agree to before anything is saved.
+ * apps to import from. What comes back is shown for the user to agree to before anything is saved;
+ * behind the vault's lock it waits for the check, asked for by itself ([onUnlock]).
  * A phone that cannot transfer offers [onUseCsv], the CSV import, instead.
  */
 @Composable
-internal fun rememberExchangeImport(orbit: OrbitProfile, locked: Boolean = false, onUseCsv: () -> Unit): () -> Unit {
+internal fun rememberExchangeImport(
+    orbit: OrbitProfile,
+    session: VaultLockSession,
+    locked: Boolean,
+    onUnlock: () -> Unit,
+    onUseCsv: () -> Unit,
+): () -> Unit {
     val context = LocalContext.current
     val resources = LocalResources.current
-    val scope = rememberCoroutineScope()
-    // Held only in memory while the user decides; never saved with the page's state.
-    var found by remember { mutableStateOf<OrbitCxf.Batch?>(null) }
-    // From asking the phone until the import ends or is cancelled: a second transfer cannot start meanwhile.
-    var busy by remember { mutableStateOf(false) }
-    var importing by remember { mutableStateOf(false) }
-    var unsupported by remember { mutableStateOf(false) }
-    // Everything that came over was left out: how many, and why.
-    var nothingKept by remember { mutableStateOf<OrbitCxf.Batch?>(null) }
-    var done by remember { mutableStateOf<String?>(null) }
-    if (!locked) done?.let { ImportDoneSheet(it) { done = null } }
-    if (!locked) nothingKept?.let { batch ->
+    val exchange = session.errands.exchange
+    VaultAskToShow(exchange.waiting, locked, session, onUnlock)
+    if (!locked) exchange.done?.let { ImportDoneSheet(it, exchange::dismiss) }
+    if (!locked) exchange.nothingKept?.let { batch ->
         TaskConfirmSheet(
             icon = "info",
             title = stringResource(R.string.orbit_cxf_import_none_title),
@@ -84,11 +170,11 @@ internal fun rememberExchangeImport(orbit: OrbitProfile, locked: Boolean = false
             confirmText = stringResource(R.string.orbit_cxf_import_none_ok),
             dismissText = null,
             destructive = false,
-            onDismiss = { nothingKept = null },
-            onConfirm = { nothingKept = null },
+            onDismiss = exchange::dismiss,
+            onConfirm = exchange::dismiss,
         )
     }
-    if (unsupported && !locked) {
+    if (exchange.unsupported && !locked) {
         TaskConfirmSheet(
             icon = "smartphone",
             title = stringResource(R.string.orbit_cxf_import_unsupported_title),
@@ -96,15 +182,15 @@ internal fun rememberExchangeImport(orbit: OrbitProfile, locked: Boolean = false
             confirmText = stringResource(R.string.orbit_cxf_import_use_csv),
             dismissText = stringResource(R.string.cancel),
             destructive = false,
-            onDismiss = { unsupported = false },
+            onDismiss = exchange::dismiss,
             onConfirm = {
-                unsupported = false
+                exchange.dismiss()
                 onUseCsv()
             },
         )
     }
-    val hasNotes = remember(found) { found?.hasNotes == true }
-    if (!locked) found?.let { batch ->
+    val hasNotes = remember(exchange.found) { exchange.found?.hasNotes == true }
+    if (!locked) exchange.found?.let { batch ->
         TaskConfirmSheet(
             icon = "upload",
             title = stringResource(R.string.orbit_cxf_import_title),
@@ -120,93 +206,18 @@ internal fun rememberExchangeImport(orbit: OrbitProfile, locked: Boolean = false
             confirmText = stringResource(R.string.orbit_vault_import_action),
             dismissText = stringResource(R.string.cancel),
             destructive = false,
-            busyText = if (importing) stringResource(R.string.orbit_vault_import_working) else null,
-            onDismiss = {
-                if (!importing) {
-                    found = null
-                    busy = false
-                }
-            },
-            onConfirm = {
-                if (importing) return@TaskConfirmSheet
-                importing = true
-                val app = context.applicationContext
-                scope.launch {
-                    var details: String? = null
-                    val message = try {
-                        val result = OrbitVault.importExchange(app, orbit.id, batch)
-                        resources.getString(R.string.orbit_cxf_import_done, result.added, result.same, result.taken + result.invalid)
-                            .also { details = importDetails(resources, it, result) }
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (e: OrbitVault.VaultFull) {
-                        resources.getString(R.string.orbit_totp_import_full, OrbitVault.MAX_ENTRIES, e.room)
-                    } catch (e: OrbitVault.VaultTooBig) {
-                        resources.getString(R.string.orbit_vault_too_big)
-                    } catch (e: Exception) {
-                        resources.getString(R.string.orbit_cxf_import_failed)
-                    } finally {
-                        importing = false
-                        found = null
-                        busy = false
-                    }
-                    if (details != null) done = details else Toast.makeText(app, message, Toast.LENGTH_LONG).show()
-                }
-            },
+            busyText = if (exchange.importing) stringResource(R.string.orbit_vault_import_working) else null,
+            onDismiss = exchange::dismiss,
+            onConfirm = { exchange.save(context.applicationContext, resources, orbit.id) },
         )
     }
-    return remember(context) {
-        start@{
-            if (busy) return@start
-            val activity = context.findActivity() ?: return@start
-            busy = true
-            scope.launch {
-                var batch: OrbitCxf.Batch? = null
-                val problem: String? = try {
-                    val response = ProviderEventsManager.create(activity)
-                        .importCredentials(activity, ImportCredentialsRequest(OrbitCxf.TYPES, emptySet()))
-                    val json = response.response.responseJson
-                    val parsed = withContext(Dispatchers.Default) {
-                        if (json.length > MAX_EXCHANGE_CHARS) throw OrbitCxf.NotExchange()
-                        OrbitCxf.parse(json)
-                    }
-                    batch = parsed
-                    when {
-                        !parsed.isEmpty -> null
-                        parsed.skipped > 0 -> {
-                            nothingKept = parsed
-                            null
-                        }
-                        else -> resources.getString(R.string.orbit_cxf_import_empty)
-                    }
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    busy = false
-                    throw e
-                } catch (e: ImportCredentialsCancellationException) {
-                    null
-                } catch (e: ImportCredentialsProviderConfigurationException) {
-                    unsupported = true
-                    null
-                } catch (e: ImportCredentialsNoExportOptionException) {
-                    resources.getString(R.string.orbit_cxf_import_no_source)
-                } catch (e: OrbitCxf.TooMany) {
-                    resources.getString(R.string.orbit_cxf_import_too_many, OrbitVault.MAX_FOUND)
-                } catch (e: Exception) {
-                    resources.getString(R.string.orbit_cxf_import_failed)
-                }
-                if (problem == null && batch?.isEmpty == false) {
-                    found = batch
-                } else {
-                    busy = false
-                    problem?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
-                }
-            }
-        }
+    return remember(context, resources, session) {
+        { context.vaultActivity()?.let { exchange.start(it, resources, session) } }
     }
 }
 
 /** What is left out and why, each reason with its count. */
-private fun skipReasons(resources: android.content.res.Resources, batch: OrbitCxf.Batch): String =
+private fun skipReasons(resources: Resources, batch: OrbitCxf.Batch): String =
     batch.skips.entries.joinToString(resources.getString(R.string.orbit_cxf_skip_separator)) { (why, count) ->
         resources.getString(when (why) {
             OrbitCxf.Skip.NO_PLACE -> R.string.orbit_cxf_skip_no_place
@@ -218,8 +229,8 @@ private fun skipReasons(resources: android.content.res.Resources, batch: OrbitCx
         }, count)
     }
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
+internal tailrec fun Context.vaultActivity(): Activity? = when (this) {
     is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
+    is ContextWrapper -> baseContext.vaultActivity()
     else -> null
 }
