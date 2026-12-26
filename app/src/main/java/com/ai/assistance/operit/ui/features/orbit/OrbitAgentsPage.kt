@@ -68,7 +68,7 @@ import kotlinx.coroutines.delay
 /** Agents read at first, and how many more each "show more" adds. */
 private const val AGENTS_PAGE = 50
 /** With less height than this while typing, as on a phone held sideways, only the search box stays above the list. */
-private val SHORT_PAGE = 280.dp
+internal val SHORT_PAGE = 280.dp
 
 /**
  * Every background run of Orbit's tasks and every subagent Orbit or those runs sent, each on its own:

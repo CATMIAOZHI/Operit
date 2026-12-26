@@ -9,13 +9,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -48,8 +52,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -112,6 +118,7 @@ internal enum class VaultTab(val icon: String, val label: Int) {
  * the user comes back from an entry. A page set to ask for the user's check stays closed until
  * they pass it ([lock] keeps what they passed for this visit).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun OrbitVaultPage(
     orbit: OrbitProfile,
@@ -128,19 +135,24 @@ internal fun OrbitVaultPage(
     androidx.compose.runtime.LaunchedEffect(tab, lock.loading) {
         if (!lock.loading && lock.locked(tab)) check.unlock(tab)
     }
+    // Typing on a phone held sideways leaves little room: the tabs and the plus make way for the list.
+    val density = LocalDensity.current
+    var low by remember { mutableStateOf(false) }
+    val short = low && WindowInsets.isImeVisible
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding().navigationBarsPadding(),
+            .statusBarsPadding().navigationBarsPadding().imePadding()
+            .onSizeChanged { low = with(density) { it.height.toDp() } < SHORT_PAGE },
     ) {
         Box(Modifier.weight(1f)) {
             when (tab) {
-                VaultTab.PASSWORDS -> VaultListTab(orbit, keys = false, onBack, onOpenEntry, locked, lock.loading) { check.unlock(tab) }
-                VaultTab.TOTP -> OrbitTotpTab(orbit, onBack, locked, lock.loading) { action -> check.guard(VaultTab.TOTP, action) }
-                VaultTab.KEYS -> VaultListTab(orbit, keys = true, onBack, onOpenEntry, locked, lock.loading) { check.unlock(tab) }
+                VaultTab.PASSWORDS -> VaultListTab(orbit, keys = false, onBack, onOpenEntry, locked, lock.loading, !short) { check.unlock(tab) }
+                VaultTab.TOTP -> OrbitTotpTab(orbit, onBack, locked, lock.loading, !short) { action -> check.guard(VaultTab.TOTP, action) }
+                VaultTab.KEYS -> VaultListTab(orbit, keys = true, onBack, onOpenEntry, locked, lock.loading, !short) { check.unlock(tab) }
                 VaultTab.SETTINGS -> VaultSettingsTab(orbit, onBack, locked, lock, check)
             }
         }
-        VaultTabBar(tab) { tab = it }
+        if (!short) VaultTabBar(tab) { tab = it }
     }
 }
 
@@ -179,20 +191,27 @@ private fun VaultTabBar(selected: VaultTab, onSelect: (VaultTab) -> Unit) {
     }
 }
 
-/** A wide round button at the top of a tab, such as "Add a password". */
+/** Room under a list with a [VaultAddButton], so its last row scrolls clear of the button. */
+internal val VaultAddClearance = 88.dp
+
+/**
+ * The round plus at the bottom right, floating over a tab's list; [label] says what it adds. Put it
+ * after the list: only the button itself takes touches.
+ */
 @Composable
-internal fun VaultAddButton(text: String, onClick: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp).clip(RoundedCornerShape(50))
-            .clickable(role = Role.Button, onClick = onClick),
-    ) {
-        Row(Modifier.padding(vertical = 14.dp), horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically) {
-            Icon(orbitIcon("plus"), null, Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(text, style = MaterialTheme.typography.titleMedium)
+internal fun VaultAddButton(label: String, onClick: () -> Unit) {
+    Box(Modifier.fillMaxSize().padding(end = 20.dp, bottom = 12.dp), contentAlignment = Alignment.BottomEnd) {
+        Surface(
+            onClick = onClick,
+            shape = RoundedCornerShape(50),
+            color = MaterialTheme.colorScheme.onSurface,
+            contentColor = MaterialTheme.colorScheme.surface,
+            shadowElevation = 6.dp,
+            modifier = Modifier.size(56.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(orbitIcon("plus"), contentDescription = label, modifier = Modifier.size(26.dp))
+            }
         }
     }
 }
@@ -210,6 +229,8 @@ private fun VaultListTab(
     onOpenEntry: (String) -> Unit,
     locked: Boolean,
     loading: Boolean,
+    /** Whether there is room for the plus. */
+    canAdd: Boolean,
     onUnlock: () -> Unit,
 ) {
     var reload by remember { mutableStateOf(0) }
@@ -239,7 +260,8 @@ private fun VaultListTab(
     var adding by remember { mutableStateOf(false) }
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp,
+            bottom = if (keys || locked) 24.dp else VaultAddClearance),
     ) {
         item(key = "header") {
             OrbitPageHeader(stringResource(if (keys) R.string.orbit_vault_tab_keys else R.string.orbit_vault_tab_passwords), onBack)
@@ -249,7 +271,6 @@ private fun VaultListTab(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 16.dp),
             )
-            if (!keys && !locked) VaultAddButton(stringResource(R.string.orbit_vault_add_row)) { adding = true }
         }
         if (locked) {
             item(key = "locked") { VaultLockedView(loading, onUnlock) }
@@ -292,6 +313,7 @@ private fun VaultListTab(
             }
         }
     }
+    if (!keys && !locked && canAdd) VaultAddButton(stringResource(R.string.orbit_vault_add_row)) { adding = true }
     // Locked again (the app left the screen): the sheet closes with what was typed in it.
     if (adding && !locked) OrbitLoginSheet(orbit, null, onClose = { adding = false })
     androidx.compose.runtime.LaunchedEffect(locked) { if (locked) adding = false }
@@ -317,22 +339,22 @@ private fun VaultSettingsTab(
     // Backup to a file sealed with the user's own password, for a new phone; restore from one.
     // The password comes first, so a cancelled export leaves no empty file behind.
     var askingExport by remember { mutableStateOf(false) }
-    var exportPassword by remember { mutableStateOf<CharArray?>(null) }
-    var restoreFrom by remember { mutableStateOf<ByteArray?>(null) }
+    val backup = session.errands.backup
     // An export keeps running when the user switches tabs; coming back still shows it busy.
     val exportBusy by backupExporting.collectAsState()
-    var restoreBusy by remember { mutableStateOf(false) }
-    val backupBusy = exportBusy || restoreBusy
-    var backupError by remember { mutableStateOf<String?>(null) }
+    val backupBusy = exportBusy || backup.restoring
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        val password = exportPassword ?: run {
+        val password = backup.takePassword() ?: run {
             // The password is gone (the app was restarted meanwhile): the empty file is not left behind.
-            if (uri != null) scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri) }
+            if (uri != null) {
+                Toast.makeText(context, resources.getString(R.string.orbit_vault_backup_failed), Toast.LENGTH_LONG).show()
+                val resolver = context.applicationContext.contentResolver
+                backupScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { android.provider.DocumentsContract.deleteDocument(resolver, uri) }
+                }
             }
             return@rememberLauncherForActivityResult
         }
-        exportPassword = null
         if (uri == null) {
             password.fill(' ')
             return@rememberLauncherForActivityResult
@@ -362,29 +384,14 @@ private fun VaultSettingsTab(
         }
     }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        val buffer = input.readNBytesCompat(com.ai.assistance.operit.features.orbit.OrbitVaultBackup.MAX_BYTES + 1)
-                        buffer.takeIf { it.size <= com.ai.assistance.operit.features.orbit.OrbitVaultBackup.MAX_BYTES }
-                    }
-                }.getOrNull()?.takeIf { com.ai.assistance.operit.features.orbit.OrbitVaultBackup.isBackup(it) }
-            }
-            if (bytes == null) {
-                Toast.makeText(context, resources.getString(R.string.orbit_vault_restore_not_backup), Toast.LENGTH_LONG).show()
-            } else {
-                backupError = null
-                restoreFrom = bytes
-            }
-        }
+        if (uri != null) backup.read(context.applicationContext, resources, uri)
     }
     val backupName = stringResource(R.string.orbit_vault_backup_file, orbit.name.ifBlank { "Orbit" })
-    val exportCheck = rememberOrbitDeviceCheck { ok -> if (ok) askingExport = true }
     val exportCheckTitle = stringResource(R.string.orbit_vault_backup_title)
-    val importPasswords = rememberPasswordImport(orbit, locked)
-    val importExchange = rememberExchangeImport(orbit, locked, onUseCsv = importPasswords)
+    val unlock = { check.unlock(VaultTab.SETTINGS) }
+    val importPasswords = rememberPasswordImport(orbit, session, locked, unlock)
+    val importExchange = rememberExchangeImport(orbit, session, locked, unlock, onUseCsv = importPasswords)
+    VaultAskToShow(backup.restoreFrom != null || backup.done != null || askingExport, locked, session, unlock)
     // Browsers the user trusted themselves (name, package), read off the main thread.
     val trustVersion by com.ai.assistance.operit.features.orbit.credentials.OrbitCredentialTrust.changes.collectAsState()
     val trustedBrowsers by produceState(emptyList<Pair<String, String>>(), trustVersion) {
@@ -420,7 +427,7 @@ private fun VaultSettingsTab(
         OrbitPageHeader(stringResource(R.string.orbit_vault_tab_settings), onBack)
         Spacer(Modifier.height(8.dp))
         if (locked) {
-            VaultLockedView(session.loading) { check.unlock(VaultTab.SETTINGS) }
+            VaultLockedView(session.loading, unlock)
             return@Column
         }
         if (lock != null) {
@@ -442,7 +449,7 @@ private fun VaultSettingsTab(
         }
         FolderSlice(first = true, last = true) {
             VaultActionRow("file-up", stringResource(R.string.orbit_vault_import_row),
-                stringResource(R.string.orbit_vault_import_row_desc), importPasswords)
+                stringResource(if (session.errands.csv.readingFile) R.string.orbit_vault_reading_file else R.string.orbit_vault_import_row_desc), importPasswords)
             HorizontalDivider(Modifier.padding(start = 70.dp, end = 16.dp), color = divider)
             VaultActionRow("arrow-right-left", stringResource(R.string.orbit_cxf_import_row),
                 stringResource(R.string.orbit_cxf_import_row_desc), importExchange)
@@ -468,16 +475,17 @@ private fun VaultSettingsTab(
         Spacer(Modifier.height(16.dp))
         FolderSlice(first = true, last = true) {
             VaultActionRow("download", stringResource(R.string.orbit_vault_backup_row),
-                stringResource(if (backupBusy && restoreFrom == null) R.string.orbit_vault_backup_working else R.string.orbit_vault_backup_row_desc)) {
+                stringResource(if (exportBusy) R.string.orbit_vault_backup_working else R.string.orbit_vault_backup_row_desc)) {
                 if (backupBusy) return@VaultActionRow
                 // Taking every saved value off the phone asks for the same check as the app lock.
-                if (com.ai.assistance.operit.features.orbit.OrbitAppLock.deviceSecure(context)) exportCheck(exportCheckTitle)
-                else askingExport = true
+                check.ask(exportCheckTitle) { askingExport = true }
             }
             HorizontalDivider(Modifier.padding(start = 70.dp, end = 16.dp), color = divider)
-            VaultActionRow("upload", stringResource(R.string.orbit_vault_restore_row), stringResource(R.string.orbit_vault_restore_row_desc)) {
+            VaultActionRow("upload", stringResource(R.string.orbit_vault_restore_row),
+                stringResource(if (backup.readingFile) R.string.orbit_vault_reading_file else R.string.orbit_vault_restore_row_desc)) {
                 // A backup still being written shares the busy state; wait for it to finish first.
-                if (backupBusy) return@VaultActionRow
+                if (backupBusy || backup.readingFile || session.out) return@VaultActionRow
+                session.goOut()
                 importer.launch(arrayOf("*/*"))
             }
         }
@@ -509,69 +517,28 @@ private fun VaultSettingsTab(
         onDismiss = { askingExport = false },
         onConfirm = { password ->
             askingExport = false
-            exportPassword?.fill(' ')
-            exportPassword = password
+            backup.keepPassword(password)
             // Where to save comes next; the file is written once the user picks a place.
+            session.goOut()
             if (runCatching { exporter.launch(backupName) }.isFailure) {
-                password.fill(' ')
-                exportPassword = null
+                session.comeBack()
+                backup.dropPassword()
                 Toast.makeText(context, resources.getString(R.string.orbit_vault_backup_failed), Toast.LENGTH_LONG).show()
             }
         },
     )
-    var restored by remember { mutableStateOf<String?>(null) }
-    if (!locked) restored?.let { ImportDoneSheet(it) { restored = null } }
-    if (!locked) restoreFrom?.let { bytes ->
-        VaultBackupPasswordSheet(
-            restoring = true, busy = backupBusy, error = backupError,
-            onDismiss = { restoreFrom = null },
-            onConfirm = { password ->
-                restoreBusy = true
-                scope.launch {
-                    try {
-                        val result = OrbitVault.importBackup(context, orbit.id, bytes, password)
-                        restoreFrom = null
-                        val message = resources.getString(R.string.orbit_vault_restore_done, result.added, result.same, result.taken)
-                        restored = importDetails(resources, message, result)
-                        if (restored == null) Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (e: com.ai.assistance.operit.features.orbit.OrbitVaultBackup.WrongPassword) {
-                        backupError = resources.getString(R.string.orbit_vault_restore_wrong)
-                    } catch (e: com.ai.assistance.operit.features.orbit.OrbitVaultBackup.NotBackup) {
-                        backupError = resources.getString(R.string.orbit_vault_restore_damaged)
-                    } catch (e: OrbitVault.VaultFull) {
-                        backupError = resources.getString(R.string.orbit_totp_import_full, OrbitVault.MAX_ENTRIES, e.room)
-                    } catch (e: OrbitVault.VaultTooBig) {
-                        backupError = resources.getString(R.string.orbit_vault_too_big)
-                    } catch (e: Exception) {
-                        backupError = resources.getString(R.string.orbit_vault_restore_failed)
-                    } finally {
-                        password.fill(' ')
-                        restoreBusy = false
-                    }
-                }
-            },
-        )
-    }
+    if (!locked) backup.done?.let { ImportDoneSheet(it, backup::dismiss) }
+    if (!locked && backup.restoreFrom != null) VaultBackupPasswordSheet(
+        restoring = true, busy = backupBusy, error = backup.error,
+        onDismiss = backup::dismiss,
+        onConfirm = { password -> backup.restore(context.applicationContext, resources, orbit.id, password) },
+    )
 }
 
 /** Vault backups being written; outlives the page so a backup is never cut off halfway. */
 private val backupScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
 /** Whether a backup is being written now, kept past the page like [backupScope]. */
 private val backupExporting = kotlinx.coroutines.flow.MutableStateFlow(false)
-
-/** Reads at most [limit] bytes, so an unexpectedly huge file is noticed without reading it all. */
-private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
-    val out = java.io.ByteArrayOutputStream()
-    val buffer = ByteArray(8192)
-    while (out.size() < limit) {
-        val n = read(buffer, 0, minOf(buffer.size, limit - out.size()))
-        if (n < 0) break
-        out.write(buffer, 0, n)
-    }
-    return out.toByteArray()
-}
 
 @Composable
 private fun VaultActionRow(icon: String, title: String, subtitle: String, onClick: () -> Unit) {

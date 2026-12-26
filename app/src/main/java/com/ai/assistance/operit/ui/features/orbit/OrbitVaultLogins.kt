@@ -1,5 +1,8 @@
 package com.ai.assistance.operit.ui.features.orbit
 
+import android.content.Context
+import android.content.res.Resources
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +50,8 @@ import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.preferences.OrbitProfile
 import com.ai.assistance.operit.features.orbit.OrbitPasswordCsv
 import com.ai.assistance.operit.features.orbit.OrbitVault
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -177,45 +183,31 @@ internal fun OrbitLoginSheet(orbit: OrbitProfile, entry: OrbitVault.Entry?, onCl
     }
 }
 
-/**
- * Importing a password export: the returned function opens the file picker; what the file holds is
- * shown for the user to agree to before anything is saved.
- */
-@Composable
-internal fun rememberPasswordImport(orbit: OrbitProfile, locked: Boolean = false): () -> Unit {
-    val context = LocalContext.current
-    val resources = LocalResources.current
-    val scope = rememberCoroutineScope()
-    // Held only in memory while the user decides; never saved with the page's state.
-    var parsed by remember { mutableStateOf<OrbitPasswordCsv.Parsed?>(null) }
-    // From picking a file until the import ends or is cancelled: a second file cannot replace the first.
-    var busy by remember { mutableStateOf(false) }
-    var importing by remember { mutableStateOf(false) }
-    var done by remember { mutableStateOf<String?>(null) }
-    if (!locked) done?.let { ImportDoneSheet(it) { done = null } }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) {
-            busy = false
-            return@rememberLauncherForActivityResult
-        }
-        // The page may have been rebuilt while the picker was open; the flow is locked again here.
-        busy = true
-        scope.launch {
-            val read: Result<OrbitPasswordCsv.Parsed> = try {
+/** An import from a password export, from the picked file until it is saved. */
+@Stable
+internal class VaultCsvImport(scope: CoroutineScope) : VaultImport<OrbitPasswordCsv.Parsed>(scope) {
+    /** The picked file is still being read; one in the cloud can be slow. */
+    var readingFile by mutableStateOf(false)
+        private set
+    /** Whether a file is being read or its passwords wait or are saved: a second file cannot replace the first. */
+    val busy get() = waiting || importing || readingFile
+
+    override fun forget() {
+        super.forget()
+        readingFile = false
+    }
+
+    fun read(app: Context, resources: Resources, uri: Uri) {
+        if (busy) return
+        readingFile = true
+        val startedIn = visit
+        reading = scope.launch {
+            val problem = try {
                 // Read on the IO threads (a cloud file can be slow), then decoded and parsed off them.
                 val bytes = withContext(Dispatchers.IO) {
-                    checkNotNull(context.contentResolver.openInputStream(uri)) { "No file" }.use { input ->
-                        val out = java.io.ByteArrayOutputStream()
-                        val buffer = ByteArray(8192)
-                        while (out.size() <= MAX_CSV_BYTES) {
-                            val n = input.read(buffer)
-                            if (n < 0) break
-                            out.write(buffer, 0, n)
-                        }
-                        out.toByteArray()
-                    }
+                    checkNotNull(app.contentResolver.openInputStream(uri)) { "No file" }.use { it.readNBytesCompat(MAX_CSV_BYTES + 1) }
                 }
-                withContext(Dispatchers.Default) {
+                val parsed = withContext(Dispatchers.Default) {
                     if (bytes.size > MAX_CSV_BYTES) throw FileTooLarge()
                     // A byte that is not UTF-8 would turn into a different character in a password.
                     val text = try {
@@ -226,34 +218,58 @@ internal fun rememberPasswordImport(orbit: OrbitProfile, locked: Boolean = false
                     } catch (e: java.nio.charset.CharacterCodingException) {
                         throw OrbitPasswordCsv.NotPasswords()
                     }
-                    Result.success(OrbitPasswordCsv.parse(text))
+                    OrbitPasswordCsv.parse(text)
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
+                if (parsed.logins.isEmpty()) resources.getString(R.string.orbit_vault_import_empty) else {
+                    found = parsed
+                    null
+                }
+            } catch (e: CancellationException) {
                 throw e
+            } catch (e: FileTooLarge) {
+                resources.getString(R.string.orbit_vault_import_too_large)
+            } catch (e: OrbitPasswordCsv.TooMany) {
+                resources.getString(R.string.orbit_vault_import_too_many, OrbitPasswordCsv.MAX_LOGINS)
+            } catch (e: OrbitPasswordCsv.NotPasswords) {
+                resources.getString(R.string.orbit_vault_import_not_csv)
             } catch (e: Exception) {
-                Result.failure(e)
+                resources.getString(R.string.orbit_vault_import_read_failed)
             }
-            val problem = when (val e = read.exceptionOrNull()) {
-                null -> if (read.getOrThrow().logins.isEmpty()) R.string.orbit_vault_import_empty else null
-                is FileTooLarge -> R.string.orbit_vault_import_too_large
-                is OrbitPasswordCsv.TooMany -> R.string.orbit_vault_import_too_many
-                is OrbitPasswordCsv.NotPasswords -> R.string.orbit_vault_import_not_csv
-                else -> R.string.orbit_vault_import_read_failed
-            }
-            if (problem != null) {
-                busy = false
-                Toast.makeText(context, if (problem == R.string.orbit_vault_import_too_many)
-                    resources.getString(problem, OrbitPasswordCsv.MAX_LOGINS) else resources.getString(problem),
-                    Toast.LENGTH_LONG).show()
-            } else {
-                parsed = read.getOrThrow()
-            }
+            if (visit != startedIn) return@launch
+            readingFile = false
+            problem?.let { Toast.makeText(app, it, Toast.LENGTH_LONG).show() }
         }
     }
-    val hasNotes = remember(parsed) { parsed?.logins?.any { it.note.isNotEmpty() } == true }
-    // Locked again while the file was picked: the confirm waits for the user's check; an import
-    // already started still finishes.
-    if (!locked) parsed?.let { found ->
+
+    fun save(app: Context, resources: Resources, orbitId: String) =
+        save(app, resources, R.string.orbit_vault_import_failed) { parsed ->
+            val result = OrbitVault.importLogins(app, orbitId, parsed.logins)
+            resources.getString(R.string.orbit_vault_import_done, result.added, result.same, result.invalid) to result
+        }
+}
+
+/**
+ * Importing a password export: the returned function opens the file picker; what the file holds is
+ * shown for the user to agree to before anything is saved; behind the vault's lock it waits for
+ * the check, asked for by itself ([onUnlock]).
+ */
+@Composable
+internal fun rememberPasswordImport(
+    orbit: OrbitProfile,
+    session: VaultLockSession,
+    locked: Boolean,
+    onUnlock: () -> Unit,
+): () -> Unit {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val csv = session.errands.csv
+    VaultAskToShow(csv.waiting, locked, session, onUnlock)
+    if (!locked) csv.done?.let { ImportDoneSheet(it, csv::dismiss) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) csv.read(context.applicationContext, resources, uri)
+    }
+    val hasNotes = remember(csv.found) { csv.found?.logins?.any { it.note.isNotEmpty() } == true }
+    if (!locked) csv.found?.let { found ->
         TaskConfirmSheet(
             icon = "upload",
             title = stringResource(R.string.orbit_vault_import_title),
@@ -264,46 +280,16 @@ internal fun rememberPasswordImport(orbit: OrbitProfile, locked: Boolean = false
             confirmText = stringResource(R.string.orbit_vault_import_action),
             dismissText = stringResource(R.string.cancel),
             destructive = false,
-            busyText = if (importing) stringResource(R.string.orbit_vault_import_working) else null,
-            onDismiss = {
-                if (!importing) {
-                    parsed = null
-                    busy = false
-                }
-            },
-            onConfirm = {
-                if (importing) return@TaskConfirmSheet
-                importing = true
-                val app = context.applicationContext
-                scope.launch {
-                    var details: String? = null
-                    val message = try {
-                        val result = OrbitVault.importLogins(app, orbit.id, found.logins)
-                        resources.getString(R.string.orbit_vault_import_done, result.added, result.same, result.invalid)
-                            .also { details = importDetails(resources, it, result) }
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (e: OrbitVault.VaultFull) {
-                        resources.getString(R.string.orbit_totp_import_full, OrbitVault.MAX_ENTRIES, e.room)
-                    } catch (e: OrbitVault.VaultTooBig) {
-                        resources.getString(R.string.orbit_vault_too_big)
-                    } catch (e: Exception) {
-                        resources.getString(R.string.orbit_vault_import_failed)
-                    } finally {
-                        importing = false
-                        parsed = null
-                        busy = false
-                    }
-                    if (details != null) done = details else Toast.makeText(app, message, Toast.LENGTH_LONG).show()
-                }
-            },
+            busyText = if (csv.importing) stringResource(R.string.orbit_vault_import_working) else null,
+            onDismiss = csv::dismiss,
+            onConfirm = { csv.save(context.applicationContext, resources, orbit.id) },
         )
     }
-    return remember(picker) {
+    return remember(picker, session) {
         {
-            if (!busy) {
-                busy = true
-                if (runCatching { picker.launch(arrayOf("*/*")) }.isFailure) busy = false
+            if (!csv.busy && !session.out) {
+                session.goOut()
+                if (runCatching { picker.launch(arrayOf("*/*")) }.isFailure) session.comeBack()
             }
         }
     }
