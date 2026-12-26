@@ -5,12 +5,10 @@ import com.ai.assistance.operit.data.model.ActivePrompt
 import com.ai.assistance.operit.data.model.ChatHistory
 import com.ai.assistance.operit.data.preferences.ActivePromptManager
 import com.ai.assistance.operit.data.preferences.CharacterCardManager
-import com.ai.assistance.operit.data.preferences.CharacterGroupCardManager
 import com.ai.assistance.operit.data.repository.ChatHistoryManager
 import kotlinx.coroutines.flow.first
 
 private const val ACTIVE_PROMPT_TYPE_CHARACTER_CARD = "character_card"
-private const val ACTIVE_PROMPT_TYPE_CHARACTER_GROUP = "character_group"
 
 suspend fun buildActivePromptHookMetadata(
     context: Context,
@@ -33,11 +31,6 @@ private suspend fun resolveHookActivePrompt(
     roleCardId: String?,
 ): ActivePrompt? {
     val boundChat = resolveBoundChat(context, chatId)
-    val boundGroupId = boundChat?.characterGroupId?.trim()?.takeIf { it.isNotBlank() }
-    if (boundGroupId != null) {
-        return ActivePrompt.CharacterGroup(boundGroupId)
-    }
-
     val resolvedRoleCardId = roleCardId?.trim()?.takeIf { it.isNotBlank() }
     if (resolvedRoleCardId != null) {
         return ActivePrompt.CharacterCard(resolvedRoleCardId)
@@ -74,30 +67,13 @@ private suspend fun activePromptToMetadata(
     context: Context,
     activePrompt: ActivePrompt
 ): Map<String, Any?> {
-    return when (activePrompt) {
-        is ActivePrompt.CharacterCard -> {
-            val name =
-                runCatching {
-                    CharacterCardManager.getInstance(context).getCharacterCard(activePrompt.id).name
-                }.getOrDefault("")
-            mapOf(
-                "type" to ACTIVE_PROMPT_TYPE_CHARACTER_CARD,
-                "id" to activePrompt.id,
-                "name" to name
-            )
-        }
-
-        is ActivePrompt.CharacterGroup -> {
-            val name =
-                CharacterGroupCardManager.getInstance(context)
-                    .getCharacterGroupCard(activePrompt.id)
-                    ?.name
-                    .orEmpty()
-            mapOf(
-                "type" to ACTIVE_PROMPT_TYPE_CHARACTER_GROUP,
-                "id" to activePrompt.id,
-                "name" to name
-            )
-        }
-    }
+    val name =
+        runCatching {
+            CharacterCardManager.getInstance(context).getCharacterCard(activePrompt.id).name
+        }.getOrDefault("")
+    return mapOf(
+        "type" to ACTIVE_PROMPT_TYPE_CHARACTER_CARD,
+        "id" to activePrompt.id,
+        "name" to name
+    )
 }

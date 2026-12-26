@@ -37,12 +37,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Send
@@ -680,50 +678,6 @@ private fun AnimatedGlowBorder(
             }
         }
     ) {}
-}
-
-/**
- * 返回按钮
- */
-@Composable
-private fun BackButton(
-    floatContext: FloatContext,
-    modifier: Modifier = Modifier
-) {
-    IconButton(
-        onClick = {
-            floatContext.onModeChange(FloatingMode.WINDOW)
-        },
-        modifier = modifier.size(42.dp)
-    ) {
-        Icon(
-            imageVector = Icons.Default.KeyboardArrowDown,
-            contentDescription = stringResource(R.string.floating_back_to_window),
-            tint = Color.White,
-            modifier = Modifier.size(28.dp)
-        )
-    }
-}
-
-/**
- * 缩小成语音球按钮
- */
-@Composable
-private fun MinimizeToVoiceBallButton(
-    floatContext: FloatContext,
-    modifier: Modifier = Modifier
-) {
-    IconButton(
-        onClick = { floatContext.onModeChange(FloatingMode.VOICE_BALL) },
-        modifier = modifier.size(42.dp)
-    ) {
-        Icon(
-            imageVector = Icons.Default.Chat,
-            contentDescription = stringResource(R.string.floating_shrink_to_ball),
-            tint = Color.White,
-            modifier = Modifier.size(24.dp)
-        )
-    }
 }
 
 /**

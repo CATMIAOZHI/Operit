@@ -30,14 +30,12 @@ import com.ai.assistance.operit.core.tools.system.AndroidPermissionLevel
 import com.ai.assistance.operit.core.tools.system.ShizukuAuthorizer
 import com.ai.assistance.operit.data.preferences.DisplayPreferencesManager
 import com.ai.assistance.operit.data.preferences.ApiPreferences
-import com.ai.assistance.operit.data.model.Workflow
 import com.ai.assistance.operit.data.preferences.EnvPreferences
 import com.ai.assistance.operit.data.preferences.androidPermissionPreferences
 import com.ai.assistance.operit.data.model.PackageToolPromptCategory
 import com.ai.assistance.operit.data.model.ToolPrompt
 import com.ai.assistance.operit.data.model.ToolResult
 import com.ai.assistance.operit.features.reading.ReadingCompanionAutoCommentary
-import com.ai.assistance.operit.ui.features.chat.webview.workspace.WorkspaceConfig
 import com.ai.assistance.operit.widget.ToolPkgDesktopWidgetHost
 import com.ai.assistance.operit.util.OperitPaths
 import com.ai.assistance.operit.util.ToolPkgWasmRuntime
@@ -143,14 +141,12 @@ private constructor(private val context: Context, private val aiToolHandler: AIT
         val author: List<String>,
         val resourceCount: Int,
         val wasmModuleCount: Int,
-        val workflowTemplateCount: Int,
         val workspaceTemplateCount: Int,
         val uiModuleCount: Int,
         val wasmModules: List<ToolPkgWasmModule>,
         val toolboxUiModules: List<ToolPkgToolboxUiModule>,
         val desktopWidgets: List<ToolPkgDesktopWidget>,
         val subpackages: List<ToolPkgSubpackageInfo>,
-        val workflowTemplates: List<ToolPkgWorkflowTemplate>,
         val workspaceTemplates: List<ToolPkgWorkspaceTemplate>,
         val logoResourceKey: String? = null,
         val logoMimeType: String? = null,
@@ -180,15 +176,6 @@ private constructor(private val context: Context, private val aiToolHandler: AIT
         val bytes: ByteArray
     )
 
-    data class ToolPkgWorkflowTemplate(
-        val containerPackageName: String,
-        val toolPkgId: String,
-        val templateId: String,
-        val displayName: String,
-        val description: String,
-        val resourceKey: String
-    )
-
     data class ToolPkgWorkspaceTemplate(
         val containerPackageName: String,
         val toolPkgId: String,
@@ -197,14 +184,6 @@ private constructor(private val context: Context, private val aiToolHandler: AIT
         val description: String,
         val resourceKey: String,
         val projectType: String
-    )
-
-    data class ToolPkgWorkspaceTemplateImportResult(
-        val containerPackageName: String,
-        val toolPkgId: String,
-        val templateId: String,
-        val workspacePath: String,
-        val workspaceConfig: WorkspaceConfig
     )
 
     data class ToolPkgToolboxUiModule(
@@ -1571,37 +1550,6 @@ private constructor(private val context: Context, private val aiToolHandler: AIT
         return toolPkgFacade.getToolPkgNavigationEntries(resolveContext)
     }
 
-    fun getToolPkgWorkflowTemplates(
-        resolveContext: Context? = null
-    ): List<ToolPkgWorkflowTemplate> {
-        return toolPkgFacade.getToolPkgWorkflowTemplates(resolveContext)
-    }
-
-    fun importToolPkgWorkflowTemplate(
-        containerPackageName: String,
-        templateId: String
-    ): Result<Workflow> {
-        return toolPkgFacade.importToolPkgWorkflowTemplate(containerPackageName, templateId)
-    }
-
-    fun getToolPkgWorkspaceTemplates(
-        resolveContext: Context? = null
-    ): List<ToolPkgWorkspaceTemplate> {
-        return toolPkgFacade.getToolPkgWorkspaceTemplates(resolveContext)
-    }
-
-    fun importToolPkgWorkspaceTemplate(
-        containerPackageName: String,
-        templateId: String,
-        destinationDir: File
-    ): Result<ToolPkgWorkspaceTemplateImportResult> {
-        return toolPkgFacade.importToolPkgWorkspaceTemplate(
-            containerPackageName = containerPackageName,
-            templateId = templateId,
-            destinationDir = destinationDir
-        )
-    }
-
     fun setToolPkgSubpackageEnabled(subpackagePackageName: String, enabled: Boolean): Boolean {
         return toolPkgFacade.setToolPkgSubpackageEnabled(subpackagePackageName, enabled)
     }
@@ -2215,38 +2163,6 @@ private constructor(private val context: Context, private val aiToolHandler: AIT
                 true
             }
         }
-    }
-
-    internal fun copyToolPkgResourceDirectory(
-        runtime: ToolPkgContainerRuntime,
-        normalizedResourcePath: String,
-        destinationDir: File
-    ): Boolean {
-        val sourceDirectory = resolveToolPkgResourceFile(runtime, normalizedResourcePath) ?: return false
-        if (!sourceDirectory.isDirectory) {
-            return false
-        }
-        sourceDirectory
-            .walkTopDown()
-            .sortedBy { it.relativeTo(sourceDirectory).invariantSeparatorsPath }
-            .forEach { source ->
-                val relativePath = source.relativeTo(sourceDirectory).invariantSeparatorsPath
-                val destination = if (relativePath.isBlank()) destinationDir else File(destinationDir, relativePath)
-                if (source.isDirectory) {
-                    if (!destination.exists()) {
-                        destination.mkdirs()
-                    }
-                } else if (source.isFile) {
-                    val parent = destination.parentFile
-                    if (parent != null && !parent.exists()) {
-                        parent.mkdirs()
-                    }
-                    destination.outputStream().use { output ->
-                        output.write(source.readBytes())
-                    }
-                }
-            }
-        return true
     }
 
     internal fun resolveToolPkgResourceFile(

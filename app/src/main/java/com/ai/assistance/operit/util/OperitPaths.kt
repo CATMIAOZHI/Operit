@@ -142,10 +142,6 @@ object OperitPaths {
         return "${operitRootPathSdcard()}/$EXPORTS_DIR_NAME"
     }
 
-    fun workspacePathSdcard(chatId: String): String {
-        return "${operitRootPathSdcard()}/$WORKSPACE_DIR_NAME/$chatId"
-    }
-
     fun testPathSdcard(): String {
         return "${operitRootPathSdcard()}/$TEST_DIR_NAME"
     }

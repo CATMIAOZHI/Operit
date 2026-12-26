@@ -15,11 +15,24 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** A persisted prefix belongs to exactly one chat. Tool reads remain fresh history entries. */
-class LearningPromptSnapshotRepository internal constructor(root: File, chatId: String,
-    /** The app build a prefix was made by. Tool descriptions and built-in rules change with it. */
-    private val appVersion: String = "${BuildConfig.VERSION_CODE}:${BuildConfig.VERSION_NAME}:todo=${ChatTodoTool.ENABLED}") {
-    constructor(context: Context, chatId: String) : this(File(context.filesDir,"learning_prompt_snapshots"),chatId)
+class LearningPromptSnapshotRepository private constructor(root: File, chatId: String, build: Lazy<String>) {
+    internal constructor(root: File, chatId: String, appVersion: String = BUILD_VERSION) :
+        this(root, chatId, lazyOf(appVersion))
+    constructor(context: Context, chatId: String) :
+        this(File(context.filesDir,"learning_prompt_snapshots"),chatId,installedBuild(context.applicationContext))
     companion object {
+        private val BUILD_VERSION =
+            "${BuildConfig.VERSION_CODE}:${BuildConfig.VERSION_NAME}:todo=${ChatTodoTool.ENABLED}"
+        /**
+         * Another build can carry the same version, so the install time counts too. An install ends
+         * this process, so one answer serves all chats; it is asked for only by the file work below.
+         */
+        private var installed: Lazy<String>? = null
+        @Synchronized private fun installedBuild(app: Context): Lazy<String> = installed ?: lazy {
+            val at = runCatching { app.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime }
+            "$BUILD_VERSION:${at.getOrDefault(0L)}"
+        }.also { installed = it }
+
         private class SnapshotFile(val mutex: Mutex = Mutex(), var generation: Long = 0)
         private data class Read(val generation: Long, val data: JSONObject)
         private val files = ConcurrentHashMap<String, SnapshotFile>()
@@ -48,6 +61,8 @@ class LearningPromptSnapshotRepository internal constructor(root: File, chatId: 
         }
     }
     private val file = File(root,LearnedSkillRepository.version(chatId)+".json")
+    /** The app build a prefix was made by. Tool descriptions and built-in rules change with it. */
+    private val appVersion by build
     private val state = files.computeIfAbsent(file.absolutePath) { SnapshotFile() }
     private val mutex = state.mutex
 
@@ -169,10 +184,10 @@ class LearningPromptSnapshotRepository internal constructor(root: File, chatId: 
             val data = read()
             if (data.optString("_app_version") != appVersion) return@withLock null
             val systems = data.optJSONObject("_systems") ?: return@withLock null
-            // Lane: roleCard|proxyCard|promptFunctionType|groupHint.
+            // Lane: roleCard|proxyCard|promptFunctionType.
             fun isTextChat(lane: String) = lane.split('|').let {
                 (roleCardId == null || it.getOrNull(0) == roleCardId) &&
-                    it.getOrNull(1).isNullOrEmpty() && it.getOrNull(2) == "CHAT" && it.getOrNull(3) != "true"
+                    it.getOrNull(1).isNullOrEmpty() && it.getOrNull(2) == "CHAT"
             }
             val lanes = systems.keys().asSequence().toList()
             // With a role card given, only that card's text chat prompt counts.
@@ -219,6 +234,8 @@ class LearningPromptSnapshotRepository internal constructor(root: File, chatId: 
         mutex.withLock {
             val data = read()
             val systems = data.optJSONObject("_systems") ?: return@withLock Status(false, false)
+            // Another build made it: the next message starts over by itself, so there is nothing to ask.
+            if (data.optString("_app_version") != appVersion) return@withLock Status(false, false)
             val changed = systems.keys().asSequence().any { lane ->
                 val system = systems.getJSONObject(lane)
                 val saved = system.getJSONObject("revisions")

@@ -402,8 +402,6 @@ object AIMessageManager {
         roleCardId: String?,
         currentRoleName: String? = null,
         splitHistoryByRole: Boolean = false,
-        groupOrchestrationMode: Boolean = false,
-        groupParticipantNamesText: String? = null,
         proxySenderName: String? = null,
         onToolInvocation: (suspend (String) -> Unit)? = null,
         onToolExecutionBoundary:
@@ -438,13 +436,12 @@ object AIMessageManager {
         val memory = getMemoryFromMessages(
             messages = orbitHistoryForModel(chatId, chatHistory),
             splitByRole = splitHistoryByRole,
-            targetRoleName = currentRoleName,
-            groupOrchestrationMode = groupOrchestrationMode
+            targetRoleName = currentRoleName
         )
         logMessageTiming(
             stage = "sendMessage.buildMemory",
             startTimeMs = buildMemoryStartTime,
-            details = "chatKey=$chatKey, source=${chatHistory.size}, result=${memory.size}, splitByRole=$splitHistoryByRole, groupOrchestration=$groupOrchestrationMode"
+            details = "chatKey=$chatKey, source=${chatHistory.size}, result=${memory.size}, splitByRole=$splitHistoryByRole"
         )
         if (splitHistoryByRole && !currentRoleName.isNullOrBlank()) {
             val assistantCount = memory.count { it.kind == PromptTurnKind.ASSISTANT }
@@ -540,8 +537,6 @@ object AIMessageManager {
                     characterName = characterName,
                     avatarUri = avatarUri,
                     roleCardId = roleCardId,
-                    enableGroupOrchestrationHint = groupOrchestrationMode,
-                    groupParticipantNamesText = groupParticipantNamesText,
                     proxySenderName = proxySenderName,
                     onToolInvocation = onToolInvocation,
                     onToolExecutionBoundary = onToolExecutionBoundary,
@@ -599,8 +594,6 @@ object AIMessageManager {
         roleCardId: String? = null,
         currentRoleName: String? = null,
         splitHistoryByRole: Boolean = true,
-        groupOrchestrationMode: Boolean = false,
-        groupParticipantNamesText: String? = null,
         proxySenderName: String? = null,
         chatModelConfigIdOverride: String? = null,
         chatModelIndexOverride: Int? = null,
@@ -617,8 +610,7 @@ object AIMessageManager {
                     chatHistory.filter { it.timestamp > cutoff }
                 } ?: chatHistory),
                 splitByRole = splitHistoryByRole,
-                targetRoleName = currentRoleName,
-                groupOrchestrationMode = groupOrchestrationMode
+                targetRoleName = currentRoleName
             )
         val memoryForRequest = memory
 
@@ -633,8 +625,6 @@ object AIMessageManager {
                 roleCardId = collaboration?.roleCardId ?: roleCardId,
                 customSystemPromptTemplate = collaboration?.systemPrompt,
                 isSubTask = collaboration != null,
-                enableGroupOrchestrationHint = groupOrchestrationMode,
-                groupParticipantNamesText = groupParticipantNamesText,
                 proxySenderName = proxySenderName,
                 chatModelConfigIdOverride = collaboration?.modelConfigId ?: chatModelConfigIdOverride,
                 chatModelIndexOverride = collaboration?.modelIndex ?: chatModelIndexOverride,
@@ -712,6 +702,7 @@ object AIMessageManager {
      * @param enhancedAiService AI服务实例。
      * @param messages 需要总结的消息列表。
      * @param autoContinue 是否为自动续写模式，如果是则在总结消息尾部添加续写提示。
+     * @param isGroupChat 是否为以前的群聊：里面有多个角色的发言，总结时要写明每句是谁说的。
      * @return 包含总结内容的ChatMessage对象，如果无需总结或总结失败则返回null。
      */
     suspend fun summarizeMemory(
@@ -1037,7 +1028,7 @@ object AIMessageManager {
             return if (combined.isBlank()) "[Empty]" else combined
         }
 
-        // 群聊模式：将消息打包成多角色格式
+        // 以前的群聊：将消息打包成多角色格式
         val conversationToSummarize = if (isGroupChat) {
             // 打包所有消息到一条用户消息
             val packedContent = buildString {
@@ -1175,8 +1166,8 @@ object AIMessageManager {
     }
 
     /**
-     * The summary request, sent again shorter each time the provider rejects it as too long: at
-     * 85%, 70%, 50% and then 35% of the transcript's first size. A fifth rejection is the error.
+     * The summary request, sent again shorter each time the provider rejects it as too long (see
+     * ContextCompaction.shorterTranscripts). A rejection of the shortest one is the error.
      */
     private suspend fun generateShrinkingOnOverflow(
         service: EnhancedAIService,
@@ -1185,21 +1176,19 @@ object AIMessageManager {
         config: ConversationSummaryConfig,
     ): String {
         val compaction = com.ai.assistance.operit.api.chat.compaction.ContextCompaction
-        val firstSize = conversation.sumOf { compaction.estimateTokens(it.second).toLong() }
-            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         var attempt = conversation
-        var step = 0
+        var shorter: Iterator<List<Pair<String, String>>>? = null
         while (true) {
             try {
                 return service.generateSummary(attempt, previousSummary, config)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (!compaction.isContextOverflow(e) || step >= compaction.SHRINK_STEPS.size) throw e
-                val target = (firstSize * compaction.SHRINK_STEPS[step]).toInt()
-                step++
-                AppLogger.w(TAG, "Summary request rejected as too long; retrying at about $target tokens")
-                attempt = compaction.shrinkTranscript(conversation, target)
+                if (!compaction.isContextOverflow(e)) throw e
+                val left = shorter ?: compaction.shorterTranscripts(conversation).iterator().also { shorter = it }
+                if (!left.hasNext()) throw e
+                attempt = left.next()
+                AppLogger.w(TAG, "Summary request rejected as too long; retrying with ${attempt.sumOf { it.second.length }} characters")
             }
         }
     }
@@ -1458,8 +1447,7 @@ object AIMessageManager {
     fun getMemoryFromMessages(
         messages: List<ChatMessage>,
         splitByRole: Boolean = false,
-        targetRoleName: String? = null,
-        groupOrchestrationMode: Boolean = false
+        targetRoleName: String? = null
     ): List<PromptTurn> {
         val totalStartTime = messageTimingNow()
         // 1. 找到最后一条总结消息，只处理总结之后的消息
@@ -1491,11 +1479,7 @@ object AIMessageManager {
                         normalizedTargetRole,
                         ::removeStatusTags
                     )
-                    "user" -> processUserMessage(
-                        message,
-                        isRoleScopedMode,
-                        groupOrchestrationMode
-                    )
+                    "user" -> processUserMessage(message)
                     "summary" ->
                         PromptTurn(
                             kind = PromptTurnKind.SUMMARY,
@@ -1518,7 +1502,7 @@ object AIMessageManager {
         logMessageTiming(
             stage = "getMemoryFromMessages.total",
             startTimeMs = totalStartTime,
-            details = "source=${messages.size}, relevant=${relevantMessages.size}, result=${processedMessages.size}, assistant=$assistantCount, user=$userCount, splitByRole=$splitByRole, roleScoped=$isRoleScopedMode, groupOrchestration=$groupOrchestrationMode"
+            details = "source=${messages.size}, relevant=${relevantMessages.size}, result=${processedMessages.size}, assistant=$assistantCount, user=$userCount, splitByRole=$splitByRole, roleScoped=$isRoleScopedMode"
         )
         return processedMessages
     }
@@ -1556,17 +1540,14 @@ object AIMessageManager {
             } else {
                 PromptTurn(
                     kind = PromptTurnKind.USER,
-                    content = "[From role: $roleLabel]\n$bridgedContent"
+                    // Said outright: these words are neither the user's nor a request to answer.
+                    content = "[From role: $roleLabel. An earlier reply in this chat, for context only]\n$bridgedContent"
                 )
             }
         }
     }
 
-    private fun processUserMessage(
-        message: ChatMessage,
-        isRoleScopedMode: Boolean,
-        groupOrchestrationMode: Boolean
-    ): PromptTurn {
+    private fun processUserMessage(message: ChatMessage): PromptTurn {
         val baseContent = message.content
         if (message.displayMode.isCollaborationEvent) {
             return PromptTurn(
@@ -1586,20 +1567,6 @@ object AIMessageManager {
             mapOf(com.ai.assistance.operit.features.orbit.OrbitMessageTime.SENT_AT to sentTime)
         } else emptyMap()
 
-        // 群组编排模式 + 角色隔离模式：给用户消息添加 [From user] 前缀
-        if (groupOrchestrationMode && isRoleScopedMode) {
-            val trimmed = baseContent.trim()
-            return when {
-                trimmed.isBlank() ->
-                    PromptTurn(kind = PromptTurnKind.USER, content = baseContent, metadata = sentAt)
-                trimmed.startsWith("[From user]") ->
-                    PromptTurn(kind = PromptTurnKind.USER, content = trimmed, metadata = sentAt)
-                else ->
-                    PromptTurn(kind = PromptTurnKind.USER, content = "[From user]\n$trimmed", metadata = sentAt)
-            }
-        }
-
-        // 其他模式：直接返回
         return PromptTurn(kind = PromptTurnKind.USER, content = baseContent, metadata = sentAt)
     }
 }

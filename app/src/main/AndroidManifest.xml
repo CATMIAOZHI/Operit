@@ -74,7 +74,7 @@
     <!-- Voice Interaction Service permissions -->
     <uses-permission android:name="android.permission.BIND_VOICE_INTERACTION" />
     
-    <!-- Workflow scheduling permissions -->
+    <!-- Scheduled tasks -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <!-- Passkeys in the built-in browser (Android 14+): ask for credentials on behalf of the page's site. -->
@@ -503,6 +503,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Operit only offers Tasker an event, so the library's exported action entry points are left out. -->
+        <receiver
+            android:name="com.joaomgcd.taskerpluginlibrary.action.BroadcastReceiverAction"
+            tools:node="remove" />
+        <service
+            android:name="com.joaomgcd.taskerpluginlibrary.action.IntentServiceAction"
+            tools:node="remove" />
+
         <activity
             android:name=".core.tools.system.ScreenCaptureActivity"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
@@ -603,16 +611,6 @@
                 android:value="User-enabled animated companion overlay displaying ongoing chat task status across apps." />
         </service>
 
-        <service
-            android:name=".services.UIDebuggerService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Shows a user-triggered floating UI debugger overlay across apps for inspection tasks that do not match other foreground service types." />
-        </service>
-        
         <receiver android:name=".widget.OrbitIdeasReceiver" android:exported="false" android:label="@string/orbit_widget_ideas">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/orbit_widget_ideas" />
@@ -686,33 +684,6 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="com.ai.assistance.operit.action.SHOWER_BINDER_READY" />
-            </intent-filter>
-        </receiver>
-        
-        <!-- Workflow Tasker Plugin Activity -->
-        <activity
-            android:name=".integrations.tasker.WorkflowTaskerActivityConfig"
-            android:exported="true"
-            android:label="Operit Workflow"
-            android:icon="@mipmap/ic_launcher_simple">
-            <intent-filter>
-                <action android:name="com.twofortyfouram.locale.intent.action.EDIT_SETTING" />
-            </intent-filter>
-        </activity>
-        
-        <!-- Authenticated Workflow Receiver for external automation apps -->
-        <receiver
-            android:name=".integrations.tasker.WorkflowTaskerReceiver"
-            android:exported="true"
-            android:enabled="true" />
-        
-        <!-- Boot Completed Receiver for rescheduling workflows -->
-        <receiver
-            android:name=".integrations.tasker.WorkflowBootReceiver"
-            android:exported="true"
-            android:enabled="true">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
         

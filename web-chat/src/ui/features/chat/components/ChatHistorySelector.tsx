@@ -33,6 +33,7 @@ const SWIPE_LOCK_DISTANCE_PX = 10;
 const SWIPE_ACTION_TRIGGER_PX = 100;
 const SWIPE_ACTION_MAX_PX = 116;
 const UNGROUPED_KEY = '__ungrouped__';
+const OLD_GROUP_BINDING = 'old-group';
 
 type GroupActionTarget = {
   folderId?: string | null;
@@ -70,7 +71,7 @@ function buildBindingLabel(chat: WebChatSummary) {
   if (chat.character_group_id) {
     return {
       key: `group:${chat.character_group_id}`,
-      label: `群组: ${chat.character_group_name ?? chat.character_group_id}`,
+      label: oldGroupLabel(chat),
       kind: 'group' as const,
       avatarUrl: chat.binding_avatar_url ?? null,
       characterCardName: null,
@@ -95,6 +96,11 @@ function buildBindingLabel(chat: WebChatSummary) {
     characterCardName: null,
     characterGroupId: null
   };
+}
+
+/** A chat from the old group chats keeps its name on show; it can no longer be bound to a group. */
+function oldGroupLabel(chat: WebChatSummary) {
+  return chat.character_group_name ? `旧群聊：${chat.character_group_name}` : '旧群聊';
 }
 
 function HistoryBindingAvatar({
@@ -364,12 +370,20 @@ function HistoryQuickScroller({
   );
 }
 
-function matchesCurrentBinding(chat: WebChatSummary, selectedChat: WebChatSummary | null) {
+function matchesCurrentBinding(
+  chat: WebChatSummary,
+  selectedChat: WebChatSummary | null,
+  activeCardName?: string | null
+) {
   if (!selectedChat) {
     return true;
   }
   if (selectedChat.character_group_id) {
-    return chat.character_group_id === selectedChat.character_group_id;
+    // An old group chat goes on with the active card, so it is listed with that card's chats.
+    return (
+      chat.id === selectedChat.id ||
+      (!!activeCardName && chat.character_card_name === activeCardName)
+    );
   }
   if (selectedChat.character_card_name) {
     return !chat.character_group_id && chat.character_card_name === selectedChat.character_card_name;
@@ -469,9 +483,7 @@ function buildBindingDraftValue(
   selector: WebCharacterSelectorResponse | null
 ) {
   if (chat.character_group_id) {
-    return selector?.groups.some((group) => group.id === chat.character_group_id)
-      ? `group:${chat.character_group_id}`
-      : `group-legacy:${chat.character_group_id}`;
+    return OLD_GROUP_BINDING;
   }
   if (chat.character_card_name) {
     const matchedCard = selector?.cards.find((card) => card.name === chat.character_card_name);
@@ -915,7 +927,6 @@ export function ChatHistorySelector({
       locked?: boolean;
       update_locked?: boolean;
       character_card_name?: string | null;
-      character_group_id?: string | null;
       update_binding?: boolean;
     }
   ) => Promise<WebChatSummary | null>;
@@ -1020,18 +1031,18 @@ export function ChatHistorySelector({
         chat.title,
         chat.group ?? '',
         chat.character_card_name ?? '',
-        chat.character_group_name ?? '',
-        chat.character_group_id ?? ''
+        chat.character_group_id ? oldGroupLabel(chat) : ''
       ].some((value) => value.toLowerCase().includes(keyword))
     );
   }, [chats, search]);
 
+  const activeCardName = characterSelector?.active_prompt.name;
   const visibleChats = useMemo(() => {
     if (historyDisplayMode === 'CURRENT_CHARACTER_ONLY') {
-      return filteredChats.filter((chat) => matchesCurrentBinding(chat, selectedChat));
+      return filteredChats.filter((chat) => matchesCurrentBinding(chat, selectedChat, activeCardName));
     }
     return filteredChats;
-  }, [filteredChats, historyDisplayMode, selectedChat]);
+  }, [activeCardName, filteredChats, historyDisplayMode, selectedChat]);
 
   const chatsById = useMemo(() => new Map(chats.map((chat) => [chat.id, chat] as const)), [chats]);
 
@@ -1638,16 +1649,11 @@ export function ChatHistorySelector({
                   {`角色卡: ${card.name}`}
                 </option>
               ))}
-              {characterSelector?.groups.map((group) => (
-                <option key={`group:${group.id}`} value={`group:${group.id}`}>
-                  {`角色组: ${group.name}`}
-                </option>
-              ))}
               {bindingDraftValue.startsWith('card-legacy:') ? (
                 <option value={bindingDraftValue}>{`角色卡: ${bindingDraftValue.slice('card-legacy:'.length)}`}</option>
               ) : null}
-              {bindingDraftValue.startsWith('group-legacy:') ? (
-                <option value={bindingDraftValue}>{`角色组: ${bindingDraftValue.slice('group-legacy:'.length)}`}</option>
+              {bindingTarget.character_group_id ? (
+                <option value={OLD_GROUP_BINDING}>{oldGroupLabel(bindingTarget)}</option>
               ) : null}
             </select>
             <footer>
@@ -1663,45 +1669,21 @@ export function ChatHistorySelector({
               <button
                 onClick={() => {
                   void (async () => {
-                    let payload: {
-                      character_card_name?: string | null;
-                      character_group_id?: string | null;
-                      update_binding: boolean;
-                    } = {
-                      character_card_name: null,
-                      character_group_id: null,
-                      update_binding: true
-                    };
-
-                    if (bindingDraftValue.startsWith('card:')) {
-                      const cardId = bindingDraftValue.slice('card:'.length);
-                      const card = characterSelector?.cards.find((item) => item.id === cardId);
-                      payload = {
-                        character_card_name: card?.name ?? null,
-                        character_group_id: null,
+                    // Left on the old group: nothing to change.
+                    if (bindingDraftValue !== OLD_GROUP_BINDING) {
+                      let cardName: string | null = null;
+                      if (bindingDraftValue.startsWith('card:')) {
+                        const cardId = bindingDraftValue.slice('card:'.length);
+                        cardName =
+                          characterSelector?.cards.find((item) => item.id === cardId)?.name ?? null;
+                      } else if (bindingDraftValue.startsWith('card-legacy:')) {
+                        cardName = bindingDraftValue.slice('card-legacy:'.length);
+                      }
+                      await onUpdateChat(bindingTarget, {
+                        character_card_name: cardName,
                         update_binding: true
-                      };
-                    } else if (bindingDraftValue.startsWith('group:')) {
-                      payload = {
-                        character_card_name: null,
-                        character_group_id: bindingDraftValue.slice('group:'.length),
-                        update_binding: true
-                      };
-                    } else if (bindingDraftValue.startsWith('card-legacy:')) {
-                      payload = {
-                        character_card_name: bindingDraftValue.slice('card-legacy:'.length),
-                        character_group_id: null,
-                        update_binding: true
-                      };
-                    } else if (bindingDraftValue.startsWith('group-legacy:')) {
-                      payload = {
-                        character_card_name: null,
-                        character_group_id: bindingDraftValue.slice('group-legacy:'.length),
-                        update_binding: true
-                      };
+                      });
                     }
-
-                    await onUpdateChat(bindingTarget, payload);
                     setBindingTarget(null);
                     setBindingDraftValue('unbound');
                   })();

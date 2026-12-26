@@ -6,8 +6,8 @@ function getTtsCleanerInstance() {
   return Java.type('com.ai.assistance.operit.util.TtsCleaner').INSTANCE;
 }
 
-function getWaifuMessageProcessorInstance() {
-  return Java.type('com.ai.assistance.operit.util.WaifuMessageProcessor').INSTANCE;
+function getReplyPlainTextInstance() {
+  return Java.type('com.ai.assistance.operit.util.ReplyPlainText').INSTANCE;
 }
 
 function makeJavaStringList(items) {
@@ -16,9 +16,9 @@ function makeJavaStringList(items) {
 
 function cleanForSpeech(input, regexs = []) {
   const cleaner = getTtsCleanerInstance();
-  const processor = getWaifuMessageProcessorInstance();
+  const processor = getReplyPlainTextInstance();
   const cleanedText = cleaner.clean(String(input), makeJavaStringList(regexs));
-  return String(processor.cleanContentForWaifu(String(cleanedText)));
+  return String(processor.clean(String(cleanedText)));
 }
 
 exports.run = async function run() {

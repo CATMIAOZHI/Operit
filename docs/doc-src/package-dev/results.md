@@ -18,7 +18,6 @@
 - `FileContentData`
 - `HttpResponseData`
 - `UIPageResultData`
-- `WorkflowDetailResultData`
 
 ### `...Result`
 
@@ -146,40 +145,7 @@
 
 很多“控制类 API”都会返回它。
 
-### 6. 工作流结果与工作流结构
-
-`results.d.ts` 不只是工作流返回值，还定义了工作流图本身的数据结构。
-
-常见类型：
-
-- `WorkflowResultData`
-- `WorkflowListResultData`
-- `NodePosition`
-- `StaticValue`
-- `NodeReference`
-- `ParameterValue`
-- `TriggerType`
-- `TriggerNode`
-- `ExecuteNode`
-- `ConditionOperator`
-- `ConditionNode`
-- `LogicOperator`
-- `LogicNode`
-- `ExtractMode`
-- `ExtractNode`
-- `WorkflowNode`
-- `WorkflowConnectionConditionKeyword`
-- `WorkflowConnectionCondition`
-- `WorkflowNodeConnection`
-- `WorkflowDetailResultData`
-
-其中：
-
-- `WorkflowResultData` / `WorkflowListResultData` 更偏列表视图
-- `WorkflowDetailResultData` 包含 `nodes`、`connections`、`enabled`、统计信息与最近执行状态
-- `WorkflowNode` 是五类节点的联合类型
-
-### 7. 软件设置与模型配置结果
+### 6. 软件设置与模型配置结果
 
 常见类型：
 
@@ -201,7 +167,7 @@
 
 这一部分主要给 `Tools.SoftwareSettings` 使用。
 
-### 8. Chat 结果
+### 7. Chat 结果
 
 常见类型：
 
@@ -233,7 +199,7 @@
 - `MessageSendResult`
 - `ChatMessagesResult`
 
-### 9. 记忆链接结果
+### 8. 记忆链接结果
 
 常见类型：
 
@@ -291,14 +257,6 @@ if (page.contentSavedTo) {
 }
 ```
 
-### 使用 `WorkflowDetailResultData`
-
-```ts
-const detail = await Tools.Workflow.get('workflow_123');
-console.log(detail.nodes.length);
-console.log(detail.connections.length);
-```
-
 ## 如何阅读这份文件
 
 推荐按“谁返回它”来反查：
@@ -307,7 +265,6 @@ console.log(detail.connections.length);
 - 网络相关 → `network.d.ts` / `okhttp.d.ts`
 - 系统相关 → `system.d.ts`
 - UI 相关 → `ui.d.ts`
-- 工作流相关 → `workflow.d.ts`
 - 软件设置相关 → `software_settings.d.ts`
 - Chat 相关 → `chat.d.ts`
 - 记忆相关 → `memory.d.ts`
@@ -319,7 +276,6 @@ console.log(detail.connections.length);
 - `docs/doc-src/package-dev/network.md`
 - `docs/doc-src/package-dev/system.md`
 - `docs/doc-src/package-dev/ui.md`
-- `docs/doc-src/package-dev/workflow.md`
 - `docs/doc-src/package-dev/software_settings.md`
 - `docs/doc-src/package-dev/chat.md`
 - `docs/doc-src/package-dev/memory.md`

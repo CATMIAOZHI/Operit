@@ -231,12 +231,10 @@ class ChatServiceCore(
             speakMessageHandler = { text, _, _ ->
                 AppLogger.d(TAG, "朗读消息: $text")
             },
-            onTokenLimitExceeded = { chatId, roleCardId, isGroupOrchestrationTurn, groupParticipantNamesText ->
+            onTokenLimitExceeded = { chatId, roleCardId ->
                 messageCoordinationDelegate.handleTokenLimitExceeded(
                     chatId = chatId,
                     roleCardId = roleCardId,
-                    isGroupOrchestrationTurn = isGroupOrchestrationTurn,
-                    groupParticipantNamesText = groupParticipantNamesText
                 )
             },
             turnCompactorFor = { chatId, turnStartTimestamp ->
@@ -431,14 +429,6 @@ class ChatServiceCore(
      */
     fun switchChatLocal(chatId: String) {
         chatHistoryDelegate.switchChat(chatId, syncToGlobal = false)
-    }
-
-    /**
-     * 将当前本地 chatId 写回全局 currentChatId，用于“返回主应用”时同步。
-     */
-    fun syncCurrentChatIdToGlobal() {
-        val chatId = chatHistoryDelegate.currentChatId.value ?: return
-        chatHistoryDelegate.switchChat(chatId, syncToGlobal = true)
     }
 
     /** 删除聊天历史 */

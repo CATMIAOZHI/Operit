@@ -21,12 +21,11 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.os.Build
 import android.os.IBinder
-import com.ai.assistance.operit.R
 import com.ai.assistance.operit.api.chat.ChatRuntimeHolder
 import com.ai.assistance.operit.api.chat.ChatRuntimeSlot
 import com.ai.assistance.operit.util.AppLogger
 import com.ai.assistance.operit.util.ChatMarkupRegex
-import com.ai.assistance.operit.util.WaifuMessageProcessor
+import com.ai.assistance.operit.util.ReplyPlainText
 import com.ai.assistance.operit.util.stream.SharedStream
 import com.ai.assistance.operit.core.tools.AgentStatusResultData
 import com.ai.assistance.operit.core.tools.ChatCreationResultData
@@ -43,7 +42,6 @@ import com.ai.assistance.operit.core.tools.MessageSendStreamEventData
 import com.ai.assistance.operit.core.tools.StringResultData
 import com.ai.assistance.operit.data.model.ChatHistory
 import com.ai.assistance.operit.data.model.AITool
-import com.ai.assistance.operit.data.model.ActivePrompt
 import com.ai.assistance.operit.data.model.ChatTurnOptions
 import com.ai.assistance.operit.data.model.InputProcessingState
 import com.ai.assistance.operit.data.model.PromptFunctionType
@@ -51,7 +49,6 @@ import com.ai.assistance.operit.data.model.SYSTEM_UNGROUPED_FOLDER_ID
 import com.ai.assistance.operit.data.model.ToolResult
 import com.ai.assistance.operit.data.preferences.ActivePromptManager
 import com.ai.assistance.operit.data.preferences.CharacterCardManager
-import com.ai.assistance.operit.data.preferences.WaifuPreferences
 import com.ai.assistance.operit.data.repository.ChatHistoryManager
 import com.ai.assistance.operit.services.ChatServiceCore
 import com.ai.assistance.operit.services.FloatingChatService
@@ -61,15 +58,12 @@ import com.ai.assistance.operit.services.core.ChatTurnDispatcher
 import com.ai.assistance.operit.ui.floating.FloatingMode
 import java.time.ZoneId
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
@@ -1277,18 +1271,15 @@ class StandardChatManagerTool(private val context: Context) {
             val timeoutMsParam = tool.parameters.find { it.name == "timeout_ms" }?.value?.trim()
             val keepIfExistsParam = tool.parameters.find { it.name == "keep_if_exists" }?.value?.trim()
 
-            val initialMode =
-                initialModeParam
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let { raw ->
-                        runCatching { FloatingMode.valueOf(raw.uppercase()) }.getOrNull()
-                    }
-            if (initialModeParam != null && initialModeParam.isNotBlank() && initialMode == null) {
+            val initialMode = FloatingMode.named(initialModeParam?.uppercase())
+            if (initialMode == null) {
                 return ToolResult(
                     toolName = tool.name,
                     success = false,
                     result = ChatServiceStartResultData(isConnected = false),
-                    error = "Invalid parameter: initial_mode is invalid: $initialModeParam"
+                    error = (if (initialModeParam.isNullOrBlank()) "Missing parameter: initial_mode."
+                        else "Invalid parameter: initial_mode is invalid: $initialModeParam.") +
+                        " Use " + FloatingMode.entries.joinToString { it.name } + "."
                 )
             }
 
@@ -1340,18 +1331,8 @@ class StandardChatManagerTool(private val context: Context) {
                 )
             }
 
-            if (!FloatingMode.canStart(initialMode)) {
-                return ToolResult(
-                    toolName = tool.name,
-                    success = false,
-                    result = ChatServiceStartResultData(isConnected = false, chatWindowDisabled = true),
-                    error = appContext.getString(com.ai.assistance.operit.R.string.floating_chat_temporarily_disabled)
-                )
-            }
             val intent = Intent(appContext, FloatingChatService::class.java)
-            if (initialMode != null) {
-                intent.putExtra("INITIAL_MODE", initialMode.name)
-            }
+            intent.putExtra("INITIAL_MODE", initialMode.name)
             if (initialMode == FloatingMode.SCREEN_OCR && screenOcrChatId != null) {
                 checkChatScope(screenOcrChatId)
                 intent.putExtra(FloatingChatService.EXTRA_CHAT_SLOT, ChatRuntimeSlot.FLOATING.name)
@@ -1478,11 +1459,7 @@ class StandardChatManagerTool(private val context: Context) {
                 tool.parameters.find { it.name == "character_card_id" }?.value?.trim()
             val characterCardId =
                 requestedCharacterCardId?.takeIf { it.isNotBlank() }
-                    ?: when (val activePrompt =
-                        ActivePromptManager.getInstance(appContext).getActivePrompt()) {
-                        is ActivePrompt.CharacterCard -> activePrompt.id
-                        is ActivePrompt.CharacterGroup -> null
-                    }
+                    ?: ActivePromptManager.getInstance(appContext).getActivePrompt().id
             var characterCardName: String? = null
             if (!characterCardId.isNullOrBlank()) {
                 val roleCardManager = CharacterCardManager.getInstance(appContext)
@@ -2018,9 +1995,12 @@ class StandardChatManagerTool(private val context: Context) {
 
     fun sendMessageToAIStream(tool: AITool): Flow<ToolResult> = channelFlow {
         val message = tool.parameters.find { it.name == "message" }?.value ?: ""
+        // The old name of a removed setting that sent a reply sentence by sentence. Plugins that still
+        // pass true forward every chunk as its own message, so they get the whole reply as one chunk,
+        // without the thinking and tool blocks that setting left out too.
         val waifuParam = tool.parameters.find { it.name == "waifu" }?.value?.trim()
-        val waifuMode = parseBooleanOrNull(waifuParam)
-        if (waifuParam != null && waifuMode == null) {
+        val oneChunk = parseBooleanOrNull(waifuParam)
+        if (waifuParam != null && oneChunk == null) {
             send(
                 ToolResult(
                     toolName = tool.name,
@@ -2037,16 +2017,6 @@ class StandardChatManagerTool(private val context: Context) {
                 is MessageSendStreamStartResult.Failed -> send(startResult.result)
                 is MessageSendStreamStartResult.Started -> {
                     val session = startResult.session
-                    val effectiveWaifuMode = waifuMode == true
-                    val waifuPreferences = WaifuPreferences.getInstance(context)
-                    val waifuCharDelay = waifuPreferences.waifuCharDelayFlow.first()
-                    val waifuRemovePunctuation =
-                        if (effectiveWaifuMode) {
-                            waifuPreferences.waifuRemovePunctuationFlow.first()
-                        } else {
-                            false
-                        }
-
                     send(
                         ToolResult(
                             toolName = tool.name,
@@ -2055,7 +2025,6 @@ class StandardChatManagerTool(private val context: Context) {
                                 type = "start",
                                 chatId = session.chatId,
                                 message = session.message,
-                                waifu = effectiveWaifuMode,
                                 chunkIndex = 0,
                                 receivedChars = 0
                             ),
@@ -2077,7 +2046,6 @@ class StandardChatManagerTool(private val context: Context) {
                                     type = "chunk",
                                     chatId = session.chatId,
                                     message = session.message,
-                                    waifu = effectiveWaifuMode,
                                     chunk = chunk,
                                     chunkIndex = chunkIndex,
                                     receivedChars = receivedChars
@@ -2090,42 +2058,15 @@ class StandardChatManagerTool(private val context: Context) {
 
                     val aiResponse =
                         try {
-                            coroutineScope {
-                                val rawStreamJob = async {
-                                    session.responseStream.collect { chunk: String ->
-                                        if (chunk.isEmpty()) {
-                                            return@collect
-                                        }
-                                        fullResponse.append(chunk)
-                                        receivedChars += chunk.length
-                                        if (!effectiveWaifuMode) {
-                                            sendChunk(chunk)
-                                        }
-                                    }
-                                    fullResponse.toString()
+                            withTimeout(session.responseTimeoutMs) {
+                                session.responseStream.collect { chunk: String ->
+                                    if (chunk.isEmpty()) return@collect
+                                    fullResponse.append(chunk)
+                                    receivedChars += chunk.length
+                                    if (oneChunk != true) sendChunk(chunk)
                                 }
-
-                                val waifuStreamJob =
-                                    if (effectiveWaifuMode) {
-                                        launch {
-                                            WaifuMessageProcessor.streamSegmentsWithTypingQueue(
-                                                sourceStream = session.responseStream,
-                                                removePunctuation = waifuRemovePunctuation,
-                                                charDelayMs = waifuCharDelay
-                                            ).collect { segment ->
-                                                sendChunk(segment)
-                                            }
-                                        }
-                                    } else {
-                                        null
-                                    }
-
-                                val result = withTimeout(session.responseTimeoutMs) {
-                                    rawStreamJob.await()
-                                }
-                                waifuStreamJob?.join()
-                                result
                             }
+                            fullResponse.toString().also { if (oneChunk == true) sendChunk(ReplyPlainText.visible(it)) }
                         } catch (e: TimeoutCancellationException) {
                             runCatching { session.cancel() }
                             send(

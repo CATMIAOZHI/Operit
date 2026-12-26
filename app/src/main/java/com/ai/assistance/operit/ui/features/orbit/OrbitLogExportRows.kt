@@ -37,8 +37,8 @@ import com.ai.assistance.operit.ui.features.settings.components.SettingsCard
 import com.ai.assistance.operit.ui.features.settings.components.SettingsNavRow
 import com.ai.assistance.operit.ui.features.settings.components.SettingsRowDivider
 import com.ai.assistance.operit.ui.features.settings.components.SettingsSectionTitle
-import com.ai.assistance.operit.ui.features.toolbox.screens.logcat.LogcatExportHelper
-import com.ai.assistance.operit.ui.features.toolbox.screens.logcat.ToolErrorExportHelper
+import com.ai.assistance.operit.util.LogcatExportHelper
+import com.ai.assistance.operit.util.ToolErrorExportHelper
 import com.ai.assistance.operit.util.AppLogger
 import com.ai.assistance.operit.util.HeapSnapshot
 import kotlinx.coroutines.CancellationException

@@ -35,7 +35,6 @@ import com.ai.assistance.operit.core.config.SystemPromptConfig
 import com.ai.assistance.operit.core.tools.AIToolHandler
 import com.ai.assistance.operit.core.tools.system.AndroidShellExecutor
 import com.ai.assistance.operit.core.tools.system.Terminal
-import com.ai.assistance.operit.core.workflow.WorkflowSchedulerInitializer
 import com.ai.assistance.operit.data.backup.MigrationStatePolicy
 import com.ai.assistance.operit.data.backup.MigrationStateStore
 import com.ai.assistance.operit.data.backup.RawSnapshotBackupManager
@@ -50,12 +49,9 @@ import com.ai.assistance.operit.data.preferences.LegacyStorageInitializer
 import com.ai.assistance.operit.data.preferences.initAndroidPermissionPreferences
 import com.ai.assistance.operit.data.preferences.initUserPreferencesManager
 import com.ai.assistance.operit.data.preferences.preferencesManager
-import com.ai.assistance.operit.data.repository.CustomEmojiRepository
 import com.ai.assistance.operit.data.repository.SubagentRunRepository
 import com.ai.assistance.operit.data.stats.TokenStatsStartupCoordinator
 import com.ai.assistance.operit.data.pricing.ModelPricingCatalogRepository
-import com.ai.assistance.operit.ui.features.chat.webview.LocalWebServer
-import com.ai.assistance.operit.ui.features.chat.webview.workspace.editor.language.LanguageFactory
 import com.ai.assistance.operit.util.GlobalExceptionHandler
 import com.ai.assistance.operit.util.ImagePoolManager
 import com.ai.assistance.operit.util.LocaleUtils
@@ -64,7 +60,6 @@ import com.ai.assistance.operit.util.CrashRecoveryState
 import com.ai.assistance.operit.util.OperitPaths
 import com.ai.assistance.operit.util.SkillRepoZipPoolManager
 import com.ai.assistance.operit.util.SerializationSetup
-import com.ai.assistance.operit.util.WaifuMessageProcessor
 import com.ai.assistance.operit.core.tools.agent.ShowerController
 import com.ai.assistance.operit.ui.common.displays.VirtualDisplayOverlay
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
@@ -271,7 +266,7 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
                         mainApplicationInitialized = true
                         MemoryDiagnostics.start(this, mainProcess = isMainAppProcess())
                         if (isMainAppProcess()) applicationScope.launch {
-                            com.ai.assistance.operit.ui.features.toolbox.screens.logcat.LogcatExportHelper
+                            com.ai.assistance.operit.util.LogcatExportHelper
                                 .cleanUpSavedCrashes(applicationContext)
                         }
                         MainApplicationInitResult.Initialized
@@ -422,13 +417,6 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
             AppLogger.d(TAG, "【启动计时】功能提示词管理器初始化完成（异步） - ${System.currentTimeMillis() - characterStartTime}ms")
         }
 
-        // 初始化当前活跃角色目标的自定义表情
-        applicationScope.launch {
-            val emojiStartTime = System.currentTimeMillis()
-            CustomEmojiRepository.getInstance(applicationContext).initializeBuiltinEmojis()
-            AppLogger.d(TAG, "【启动计时】当前角色自定义表情初始化完成（异步） - ${System.currentTimeMillis() - emojiStartTime}ms")
-        }
-
         // Once a week, fetch the newest model catalogs and fill in what they know about each saved
         // model (protocol, inputs, context window); a failed download is tried again a day later.
         // Checked at each start and once a day in the background.
@@ -483,14 +471,6 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
         // 初始化PDFBox资源加载器
         PDFBoxResourceLoader.init(getApplicationContext());
         AppLogger.d(TAG, "【启动计时】PDFBox资源加载器初始化完成 - ${System.currentTimeMillis() - startTime}ms")
-
-        // 初始化语言支持
-        LanguageFactory.init()
-        AppLogger.d(TAG, "【启动计时】语言工厂初始化完成 - ${System.currentTimeMillis() - startTime}ms")
-
-        // Initialize WaifuMessageProcessor
-        WaifuMessageProcessor.initialize(applicationContext)
-        AppLogger.d(TAG, "【启动计时】WaifuMessageProcessor初始化完成 - ${System.currentTimeMillis() - startTime}ms")
 
         // 预加载数据库
         applicationScope.launch {
@@ -591,11 +571,8 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
             AppLogger.d(TAG, "【启动计时】AIToolHandler初始化并注册工具完成（异步/串行） - ${System.currentTimeMillis() - toolStartTime}ms")
         }
         
-        // 初始化工作流调度器（异步）
-        applicationScope.launch {
-            val schedulerStartTime = System.currentTimeMillis()
-            WorkflowSchedulerInitializer.initialize(applicationContext)
-            AppLogger.d(TAG, "【启动计时】WorkflowScheduler初始化完成（异步） - ${System.currentTimeMillis() - schedulerStartTime}ms")
+        if (isMainAppProcess()) {
+            applicationScope.launch(Dispatchers.IO) { RetiredFeatures.cleanUp(applicationContext) }
         }
 
         applicationScope.launch {
@@ -917,17 +894,6 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
             AppLogger.e(TAG, "清理终端管理器失败: ${e.message}", e)
         }
         
-        // 在应用终止时关闭LocalWebServer服务器
-        try {
-            val webServer = LocalWebServer.getInstance(applicationContext, LocalWebServer.ServerType.WORKSPACE)
-            if (webServer.isRunning()) {
-                webServer.stop()
-                AppLogger.d(TAG, "应用终止，已关闭本地Web服务器")
-            }
-        } catch (e: Exception) {
-            AppLogger.e(TAG, "关闭本地Web服务器失败: ${e.message}", e)
-        }
-
         // 在应用终止时，关闭虚拟屏幕 Overlay 并断开 Shower WebSocket 连接
         try {
             VirtualDisplayOverlay.hideAll()

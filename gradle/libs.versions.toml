@@ -25,9 +25,6 @@ zxing = "3.5.3"
 camerax = "1.4.2"
 diff-utils = "4.12"
 apksig = "8.1.0"
-apk-parser = "2.6.10"
-axml = "2.0.0"
-zipalign = "1.2.1"
 commons-compress = "1.25.0"
 commons-io = "2.13.0"
 glide = "4.16.0"
@@ -52,7 +49,6 @@ hjson = "3.0.0"
 jieba = "1.0.2"
 hnswlib = "0.0.46"
 room = "2.8.4"
-junrar = "7.5.5"
 navigation-compose = "2.7.7"
 shizuku = "13.1.5"
 okhttp = "4.12.0"
@@ -137,9 +133,6 @@ java-diff-utils = { group = "io.github.java-diff-utils", name = "java-diff-utils
 
 # APK tools
 android-apksig = { group = "com.android.tools.build", name = "apksig", version.ref = "apksig" }
-apk-parser = { group = "net.dongliu", name = "apk-parser", version.ref = "apk-parser" }
-sable-axml = { group = "com.github.Sable", name = "axml", version.ref = "axml" }
-zipalign-java = { group = "com.github.iyxan23", name = "zipalign-java", version.ref = "zipalign" }
 
 # File handling
 commons-compress = { group = "org.apache.commons", name = "commons-compress", version.ref = "commons-compress" }
@@ -196,9 +189,6 @@ room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "
 room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
 room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
 room-testing = { group = "androidx.room", name = "room-testing", version.ref = "room" }
-
-# Archive
-junrar = { group = "com.github.junrar", name = "junrar", version.ref = "junrar" }
 
 # Navigation
 navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigation-compose" }

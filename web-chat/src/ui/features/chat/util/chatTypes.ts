@@ -239,7 +239,7 @@ export interface WebUploadedAttachment {
   file_size: number;
 }
 
-export type WebActivePromptType = 'character_card' | 'character_group';
+export type WebActivePromptType = 'character_card';
 
 export interface WebActivePromptTarget {
   type: WebActivePromptType;
@@ -260,20 +260,9 @@ export interface WebCharacterCardSelectorItem {
   updated_at: number;
 }
 
-export interface WebCharacterGroupSelectorItem {
-  id: string;
-  name: string;
-  description: string;
-  member_count: number;
-  avatar_url?: string | null;
-  created_at: number;
-  updated_at: number;
-}
-
 export interface WebCharacterSelectorResponse {
   active_prompt: WebActivePromptSnapshot;
   cards: WebCharacterCardSelectorItem[];
-  groups: WebCharacterGroupSelectorItem[];
 }
 
 export interface WebModelSelectorConfig {

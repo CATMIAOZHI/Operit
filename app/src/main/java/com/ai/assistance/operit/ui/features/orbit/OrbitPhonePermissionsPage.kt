@@ -63,6 +63,10 @@ private enum class PhonePermission(
     BATTERY(R.string.orbit_phone_battery, R.string.orbit_phone_battery_note, "battery"),
     /** Exact alarms wake the phone for a task's time; leaving battery optimization usually allows them too. */
     ALARM(R.string.orbit_phone_alarm, R.string.orbit_phone_alarm_note, "alarm-clock"),
+    /** All files since Android 11, which the user turns on in the system's page; the storage permission before. */
+    FILES(R.string.orbit_phone_files, R.string.orbit_phone_files_note, "folder",
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) emptyList()
+        else listOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE)),
     OVERLAY(R.string.orbit_permission_name_overlay, R.string.orbit_overlay_card_note, "layers"),
     ACCESSIBILITY(R.string.orbit_permission_name_accessibility, R.string.orbit_accessibility_card_note, "accessibility"),
 }
@@ -213,9 +217,16 @@ private fun PhonePermissionsPage(
         onDispose { lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(active) { if (active) refresh++ }
-    val result by produceState<Result<Map<PhonePermission, Boolean>>?>(null, refresh) {
-        value = withContext(Dispatchers.IO) { runCatching { entries.associateWith { it.granted(app) } } }
+    // Whether each is on, and whether the service app on the phone is older than the one Operit brings.
+    val read by produceState<Pair<Result<Map<PhonePermission, Boolean>>, Boolean>?>(null, refresh) {
+        value = withContext(Dispatchers.IO) {
+            val on = runCatching { entries.associateWith { it.granted(app) } }
+            on to (on.getOrNull()?.containsKey(PhonePermission.ACCESSIBILITY) == true &&
+                OrbitPermissionCards.lastAccessibility?.updateNeeded == true)
+        }
     }
+    val result = read?.first
+    val accessibilityOutdated = read?.second == true
     // Operit's own elevated access; reading it may ask Shizuku or su, so it is read off the main thread.
     val deviceAccess by produceState<OrbitPermissionCards.DeviceAccess?>(OrbitPermissionCards.lastDeviceAccess, refresh) {
         if (onOpenDeviceAccess != null) {
@@ -230,6 +241,9 @@ private fun PhonePermissionsPage(
             PhonePermission.BATTERY -> Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
             PhonePermission.ALARM -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${app.packageName}"))
+            } else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))
+            PhonePermission.FILES -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${app.packageName}"))
             } else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))
             PhonePermission.OVERLAY -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${app.packageName}"))
             PhonePermission.ACCESSIBILITY -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
@@ -316,30 +330,35 @@ private fun PhonePermissionsPage(
                     }
                     Text(stringResource(kind.note), Modifier.padding(top = 8.dp),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(enabled = pending == null && result != null, onClick = {
-                        if (kind == PhonePermission.BATTERY && granted != true) {
-                            if (!OrbitPermissionCards.openBatteryExemption(context)) openSettings(kind)
-                        } else if (kind == PhonePermission.ACCESSIBILITY && granted != true) {
-                            // The bundled service app first (or a newer copy), then its switch in the system settings.
-                            scope.launch {
-                                val state = withContext(Dispatchers.IO) { OrbitPermissionCards.accessibilityState(app) }
-                                if (!state.installed || state.updateNeeded) {
-                                    com.ai.assistance.operit.core.tools.system.AccessibilityProviderInstaller.launchInstall(app)
-                                } else openSettings(kind)
-                            }
-                        } else if (settings || activity == null) {
-                            openSettings(kind)
-                        } else {
-                            pending = kind.name
-                            try {
-                                request.launch(kind.permissions.toTypedArray())
-                            } catch (_: Exception) {
-                                pending = null
+                    Row(Modifier.align(Alignment.End)) {
+                        if (kind == PhonePermission.ACCESSIBILITY && accessibilityOutdated) TextButton(onClick = {
+                            com.ai.assistance.operit.core.tools.system.AccessibilityProviderInstaller.launchInstall(app)
+                        }) { Text(stringResource(R.string.orbit_accessibility_update)) }
+                        TextButton(enabled = pending == null && result != null, onClick = {
+                            if (kind == PhonePermission.BATTERY && granted != true) {
+                                if (!OrbitPermissionCards.openBatteryExemption(context)) openSettings(kind)
+                            } else if (kind == PhonePermission.ACCESSIBILITY && granted != true) {
+                                // The bundled service app first, then its switch in the system settings.
+                                scope.launch {
+                                    val state = withContext(Dispatchers.IO) { OrbitPermissionCards.accessibilityState(app) }
+                                    if (!state.installed) {
+                                        com.ai.assistance.operit.core.tools.system.AccessibilityProviderInstaller.launchInstall(app)
+                                    } else openSettings(kind)
+                                }
+                            } else if (settings || activity == null) {
                                 openSettings(kind)
+                            } else {
+                                pending = kind.name
+                                try {
+                                    request.launch(kind.permissions.toTypedArray())
+                                } catch (_: Exception) {
+                                    pending = null
+                                    openSettings(kind)
+                                }
                             }
+                        }) {
+                            Text(stringResource(if (settings) R.string.orbit_phone_manage else R.string.orbit_phone_allow))
                         }
-                    }, modifier = Modifier.align(Alignment.End)) {
-                        Text(stringResource(if (settings) R.string.orbit_phone_manage else R.string.orbit_phone_allow))
                     }
                 }
             }
@@ -383,6 +402,8 @@ private fun PhonePermission.granted(context: Context): Boolean = when (this) {
     PhonePermission.BATTERY -> context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
     PhonePermission.ALARM -> Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
         context.getSystemService(android.app.AlarmManager::class.java).canScheduleExactAlarms()
+    PhonePermission.FILES -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) android.os.Environment.isExternalStorageManager()
+        else permissions.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
     PhonePermission.OVERLAY -> Settings.canDrawOverlays(context)
     PhonePermission.ACCESSIBILITY -> OrbitPermissionCards.accessibilityState(context).ready
     PhonePermission.LOCATION -> permissions.any { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }

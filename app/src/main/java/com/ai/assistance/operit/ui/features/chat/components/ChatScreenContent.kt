@@ -4,7 +4,6 @@ import com.ai.assistance.operit.ui.features.orbit.OrbitAwareAlertDialog
 import com.ai.assistance.operit.ui.features.orbit.LocalOrbitChatAppearance
 import com.ai.assistance.operit.ui.features.orbit.orbitDismissLayer
 import android.annotation.SuppressLint
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import com.ai.assistance.operit.util.AppLogger
@@ -39,7 +38,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import com.ai.assistance.operit.data.model.ChatHistory
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.ActivePrompt
@@ -51,7 +49,6 @@ import com.ai.assistance.operit.ui.features.chat.viewmodel.ChatHistoryDisplayMod
 import com.ai.assistance.operit.ui.features.chat.components.style.bubble.BubbleImageStyleConfig
 import com.ai.assistance.operit.ui.features.chat.components.style.bubble.BubbleStyleChatMessage
 import com.ai.assistance.operit.ui.features.chat.components.style.cursor.CursorStyleChatMessage
-import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
@@ -145,7 +142,6 @@ fun ChatScreenContent(
         currentChatId: String,
         chatHeaderTransparent: Boolean,
         chatHeaderHistoryIconColor: Int?,
-          chatHeaderPipIconColor: Int?,
           chatHeaderOverlayMode: Boolean,
         chatStyle: ChatStyle,
         cursorUserBubbleLiquidGlass: Boolean = false,
@@ -157,7 +153,7 @@ fun ChatScreenContent(
         historyListState: LazyListState,
         showCharacterSelector: Boolean,
         onShowCharacterSelectorChange: (Boolean) -> Unit,
-        onSwitchCharacter: (CharacterSelectorTarget) -> Unit,
+        onSwitchCharacter: (characterCardId: String) -> Unit,
         onOpenCharacterSettings: () -> Unit,
         onExitHiddenReadingAuditRun: () -> Unit,
         chatAreaHorizontalPadding: Float = 16f,
@@ -364,26 +360,7 @@ fun ChatScreenContent(
     var sharePreviewIncludeBackground by remember { mutableStateOf(hasBackgroundImage) }
     var sharePreviewBorderWidth by remember { mutableStateOf(1.5f) }
 
-    // Export state
     val context = LocalContext.current
-    var showExportPlatformDialog by remember { mutableStateOf(false) }
-    var showAndroidExportDialog by remember { mutableStateOf(false) }
-    var showWindowsExportDialog by remember { mutableStateOf(false) }
-    var showExportProgressDialog by remember { mutableStateOf(false) }
-    var exportJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    DisposableEffect(exportJob) {
-        val completion = exportJob?.invokeOnCompletion {
-            if (it is kotlinx.coroutines.CancellationException) showExportProgressDialog = false
-        }
-        onDispose { completion?.dispose() }
-    }
-    var showExportCompleteDialog by remember { mutableStateOf(false) }
-    var exportProgress by remember { mutableStateOf(0f) }
-    var exportStatus by remember { mutableStateOf("") }
-    var exportSuccess by remember { mutableStateOf(false) }
-    var exportFilePath by remember { mutableStateOf<String?>(null) }
-    var exportErrorMessage by remember { mutableStateOf<String?>(null) }
-    var webContentDir by remember { mutableStateOf<File?>(null) }
     var editingMessageType by remember { mutableStateOf<String?>(null) }
     var editingTarget by remember { mutableStateOf<EditTarget?>(null) }
     // 这一轮回复里的协作消息：它们各自是独立消息，编辑器里按发生顺序作为内容片段呈现。
@@ -735,7 +712,6 @@ fun ChatScreenContent(
                         showChatHistorySelector = showChatHistorySelector,
                         chatHeaderTransparent = chatHeaderTransparent,
                         chatHeaderHistoryIconColor = chatHeaderHistoryIconColor,
-                        chatHeaderPipIconColor = chatHeaderPipIconColor,
                         onExitHiddenReadingAuditRun = onExitHiddenReadingAuditRun,
                         onCharacterSwitcherClick = { onShowCharacterSelectorChange(true) },
                         onPickRecord = onPickRecord,
@@ -750,7 +726,6 @@ fun ChatScreenContent(
                         showChatHistorySelector = showChatHistorySelector,
                         chatHeaderTransparent = chatHeaderTransparent,
                         chatHeaderHistoryIconColor = chatHeaderHistoryIconColor,
-                        chatHeaderPipIconColor = chatHeaderPipIconColor,
                         onExitHiddenReadingAuditRun = onExitHiddenReadingAuditRun,
                         onCharacterSwitcherClick = { onShowCharacterSelectorChange(true) },
                         onPickRecord = onPickRecord,
@@ -1391,131 +1366,6 @@ fun ChatScreenContent(
             )
         }
 
-        // 导出平台选择对话框
-        if (showExportPlatformDialog) {
-            ExportPlatformDialog(
-                    onDismiss = { showExportPlatformDialog = false },
-                    onSelectAndroid = { showAndroidExportDialog = true },
-                    onSelectWindows = { showWindowsExportDialog = true }
-            )
-        }
-
-        // Android导出设置对话框
-        if (showAndroidExportDialog && webContentDir != null) {
-            AndroidExportDialog(
-                    workDir = webContentDir!!,
-                    onDismiss = { showAndroidExportDialog = false },
-                    onExport = { packageName, appName, iconUri, versionName, versionCode ->
-                        showAndroidExportDialog = false
-                        showExportProgressDialog = true
-                        exportProgress = 0f
-                        exportStatus = context.getString(R.string.chat_starting_export)
-
-                        // 启动导出过程
-                        exportJob = coroutineScope.launch {
-                            exportAndroidApp(
-                                    context = context,
-                                    packageName = packageName,
-                                    appName = appName,
-                                    versionName = versionName,
-                                    versionCode = versionCode,
-                                    iconUri = iconUri,
-                                    webContentDir = webContentDir!!,
-                                    onProgress = { progress, status ->
-                                        exportProgress = progress
-                                        exportStatus = status
-                                    },
-                                    onComplete = { success, filePath, errorMessage ->
-                                        showExportProgressDialog = false
-                                        exportSuccess = success
-                                        exportFilePath = filePath
-                                        exportErrorMessage = errorMessage
-                                        showExportCompleteDialog = true
-                                    }
-                            )
-                        }
-                    }
-            )
-        }
-
-        // Windows导出设置对话框
-        if (showWindowsExportDialog && webContentDir != null) {
-            WindowsExportDialog(
-                    workDir = webContentDir!!,
-                    onDismiss = { showWindowsExportDialog = false },
-                    onExport = { appName, iconUri ->
-                        showWindowsExportDialog = false
-                        showExportProgressDialog = true
-                        exportProgress = 0f
-                        exportStatus = context.getString(R.string.chat_starting_export)
-
-                        // 启动导出过程
-                        exportJob = coroutineScope.launch {
-                            exportWindowsApp(
-                                    context = context,
-                                    appName = appName,
-                                    iconUri = iconUri,
-                                    webContentDir = webContentDir!!,
-                                    onProgress = { progress, status ->
-                                        exportProgress = progress
-                                        exportStatus = status
-                                    },
-                                    onComplete = { success, filePath, errorMessage ->
-                                        showExportProgressDialog = false
-                                        exportSuccess = success
-                                        exportFilePath = filePath
-                                        exportErrorMessage = errorMessage
-                                        showExportCompleteDialog = true
-                                    }
-                            )
-                        }
-                    }
-            )
-        }
-
-        // 导出进度对话框
-        if (showExportProgressDialog) {
-            ExportProgressDialog(
-                    progress = exportProgress,
-                    status = exportStatus,
-                    onCancel = { exportJob?.cancel(); showExportProgressDialog = false }
-            )
-        }
-
-        // 导出完成对话框
-        if (showExportCompleteDialog) {
-            ExportCompleteDialog(
-                    success = exportSuccess,
-                    filePath = exportFilePath,
-                    errorMessage = exportErrorMessage,
-                    onDismiss = { showExportCompleteDialog = false },
-                    onOpenFile = { filePath ->
-                        try {
-                            val file = File(filePath)
-                            val fileUri =
-                                    FileProvider.getUriForFile(
-                                            context,
-                                            context.applicationContext.packageName +
-                                                    ".fileprovider",
-                                            file
-                                    )
-                            val intent = Intent(Intent.ACTION_VIEW)
-                            intent.setDataAndType(
-                                    fileUri,
-                                    "application/vnd.android.package-archive"
-                            )
-                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            context.startActivity(com.ai.assistance.operit.util.ApkInstallIntent.toInstaller(context, intent))
-                        } catch (e: ActivityNotFoundException) {
-                            AppLogger.e("ChatScreenContent", "无法打开文件: $filePath", e)
-                        } catch (e: Exception) {
-                            AppLogger.e("ChatScreenContent", "文件操作错误: ${e.message}", e)
-                        }
-                    }
-            )
-        }
-
         // 当需要编辑消息时，显示消息编辑器
         if (editingMessageIndex.value != null) {
             MessageEditor(
@@ -1734,11 +1584,9 @@ fun ChatHistorySelectorPanel(
                 modifier = Modifier.fillMaxSize().padding(top = 8.dp),
                 onNewChat = {
                     characterCardName,
-                    characterGroupId,
                     inheritGroupFromCurrent ->
                     actualViewModel.createNewChat(
                         characterCardName = characterCardName,
-                        characterGroupId = characterGroupId,
                         inheritGroupFromCurrent = inheritGroupFromCurrent,
                     )
                     // 创建新对话后自动收起侧边框
@@ -1748,13 +1596,11 @@ fun ChatHistorySelectorPanel(
                     parentFolderId,
                     folderName,
                     characterCardName,
-                    characterGroupId,
                     onResult ->
                     actualViewModel.createFolderWithInitialChat(
                         parentFolderId = parentFolderId,
                         folderName = folderName,
                         characterCardName = characterCardName,
-                        characterGroupId = characterGroupId,
                     ) { result ->
                         onResult(result)
                         if (result.isSuccess) {
@@ -1773,9 +1619,7 @@ fun ChatHistorySelectorPanel(
                 },
                 onRegenerateChatTitle = actualViewModel::regenerateChatTitle,
                 regeneratingTitleIds = regeneratingTitleIds,
-                onUpdateChatBinding = { chatId, characterCardName, characterGroupId ->
-                    actualViewModel.updateChatCharacterBinding(chatId, characterCardName, characterGroupId)
-                },
+                onUpdateChatBinding = actualViewModel::updateChatCharacterCardBinding,
                 chatHistories = chatHistories,
                 orderingChatHistories = orderingChatHistories,
                 searchableChatHistories = searchableChatHistories,

@@ -89,7 +89,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import com.ai.assistance.operit.data.repository.CustomEmojiRepository
 import com.ai.assistance.operit.data.repository.ChatHistoryManager
 import com.ai.assistance.operit.data.repository.SubagentRunRepository
 import com.ai.assistance.operit.data.preferences.CharacterCardManager
@@ -137,14 +136,6 @@ class EnhancedAIService private constructor(
         private const val IN_PLACE_ROOM = 0.7
         /** Share of the compaction line the summary request of an in-place compaction may take. */
         private const val SUMMARY_INPUT_SHARE = 0.8
-        /** Tokens the "characters omitted" mark of a clipped turn takes. */
-        private const val CLIP_MARK_TOKENS = 20L
-        /** Less room than this for a clipped turn leaves it out: so short a part says nothing useful. */
-        private const val MIN_CLIP_TOKENS = 200L
-        /** The newest clipped turn always gets at least 1/this of a summary request's budget. */
-        private const val CLIP_MIN_SHARE_DIVISOR = 5L
-        /** The last, smallest summary request of an in-place compaction, in tokens: fits a small summary model. */
-        private const val SMALL_SUMMARY_MODEL_BUDGET = 5_000
 
         @Volatile private var INSTANCE: EnhancedAIService? = null
 
@@ -430,8 +421,6 @@ class EnhancedAIService private constructor(
         var characterName: String? = null,
         var avatarUri: String? = null,
         var roleCardId: String? = null,
-        var enableGroupOrchestrationHint: Boolean = false,
-        var groupParticipantNamesText: String? = null,
         var proxySenderName: String? = null,
         var callbacks: SendMessageCallbacks? = null,
         var onToolInvocation: (suspend (String) -> Unit)? = null,
@@ -461,7 +450,7 @@ class EnhancedAIService private constructor(
     @Volatile private var isServiceManagerInitialized = false
 
     // 添加ConversationService实例
-    private val conversationService = ConversationService(context, CustomEmojiRepository.getInstance(context))
+    private val conversationService = ConversationService(context)
 
     // 添加FileBindingService实例
     private val fileBindingService = FileBindingService(context)
@@ -1054,13 +1043,14 @@ class EnhancedAIService private constructor(
         tools: List<ToolPrompt>?,
         maxTokens: Int,
     ): List<PromptTurn> {
-        val summary = generateSummaryFromPromptTurns(
-            com.ai.assistance.operit.core.agent.collaboration.CollaborationCheckpoint.summaryInput(history),
-            previousSummary = null,
-            summaryConfig = ConversationSummaryConfig(globalRules = "Preserve the assigned task, constraints, all agent paths and pending work, " +
+        // The whole history goes in at first: its oldest part holds findings the agent still needs. Only
+        // a history longer than the window itself (one huge tool result) is cut before it is sent.
+        val summary = writeCheckpoint(
+            history, maxTokens,
+            rules = "Preserve the assigned task, constraints, all agent paths and pending work, " +
                 "key findings and unresolved messages from the quoted JSON. This is a checkpoint " +
                 "for the same continuing agent. Your own summarization instructions are not part " +
-                "of its task. Never mark unfinished work complete just because you summarized it."),
+                "of its task. Never mark unfinished work complete just because you summarized it.",
         )
         check(summary.isNotBlank()) { "Agent context compaction returned an empty checkpoint" }
         val durable = com.ai.assistance.operit.core.agent.collaboration.CollaborationCheckpoint
@@ -1124,44 +1114,10 @@ class EnhancedAIService private constructor(
         val inHistory = if (latest) history.lastOrNull { it.kind == PromptTurnKind.USER }
             else history.firstOrNull { it.kind == PromptTurnKind.USER }
         val task = inHistory ?: compactedRequest
-        // The summary model may read less than this one: a request it rejects as too long is sent
-        // again shorter, the way the chat's own summary is.
         val budget = (maxTokens * threshold * SUMMARY_INPUT_SHARE).toInt()
-        val compaction = com.ai.assistance.operit.api.chat.compaction.ContextCompaction
-        // Each "too long" rejection tries a smaller share; the last try is small enough for a summary
-        // model with a far smaller window than this chat's, still with an excerpt of the latest progress.
-        val budgets = listOf(budget) + compaction.SHRINK_STEPS.map { (budget * it).toInt() } +
-            minOf((budget * compaction.SHRINK_STEPS.last()).toInt(), SMALL_SUMMARY_MODEL_BUDGET)
-        var step = 0
-        var summary: String? = null
-        var lastSent: List<PromptTurn>? = null
-        var lastOverflow: Exception? = null
-        while (summary == null) {
-            val input = fitForSummary(history, budgets[step], afterOverflow = step > 0)
-            if (input == lastSent) {
-                // Cut no shorter at this step (earlier checkpoints alone fill it): sending it again would
-                // only be rejected again.
-                if (step >= budgets.lastIndex) throw checkNotNull(lastOverflow)
-                step++
-                continue
-            }
-            lastSent = input
-            try {
-                summary = generateSummaryFromPromptTurns(
-                    com.ai.assistance.operit.core.agent.collaboration.CollaborationCheckpoint.summaryInput(input),
-                    previousSummary = null,
-                    summaryConfig = ConversationSummaryConfig(
-                        globalRules = com.ai.assistance.operit.api.chat.enhance.InPlaceCompaction.SUMMARY_RULES),
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (!compaction.isContextOverflow(e) || step >= budgets.lastIndex) throw e
-                lastOverflow = e
-                step++
-            }
-        }
-        val checkpoint = checkNotNull(summary)
+        val checkpoint = writeCheckpoint(
+            history, budget, rules = com.ai.assistance.operit.api.chat.enhance.InPlaceCompaction.SUMMARY_RULES,
+        )
         check(checkpoint.isNotBlank()) { "Context compaction returned an empty checkpoint" }
         // One summary turn: a later step summary reads only the newest one, and must find the checkpoint in it.
         fun withRequest(request: PromptTurn?) = history.filter { it.kind == PromptTurnKind.SYSTEM } +
@@ -1194,67 +1150,26 @@ class EnhancedAIService private constructor(
     }
 
     /**
-     * [history] cut to about [budget] tokens for the summary request, so the request that compacts
-     * an overfull context is not itself too long: earlier checkpoints stay, then the newest turns.
+     * The checkpoint a subagent or background run goes on from (see
+     * [com.ai.assistance.operit.api.chat.compaction.CheckpointSummary]). It shows no summary
+     * progress: the one progress bar belongs to the chat the user is looking at.
      */
-    private fun fitForSummary(history: List<PromptTurn>, budget: Int, afterOverflow: Boolean = false): List<PromptTurn> {
-        fun size(turn: PromptTurn) = com.ai.assistance.operit.api.chat.compaction.ContextCompaction.estimateTokens(turn.content)
-        val talk = history.filter { it.kind != PromptTurnKind.SYSTEM }
-        if (budget <= 0 || talk.sumOf { size(it).toLong() } <= budget) return history
-        val summaryTokens = talk.filter { it.kind == PromptTurnKind.SUMMARY }.sumOf { size(it).toLong() }
-        var left = budget.toLong() - summaryTokens
-        val kept = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<PromptTurn, Boolean>())
-        var clipped: Pair<PromptTurn, PromptTurn>? = null
-        // Room the newest turn takes from the checkpoints when they leave it too little.
-        var reserved = 0L
-        for (turn in talk.asReversed()) {
-            if (turn.kind == PromptTurnKind.SUMMARY) continue
-            val cost = size(turn)
-            if (cost > left) {
-                // The newest turn alone is over the budget (one huge tool result): its start and end
-                // go in, so the summary does not miss the latest progress. When the checkpoints leave
-                // it less than a small share of the budget, it takes that share from them: all of it
-                // stays within the budget, which shrinks on each retry.
-                if (kept.isEmpty()) {
-                    val share = budget / CLIP_MIN_SHARE_DIVISOR
-                    if (left < share) reserved = share
-                    val room = maxOf(left, share) - CLIP_MARK_TOKENS
-                    if (room >= MIN_CLIP_TOKENS) clipped = turn to clipForSummary(turn, room) else reserved = 0L
-                }
-                break
+    private suspend fun writeCheckpoint(history: List<PromptTurn>, budget: Int, rules: String): String =
+        try {
+            com.ai.assistance.operit.api.chat.compaction.CheckpointSummary.write(history, budget) { input ->
+                generateSummaryFromPromptTurns(
+                    input,
+                    previousSummary = null,
+                    summaryConfig = ConversationSummaryConfig(globalRules = rules),
+                    showsProgress = false,
+                )
             }
-            left -= cost
-            kept += turn
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!com.ai.assistance.operit.api.chat.compaction.ContextCompaction.isContextOverflow(e)) throw e
+            throw IllegalStateException(context.getString(R.string.chat_checkpoint_over_summary_model), e)
         }
-        val cut = clipped
-        // Checkpoints over what the budget leaves them are cut down alike, each keeping its start and end.
-        val summaryRoom = budget.toLong() - reserved
-        // Only once a request was rejected as too long: the budget is this app's own until then.
-        val shrinkSummaries = afterOverflow && summaryTokens > summaryRoom && summaryTokens > 0
-        return history.mapNotNull { turn ->
-            when {
-                turn.kind == PromptTurnKind.SUMMARY && shrinkSummaries ->
-                    clipForSummary(turn, size(turn) * summaryRoom.coerceAtLeast(0L) / summaryTokens - CLIP_MARK_TOKENS)
-                turn.kind == PromptTurnKind.SYSTEM || turn.kind == PromptTurnKind.SUMMARY || turn in kept -> turn
-                cut != null && cut.first === turn -> cut.second
-                else -> null
-            }
-        }
-    }
-
-    /** [turn] cut to about [tokens], keeping its start and its end. */
-    private fun clipForSummary(turn: PromptTurn, tokens: Long): PromptTurn {
-        // Wide characters count 0.6 tokens each, so this many characters stay within [tokens].
-        val chars = (tokens * 5 / 3).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
-        val text = turn.content
-        if (text.length <= chars) return turn
-        val head = chars * 2 / 3
-        val tail = chars - head
-        val omitted = text.length - head - tail
-        return turn.copy(
-            content = text.take(head) + "\n[... " + omitted + " characters omitted ...]\n" + text.takeLast(tail),
-        )
-    }
 
     private fun bypassPromptHooks(context: PromptHookContext): PromptHookContext = context
 
@@ -1537,8 +1452,6 @@ class EnhancedAIService private constructor(
         enableThinking: Boolean = false,
         customSystemPromptTemplate: String? = null,
         roleCardId: String? = null,
-        enableGroupOrchestrationHint: Boolean = false,
-        groupParticipantNamesText: String? = null,
         proxySenderName: String? = null,
         isSubTask: Boolean = false,
         chatModelConfigIdOverride: String? = null,
@@ -1563,8 +1476,6 @@ class EnhancedAIService private constructor(
                 promptFunctionType = promptFunctionType,
                 customSystemPromptTemplate = customSystemPromptTemplate,
                 roleCardId = roleCardId,
-                enableGroupOrchestrationHint = enableGroupOrchestrationHint,
-                groupParticipantNamesText = groupParticipantNamesText,
                 proxySenderName = proxySenderName,
                 isSubTask = isSubTask,
                 functionType = functionType,
@@ -1696,8 +1607,6 @@ class EnhancedAIService private constructor(
         val characterName = options.characterName
         val avatarUri = options.avatarUri
         val roleCardId = options.roleCardId
-        val enableGroupOrchestrationHint = options.enableGroupOrchestrationHint
-        val groupParticipantNamesText = options.groupParticipantNamesText
         val proxySenderName = options.proxySenderName
         val callbacks = options.callbacks
         val notifyReplyOverride = options.notifyReplyOverride
@@ -1846,8 +1755,6 @@ class EnhancedAIService private constructor(
                                     promptFunctionType,
                                     customSystemPromptTemplate,
                                     roleCardId,
-                                    enableGroupOrchestrationHint,
-                                    groupParticipantNamesText,
                                     proxySenderName,
                                     isSubTask,
                                     functionType,
@@ -2384,7 +2291,6 @@ class EnhancedAIService private constructor(
                                 chatModelIndexOverride,
                                 memorySpaceIdOverride,
                                 stream,
-                                enableGroupOrchestrationHint,
                                 disableWarning
                             )
                         }
@@ -2499,7 +2405,6 @@ class EnhancedAIService private constructor(
             chatModelIndexOverride: Int? = null,
             memorySpaceIdOverride: String? = null,
             stream: Boolean = true,
-            enableGroupOrchestrationHint: Boolean = false,
             disableWarning: Boolean = false
     ) {
         suspend fun finishTurn() {
@@ -2518,7 +2423,6 @@ class EnhancedAIService private constructor(
                     chatModelConfigIdOverride = chatModelConfigIdOverride,
                     chatModelIndexOverride = chatModelIndexOverride,
                     memorySpaceIdOverride = memorySpaceIdOverride, stream = stream,
-                    enableGroupOrchestrationHint = enableGroupOrchestrationHint,
                     disableWarning = disableWarning, inputOnly = true,
                 )
                 return
@@ -2644,7 +2548,6 @@ class EnhancedAIService private constructor(
                         chatModelIndexOverride = chatModelIndexOverride,
                         memorySpaceIdOverride = memorySpaceIdOverride,
                         stream = stream,
-                        enableGroupOrchestrationHint = enableGroupOrchestrationHint,
                         toolResultOverrideMessage = pureThinkingWarning,
                         disableWarning = disableWarning
                 )
@@ -2775,7 +2678,6 @@ class EnhancedAIService private constructor(
                         chatModelIndexOverride = chatModelIndexOverride,
                         memorySpaceIdOverride = memorySpaceIdOverride,
                         stream = stream,
-                        enableGroupOrchestrationHint = enableGroupOrchestrationHint,
                         toolResultOverrideMessage = warningStatus,
                         disableWarning = disableWarning
                 )
@@ -2812,7 +2714,6 @@ class EnhancedAIService private constructor(
                         chatModelIndexOverride,
                         memorySpaceIdOverride,
                         stream = stream,
-                        enableGroupOrchestrationHint = enableGroupOrchestrationHint,
                         disableWarning = disableWarning
                 )
                 return
@@ -3158,7 +3059,6 @@ class EnhancedAIService private constructor(
         chatModelIndexOverride: Int? = null,
         memorySpaceIdOverride: String? = null,
         stream: Boolean = true,
-        enableGroupOrchestrationHint: Boolean = false,
         toolResultOverrideMessage: String? = null,
         disableWarning: Boolean = false
     ) {
@@ -3385,7 +3285,7 @@ class EnhancedAIService private constructor(
                         allToolResults, context, functionType, promptFunctionType, collector, enableThinking,
                         enableMemoryAutoUpdate, onNonFatalError, onTokenLimitExceeded, maxTokens, tokenUsageThreshold, isSubTask,
                         characterName, avatarUri, roleCardId, chatId, onToolInvocation, notifyReplyOverride,
-                        chatModelConfigIdOverride, chatModelIndexOverride, memorySpaceIdOverride, stream, enableGroupOrchestrationHint,
+                        chatModelConfigIdOverride, chatModelIndexOverride, memorySpaceIdOverride, stream,
                         disableWarning = disableWarning
                     )
                 }
@@ -3414,7 +3314,6 @@ class EnhancedAIService private constructor(
                     chatModelIndexOverride = chatModelIndexOverride,
                     memorySpaceIdOverride = memorySpaceIdOverride,
                     stream = stream,
-                    enableGroupOrchestrationHint = enableGroupOrchestrationHint,
                     toolResultMessageOverride = toolResultOverrideMessage,
                     disableWarning = disableWarning
                 )
@@ -3467,7 +3366,6 @@ class EnhancedAIService private constructor(
             chatModelIndexOverride: Int? = null,
             memorySpaceIdOverride: String? = null,
             stream: Boolean = true,
-            enableGroupOrchestrationHint: Boolean = false,
             toolResultMessageOverride: String? = null,
             disableWarning: Boolean = false,
             inputOnly: Boolean = false,
@@ -3947,7 +3845,6 @@ class EnhancedAIService private constructor(
                         chatModelIndexOverride,
                         memorySpaceIdOverride,
                         stream,
-                        enableGroupOrchestrationHint,
                         disableWarning
                     )
                 } catch (e: CancellationException) {
@@ -4085,12 +3982,13 @@ class EnhancedAIService private constructor(
     suspend fun generateSummaryFromPromptTurns(
             messages: List<PromptTurn>,
             previousSummary: String?,
-            summaryConfig: ConversationSummaryConfig = ConversationSummaryConfig()
+            summaryConfig: ConversationSummaryConfig = ConversationSummaryConfig(),
+            showsProgress: Boolean = true,
     ): String {
         // 调用ConversationService中的方法
         return withContext(com.ai.assistance.operit.api.chat.llmprovider.OpenCodeSessionContext(providerSessionId) +
             orbitTagOutsideTurn(com.ai.assistance.operit.features.orbit.OrbitQuota.Purpose.SUMMARY)) {
-            conversationService.generateSummaryFromPromptTurns(messages, previousSummary, multiServiceManager, summaryConfig)
+            conversationService.generateSummaryFromPromptTurns(messages, previousSummary, multiServiceManager, summaryConfig, showsProgress)
         }
     }
 
@@ -4152,8 +4050,6 @@ class EnhancedAIService private constructor(
             promptFunctionType: PromptFunctionType,
             customSystemPromptTemplate: String? = null,
             roleCardId: String?,
-            enableGroupOrchestrationHint: Boolean,
-            groupParticipantNamesText: String? = null,
             proxySenderName: String? = null,
             isSubTask: Boolean = false,
             functionType: FunctionType = FunctionType.CHAT,
@@ -4194,8 +4090,6 @@ class EnhancedAIService private constructor(
                 promptFunctionType,
                 customSystemPromptTemplate,
                 roleCardId,
-                enableGroupOrchestrationHint,
-                groupParticipantNamesText,
                 proxySenderName,
                 hasImageRecognition,
                 hasAudioRecognition,

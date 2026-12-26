@@ -142,7 +142,6 @@ import com.ai.assistance.operit.data.model.selectableForBinding
 import com.ai.assistance.operit.data.model.partitionConfigsByCollapsedIds
 import com.ai.assistance.operit.data.preferences.CharacterCardManager
 import com.ai.assistance.operit.data.preferences.ActivePromptManager
-import com.ai.assistance.operit.data.model.ActivePrompt
 import com.ai.assistance.operit.data.preferences.ApiPreferences
 import com.ai.assistance.operit.data.preferences.FunctionConfigMapping
 import com.ai.assistance.operit.data.preferences.FunctionalConfigManager
@@ -169,7 +168,6 @@ import com.ai.assistance.operit.ui.features.chat.components.style.input.common.r
 import com.ai.assistance.operit.ui.features.chat.components.style.input.common.thinkingRequestSummaryLabel
 import com.ai.assistance.operit.ui.features.chat.components.style.input.common.thinkingQualityLevelLabelRes
 import com.ai.assistance.operit.ui.features.chat.viewmodel.ChatViewModel
-import com.ai.assistance.operit.ui.floating.FloatingMode
 import com.ai.assistance.operit.ui.permissions.PermissionStopSlider
 import com.ai.assistance.operit.ui.permissions.ToolPermissionStop
 import com.ai.assistance.operit.ui.permissions.labelRes
@@ -327,20 +325,14 @@ fun AgentChatInputSection(
                 return@CharacterCardMemoryBindingSwitchConfirmDialog
             }
             scope.launch {
-                val activePrompt = activePromptManager.getActivePrompt()
-                val activeCard = when (activePrompt) {
-                    is ActivePrompt.CharacterCard -> characterCardManager.getCharacterCard(activePrompt.id)
-                    is ActivePrompt.CharacterGroup -> null
-                }
-                if (activeCard != null) {
-                    characterCardManager.updateCharacterCard(
-                        activeCard.copy(
-                            memoryProfileBindingMode = CharacterCardMemoryProfileBindingMode.FIXED_PROFILE,
-                            memoryProfileId = profileId,
-                        ),
-                    )
-                    EnhancedAIService.refreshServiceForFunction(context, FunctionType.CHAT)
-                }
+                val activeCard = characterCardManager.getCharacterCard(activePromptManager.getActivePrompt().id)
+                characterCardManager.updateCharacterCard(
+                    activeCard.copy(
+                        memoryProfileBindingMode = CharacterCardMemoryProfileBindingMode.FIXED_PROFILE,
+                        memoryProfileId = profileId,
+                    ),
+                )
+                EnhancedAIService.refreshServiceForFunction(context, FunctionType.CHAT)
                 showCharacterCardMemoryBindingSwitchConfirm = false
                 pendingCharacterCardMemorySelection = null
             }
@@ -538,7 +530,7 @@ fun AgentChatInputSection(
             contract = ActivityResultContracts.RequestPermission(),
         ) { isGranted ->
             if (isGranted) {
-                actualViewModel.launchFloatingModeIn(FloatingMode.FULLSCREEN, colorScheme, typography)
+                actualViewModel.launchVoice(colorScheme, typography)
             } else {
                 actualViewModel.showToast(context.getString(R.string.microphone_permission_denied_toast))
             }
@@ -1137,8 +1129,7 @@ fun AgentChatInputSection(
                                                         }
                                                     }
                                                     else -> {
-                                                        actualViewModel.onFloatingButtonClick(
-                                                            FloatingMode.FULLSCREEN,
+                                                        actualViewModel.onVoiceButtonClick(
                                                             voicePermissionLauncher,
                                                             colorScheme,
                                                             typography,
@@ -1456,8 +1447,7 @@ fun AgentChatInputSection(
                                                             }
                                                         }
                                                         else -> {
-                                                            actualViewModel.onFloatingButtonClick(
-                                                                FloatingMode.FULLSCREEN,
+                                                            actualViewModel.onVoiceButtonClick(
                                                                 voicePermissionLauncher,
                                                                 colorScheme,
                                                                 typography,

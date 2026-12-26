@@ -51,11 +51,6 @@ import androidx.compose.ui.unit.sp
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.tools.AIToolHandler
 import com.ai.assistance.operit.core.tools.packTool.PackageManager
-import com.ai.assistance.operit.core.tools.system.AndroidPermissionLevel
-import com.ai.assistance.operit.core.tools.system.ShizukuAuthorizer
-import com.ai.assistance.operit.core.tools.system.action.ActionListenerFactory
-import com.ai.assistance.operit.data.preferences.androidPermissionPreferences
-import com.ai.assistance.operit.data.repository.WorkflowRepository
 import com.ai.assistance.operit.ui.common.NavItem
 import com.ai.assistance.operit.ui.main.screens.ScreenRouteRegistry
 import com.ai.assistance.operit.ui.main.navigation.NavigationEntrySpec
@@ -65,57 +60,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-private data class SidebarPermissionStatus(
-        val badgeTextResId: Int
-)
-
-private suspend fun resolveSidebarPermissionStatus(
-        context: android.content.Context,
-        preferredPermissionLevel: AndroidPermissionLevel?
-): SidebarPermissionStatus {
-        return when (preferredPermissionLevel) {
-                null,
-                AndroidPermissionLevel.STANDARD ->
-                        SidebarPermissionStatus(
-                                badgeTextResId = R.string.sidebar_status_normal
-                        )
-                AndroidPermissionLevel.DEBUGGER ->
-                        when {
-                                !ShizukuAuthorizer.isShizukuInstalled(context) ->
-                                        SidebarPermissionStatus(
-                                                badgeTextResId = R.string.status_not_installed
-                                        )
-                                !ShizukuAuthorizer.isShizukuServiceRunning() ->
-                                        SidebarPermissionStatus(
-                                                badgeTextResId = R.string.status_not_running
-                                        )
-                                ShizukuAuthorizer.hasShizukuPermission() ->
-                                        SidebarPermissionStatus(
-                                                badgeTextResId = R.string.sidebar_status_normal
-                                        )
-                                else ->
-                                        SidebarPermissionStatus(
-                                                badgeTextResId = R.string.unauthorized
-                                        )
-                        }
-                AndroidPermissionLevel.ACCESSIBILITY,
-                AndroidPermissionLevel.ADMIN,
-                AndroidPermissionLevel.ROOT -> {
-                        val permissionStatus =
-                                ActionListenerFactory.getListener(context, preferredPermissionLevel)
-                                        .hasPermission()
-                        SidebarPermissionStatus(
-                                badgeTextResId =
-                                        if (permissionStatus.granted) {
-                                                R.string.sidebar_status_normal
-                                        } else {
-                                                R.string.unauthorized
-                                        }
-                        )
-                }
-        }
-}
 
 /** Content for the expanded navigation drawer */
 @Composable
@@ -134,8 +78,6 @@ fun DrawerContent(
         onNavigationEntrySelected: (NavigationEntrySpec) -> Unit
 ) {
         val context = LocalContext.current
-        val preferredPermissionLevel by
-                androidPermissionPreferences.preferredPermissionLevelFlow.collectAsState(initial = null)
         val drawerBrandName = context.getString(R.string.software_identity_option_operit)
         val bottomInset =
                 WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -146,12 +88,11 @@ fun DrawerContent(
                 setOf(NavItem.Settings, NavItem.Help, NavItem.About)
         }
         val quickActionItems = remember {
-                setOf(NavItem.Packages, NavItem.Workflow)
+                setOf(NavItem.Packages)
         }
         val packageManager = remember(context) {
                 PackageManager.getInstance(context, AIToolHandler.getInstance(context))
         }
-        val workflowRepository = remember(context) { WorkflowRepository(context) }
         val activePackageCount by
                 produceState(initialValue = 0, selectedRouteId) {
                         value =
@@ -159,36 +100,10 @@ fun DrawerContent(
                                         packageManager.getEnabledPackageNames().size
                                 }
                 }
-        val workflowCount by
-                produceState(initialValue = 0, selectedRouteId) {
-                        value =
-                                withContext(Dispatchers.IO) {
-                                        workflowRepository.getAllWorkflows().getOrDefault(emptyList()).size
-                                }
-                }
-        val permissionStatus by
-                produceState(
-                        initialValue =
-                                SidebarPermissionStatus(
-                                        badgeTextResId = R.string.sidebar_status_normal
-                                ),
-                        selectedRouteId,
-                        preferredPermissionLevel
-                ) {
-                        value =
-                                withContext(Dispatchers.IO) {
-                                        resolveSidebarPermissionStatus(
-                                                context = context,
-                                                preferredPermissionLevel = preferredPermissionLevel
-                                        )
-                                }
-                }
         val primaryNavItems =
                 remember(navItems) {
                         navItems.filterNot {
-                                it in fixedBottomItems ||
-                                        it in quickActionItems ||
-                                        it == NavItem.ShizukuCommands
+                                it in fixedBottomItems || it in quickActionItems
                         }
                 }
         val handleScreenSelection: (Screen) -> Unit = { screen ->
@@ -240,8 +155,6 @@ fun DrawerContent(
                                 appearance = appearance,
                                 navItems = primaryNavItems,
                                 activePackageCount = activePackageCount,
-                                workflowCount = workflowCount,
-                                permissionStatus = permissionStatus,
                                 onNavItemClick = handleNavItemClick,
                                 onNavigationEntryClick = handleNavigationEntryClick
                         )
@@ -446,8 +359,6 @@ private fun NewSidebarTopContent(
         appearance: NavigationDrawerAppearance,
         navItems: List<NavItem>,
         activePackageCount: Int,
-        workflowCount: Int,
-        permissionStatus: SidebarPermissionStatus,
         onNavItemClick: (NavItem) -> Unit,
         onNavigationEntryClick: (NavigationEntrySpec) -> Unit
 ) {
@@ -470,40 +381,15 @@ private fun NewSidebarTopContent(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        Row(
-                modifier =
-                        Modifier.fillMaxWidth()
-                                .padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-                SidebarQuickActionCard(
-                        modifier = Modifier.weight(1f),
-                        icon = NavItem.Packages.icon,
-                        label = stringResource(id = NavItem.Packages.titleResId),
-                        badgeText = activePackageCount.toString(),
-                        selected = selectedItem == NavItem.Packages,
-                        appearance = appearance,
-                        onClick = { onNavItemClick(NavItem.Packages) }
-                )
-                SidebarQuickActionCard(
-                        modifier = Modifier.weight(1f),
-                        icon = NavItem.ShizukuCommands.icon,
-                        label = stringResource(id = R.string.sidebar_permission_short),
-                        badgeText = stringResource(id = permissionStatus.badgeTextResId),
-                        selected = selectedItem == NavItem.ShizukuCommands,
-                        appearance = appearance,
-                        onClick = { onNavItemClick(NavItem.ShizukuCommands) }
-                )
-                SidebarQuickActionCard(
-                        modifier = Modifier.weight(1f),
-                        icon = NavItem.Workflow.icon,
-                        label = stringResource(id = NavItem.Workflow.titleResId),
-                        badgeText = workflowCount.toString(),
-                        selected = selectedItem == NavItem.Workflow,
-                        appearance = appearance,
-                        onClick = { onNavItemClick(NavItem.Workflow) }
-                )
-        }
+        SidebarQuickActionCard(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                icon = NavItem.Packages.icon,
+                label = stringResource(id = NavItem.Packages.titleResId),
+                badgeText = activePackageCount.toString(),
+                selected = selectedItem == NavItem.Packages,
+                appearance = appearance,
+                onClick = { onNavItemClick(NavItem.Packages) }
+        )
 
         Spacer(modifier = Modifier.height(14.dp))
 

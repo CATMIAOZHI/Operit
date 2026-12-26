@@ -14,7 +14,7 @@ import com.ai.assistance.operit.data.db.AppDatabase
 import com.ai.assistance.operit.data.preferences.OrbitPreferences
 import com.ai.assistance.operit.pet.PetTasks
 import com.ai.assistance.operit.ui.main.MainActivity
-import com.ai.assistance.operit.util.WaifuMessageProcessor
+import com.ai.assistance.operit.util.ReplyPlainText
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -365,7 +365,7 @@ object OrbitDelivery {
         // Hide the preview whenever the lock is enabled, including its background grace period.
         val privatePreview = settings == null || settings.appLock
         val text = if (privatePreview) context.getString(R.string.orbit_chats_unread)
-            else WaifuMessageProcessor.cleanContentForWaifu(body).ifBlank { body }
+            else ReplyPlainText.clean(body).ifBlank { body }
         val notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_stat_orbit).setContentTitle(title)
             .setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))

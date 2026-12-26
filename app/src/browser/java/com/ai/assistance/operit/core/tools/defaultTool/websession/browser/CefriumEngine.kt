@@ -192,12 +192,16 @@ internal object CefriumEngine : BrowserEngine {
         return if (matched && n > 0) out.copyOf(n) else null
     }
 
-    fun profile(name: String): CefriumProfile =
-        when (name) {
+    fun profile(name: String): CefriumProfile {
+        // The engine opens the main profile whichever is asked for, and with it the extensions
+        // installed there: it follows the proxy before any of them sends something.
+        if (name != BrowserProfiles.MAIN && proxyApplied[BrowserProfiles.MAIN] == null) profile(BrowserProfiles.MAIN)
+        return when (name) {
             BrowserProfiles.MAIN -> CefriumProfile.getDefault()
             BrowserProfiles.INCOGNITO -> CefriumProfile.incognito()
             else -> CefriumProfile.get(name)
         }.also { followOrbitProxy(name, it) }
+    }
 
     /** The proxy each profile was last given in this process ("" for none). */
     private val proxyApplied = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -297,8 +301,10 @@ internal object CefriumEngine : BrowserEngine {
     override fun clearLogins(profileName: String, onDone: (Boolean) -> Unit) {
         engineStarting.set(true)
         val profile = profile(profileName)
-        profile.listSiteData { sites ->
+        profile.listSiteData { all ->
             engineStarted.set(true)
+            // An extension's own data is no sign-in.
+            val sites = all.filterNot { isExtensionSite(it.site) }
             val left = AtomicInteger(sites.size + 1)
             val finish = {
                 if (left.decrementAndGet() == 0) {
@@ -314,7 +320,7 @@ internal object CefriumEngine : BrowserEngine {
         engineStarting.set(true)
         profile(profileName).listSiteData { sites ->
             engineStarted.set(true)
-            val list = sites.map { BrowserSiteData(it.site, it.storageBytes, it.cookieCount) }
+            val list = sites.filterNot { isExtensionSite(it.site) }.map { BrowserSiteData(it.site, it.storageBytes, it.cookieCount) }
             main.post { onDone(list) }
         }
     }
@@ -349,8 +355,34 @@ internal object CefriumEngine : BrowserEngine {
     override fun deleteProfile(profileName: String) {
         if (profileName == BrowserProfiles.MAIN || profileName == BrowserProfiles.INCOGNITO) return
         engineStarting.set(true)
+        // Starts the engine, and the main profile with it.
+        profile(BrowserProfiles.MAIN)
         // Deleted now, or at the next start when this run already used it.
         CefriumProfile.delete(profileName)
         engineStarted.set(true)
     }
+
+    override fun listExtensions(profileName: String): List<BrowserEngineExtension> {
+        engineStarting.set(true)
+        val found = profile(profileName).extensions
+        engineStarted.set(true)
+        return found.map { BrowserEngineExtension(it.id, it.name, it.version, it.isEnabled, File(it.path)) }
+    }
+
+    // 0.24.0 starts without registering chrome-extension: addresses, so it takes every script or page an
+    // extension names for an invalid one ("Invalid value for 'background.service_worker'").
+    override val loadsExtensionPages: Boolean get() = Cefrium.getVersion() != "0.24.0"
+
+    override fun loadExtension(profileName: String, dir: File, onDone: (id: String?, error: String?) -> Unit) {
+        engineStarting.set(true)
+        profile(profileName).loadUnpackedExtension(dir) { id, error ->
+            engineStarted.set(true)
+            onDone(id, error)
+        }
+    }
+
+    override fun setExtensionEnabled(profileName: String, id: String, enabled: Boolean): Boolean =
+        profile(profileName).setExtensionEnabled(id, enabled)
+
+    override fun removeExtension(profileName: String, id: String): Boolean = profile(profileName).removeExtension(id)
 }

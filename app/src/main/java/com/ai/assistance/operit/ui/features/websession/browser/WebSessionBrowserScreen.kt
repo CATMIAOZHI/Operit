@@ -84,6 +84,7 @@ import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.WebSes
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.WebSessionPendingDialogState
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.WebSessionSitePermissionState
 import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.WebSessionWebViewHost
+import com.ai.assistance.operit.core.tools.defaultTool.websession.browser.extensionOfStorePage
 import com.ai.assistance.operit.core.tools.defaultTool.websession.userscript.ui.WebSessionUserscriptUiState
 import java.util.Locale
 
@@ -371,6 +372,13 @@ internal fun WebSessionBrowserScreen(
     val openDevTools = {
         onHostStateChange { it.copy(sheetRoute = WebSessionBrowserSheetRoute.NONE, isEditingUrl = false, devTools = true) }
     }
+    val openRegularTab: (String) -> Unit = { url ->
+        onHostStateChange { it.copy(sheetRoute = WebSessionBrowserSheetRoute.NONE, isEditingUrl = false) }
+        own.openRegularTab(url)
+    }
+    val storeExtension = remember(browserState.currentUrl) { extensionOfStorePage(browserState.currentUrl) }
+    // Put away for one visit: the bar comes again with another extension, in another tab or on the way back.
+    var installBarHidden by remember(browserState.activeSessionId, storeExtension) { mutableStateOf(false) }
 
     Box(
         modifier =
@@ -609,6 +617,17 @@ internal fun WebSessionBrowserScreen(
                     SitePermissionBar(prompt, onAction = { onSitePermission(prompt.id, it) },
                         modifier = Modifier.align(Alignment.TopCenter))
                 }
+                if (storeExtension != null && !installBarHidden && own.hasEngine &&
+                    !browserState.incognito && !showHome && !hostState.isEditingUrl
+                ) {
+                    ExtensionInstallBar(
+                        link = storeExtension,
+                        own = own,
+                        onOpenExtensions = { openRoute(WebSessionBrowserSheetRoute.EXTENSIONS) },
+                        onHide = { installBarHidden = true },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
                 if (showHome) {
                     WebSessionHomePage(
                         history = globalHistory,
@@ -727,7 +746,7 @@ internal fun WebSessionBrowserScreen(
                 WebSessionBrowserSheetRoute.SETTINGS_SITES ->
                     WebSessionSitesPage(own, browserState.incognito, toParent, moving)
                 WebSessionBrowserSheetRoute.SETTINGS_SCRIPTS ->
-                    WebSessionScriptsPage(toParent, moving) {
+                    WebSessionSettingsDetail(stringResource(R.string.web_session_settings_scripts), toParent, moving) {
                         WebSessionUserscriptContent(
                             state = userscriptUiState,
                             currentPageMenuCommands = browserState.userscriptMenuCommands,
@@ -740,6 +759,10 @@ internal fun WebSessionBrowserScreen(
                             onCheckUpdate = onCheckUserscriptUpdate,
                             onInvokeMenuCommand = onInvokeUserscriptMenu,
                         )
+                    }
+                WebSessionBrowserSheetRoute.SETTINGS_EXTENSIONS ->
+                    WebSessionSettingsDetail(stringResource(R.string.web_session_extensions), toParent, moving) {
+                        WebSessionExtensionsContent(own, browserState.incognito, openRegularTab)
                     }
                 else -> Unit
             }
@@ -787,6 +810,7 @@ internal fun WebSessionBrowserScreen(
                     onLeaveIncognito = leaveIncognito,
                     onCloseIncognito = closeIncognito,
                     onOpenDevTools = openDevTools,
+                    onOpenRegularTab = openRegularTab,
                     canCreateTab = canCreateTab,
                     bookmarks = bookmarks,
                     globalHistory = globalHistory,
@@ -984,6 +1008,7 @@ private fun WebSessionOverlaySheetContent(
     onLeaveIncognito: () -> Unit,
     onCloseIncognito: () -> Unit,
     onOpenDevTools: () -> Unit,
+    onOpenRegularTab: (String) -> Unit,
     canCreateTab: Boolean,
     bookmarks: List<WebSessionBookmark>,
     globalHistory: List<WebSessionHistoryEntry>,
@@ -1093,6 +1118,11 @@ private fun WebSessionOverlaySheetContent(
                     }
                     onOpenUserscripts()
                 },
+                onOpenExtensions = if (own.hasEngine && !browserState.incognito) {
+                    { onHostStateChange { it.copy(sheetRoute = WebSessionBrowserSheetRoute.EXTENSIONS) } }
+                } else {
+                    null
+                },
                 userscriptMenuCommands = browserState.userscriptMenuCommands,
                 onInvokeUserscriptMenu = { commandId ->
                     onDismiss()
@@ -1175,6 +1205,9 @@ private fun WebSessionOverlaySheetContent(
         WebSessionBrowserSheetRoute.SHORTCUT ->
             WebSessionShortcutSheet(browserState.currentUrl, browserState.pageTitle, onDone = onDismiss)
 
+        WebSessionBrowserSheetRoute.EXTENSIONS ->
+            WebSessionExtensionsSheet(own, browserState.incognito, onOpenRegularTab)
+
         WebSessionBrowserSheetRoute.LEAVE_INCOGNITO -> {
             // The last private tab may close by itself meanwhile: nothing is left to ask.
             LaunchedEffect(browserState.incognito) { if (!browserState.incognito) onDismiss() }
@@ -1198,6 +1231,7 @@ private fun WebSessionOverlaySheetContent(
         WebSessionBrowserSheetRoute.SETTINGS_CLEAR,
         WebSessionBrowserSheetRoute.SETTINGS_SITES,
         WebSessionBrowserSheetRoute.SETTINGS_SCRIPTS,
+        WebSessionBrowserSheetRoute.SETTINGS_EXTENSIONS,
         WebSessionBrowserSheetRoute.NONE -> Unit
     }
 }

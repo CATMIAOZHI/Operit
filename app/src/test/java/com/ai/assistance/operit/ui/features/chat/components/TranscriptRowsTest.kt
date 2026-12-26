@@ -31,7 +31,7 @@ class TranscriptRowsTest {
     }
 
     @Test fun aReplyWrittenAsSeveralMessagesClosesItsCardOnce() {
-        // Waifu mode writes one reply as several messages that share a sentAt and repeat the turn's
+        // Old versions could write one reply as several messages that share a sentAt and repeat the turn's
         // totals, so only the last of them may close the card the statistics hang off.
         val messages =
             listOf(
@@ -57,7 +57,7 @@ class TranscriptRowsTest {
         val rows = withCardEnds(transcriptRows(split, ResponseProcessState(emptyMap(), { true }, {}, {})))
         assertEquals(mapOf(3 to 1), splitReplyStatsSources(rows, split))
 
-        // Parts that each carry the totals (waifu mode) need no borrowing.
+        // Parts that each carry the totals need no borrowing.
         val repeated = listOf(message(1, "user"), part(2, 50, 7), part(3, 50, 7))
         val repeatedRows = withCardEnds(transcriptRows(repeated, ResponseProcessState(emptyMap(), { true }, {}, {})))
         assertTrue(splitReplyStatsSources(repeatedRows, repeated).isEmpty())

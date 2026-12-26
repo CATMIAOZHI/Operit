@@ -7,7 +7,6 @@ import androidx.room.Query
 import androidx.room.Update
 import com.ai.assistance.operit.data.model.ChatEntity
 import com.ai.assistance.operit.data.model.CharacterCardChatStats
-import com.ai.assistance.operit.data.model.CharacterGroupChatStats
 import kotlinx.coroutines.flow.Flow
 
 /** 聊天层级轻量投影：避免回忆范围与删除联查拉取整张 chats 表的全部列与排序。 */
@@ -142,22 +141,6 @@ interface ChatDao {
     @Query("UPDATE chats SET title = :title, updatedAt = :timestamp WHERE id = :chatId")
     suspend fun updateChatTitle(chatId: String, title: String, timestamp: Long = System.currentTimeMillis())
 
-    /** 更新聊天工作区 */
-    @Query("UPDATE chats SET `workspace` = :workspace, `workspaceEnv` = :workspaceEnv, updatedAt = :timestamp WHERE id = :chatId")
-    suspend fun updateChatWorkspace(chatId: String, workspace: String?, workspaceEnv: String?, timestamp: Long = System.currentTimeMillis())
-
-    /** 同时更新聊天标题和工作区 */
-    @Query(
-        "UPDATE chats SET title = :title, `workspace` = :workspace, `workspaceEnv` = :workspaceEnv, updatedAt = :timestamp WHERE id = :chatId"
-    )
-    suspend fun updateChatTitleAndWorkspace(
-        chatId: String,
-        title: String,
-        workspace: String?,
-        workspaceEnv: String?,
-        timestamp: Long = System.currentTimeMillis()
-    )
-
     /** 更新聊天文件夹归属。 */
     @Query("UPDATE chats SET folderId = :folderId, updatedAt = :timestamp WHERE id = :chatId")
     suspend fun updateChatFolder(
@@ -172,21 +155,6 @@ interface ChatDao {
     /** 更新聊天绑定的角色卡名称 */
     @Query("UPDATE chats SET characterCardName = :characterCardName, characterGroupId = NULL, updatedAt = :timestamp WHERE id = :chatId")
     suspend fun updateChatCharacterCardName(chatId: String, characterCardName: String?, timestamp: Long = System.currentTimeMillis())
-
-    /** 更新聊天绑定的群组角色卡ID */
-    @Query("UPDATE chats SET characterCardName = NULL, characterGroupId = :characterGroupId, updatedAt = :timestamp WHERE id = :chatId")
-    suspend fun updateChatCharacterGroupId(chatId: String, characterGroupId: String?, timestamp: Long = System.currentTimeMillis())
-
-    /** 同时更新聊天绑定的角色卡名称与群组ID */
-    @Query(
-        "UPDATE chats SET characterCardName = :characterCardName, characterGroupId = :characterGroupId, updatedAt = :timestamp WHERE id = :chatId"
-    )
-    suspend fun updateChatCharacterBinding(
-        chatId: String,
-        characterCardName: String?,
-        characterGroupId: String?,
-        timestamp: Long = System.currentTimeMillis()
-    )
 
     /** 更新聊天锁定状态 */
     @Query("UPDATE chats SET locked = :locked, updatedAt = :timestamp WHERE id = :chatId")
@@ -242,10 +210,6 @@ interface ChatDao {
     @Query("SELECT * FROM chats WHERE chatKind != 'SUBAGENT' AND isHidden = 0 AND characterCardName = :characterCardName AND characterGroupId IS NULL ORDER BY pinned DESC, displayOrder ASC")
     fun getChatsByCharacterCard(characterCardName: String): Flow<List<ChatEntity>>
 
-    /** 根据群组ID过滤聊天 */
-    @Query("SELECT * FROM chats WHERE chatKind != 'SUBAGENT' AND isHidden = 0 AND characterGroupId = :characterGroupId ORDER BY pinned DESC, displayOrder ASC")
-    fun getChatsByCharacterGroupId(characterGroupId: String): Flow<List<ChatEntity>>
-
     /** 根据角色卡名称过滤聊天（默认角色卡：显示该角色卡名称的对话 + 所有characterCardName为null的对话） */
     @Query("SELECT * FROM chats WHERE chatKind != 'SUBAGENT' AND isHidden = 0 AND (characterCardName = :characterCardName OR (characterCardName IS NULL AND characterGroupId IS NULL)) ORDER BY pinned DESC, displayOrder ASC")
     fun getChatsByCharacterCardOrNull(characterCardName: String): Flow<List<ChatEntity>>
@@ -262,14 +226,6 @@ interface ChatDao {
             timestamp: Long = System.currentTimeMillis()
     ): Int
 
-    /** 批量重命名角色群组绑定 */
-    @Query("UPDATE chats SET characterCardName = NULL, characterGroupId = :targetGroupId, updatedAt = :timestamp WHERE characterGroupId = :sourceGroupId")
-    suspend fun renameCharacterGroupBinding(
-        sourceGroupId: String,
-        targetGroupId: String,
-        timestamp: Long = System.currentTimeMillis()
-    ): Int
-
     /** 将所有未绑定角色卡的聊天归类到指定角色卡 */
     @Query("UPDATE chats SET characterCardName = :newName, updatedAt = :timestamp WHERE characterCardName IS NULL AND characterGroupId IS NULL")
     suspend fun assignCharacterCardToUnbound(
@@ -277,33 +233,11 @@ interface ChatDao {
             timestamp: Long = System.currentTimeMillis()
     ): Int
 
-    /** 将所有未绑定角色群组的聊天归类到指定角色群组 */
-    @Query("UPDATE chats SET characterCardName = NULL, characterGroupId = :targetGroupId, updatedAt = :timestamp WHERE characterGroupId IS NULL AND characterCardName IS NULL")
-    suspend fun assignCharacterGroupToUnbound(
-        targetGroupId: String,
-        timestamp: Long = System.currentTimeMillis()
-    ): Int
-
     /** 批量为指定聊天更新角色卡绑定 */
     @Query("UPDATE chats SET characterCardName = :newName, characterGroupId = NULL, updatedAt = :timestamp WHERE id IN (:chatIds)")
     suspend fun updateCharacterCardForChats(
         chatIds: List<String>,
         newName: String?,
-        timestamp: Long = System.currentTimeMillis()
-    ): Int
-
-    /** 批量为指定聊天更新角色群组绑定 */
-    @Query("UPDATE chats SET characterCardName = NULL, characterGroupId = :characterGroupId, updatedAt = :timestamp WHERE id IN (:chatIds)")
-    suspend fun updateCharacterGroupForChats(
-        chatIds: List<String>,
-        characterGroupId: String?,
-        timestamp: Long = System.currentTimeMillis()
-    ): Int
-
-    /** 批量为指定聊天移除角色群组绑定 */
-    @Query("UPDATE chats SET characterGroupId = NULL, updatedAt = :timestamp WHERE id IN (:chatIds)")
-    suspend fun clearCharacterGroupForChats(
-        chatIds: List<String>,
         timestamp: Long = System.currentTimeMillis()
     ): Int
 
@@ -315,13 +249,6 @@ interface ChatDao {
         chatIds: List<String>,
         folderId: String?,
         timestamp: Long = System.currentTimeMillis(),
-    ): Int
-
-    /** 批量清理绑定特定角色群组ID的对话（将characterGroupId设为null） */
-    @Query("UPDATE chats SET characterGroupId = NULL, updatedAt = :timestamp WHERE characterGroupId = :sourceGroupId")
-    suspend fun clearCharacterGroupBinding(
-        sourceGroupId: String,
-        timestamp: Long = System.currentTimeMillis()
     ): Int
 
     /** 获取按角色卡分组的聊天与消息统计 */
@@ -342,25 +269,6 @@ interface ChatDao {
         """
     )
     fun getCharacterCardChatStats(): Flow<List<CharacterCardChatStats>>
-
-    /** 获取按角色群组分组的聊天与消息统计 */
-    @Query(
-        """
-        SELECT 
-            c.characterGroupId AS characterGroupId,
-            COUNT(c.id) AS chatCount,
-            IFNULL(SUM(mc.messageCount), 0) AS messageCount
-        FROM chats c
-        LEFT JOIN (
-            SELECT chatId, COUNT(*) AS messageCount
-            FROM messages
-            GROUP BY chatId
-        ) mc ON c.id = mc.chatId
-        WHERE c.characterCardName IS NULL AND c.chatKind != 'SUBAGENT' AND c.isHidden = 0
-        GROUP BY c.characterGroupId
-        """
-    )
-    fun getCharacterGroupChatStats(): Flow<List<CharacterGroupChatStats>>
 
     /** 获取全部隐藏聊天（隐藏入口专用）。 */
     @Query(

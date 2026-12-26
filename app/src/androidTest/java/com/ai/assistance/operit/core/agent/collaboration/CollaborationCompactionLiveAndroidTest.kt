@@ -64,7 +64,7 @@ class CollaborationCompactionLiveAndroidTest {
             val childId = child.chatId
             suspend fun terminal(previousResults: Set<String>): Pair<CollaborationAgent, AgentMessage> = withTimeout(180_000) {
                 while (true) {
-                    val current = coordinator.list(rootId, null).single { it.chatId == childId }
+                    val current = coordinator.list(rootId, null).agents.single { it.chatId == childId }
                     val result = coordinator.caller(rootId).messages.firstOrNull {
                         it.sender == current.path && it.kind == AgentMessageKind.FINAL_ANSWER &&
                             it.id !in previousResults

@@ -5,7 +5,11 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.staticCompositionLocalOf
 
-internal enum class OrbitWidgetAction { OPEN, CHAT, FEED, IDEAS, GOALS, BUILDS, DICTATE, WRITE }
+/**
+ * Where a launch goes. SETTINGS is not on a widget: the app icon's own shortcut asks for it, for
+ * whichever Orbit is running (it names none).
+ */
+internal enum class OrbitWidgetAction { OPEN, CHAT, FEED, IDEAS, GOALS, BUILDS, DICTATE, WRITE, SETTINGS }
 
 /** The identity of each tap matters, including two consecutive taps on the same shortcut. */
 internal class OrbitWidgetLaunch(val action: OrbitWidgetAction, val orbitId: String?, val itemId: String? = null) {

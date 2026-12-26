@@ -152,7 +152,6 @@ export async function createChat(
     title?: string;
     group?: string | null;
     character_card_name?: string | null;
-    character_group_id?: string | null;
     set_current?: boolean;
     /** The new chat's own thinking level, picked on the page before it existed. */
     thinking_quality_level?: number;
@@ -183,7 +182,6 @@ export async function updateChat(
     locked?: boolean;
     update_locked?: boolean;
     character_card_name?: string | null;
-    character_group_id?: string | null;
     update_binding?: boolean;
   }
 ): Promise<WebChatSummary> {

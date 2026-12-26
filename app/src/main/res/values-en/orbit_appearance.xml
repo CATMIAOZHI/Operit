@@ -55,6 +55,8 @@
     <string name="orbit_phone_battery_note">Allow the app to run without battery optimization to help background tasks continue</string>
     <string name="orbit_phone_alarm">On-time wake-up</string>
     <string name="orbit_phone_alarm_note">Lets scheduled tasks start on time while the phone is locked and asleep. Usually allowed once battery optimization is off</string>
+    <string name="orbit_phone_files">Files on the phone</string>
+    <string name="orbit_phone_files_note">Read and save files on the phone, such as downloads and photos</string>
     <string name="orbit_phone_keep_alive">Background keep-alive</string>
     <string name="orbit_phone_keep_alive_note">Enable the Orbit foreground service to keep background tasks running</string>
     <string name="orbit_phone_checking">Checking</string>

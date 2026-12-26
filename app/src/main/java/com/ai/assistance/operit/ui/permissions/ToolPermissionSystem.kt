@@ -1388,7 +1388,6 @@ internal val ORBIT_DEFAULT_ALLOW_TOOLS: Set<String> = buildSet {
     pkg("dynamic_ui", "read_guide", "prepare_html", "list_icons", "prepare_card", "patch_card_data",
         "update_card", "read_example")
     pkg("extended_file_tools", "file_exists", "file_info")
-    pkg("workflow", "usage_advice", "get_all_workflows", "get_workflow")
     pkg("system_tools", "get_system_setting", "list_installed_apps", "get_bluetooth_state",
         "list_bluetooth_bonded_devices", "get_device_info")
     pkg("phone_control", "observe")
@@ -1402,7 +1401,6 @@ internal val ORBIT_DEFAULT_ALLOW_TOOLS: Set<String> = buildSet {
         "get_system_setting", "list_installed_apps", "get_bluetooth_state", "list_bluetooth_bonded_devices",
         "list_sandbox_packages", "get_skills_directory", "get_speech_services_config", "list_model_configs",
         "list_function_model_configs", "get_function_model_config",
-        "get_all_workflows", "get_workflow",
         // A screen is free only for this chat's own session (see FOLLOW_UP_TOOLS).
         "poll_shell_task", "poll_terminal_task",
     ))

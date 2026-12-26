@@ -85,7 +85,6 @@ internal typealias SaveThemeSettingsAction = (suspend () -> Unit) -> Unit
 internal fun ThemeSettingsCharacterBindingInfoCard(
     aiAvatarUri: String?,
     activeCharacterName: String?,
-    isGroupTarget: Boolean,
     cardColors: CardColors,
 ) {
     // Theme changes are saved onto this card, so it gets the brand tint to stand out.
@@ -132,23 +131,13 @@ internal fun ThemeSettingsCharacterBindingInfoCard(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text =
-                        if (isGroupTarget) {
-                            stringResource(R.string.current_character_group, activeCharacterName ?: "")
-                        } else {
-                            stringResource(R.string.current_character, activeCharacterName ?: "")
-                        },
+                    text = stringResource(R.string.current_character, activeCharacterName ?: ""),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text =
-                        if (isGroupTarget) {
-                            stringResource(R.string.theme_auto_bind_character_group)
-                        } else {
-                            stringResource(R.string.theme_auto_bind_character_card)
-                        },
+                    text = stringResource(R.string.theme_auto_bind_character_card),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -23,7 +23,7 @@ class UpdateViewModel(private val context: Context) : ViewModel() {
     private val _uiState = MutableStateFlow<UpdateUiState>(UpdateUiState.Loading)
     val uiState: StateFlow<UpdateUiState> = _uiState.asStateFlow()
     
-    private val apiService = GitHubApiService(context)
+    private val apiService = GitHubApiService()
     
     init {
         loadUpdates()

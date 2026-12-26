@@ -4,7 +4,7 @@
 
 ## 贡献类型
 
-- Android 应用、工具调用、工作流、数据和 UI：主要位于 `app/`
+- Android 应用、工具调用、数据和 UI：主要位于 `app/`
 - WebChat：位于 `web-chat/`，构建结果会同步到 Android assets
 - 脚本、Skill、Plugin、MCP 和示例包：位于 `examples/`，格式说明见 [ToolPkg 指南](../../TOOLPKG_FORMAT_GUIDE.md)
 - 文档和协作资料：位于 `docs/`
@@ -97,7 +97,7 @@ python3 ./tools/example_packages/sync_example_packages.py --no-hot-reload
 ./gradlew assembleDebug
 ```
 
-本地构建需要手动依赖时，按 [Android 编译指南](./BUILDING.md) 下载并放置 `models.zip`、`subpack.zip`、`jniLibs.zip` 和 `libs.zip`，不要将这些文件提交到 Git。
+本地构建需要手动依赖时，按 [Android 编译指南](./BUILDING.md) 下载并放置 `models.zip`、`jniLibs.zip` 和 `libs.zip`，不要将这些文件提交到 Git。
 
 内置工具提示词在 `app/src/main/resources/operit/prompts/internal-tools-en.json` 和
 `internal-tools-zh.json` 中维护。文件包含分类、工具和参数的完整字段（含空字符串与

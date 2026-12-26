@@ -20,7 +20,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Fills a login the user picked from Orbit's autofill suggestions, once they check their
- * fingerprint, face or screen lock. The login must still be saved for that site or app.
+ * fingerprint, face or screen lock. The login must still be saved for that site or app; one imported
+ * without the app's signers is filled only after the user says the app is the real one.
  */
 class OrbitAutofillActivity : ComponentActivity() {
     companion object {
@@ -63,10 +64,15 @@ class OrbitAutofillActivity : ComponentActivity() {
             Toast.makeText(this, R.string.orbit_credential_no_lock, Toast.LENGTH_LONG).show()
             return cancel()
         }
+        val unconfirmed = OrbitVault.appUnconfirmed(entry)
+        if (unconfirmed && !OrbitAppTrustPrompt.ask(this, place.appPackage)) return cancel()
         if (!OrbitAppLock.checkStrong(this, getString(R.string.orbit_credential_use_title, entry.username.ifEmpty { entry.site }),
                 getString(R.string.orbit_credential_prompt_note))) return cancel()
         // Read again after the check: the Orbit or the login may have changed while the prompt was up.
-        if (current(place) != entry || !browserTrusted()) return cancel()
+        // Binding the login to the app checks that itself.
+        if (unconfirmed) {
+            if (!OrbitAppTrustPrompt.bind(this, intent.getStringExtra(EXTRA_ORBIT).orEmpty(), place, entry)) return cancel()
+        } else if (current(place) != entry || !browserTrusted()) return cancel()
         val presentation = RemoteViews(packageName, R.layout.orbit_autofill_item)
         val dataset = Dataset.Builder(presentation).apply {
             if (userId != null && entry.username.isNotEmpty()) setValue(userId, AutofillValue.forText(entry.username))
@@ -78,7 +84,9 @@ class OrbitAutofillActivity : ComponentActivity() {
 
     private suspend fun current(place: OrbitVault.LoginPlace): OrbitVault.Entry? {
         val orbit = OrbitCredentialCaller.orbit(this)?.takeIf { it.id == intent.getStringExtra(EXTRA_ORBIT) } ?: return null
-        return OrbitVault.loginsAt(OrbitVault.entries(this, orbit.id), place).firstOrNull { it.id == intent.getStringExtra(EXTRA_ENTRY) }
+        val id = intent.getStringExtra(EXTRA_ENTRY)
+        return OrbitVault.entries(this, orbit.id).firstOrNull { it.id == id }
+            ?.takeIf { OrbitVault.offeredAt(listOf(it), place).isNotEmpty() }
     }
 
     private fun cancel() {

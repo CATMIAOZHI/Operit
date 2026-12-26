@@ -74,7 +74,7 @@
     <string name="orbit_process_nothing_to_tell">No message for you this time</string>
     <string name="orbit_process_draft_waiting">%1$s is deciding whether to tell you</string>
     <string name="orbit_process_steps_title">Steps taken (%1$d)</string>
-    <string name="orbit_process_steps_more">Show %1$d more</string>
+    <string name="orbit_process_steps_more">Show %1$d earlier</string>
     <string name="orbit_process_steps_less">Show less</string>
     <string name="orbit_process_full">Full record</string>
     <string name="orbit_process_subagent_task_line">Task: %1$s</string>
@@ -146,7 +146,10 @@
     <string name="orbit_components_row">Optional parts such as offline voice models</string>
     <string name="orbit_help_row">Common questions and how to use it</string>
     <string name="orbit_agreement_row">User agreement and privacy</string>
-    <string name="orbit_plugin_settings">Plugin settings</string>
+    <string name="orbit_tool_records_title">Tool call records</string>
+    <string name="orbit_tool_records_desc">Tool calls that went wrong, and calls repaired before they ran</string>
+    <string name="orbit_plugin_settings">Main app plugin settings</string>
+    <string name="orbit_plugin_settings_desc">Settings pages of the plugins that are on in the main app. The package switches below don\'t affect them.</string>
     <string name="orbit_clear_logins_title">Clear browser logins</string>
     <string name="orbit_clear_logins_desc_own">Sign out of the sites Orbit\'s browser logged into</string>
     <string name="orbit_clear_logins_desc_shared">Logins are shared with the app now, so the app\'s browser is signed out too</string>
@@ -176,9 +179,6 @@
     <string name="orbit_profile_browser_open">Open browser</string>
     <string name="orbit_profile_phone_count">%1$d background app tasks</string>
     <string name="orbit_options_send_failed">Not sent. Tap again to retry</string>
-    <string name="orbit_floating_card_title">Open this card in the app</string>
-    <string name="orbit_floating_card_sub">Passwords, approvals and sign-ins don\'t work in the floating window</string>
-    <string name="orbit_floating_card_open">Open in app</string>
     <string name="orbit_pet_row">Keeps you company in the app or over other apps</string>
     <string name="orbit_options_chosen">Chosen</string>
     <string name="orbit_copy_block_copy">Copy</string>
@@ -206,13 +206,11 @@
     <string name="orbit_backup_section_data">Back up and restore</string>
     <string name="orbit_backup_section_advanced">Advanced</string>
     <string name="orbit_backup_section_help">FAQ</string>
-    <string name="orbit_floating_mic_permission">The floating window can\'t ask for the microphone. App settings are open: allow the microphone under Permissions, then try again.</string>
     <string name="orbit_attach_photo">Photos</string>
     <string name="orbit_attach_camera">Camera</string>
     <string name="orbit_attach_file">Files</string>
     <string name="orbit_attach_notifications">Alerts</string>
     <string name="orbit_attach_location">Location</string>
-    <string name="orbit_attach_region">Region</string>
     <string name="orbit_attach_quote">Quote</string>
     <string name="orbit_quote_title">Quote %1$s\'s files</string>
     <string name="orbit_quote_hint">Only the name and location go to %1$s; it reads the file when it needs to.</string>
@@ -223,7 +221,6 @@
     <string name="orbit_quote_confirm">Quote (%1$d)</string>
     <string name="orbit_quote_menu">Quote in chat</string>
     <string name="orbit_quote_files_missing">%1$d file(s) no longer exist and were not quoted</string>
-    <string name="orbit_floating_attach_note">To send photos or files, go back to Orbit\'s chat page</string>
     <string name="orbit_phone_card_title">Background screen</string>
     <string name="orbit_phone_card_summary">[Background screen: %1$s]</string>
     <string name="orbit_phone_card_working">%1$s is working in the background, not on your screen</string>

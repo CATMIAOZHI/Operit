@@ -18,7 +18,6 @@ import com.ai.assistance.operit.data.model.AttachmentInfo
 import com.ai.assistance.operit.data.model.ToolParameter
 import com.ai.assistance.operit.data.skill.SkillRepository
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -141,21 +140,8 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
             if (toAdd.isNotEmpty() || currentList != before) {
                 setList(target, currentList + toAdd)
             }
-            addedSink.get()?.addAll(toAdd)
             return toAdd
         }
-    }
-
-    /** Set while [importAttachment] runs: what this one import put in the box. */
-    private val addedSink = ThreadLocal<MutableList<AttachmentInfo>?>()
-
-    /**
-     * Imports [filePath] like [handleAttachment] and returns exactly the entries this import put
-     * in [targetChatId]'s box into [added] (a synchronized list the caller owns, so it still has
-     * them when the import is cancelled after adding), whatever other imports add meanwhile.
-     */
-    suspend fun importAttachment(filePath: String, targetChatId: String?, added: MutableList<AttachmentInfo>) {
-        withContext(addedSink.asContextElement(added)) { handleAttachment(filePath, targetChatId) }
     }
 
     private fun appendAttachment(attachment: AttachmentInfo, target: String?): AttachmentInfo {
@@ -170,7 +156,6 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
                         attachment.copy(fileName = uniqueFileName)
                     }
             setList(target, currentList + attachmentToAdd)
-            addedSink.get()?.add(attachmentToAdd)
             return attachmentToAdd
         }
     }
@@ -187,12 +172,6 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
                         attachment.copy(fileName = uniqueFileName)
                     }
             setList(target, currentList + attachmentToAdd)
-            addedSink.get()?.let { added ->
-                synchronized(added) {
-                    added.removeAll { it.filePath == attachment.filePath }
-                    added.add(attachmentToAdd)
-                }
-            }
         }
     }
 

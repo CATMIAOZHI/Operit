@@ -149,6 +149,17 @@ interface MessageDao {
     """)
     suspend fun getProcessMetadataBetween(chatId: String, since: Long, until: Long): List<com.ai.assistance.operit.data.model.ChatMessageProcessMetadata>
 
+    /** The model behind the latest reply in [chatId] that names one. */
+    @Query("""
+        SELECT COALESCE(v.provider, m.provider) AS provider, COALESCE(v.modelName, m.modelName) AS modelName
+        FROM messages m LEFT JOIN message_variants v
+          ON m.selectedVariantIndex > 0 AND v.chatId = m.chatId
+          AND v.messageTimestamp = m.timestamp AND v.variantIndex = m.selectedVariantIndex
+        WHERE m.chatId = :chatId AND m.sender = 'ai' AND COALESCE(v.modelName, m.modelName) != ''
+        ORDER BY m.timestamp DESC, m.messageId DESC LIMIT 1
+    """)
+    suspend fun getLatestReplyModel(chatId: String): com.ai.assistance.operit.data.model.ChatReplyModel?
+
     /** The newest [limit] rows of [getProcessMetadata] said before [before], newest first. */
     @Query("""
         SELECT m.timestamp, m.sender, m.displayMode,

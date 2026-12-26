@@ -113,14 +113,7 @@ internal data class DownloadGroup(
 
 /** Fixed, checksummed feature resources; nothing downloads until the user approves it. */
 object OnDemandResources {
-    private val templateFiles = ConcurrentHashMap<String, Mutex>()
     private val terminalArchiveFiles = Mutex()
-
-    /** Keep a template pinned until its reader has finished, including APK repacking. */
-    suspend fun <T> withExportTemplate(context: Context, android: Boolean, action: suspend (File) -> T): T {
-        val id = if (android) androidTemplate.id else windowsTemplate.id
-        return templateFiles.getOrPut(id) { Mutex() }.withLock { action(exportTemplate(context, android)) }
-    }
 
     internal fun componentGroups(context: Context): List<DownloadGroup> = listOf(
         DownloadGroup(ubuntu.id, R.string.resource_terminal,
@@ -130,12 +123,7 @@ object OnDemandResources {
     ) + LocalVoiceModels.models.map { model ->
         DownloadGroup("voice-${model.id}", R.string.voice_local_models,
             model.files.map { DownloadItem(File(model.directory(context), it.id), it) })
-    } + listOf(
-        DownloadGroup(androidTemplate.id, R.string.resource_android_export,
-            listOf(DownloadItem(File(context.filesDir, "downloaded_resources/templates-v1/${androidTemplate.id}"), androidTemplate))),
-        DownloadGroup(windowsTemplate.id, R.string.resource_windows_export,
-            listOf(DownloadItem(File(context.filesDir, "downloaded_resources/templates-v1/${windowsTemplate.id}"), windowsTemplate))),
-    )
+    }
 
     /** The id of the terminal environment in [componentGroups]. */
     internal val terminalComponentId: String get() = ubuntu.id
@@ -173,14 +161,9 @@ object OnDemandResources {
                 }
                 deleteLegacySpeech(context)
             }
-            id == ubuntu.id -> {
+            else -> {
                 check(terminalArchiveFiles.tryLock()) { context.getString(R.string.component_in_use) }
                 try { deleteComponentFiles(context, group) } finally { terminalArchiveFiles.unlock() }
-            }
-            else -> {
-                val lock = templateFiles.getOrPut(id) { Mutex() }
-                check(lock.tryLock()) { context.getString(R.string.component_in_use) }
-                try { deleteComponentFiles(context, group) } finally { lock.unlock() }
             }
         }
     }
@@ -285,22 +268,6 @@ object OnDemandResources {
             "https://raw.githubusercontent.com/CATMIAOZHI/OperitTerminalCore/cd5d53cb2c99b7913d01c7919e1d93bb55ca76c4/src/main/assets/ubuntu-noble-aarch64-pd-v4.18.0.tar.xz",
             64133552,
             "91acaa786b8e2fbba56a9fd0f8a1188cee482b5c7baeed707b29ddaa9a294daa"
-        )
-
-    private val androidTemplate =
-        DownloadResource(
-            "android.apk",
-            "https://github.com/CATMIAOZHI/OperitResources/releases/download/templates-v1/android.apk",
-            48139093,
-            "c56b23a841a736e028aeec8bee6b48a086b668143ce103095042e622750b86b4"
-        )
-
-    private val windowsTemplate =
-        DownloadResource(
-            "windows.zip",
-            "https://github.com/CATMIAOZHI/OperitResources/releases/download/templates-v1/windows.zip",
-            11412717,
-            "9c2d3e3b5e862334e24f4008572f239c380a73f23c5940054bf3a5142ca46888"
         )
 
     private val client =
@@ -411,19 +378,6 @@ object OnDemandResources {
             ubuntuFailure = failureMessage(context, e)
             throw e
         }
-    }
-
-    suspend fun exportTemplate(context: Context, android: Boolean): File {
-        val resource = if (android) androidTemplate else windowsTemplate
-        val target = File(context.filesDir, "downloaded_resources/templates-v1/${resource.id}")
-        val group =
-            DownloadGroup(
-                resource.id,
-                if (android) R.string.resource_android_export else R.string.resource_windows_export,
-                listOf(DownloadItem(target, resource))
-            )
-        ensureGroup(context, group)
-        return target
     }
 
     /** Reason the last Ubuntu preparation failed, so callers can report it instead of guessing. */

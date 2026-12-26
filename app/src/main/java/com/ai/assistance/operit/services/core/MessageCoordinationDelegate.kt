@@ -8,37 +8,24 @@ import com.ai.assistance.operit.core.chat.AIMessageManager
 import com.ai.assistance.operit.core.chat.hooks.PromptTurn
 import com.ai.assistance.operit.core.chat.hooks.PromptTurnKind
 import com.ai.assistance.operit.core.config.FunctionalPrompts
-import com.ai.assistance.operit.api.chat.enhance.MultiServiceManager
 import com.ai.assistance.operit.api.chat.llmprovider.AIService
-import com.ai.assistance.operit.data.model.ModelParameter
-import com.ai.assistance.operit.data.model.ModelMultimodalCapabilities
-import com.ai.assistance.operit.data.model.CharacterCard
 import com.ai.assistance.operit.data.model.ConversationSummaryConfig
 import com.ai.assistance.operit.data.model.FunctionType
 import com.ai.assistance.operit.data.model.PromptFunctionType
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator
 import com.ai.assistance.operit.data.model.ChatTurnOptions
-import com.ai.assistance.operit.data.model.userTurnDisplayMode
 import com.ai.assistance.operit.data.model.InputProcessingState
 import com.ai.assistance.operit.data.model.CharacterCardChatModelBindingMode
 import com.ai.assistance.operit.data.model.CharacterCardMemoryProfileBindingMode
-import com.ai.assistance.operit.data.model.ActivePrompt
-import com.ai.assistance.operit.data.model.multimodalCapabilitiesForModel
-import com.ai.assistance.operit.data.model.unionMultimodalCapabilities
 import com.ai.assistance.operit.core.tools.ToolProgressBus
 import com.ai.assistance.operit.ui.features.chat.viewmodel.UiStateDelegate
 import com.ai.assistance.operit.data.preferences.CharacterCardManager
-import com.ai.assistance.operit.data.preferences.CharacterGroupCardManager
 import com.ai.assistance.operit.data.preferences.ActivePromptManager
-import com.ai.assistance.operit.data.preferences.DisplayPreferencesManager
 import com.ai.assistance.operit.data.preferences.preferencesManager
-import com.ai.assistance.operit.data.preferences.ModelConfigManager
-import com.ai.assistance.operit.data.preferences.FunctionalConfigManager
 import com.ai.assistance.operit.data.preferences.FunctionConfigMapping
 import com.ai.assistance.operit.services.ChatServiceUiBridge
 import com.ai.assistance.operit.util.ChatMarkupRegex
-import com.ai.assistance.operit.util.ChatUtils
 import com.ai.assistance.operit.util.stream.Stream
 import com.ai.assistance.operit.util.LocaleUtils
 import com.ai.assistance.operit.data.repository.MemoryAutoSaveCandidateRepository
@@ -65,7 +52,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
-import org.json.JSONObject
 import kotlin.coroutines.coroutineContext
 import java.util.concurrent.ConcurrentHashMap
 
@@ -270,12 +256,7 @@ class MessageCoordinationDelegate(
 
     private var nonFatalErrorCollectorJob: Job? = null
     private val characterCardManager = CharacterCardManager.getInstance(context)
-    private val characterGroupCardManager = CharacterGroupCardManager.getInstance(context)
     private val activePromptManager = ActivePromptManager.getInstance(context)
-    private val displayPreferencesManager = DisplayPreferencesManager.getInstance(context)
-    private val modelConfigManager = ModelConfigManager(context)
-    private val functionalConfigManager = FunctionalConfigManager(context)
-    private val plannerServiceManager = MultiServiceManager(context)
     private data class PendingAutoContinuationRequest(
         val chatId: String,
         val promptFunctionType: PromptFunctionType,
@@ -283,15 +264,12 @@ class MessageCoordinationDelegate(
         val chatModelIndexOverride: Int?,
         val memorySpaceIdOverride: String?,
         val roleCardIdOverride: String?,
-        val isGroupOrchestrationTurn: Boolean,
-        val groupParticipantNamesText: String?,
         var waitJob: Job? = null
     )
 
     private val pendingAutoContinuationByChatId =
         ConcurrentHashMap<String, PendingAutoContinuationRequest>()
     private val pendingModelPreparationByChatId = ConcurrentHashMap<String, Job>()
-    private val pendingGroupComposers = ConcurrentHashMap.newKeySet<String>()
 
     /** A send to [chatId] is still choosing and loading its model; another send is refused until then. */
     fun isPreparingModel(chatId: String): Boolean = pendingModelPreparationByChatId.containsKey(chatId)
@@ -318,42 +296,11 @@ class MessageCoordinationDelegate(
 
 
 
-    private fun fallbackConversationTitle(userText: String, attachments: List<com.ai.assistance.operit.data.model.AttachmentInfo>): String {
-        return attachments.firstOrNull()?.fileName?.trim()?.takeIf { it.isNotBlank() }
-            ?: context.getString(R.string.new_conversation)
-    }
-
-    private fun launchConversationTitleGeneration(
-        chatId: String,
-        userText: String,
-        attachments: List<com.ai.assistance.operit.data.model.AttachmentInfo>,
-        fallbackTitle: String
-    ) {
-        coroutineScope.launch(Dispatchers.IO) {
-            try {
-                val generatedTitle = EnhancedAIService.getChatInstance(context, chatId)
-                    .generateConversationTitle(
-                        userText = userText,
-                        attachmentFileNames = attachments.map { it.fileName }
-                    )
-                    .trim()
-                val currentTitle = chatHistoryDelegate.chatHistories.value.firstOrNull { it.id == chatId }?.title
-                if (generatedTitle.isNotBlank() && currentTitle == fallbackTitle) {
-                    chatHistoryDelegate.updateChatTitle(chatId, generatedTitle)
-                }
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "生成群组对话标题失败", e)
-            }
-        }
-    }
-
     private suspend fun recalculateStableWindowSize(
         service: EnhancedAIService,
         chatId: String?,
         roleCardId: String?,
         promptFunctionType: PromptFunctionType = PromptFunctionType.CHAT,
-        groupOrchestrationMode: Boolean = false,
-        groupParticipantNamesText: String? = null,
         chatModelConfigIdOverride: String? = null,
         chatModelIndexOverride: Int? = null,
         memorySpaceIdOverride: String? = null
@@ -374,8 +321,6 @@ class MessageCoordinationDelegate(
             roleCardId = roleCardId,
             currentRoleName = currentRoleName,
             splitHistoryByRole = true,
-            groupOrchestrationMode = groupOrchestrationMode,
-            groupParticipantNamesText = groupParticipantNamesText,
             chatModelConfigIdOverride = chatModelConfigIdOverride,
             chatModelIndexOverride = chatModelIndexOverride,
             memorySpaceIdOverride = memorySpaceIdOverride,
@@ -426,7 +371,11 @@ class MessageCoordinationDelegate(
             ?: CharacterCardManager.DEFAULT_CHARACTER_CARD_ID
     }
 
-    private fun isGroupChatSession(chatId: String?): Boolean {
+    /**
+     * Whether [chatId] was a group chat before those were removed. It goes on as an ordinary chat with
+     * one role card, but several cards answered in it, so its summary has to say who said what.
+     */
+    private fun isOldGroupChat(chatId: String?): Boolean {
         if (chatId.isNullOrBlank()) return false
         return chatHistoryDelegate.chatHistories.value
             .firstOrNull { it.id == chatId }
@@ -446,8 +395,6 @@ class MessageCoordinationDelegate(
         chatId: String? = null,
         roleCardId: String? = null,
         promptFunctionType: PromptFunctionType? = null,
-        groupOrchestrationMode: Boolean = false,
-        groupParticipantNamesText: String? = null,
         chatModelConfigIdOverride: String? = null,
         chatModelIndexOverride: Int? = null,
         memorySpaceIdOverride: String? = null
@@ -475,8 +422,6 @@ class MessageCoordinationDelegate(
                 chatId = targetChatId,
                 roleCardId = effectiveRoleCardId,
                 promptFunctionType = effectivePromptFunctionType,
-                groupOrchestrationMode = groupOrchestrationMode,
-                groupParticipantNamesText = groupParticipantNamesText,
                 chatModelConfigIdOverride = effectiveChatModelConfigIdOverride,
                 chatModelIndexOverride = effectiveChatModelIndexOverride,
                 memorySpaceIdOverride = effectiveMemorySpaceIdOverride
@@ -579,7 +524,6 @@ class MessageCoordinationDelegate(
                     // The developer edits a complete stored row, including its attachment and reply markup.
                     prebuiltUserMessage = if (turnOptions.replacedUserMessage?.orbitDeveloperAdmission != null)
                         ChatMessage(sender = "user", content = submitted.text) else null,
-                    enableGroupOrchestration = turnOptions.replacedUserMessage?.orbitDeveloperAdmission == null,
                     admission = admission,
                 )
             }
@@ -708,8 +652,6 @@ class MessageCoordinationDelegate(
                 .orEmpty()
 
         val currentChat = chatHistoryDelegate.chatHistories.value.firstOrNull { it.id == chatId }
-        val groupParticipantNamesText = buildBoundGroupParticipantNamesText(chatId)
-        val groupOrchestrationMode = groupParticipantNamesText != null
         val workspacePath = currentChat?.workspace
         val workspaceEnv = currentChat?.workspaceEnv
         val roleCardId = resolveRegenerationRoleCardId(chatId, targetMessage)
@@ -755,8 +697,6 @@ class MessageCoordinationDelegate(
                 chatModelConfigIdOverride = resolvedChatModelConfigIdOverride,
                 chatModelIndexOverride = resolvedChatModelIndexOverride,
                 memorySpaceIdOverride = resolvedMemorySpaceIdOverride,
-                groupOrchestrationMode = groupOrchestrationMode,
-                groupParticipantNamesText = groupParticipantNamesText,
                 onVariantPreviewStarted = { previewMessage ->
                     previewStream = checkNotNull(previewMessage.contentStream)
                     chatHistoryDelegate.addMessageToChat(
@@ -780,8 +720,6 @@ class MessageCoordinationDelegate(
                         refreshStableContextWindow(
                             chatId = chatId,
                             roleCardId = roleCardId,
-                            groupOrchestrationMode = groupOrchestrationMode,
-                            groupParticipantNamesText = groupParticipantNamesText,
                             chatModelConfigIdOverride = resolvedChatModelConfigIdOverride,
                             chatModelIndexOverride = resolvedChatModelIndexOverride,
                             memorySpaceIdOverride = resolvedMemorySpaceIdOverride
@@ -819,11 +757,6 @@ class MessageCoordinationDelegate(
         chatModelConfigIdOverride: String? = null,
         chatModelIndexOverride: Int? = null,
         memorySpaceIdOverride: String? = null,
-        suppressUserMessageInHistory: Boolean = false,
-        forceDisableSummary: Boolean = false,
-        enableGroupOrchestration: Boolean = true,
-        isGroupOrchestrationTurn: Boolean = false,
-        groupParticipantNamesText: String? = null,
         turnOptions: ChatTurnOptions = ChatTurnOptions(),
         replyToMessageOverride: ChatMessage? = null,
         composer: ComposerSubmission? = null,
@@ -835,7 +768,7 @@ class MessageCoordinationDelegate(
             !chatIdOverride.isNullOrBlank() && chatIdOverride != chatHistoryDelegate.currentChatId.value
         // A turn that disables the summary keeps its chat intact: a later turn may continue that
         // conversation and rely on the earlier prompt still being there verbatim.
-        val summaryDisabled = forceDisableSummary || turnOptions.disableSummary
+        val summaryDisabled = turnOptions.disableSummary
         // 自动续聊由总结消息中的续接指令驱动，不能消费用户尚未提交的编辑器状态。
         // A tool-delivered turn is not the user's send, so it must not take or clear the composer.
         val shouldReadComposerState =
@@ -856,10 +789,9 @@ class MessageCoordinationDelegate(
             queuedSummaries[chatId]?.takeIf { it !== summaryJob }?.cancel()
         }
         // Another chat holds the one summary-before-send there is. This chat skips its own and
-        // compacts inside its turn instead; a group chat, which cannot, waits as before.
+        // compacts inside its turn instead.
         val otherChatSendSummarizing =
             _isSendTriggeredSummarizing.value && _sendTriggeredSummarizingChatId.value != chatId
-        if (otherChatSendSummarizing && (isGroupOrchestrationTurn || isGroupChatSession(chatId))) return false
         // A new message may again be compacted once if the provider rejects it as too long.
         if (!isContinuation && !isAutoContinuation) {
             com.ai.assistance.operit.api.chat.compaction.ContextOverflowRecovery.reset(chatId)
@@ -872,69 +804,6 @@ class MessageCoordinationDelegate(
         if (!isAutoContinuation) {
             cancelPendingAutoContinuation(chatId, restoreIdleIfPendingState = false)
         }
-        val groupId = if (turnOptions.persistTurn && !turnOptions.isSubTask && enableGroupOrchestration) {
-            groupForOrchestration(
-                chatId = chatId,
-                promptFunctionType = promptFunctionType,
-                isContinuation = isContinuation,
-                isAutoContinuation = isAutoContinuation,
-                skipSummaryCheck = skipSummaryCheck,
-                roleCardIdOverride = roleCardIdOverride,
-                proxySenderNameOverride = proxySenderNameOverride,
-                messageTextOverride = messageTextOverride,
-                chatIdOverride = chatIdOverride.takeIf { composer == null }
-            )
-        } else null
-        if (groupId != null) {
-            val groupInput = composer ?: composerSubmission(chatId)
-            if (messageProcessingDelegate.isChatLoading(chatId) || !pendingGroupComposers.add(chatId)) return false
-            var handedOff = false
-            coroutineScope.launch {
-                val handled = runCatching {
-                    orchestrateGroupConversation(
-                        chatId = chatId,
-                        groupId = groupId,
-                        promptFunctionType = promptFunctionType,
-                        turnOptions = turnOptions,
-                        submitted = groupInput,
-                        admission = admission,
-                        onUserMessageSaved = {
-                            handedOff = true
-                            onComposerResult?.invoke(true)
-                        },
-                    )
-                }.getOrElse { throwable ->
-                    if (throwable is CancellationException) throw throwable
-                    AppLogger.e(TAG, "群组编排失败", throwable)
-                    false
-                }
-                if (!handled && !handedOff) {
-                    handedOff = sendMessageInternal(
-                        promptFunctionType = promptFunctionType,
-                        isContinuation = isContinuation,
-                        skipSummaryCheck = skipSummaryCheck,
-                        isAutoContinuation = isAutoContinuation,
-                        roleCardIdOverride = roleCardIdOverride,
-                        chatIdOverride = chatId,
-                        messageTextOverride = messageTextOverride,
-                        proxySenderNameOverride = proxySenderNameOverride,
-                        chatModelConfigIdOverride = chatModelConfigIdOverride,
-                        chatModelIndexOverride = chatModelIndexOverride,
-                        suppressUserMessageInHistory = suppressUserMessageInHistory,
-                        forceDisableSummary = summaryDisabled,
-                        enableGroupOrchestration = false,
-                        turnOptions = turnOptions,
-                        composer = groupInput,
-                        admission = admission,
-                        onComposerResult = onComposerResult,
-                    )
-                }
-            }.invokeOnCompletion {
-                pendingGroupComposers.remove(chatId)
-                if (!handedOff) onComposerResult?.invoke(false)
-            }
-            return true
-        }
         // 性能日志：从这里算用户这条消息的耗时（含等总结、读配置），随本次发送带过去。
         val perfMark = com.ai.assistance.operit.core.chat.LlmRequestPerf.now()
         fun logUnsent(cause: Throwable?, where: String) =
@@ -942,11 +811,6 @@ class MessageCoordinationDelegate(
         val currentChat = chatHistoryDelegate.chatHistories.value.find { it.id == chatId }
         val workspacePath = currentChat?.workspace
         val workspaceEnv = currentChat?.workspaceEnv
-
-        if (!isBackgroundSend) {
-            // 更新本地Web服务器的聊天ID
-            uiBridge.updateWebServerForCurrentChat(chatId)
-        }
 
         // 获取当前附件列表
         val currentAttachments =
@@ -1107,9 +971,6 @@ class MessageCoordinationDelegate(
                     chatModelConfigIdOverride = prebuiltFor?.configId ?: resolvedChatModelConfigIdOverride,
                     chatModelIndexOverride = prebuiltFor?.modelIndex ?: resolvedChatModelIndexOverride,
                     memorySpaceIdOverride = resolvedMemorySpaceIdOverride,
-                    suppressUserMessageInHistory = suppressUserMessageInHistory,
-                    isGroupOrchestrationTurn = isGroupOrchestrationTurn,
-                    groupParticipantNamesText = groupParticipantNamesText,
                     turnOptions = (orbitReasoningLevel?.let { turnOptions.copy(chatReasoningLevel = it) } ?: turnOptions)
                         .copy(perfStartMs = perfMark, userMessageTimestamp = userMessageTimestamp ?: turnOptions.userMessageTimestamp)
                 )
@@ -1144,7 +1005,7 @@ class MessageCoordinationDelegate(
             }
 
             if (messageProcessingDelegate.isChatLoading(chatId)) return false
-            if (pendingText.isBlank() && currentAttachments.isEmpty() && !isAutoContinuation && !isGroupOrchestrationTurn) return false
+            if (pendingText.isBlank() && currentAttachments.isEmpty() && !isAutoContinuation) return false
 
             // 如果不是续写，检查是否需要总结
             if (edit == null && !turnOptions.isCollaborationAgent && !summaryDisabled && turnOptions.persistTurn && !isBackgroundSend &&
@@ -1193,11 +1054,7 @@ class MessageCoordinationDelegate(
                         return false
                     }
                 } else null
-                val ownsSendSummary = wholeRun != null
-                if (wantsSendSummary && !ownsSendSummary) {
-                    // This chat's turn compacts by itself; a group chat cannot and waits.
-                    if (isGroupOrchestrationTurn || isGroupChatSession(chatId)) return false
-                }
+                // Another chat holds the slot: this chat's turn compacts by itself.
                 if (wholeRun != null) {
                     // Until the summary job takes the slot over, leaving this block gives it back.
                     var slotHandedOver = false
@@ -1208,15 +1065,10 @@ class MessageCoordinationDelegate(
                         chatHistoryDelegate.getRuntimeChatHistory(chatId)
                     }
                     // A summary already written in the background is swapped in when it still fits.
-                    val heldSummary = if (isGroupOrchestrationTurn || isGroupChatSession(chatId)) {
-                        discardHeldSummary(chatId)
-                        null
-                    } else {
-                        takeHeldSummary(
-                            chatId, snapshotMessages, readSummaryConfig(chatId), ceiling,
-                            ContextCompaction.estimateTokens(pendingText),
-                        )
-                    }
+                    val heldSummary = takeHeldSummary(
+                        chatId, snapshotMessages, readSummaryConfig(chatId), ceiling,
+                        ContextCompaction.estimateTokens(pendingText),
+                    )
                     // The newest conversation stays word for word after the summary.
                     val insertPosition = heldSummary?.insertAt
                         ?: ContextCompaction.summaryPosition(snapshotMessages, ContextCompaction.keepTokens(ceiling))
@@ -1264,7 +1116,7 @@ class MessageCoordinationDelegate(
                     // Built now with its attachments and reply, so the waiting message shows what the
                     // sent one will, and is sent with exactly that.
                     val heldBuild =
-                        if (held != null && prebuiltUserMessage == null && !isGroupOrchestrationTurn) {
+                        if (held != null && prebuiltUserMessage == null) {
                             coroutineScope.async(Dispatchers.IO) {
                                 try {
                                     messageProcessingDelegate.buildUserTurnContent(
@@ -1363,8 +1215,8 @@ class MessageCoordinationDelegate(
             if ((isOrbitChat || com.ai.assistance.operit.api.chat.enhance.InPlaceCompaction.contains(chatId)) &&
                 turnOptions.deliveredByTool && (summaryDisabled || isBackgroundSend) &&
                 edit == null && !isContinuation && !isAutoContinuation && !skipSummaryCheck && turnOptions.persistTurn &&
-                !turnOptions.isCollaborationAgent && !turnOptions.isSubTask && !isGroupOrchestrationTurn &&
-                chatContextSettings.enableSummary && !isGroupChatSession(chatId)
+                !turnOptions.isCollaborationAgent && !turnOptions.isSubTask &&
+                chatContextSettings.enableSummary
             ) {
                 try {
                     swapInReadySummaryBeforeTurn(
@@ -1405,7 +1257,7 @@ class MessageCoordinationDelegate(
             return accepted
         }
         if (messageProcessingDelegate.isChatLoading(chatId) ||
-            (pendingText.isBlank() && currentAttachments.isEmpty() && !isAutoContinuation && !isGroupOrchestrationTurn)) return false
+            (pendingText.isBlank() && currentAttachments.isEmpty() && !isAutoContinuation)) return false
         var handedOff = false
         val preparation = coroutineScope.launch(Dispatchers.Main.immediate, start = CoroutineStart.LAZY) {
             try {
@@ -1448,430 +1300,6 @@ class MessageCoordinationDelegate(
         }
         preparation.start()
         return true
-    }
-
-    private fun groupForOrchestration(
-        chatId: String,
-        promptFunctionType: PromptFunctionType,
-        isContinuation: Boolean,
-        isAutoContinuation: Boolean,
-        skipSummaryCheck: Boolean,
-        roleCardIdOverride: String?,
-        proxySenderNameOverride: String?,
-        messageTextOverride: String?,
-        chatIdOverride: String?
-    ): String? {
-        if (promptFunctionType != PromptFunctionType.CHAT) return null
-        if (isContinuation || isAutoContinuation || skipSummaryCheck) return null
-        if (!roleCardIdOverride.isNullOrBlank() || !proxySenderNameOverride.isNullOrBlank()) return null
-        if (!messageTextOverride.isNullOrBlank() || !chatIdOverride.isNullOrBlank()) return null
-        // An Orbit chat always speaks as its Orbit and compacts before every request, whatever
-        // character group the rest of the app has selected.
-        if (com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(context)
-                .loadedSettingsBlocking().ownerForChat(chatId) != null
-        ) return null
-        val activePrompt = runBlocking { activePromptManager.getActivePrompt() }
-        return (activePrompt as? ActivePrompt.CharacterGroup)?.id?.takeIf { it.isNotBlank() }
-    }
-
-    private suspend fun orchestrateGroupConversation(
-        chatId: String,
-        groupId: String,
-        promptFunctionType: PromptFunctionType,
-        turnOptions: ChatTurnOptions,
-        submitted: ComposerSubmission,
-        admission: ComposerAdmission?,
-        onUserMessageSaved: () -> Unit,
-    ): Boolean {
-        val group = characterGroupCardManager.getCharacterGroupCard(groupId) ?: return false
-
-        val orderedMembers = group.members
-            .sortedBy { it.orderIndex }
-            .filter { it.characterCardId.isNotBlank() }
-        AppLogger.d(
-            TAG,
-            "回答规划: plan=${group.id}, members=${group.members.size}, activeMembers=${orderedMembers.size}"
-        )
-        if (orderedMembers.isEmpty()) {
-            return false
-        }
-
-        val originalUserText = submitted.text.trim()
-        val attachments = submitted.attachments
-        val hasAttachments = attachments.isNotEmpty()
-        AppLogger.d(
-            TAG,
-            "群组编排输入: chatId=$chatId, userTextLength=${originalUserText.length}, hasAttachments=$hasAttachments"
-        )
-        if (originalUserText.isBlank() && !hasAttachments) {
-            AppLogger.d(TAG, "群组编排终止: 输入为空且无附件")
-            return false
-        }
-        val currentChat = chatHistoryDelegate.chatHistories.value.firstOrNull { it.id == chatId }
-        val workspacePath = currentChat?.workspace
-        val workspaceEnv = currentChat?.workspaceEnv
-        val replyToMessage = submitted.reply
-        val memberCardsById = orderedMembers
-            .associate { member ->
-                member.characterCardId to
-                    runCatching {
-                        characterCardManager.getCharacterCard(member.characterCardId)
-                    }.getOrNull()
-            }
-            .filterValues { it != null }
-            .mapValues { it.value!! }
-        // A quick switch in this chat answers for every member, so its model alone decides.
-        val groupMultimodalCapabilities =
-            chatModelChoice(chatId)?.let { (configId, modelIndex) ->
-                runCatching {
-                    modelConfigManager.getModelConfigFlow(checkNotNull(configId)).first()
-                        .multimodalCapabilitiesForModel(modelIndex ?: 0)
-                }.getOrNull()
-            } ?: resolveGroupMultimodalCapabilities(memberCardsById.values)
-
-        val isFirstMessage = !chatHistoryDelegate.hasUserMessage(chatId, turnOptions.replacedUserMessage?.timestamp)
-        val titleFallback = if (isFirstMessage) {
-            fallbackConversationTitle(originalUserText, attachments)
-        } else {
-            null
-        }
-
-        val finalUserMessageContent =
-            messageProcessingDelegate.buildUserMessageContentForGroupOrchestration(
-                messageText = originalUserText,
-                attachments = attachments,
-                workspacePath = workspacePath,
-                workspaceEnv = workspaceEnv,
-                replyToMessage = replyToMessage,
-                multimodalCapabilities = groupMultimodalCapabilities,
-                chatId = chatId
-            )
-        val userMessage = ChatMessage(
-            sender = "user",
-            content = finalUserMessageContent,
-            roleName = context.getString(R.string.message_role_user),
-            displayMode = turnOptions.userTurnDisplayMode(hidden = turnOptions.hideUserMessage)
-        )
-        val edit = turnOptions.replacedUserMessage
-        val stored = if (edit == null) chatHistoryDelegate.addMessageIfAllowed(userMessage, chatId, admission = admission)
-            else chatHistoryDelegate.replaceEditedUserMessage(chatId, edit, userMessage, admission)
-        if (!stored) return edit != null // A rejected edit must not retry against a different history row.
-        takeSubmittedComposer(chatId, submitted)
-        onUserMessageSaved()
-        if (currentChat?.characterGroupId != group.id) {
-            chatHistoryDelegate.updateChatCharacterBinding(chatId, null, group.id)
-        }
-        messageProcessingDelegate.setInputProcessingStateForChat(
-            chatId,
-            InputProcessingState.Processing(context.getString(R.string.role_response_planner_planning))
-        )
-        titleFallback?.let { fallbackTitle ->
-            chatHistoryDelegate.updateChatTitle(chatId, fallbackTitle)
-            launchConversationTitleGeneration(
-                chatId = chatId,
-                userText = originalUserText,
-                attachments = attachments,
-                fallbackTitle = fallbackTitle
-            )
-        }
-
-        var userMessageInsertedForCurrentUserTurn = true
-        val groupParticipantNamesText = buildGroupParticipantNamesText(
-            members = orderedMembers,
-            memberCardsById = memberCardsById
-        )
-
-        val plannedRounds = planResponseOrder(
-            userText = originalUserText,
-            members = orderedMembers,
-            memberCardsById = memberCardsById
-        ) ?: run {
-            AppLogger.w(TAG, "回答规划失败，终止本轮群组编排")
-            val message = context.getString(R.string.role_response_planner_failed)
-            uiStateDelegate.showErrorMessage(message)
-            messageProcessingDelegate.setInputProcessingStateForChat(
-                chatId,
-                InputProcessingState.Error(message)
-            )
-            return true
-        }
-
-        if (plannedRounds.rounds.isEmpty() || plannedRounds.rounds.all { round -> round.all { !it.speak } }) {
-            AppLogger.d(TAG, "回答规划本轮全部跳过发言")
-            messageProcessingDelegate.setInputProcessingStateForChat(
-                chatId,
-                InputProcessingState.Completed
-            )
-            return true
-        }
-
-        AppLogger.d(TAG, "回答规划完成: 共 ${plannedRounds.rounds.size} 轮对话")
-
-        // 执行多轮对话
-        plannedRounds.rounds.forEachIndexed { roundIndex, roundMembers ->
-            AppLogger.d(TAG, "开始执行第 ${roundIndex + 1} 轮，成员数: ${roundMembers.size}")
-
-            roundMembers.forEachIndexed { memberIndex, plannedMember ->
-                if (!plannedMember.speak) {
-                    AppLogger.d(TAG, "跳过成员: member=${plannedMember.id}")
-                    return@forEachIndexed
-                }
-
-                val member = orderedMembers.firstOrNull { it.characterCardId == plannedMember.id }
-                    ?: return@forEachIndexed
-                val memberCard = runCatching { characterCardManager.getCharacterCard(member.characterCardId) }.getOrNull()
-                    ?: return@forEachIndexed
-                val memberName = memberCard.name
-
-                messageProcessingDelegate.setInputProcessingStateForChat(
-                    chatId,
-                    InputProcessingState.Processing(
-                        context.getString(R.string.role_response_planner_member_replying, memberName)
-                    )
-                )
-
-                val targetTurnCounter = messageProcessingDelegate.getTurnCompleteCounter(chatId) + 1L
-
-                // 第一轮第一个成员使用原始用户消息，其他使用空消息（不添加"继续"）
-                val isFirstMemberOfFirstRound = roundIndex == 0 && memberIndex == 0
-                val memberMessage = if (isFirstMemberOfFirstRound) {
-                    originalUserText
-                } else {
-                    ""
-                }
-
-                AppLogger.d(
-                    TAG,
-                    "回答规划成员发送: round=${roundIndex + 1}, member=$memberName, targetTurnCounter=$targetTurnCounter, suppressUserMessage=$userMessageInsertedForCurrentUserTurn"
-                )
-
-                sendMessageInternal(
-                    promptFunctionType = promptFunctionType,
-                    isContinuation = !isFirstMemberOfFirstRound,
-                    skipSummaryCheck = true,
-                    isAutoContinuation = false,
-                    roleCardIdOverride = member.characterCardId,
-                    chatIdOverride = chatId,
-                    messageTextOverride = memberMessage,
-                    attachmentsOverride = if (isFirstMemberOfFirstRound) attachments else emptyList(),
-                    prebuiltUserMessage = if (isFirstMemberOfFirstRound) userMessage else null,
-                    proxySenderNameOverride = null,
-                    chatModelConfigIdOverride = null,
-                    chatModelIndexOverride = null,
-                    suppressUserMessageInHistory = userMessageInsertedForCurrentUserTurn,
-                    forceDisableSummary = true,
-                    enableGroupOrchestration = false,
-                    isGroupOrchestrationTurn = true,
-                    groupParticipantNamesText = groupParticipantNamesText,
-                    // The quote is already in the user's row; a member must not take one picked since.
-                    turnOptions = turnOptions.copy(useComposerReply = false, replacedUserMessage = null)
-                )
-                userMessageInsertedForCurrentUserTurn = true
-
-                val completed = awaitTurnComplete(chatId, targetTurnCounter)
-                if (!completed) {
-                    val currentCounter = messageProcessingDelegate.getTurnCompleteCounter(chatId)
-                    AppLogger.w(
-                        TAG,
-                        "回答规划成员等待超时: member=$memberName, targetTurnCounter=$targetTurnCounter, currentTurnCounter=$currentCounter"
-                    )
-                    return@forEachIndexed
-                }
-            }
-        }
-
-        AppLogger.d(TAG, "群组编排结束: chatId=$chatId")
-        maybeSummarizeAfterGroupRound(chatId, promptFunctionType)
-        return true
-    }
-
-    private data class PlannedMember(
-        val id: String,
-        val speak: Boolean
-    )
-
-    private data class PlannedRounds(
-        val rounds: List<List<PlannedMember>>
-    )
-
-    private suspend fun planResponseOrder(
-        userText: String,
-        members: List<com.ai.assistance.operit.data.model.GroupMemberConfig>,
-        memberCardsById: Map<String, CharacterCard>
-    ): PlannedRounds? {
-        val service = getEnhancedAiService() ?: return null
-        val plannerService = runCatching {
-            service.getAIServiceForFunction(FunctionType.ROLE_RESPONSE_PLANNER)
-        }.getOrNull() ?: return null
-
-        val modelParameters = runCatching {
-            plannerServiceManager.getModelParametersForFunction(FunctionType.ROLE_RESPONSE_PLANNER)
-        }.getOrElse { emptyList<ModelParameter<*>>() }
-
-        val memberLines = members.mapNotNull { member ->
-            val card = memberCardsById[member.characterCardId] ?: return@mapNotNull null
-            "- id: ${member.characterCardId}, name: ${card.name}"
-        }.joinToString("\n")
-
-        val prompt = FunctionalPrompts.buildGroupRoleResponsePlannerPrompt(
-            memberLines = memberLines,
-            userText = userText,
-            useEnglish = false
-        )
-
-        val contentBuilder = StringBuilder()
-        runCatching {
-            val stream = plannerService.sendMessage(
-                context = context,
-                chatHistory = listOf(PromptTurn(kind = PromptTurnKind.USER, content = prompt)),
-                modelParameters = modelParameters,
-                enableThinking = false,
-                stream = false,
-                preserveThinkInHistory = false,
-                statsCategory = com.ai.assistance.operit.data.stats.TokenStatCategory.OTHER
-            )
-            stream.collect { chunk -> contentBuilder.append(chunk) }
-        }.onFailure {
-            AppLogger.e(TAG, "回答规划模型调用失败: ${it.message}", it)
-            return null
-        }
-
-        val rawContent = ChatUtils.removeThinkingContent(contentBuilder.toString()).trim()
-        return parsePlannedRounds(
-            rawContent = rawContent,
-            memberIds = members.map { it.characterCardId }.toSet(),
-            memberNameToId = memberCardsById.values.associate { it.name.trim() to it.id }
-        )
-    }
-
-    private fun parsePlannedRounds(
-        rawContent: String,
-        memberIds: Set<String>,
-        memberNameToId: Map<String, String>
-    ): PlannedRounds? {
-        if (rawContent.isBlank()) return null
-        val trimmed = rawContent.trim()
-        val jsonText = when {
-            trimmed.startsWith("{") && trimmed.endsWith("}") -> trimmed
-            trimmed.contains("{") && trimmed.contains("}") -> {
-                val start = trimmed.indexOf("{")
-                val end = trimmed.lastIndexOf("}")
-                if (start >= 0 && end > start) trimmed.substring(start, end + 1) else trimmed
-            }
-            else -> trimmed
-        }
-
-        fun resolveId(value: String?): String? {
-            val trimmedValue = value?.trim().orEmpty()
-            if (trimmedValue.isBlank()) return null
-            if (memberIds.contains(trimmedValue)) return trimmedValue
-            return memberNameToId[trimmedValue]
-        }
-
-        fun parseMemberFromJson(item: Any): PlannedMember? {
-            return when (item) {
-                is String -> {
-                    val id = resolveId(item) ?: return null
-                    PlannedMember(id, true)
-                }
-                is JSONObject -> {
-                    val id = resolveId(
-                        item.optString("id")
-                            .ifBlank { item.optString("memberId") }
-                            .ifBlank { item.optString("roleId") }
-                            .ifBlank { item.optString("name") }
-                    ) ?: return null
-                    val skip = item.optBoolean("skip", false)
-                    val speak = item.optBoolean("speak", !skip)
-                    PlannedMember(id, speak)
-                }
-                else -> null
-            }
-        }
-
-        return runCatching {
-            val obj = JSONObject(jsonText)
-
-            // 尝试解析新格式：{"rounds":[[...],[...]]}
-            val roundsArray = obj.optJSONArray("rounds")
-            if (roundsArray != null) {
-                val rounds = mutableListOf<List<PlannedMember>>()
-                for (i in 0 until roundsArray.length()) {
-                    val roundArray = roundsArray.optJSONArray(i) ?: continue
-                    val roundMembers = mutableListOf<PlannedMember>()
-                    val seen = mutableSetOf<String>()
-
-                    for (j in 0 until roundArray.length()) {
-                        val member = parseMemberFromJson(roundArray.get(j)) ?: continue
-                        if (seen.add(member.id)) {
-                            roundMembers.add(member)
-                        }
-                    }
-
-                    if (roundMembers.isNotEmpty()) {
-                        rounds.add(roundMembers)
-                    }
-                }
-
-                return@runCatching PlannedRounds(rounds)
-            }
-
-            // 兼容旧格式：{"order":[...]}
-            val orderArray = obj.optJSONArray("order")
-                ?: obj.optJSONArray("plan")
-                ?: obj.optJSONArray("members")
-
-            if (orderArray != null) {
-                val members = mutableListOf<PlannedMember>()
-                val seen = mutableSetOf<String>()
-
-                for (i in 0 until orderArray.length()) {
-                    val member = parseMemberFromJson(orderArray.get(i)) ?: continue
-                    if (seen.add(member.id)) {
-                        members.add(member)
-                    }
-                }
-
-                return@runCatching PlannedRounds(listOf(members))
-            }
-
-            null
-        }.getOrNull()
-    }
-
-    private suspend fun buildGroupParticipantNamesText(
-        members: List<com.ai.assistance.operit.data.model.GroupMemberConfig>,
-        memberCardsById: Map<String, CharacterCard>
-    ): String {
-        val useEnglish = LocaleUtils.usesEnglishPrompt(context)
-        val userName = displayPreferencesManager.globalUserName.first()?.trim().orEmpty()
-        val formattedUserName = if (userName.isNotBlank()) {
-            "$userName（用户）"
-        } else {
-            "用户（用户）"
-        }
-        val participantNames = members
-            .sortedBy { it.orderIndex }
-            .mapNotNull { member -> memberCardsById[member.characterCardId]?.name?.trim()?.takeIf { it.isNotBlank() } }
-            .distinct() + formattedUserName
-        return if (useEnglish) participantNames.joinToString(", ") else participantNames.joinToString("、")
-    }
-
-    private suspend fun buildBoundGroupParticipantNamesText(chatId: String): String? {
-        val groupId = chatHistoryDelegate.chatHistories.value
-            .firstOrNull { it.id == chatId }
-            ?.characterGroupId
-            ?.takeIf { it.isNotBlank() }
-            ?: return null
-        val group = characterGroupCardManager.getCharacterGroupCard(groupId) ?: return null
-        val memberCardsById = group.members
-            .associate { member ->
-                member.characterCardId to characterCardManager.getCharacterCard(member.characterCardId)
-            }
-        return buildGroupParticipantNamesText(
-            members = group.members,
-            memberCardsById = memberCardsById
-        )
     }
 
     private suspend fun awaitTurnComplete(
@@ -1932,9 +1360,7 @@ class MessageCoordinationDelegate(
         chatModelConfigIdOverride: String?,
         chatModelIndexOverride: Int?,
         memorySpaceIdOverride: String?,
-        roleCardIdOverride: String? = null,
-        isGroupOrchestrationTurn: Boolean = false,
-        groupParticipantNamesText: String? = null
+        roleCardIdOverride: String? = null
     ) {
         cancelPendingAutoContinuation(chatId, restoreIdleIfPendingState = false)
         messageProcessingDelegate.setSuppressIdleCompletedStateForChat(chatId, true)
@@ -1945,9 +1371,7 @@ class MessageCoordinationDelegate(
                 chatModelConfigIdOverride = chatModelConfigIdOverride,
                 chatModelIndexOverride = chatModelIndexOverride,
                 memorySpaceIdOverride = memorySpaceIdOverride,
-                roleCardIdOverride = roleCardIdOverride,
-                isGroupOrchestrationTurn = isGroupOrchestrationTurn,
-                groupParticipantNamesText = groupParticipantNamesText
+                roleCardIdOverride = roleCardIdOverride
             )
         pendingAutoContinuationByChatId[chatId] = request
         request.waitJob =
@@ -1981,9 +1405,7 @@ class MessageCoordinationDelegate(
                         chatIdOverride = chatId,
                         chatModelConfigIdOverride = request.chatModelConfigIdOverride,
                         chatModelIndexOverride = request.chatModelIndexOverride,
-                        memorySpaceIdOverride = request.memorySpaceIdOverride,
-                        isGroupOrchestrationTurn = request.isGroupOrchestrationTurn,
-                        groupParticipantNamesText = request.groupParticipantNamesText
+                        memorySpaceIdOverride = request.memorySpaceIdOverride
                     )
                     val started = messageProcessingDelegate.isChatLoading(chatId)
                     if (isSamePendingAutoContinuation(chatId, request)) {
@@ -2008,78 +1430,8 @@ class MessageCoordinationDelegate(
         AppLogger.d(TAG, "已排队自动续聊，等待当前回合完全结束: chatId=$chatId")
     }
 
-    private suspend fun maybeSummarizeAfterGroupRound(
-        chatId: String,
-        promptFunctionType: PromptFunctionType
-    ) {
-        val lastRoute = lastSendRoutes[chatId]
-        val lastModel = lastRouteModel(chatId, lastRoute)
-        val chatContextSettings =
-            resolveChatContextSettingsForRequest(lastModel?.first, chatId, lastModel?.second)
-        if (!chatContextSettings.enableSummary) return
-
-        val currentMessages = chatHistoryDelegate.getRuntimeChatHistory(chatId)
-        val currentTokens = tokenStatsDelegate.getLastCurrentWindowSize(chatId)
-        val maxTokens =
-            (chatContextSettings.effectiveContextLength * 1024)
-                .toLong()
-                .coerceIn(0L, Int.MAX_VALUE.toLong())
-                .toInt()
-        val shouldSummarize = AIMessageManager.shouldGenerateSummary(
-            messages = currentMessages,
-            currentTokens = currentTokens.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-            maxTokens = maxTokens,
-            tokenUsageThreshold = chatContextSettings.summaryTokenThreshold.toDouble(),
-            enableSummary = chatContextSettings.enableSummary,
-            enableSummaryByMessageCount = chatContextSettings.enableSummaryByMessageCount,
-            summaryMessageCountThreshold = chatContextSettings.summaryMessageCountThreshold
-        )
-        if (shouldSummarize) {
-            // 群组编排后的总结，标记为群聊模式
-            summarizeHistory(
-                autoContinue = false,
-                promptFunctionType = promptFunctionType,
-                chatIdOverride = chatId,
-                // The summary looks the chat's last model up itself, when it needs it.
-                isGroupChat = true
-            )
-        }
-    }
-
-    private suspend fun resolveGroupMultimodalCapabilities(
-        memberCards: Collection<CharacterCard>,
-    ): ModelMultimodalCapabilities {
-        functionalConfigManager.initializeIfNeeded()
-        modelConfigManager.initializeIfNeeded()
-        val defaultMapping =
-            functionalConfigManager.getConfigMappingForFunction(FunctionType.CHAT)
-        return memberCards
-            .map { roleCard ->
-                val (configIdOverride, modelIndexOverride) =
-                    resolveRoleCardChatModelOverrides(roleCard)
-                Pair(
-                    configIdOverride ?: defaultMapping.configId,
-                    modelIndexOverride ?: defaultMapping.modelIndex,
-                )
-            }
-            .distinct()
-            .mapNotNull { (configId, modelIndex) ->
-                runCatching {
-                    modelConfigManager
-                        .getModelConfigFlow(configId)
-                        .first()
-                        .multimodalCapabilitiesForModel(modelIndex)
-                }.onFailure { error ->
-                    AppLogger.w(
-                        TAG,
-                        "读取群聊成员多模态能力失败: configId=$configId, modelIndex=$modelIndex, error=${error.message}",
-                    )
-                }.getOrNull()
-            }
-            .unionMultimodalCapabilities()
-    }
-
-    private fun resolveRoleCardChatModelOverrides(roleCard: CharacterCard): Pair<String?, Int?> {
+    private fun resolveRoleCardChatModelOverrides(roleCardId: String): Pair<String?, Int?> {
+        val roleCard = runBlocking { characterCardManager.getCharacterCardFlow(roleCardId).first() }
         val bindingMode = CharacterCardChatModelBindingMode.normalize(roleCard.chatModelBindingMode)
         return if (
             bindingMode == CharacterCardChatModelBindingMode.FIXED_CONFIG &&
@@ -2089,11 +1441,6 @@ class MessageCoordinationDelegate(
         } else {
             Pair(null, null)
         }
-    }
-
-    private fun resolveRoleCardChatModelOverrides(roleCardId: String): Pair<String?, Int?> {
-        val roleCard = runBlocking { characterCardManager.getCharacterCardFlow(roleCardId).first() }
-        return resolveRoleCardChatModelOverrides(roleCard)
     }
 
     /**
@@ -2201,7 +1548,6 @@ class MessageCoordinationDelegate(
                 summarizeHistory(
                     autoContinue = false,
                     chatIdOverride = currentChatId,
-                    isGroupChat = isGroupChatSession(currentChatId),
                     onManualCommandStarted = onCommandStarted,
                 )
             if (success) {
@@ -2226,9 +1572,7 @@ class MessageCoordinationDelegate(
      */
     fun handleTokenLimitExceeded(
         chatId: String?,
-        roleCardId: String?,
-        isGroupOrchestrationTurn: Boolean,
-        groupParticipantNamesText: String?
+        roleCardId: String?
     ) {
         AppLogger.d(TAG, "接收到Token超限信号，开始执行总结并继续...")
         // The job takes the one summary slot only once it holds the summary (see summarizeHistory),
@@ -2242,9 +1586,6 @@ class MessageCoordinationDelegate(
                     autoContinue = true,
                     chatIdOverride = chatId,
                     roleCardIdOverride = roleCardId,
-                    isGroupChat = isGroupChatSession(chatId),
-                    isGroupOrchestrationTurn = isGroupOrchestrationTurn,
-                    groupParticipantNamesText = groupParticipantNamesText,
                     queueBehindOtherChat = true,
                 )
             } finally {
@@ -2555,7 +1896,6 @@ class MessageCoordinationDelegate(
         // Not a task run's own chat: it sends one turn and its held summary is dropped when the run ends.
         if (chatId.startsWith("orbit-task-")) return
         if (wholeSummaryRunning(chatId)) return
-        if (isGroupChatSession(chatId)) return
         // A summary the last turn started is still being written; it saves itself when done.
         if (turnSummaries[chatId]?.isActive == true) return
         val settings = lastSendRoutes[chatId].let {
@@ -2616,7 +1956,7 @@ class MessageCoordinationDelegate(
                 start = kotlinx.coroutines.CoroutineStart.LAZY,
             ) {
                 try {
-                    writeSummary(service, messages, chatId, autoContinue = false, isGroupChat = false, summaryConfig = summaryConfig)
+                    writeSummary(service, messages, chatId, autoContinue = false, summaryConfig = summaryConfig)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -2773,7 +2113,7 @@ class MessageCoordinationDelegate(
      * Later ones cover the turn's finished steps too and live in the turn only.
      */
     fun turnCompactor(chatId: String, turnStartTimestamp: Long): com.ai.assistance.operit.api.chat.compaction.TurnCompactor? =
-        if (isGroupChatSession(chatId)) null else InTurnCompactor(chatId, turnStartTimestamp)
+        InTurnCompactor(chatId, turnStartTimestamp)
 
     private inner class InTurnCompactor(
         private val chatId: String,
@@ -2814,7 +2154,7 @@ class MessageCoordinationDelegate(
             coroutineScope.launch(Dispatchers.Default) {
                 try {
                     if (settled || job != null || ended) return@launch
-                    if (isGroupChatSession(chatId) || wholeSummaryRunning(chatId)) return@launch
+                    if (wholeSummaryRunning(chatId)) return@launch
                     if (turnSummaries[chatId]?.isActive == true) return@launch
                     val messages = chatHistoryDelegate.getRuntimeChatHistoryUpTo(chatId, turnStart - 1)
                     if (messages.none { it.sender == "user" || it.sender == "ai" } || messages.last().sender == "summary") {
@@ -3074,7 +2414,6 @@ class MessageCoordinationDelegate(
                             enhancedAiService = service,
                             messages = messages,
                             autoContinue = false,
-                            isGroupChat = false,
                             summaryConfig = readSummaryConfig(chatId),
                             chatId = chatId,
                         )?.content
@@ -3165,7 +2504,7 @@ class MessageCoordinationDelegate(
                         }
                         when {
                             reused == null || earlier == null ->
-                                writeSummary(service, messages, chatId, autoContinue = false, isGroupChat = false, summaryConfig = summaryConfig)
+                                writeSummary(service, messages, chatId, autoContinue = false, summaryConfig = summaryConfig)
                             reused.coveredCount == messages.size -> earlier
                             // Only the messages after the earlier summary are summarized, on top of it.
                             // It covers up to coveredCount; insertAt is only where it was to be saved.
@@ -3174,7 +2513,7 @@ class MessageCoordinationDelegate(
                                 messages = messages.subList(0, reused.coveredCount) + earlier +
                                     messages.subList(reused.coveredCount, messages.size),
                                 autoContinue = false,
-                                isGroupChat = false,
+                                isGroupChat = isOldGroupChat(chatId),
                                 summaryConfig = summaryConfig,
                                 chatId = chatId,
                             )
@@ -3250,24 +2589,22 @@ class MessageCoordinationDelegate(
         messages: List<ChatMessage>,
         chatId: String,
         autoContinue: Boolean,
-        isGroupChat: Boolean,
         summaryConfig: ConversationSummaryConfig,
     ): ChatMessage? = AIMessageManager.summarizeMemory(
         enhancedAiService = service,
         messages = messages,
         autoContinue = autoContinue,
-        isGroupChat = isGroupChat,
+        isGroupChat = isOldGroupChat(chatId),
         summaryConfig = summaryConfig,
         chatId = chatId,
-        cachedGenerator = cachedSummaryGenerator(chatId, messages, isGroupChat),
+        cachedGenerator = cachedSummaryGenerator(chatId, messages),
     )
 
     private suspend fun cachedSummaryGenerator(
         chatId: String,
         messages: List<ChatMessage>,
-        isGroupChat: Boolean,
     ): (suspend (ConversationSummaryConfig) -> String?)? {
-        if (isGroupChat || com.ai.assistance.operit.core.chat.hooks.SummaryHookRegistry.hasHooks()) return null
+        if (isOldGroupChat(chatId) || com.ai.assistance.operit.core.chat.hooks.SummaryHookRegistry.hasHooks()) return null
         val snapshot = com.ai.assistance.operit.api.chat.compaction.CompactionSnapshots.forConversation(chatId, messages)
             ?: return null
         val chatService = EnhancedAIService.getChatInstance(context, chatId)
@@ -3333,10 +2670,6 @@ class MessageCoordinationDelegate(
             try {
                 val service = checkNotNull(getEnhancedAiService()) { context.getString(R.string.chat_ai_service_unavailable_summarize) }
 
-                // 检查是否是群聊
-                val currentChat = chatHistoryDelegate.chatHistories.value.firstOrNull { it.id == originalChatId }
-                val isGroupChat = currentChat?.characterGroupId != null
-
                 val summaryConfig = readSummaryConfig(originalChatId)
                 val heldMessage = heldSummary?.let { awaitHeldSummary(it) }
                 if (heldMessage != null) AppLogger.d(TAG, "Swapped in the summary written in the background: chatId=$originalChatId")
@@ -3345,7 +2678,6 @@ class MessageCoordinationDelegate(
                     messages = snapshotMessages,
                     chatId = originalChatId,
                     autoContinue = false,
-                    isGroupChat = isGroupChat,
                     summaryConfig = summaryConfig,
                 ) ?: error(context.getString(R.string.chat_summarize_failed_no_valid_summary))
 
@@ -3456,9 +2788,6 @@ class MessageCoordinationDelegate(
         chatModelIndexOverride: Int? = null,
         memorySpaceIdOverride: String? = null,
         roleCardIdOverride: String? = null,
-        isGroupChat: Boolean = false,
-        isGroupOrchestrationTurn: Boolean = false,
-        groupParticipantNamesText: String? = null,
         /**
          * A turn stopped for this summary: when another chat is being summarized it waits its turn
          * instead of being dropped, and becomes the job a cancel of this chat stops.
@@ -3556,7 +2885,6 @@ class MessageCoordinationDelegate(
                 ?: lastRoute?.memorySpaceId
                 // A role card that cannot be read now leaves the memory as it is; the summary goes on.
                 ?: roleCardIdOverride?.let { runCatching { resolveRoleCardMemoryProfileOverride(it) }.getOrNull() }
-        val effectiveIsGroupChat = isGroupChat || isGroupChatSession(currentChatId)
 
         var summarySuccess = false
         var commandSummarySaved = false
@@ -3576,7 +2904,7 @@ class MessageCoordinationDelegate(
                 return false
             }
             // The command can use the same background summary as a send, with its original anchors.
-            val useHeldSummary = onManualCommandStarted != null && !effectiveIsGroupChat
+            val useHeldSummary = onManualCommandStarted != null
             if (!useHeldSummary) discardHeldSummary(currentChatId)
 
             val currentMessages =
@@ -3631,7 +2959,6 @@ class MessageCoordinationDelegate(
                     messages = currentMessages,
                     chatId = currentChatId,
                     autoContinue = autoContinue,
-                    isGroupChat = effectiveIsGroupChat,
                     summaryConfig = summaryConfig,
                 )
             }
@@ -3657,8 +2984,6 @@ class MessageCoordinationDelegate(
                 refreshStableContextWindow(
                     chatId = currentChatId,
                     roleCardId = roleCardIdOverride,
-                    groupOrchestrationMode = isGroupOrchestrationTurn,
-                    groupParticipantNamesText = groupParticipantNamesText,
                     chatModelConfigIdOverride = chatModelConfigIdOverride,
                     chatModelIndexOverride = chatModelIndexOverride,
                     memorySpaceIdOverride = effectiveMemorySpaceIdOverride
@@ -3710,9 +3035,7 @@ class MessageCoordinationDelegate(
                                 chatModelConfigIdOverride = continuationModelConfigIdOverride,
                                 chatModelIndexOverride = continuationModelIndexOverride,
                                 memorySpaceIdOverride = effectiveMemorySpaceIdOverride,
-                                roleCardIdOverride = roleCardIdOverride,
-                                isGroupOrchestrationTurn = isGroupOrchestrationTurn,
-                                groupParticipantNamesText = groupParticipantNamesText
+                                roleCardIdOverride = roleCardIdOverride
                             )
                         } else {
                             messageProcessingDelegate.setSuppressIdleCompletedStateForChat(currentChatId, false)
@@ -3725,9 +3048,7 @@ class MessageCoordinationDelegate(
                                 chatIdOverride = currentChatId,
                                 chatModelConfigIdOverride = continuationModelConfigIdOverride,
                                 chatModelIndexOverride = continuationModelIndexOverride,
-                                memorySpaceIdOverride = effectiveMemorySpaceIdOverride,
-                                isGroupOrchestrationTurn = isGroupOrchestrationTurn,
-                                groupParticipantNamesText = groupParticipantNamesText
+                                memorySpaceIdOverride = effectiveMemorySpaceIdOverride
                             )
                             if (!messageProcessingDelegate.isChatLoading(currentChatId)) {
                                 AppLogger.w(TAG, "自动续聊未能启动，恢复Idle: chatId=$currentChatId")

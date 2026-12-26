@@ -1921,260 +1921,19 @@
     "categoryFooter": ""
   },
   {
-    "categoryName": "工作流工具",
-    "categoryHeader": "",
-    "tools": [
-      {
-        "name": "get_all_workflows",
-        "description": "获取所有工作流列表。",
-        "parameters": "",
-        "parametersStructured": [],
-        "details": "",
-        "notes": ""
-      },
-      {
-        "name": "create_workflow",
-        "description": "创建工作流。",
-        "parameters": "",
-        "parametersStructured": [
-          {
-            "name": "name",
-            "type": "string",
-            "description": "工作流名称",
-            "required": true,
-            "default": null
-          },
-          {
-            "name": "description",
-            "type": "string",
-            "description": "可选",
-            "required": false,
-            "default": null
-          },
-          {
-            "name": "nodes",
-            "type": "string",
-            "description": "可选，节点 JSON 数组字符串",
-            "required": false,
-            "default": null
-          },
-          {
-            "name": "connections",
-            "type": "string",
-            "description": "可选，连线 JSON 数组字符串",
-            "required": false,
-            "default": null
-          },
-          {
-            "name": "enabled",
-            "type": "boolean",
-            "description": "可选",
-            "required": false,
-            "default": "true"
-          }
-        ],
-        "details": "",
-        "notes": ""
-      },
-      {
-        "name": "get_workflow",
-        "description": "获取工作流详情。",
-        "parameters": "",
-        "parametersStructured": [
-          {
-            "name": "workflow_id",
-            "type": "string",
-            "description": "工作流 ID",
-            "required": true,
-            "default": null
-          }
-        ],
-        "details": "",
-        "notes": ""
-      },
-      {
-        "name": "update_workflow",
-        "description": "更新工作流。",
-        "parameters": "",
-        "parametersStructured": [
-          {
-            "name": "workflow_id",
-            "type": "string",
-            "description": "工作流 ID",
-            "required": true,
-            "default": null
-          },
-          {
-            "name": "name",
-            "type": "string",
-            "description": "可选",
-            "required": false,
-            "default": null
-          },
-          {
-            "name": "description",
-            "type": "string",
-            "description": "可选",
-            "required": false,
-            "default": null
-          },
-          {
-            "name": "nodes",
-            "type": "string",
-            "description": "可选，节点 JSON 数组字符串",
-            "required": false,
-            "default": null
-          },
-          {
-            "name": "connections",
-            "type": "string",
-            "description": "可选，连线 JSON 数组字符串",
-            "required": false,
-            "default": null
-          },
-          {
-            "name": "enabled",
-            "type": "boolean",
-            "description": "可选",
-            "required": false,
-            "default": null
-          }
-        ],
-        "details": "",
-        "notes": ""
-      },
-      {
-        "name": "patch_workflow",
-        "description": "差异更新工作流。",
-        "parameters": "",
-        "parametersStructured": [
-          {
-            "name": "workflow_id",
-            "type": "string",
-            "description": "工作流 ID",
-            "required": true,
-            "default": null
-          },
-          {
-            "name": "name",
-            "type": "string",
-            "description": "可选",
-            "required": false,
-            "default": null
-          },
-          {
-            "name": "description",
-            "type": "string",
-            "description": "可选",
-            "required": false,
-            "default": null
-          },
-          {
-            "name": "enabled",
-            "type": "boolean",
-            "description": "可选",
-            "required": false,
-            "default": null
-          },
-          {
-            "name": "node_patches",
-            "type": "string",
-            "description": "可选，节点 patch JSON 数组字符串",
-            "required": false,
-            "default": null
-          },
-          {
-            "name": "connection_patches",
-            "type": "string",
-            "description": "可选，连线 patch JSON 数组字符串",
-            "required": false,
-            "default": null
-          }
-        ],
-        "details": "",
-        "notes": ""
-      },
-      {
-        "name": "enable_workflow",
-        "description": "启用工作流。",
-        "parameters": "",
-        "parametersStructured": [
-          {
-            "name": "workflow_id",
-            "type": "string",
-            "description": "工作流 ID",
-            "required": true,
-            "default": null
-          }
-        ],
-        "details": "",
-        "notes": ""
-      },
-      {
-        "name": "disable_workflow",
-        "description": "禁用工作流。",
-        "parameters": "",
-        "parametersStructured": [
-          {
-            "name": "workflow_id",
-            "type": "string",
-            "description": "工作流 ID",
-            "required": true,
-            "default": null
-          }
-        ],
-        "details": "",
-        "notes": ""
-      },
-      {
-        "name": "delete_workflow",
-        "description": "删除工作流。",
-        "parameters": "",
-        "parametersStructured": [
-          {
-            "name": "workflow_id",
-            "type": "string",
-            "description": "工作流 ID",
-            "required": true,
-            "default": null
-          }
-        ],
-        "details": "",
-        "notes": ""
-      },
-      {
-        "name": "trigger_workflow",
-        "description": "触发工作流执行。",
-        "parameters": "",
-        "parametersStructured": [
-          {
-            "name": "workflow_id",
-            "type": "string",
-            "description": "工作流 ID",
-            "required": true,
-            "default": null
-          }
-        ],
-        "details": "",
-        "notes": ""
-      }
-    ],
-    "categoryFooter": ""
-  },
-  {
     "categoryName": "对话工具",
     "categoryHeader": "",
     "tools": [
       {
         "name": "start_chat_service",
-        "description": "启动对话服务（悬浮窗）。",
+        "description": "打开语音助手、语音球、结果展示或屏幕识字。",
         "parameters": "",
         "parametersStructured": [
           {
             "name": "initial_mode",
             "type": "string",
-            "description": "指定要打开的模式：VOICE_BALL、FULLSCREEN（语音助手）、RESULT_DISPLAY 或 SCREEN_OCR。聊天悬浮窗与聊天悬浮球已暂时停用。",
-            "required": false,
+            "description": "指定要打开的模式：FULLSCREEN（语音助手）、VOICE_BALL（语音球）、RESULT_DISPLAY（结果展示）或 SCREEN_OCR（屏幕识字）",
+            "required": true,
             "default": null
           },
           {
@@ -2211,7 +1970,7 @@
       },
       {
         "name": "stop_chat_service",
-        "description": "停止对话服务（悬浮窗）。",
+        "description": "关闭语音助手、语音球等窗口。",
         "parameters": "",
         "parametersStructured": [],
         "details": "",

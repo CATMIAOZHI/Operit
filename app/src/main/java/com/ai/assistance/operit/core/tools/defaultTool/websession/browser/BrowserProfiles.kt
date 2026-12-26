@@ -225,6 +225,7 @@ internal object BrowserProfiles {
             BrowserEngines.current?.let { engine ->
                 runCatching { engine.deleteProfile(name) }
                     .onFailure { AppLogger.w(TAG, "The Orbit's browser data could not be removed: ${it.message}") }
+                BrowserExtensions.forget(context, name)
             }
             if (webViewSupportsProfiles()) deletePending(prefs, setOf(name))
         }

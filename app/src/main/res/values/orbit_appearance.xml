@@ -55,6 +55,8 @@
     <string name="orbit_phone_battery_note">允许应用不受电池优化限制，帮助后台任务持续运行</string>
     <string name="orbit_phone_alarm">准点唤醒</string>
     <string name="orbit_phone_alarm_note">手机锁屏休眠时，定时任务也能按时开始。关闭电池优化后通常会自动允许</string>
+    <string name="orbit_phone_files">手机文件</string>
+    <string name="orbit_phone_files_note">读取和保存手机里的文件，例如下载的文档和照片</string>
     <string name="orbit_phone_keep_alive">后台保活</string>
     <string name="orbit_phone_keep_alive_note">启用 Orbit 的前台服务，维持后台任务运行</string>
     <string name="orbit_phone_checking">检查中</string>

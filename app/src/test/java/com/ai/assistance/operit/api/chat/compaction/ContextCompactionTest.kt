@@ -6,6 +6,7 @@ import com.ai.assistance.operit.data.model.ChatMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -55,6 +56,44 @@ class ContextCompactionTest {
         assertTrue(shrunk.isNotEmpty())
         assertEquals(transcript.last().first, shrunk.last().first)
         assertTrue(shrunk.sumOf { ContextCompaction.estimateTokens(it.second) } <= 1_000 || shrunk.size == 1)
+    }
+
+    @Test
+    fun shrinkingLeavesOutTheOldestThinkingFirst() {
+        val transcript = (1..4).flatMap {
+            listOf("user" to "question $it", "assistant" to "#$it: <think>idea $it ${"b".repeat(10_000)}</think>answer $it")
+        }
+        val tries = ContextCompaction.shorterTranscripts(transcript).toList()
+        val half = tries.first().joinToString("\n") { it.second }
+        (1..4).forEach { assertTrue(half.contains("question $it")); assertTrue(half.contains("answer $it")) }
+        assertFalse(half.contains("idea 1"))
+        assertTrue(half.contains("idea 4"))
+        assertEquals(transcript.map { (role, text) -> role to text.replace(Regex("<think>.*</think>"), "") }, tries[1])
+    }
+
+    @Test
+    fun aRejectedTranscriptIsNeverSentAgainUnchanged() {
+        // All the thinking is in one reply: leaving out half of it leaves out all of it.
+        val transcript = List(20) { "user" to "question $it ${"q".repeat(3_000)}" } +
+            ("assistant" to "<think>${"b".repeat(60_000)}</think>answer")
+        val tries = listOf(transcript) + ContextCompaction.shorterTranscripts(transcript)
+        assertEquals(tries.distinct(), tries)
+        assertEquals("answer", tries[1].last().second)
+    }
+
+    @Test
+    fun aToolCallInThinkingBecomesText() {
+        val call = "<tool_a1 name=\"terminal\"><param name=\"command\">ls</param></tool_a1>"
+        val text = ContextCompaction.withToolsInThinkingAsText("#1: <think>maybe $call?</think>Running it. $call")
+        assertEquals("#1: <think>maybe ${call.replace("<tool", "&lt;tool").replace("</tool", "&lt;/tool")}?</think>Running it. $call", text)
+        // Without a call in the thinking the reply is not copied, whatever it holds outside.
+        val plain = "<think>plan</think>Running it. $call"
+        assertSame(plain, ContextCompaction.withToolsInThinkingAsText(plain))
+    }
+
+    @Test
+    fun withoutThinkingEachRetryTakesAShareOfTheFirstSize() {
+        assertEquals(listOf(8_500, 7_000, 5_000, 3_500), ContextCompaction.shrinkTargets(10_000, 10_000))
     }
 
     @Test

@@ -46,12 +46,10 @@ import com.ai.assistance.operit.data.preferences.ExternalHttpApiPreferences
 import com.ai.assistance.operit.integrations.http.ExternalChatHttpServer
 import com.ai.assistance.operit.integrations.http.ExternalChatHttpState
 import com.ai.assistance.operit.services.FloatingChatService
-import com.ai.assistance.operit.services.UIDebuggerService
 import com.ai.assistance.operit.data.preferences.DisplayPreferencesManager
 import com.ai.assistance.operit.data.preferences.WakeWordPreferences
-import com.ai.assistance.operit.data.repository.WorkflowRepository
 import com.ai.assistance.operit.ui.main.MainActivity
-import com.ai.assistance.operit.util.WaifuMessageProcessor
+import com.ai.assistance.operit.util.ReplyPlainText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -407,9 +405,9 @@ class AIForegroundService : Service() {
                     return
                 }
                 val cleanedReplyContent = when (orbitSaid) {
-                    null -> WaifuMessageProcessor.cleanContentForWaifu(rawReplyContent)
+                    null -> ReplyPlainText.clean(rawReplyContent)
                     CARD_ONLY -> ""
-                    else -> WaifuMessageProcessor.cleanContentForWaifu(orbitSaid)
+                    else -> ReplyPlainText.clean(orbitSaid)
                 }
                 var notificationDefaults = NotificationCompat.DEFAULT_LIGHTS
                 if (enableReplyNotificationSound) {
@@ -925,7 +923,6 @@ class AIForegroundService : Service() {
     private val wakePrefs by lazy { WakeWordPreferences(applicationContext) }
     @Volatile
     private var wakeSpeechProvider: SpeechService? = null
-    private val workflowRepository by lazy { WorkflowRepository(applicationContext) }
     private val externalHttpPreferences by lazy { ExternalHttpApiPreferences.getInstance(applicationContext) }
 
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
@@ -989,7 +986,6 @@ class AIForegroundService : Service() {
     @Volatile
     private var wakeStopInProgress: Boolean = false
 
-    private var lastSpeechWorkflowCheckAtMs: Long = 0L
 
     private fun ensureWakeSpeechProvider(): SpeechService {
         val existing = wakeSpeechProvider
@@ -1485,13 +1481,9 @@ class AIForegroundService : Service() {
             preferences.setEnabled(enabled)
             val settings = preferences.settings.value
             if (enabled && settings.isReady && android.provider.Settings.canDrawOverlays(this) &&
-                (settings.overlay || (preferences.usePetEntry.value &&
-                    com.ai.assistance.operit.pet.FloatingPetEntry.mode.value == com.ai.assistance.operit.pet.FloatingPetEntryMode.PET_DISABLED))) {
+                settings.overlay) {
                 try {
                     // Run directly in the notification action, while its background-start exemption applies.
-                    if (!settings.overlay) {
-                        com.ai.assistance.operit.pet.FloatingPetEntry.mode.value = com.ai.assistance.operit.pet.FloatingPetEntryMode.PET
-                    }
                     androidx.core.content.ContextCompat.startForegroundService(
                         this, Intent(this, com.ai.assistance.operit.pet.PetCompanionService::class.java),
                     )
@@ -1518,12 +1510,6 @@ class AIForegroundService : Service() {
                 stopService(Intent(this, FloatingChatService::class.java))
             } catch (e: Exception) {
                 AppLogger.e(TAG, "退出时停止 FloatingChatService 失败: ${e.message}", e)
-            }
-
-            try {
-                stopService(Intent(this, UIDebuggerService::class.java))
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "退出时停止 UIDebuggerService 失败: ${e.message}", e)
             }
 
             stopExternalHttpServer(lastError = null)
@@ -2112,17 +2098,6 @@ class AIForegroundService : Service() {
                         } else {
                             return@collectLatest
                         }
-                    }
-
-                    try {
-                        val now = System.currentTimeMillis()
-                        val shouldCheckWorkflows = result.isFinal || now - lastSpeechWorkflowCheckAtMs >= 350L
-                        if (shouldCheckWorkflows) {
-                            lastSpeechWorkflowCheckAtMs = now
-                            workflowRepository.triggerWorkflowsBySpeechEvent(text = text, isFinal = result.isFinal)
-                        }
-                    } catch (e: Exception) {
-                        AppLogger.e(TAG, "Speech trigger processing failed: ${e.message}", e)
                     }
 
                     if (matchWakePhrase(text, currentWakePhrase, wakePhraseRegexEnabled)) {

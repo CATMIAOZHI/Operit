@@ -48,6 +48,7 @@ import com.ai.assistance.operit.ui.main.navigation.screenKeysAliveOnStack
 import com.ai.assistance.operit.ui.main.navigation.NavigationEntrySpec
 import com.ai.assistance.operit.ui.main.navigation.NavigationSurface
 import com.ai.assistance.operit.ui.main.navigation.RouteEntrySource
+import com.ai.assistance.operit.ui.main.navigation.runNavigationEntryAction
 import com.ai.assistance.operit.ui.main.navigation.LocalRouteBackGuardRegistry
 import com.ai.assistance.operit.ui.main.navigation.RouteBackGuardRegistry
 import com.ai.assistance.operit.ui.main.navigation.RouteEntry
@@ -124,7 +125,6 @@ private class AppContentInputs(
     val navigationTransitionSource: NavigationTransitionSource,
     val onScreenChange: (Screen) -> Unit,
     val onToggleSidebar: () -> Unit,
-    val navigateToTokenConfig: () -> Unit,
     val canGoBack: Boolean,
     val onGoBack: () -> Unit,
     val isNavigatingBack: Boolean,
@@ -280,13 +280,7 @@ fun OperitApp(
     // 当currentScreen改变时，检查是否需要清空TopBarActions
     // 这是为了解决从有action的屏幕导航到无action的屏幕时，action残留的问题
     LaunchedEffect(currentScreen) {
-        // The Orbit page hosts the chat screen too, which sets its own actions.
-        if (
-            currentScreen !is Screen.Orbit &&
-                currentScreen !is Screen.TokenConfig
-        ) {
-            topBarActions = {}
-        }
+        topBarActions = {}
         topBarTitleContent = null
     }
 
@@ -364,31 +358,8 @@ fun OperitApp(
     }
 
     fun navigateToNavigationEntry(entry: NavigationEntrySpec) {
-        val action = entry.action
-        if (action != null) {
-            val ownerPackageName = entry.ownerPackageName ?: return
-            scope.launch(Dispatchers.IO) {
-                packageManager.runToolPkgNavigationEntryAction(
-                    containerPackageName = ownerPackageName,
-                    entryId = entry.entryId,
-                    functionName = action.functionName,
-                    inlineFunctionSource = action.functionSource,
-                    eventPayload =
-                        mapOf(
-                            "entryId" to entry.entryId,
-                            "routeId" to entry.routeId,
-                            "surface" to entry.surface.name.lowercase(),
-                            "title" to entry.title,
-                            "description" to entry.description
-                        )
-                ).onFailure { error ->
-                    AppLogger.e(
-                        TAG,
-                        "ToolPkg navigation action failed: entryId=${entry.entryId}, package=$ownerPackageName",
-                        error
-                    )
-                }
-            }
+        if (entry.action != null) {
+            scope.launch(Dispatchers.IO) { packageManager.runNavigationEntryAction(entry) }
             return
         }
         if (currentRouteEntry.routeId == entry.routeId && currentRouteEntry.args == entry.routeArgs) {
@@ -403,11 +374,6 @@ fun OperitApp(
                 source = RouteEntrySource.DRAWER
             )
         )
-    }
-
-    // Function to navigate to TokenConfig, treated as sub-navigation.
-    fun navigateToTokenConfig() {
-        navigateTo(Screen.TokenConfig)
     }
 
     BackHandler(
@@ -461,9 +427,6 @@ fun OperitApp(
         NavItem.AssistantConfig,
         NavItem.Packages,
         NavItem.MemoryBase,
-        NavItem.Toolbox,
-        NavItem.ShizukuCommands,
-        NavItem.Workflow,
         NavItem.Settings,
         NavItem.Help,
         NavItem.About
@@ -528,7 +491,6 @@ fun OperitApp(
                 navigationTransitionSource = inputs.navigationTransitionSource,
                 onScreenChange = inputs.onScreenChange,
                 onToggleSidebar = inputs.onToggleSidebar,
-                navigateToTokenConfig = inputs.navigateToTokenConfig,
                 canGoBack = inputs.canGoBack,
                 onGoBack = inputs.onGoBack,
                 isNavigatingBack = inputs.isNavigatingBack,
@@ -558,7 +520,6 @@ fun OperitApp(
                 if (!inOrbit) isTabletSidebarExpanded = !isTabletSidebarExpanded
                 else if (orbitHomeCount > 0) orbitSidebarOpen = !orbitSidebarOpen
             },
-            navigateToTokenConfig = ::navigateToTokenConfig,
             canGoBack = canGoBack,
             onGoBack = ::requestGoBack,
             isNavigatingBack = isNavigatingBack,

@@ -13,6 +13,8 @@ import com.ai.assistance.operit.data.preferences.OrbitProfile
 import com.ai.assistance.operit.data.repository.ChatHistoryManager
 import com.ai.assistance.operit.ui.features.chat.components.OrbitSpeech
 import com.ai.assistance.operit.ui.features.chat.components.collaborationDisplayMessages
+import com.ai.assistance.operit.ui.features.chat.components.part.PersistedToolExecution
+import com.ai.assistance.operit.ui.features.chat.components.part.collaborationCallAgentId
 import com.ai.assistance.operit.ui.features.chat.components.part.parsePersistedToolExecutions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -73,6 +75,9 @@ internal object OrbitSubagents {
      * while the turn was the latest, and — as the activity list counts them — any agent of the
      * chat's tree whose latest work was asked for during the turn (a follow-up between siblings).
      * Only those last, while running, keep the turn going on; see [OrbitSubagentRecord.workingHere].
+     *
+     * A subagent's round (as [OrbitRounds.now] last read it) owns the agents it started or handed
+     * more work to in the same way; those still running keep only the latest round going on.
      */
     suspend fun of(context: Context, process: OrbitProcess, messages: List<ChatMessage>, cache: Cache): List<OrbitSubagentRecord> =
         withContext(Dispatchers.IO) {
@@ -82,6 +87,7 @@ internal object OrbitSubagents {
                 is OrbitProcess.LiveTurn -> process.chatId
                 is OrbitProcess.TaskRun -> process.chatId
                 is OrbitProcess.Subagent -> process.chatId
+                is OrbitProcess.Round -> process.chatId
                 is OrbitProcess.Learning -> return@withContext emptyList()
             }
             val manager = ChatHistoryManager.getInstance(context)
@@ -95,18 +101,16 @@ internal object OrbitSubagents {
             // Asked for during this turn; for v1 tasks, which keep no request time, when they began.
             fun askedHere(run: SubagentRunEntity) =
                 (collaboration.workSince(run.childChatId) ?: run.startedAt ?: run.createdAt) in window
-            fun workingHere(run: SubagentRunEntity) = run.status in LIVE && askedHere(run)
-            val executions = messages.asSequence().filter { it.sender == "ai" }
-                .flatMap { parsePersistedToolExecutions(it.content).values }.toList()
-            val calls = executions.mapNotNull { it.callId?.takeIf(String::isNotBlank) }.toSet()
-            // A follow-up names the chat it reached, which may sit deeper in the tree.
-            val reached = executions.asSequence()
-                .filter { it.success && it.toolName == "followup_task" }
-                .mapNotNull { com.ai.assistance.operit.ui.features.chat.components.part.collaborationCallAgentId(it.resultText) }
-                .toSet()
+            // Under a subagent, work counts as asked for when the main agent did, before the round began.
+            fun workingHere(run: SubagentRunEntity) = run.status in LIVE &&
+                (if (process is OrbitProcess.Round) window.last == Long.MAX_VALUE else askedHere(run))
+            val sent = messages.filter { it.sender == "ai" }.map(cache::sent)
+            val calls = sent.flatMapTo(HashSet()) { it.calls }
+            val reached = sent.flatMapTo(LinkedHashSet()) { it.reached }
             val byChat = runs.associateBy { it.childChatId }
             val owned = LinkedHashMap<String, SubagentRunEntity>()
-            runs.filter { it.parentToolCallId in calls }.forEach { owned[it.childChatId] = it }
+            runs.filter { it.parentToolCallId in calls || (process is OrbitProcess.Round && it.createdAt in window) }
+                .forEach { owned[it.childChatId] = it }
             reached.filterNot { it in owned }.forEach { chat ->
                 (byChat[chat] ?: dao.getSummaryByChildChatId(chat)?.takeIf(::isWorker))?.let { owned[chat] = it }
             }
@@ -120,6 +124,18 @@ internal object OrbitSubagents {
             (owned.values + nested).sortedBy { it.createdAt }
                 .map { run -> cache.record(manager, run).copy(workingHere = workingHere(run)) }
         }
+
+    /**
+     * The chat of the agent [call] set to work again, which may sit deeper in the tree: a follow-up
+     * always does, a message only when it found the agent done.
+     */
+    internal fun wokenBy(call: PersistedToolExecution): String? {
+        val woke = call.success && (call.toolName == "followup_task" ||
+            (call.toolName == "send_message" && startedDelivery.containsMatchIn(call.resultText)))
+        return if (woke) collaborationCallAgentId(call.resultText) else null
+    }
+
+    private val startedDelivery = Regex("\"delivery\"\\s*:\\s*\"started\"")
 
     /**
      * The time a chat turn holds: from its first row until the next listed turn began, the way the
@@ -140,6 +156,7 @@ internal object OrbitSubagents {
             is OrbitProcess.ChatTurn -> Triple(
                 process.chatId, process.timestamps.minOrNull() ?: process.time, process.timestamps.maxOrNull() ?: process.time,
             )
+            is OrbitProcess.Round -> return process.since..(process.until?.minus(1) ?: Long.MAX_VALUE)
             else -> return null
         }
         val next = (process as? OrbitProcess.ChatTurn)?.nextTurnAt ?: messageDao.getNextTypedUserTimestamp(chatId, last)
@@ -227,6 +244,19 @@ internal object OrbitSubagents {
         )
 
         private val entries = mutableMapOf<String, Entry>()
+
+        /** A reply's calls, by their IDs, and the chats of the agents they set to work again. */
+        internal class Sent(val hash: Int, val calls: List<String>, val reached: List<String>)
+
+        private val sent = HashMap<Long, Sent>()
+
+        /** What [reply] says of agents; one read again unchanged is not taken apart again. */
+        internal fun sent(reply: ChatMessage): Sent {
+            val hash = reply.content.hashCode()
+            return sent[reply.timestamp]?.takeIf { it.hash == hash } ?: parsePersistedToolExecutions(reply.content).values.let { calls ->
+                Sent(hash, calls.mapNotNull { it.callId?.takeIf(String::isNotBlank) }, calls.mapNotNull(::wokenBy))
+            }.also { sent[reply.timestamp] = it }
+        }
 
         suspend fun record(manager: ChatHistoryManager, run: SubagentRunEntity): OrbitSubagentRecord {
             val old = entries[run.id]
@@ -567,15 +597,8 @@ internal object OrbitSubagents {
             return ""
         }
 
-        /** The start of a text as one line of plain words. */
-        private fun oneLine(text: String): String =
-            OrbitWork.plainText(text.take(LINE_SOURCE)).replace(spaces, " ").trim().take(ROW_LENGTH)
-
         private companion object {
             const val LAST_MESSAGES = 3
-            /** More than a wide row shows. */
-            const val ROW_LENGTH = 200
-            val spaces = Regex("\\s+")
         }
     }
 
@@ -596,6 +619,13 @@ internal object OrbitSubagents {
         }
 
     private const val MAX_DEPTH = 6
+
+    /** The start of a text as one line of plain words, longer than a wide row shows. */
+    internal fun oneLine(text: String): String =
+        OrbitWork.plainText(text.take(LINE_SOURCE)).replace(spaces, " ").trim().take(ROW_LENGTH)
+
+    private const val ROW_LENGTH = 200
+    private val spaces = Regex("\\s+")
 
     /** The words of an agent message (a task handed over) without its envelope. */
     fun payload(content: String): String =

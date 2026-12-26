@@ -210,6 +210,8 @@ private fun toast(context: android.content.Context, messageRes: Int) {
 fun OrbitScreen(
     hasBackgroundImage: Boolean,
     onOpenMemory: () -> Unit,
+    /** The app's own settings, asked for from the app icon while no Orbit is running. */
+    onOpenAppSettings: () -> Unit,
     chatContent: @Composable (chatId: String, links: OrbitChatLinks, header: @Composable () -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
@@ -221,7 +223,7 @@ fun OrbitScreen(
     loadedSettings.activeOrbitId?.let { androidx.compose.runtime.key(it) { OrbitRestoresPreviousChat(it) } }
     // With the app lock on, nothing of Orbit draws until the system check is passed.
     OrbitAppLockGate(enabled = loadedSettings.appLock, orbit = loadedSettings.active) {
-        OrbitScreenContent(loadedSettings, hasBackgroundImage, chatContent)
+        OrbitScreenContent(loadedSettings, hasBackgroundImage, onOpenAppSettings, chatContent)
     }
 }
 
@@ -303,6 +305,7 @@ private fun LetGoOfShareWithoutOrbit() {
 private fun OrbitScreenContent(
     loadedSettings: OrbitSettings,
     hasBackgroundImage: Boolean,
+    onOpenAppSettings: () -> Unit,
     chatContent: @Composable (chatId: String, links: OrbitChatLinks, header: @Composable () -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
@@ -315,14 +318,29 @@ private fun OrbitScreenContent(
     val widgetLaunch = LocalOrbitWidgetLaunch.current
     val consumeWidget = LocalConsumeOrbitWidget.current
     var showRoleCards by rememberSaveable { mutableStateOf(false) }
+    // A setup the app was closed in the middle of is undone first, then the setup page runs again.
+    var recovering by remember { mutableStateOf(com.ai.assistance.operit.features.orbit.OrbitSetup.interrupted(context)) }
+    // Settings asked for while the setup runs wait for the new Orbit; a setup that fails drops them.
+    var settingsAfterSetup by remember { mutableStateOf<OrbitWidgetLaunch?>(null) }
     LaunchedEffect(widgetLaunch, activeOrbitId, setupRunning) {
-        if (widgetLaunch != null && (activeOrbitId == null || setupRunning || loadedSettings.active?.deleting == true)) {
+        val noOrbit = activeOrbitId == null || loadedSettings.active?.deleting == true
+        if (widgetLaunch?.action == OrbitWidgetAction.SETTINGS) {
+            when {
+                setupRunning -> settingsAfterSetup = widgetLaunch
+                recovering -> consumeWidget(widgetLaunch)
+                // The chat page opens them. A setup that just ended may have saved its Orbit a
+                // moment before this page hears of it, so that is read afresh.
+                !noOrbit || OrbitPreferences.getInstance(context).current().active?.deleting == false -> Unit
+                else -> {
+                    consumeWidget(widgetLaunch)
+                    if (settingsAfterSetup !== widgetLaunch) onOpenAppSettings()
+                }
+            }
+        } else if (widgetLaunch != null && (noOrbit || setupRunning)) {
             if (!showRoleCards && loadedSettings.orbits.isEmpty()) showSetup = true
             consumeWidget(widgetLaunch)
         }
     }
-    // A setup the app was closed in the middle of is undone first, then the setup page runs again.
-    var recovering by remember { mutableStateOf(com.ai.assistance.operit.features.orbit.OrbitSetup.interrupted(context)) }
     if (recovering) LaunchedEffect(Unit) {
         com.ai.assistance.operit.features.orbit.OrbitSetup.recoverInterrupted(context)
         showSetup = true
@@ -1011,7 +1029,8 @@ private fun OrbitChatPage(
     val window = androidx.compose.ui.platform.LocalWindowInfo.current
     LaunchedEffect(widgetLaunch, orbit.id) {
         val request = widgetLaunch ?: return@LaunchedEffect
-        if (entryTab == null) { consumeWidget(request); return@LaunchedEffect }
+        val toSettings = request.action == OrbitWidgetAction.SETTINGS && !orbit.deleting
+        if (entryTab == null && !toSettings) { consumeWidget(request); return@LaunchedEffect }
         androidx.compose.runtime.snapshotFlow {
             window.isWindowFocused || leaveGuard.readerWindows.any { it.isWindowFocused }
         }.first { it }
@@ -1026,6 +1045,16 @@ private fun OrbitChatPage(
         if (sidebarSearch) {
             sidebarOpen = false
             sidebarSearch = false
+        }
+        if (toSettings || entryTab == null) {
+            // A reading sheet is its own window, over every page: the tab it is on closes it.
+            if (tab != OrbitTab.CHAT && leaveGuard.readerWindows.isNotEmpty()) {
+                widgetItem = null
+                widgetRoot = pageTab
+            }
+            stackNames = OrbitSubPage.SETTINGS.name
+            consumeWidget(request)
+            return@LaunchedEffect
         }
         widgetRoot = entryTab.takeUnless { it == OrbitTab.CHAT }
         widgetItem = request.itemId
@@ -1172,6 +1201,7 @@ private fun OrbitChatPage(
                 onOpenProxy = { push(OrbitSubPage.PROXY) },
                 onOpenHelp = { push(OrbitSubPage.HELP) },
                 onOpenAgreement = { push(OrbitSubPage.AGREEMENT) },
+                onOpenToolRecords = { push(OrbitSubPage.TOOL_RECORDS) },
                 onPause = back,
             )
             OrbitSubPage.CHANNELS -> OrbitChannelsPage(orbit, onBack = back,
@@ -1224,6 +1254,7 @@ private fun OrbitChatPage(
             OrbitSubPage.TERMINAL_STARTUP -> OrbitTerminalStartupPage(onBack = back)
             OrbitSubPage.HELP -> OrbitHelpPage(onBack = back)
             OrbitSubPage.AGREEMENT -> OrbitAgreementPage(onBack = back)
+            OrbitSubPage.TOOL_RECORDS -> OrbitToolRecordsPage(onBack = back)
             OrbitSubPage.APP_COSTS -> OrbitAppCostsPage(onBack = back,
                 onOpenPricing = { push(OrbitSubPage.APP_PRICING) }, onOpenGroups = { push(OrbitSubPage.APP_GROUPS) })
             OrbitSubPage.APP_PRICING -> OrbitAppPricingPage(pricing = true, onBack = back)
@@ -1973,7 +2004,7 @@ private fun OrbitChatPage(
     }
 }
 
-private enum class OrbitSubPage { SETTINGS, TASK, PROCESS, AGENTS, SOUL, MEMORY, MEMORY_LIBRARY, IDENTITY, USER, PROMPTS, PROMPT, ALIGNMENT, FILES, PACKAGES, TOOL_PERMISSIONS, TOOL_ACCESS, VAULT, VAULT_ENTRY, USAGE, USAGE_TRENDS, APPEARANCE, PET, MODELS, CONTEXT, MODEL_CONFIG, PHONE_PERMISSIONS, DEVICE_ACCESS, NOTIFICATION_SETTINGS, SPEECH_SETTINGS, CHANNELS, CONNECTORS, WEIXIN, TEXT_SETTINGS, AUTOMATION_SETTINGS, BACKUP, ABOUT, UPDATE_HISTORY, LANGUAGE, STORAGE, COMPONENTS, MCP_CONFIG, TERMINAL_STARTUP, HELP, AGREEMENT, APP_COSTS, APP_PRICING, APP_GROUPS, ROLE_CARDS, LESSONS, KEY_USE, APPROVAL_RECORDS, MODULES, PROXY, TOTP, DEVICES, MIJIA }
+private enum class OrbitSubPage { SETTINGS, TASK, PROCESS, AGENTS, SOUL, MEMORY, MEMORY_LIBRARY, IDENTITY, USER, PROMPTS, PROMPT, ALIGNMENT, FILES, PACKAGES, TOOL_PERMISSIONS, TOOL_ACCESS, VAULT, VAULT_ENTRY, USAGE, USAGE_TRENDS, APPEARANCE, PET, MODELS, CONTEXT, MODEL_CONFIG, PHONE_PERMISSIONS, DEVICE_ACCESS, NOTIFICATION_SETTINGS, SPEECH_SETTINGS, CHANNELS, CONNECTORS, WEIXIN, TEXT_SETTINGS, AUTOMATION_SETTINGS, BACKUP, ABOUT, UPDATE_HISTORY, LANGUAGE, STORAGE, COMPONENTS, MCP_CONFIG, TERMINAL_STARTUP, HELP, AGREEMENT, APP_COSTS, APP_PRICING, APP_GROUPS, ROLE_CARDS, LESSONS, KEY_USE, APPROVAL_RECORDS, MODULES, PROXY, TOTP, DEVICES, MIJIA, TOOL_RECORDS }
 
 /** iOS-like timing: a quick start that settles softly (UIKit's default presentation curve). */
 internal object OrbitMotion {
@@ -2502,6 +2533,7 @@ private fun OrbitSettingsPage(
     onOpenProxy: () -> Unit,
     onOpenHelp: () -> Unit,
     onOpenAgreement: () -> Unit,
+    onOpenToolRecords: () -> Unit,
     onPause: () -> Unit,
 ) {
     OrbitPageBack(onBack = onBack)
@@ -2550,6 +2582,7 @@ private fun OrbitSettingsPage(
         onOpenToolPermissions = onOpenToolPermissions, onOpenAbout = onOpenAbout,
         onOpenLanguage = onOpenLanguage, onOpenStorage = onOpenStorage, onOpenComponents = onOpenComponents,
         onOpenMcp = onOpenMcp, onOpenHelp = onOpenHelp, onOpenAgreement = onOpenAgreement,
+        onOpenToolRecords = onOpenToolRecords,
         onOpenModules = onOpenModules, onOpenProxy = onOpenProxy,
     )
     // Kept while searching, so clearing the search returns to the same place on the page.
@@ -2849,6 +2882,8 @@ private fun OrbitSettingsPage(
                     SettingsRowDivider(inset = false)
                     Nav(R.string.orbit_tools_row, "shield-check", onOpenToolPermissions)
                     SettingsRowDivider(inset = false)
+                    Nav(R.string.orbit_tool_records_title, "wrench", onOpenToolRecords)
+                    SettingsRowDivider(inset = false)
                     OrbitHeapSnapshotRow(modifier = anchor(ROW_HEAP_SNAPSHOT))
                 }
             }
@@ -2923,6 +2958,7 @@ private fun orbitSettingsEntries(
     onOpenMcp: () -> Unit,
     onOpenHelp: () -> Unit,
     onOpenAgreement: () -> Unit,
+    onOpenToolRecords: () -> Unit,
     onOpenModules: () -> Unit = {},
     onOpenProxy: () -> Unit = {},
 ): List<OrbitSettingsEntry> {
@@ -2998,6 +3034,7 @@ private fun orbitSettingsEntries(
         add(entry(R.string.orbit_developer_switch, R.string.orbit_developer_switch_desc, "code-xml", developer) { onShowSwitch(SWITCH_DEVELOPER) })
         if (developerMode) {
             add(entry(R.string.orbit_tools_row, R.string.orbit_tools_row_desc, "shield-check", developer, onOpenToolPermissions))
+            add(entry(R.string.orbit_tool_records_title, R.string.orbit_tool_records_desc, "wrench", developer, onOpenToolRecords))
             add(entry(R.string.orbit_heap_snapshot_row, R.string.orbit_heap_snapshot_row_desc, "cpu", developer) { onShowSwitch(ROW_HEAP_SNAPSHOT) })
         }
     }

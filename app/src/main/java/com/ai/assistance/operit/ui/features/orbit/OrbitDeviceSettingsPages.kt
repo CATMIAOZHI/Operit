@@ -29,7 +29,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
-import com.ai.assistance.operit.data.model.ActivePrompt
 import com.ai.assistance.operit.data.preferences.ActivePromptManager
 import com.ai.assistance.operit.data.preferences.UserPreferencesManager
 import com.ai.assistance.operit.ui.features.settings.components.SettingsDialogStyle
@@ -72,11 +71,7 @@ internal fun OrbitTextSettingsPage(onBack: () -> Unit) {
     val save: (suspend () -> Unit) -> Unit = { action ->
         scope.launch {
             action()
-            when (val prompt = activePrompts.getActivePrompt()) {
-                is ActivePrompt.CharacterGroup -> preferences.saveCurrentThemeToCharacterGroup(prompt.id)
-                is ActivePrompt.CharacterCard -> preferences.saveCurrentThemeToCharacterCard(prompt.id)
-                else -> Unit
-            }
+            preferences.saveCurrentThemeToCharacterCard(activePrompts.getActivePrompt().id)
         }
     }
 
@@ -432,25 +427,51 @@ internal fun OrbitMcpConfigPage(onBack: () -> Unit, onOpenStartupServices: () ->
 @Composable
 internal fun OrbitTerminalStartupPage(onBack: () -> Unit) {
     OrbitEmbeddedSettingsPage(stringResource(R.string.terminal_startup_title), onBack) {
-        // Orbit uses the terminal through its tools, so there is no terminal screen to open here.
-        com.ai.assistance.operit.ui.features.packages.screens.TerminalStartupServicesScreen(onOpenTerminal = null)
+        com.ai.assistance.operit.ui.features.packages.screens.TerminalStartupServicesScreen()
     }
 }
 
-/** A plugin's own settings page, drawn by the plugin. */
+/** A page a plugin brings along, drawn by the plugin. */
 @Composable
-internal fun OrbitPluginSettingsPage(module: com.ai.assistance.operit.core.tools.packTool.PackageManager.ToolPkgToolboxUiModule, onBack: () -> Unit) {
-    OrbitEmbeddedSettingsPage(module.title, onBack) {
+internal fun OrbitPluginSettingsPage(packageName: String, moduleId: String, title: String, onBack: () -> Unit) {
+    OrbitEmbeddedSettingsPage(title, onBack) {
         // Orbit's header shows the title; the plugin never writes into the app's top bar from here.
         androidx.compose.runtime.CompositionLocalProvider(
             com.ai.assistance.operit.ui.main.LocalTopBarTitleContent provides {},
         ) {
             com.ai.assistance.operit.ui.common.composedsl.ToolPkgComposeDslToolScreen(
-                routeInstanceId = "orbit:${module.containerPackageName}:${module.uiModuleId}",
-                containerPackageName = module.containerPackageName,
-                uiModuleId = module.uiModuleId,
-                fallbackTitle = module.title,
+                routeInstanceId = "orbit:$packageName:$moduleId",
+                containerPackageName = packageName,
+                uiModuleId = moduleId,
+                fallbackTitle = title,
             )
+        }
+    }
+}
+
+/** The tool calls that went wrong, and the ones repaired before they ran. */
+@Composable
+internal fun OrbitToolRecordsPage(onBack: () -> Unit) {
+    OrbitEmbeddedSettingsPage(stringResource(R.string.orbit_tool_records_title), onBack) {
+        var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+        val tabState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+        Column(Modifier.fillMaxSize()) {
+            androidx.compose.material3.TabRow(
+                selectedTabIndex = tab,
+                containerColor = androidx.compose.ui.graphics.Color.Transparent,
+            ) {
+                listOf(R.string.tool_errors_title, R.string.tool_repairs_title).forEachIndexed { index, title ->
+                    androidx.compose.material3.Tab(
+                        selected = tab == index,
+                        onClick = { tab = index },
+                        text = { Text(stringResource(title)) },
+                    )
+                }
+            }
+            tabState.SaveableStateProvider(tab) {
+                val panel = Modifier.weight(1f).padding(top = 12.dp)
+                if (tab == 0) ToolErrorPanel(panel) else ToolRepairPanel(panel)
+            }
         }
     }
 }

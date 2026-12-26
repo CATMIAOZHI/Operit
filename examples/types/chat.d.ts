@@ -30,8 +30,8 @@ export namespace Chat {
     type Runtime = 'main' | 'floating';
 
     interface StartServiceOptions {
-        /** Specify a voice, result, or OCR mode. Omission, WINDOW and BALL currently return a floating-chat-disabled error. */
-        initial_mode?: 'WINDOW' | 'BALL' | 'VOICE_BALL' | 'FULLSCREEN' | 'RESULT_DISPLAY' | 'SCREEN_OCR';
+        /** What to open. The call fails without it. */
+        initial_mode: 'VOICE_BALL' | 'FULLSCREEN' | 'RESULT_DISPLAY' | 'SCREEN_OCR';
         auto_enter_voice_chat?: boolean;
         wake_launched?: boolean;
         timeout_ms?: number;
@@ -48,6 +48,11 @@ export namespace Chat {
     }
 
     interface SendMessageStreamingOptions extends SendMessageOptions {
+        /**
+         * @deprecated Sentence-by-sentence replies were removed. `true` now delivers the whole
+         * reply, without its thinking and tool blocks, as one chunk when it ends; omit it to
+         * receive chunks as they are written.
+         */
         waifu?: boolean;
         onIntermediateResult?: (event: MessageSendStreamEventData) => void;
     }
@@ -59,7 +64,6 @@ export namespace Chat {
         | 'MEMORY'
         | 'UI_CONTROLLER'
         | 'TRANSLATION'
-        | 'ROLE_RESPONSE_PLANNER'
         | 'IMAGE_RECOGNITION'
         | 'AUDIO_RECOGNITION'
         | 'VIDEO_RECOGNITION';
@@ -81,11 +85,11 @@ export namespace Chat {
     }
 
     /**
-     * Start the chat service (floating window)
-     * @param options - Optional service startup options
+     * Open a voice, result or OCR window
+     * @param options - What to open and how; `initial_mode` is required
      * @returns Promise resolving to service start result
      */
-    function startService(options?: StartServiceOptions): Promise<ChatServiceStartResultData>;
+    function startService(options: StartServiceOptions): Promise<ChatServiceStartResultData>;
 
     /**
      * Create a new chat conversation
@@ -167,7 +171,7 @@ export namespace Chat {
      * @param chatId - Optional chat ID to send the message to (defaults to current chat)
      * @param roleCardId - Optional role card ID to use for this send
      * @param senderName - Optional display name when AI sends as user
-     * @param options - Optional per-turn controls, plus streaming callback and waifu-style chunk aggregation
+     * @param options - Optional per-turn controls, plus streaming callback
      * @returns Promise resolving to the final message send result
      */
     function sendMessageStreaming(

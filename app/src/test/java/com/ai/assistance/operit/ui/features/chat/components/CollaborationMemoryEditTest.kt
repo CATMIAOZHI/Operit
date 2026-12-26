@@ -189,7 +189,7 @@ class CollaborationMemoryEditTest {
     }
 
     @Test fun aSegmentThatEndsItsOwnPartTakesOnlyWhatCameBeforeIt() {
-        // waifu 模式下每个分段都是一条 NORMAL 行、共享同一个 sentAt：分段自己的编辑器只覆盖到它为止，
+        // 旧版本分段保存的回复里，每个分段都是一条 NORMAL 行、共享同一个 sentAt：分段自己的编辑器只覆盖到它为止，
         // 分段之间发生的协作行出现在后一个分段的编辑器里。也就是说「整轮」的口径在分段模式下只对
         // 最后一段成立，这里把现状钉住，免得以后有人误以为处处都是整轮。
         val transcript = listOf(

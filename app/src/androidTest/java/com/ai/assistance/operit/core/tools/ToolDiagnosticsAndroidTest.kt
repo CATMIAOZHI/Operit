@@ -15,7 +15,7 @@ import com.ai.assistance.operit.data.model.AITool
 import com.ai.assistance.operit.data.model.ToolInvocation
 import com.ai.assistance.operit.data.model.ToolParameter
 import com.ai.assistance.operit.data.model.ToolResult
-import com.ai.assistance.operit.ui.features.toolbox.screens.logcat.ToolErrorExportHelper
+import com.ai.assistance.operit.util.ToolErrorExportHelper
 import java.io.File
 import java.io.FilterOutputStream
 import java.util.UUID
@@ -125,7 +125,7 @@ class ToolDiagnosticsAndroidTest {
             assertEquals(66, records.size)
         }
         val exported = ToolErrorExportHelper.export(context, "fixture:read_file", 0, repository)
-        val file = File(Environment.getExternalStorageDirectory(), exported)
+        val file = File(Environment.getExternalStorageDirectory(), exported.path)
         assertTrue(file.isFile)
         ZipFile(file).use { zip ->
             val summary = Json.decodeFromString<List<ToolErrorCount>>(zip.getInputStream(zip.getEntry("summary.json")).bufferedReader().readText())

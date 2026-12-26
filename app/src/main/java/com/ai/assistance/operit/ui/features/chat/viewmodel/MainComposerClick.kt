@@ -54,3 +54,9 @@ internal data class MainComposerClick(
         }
     }
 }
+
+internal fun draftWithRejectedEdit(draft: String, edited: String): String = when {
+    draft.isEmpty() || draft == edited -> edited
+    edited.isEmpty() -> draft
+    else -> "$draft\n\n$edited"
+}

@@ -24,7 +24,7 @@ internal fun legacyDirectoryHasAnyEntry(dir: File): Boolean {
  * Default rules (applied exactly once, never re-evaluated automatically afterwards):
  *
  * - Existing user upgrading, and the corresponding legacy directory already contains data:
- *   the read switch for that source defaults to **on** (so old Skills / MCP / workflows keep
+ *   the read switch for that source defaults to **on** (so old Skills / MCP keep
  *   showing up).
  * - Fresh install: **off**.
  * - Upgrading user whose legacy directory is missing or empty: **off** (nothing to be
@@ -64,14 +64,13 @@ object LegacyStorageInitializer {
         val paths = OperitManagedPaths(context)
         val readSkills = legacyDirectoryHasAnyEntry(paths.legacySkills)
         val readMcp = legacyDirectoryHasAnyEntry(paths.legacyMcp)
-        val readWorkflows = legacyDirectoryHasAnyEntry(paths.legacyWorkflows)
         if (initialized) {
             // A raw snapshot from before the compatibility feature can replace DataStore while
             // the no-backup marker survives. Reconstruct missing keys without overwriting any
             // switch that the restored snapshot already contains.
-            prefs.restoreMissingReadSwitches(readSkills, readMcp, readWorkflows)
+            prefs.restoreMissingReadSwitches(readSkills, readMcp)
         } else {
-            prefs.seedOnce(readSkills, readMcp, readWorkflows)
+            prefs.seedOnce(readSkills, readMcp)
         }
     }
 

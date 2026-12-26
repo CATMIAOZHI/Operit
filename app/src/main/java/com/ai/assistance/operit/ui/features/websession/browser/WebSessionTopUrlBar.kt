@@ -176,7 +176,7 @@ internal fun WebSessionTopUrlBar(
                             }
                         } else {
                             Text(
-                                text = if (blank) stringResource(R.string.web_session_search_or_url) else siteHost(url),
+                                text = if (blank) stringResource(R.string.web_session_search_or_url) else extensionPageName(url) ?: siteHost(url),
                                 modifier = Modifier.weight(1f),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = if (blank) colors.onSurfaceVariant else colors.onSurface,

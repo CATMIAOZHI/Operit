@@ -13,6 +13,7 @@ import com.ai.assistance.operit.core.chat.hooks.SummaryHookContext
 import com.ai.assistance.operit.core.chat.hooks.SummaryHookRegistry
 import com.ai.assistance.operit.core.chat.hooks.buildActivePromptHookMetadata
 import com.ai.assistance.operit.core.chat.hooks.toPromptTurns
+import com.ai.assistance.operit.core.chat.hooks.withContent
 import com.ai.assistance.operit.core.config.SystemPromptConfig
 import com.ai.assistance.operit.core.config.SystemToolPrompts
 import com.ai.assistance.operit.R
@@ -28,9 +29,7 @@ import com.ai.assistance.operit.core.tools.SimplifiedUINode
 import com.ai.assistance.operit.core.config.FunctionalPrompts
 import com.ai.assistance.operit.data.preferences.ApiPreferences
 import com.ai.assistance.operit.data.preferences.DisplayPreferencesManager
-import com.ai.assistance.operit.data.preferences.WaifuPreferences
 import com.ai.assistance.operit.data.preferences.CharacterCardManager
-import com.ai.assistance.operit.data.preferences.ActivePromptManager
 import com.ai.assistance.operit.data.preferences.CharacterCardToolAccessResolver
 import com.ai.assistance.operit.data.model.PromptFunctionType
 import com.ai.assistance.operit.data.preferences.UserProfileDocumentRepository
@@ -53,8 +52,8 @@ import org.json.JSONException
 import org.json.JSONObject
 import com.ai.assistance.operit.core.tools.ComputerDesktopActionResultData
 import com.ai.assistance.operit.util.LocaleUtils
+import com.ai.assistance.operit.api.chat.compaction.ContextCompaction
 import com.ai.assistance.operit.api.chat.enhance.MultiServiceManager
-import com.ai.assistance.operit.data.repository.CustomEmojiRepository
 import com.ai.assistance.operit.api.chat.llmprovider.MediaLinkBuilder
 import com.ai.assistance.operit.api.chat.llmprovider.MediaLinkParser
 
@@ -138,10 +137,7 @@ internal fun mergeToolResultImageLinksForHistory(
 }
 
 /** 处理会话相关功能的服务类，包括会话总结、偏好处理和对话切割准备 */
-class ConversationService(
-    private val context: Context,
-    private val customEmojiRepository: CustomEmojiRepository
-    ) {
+class ConversationService(private val context: Context) {
 
     companion object {
         private const val TAG = "ConversationService"
@@ -154,10 +150,8 @@ class ConversationService(
 
     private val apiPreferences = ApiPreferences.getInstance(context)
     private val displayPreferencesManager = DisplayPreferencesManager.getInstance(context)
-    private val waifuPreferences = WaifuPreferences.getInstance(context)
     private val characterCardManager = CharacterCardManager.getInstance(context)
     private val characterCardToolAccessResolver = CharacterCardToolAccessResolver.getInstance(context)
-    private val activePromptManager = ActivePromptManager.getInstance(context)
     private val userProfileDocumentRepository = UserProfileDocumentRepository.getInstance(context)
     private val conversationMutex = Mutex()
 
@@ -191,7 +185,8 @@ class ConversationService(
             messages: List<PromptTurn>,
             previousSummary: String?,
             multiServiceManager: MultiServiceManager,
-            summaryConfig: ConversationSummaryConfig = ConversationSummaryConfig()
+            summaryConfig: ConversationSummaryConfig = ConversationSummaryConfig(),
+            showsProgress: Boolean = true,
     ): String {
         // A summary written ahead in the background runs on its own provider: replacing or dropping
         // it closes that provider's connection, and it never shares the foreground summary's.
@@ -215,7 +210,11 @@ class ConversationService(
             val sanitizedMessages =
                 ChatUtils.stripOpenAiResponsesReasoningMetaTurns(
                     ChatUtils.stripGeminiThoughtSignatureMetaTurns(messages)
-                )
+                ).map { turn ->
+                    // The thinking is sent too (see below); what it says of tools must not read as calls.
+                    if (turn.kind != PromptTurnKind.ASSISTANT) turn
+                    else turn.withContent(ContextCompaction.withToolsInThinkingAsText(turn.content))
+                }
 
             // Get all model parameters from preferences (with enabled state)
             val modelParameters = multiServiceManager.getModelParametersForFunction(FunctionType.SUMMARY)
@@ -291,7 +290,7 @@ class ConversationService(
             val contentBuilder = StringBuilder()
             // A summary written ahead in the background shows no progress: the bar belongs to whatever runs now.
             fun showProgress(progress: Float, message: String) {
-                if (!quiet) ToolProgressBus.update(ToolProgressBus.SUMMARY_PROGRESS_TOOL_NAME, progress, message)
+                if (showsProgress && !quiet) ToolProgressBus.update(ToolProgressBus.SUMMARY_PROGRESS_TOOL_NAME, progress, message)
             }
 
             showProgress(0.05f, context.getString(R.string.conversation_summary_preparing))
@@ -353,6 +352,9 @@ class ConversationService(
                     context = context,
                     chatHistory = preparedHistory,
                     modelParameters = modelParameters,
+                    // The summary covers the thinking too. A provider that sends it back in a field of
+                    // its own does so anyway; the others get it as text.
+                    preserveThinkInHistory = true,
                     statsCategory = com.ai.assistance.operit.data.stats.TokenStatCategory.SUMMARY
                 ).collect { content ->
                     contentBuilder.append(content)
@@ -533,8 +535,6 @@ class ConversationService(
             promptFunctionType: PromptFunctionType,
             customSystemPromptTemplate: String? = null,
             roleCardId: String? = null,
-            enableGroupOrchestrationHint: Boolean = false,
-            groupParticipantNamesText: String? = null,
             proxySenderName: String? = null,
             hasImageRecognition: Boolean = false,
             hasAudioRecognition: Boolean = false,
@@ -575,8 +575,6 @@ class ConversationService(
                             "workspacePath" to workspacePath,
                             "workspaceEnv" to workspaceEnv,
                             "customSystemPromptTemplate" to customSystemPromptTemplate,
-                            "enableGroupOrchestrationHint" to enableGroupOrchestrationHint,
-                            "groupParticipantNamesText" to groupParticipantNamesText,
                             "proxySenderName" to proxySenderName,
                             "hasImageRecognition" to hasImageRecognition,
                             "hasAudioRecognition" to hasAudioRecognition,
@@ -606,8 +604,6 @@ class ConversationService(
                         promptFunctionType = promptFunctionType,
                         customSystemPromptTemplate = customSystemPromptTemplate,
                         roleCardId = roleCardId,
-                        enableGroupOrchestrationHint = enableGroupOrchestrationHint,
-                        groupParticipantNamesText = groupParticipantNamesText,
                         proxySenderName = proxySenderName,
                         hasImageRecognition = hasImageRecognition,
                         hasAudioRecognition = hasAudioRecognition,
@@ -820,8 +816,6 @@ class ConversationService(
             promptFunctionType: PromptFunctionType,
             customSystemPromptTemplate: String?,
             roleCardId: String?,
-            enableGroupOrchestrationHint: Boolean,
-            groupParticipantNamesText: String?,
             proxySenderName: String?,
             hasImageRecognition: Boolean,
             hasAudioRecognition: Boolean,
@@ -936,10 +930,6 @@ class ConversationService(
                 allowedPackageNames = roleCardToolAccess.allowedPackageNames,
                 allowedSkillNames = roleCardToolAccess.allowedSkillNames,
                 allowedMcpServerNames = roleCardToolAccess.allowedMcpServerNames,
-                enableGroupOrchestrationHint = enableGroupOrchestrationHint,
-                groupOrchestrationRoleName = activeCard?.name?.takeIf { it.isNotBlank() }
-                    ?: context.getString(R.string.app_name),
-                groupParticipantNamesText = groupParticipantNamesText.orEmpty(),
                 hookMetadata = activePromptMetadata,
                 dispatchSystemPromptComposeHooks = dispatchSystemPromptComposeHooks,
                 dispatchToolPromptComposeHooks = dispatchToolPromptComposeHooks
@@ -949,7 +939,7 @@ class ConversationService(
             }.let { own -> inheritedSystemPrompt?.let { "$it\n\n$own" } ?: own }
         }
 
-        suspend fun composePersonalLayers(systemPrompt: String, waifuRulesText: String): Pair<String, Map<String, String>> {
+        suspend fun composePersonalLayers(systemPrompt: String): Pair<String, Map<String, String>> {
             val orbitParts = role.orbit?.let { orbit ->
                 com.ai.assistance.operit.core.tools.OrbitTools.promptParts(context, chatId, orbit, useEnglish, useToolCallApi)
             }
@@ -975,7 +965,6 @@ class ConversationService(
                     append(proxyRolePrompt)
                     append("\n</assistant_role>")
                 }
-                append(waifuRulesText)
                 if (orbitParts != null) {
                     listOf(orbitParts.runtime, orbitParts.identity, orbitParts.soul, orbitParts.alignment, orbitParts.lessons,
                         orbitParts.devices)
@@ -1025,13 +1014,9 @@ class ConversationService(
         return try {
             // Hooks and configuration tracking run even when the exact model prefix is already bound.
             val system = composeBaseSystem()
-            val waifuRules = if (role.orbit == null && allowPersonalContext && waifuPreferences.enableWaifuModeFlow.first()) {
-                buildWaifuRulesText()
-            } else ""
-            val lane = listOf(roleCardId.orEmpty(), proxyCard?.id.orEmpty(), promptFunctionType.name,
-                enableGroupOrchestrationHint.toString()).joinToString("|")
+            val lane = listOf(roleCardId.orEmpty(), proxyCard?.id.orEmpty(), promptFunctionType.name).joinToString("|")
             learningSnapshot.resolveSystem(promptRevisions, "$useToolCallApi:FULL", lane, setOf("true:CLI", "false:CLI")) {
-                composePersonalLayers(system, waifuRules)
+                composePersonalLayers(system)
             } to useEnglish
         } catch (_: LearningPromptSnapshotRepository.IncompatiblePrefixException) {
             throw IllegalStateException(context.getString(R.string.system_prefix_protocol_changed))
@@ -1367,55 +1352,6 @@ class ConversationService(
             }
         }
         return AITool(type, parameters)
-    }
-
-    /**
-     * 构建waifu模式的特殊规则文本
-     * @return 格式化的waifu规则文本，如果没有规则则返回空字符串
-     */
-    private suspend fun buildWaifuRulesText(): String {
-        val activePrompt = activePromptManager.getActivePrompt()
-        val waifuEnableEmoticons = waifuPreferences.waifuEnableEmoticonsFlow.first()
-        val waifuEnableSelfie = waifuPreferences.waifuEnableSelfieFlow.first()
-        val waifuCustomPrompt = waifuPreferences.waifuCustomPromptFlow.first()
-        val waifuSelfiePrompt = waifuPreferences.waifuSelfiePromptFlow.first()
-        val waifuRules = mutableListOf<String>()
-
-        if (waifuEnableEmoticons) {
-            // 动态获取当前可用的表情分组
-            val availableCategories = try {
-                customEmojiRepository.initializeBuiltinEmojis(activePrompt)
-                customEmojiRepository.getAllCategories(activePrompt).first()
-            } catch (e: Exception) {
-                com.ai.assistance.operit.util.AppLogger.e("ConversationService", "获取表情分组失败", e)
-                emptyList()
-            }
-            
-            if (availableCategories.isNotEmpty()) {
-                val emotionListText = availableCategories.joinToString(", ")
-                waifuRules.add(FunctionalPrompts.waifuEmotionRule(emotionListText))
-            } else {
-                // 如果没有自定义表情，则不添加情绪规则，或明确告知没有可用表情
-                waifuRules.add(FunctionalPrompts.waifuNoCustomEmojiRule())
-            }
-        }
-        
-        if (waifuEnableSelfie) {
-            waifuRules.add(FunctionalPrompts.waifuSelfieRule(waifuSelfiePrompt))
-        }
-
-        if (waifuCustomPrompt.isNotBlank()) {
-            waifuRules.add(FunctionalPrompts.waifuCustomPromptRule(waifuCustomPrompt))
-        }
-
-        return if (waifuRules.isNotEmpty()) {
-            buildString {
-                append("\n\n[Extra Rules]")
-                waifuRules.forEach { rule ->
-                    append("\n- $rule")
-                }
-            }
-        } else ""
     }
 
     /**

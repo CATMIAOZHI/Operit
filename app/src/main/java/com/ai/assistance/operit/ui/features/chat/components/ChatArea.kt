@@ -1207,7 +1207,7 @@ private fun MessageItem(
         }
     // The statistics are drawn outside the card, and only by the row that closes it: drawn inside,
     // they landed on the reply's own background whenever the row shared its turn's card, and a reply
-    // written as several messages (waifu mode) carries the same totals on every one of them. The
+    // written as several messages (by an old version) carries the same totals on every one of them. The
     // version switcher belongs to its message, so it still shows where the statistics do not.
     val closesCard = LocalTranscriptCardEnds.current.last
     // A reply sent as several messages keeps its totals on the first part; the card's last part

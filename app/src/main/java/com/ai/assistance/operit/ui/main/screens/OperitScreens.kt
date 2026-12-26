@@ -28,24 +28,10 @@ import com.ai.assistance.operit.ui.features.about.screens.AboutScreen
 import com.ai.assistance.operit.ui.features.assistant.screens.AssistantConfigScreen
 import com.ai.assistance.operit.ui.features.chat.screens.AIChatScreen
 import com.ai.assistance.operit.ui.features.chat.screens.HiddenChatsScreen
-import com.ai.assistance.operit.ui.features.demo.screens.ShizukuDemoScreen
 import com.ai.assistance.operit.ui.features.help.screens.HelpScreen
 import com.ai.assistance.operit.ui.features.memory.screens.MemoryScreen
-import com.ai.assistance.operit.ui.features.packages.screens.MarketHomeTab
 import com.ai.assistance.operit.ui.features.packages.screens.PackageManagerScreen
 import com.ai.assistance.operit.ui.features.packages.screens.TerminalStartupServicesScreen
-import com.ai.assistance.operit.ui.features.packages.screens.ArtifactPublishScreen
-import com.ai.assistance.operit.ui.features.packages.screens.RepoMarketPublishScreen
-import com.ai.assistance.operit.ui.features.packages.screens.UnifiedMarketManageScreen
-import com.ai.assistance.operit.ui.features.packages.screens.UnifiedMarketCategoryScreen
-import com.ai.assistance.operit.ui.features.packages.screens.UnifiedMarketAuthorScreen
-import com.ai.assistance.operit.ui.features.packages.screens.UnifiedMarketDetailEntryScreen
-import com.ai.assistance.operit.ui.features.packages.screens.UnifiedMarketNotificationsScreen
-import com.ai.assistance.operit.ui.features.packages.screens.UnifiedMarketScreen
-import com.ai.assistance.operit.ui.features.packages.screens.marketCategoryLabel
-import com.ai.assistance.operit.ui.features.packages.screens.toArtifactPublishClusterContext
-import com.ai.assistance.operit.ui.features.packages.market.ArtifactPublishClusterContext
-import com.ai.assistance.operit.ui.features.packages.market.MarketStatsType
 import com.ai.assistance.operit.ui.features.settings.screens.ChatBackupSettingsScreen
 import com.ai.assistance.operit.ui.features.settings.screens.ChatHistorySettingsScreen
 import com.ai.assistance.operit.ui.features.settings.screens.ContextSummarySettingsScreen
@@ -66,29 +52,8 @@ import com.ai.assistance.operit.ui.features.settings.screens.ToolPermissionSetti
 import com.ai.assistance.operit.ui.features.settings.screens.UserPreferencesSettingsScreen
 import com.ai.assistance.operit.ui.features.tokenstats.TokenUsageStatisticsScreen
 import com.ai.assistance.operit.ui.features.tokenstats.TokenStatsManagementScreen
-import com.ai.assistance.operit.ui.features.token.TokenConfigWebViewScreen
-import com.ai.assistance.operit.ui.features.toolbox.screens.AppPermissionsToolScreen
-import com.ai.assistance.operit.ui.features.toolbox.screens.FileManagerToolScreen
-import com.ai.assistance.operit.ui.features.toolbox.screens.LogcatToolScreen
-import com.ai.assistance.operit.ui.features.toolbox.screens.ShellExecutorToolScreen
-import com.ai.assistance.operit.ui.features.toolbox.screens.StreamMarkdownDemoScreen
-import com.ai.assistance.operit.ui.features.toolbox.screens.TerminalAutoConfigToolScreen
-import com.ai.assistance.operit.ui.features.toolbox.screens.TerminalToolScreen
-import com.ai.assistance.operit.ui.features.toolbox.screens.ToolboxScreen
 import com.ai.assistance.operit.ui.common.composedsl.ToolPkgComposeDslToolScreen
-import com.ai.assistance.operit.ui.features.toolbox.screens.UIDebuggerToolScreen
-import com.ai.assistance.operit.ui.features.toolbox.screens.DefaultAssistantGuideToolScreen
-import com.ai.assistance.operit.ui.features.toolbox.screens.ProcessLimitRemoverToolScreen
-import com.ai.assistance.operit.ui.features.toolbox.screens.sqlviewer.SqlViewerToolScreen
-import com.ai.assistance.operit.ui.features.toolbox.screens.ffmpegtoolbox.FFmpegToolboxScreen
-import com.ai.assistance.operit.ui.features.toolbox.screens.htmlpackager.HtmlPackagerScreen
-import com.ai.assistance.operit.ui.features.toolbox.screens.speechtotext.SpeechToTextToolScreen
-import com.ai.assistance.operit.ui.features.toolbox.screens.texttospeech.TextToSpeechToolScreen
-import com.ai.assistance.operit.ui.features.toolbox.screens.tooltester.ToolTesterScreen
 import com.ai.assistance.operit.ui.features.update.screens.UpdateScreen
-import com.ai.assistance.operit.ui.features.workflow.screens.WorkflowListScreen
-import com.ai.assistance.operit.ui.features.workflow.screens.WorkflowDetailScreen
-import com.ai.assistance.operit.ui.main.navigation.AppRouterGateway
 
 // 路由配置类
 typealias ScreenNavigationHandler = (Screen) -> Unit
@@ -177,7 +142,6 @@ sealed class Screen(
                 AIChatScreen(
                     padding = PaddingValues(0.dp),
                     viewModel = null,
-                    isFloatingMode = false,
                     hasBackgroundImage = hasBackgroundImage,
                     onNavigateBack = onGoBack,
                     onLoading = onLoading,
@@ -230,7 +194,6 @@ sealed class Screen(
                     )
                 },
                 onOpenTerminalStartupServices = { navigateTo(TerminalStartupServices) },
-                onOpenMarket = { navigateTo(Market(MarketHomeTab.ALL)) },
             )
         }
     }
@@ -247,362 +210,10 @@ sealed class Screen(
                 onError: (String) -> Unit,
                 onGestureConsumed: (Boolean) -> Unit
         ) {
-            TerminalStartupServicesScreen(onOpenTerminal = { navigateTo(Terminal) })
+            TerminalStartupServicesScreen()
         }
     }
 
-    data class Market(val initialTab: MarketHomeTab = MarketHomeTab.ALL) :
-            Screen(navItem = NavItem.Packages, titleRes = R.string.screen_title_market) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            UnifiedMarketScreen(
-                initialTab = initialTab,
-                onNavigateToDetail = { issue ->
-                    navigateTo(MarketEntryDetail(issue))
-                },
-                onNavigateToCategory = { categoryId ->
-                    navigateTo(MarketCategory(categoryId))
-                }
-            )
-        }
-    }
-
-    data class MarketCategory(val categoryId: String) :
-            Screen(navItem = NavItem.Packages) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            UnifiedMarketCategoryScreen(
-                categoryId = categoryId,
-                onNavigateToArtifactDetail = { issue ->
-                    navigateTo(MarketEntryDetail(issue))
-                },
-                onNavigateToSkillDetail = { issue ->
-                    navigateTo(MarketEntryDetail(issue))
-                },
-                onNavigateToMcpDetail = { issue ->
-                    navigateTo(MarketEntryDetail(issue))
-                }
-            )
-        }
-
-        @Composable
-        override fun getTitle(): String = marketCategoryLabel(categoryId)
-    }
-
-    data object MarketNotifications :
-            Screen(navItem = NavItem.Packages, titleRes = R.string.market_notifications_title) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            UnifiedMarketNotificationsScreen()
-        }
-    }
-
-    data class MarketEntryDetail(
-        val entry: com.ai.assistance.operit.data.api.MarketV2Entry,
-        val fromManage: Boolean = false
-    ) : Screen(navItem = NavItem.Packages) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            UnifiedMarketDetailEntryScreen(
-                initialEntry = entry,
-                fromManage = fromManage,
-                onNavigateBack = onGoBack,
-                onNavigateToAuthor = { authorId, authorLogin, authorAvatarUrl ->
-                    navigateTo(
-                        MarketAuthor(
-                            authorId = authorId,
-                            authorLogin = authorLogin,
-                            authorAvatarUrl = authorAvatarUrl
-                        )
-                    )
-                }
-            )
-        }
-    }
-
-    data class MarketAuthor(
-        val authorId: String,
-        val authorLogin: String,
-        val authorAvatarUrl: String
-    ) : Screen(navItem = NavItem.Packages) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            UnifiedMarketAuthorScreen(
-                authorId = authorId,
-                authorLogin = authorLogin,
-                authorAvatarUrl = authorAvatarUrl,
-                onNavigateToDetail = { issue ->
-                    navigateTo(MarketEntryDetail(issue))
-                }
-            )
-        }
-
-        @Composable
-        override fun getTitle(): String =
-            authorLogin.ifBlank { authorId.removePrefix("gh_") }
-    }
-
-    data object MarketManage : Screen(navItem = NavItem.Packages, titleRes = R.string.market_section_manage) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            UnifiedMarketManageScreen(
-                onNavigateToEditArtifact = { issue ->
-                    navigateTo(ArtifactEdit(issue))
-                },
-                onNavigateToEditRepo = { type, issue ->
-                    navigateTo(RepoEdit(type, issue))
-                },
-                onNavigateToPublishArtifactVersion = { issue ->
-                    navigateTo(ArtifactContinuePublish(issue.toArtifactPublishClusterContext()))
-                },
-                onNavigateToPublishRepoVersion = { type, issue ->
-                    navigateTo(RepoPublishVersion(type, issue))
-                },
-                onNavigateToPublishArtifact = { navigateTo(ArtifactPublish) },
-                onNavigateToPublishRepo = { type -> navigateTo(RepoPublish(type)) },
-                onNavigateToDetail = { issue ->
-                    navigateTo(MarketEntryDetail(issue, fromManage = true))
-                }
-            )
-        }
-    }
-
-    data object ArtifactPublish : Screen(navItem = NavItem.Packages, titleRes = R.string.screen_title_artifact_publish) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            ArtifactPublishScreen(onNavigateBack = onGoBack)
-        }
-    }
-
-    data class ArtifactContinuePublish(
-        val publishContext: ArtifactPublishClusterContext
-    ) : Screen(navItem = NavItem.Packages, titleRes = R.string.screen_title_artifact_publish) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            ArtifactPublishScreen(
-                onNavigateBack = onGoBack,
-                publishContext = publishContext
-            )
-        }
-    }
-
-    data class ArtifactEdit(val editingEntry: com.ai.assistance.operit.data.api.MarketV2Entry) :
-            Screen(navItem = NavItem.Packages, titleRes = R.string.screen_title_artifact_publish) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            ArtifactPublishScreen(
-                onNavigateBack = onGoBack,
-                editingEntry = editingEntry
-            )
-        }
-    }
-
-    data class RepoPublish(val type: MarketStatsType) : Screen(navItem = NavItem.Packages) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            RepoMarketPublishScreen(
-                type = type,
-                onNavigateBack = onGoBack
-            )
-        }
-
-        @Composable
-        override fun getTitle(): String {
-            return stringResource(
-                if (type == MarketStatsType.SKILL) {
-                    R.string.screen_title_skill_publish
-                } else {
-                    R.string.screen_title_mcp_publish
-                }
-            )
-        }
-    }
-
-    data class RepoEdit(
-        val type: MarketStatsType,
-        val editingEntry: com.ai.assistance.operit.data.api.MarketV2Entry
-    ) : Screen(navItem = NavItem.Packages) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            RepoMarketPublishScreen(
-                type = type,
-                onNavigateBack = onGoBack,
-                editingEntry = editingEntry
-            )
-        }
-
-        @Composable
-        override fun getTitle(): String {
-            return stringResource(
-                if (type == MarketStatsType.SKILL) {
-                    R.string.screen_title_skill_publish
-                } else {
-                    R.string.screen_title_mcp_publish
-                }
-            )
-        }
-    }
-
-    data class RepoPublishVersion(
-        val type: MarketStatsType,
-        val editingEntry: com.ai.assistance.operit.data.api.MarketV2Entry
-    ) : Screen(navItem = NavItem.Packages) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            RepoMarketPublishScreen(
-                type = type,
-                onNavigateBack = onGoBack,
-                editingEntry = editingEntry,
-                publishVersionOnly = true
-            )
-        }
-
-        @Composable
-        override fun getTitle(): String {
-            return stringResource(R.string.market_publish_new_version)
-        }
-    }
-
-    data object Toolbox : Screen(navItem = NavItem.Toolbox) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            ToolboxScreen(
-                    navController = navController,
-                    onNavigationEntrySelected = { entry ->
-                        val nativeScreen = ScreenRouteRegistry.buildScreen(entry.routeId, entry.routeArgs)
-                        if (nativeScreen != null) {
-                            navigateTo(nativeScreen)
-                        } else {
-                            AppRouterGateway.navigate(
-                                routeId = entry.routeId,
-                                args = entry.routeArgs,
-                                source = com.ai.assistance.operit.ui.main.navigation.RouteEntrySource.DEFAULT
-                            )
-                        }
-                    }
-            )
-        }
-    }
-
-
-    data object ShizukuCommands : Screen(navItem = NavItem.ShizukuCommands) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            ShizukuDemoScreen(navigateTo = navigateTo)
-        }
-    }
 
     data object Settings : Screen(navItem = NavItem.Settings) {
         @Composable
@@ -632,7 +243,6 @@ sealed class Screen(
                     navigateToStorage = { navigateTo(StorageManagement) },
                     navigateToExternalHttpChatSettings = { navigateTo(ExternalHttpChatSettings) },
                     navigateToPersonaCardGeneration = { navigateTo(PersonaCardGeneration) },
-                    navigateToWaifuModeSettings = { navigateTo(WaifuModeSettings) },
                     navigateToTokenUsageStatistics = { navigateTo(TokenUsageStatistics) },
                     navigateToContextSummarySettings = { navigateTo(ContextSummarySettings) },
                     navigateToLayoutAdjustmentSettings = { navigateTo(LayoutAdjustmentSettings) }
@@ -670,23 +280,6 @@ sealed class Screen(
                 navigateToUpdateHistory = {
                     navigateTo(UpdateHistory)
                 }
-            )
-        }
-    }
-
-    data object Agreement : Screen(navItem = NavItem.Agreement) {
-        @Composable
-        override fun Content(
-            navController: NavController,
-            navigateTo: ScreenNavigationHandler,
-            onGoBack: () -> Unit,
-            hasBackgroundImage: Boolean,
-            onLoading: (Boolean) -> Unit,
-            onError: (String) -> Unit,
-            onGestureConsumed: (Boolean) -> Unit
-        ) {
-            com.ai.assistance.operit.ui.features.agreement.screens.AgreementScreen(
-                    onAgreementAccepted = onGoBack
             )
         }
     }
@@ -729,25 +322,6 @@ sealed class Screen(
         }
     }
 
-    data object Workflow : Screen(navItem = NavItem.Workflow) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            WorkflowListScreen(
-                onNavigateToDetail = { workflowId ->
-                    navigateTo(WorkflowDetail(workflowId))
-                }
-            )
-        }
-    }
-
     data object Orbit :
             Screen(
                     navItem = NavItem.Orbit,
@@ -768,12 +342,12 @@ sealed class Screen(
             com.ai.assistance.operit.ui.features.orbit.OrbitScreen(
                 hasBackgroundImage = hasBackgroundImage,
                 onOpenMemory = { navigateTo(MemoryBase) },
+                onOpenAppSettings = { navigateTo(Settings) },
                 // The chat's links open Orbit's own pages, so Orbit never drops into Operit's.
                 chatContent = { chatId, links, header ->
                     AIChatScreen(
                             padding = PaddingValues(0.dp),
                             viewModel = null,
-                            isFloatingMode = false,
                             hasBackgroundImage = hasBackgroundImage,
                             onNavigateToTokenConfig = links.openDeepSeekKeys,
                             onNavigateToSettings = { navigateTo(Settings) },
@@ -793,39 +367,6 @@ sealed class Screen(
                     )
                 }
             )
-        }
-    }
-
-    data class WorkflowDetail(val workflowId: String) : Screen(navItem = NavItem.Workflow, titleRes = R.string.nav_workflow) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            WorkflowDetailScreen(
-                workflowId = workflowId,
-                onNavigateBack = onGoBack
-            )
-        }
-    }
-
-    data object TokenConfig : Screen(navItem = NavItem.TokenConfig) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            TokenConfigWebViewScreen(onNavigateBack = onGoBack)
         }
     }
 
@@ -942,9 +483,7 @@ sealed class Screen(
                 onGestureConsumed: (Boolean) -> Unit
         ) {
             SpeechServicesSettingsScreen(
-                onBackPressed = onGoBack,
-                onNavigateToTextToSpeech = { navigateTo(TextToSpeech) },
-                onNavigateToSpeechToText = { navigateTo(SpeechToText) }
+                onBackPressed = onGoBack
             )
         }
     }
@@ -987,44 +526,7 @@ sealed class Screen(
         }
     }
 
-    // 新增：Waifu模式设置页面
-    data object WaifuModeSettings :
-        Screen(navItem = NavItem.Settings, titleRes = R.string.screen_title_waifu_mode_settings) {
-        @Composable
-        override fun Content(
-            navController: NavController,
-            navigateTo: ScreenNavigationHandler,
-            onGoBack: () -> Unit,
-            hasBackgroundImage: Boolean,
-            onLoading: (Boolean) -> Unit,
-            onError: (String) -> Unit,
-            onGestureConsumed: (Boolean) -> Unit
-        ) {
-            com.ai.assistance.operit.ui.features.settings.screens.WaifuModeSettingsScreen(
-                onNavigateBack = onGoBack,
-                onNavigateToCustomEmoji = { navigateTo(CustomEmojiManagement) }
-            )
-        }
-    }
     
-    // 自定义表情管理页面
-    data object CustomEmojiManagement :
-        Screen(navItem = NavItem.Settings, titleRes = R.string.manage_custom_emoji) {
-        @Composable
-        override fun Content(
-            navController: NavController,
-            navigateTo: ScreenNavigationHandler,
-            onGoBack: () -> Unit,
-            hasBackgroundImage: Boolean,
-            onLoading: (Boolean) -> Unit,
-            onError: (String) -> Unit,
-            onGestureConsumed: (Boolean) -> Unit
-        ) {
-            com.ai.assistance.operit.ui.features.settings.screens.CustomEmojiManagementScreen(
-                onNavigateBack = onGoBack
-            )
-        }
-    }
     
     data object TagMarket :
         Screen(navItem = NavItem.Settings, titleRes = R.string.screen_title_tag_market) {
@@ -1340,284 +842,6 @@ sealed class Screen(
 
         @Composable
         override fun getTitle(): String = title
-    }
-
-    // Toolbox secondary screens
-
-    data object FileManager :
-            Screen(navItem = NavItem.Toolbox, titleRes = R.string.screen_title_file_manager) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            FileManagerToolScreen(navController = navController)
-        }
-    }
-
-    data object Terminal :
-            Screen(navItem = NavItem.Toolbox, titleRes = R.string.screen_title_terminal) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            TerminalToolScreen(navController = navController)
-        }
-    }
-
-    data object TerminalSetup :
-            Screen(navItem = NavItem.Toolbox, titleRes = R.string.screen_title_terminal) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            TerminalToolScreen(navController = navController, forceShowSetup = true)
-        }
-    }
-
-    data object TerminalAutoConfig :
-            Screen(navItem = NavItem.Toolbox, titleRes = R.string.screen_title_terminal_auto_config) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            TerminalAutoConfigToolScreen(navController = navController)
-        }
-    }
-
-    data object AppPermissions :
-            Screen(navItem = NavItem.Toolbox, titleRes = R.string.screen_title_app_permissions) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            AppPermissionsToolScreen(navController = navController)
-        }
-    }
-
-    data object UIDebugger :
-            Screen(navItem = NavItem.Toolbox, titleRes = R.string.screen_title_ui_debugger) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            UIDebuggerToolScreen(navController = navController)
-        }
-    }
-
-    data object ShellExecutor :
-            Screen(navItem = NavItem.Toolbox, titleRes = R.string.screen_title_shell_executor) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            ShellExecutorToolScreen(navController = navController)
-        }
-    }
-
-    data object Logcat :
-            Screen(navItem = NavItem.Toolbox, titleRes = R.string.screen_title_logcat) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            LogcatToolScreen(navController = navController)
-        }
-    }
-
-    data object SqlViewer :
-            Screen(navItem = NavItem.Toolbox, titleRes = R.string.screen_title_sql_viewer) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            SqlViewerToolScreen(navController = navController)
-        }
-    }
-
-    // FFmpeg Toolbox screen
-    data object FFmpegToolbox :
-            Screen(navItem = NavItem.Toolbox, titleRes = R.string.screen_title_ffmpeg_toolbox) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            FFmpegToolboxScreen(navController = navController)
-        }
-    }
-
-    // 流式Markdown演示屏幕
-    data object MarkdownDemo :
-            Screen(navItem = NavItem.Toolbox, titleRes = R.string.screen_title_markdown_demo) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            StreamMarkdownDemoScreen(onBackClick = onGoBack)
-        }
-    }
-
-    // 工具测试屏幕
-    data object ToolTester :
-            Screen(navItem = NavItem.Toolbox, titleRes = R.string.screen_title_tool_tester) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            ToolTesterScreen(navController = navController)
-        }
-    }
-
-    // 在MarkdownDemo对象后添加TextToSpeech对象
-    data object TextToSpeech :
-            Screen(navItem = NavItem.Toolbox, titleRes = R.string.screen_title_text_to_speech) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            TextToSpeechToolScreen(navController = navController)
-        }
-    }
-
-    // Tools screens
-    data object SpeechToText :
-            Screen(navItem = NavItem.Toolbox, titleRes = R.string.screen_title_speech_to_text) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            SpeechToTextToolScreen(navController = navController)
-        }
-    }
-
-    data object DefaultAssistantGuide :
-            Screen(navItem = NavItem.Toolbox, titleRes = R.string.screen_title_default_assistant_guide) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            DefaultAssistantGuideToolScreen(navController = navController)
-        }
-    }
-
-
-    data object ProcessLimitRemover : Screen(navItem = NavItem.Toolbox, titleRes = R.string.tool_process_limit_remover) {
-        @Composable
-        override fun Content(
-            navController: NavController,
-            navigateTo: ScreenNavigationHandler,
-            onGoBack: () -> Unit,
-            hasBackgroundImage: Boolean,
-            onLoading: (Boolean) -> Unit,
-            onError: (String) -> Unit,
-            onGestureConsumed: (Boolean) -> Unit
-        ) {
-            ProcessLimitRemoverToolScreen(navController = navController)
-        }
-    }
-
-    data object HtmlPackager : Screen(navItem = NavItem.Toolbox, titleRes = R.string.screen_title_html_packager) {
-        @Composable
-        override fun Content(
-                navController: NavController,
-                navigateTo: ScreenNavigationHandler,
-                onGoBack: () -> Unit,
-                hasBackgroundImage: Boolean,
-                onLoading: (Boolean) -> Unit,
-                onError: (String) -> Unit,
-                onGestureConsumed: (Boolean) -> Unit
-        ) {
-            HtmlPackagerScreen(onGoBack = onGoBack)
-        }
     }
 
     // 获取屏幕标题

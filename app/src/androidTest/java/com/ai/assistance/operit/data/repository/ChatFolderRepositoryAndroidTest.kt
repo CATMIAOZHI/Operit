@@ -463,15 +463,12 @@ class ChatFolderRepositoryAndroidTest {
         insertMessage("group-child", 14)
         insertMessage("group-child", 15)
 
-        val cardStats = database.chatDao().getCharacterCardChatStats().first()
-            .single { it.characterCardName == "card" }
-        val groupStats = database.chatDao().getCharacterGroupChatStats().first()
-            .single { it.characterGroupId == "group" }
+        // A chat of the removed role groups belongs to no card, and is not counted as unbound either.
+        val cardStats = database.chatDao().getCharacterCardChatStats().first().single()
 
+        assertEquals("card", cardStats.characterCardName)
         assertEquals(1, cardStats.chatCount)
         assertEquals(1, cardStats.messageCount)
-        assertEquals(1, groupStats.chatCount)
-        assertEquals(1, groupStats.messageCount)
     }
 
     @Test

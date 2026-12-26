@@ -60,6 +60,15 @@ class LearningPromptSnapshotRepositoryTest {
         assertEquals("after summary", build("2").bindSystem("later candidate", emptyMap()))
     }
 
+    @Test fun `a prefix from another build asks for nothing because the next message replaces it`() = runBlocking {
+        fun build(version: String) = LearningPromptSnapshotRepository(folder.root, "chat", version)
+        build("1").bindMemoryScope("global")
+        build("1").bindSystem("old rules", emptyMap())
+        build("1").markChatChanged()
+        assertTrue(build("1").status(mock()).needsRebuild)
+        assertEquals(LearningPromptSnapshotRepository.Status(false, false), build("2").status(mock()))
+    }
+
     @Test fun `accepted persona revision clears stale prefix while unchanged revision preserves cache`() = runBlocking {
         repo("orbit").bindMemoryScope("orbit-a", "soul-v1")
         repo("orbit").beginEpoch("")
@@ -99,6 +108,7 @@ class LearningPromptSnapshotRepositoryTest {
         whenever(context.getSharedPreferences(any(), any())).thenReturn(prefs)
         whenever(prefs.getString(any(), any())).thenReturn("")
         for (chat in listOf("a", "b")) {
+            repo(chat).bindMemoryScope("global")
             repo(chat).trackConfiguration("workspace", "")
             repo(chat).bindSystem("original", emptyMap())
         }
@@ -180,6 +190,7 @@ class LearningPromptSnapshotRepositoryTest {
         val revisions = mutableMapOf("user" to "one")
         whenever(context.getSharedPreferences(any(), any())).thenReturn(prefs)
         whenever(prefs.getString(any(), any())).thenAnswer { revisions[it.getArgument<String>(0)].orEmpty() }
+        listOf("old", "new").forEach { repo(it).bindMemoryScope("global") }
         repo("old").bindSystem("original", revisions.toMap())
         assertFalse(repo("old").status(context).needsRebuild)
         revisions["user"]="two"
@@ -196,6 +207,7 @@ class LearningPromptSnapshotRepositoryTest {
         val revisions = mutableMapOf("settings" to "packages-enabled")
         whenever(context.getSharedPreferences(any(), any())).thenReturn(prefs)
         whenever(prefs.getString(any(), any())).thenAnswer { revisions[it.getArgument<String>(0)].orEmpty() }
+        listOf("old", "new").forEach { repo(it).bindMemoryScope("global") }
         repo("old").beginEpoch("")
         repo("old").bindSystem("old package catalog", revisions.toMap())
         revisions["settings"] = "packages-disabled"

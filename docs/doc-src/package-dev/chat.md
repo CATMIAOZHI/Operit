@@ -6,7 +6,7 @@
 
 当前定义覆盖：
 
-- 启动聊天服务。
+- 打开语音助手、语音球、结果展示或屏幕识字。
 - 创建、查询、切换、删除聊天会话。
 - 发送普通消息与高级消息。
 - 枚举角色卡与读取聊天消息。
@@ -19,10 +19,10 @@ Tools.Chat
 
 ## 主要 API
 
-### `startService(options?)`
+### `startService(options)`
 
 ```ts
-startService(options?: {
+startService(options: {
   initial_mode: 'VOICE_BALL' | 'FULLSCREEN' | 'RESULT_DISPLAY' | 'SCREEN_OCR'
   auto_enter_voice_chat?: boolean
   wake_launched?: boolean
@@ -31,7 +31,7 @@ startService(options?: {
 }): Promise<ChatServiceStartResultData>
 ```
 
-打开语音助手、语音球、结果展示或屏幕识字。聊天悬浮窗已暂时停用，省略 `initial_mode` 或传入 `WINDOW`、`BALL` 会失败。后台建聊天或发消息可以直接调用对应 API。
+打开语音助手、语音球、结果展示或屏幕识字。省略 `initial_mode` 会失败；旧的聊天悬浮窗（`WINDOW`）和悬浮球（`BALL`）已删除，传入也会失败。后台建聊天或发消息可以直接调用对应 API。
 
 可选参数：
 

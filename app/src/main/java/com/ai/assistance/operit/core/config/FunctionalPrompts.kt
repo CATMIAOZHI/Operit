@@ -457,27 +457,6 @@ object FunctionalPrompts {
         }
     }
 
-    fun waifuEmotionRule(emotionListText: String): String {
-        return "**表达情绪规则：你必须在每个句末判断句中包含的情绪或增强语气，并使用<emotion>标签在句末插入情绪状态。后续会根据情绪生成表情包。可用情绪包括：$emotionListText。例如：<emotion>happy</emotion>、<emotion>miss_you</emotion>等。如果没有这些情绪则不插入。**"
-    }
-
-    fun waifuNoCustomEmojiRule(): String {
-        return "**当前没有可用的自定义表情，请不要使用<emotion>标签。**"
-    }
-
-    fun waifuCustomPromptRule(customPrompt: String): String {
-        return customPrompt.trim()
-    }
-
-    fun waifuSelfieRule(waifuSelfiePrompt: String): String {
-        return buildString {
-            append("**绘图（自拍）**: 当你需要自拍时，你会调用绘图功能。")
-            append("\n*   **基础关键词**: `$waifuSelfiePrompt`。")
-            append("\n*   **自定义内容**: 你会根据主人的要求，在基础关键词后添加表情、动作、穿着、背景等描述。")
-            append("\n*   **合影**: 如果需要主人出镜，你会根据指令明确包含`2 girl` （2 girl 代表2个女孩主人也是女孩，主人为黑色长发可爱女生）等关键词。")
-        }
-    }
-
     fun translationSystemPrompt(): String {
         return "你是一个专业的翻译助手，能够准确翻译各种语言，并保持原文的语气和风格。"
     }
@@ -1037,71 +1016,4 @@ $existingFoldersPrompt
 """.trimIndent()
         }
     }
-
-    /**
-     * Prompt for group chat role response planner.
-     * Returns a JSON object with the response order for group members.
-     * Supports multi-turn conversations where members can discuss with each other.
-     */
-    const val GROUP_ROLE_RESPONSE_PLANNER_PROMPT = """
-You are a role response planner. Return ONLY valid JSON.
-Task: plan the response order for this turn. You may plan multiple rounds of conversation.
-Output schema:
-{"rounds":[[{"id":"<memberId>","speak":true}],[{"id":"<memberId2>","speak":true}]]}
-Rules:
-- Each round is an array of members who should speak in that round.
-- You can plan multiple rounds to allow members to discuss with each other.
-- For simple responses, use a single round with one or more members.
-- For discussions, use multiple rounds (e.g., member A speaks, then member B responds, then member A replies).
-- You may omit members to skip them, or set speak=false.
-- If no one should respond, return {"rounds":[[]]}.
-- Use ONLY the provided member ids.
-- Maximum 5 rounds to avoid excessive back-and-forth.
-    """
-
-    const val GROUP_ROLE_RESPONSE_PLANNER_PROMPT_CN = """
-你是群聊角色发言规划器。只返回有效的 JSON。
-任务：规划本轮的发言顺序。你可以规划多轮对话。
-输出格式：
-{"rounds":[[{"id":"<成员ID>","speak":true}],[{"id":"<成员ID2>","speak":true}]]}
-规则：
-- 每一轮（round）是一个数组，包含该轮应该发言的成员。
-- 你可以规划多轮对话，让成员之间相互讨论。
-- 对于简单回应，使用单轮，包含一个或多个成员。
-- 对于讨论场景，使用多轮（例如：成员A发言，然后成员B回应，然后成员A再回复）。
-- 你可以省略成员来跳过他们，或设置 speak=false。
-- 如果没有人应该回应，返回 {"rounds":[[]]}。
-- 只使用提供的成员 ID。
-- 最多 5 轮，避免过度来回。
-    """
-
-    fun groupRoleResponsePlannerPrompt(useEnglish: Boolean): String {
-        return if (useEnglish) GROUP_ROLE_RESPONSE_PLANNER_PROMPT else GROUP_ROLE_RESPONSE_PLANNER_PROMPT_CN
-    }
-
-    fun buildGroupRoleResponsePlannerPrompt(
-        memberLines: String,
-        userText: String,
-        useEnglish: Boolean
-    ): String {
-        val basePrompt = groupRoleResponsePlannerPrompt(useEnglish)
-        return buildString {
-            append(basePrompt)
-            appendLine()
-            if (useEnglish) {
-                appendLine("Members:")
-                appendLine(memberLines.ifBlank { "(none)" })
-                appendLine()
-                appendLine("User message:")
-                appendLine(userText.ifBlank { "(user sent attachments or empty text)" })
-            } else {
-                appendLine("成员列表：")
-                appendLine(memberLines.ifBlank { "（无）" })
-                appendLine()
-                appendLine("用户消息：")
-                appendLine(userText.ifBlank { "（用户发送了附件或空文本）" })
-            }
-        }
-    }
-
 }

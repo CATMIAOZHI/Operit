@@ -213,8 +213,8 @@ android {
         targetSdk = 34
         // Every stable release increments versionCode by one, including a baseline update.
         // Stable and dev must agree; see docs/agent/dev-to-main-promotion.md.
-        versionCode = 100228
-        versionName = "1.12.2-ry.48"
+        versionCode = 100229
+        versionName = "1.12.2-ry.49"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -431,7 +431,7 @@ if (readmeShots == null) {
 }
 
 dependencies {
-    if (browserBuild) implementation("com.cefrium:cefrium-sdk:0.23.0")
+    if (browserBuild) implementation("com.cefrium:cefrium-sdk:0.24.0")
     // Keep this alpha set in sync with compose-bom-alpha 2026.09.00.
     implementation("androidx.a2ui.compose:compose-runtime:1.0.0-alpha01")
     implementation("androidx.a2ui.compose:compose-ui:1.0.0-alpha01")
@@ -486,13 +486,10 @@ dependencies {
     // diff
     implementation(libs.java.diff.utils)
     
-    // APK解析和修改库
-    implementation(libs.android.apksig) // APK签名工具
-    implementation(libs.apk.parser) // 用于解析和处理AndroidManifest.xml
-    implementation(libs.sable.axml) // 用于Android二进制XML的读写
-    implementation(libs.zipalign.java) // 用于处理ZIP文件对齐
+    // APK签名工具，apktool 插件直接调用
+    implementation(libs.android.apksig)
     
-    // ZIP处理库 - 用于APK解压和重打包
+    // POI 处理 Word 文档要用，这里固定较新的版本
     implementation(libs.commons.compress)
     implementation(libs.commons.io) // 添加Apache Commons IO
     
@@ -580,7 +577,6 @@ dependencies {
 
     // ObjectBox
     implementation(libs.objectbox.kotlin)
-    implementation(libs.junrar)
 
     // Compose dependencies - use BOM for version consistency
     implementation(platform(libs.compose.bom))
@@ -604,7 +600,7 @@ dependencies {
     // Tasker Plugin Library
     implementation("com.joaomgcd:taskerpluginlibrary:0.4.10")
     
-    // WorkManager for scheduled workflows
+    // WorkManager for scheduled background work
     implementation(libs.work.runtime.ktx)
 
     // Network dependencies
@@ -756,7 +752,7 @@ val verifySherpaRuntime by tasks.registering {
 }
 tasks.named("preBuild") { dependsOn(verifySherpaRuntime) }
 
-// The workflow receiver security test validates dependency-contributed Tasker components in the
+// TaskerManifestTest checks which components the Tasker library contributes to the
 // actual merged manifest, so keep that artifact fresh whenever the debug JVM suite runs.
 tasks.matching { it.name == "testDebugUnitTest" }.configureEach {
     dependsOn("processDebugMainManifest")

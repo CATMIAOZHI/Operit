@@ -17,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,7 +44,6 @@ import com.ai.assistance.operit.services.ChatServiceCore
 import com.ai.assistance.operit.services.core.InitialChatLoadFailure
 import com.ai.assistance.operit.ui.features.chat.components.ChatHistoryLoadError
 import com.ai.assistance.operit.data.preferences.CharacterCardManager
-import com.ai.assistance.operit.data.preferences.CharacterGroupCardManager
 import com.ai.assistance.operit.data.preferences.ActivePromptManager
 import com.ai.assistance.operit.data.model.ActivePrompt
 import com.ai.assistance.operit.data.preferences.SpeechServiceProfilesPreferences
@@ -62,7 +60,6 @@ import com.ai.assistance.operit.ui.floating.ui.fullscreen.components.WaveVisuali
 import com.ai.assistance.operit.ui.floating.ui.fullscreen.viewmodel.rememberFloatingFullscreenModeViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 /**
@@ -88,9 +85,9 @@ fun FloatingFullscreenMode(floatContext: FloatContext) {
                     modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
                     onClick = {
                         floatContext.voiceMode = false
-                        floatContext.returnToModeOrClose(FloatingMode.WINDOW)
+                        floatContext.onClose()
                     },
-                ) { Text(stringResource(if (FloatingMode.WINDOW.available) R.string.floating_back_to_window else R.string.close)) }
+                ) { Text(stringResource(R.string.close)) }
             }
         }
         return
@@ -120,42 +117,16 @@ private fun FullscreenConversation(floatContext: FloatContext, target: FloatingC
     // 偏好设置
     val preferencesManager = UserPreferencesManager.getInstance(context)
     val characterCardManager = remember { CharacterCardManager.getInstance(context) }
-    val characterGroupCardManager = remember { CharacterGroupCardManager.getInstance(context) }
     val activePromptManager = remember { ActivePromptManager.getInstance(context) }
     val activePrompt by activePromptManager.activePromptFlow.collectAsState(
         initial = ActivePrompt.CharacterCard(CharacterCardManager.DEFAULT_CHARACTER_CARD_ID)
     )
     val activeCharacterCard by remember(activePrompt) {
-        when (val prompt = activePrompt) {
-            is ActivePrompt.CharacterCard -> characterCardManager.getCharacterCardFlow(prompt.id)
-            is ActivePrompt.CharacterGroup -> flowOf(null)
-        }
+        characterCardManager.getCharacterCardFlow(activePrompt.id)
     }.collectAsState(initial = null)
-    val activeCharacterGroup by remember(activePrompt) {
-        when (val prompt = activePrompt) {
-            is ActivePrompt.CharacterGroup -> characterGroupCardManager.getCharacterGroupCardFlow(prompt.id)
-            is ActivePrompt.CharacterCard -> flowOf(null)
-        }
+    val activeCharacterAvatarUri by remember(activePrompt) {
+        preferencesManager.getAiAvatarForCharacterCardFlow(activePrompt.id)
     }.collectAsState(initial = null)
-    val activeCardAvatarUri by remember(activeCharacterCard?.id) {
-        activeCharacterCard?.id?.let { preferencesManager.getAiAvatarForCharacterCardFlow(it) } ?: flowOf(null)
-    }.collectAsState(initial = null)
-    val activeGroupAvatarUri by remember(activeCharacterGroup?.id) {
-        activeCharacterGroup?.id?.let { preferencesManager.getAiAvatarForCharacterGroupFlow(it) } ?: flowOf(null)
-    }.collectAsState(initial = null)
-    val activeGroupFallbackMemberCardId = remember(activeCharacterGroup?.members) {
-        val sortedMembers = activeCharacterGroup?.members?.sortedBy { it.orderIndex }.orEmpty()
-        sortedMembers.firstOrNull()?.characterCardId
-    }
-    val activeGroupFallbackMemberAvatarUri by remember(activeGroupFallbackMemberCardId) {
-        activeGroupFallbackMemberCardId?.let { preferencesManager.getAiAvatarForCharacterCardFlow(it) }
-            ?: flowOf(null)
-    }.collectAsState(initial = null)
-    val activeCharacterAvatarUri =
-        when (activePrompt) {
-            is ActivePrompt.CharacterGroup -> activeGroupAvatarUri ?: activeGroupFallbackMemberAvatarUri
-            is ActivePrompt.CharacterCard -> activeCardAvatarUri
-        }
     val globalAiAvatarUri by preferencesManager.customAiAvatarUri.collectAsState(initial = null)
     val aiAvatarUri = activeCharacterAvatarUri ?: globalAiAvatarUri
 
@@ -296,7 +267,7 @@ private fun FullscreenConversation(floatContext: FloatContext, target: FloatingC
             }
         }
 
-        // 顶部控制区域：返回窗口 / 语音模式 / 缩成语音球 / 关闭
+        // 顶部控制区域：缩成语音球 / 关闭
         Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -305,19 +276,6 @@ private fun FullscreenConversation(floatContext: FloatContext, target: FloatingC
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 返回窗口模式
-            if (FloatingMode.WINDOW.available) IconButton(onClick = {
-                floatContext.voiceMode = false
-                floatContext.onModeChange(FloatingMode.WINDOW)
-            }) {
-                Icon(
-                    imageVector = Icons.Default.KeyboardArrowDown,
-                    contentDescription = stringResource(R.string.floating_back_to_window),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-
             // 缩小成语音球
             IconButton(onClick = { floatContext.onModeChange(FloatingMode.VOICE_BALL) }) {
                 Icon(
@@ -423,7 +381,7 @@ private fun FullscreenConversation(floatContext: FloatContext, target: FloatingC
                     onClick = {
                         viewModel.exitWaveMode()
                         floatContext.voiceMode = false
-                        if (!FloatingMode.CHAT_WINDOWS_ENABLED) floatContext.onClose()
+                        floatContext.onClose()
                     },
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) { Text(stringResource(R.string.voice_end_conversation)) }

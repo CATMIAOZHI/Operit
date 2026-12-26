@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -45,7 +44,6 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -115,15 +113,12 @@ import androidx.compose.runtime.LaunchedEffect
 @Composable
 fun SpeechServicesSettingsScreen(
     onBackPressed: () -> Unit,
-    // Null hides the test button, where there is no test page to go to (inside Orbit).
-    onNavigateToTextToSpeech: (() -> Unit)? = null,
-    onNavigateToSpeechToText: (() -> Unit)? = null,
     dialogStyle: SettingsDialogStyle = SettingsDialogStyle.MATERIAL,
     // Shown at the top of the read-aloud tab, scrolling with it (Orbit's own voice).
     readAloudHeader: (@Composable () -> Unit)? = null,
 ) {
     SettingsDialogs(dialogStyle) {
-        SpeechServicesSettingsContent(onBackPressed, onNavigateToTextToSpeech, onNavigateToSpeechToText, readAloudHeader)
+        SpeechServicesSettingsContent(onBackPressed, readAloudHeader)
     }
 }
 
@@ -132,8 +127,6 @@ fun SpeechServicesSettingsScreen(
 @Composable
 private fun SpeechServicesSettingsContent(
     onBackPressed: () -> Unit,
-    onNavigateToTextToSpeech: (() -> Unit)?,
-    onNavigateToSpeechToText: (() -> Unit)?,
     readAloudHeader: (@Composable () -> Unit)?,
 ) {
     val context = LocalContext.current
@@ -2131,28 +2124,6 @@ private fun SpeechServicesSettingsContent(
                         }
                     }
                 }
-                }
-
-                if (selectedTabIndex == 0 && onNavigateToTextToSpeech != null) item {
-                    OutlinedButton(
-                        onClick = onNavigateToTextToSpeech,
-                        enabled = !ttsPending,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.VolumeUp,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.speech_services_test_tts))
-                    }
-                }
-                if (selectedTabIndex == 1 && onNavigateToSpeechToText != null) item {
-                    OutlinedButton(onClick = onNavigateToSpeechToText,
-                        enabled = !sttPending, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.voice_test_current))
-                    }
                 }
 
                 // Local models only matter while a local engine is chosen; a cloud page stays short.

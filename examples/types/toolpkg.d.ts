@@ -229,9 +229,7 @@ export namespace ToolPkg {
         metadata?: JsonObject;
     }
 
-    export type ActivePromptType =
-        | "character_card"
-        | "character_group";
+    export type ActivePromptType = "character_card";
 
     export interface ActivePromptSnapshot extends JsonObject {
         type: ActivePromptType;

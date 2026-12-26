@@ -155,9 +155,8 @@ class OrbitCredentialProviderService : CredentialProviderService() {
                 currentCoroutineContext().ensureActive()
                 if (picked.size >= MAX_ENTRIES) break
                 when (option) {
-                    is BeginGetPasswordOption -> OrbitVault.loginsAt(entries, caller.place)
+                    is BeginGetPasswordOption -> OrbitVault.offeredAt(entries, caller.place)
                         .filter { option.allowedUserIds.isEmpty() || it.username in option.allowedUserIds }
-                        .sortedByDescending { it.savedAt }
                         .take(MAX_ENTRIES - picked.size)
                         .forEach { picked += it to option }
                     is BeginGetPublicKeyCredentialOption -> {
@@ -177,7 +176,8 @@ class OrbitCredentialProviderService : CredentialProviderService() {
                 val intent = pending(context, OrbitCredentialActivity.GET, orbit.id, entry.id, null)
                 when (option) {
                     is BeginGetPasswordOption -> PasswordCredentialEntry.Builder(context, entry.username.ifEmpty { entry.site }, intent, option)
-                        .setDisplayName(entry.site).build()
+                        .setDisplayName(if (OrbitVault.appUnconfirmed(entry)) context.getString(R.string.orbit_app_trust_fill) else entry.site)
+                        .build()
                     is BeginGetPublicKeyCredentialOption -> PublicKeyCredentialEntry.Builder(context, entry.username.ifEmpty { entry.site }, intent, option)
                         .setDisplayName(entry.passkey?.displayName?.takeIf { it.isNotEmpty() && it != entry.username }).build()
                     else -> null

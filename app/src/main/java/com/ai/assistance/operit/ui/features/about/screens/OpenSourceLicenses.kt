@@ -54,7 +54,6 @@ private fun getOpenSourceLibraries(): List<OpenSourceLibrary> {
         // File & Archive Processing
         OpenSourceLibrary("Apache Commons Compress", "Library for working with archives", "Apache-2.0", "https://commons.apache.org/proper/commons-compress/"),
         OpenSourceLibrary("Apache Commons IO", "Library of I/O utilities", "Apache-2.0", "https://commons.apache.org/proper/commons-io/"),
-        OpenSourceLibrary("junrar", "RAR archive extraction library", "The Unlicense", "https://github.com/junrar/junrar"),
         OpenSourceLibrary("ZIP4J", "Java library for ZIP file handling", "Apache-2.0", "https://github.com/srikanth-lingala/zip4j"),
 
         // Document Processing
@@ -63,10 +62,7 @@ private fun getOpenSourceLibraries(): List<OpenSourceLibrary> {
         OpenSourceLibrary("iText (v5)", "Library for creating and manipulating PDF files", "MPL/LGPL", "https://itextpdf.com/"),
 
         // APK Tools
-        OpenSourceLibrary("apk-parser", "A parser for APK files", "Apache-2.0", "https://github.com/hsiafan/apk-parser"),
         OpenSourceLibrary("apksig", "APK signing tool", "Apache-2.0", "https://developer.android.com/tools/apksigner"),
-        OpenSourceLibrary("axml", "A-XML format parsing library", "Apache-2.0", "https://github.com/Sable/axml"),
-        OpenSourceLibrary("zipalign-java", "zipalign implementation in Java", "MIT", "https://github.com/Iyxan23/zipalign-java"),
 
         // Image Processing
         OpenSourceLibrary("Coil", "Image loading library for Android", "Apache-2.0", "https://coil-kt.github.io/coil/"),
