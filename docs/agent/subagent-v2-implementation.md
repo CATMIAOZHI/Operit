@@ -12,22 +12,32 @@ Reference: local `codex`, OpenAI `main` commit
 - Canonical paths start at `/root`; relative names resolve beneath the caller.
   Cross-branch addressing uses canonical paths, scoped to one root conversation.
 - Spawn is asynchronous. Agents retain identity and conversation across turns.
-  Messages steer active turns at safe boundaries and wake idle subagents (never
-  root), within the concurrency limit. Follow-up tasks
+  Messages steer active turns at safe boundaries and wake idle subagents, within
+  the concurrency limit, and the idle root of an Orbit talk chat. Follow-up tasks
   assign new work, wake idle agents and cannot target root.
 - Interrupt ends the active turn without deleting the agent. Wait wakes on inbox
   activity or user steering and respects a bounded timeout; when no other agent can
   reach the caller it returns an explicit idle result instead of idling to the
   timeout. Completion messages are delivered to the parent, with sender and
   recipient identity.
-- Automatic new turns for completion or failure reports are limited to Orbit
-  talk chats. An ordinary parent that already ended its turn keeps the report in
+- Automatic new turns for a root are limited to Orbit talk chats, for completion
+  or failure reports and for messages subagents send midway. An ordinary parent
+  that already ended its turn keeps them in
   its mailbox until its next turn; a running parent still receives it by steering.
   The answer of a turn that messages alone started also starts the root's turn;
   there is no limit on how often agents wake each other. A stopped turn's answer
-  never starts the root's turn; each report keeps that mark, so a restart does
-  not change it. Only reports from the last half hour start the root's turn, also
-  when an Orbit talk chat is resumed after a restart.
+  never starts the root's turn; each report or message keeps that mark, so a
+  restart does not change it. Stopping one subagent takes the mark off its unread
+  midway messages, and a user Stop on the root takes it off everything unread; the
+  mail then waits for the next turn. Messages saved without a mark never start a
+  turn. Only mail from the last half hour starts the root's turn, also when an
+  Orbit talk chat is resumed after a restart.
+- Midway messages alone wait one second for others, so a burst shares one turn; a
+  result goes at once, ends that wait and takes them along. The hidden note names a
+  midway wake as such, also when a report of stopped work comes along, states how
+  each sender stands (running, ended, interrupted) and who gets its result, and
+  tells Orbit to leave the user alone unless it is urgent:
+  answer with `send_message`, `wait_agent`, or end with `orbit_nothing_to_do`.
 - Context forking supports all, none and a positive turn count. Preserve parent
   model settings when inherited; expose explicit model selection consistently
   with Operit's configured models.
@@ -100,11 +110,14 @@ receive collaboration tools or recursively delegate.
 
 The legacy `task` tool is not exposed to chat models. v2 exposes six separate
 collaboration operations and the on-demand `list_agent_models` discovery tool.
-`send_message` wakes an idle subagent (never root) unless it was interrupted or the
-tree is at capacity; then it only queues;
+`send_message` wakes an idle subagent unless it was interrupted or the
+tree is at capacity; then it only queues. It wakes an idle root only in an Orbit
+talk chat (`wake_pending`); elsewhere the root reads it on its next turn;
 a message reaching a running job that ends before reading it starts the next turn
-under the same rules. Results carry `delivery` (`running`, `started`, `queued`) for
-subagent targets, plus a `note` saying why a message only queued;
+under the same rules. Results carry `delivery` (`running`, `started`,
+`wake_pending`, `queued`), plus a `note` saying why a message to a subagent only
+queued. A subagent that waits right after messaging the idle root keeps waiting
+while that wake is pending;
 `followup_task` starts an idle agent and reuses its identity and transcript.
 `interrupt_agent` stops the current turn without deleting that identity.
 `wait_agent` reports mailbox activity, user steering, an idle wait with nothing to

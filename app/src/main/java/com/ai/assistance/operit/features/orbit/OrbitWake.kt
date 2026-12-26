@@ -279,6 +279,11 @@ object OrbitWake {
         announce: Boolean = true,
         /** Builds the notice once the chat is held, for a notice that says how things are right now. */
         noticeNow: (suspend () -> String)? = null,
+        /**
+         * A last check on the main thread right where the turn is taken, after every wait; it must
+         * not block. False leaves the notice unsent, as [Told.BUSY].
+         */
+        stillReady: () -> Boolean = { true },
         modelRole: String? = null,
         /** Durable intent, saved before the chat can begin using tools. */
         onSending: suspend () -> Unit = {},
@@ -336,7 +341,7 @@ object OrbitWake {
                 val sent = withContext(Dispatchers.Main.immediate) {
                         // Checked again right where it is sent: a summary queued for this chat since the
                         // check above would be cancelled by this turn.
-                        holder.isQuiet(chatId) && core.trySendUserMessageToExistingChat(
+                        holder.isQuiet(chatId) && stillReady() && core.trySendUserMessageToExistingChat(
                             chatId = chatId,
                             messageText = text,
                             // Hidden in the chat but kept in the conversation. It is not typed by the user,

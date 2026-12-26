@@ -43,7 +43,8 @@ internal suspend fun awaitCollaborationInput(
 
 /**
  * Work this wait can still observe: mail the caller has not consumed, a live job anywhere in its
- * root conversation, an in-flight spawn reservation, or a streaming peer turn.
+ * root conversation, an in-flight spawn reservation, a streaming peer turn, or the root about to
+ * wake for the caller's own message.
  *
  * `finish()` and `send()` enqueue their message before they register or drop a job, so one
  * snapshot of these inputs proves that nothing can arrive for the rest of this wait.
@@ -56,8 +57,9 @@ internal fun hasWaitableWork(
     reservationKeys: Set<String>,
     peerChatIds: Set<String>,
     streamingChatIds: Set<String>,
+    rootWakePending: Boolean = false,
 ): Boolean {
-    if (!mailboxEmpty) return true
+    if (!mailboxEmpty || rootWakePending) return true
     if (reservationKeys.any { it.startsWith("$rootChatId:") }) return true
     if (jobKeys.any { it != ownKey && it.startsWith("$rootChatId:") }) return true
     return peerChatIds.any { it in streamingChatIds }

@@ -101,7 +101,7 @@ class CollaborationToolExecutor(context: Context) : ToolExecutor {
                     buildJsonObject {
                         put("accepted", true)
                         put("agent_id", sent.agentId)
-                        sent.delivery?.let { put("delivery", it.name.lowercase()) }
+                        put("delivery", sent.delivery.name.lowercase())
                         sent.skipped?.let { put("note", skipNote(it, isChineseLanguage())) }
                     }
                 }

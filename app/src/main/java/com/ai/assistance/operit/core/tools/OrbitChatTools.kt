@@ -73,12 +73,12 @@ internal object OrbitChatTools {
 
     val nothingToDoPrompt = ToolPrompt(
         name = NOTHING_TO_DO,
-        description = "这一轮什么都不做、什么都不说，安静结束。用户只是点表情表示满意、喜欢，不需要你回应时调用。",
+        description = "这一轮什么都不做、什么都不说，安静结束。用户只是点表情表示满意、喜欢，或者子代理中途消息这类系统通知里没有现在要告诉用户的事时调用。",
         parametersStructured = listOf(ToolParameterSchema("reason", description = "可选：这次保持安静的理由；到点任务会把它记在任务详情里", required = false)),
         details = """
   - 调用后这一轮立刻结束，用户在聊天里看不到任何东西。
   - 不要先写一段话再调用它；要安静就只调用它。
-  - 用户在等你做事或回答时不要用它。
+  - 用户在等你做事或回答时不要用它。只是收到子代理的中途消息、现在没有要告诉用户的事时可以用。
 """,
     )
 

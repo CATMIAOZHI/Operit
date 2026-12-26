@@ -22,8 +22,9 @@ data class AgentMessage(
     /** The phone's time zone when it was sent, so the time reads the same however often it is rendered. */
     val sentZone: String? = null,
     /**
-     * For a subagent's report to the root: whether it may start the root's turn (false when the
-     * user stopped that work). Null for other mail and older reports.
+     * For a subagent's mail to the root: whether it may start the root's turn (false once that work
+     * was stopped, and for messages to a chat that never starts turns by itself). Null for other
+     * mail and for mail saved before it carried the mark.
      */
     val wakesRoot: Boolean? = null,
 ) {
@@ -62,6 +63,24 @@ internal fun midwayNote(kind: String, sender: String, recipient: String): String
         "\n\n[Midway message: subagent $sender was still running when it sent this. It has ended only once its " +
             "FINAL_ANSWER, or a STATUS saying it stopped, reaches ${sender.substringBeforeLast('/')}.]"
 
+/**
+ * Whether this unread mail may start the idle root's turn. Nothing sent up to [since] does.
+ * A message does only with the mark it was sent with, so one saved before marks existed never does;
+ * a report without a mark is judged by [senderStatus].
+ */
+internal fun AgentMessage.startsRootTurn(since: Long, senderStatus: () -> CollaborationStatus?): Boolean =
+    (sentAt ?: 0L) > since && when (kind) {
+        AgentMessageKind.MESSAGE -> wakesRoot == true
+        AgentMessageKind.FINAL_ANSWER, AgentMessageKind.STATUS -> wakesRoot ?: senderStatus().let {
+            it == CollaborationStatus.COMPLETED || it == CollaborationStatus.FAILED
+        }
+        AgentMessageKind.NEW_TASK -> false
+    }
+
+/** A report to the root that is news to it. One from stopped work only comes along with other mail. */
+internal val AgentMessage.bringsResult: Boolean
+    get() = kind != AgentMessageKind.MESSAGE && wakesRoot != false
+
 private val legacyOrbitEnvelopeInstructions = Regex(
     """(You are the subagent /root(?:/[a-z0-9_]+)+, not the main agent /root\.)\s+""" +
         """Each agent message states when\s+it was sent \(Sent at\) and who sent it \(Roles\); """ +
@@ -70,6 +89,12 @@ private val legacyOrbitEnvelopeInstructions = Regex(
 
 /** How send_message reaches other agents; also replaces the old wording in saved prompts. */
 internal const val SEND_MESSAGE_RULE =
+    "send_message reaches a running agent at its next boundary and wakes an idle one. An idle main agent is woken only in an Orbit chat " +
+        "(elsewhere it reads the message on its next turn), so message it midway only about what it must know or decide before you finish; " +
+        "followup_task assigns a new task."
+
+/** The wording before messages could wake the main agent. */
+private const val PREVIOUS_SEND_MESSAGE_RULE =
     "send_message reaches a running agent at its next boundary and wakes an idle subagent (never the root); followup_task assigns a new task."
 
 /** What a message to an idle subagent costs, and what a turn messages alone started is for. */
@@ -82,12 +107,12 @@ private val legacySendMessageRule =
 private val legacyIdleRecipientRule =
     Regex("""If an idle non-root recipient must do more work, use followup_task;\s+send_message alone will not wake it\.""")
 
-/** Rewrites the old saying that messages never wake agents, anywhere in a saved prompt, parents' parts included. */
+/** Rewrites the old sayings about which agents messages wake, anywhere in a saved prompt, parents' parts included. */
 internal fun currentCollaborationRules(prompt: String): String =
     legacyIdleRecipientRule.replace(
         legacySendMessageRule.replace(prompt, Regex.escapeReplacement(SEND_MESSAGE_RULE)),
         Regex.escapeReplacement(MESSAGE_TURN_RULE),
-    )
+    ).replace(PREVIOUS_SEND_MESSAGE_RULE, SEND_MESSAGE_RULE)
 
 /** Saved host prompts may contain both this agent's and inherited parents' old instructions. */
 internal fun collaborationSystemPromptForScope(prompt: String, orbit: Boolean): String {
@@ -204,5 +229,18 @@ data class CollaborationState(
     fun acknowledge(rootChatId: String, path: String, ids: Set<String>): CollaborationState {
         val agent = requireNotNull(find(rootChatId, path))
         return update(agent.copy(messages = agent.messages.filterNot { it.id in ids }))
+    }
+
+    /**
+     * The root's unread mail no longer starts its turn: all of it once the user stopped the tree, or
+     * only the midway messages of the subagent whose chat is [from] once that one was stopped. The
+     * mail stays for the root's next turn. Returns this same state when nothing changes.
+     */
+    fun withoutRootWake(rootChatId: String, from: String? = null): CollaborationState {
+        val root = find(rootChatId, AgentPath.ROOT) ?: return this
+        fun loses(message: AgentMessage) = message.wakesRoot != false &&
+            (from == null || (message.kind == AgentMessageKind.MESSAGE && message.senderId == from))
+        if (root.messages.none(::loses)) return this
+        return update(root.copy(messages = root.messages.map { if (loses(it)) it.copy(wakesRoot = false) else it }))
     }
 }
