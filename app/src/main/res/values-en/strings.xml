@@ -2277,7 +2277,7 @@
     <string name="terminal_no_n">No (N)</string>
     <string name="terminal_send_custom_input">Send Custom Input</string>
     <string name="terminal_yes_y">Yes (Y)</string>
-    
+
     <string name="welcome_termux_config">Welcome to Termux configuration tool\nClick the corresponding button to start configuration</string>
     <string name="executing_task">Executing: %1$s...</string>
     
