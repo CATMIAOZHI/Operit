@@ -411,9 +411,13 @@ class AIForegroundService : Service() {
                     AppLogger.d(TAG, "Orbit 这次没有说话，跳过发送回复通知: chatId=$chatId")
                     return
                 }
-                val cleanedReplyContent = when (orbitSaid) {
-                    null -> ReplyPlainText.clean(rawReplyContent)
-                    CARD_ONLY -> ""
+                val cleanedReplyContent = when {
+                    // With the app lock on (or when that cannot be read), a notification never shows what an
+                    // Orbit chat says, as in OrbitDelivery.
+                    orbitSettings == null || (orbit != null && orbitSettings.appLock) ->
+                        appContext.getString(R.string.orbit_chats_unread)
+                    orbitSaid == null -> ReplyPlainText.clean(rawReplyContent)
+                    orbitSaid == CARD_ONLY -> ""
                     else -> ReplyPlainText.clean(orbitSaid)
                 }
                 var notificationDefaults = NotificationCompat.DEFAULT_LIGHTS
@@ -477,12 +481,6 @@ class AIForegroundService : Service() {
                 if (seen()) {
                     skipped("it came into view")
                     return
-                }
-                // The app is in front but still locked: its lock page must not show what a chat says.
-                if (orbit != null && ActivityLifecycleManager.getCurrentActivity() != null &&
-                    com.ai.assistance.operit.features.orbit.OrbitAppLock.isLocked(appContext, orbitSettings, chatId)) {
-                    notificationBuilder.setStyle(null)
-                        .setContentText(appContext.getString(R.string.orbit_chats_unread))
                 }
                 activeReplyNotificationTags.add(tag)
                 com.ai.assistance.operit.features.orbit.OrbitNotificationLog.post(

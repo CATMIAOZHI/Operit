@@ -8036,7 +8036,7 @@
     <string name="orbit_backup_row">备份或恢复聊天记录、记忆、模型配置和数据库</string>
     <string name="orbit_about_row">版本、检查更新、更新日志和开源许可</string>
     <string name="orbit_app_lock">应用锁</string>
-    <string name="orbit_app_lock_desc">打开 Orbit 时，用指纹、面容或锁屏密码验证。离开超过 1 分钟再回来会重新验证</string>
+    <string name="orbit_app_lock_desc">打开 Orbit 时，用指纹、面容或锁屏密码验证。离开超过 1 分钟再回来会重新验证。开启后收到的消息通知只写「有新消息」，不显示内容</string>
     <string name="orbit_app_lock_turn_on">开启应用锁</string>
     <string name="orbit_app_lock_turn_off">关闭应用锁</string>
     <string name="orbit_app_lock_prompt_title">解锁 %1$s</string>
