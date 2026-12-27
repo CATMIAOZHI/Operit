@@ -52,6 +52,13 @@ WebView；但手机 WebView 不支持多 Profile（`MULTI_PROFILE`）时，Orbit
 主应用的登录会直接报错打不开。启动时 Cefrium 会通过它自带的 `CefriumInitProvider` 初始化；
 App 关掉了它冷启动时预读内核库（约 145 MB），第一次打开网页会稍慢一点。
 
+两种版本来回切换会让 `:app` 几乎全部重新编译（每次约 5～6 分钟），所以同一轮工作里保持同一种。
+在电脑上画界面预览时也用默认的带引擎版：在 `app/src/test/.../readme/` 放一个临时预览测试（用完删掉），
+加 `-PorbitReadmeShots=<输出目录>` 运行 `:app:testDebugUnitTest --tests "<预览类>"`。守护进程热着时，
+改一处界面代码再出图约 50 秒，只改预览内容约 25 秒；反复调界面期间不要 `-Stop`。
+聊天正文的预览还要用到 `app/build/readme-native/streamnative.dll`；新检出或清过 `app/build` 后没有它，
+先照 `tools/readme/readme-shots.ps1` 里 “The chat lays out its text” 那一段编译一次。
+
 在 x86_64 安卓模拟器上测试时再加 `-PoperitAbi=x86_64`，打出只含 x86_64 原生库的包
 （arm64 的 Cefrium 在模拟器的 ARM 翻译层里会崩）。这个开关只用于模拟器，正式包仍是 arm64。
 终端子模块不认这个开关，这种包里终端用不了。
