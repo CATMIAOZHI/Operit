@@ -188,7 +188,21 @@ private fun rememberOrbitPageHistory(
         val prefix = earlier ?: confirmed.prefix(firstTurnHost, messages.first().timestamp, metadata)
         val hosts = mutableMapOf<Long, List<OrbitToolCard>>()
         val rows = OrbitSpeech.windowHistory(messages, busy = busy, earlierCards = prefix,
-            lastReplyOutside = outside, onTurnCards = { host, cards -> hosts[host] = cards })
+            lastReplyOutside = outside,
+            // Unknown while neither the next page nor its times are read: the cards then show no time
+            // of their own yet, rather than one the next page may take back.
+            nextTurnAt = if (hasNewer) messages.lastOrNull()?.timestamp?.let { metadata.nextOrbitTurnAfter(it) ?: it } else null,
+            onTurnCards = { host, cards -> hosts[host] = cards })
         OrbitWindowHistory(rows, laterHost != null && earlier != null, hosts)
     }
+}
+
+/** When the turn after a page ending at [last] opens, also when that turn is not loaded. */
+internal fun List<ChatMessageProcessMetadata>.nextOrbitTurnAfter(last: Long): Long? {
+    val found = binarySearchBy(last) { it.timestamp }
+    for (i in (if (found >= 0) found + 1 else -(found + 1)) until size) {
+        val row = this[i]
+        if (startsOrbitTurn(row.sender, row.displayMode, row.sentAt, row.completedAt)) return row.timestamp
+    }
+    return null
 }

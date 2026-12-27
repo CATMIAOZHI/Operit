@@ -695,7 +695,7 @@ fun ChatArea(
             }
             // Like a sent message's row: a time line after a pause, and the space after the message.
             val heldTimeLine = heldShown?.heldAt?.takeIf { at ->
-                orbitLook && orbitShown.lastOrNull()?.let { at - chatHistory[it].timestamp >= ORBIT_CHAT_TIME_GAP_MS } != false
+                orbitLook && orbitShown.lastOrNull()?.let { at - chatHistory[it].orbitShownUntil >= ORBIT_CHAT_TIME_GAP_MS } != false
             }
             val sentBubble: @Composable (ChatMessage) -> Unit = { held ->
                 when (chatStyle) {
@@ -744,7 +744,7 @@ fun ChatArea(
             // tool), so the stand-in counts from now, kept fresh while it waits and refreshed right at
             // the moment a pause becomes long enough for a time line.
             val steeringWaiting = orbitLook && steeringSends.any { it.savedAt == null }
-            val steeringPrevious = heldShown?.heldAt ?: orbitShown.lastOrNull()?.let { chatHistory[it].timestamp }
+            val steeringPrevious = heldShown?.heldAt ?: orbitShown.lastOrNull()?.let { chatHistory[it].orbitShownUntil }
             val steeringNow by androidx.compose.runtime.produceState(System.currentTimeMillis(), steeringWaiting, steeringPrevious) {
                 while (steeringWaiting) {
                     val now = System.currentTimeMillis()
