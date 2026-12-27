@@ -208,7 +208,7 @@ abstract class ReadmeScreenshots internal constructor(private val demo: Demo, pr
                         Column(Modifier.fillMaxSize()) {
                             Spacer(Modifier.height(headerHeight))
                             // Like VirtualTranscript: the time line sits right above its message, and
-                            // each message ends with 8dp of space.
+                            // the messages follow each other with no gap beyond their own edges.
                             Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp)) {
                                 OrbitChatTimeLine(demo.chat.first().time)
                                 demo.chat.forEach { line ->
@@ -226,7 +226,6 @@ abstract class ReadmeScreenshots internal constructor(private val demo: Demo, pr
                                         showAssistantHeader = false,
                                         enableDialogs = false,
                                     )
-                                    Spacer(Modifier.height(8.dp))
                                 }
                             }
                             InputBox(viewModel)
