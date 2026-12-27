@@ -680,6 +680,9 @@ fun OrbitSelectRangePill(onClick: () -> Unit, compact: Boolean = false) {
 /** The widest an Orbit bubble of words (the user's or Orbit's) gets, as a share of the row. */
 const val ORBIT_BUBBLE_SHARE = 0.9f
 
+/** What an Orbit bubble or card leaves free above and below itself; two of these are the gap between messages. */
+val ORBIT_BUBBLE_EDGE = 2.dp
+
 /** The widest the empty side next to a picked message or bubble is used for its mark. */
 val ORBIT_PICK_SIDE = 76.dp
 
@@ -1887,12 +1890,16 @@ private fun closesMessage(): Boolean =
 
 @Composable
 private fun ReactionBadge(reaction: String, label: String, alignment: Alignment, start: androidx.compose.ui.unit.Dp = 0.dp, end: androidx.compose.ui.unit.Dp = 0.dp) {
-    // Lifted 10dp to overlap the bubble's lower corner, without leaving that gap below.
+    // Lifted to overlap the bubble's lower corner by 6dp, without leaving that gap below. In Orbit's
+    // look the badge ends its message, so it keeps the edge a bubble keeps.
+    val look = LocalOrbitChatLook.current
+    val lifted = 6.dp + if (look) ORBIT_BUBBLE_EDGE else 4.dp
+    val below = if (look) ORBIT_BUBBLE_EDGE else 0.dp
     Box(
         Modifier.fillMaxWidth().padding(start = start, end = end).layout { measurable, constraints ->
             val placeable = measurable.measure(constraints)
-            val lift = 10.dp.roundToPx()
-            layout(placeable.width, (placeable.height - lift).coerceAtLeast(0)) { placeable.place(0, -lift) }
+            val lift = lifted.roundToPx()
+            layout(placeable.width, (placeable.height - lift + below.roundToPx()).coerceAtLeast(0)) { placeable.place(0, -lift) }
         },
         contentAlignment = alignment,
     ) {

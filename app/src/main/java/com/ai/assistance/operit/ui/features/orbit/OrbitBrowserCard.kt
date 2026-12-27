@@ -235,7 +235,7 @@ private fun HandoffCard(card: OrbitBrowserWatch.Card, work: OrbitBrowserWatch.Wo
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = bubbleColor,
-            modifier = Modifier.padding(vertical = 4.dp).widthIn(max = 320.dp),
+            modifier = Modifier.padding(vertical = ORBIT_BUBBLE_EDGE).widthIn(max = 320.dp),
         ) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -387,7 +387,7 @@ private fun ExpiredBrowserCardBody(host: String, title: String, bubbleColor: Col
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = bubbleColor,
-        modifier = Modifier.padding(vertical = 4.dp).widthIn(max = 320.dp),
+        modifier = Modifier.padding(vertical = ORBIT_BUBBLE_EDGE).widthIn(max = 320.dp),
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(shape = RoundedCornerShape(14.dp), color = colors.surface, modifier = Modifier.size(52.dp)) {
@@ -460,7 +460,7 @@ private fun BrowserTaskCardBody(
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = bubbleColor,
-        modifier = Modifier.padding(vertical = 4.dp).widthIn(max = 320.dp),
+        modifier = Modifier.padding(vertical = ORBIT_BUBBLE_EDGE).widthIn(max = 320.dp),
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

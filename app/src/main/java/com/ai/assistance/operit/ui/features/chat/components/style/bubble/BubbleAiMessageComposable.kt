@@ -140,6 +140,7 @@ fun BubbleAiMessageComposable(
             com.ai.assistance.operit.features.orbit.OrbitChatCards.hasTask(message.content)
         }) 8.dp else 12.dp
     val bubbleWideLayoutEnabled = settings.layout.wide || orbitLook
+    val outerEdge = if (orbitLook) com.ai.assistance.operit.ui.features.chat.components.ORBIT_BUBBLE_EDGE else 4.dp
     val showThinkingProcess = settings.layout.thinking
     val showStatusTags = settings.layout.status
     val effectiveShowThinkingProcess = forceShowThinkingProcess || showThinkingProcess ||
@@ -305,9 +306,9 @@ fun BubbleAiMessageComposable(
                 .padding(
                     // Orbit's replies start right at the chat's edge, mirroring the user's bubbles.
                     start = if (bubbleShowAvatar || orbitLook) 0.dp else 8.dp,
-                    top = if (firstBlock) 4.dp else 0.dp,
+                    top = if (firstBlock) outerEdge else 0.dp,
                     end = 0.dp,
-                    bottom = if (lastBlock) 4.dp else 0.dp,
+                    bottom = if (lastBlock) outerEdge else 0.dp,
                 )
                 .then(sizeTrackingModifier)
                 .alpha(alpha)
