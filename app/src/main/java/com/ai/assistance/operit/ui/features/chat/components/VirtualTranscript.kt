@@ -923,7 +923,7 @@ internal fun VirtualTranscript(
                         }
                     }
                     // Only the end of a reply leaves space outside its background. Orbit's bubbles sit
-                    // closer: the 4dp each one keeps above and below itself is all the gap there is.
+                    // closer: the edge each one keeps (ORBIT_BUBBLE_EDGE) is all the gap there is.
                     if (!look && row.cardLast && row.markdownSlice?.last != false) {
                         Spacer(Modifier.height(8.dp))
                     }

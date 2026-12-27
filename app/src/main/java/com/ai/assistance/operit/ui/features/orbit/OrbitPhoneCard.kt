@@ -69,6 +69,7 @@ import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.tools.agent.ShowerController
 import com.ai.assistance.operit.core.tools.phone.PhoneBackgroundControl
 import com.ai.assistance.operit.ui.features.chat.components.LocalOrbitName
+import com.ai.assistance.operit.ui.features.chat.components.ORBIT_BUBBLE_EDGE
 import com.ai.assistance.operit.ui.features.chat.components.OrbitCardSlot
 import com.ai.assistance.showerclient.ui.ShowerSurfaceView
 import kotlin.math.roundToInt
@@ -160,7 +161,7 @@ private fun PhoneScreenCard(
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = bubbleColor,
-            modifier = Modifier.padding(vertical = 4.dp).widthIn(max = 320.dp),
+            modifier = Modifier.padding(vertical = ORBIT_BUBBLE_EDGE).widthIn(max = 320.dp),
         ) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

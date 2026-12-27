@@ -797,7 +797,7 @@ fun ChatArea(
                             Surface(
                                 shape = RoundedCornerShape(topStart = 4.dp, topEnd = 20.dp, bottomEnd = 20.dp, bottomStart = 20.dp),
                                 color = aiMessageColor,
-                                modifier = Modifier.padding(vertical = 4.dp).heightIn(min = 44.dp).semantics {
+                                modifier = Modifier.padding(vertical = ORBIT_BUBBLE_EDGE).heightIn(min = 44.dp).semantics {
                                     contentDescription = typing
                                     liveRegion = LiveRegionMode.Polite
                                 },
