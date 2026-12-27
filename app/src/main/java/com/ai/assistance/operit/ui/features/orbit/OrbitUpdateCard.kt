@@ -54,7 +54,7 @@ internal fun OrbitUpdateCard(chatId: String, bubbleColor: Color, onUpdate: () ->
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = bubbleColor,
-        modifier = Modifier.padding(top = 4.dp, bottom = 8.dp).widthIn(max = 320.dp)
+        modifier = Modifier.padding(vertical = 4.dp).widthIn(max = 320.dp)
             .graphicsLayer { alpha = shown.value },
     ) {
         Column(Modifier.padding(16.dp)) {

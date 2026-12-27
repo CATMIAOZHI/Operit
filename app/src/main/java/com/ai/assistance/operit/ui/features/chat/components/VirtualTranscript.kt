@@ -881,7 +881,8 @@ internal fun VirtualTranscript(
                 .nestedScroll(connection).onPlaced { listPlacement[0] = it },
             contentPadding = PaddingValues(
                 start = horizontalPadding, end = horizontalPadding,
-                top = topPadding, bottom = bottomPadding + 16.dp,
+                // The space a message leaves in other chats; Orbit's messages leave none (see below).
+                top = topPadding, bottom = bottomPadding + if (look) 24.dp else 16.dp,
             ),
         ) {
             items(rows, key = { it.key }, contentType = { it.section }) { row ->
@@ -921,8 +922,9 @@ internal fun VirtualTranscript(
                             process.toggle(row.group.key)
                         }
                     }
-                    // Only the end of a reply leaves space outside its background.
-                    if (row.cardLast && row.markdownSlice?.last != false) {
+                    // Only the end of a reply leaves space outside its background. Orbit's bubbles sit
+                    // closer: the 4dp each one keeps above and below itself is all the gap there is.
+                    if (!look && row.cardLast && row.markdownSlice?.last != false) {
                         Spacer(Modifier.height(8.dp))
                     }
                 }

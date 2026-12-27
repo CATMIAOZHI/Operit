@@ -194,20 +194,22 @@ internal suspend fun openTaskCard(
 private fun TaskChatCardRow(title: String, subtitle: String, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.widthIn(max = 280.dp).fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(12.dp))
+        // As wide as the other cards, so most names fit. A longer one is cut short: the card is
+        // always the same height, also while its task is still being read.
+        Modifier.widthIn(max = 300.dp).fillMaxWidth().heightIn(min = 36.dp).clip(RoundedCornerShape(8.dp))
             .orbitCardGestures(onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(orbitIcon("calendar-clock"), null, Modifier.size(24.dp), tint = colors.onSurface)
-        Spacer(Modifier.width(12.dp))
+        Icon(orbitIcon("calendar-clock"), null, Modifier.size(20.dp), tint = colors.onSurface)
+        Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = colors.onSurface, style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, color = colors.onSurface, style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Spacer(Modifier.width(8.dp))
-        Icon(orbitIcon("chevron-right"), null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+        Spacer(Modifier.width(2.dp))
+        Icon(orbitIcon("chevron-right"), null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
     }
 }
 

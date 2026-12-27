@@ -174,8 +174,7 @@ internal fun OrbitBrowserCardItems(
     LaunchedEffect(mine, slot.anchor) {
         mine.filter { it.anchorAt == null }.forEach { OrbitBrowserWatch.place(it, slot.anchor) }
     }
-    // Cards above the first message keep the usual gap before it.
-    Column(if (slot.anchor == Long.MIN_VALUE && slot.until != null) Modifier.padding(bottom = 8.dp) else Modifier) {
+    Column {
         mine.forEach { card ->
             androidx.compose.runtime.key(card.executorChatId, card.createdAt) {
                 BrowserCardSlot(card, bubbleColor, visible)
@@ -236,7 +235,7 @@ private fun HandoffCard(card: OrbitBrowserWatch.Card, work: OrbitBrowserWatch.Wo
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = bubbleColor,
-            modifier = Modifier.padding(top = 4.dp).widthIn(max = 320.dp),
+            modifier = Modifier.padding(vertical = 4.dp).widthIn(max = 320.dp),
         ) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -388,7 +387,7 @@ private fun ExpiredBrowserCardBody(host: String, title: String, bubbleColor: Col
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = bubbleColor,
-        modifier = Modifier.padding(top = 4.dp).widthIn(max = 320.dp),
+        modifier = Modifier.padding(vertical = 4.dp).widthIn(max = 320.dp),
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(shape = RoundedCornerShape(14.dp), color = colors.surface, modifier = Modifier.size(52.dp)) {
@@ -461,7 +460,7 @@ private fun BrowserTaskCardBody(
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = bubbleColor,
-        modifier = Modifier.padding(top = 4.dp).widthIn(max = 320.dp),
+        modifier = Modifier.padding(vertical = 4.dp).widthIn(max = 320.dp),
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
