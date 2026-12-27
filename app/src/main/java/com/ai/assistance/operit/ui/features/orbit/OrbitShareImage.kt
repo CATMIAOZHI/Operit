@@ -76,8 +76,10 @@ import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.ui.common.markdown.LocalMarkdownSnapshot
 import com.ai.assistance.operit.ui.common.markdown.MarkdownSnapshot
-import com.ai.assistance.operit.ui.features.chat.components.ORBIT_CHAT_TIME_GAP_MS
 import com.ai.assistance.operit.ui.features.chat.components.OrbitChatTimeLine
+import com.ai.assistance.operit.ui.features.chat.components.orbitShownFrom
+import com.ai.assistance.operit.ui.features.chat.components.orbitShownUntil
+import com.ai.assistance.operit.ui.features.chat.components.startsOrbitTime
 import com.ai.assistance.operit.util.AppLogger
 import java.io.BufferedOutputStream
 import java.io.Closeable
@@ -655,9 +657,8 @@ private fun OrbitSharePage(
         Column(Modifier.fillMaxWidth().padding(horizontal = horizontalPadding)) {
             var previous: Long? = before
             for ((at, message) in group.messages.withIndex()) {
-                val gap = previous?.let { message.timestamp - it >= ORBIT_CHAT_TIME_GAP_MS } != false
-                if (gap) OrbitChatTimeLine(message.timestamp)
-                previous = message.timestamp
+                if (message.startsOrbitTime(previous)) OrbitChatTimeLine(message.orbitShownFrom)
+                previous = message.orbitShownUntil
                 CompositionLocalProvider(
                     com.ai.assistance.operit.ui.common.dynamicui.LocalDynamicUiOwner provides
                         message.takeIf { it.sender == "ai" }?.let {
@@ -731,7 +732,7 @@ internal fun rememberOrbitPictureShare(
                         OrbitSharePage(
                             host = shown,
                             group = groups[index],
-                            before = groups.getOrNull(index - 1)?.messages?.lastOrNull()?.timestamp,
+                            before = groups.getOrNull(index - 1)?.messages?.lastOrNull()?.orbitShownUntil,
                             first = index == 0,
                             last = index == groups.lastIndex,
                             horizontalPadding = padding,

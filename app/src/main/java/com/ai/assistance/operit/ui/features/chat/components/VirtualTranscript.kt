@@ -813,7 +813,7 @@ internal fun VirtualTranscript(
     com.ai.assistance.operit.ui.theme.ProvideAiMarkdownTextLayoutSettings {
     // Orbit's chat reads like a messenger: a time line above a message that comes after a pause.
     val timeRows = if (look) remember(rows, messages) {
-        orbitChatTimeRows(rows.map { row -> row.key to messages.getOrNull(row.messageIndex)?.timestamp })
+        orbitChatTimeRows(rows.map { row -> row.key to messages.getOrNull(row.messageIndex) })
     } else emptyMap()
     // Xiaomi's long screenshot cannot see Compose lists; an empty real view behind this one stands in.
     var screenshotBridge by remember { mutableStateOf<LongScreenshotBridgeView?>(null) }
