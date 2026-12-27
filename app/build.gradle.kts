@@ -422,7 +422,8 @@ if (readmeShots == null) {
         }
     }
     tasks.withType<Test>().configureEach {
-        javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
+        // The engine's own classes are built for Java 25.
+        javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(if (browserBuild) 25 else 21)) })
         systemProperty("roborazzi.test.record", "true")
         systemProperty("orbit.readme.shots", readmeShots)
         // Always drawn again, even when nothing in the code changed.
