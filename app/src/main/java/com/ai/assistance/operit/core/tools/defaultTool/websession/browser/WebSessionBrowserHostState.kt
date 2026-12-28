@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.ai.assistance.operit.core.tools.defaultTool.websession.userscript.UserscriptPageMenuCommand
+import com.ai.assistance.operit.ui.features.websession.browser.isBlankPage
 import kotlinx.serialization.Serializable
 
 internal enum class BrowserBackTarget {
@@ -274,8 +275,12 @@ internal data class WebSessionBrowserTab(
     val isActive: Boolean,
     val hasSslError: Boolean,
     /** The Orbit whose own logins this tab uses; null for the main app's tabs. */
-    val ownerLabel: String? = null
-)
+    val ownerLabel: String? = null,
+    /** A window a page opened, without a page of its own so far. */
+    val blankWindow: Boolean = false,
+) {
+    val showsNewTabPage: Boolean get() = isBlankPage(url) && !blankWindow
+}
 
 @Immutable
 internal data class WebSessionSessionHistoryItem(
@@ -314,6 +319,8 @@ internal data class WebSessionBrowserState(
     val regularTabCount: Int = 0,
     val pageTitle: String = "",
     val currentUrl: String = "about:blank",
+    /** See [WebSessionBrowserTab.blankWindow]. */
+    val blankWindow: Boolean = false,
     val canGoBack: Boolean = false,
     val canGoForward: Boolean = false,
     val isLoading: Boolean = false,
@@ -329,7 +336,9 @@ internal data class WebSessionBrowserState(
     val tabs: List<WebSessionBrowserTab> = emptyList(),
     val sessionHistory: List<WebSessionSessionHistoryItem> = emptyList(),
     val userscriptMenuCommands: List<UserscriptPageMenuCommand> = emptyList()
-)
+) {
+    val showsNewTabPage: Boolean get() = isBlankPage(currentUrl) && !blankWindow
+}
 
 internal enum class BrowserDownloadFilter {
     IN_PROGRESS,

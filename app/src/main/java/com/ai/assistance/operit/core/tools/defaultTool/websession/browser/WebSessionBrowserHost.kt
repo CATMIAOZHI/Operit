@@ -319,9 +319,7 @@ internal class WebSessionBrowserHost(
                                 }
                                 // Back from the private new tab page goes to the other tabs, not out of the browser.
                                 watch == null && hostState.browserState.incognito &&
-                                    com.ai.assistance.operit.ui.features.websession.browser.isBlankPage(
-                                        hostState.browserState.currentUrl
-                                    ) -> {
+                                    hostState.browserState.showsNewTabPage -> {
                                     composeBackTarget = BrowserBackTarget.NONE
                                     composeBackTargetKey = null
                                     backDismiss = { callbacks.own.showRegular() }
