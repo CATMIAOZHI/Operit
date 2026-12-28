@@ -3,6 +3,11 @@ package com.ai.assistance.operit.api.chat.llmprovider
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import okio.buffer
 import java.io.IOException
@@ -102,6 +107,19 @@ class CommandCodeTransportTest {
         val result = CommandCodeEventSource(Buffer().writeUtf8("""{"type":"finish-step","usage":{"inputTokens":1}}"""))
             .buffer().readUtf8()
         assertTrue(result.contains("[DONE]"))
+    }
+
+    @Test fun lookingForTheServerIsSentAsItIs() {
+        val client = OkHttpClient.Builder().addInterceptor(CommandCodeTransport()).addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(404).message("Not Found")
+                .body("".toResponseBody()).build()
+        }.build()
+        val probe = Request.Builder().url("https://api.commandcode.ai/").head().build()
+        client.newCall(probe).execute().use {
+            assertEquals(404, it.code)
+            assertEquals("HEAD", it.request.method)
+            assertNull(it.request.header("x-command-code-version"))
+        }
     }
 
     @Test(expected = IOException::class) fun truncatedStreamDoesNotPretendToSucceed() {

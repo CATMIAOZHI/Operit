@@ -50,7 +50,7 @@ class LlmReconnectTest {
     )
 
     private fun LlmReconnect.send(host: String): LlmAttempt =
-        sending(Request.Builder().url("https://$host/v1/chat").build(), stream = true).tag(LlmAttempt::class.java)!!
+        sending(Request.Builder().url("https://$host/v1/chat").build(), stream = true).tag(LlmAttempt::class.java)!!.also { it.observed = true }
 
     @Test fun `waits while the phone has no network and goes on when it is back`() = runTest {
         network = null
@@ -185,6 +185,11 @@ class LlmReconnectTest {
         // Nothing ever answered there, and the network is fine: maybe a wrong address.
         reconnect("never.example").run {
             send("never.example")
+            assertFalse(again(lost))
+        }
+        // Its client does not tell whether it got to the server.
+        reconnect("plain.example").run {
+            send("plain.example").observed = false
             assertFalse(again(lost))
         }
         // It was not sent, and not for the network's sake.
