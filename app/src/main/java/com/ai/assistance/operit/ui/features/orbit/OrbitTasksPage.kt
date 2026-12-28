@@ -34,7 +34,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
@@ -66,7 +68,10 @@ import com.ai.assistance.operit.features.orbit.OrbitHookChecks
 import com.ai.assistance.operit.features.orbit.OrbitTaskRepository
 import com.ai.assistance.operit.features.orbit.OrbitTaskScheduler
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
@@ -80,7 +85,7 @@ private val TaskCardShape = RoundedCornerShape(20.dp)
 private val TaskCardTop = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
 private val TaskCardBottom = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp)
 
-private enum class TaskGroup(val title: Int) {
+internal enum class TaskGroup(val title: Int) {
     ATTENTION(R.string.orbit_tasks_group_attention),
     ACTIVE(R.string.orbit_tasks_group_active),
     PAUSED(R.string.orbit_tasks_group_paused),
@@ -109,6 +114,64 @@ private enum class TaskGroup(val title: Int) {
 private sealed interface TaskPage {
     data class Group(val group: TaskGroup) : TaskPage
     data class Detail(val taskId: String) : TaskPage
+}
+
+/** What the list can be narrowed to; null shows every group. */
+private val TASK_FILTERS: List<TaskGroup?> = listOf<TaskGroup?>(null) + TaskGroup.entries
+
+/** The tasks a search for [query] left, and by task the piece of text it was found by when its row does not show that. */
+internal class TaskSearch(
+    val query: String,
+    val groups: List<Pair<TaskGroup, List<OrbitTaskEntity>>>,
+    val matches: Map<String, String> = emptyMap(),
+)
+
+/**
+ * The tasks of [groups] with every word of [query] in them: in the title, in what the task was told
+ * to do, in the page it follows or in the name of the side chat it belongs to. A built-in task goes
+ * by its title; its instructions are Orbit's own. [check] runs before each task and may stop it all.
+ */
+internal fun searchTasks(
+    groups: List<Pair<TaskGroup, List<OrbitTaskEntity>>>,
+    query: String,
+    chatTitle: (String) -> String?,
+    check: () -> Unit = {},
+): TaskSearch {
+    val words = query.split(' ', '\u3000').filter { it.isNotEmpty() }
+    val matches = HashMap<String, String>()
+    val left = groups.map { (group, members) ->
+        group to members.filter { task ->
+            check()
+            var line: String? = null
+            for (word in words) {
+                if (task.title.contains(word, ignoreCase = true)) continue
+                if (group == TaskGroup.SYSTEM) return@filter false
+                if (chatTitle(task.chatId)?.contains(word, ignoreCase = true) == true) continue
+                val piece = around(task.instruction, word)
+                    ?: task.source.takeIf { it.startsWith("http", ignoreCase = true) }?.let { around(it, word) }
+                    ?: return@filter false
+                if (line == null) line = piece
+            }
+            if (line != null) matches[task.id] = line
+            true
+        }
+    }.filter { it.second.isNotEmpty() }
+    return TaskSearch(query, left, matches)
+}
+
+private val BLANKS = Regex("\\s+")
+
+/** The piece of [text] around the first [word] in it, on one line; null without one. */
+private fun around(text: String, word: String): String? {
+    val at = text.indexOf(word, ignoreCase = true)
+    if (at < 0) return null
+    var from = (at - 12).coerceAtLeast(0)
+    var to = (at + word.length + 60).coerceAtMost(text.length)
+    // An emoji is two characters; it is not cut in half.
+    if (from > 0 && text[from].isLowSurrogate()) from--
+    if (to < text.length && text[to].isLowSurrogate()) to++
+    val piece = text.substring(from, to).replace(BLANKS, " ").trim()
+    return (if (from > 0) "…" else "") + piece + (if (to < text.length) "…" else "")
 }
 
 @Composable
@@ -209,6 +272,8 @@ internal fun OrbitTasksPage(
     OrbitPageBack { back() }
 
     val listState = rememberLazyListState()
+    var filter by rememberSaveable(orbitId) { mutableStateOf<TaskGroup?>(null) }
+    var query by rememberSaveable(orbitId) { mutableStateOf("") }
     val errorBanner: LazyListScope.() -> Unit = {
         if (error) item(key = "error") {
             TaskErrorCard(errorDetail) { error = false; errorDetail = null; retry++ }
@@ -303,6 +368,15 @@ internal fun OrbitTasksPage(
                             who = rememberOrbitName(orbitId),
                             tasks = tasks,
                             groups = groups,
+                            filter = filter,
+                            query = query,
+                            onNarrow = { group, words ->
+                                // Other words go to the top once their tasks are found, not before.
+                                val atOnce = group != filter || (words.isBlank() && query.isNotBlank())
+                                filter = group
+                                query = words
+                                if (atOnce) listState.requestScrollToItem(0)
+                            },
                             dues = dues,
                             latestRuns = latestRuns,
                             listState = listState,
@@ -661,11 +735,19 @@ internal fun TaskConfirmSheet(
     }
 }
 
+/**
+ * The groups with their first few tasks. The search box and the buttons under it stay at the top; with
+ * either in use, every task found shows.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TaskList(
     who: String,
     tasks: List<OrbitTaskEntity>?,
     groups: List<Pair<TaskGroup, List<OrbitTaskEntity>>>,
+    filter: TaskGroup?,
+    query: String,
+    onNarrow: (TaskGroup?, String) -> Unit,
     dues: Map<String, Long>,
     latestRuns: Map<String, OrbitRunEntity>,
     listState: LazyListState,
@@ -675,32 +757,83 @@ private fun TaskList(
     onOpenGroup: (TaskGroup) -> Unit,
     onOpen: (String) -> Unit,
 ) {
-    LazyColumn(
-        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
-        state = listState,
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 40.dp),
-    ) {
-        item(key = "header") {
-            OrbitPageHeader(stringResource(R.string.orbit_tasks_title), onBack)
-            Text(stringResource(R.string.orbit_tasks_help, who), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+    val focus = LocalFocusManager.current
+    val chats = rememberSideChatTitles()
+    val words = query.trim()
+    // With no task at all there is nothing to look through.
+    val searchable = tasks == null || groups.isNotEmpty()
+    // Looked through in the background; what was found last stays until the next search is done. Null
+    // while there is nothing to show yet.
+    val restored = remember { words }
+    val search by produceState<TaskSearch?>(null, tasks == null, groups, words, chats) {
+        val before = value
+        value = when {
+            tasks == null -> null
+            words.isEmpty() -> TaskSearch("", groups)
+            else -> withContext(Dispatchers.Default) { searchTasks(groups, words, { chats[it] }) { ensureActive() } }
+                // Other words show from the first task on; the same ones, after a rotation, stay in place.
+                .also { if ((before?.query ?: restored) != words) listState.requestScrollToItem(0) }
         }
-        errorBanner()
-        val system = groups.firstOrNull { it.first == TaskGroup.SYSTEM }?.second.orEmpty()
-        val userGroups = groups.filter { it.first != TaskGroup.SYSTEM }
-        if (tasks == null && !loadFailed) item(key = "loading") { TaskLoading() }
-        else if (tasks != null && userGroups.isEmpty()) item(key = "empty") { EmptyHint(stringResource(R.string.orbit_tasks_empty, who)) }
-        userGroups.forEach { (group, members) ->
-            item(key = "group-${group.name}") { SectionTitle(stringResource(group.title)) }
-            taskRows(members.take(3), tasks.orEmpty(), dues, latestRuns, onOpen)
-            if (members.size > 3) item(key = "more-${group.name}") {
-                TextButton(onClick = { onOpenGroup(group) }) {
-                    Text(stringResource(R.string.orbit_tasks_show_all))
+    }
+    val shown = if (tasks != null && words.isEmpty()) TaskSearch("", groups) else search
+    val narrowed = searchable && (filter != null || (shown?.query ?: words).isNotEmpty())
+    val density = LocalDensity.current
+    var low by remember { mutableStateOf(false) }
+    val short = low && WindowInsets.isImeVisible
+    val open: (String) -> Unit = { focus.clearFocus(); onOpen(it) }
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
+        .onSizeChanged { low = with(density) { it.height.toDp() } < SHORT_PAGE }) {
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp)) {
+            if (!short) OrbitPageHeader(stringResource(R.string.orbit_tasks_title), onBack)
+            if (searchable) OrbitSearchField(query, onChange = { onNarrow(filter, it) }, stringResource(R.string.orbit_tasks_search))
+        }
+        if (searchable && !short) OrbitFilterChips(TASK_FILTERS, filter, onPick = { onNarrow(it, query) }) {
+            stringResource(it?.title ?: R.string.orbit_agents_filter_all)
+        }
+        // A list with only the loading mark in it would lose the place kept for the tasks.
+        val waiting = rememberLazyListState()
+        LazyColumn(
+            Modifier.fillMaxSize(), state = if (tasks == null || shown == null) waiting else listState,
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 40.dp),
+        ) {
+            if (!narrowed) item(key = "help") {
+                Text(stringResource(R.string.orbit_tasks_help, who), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
+            }
+            errorBanner()
+            if (tasks == null || shown == null) {
+                if (!loadFailed) item(key = "loading") { TaskLoading() }
+                return@LazyColumn
+            }
+            if (narrowed) {
+                val found = shown.groups.filter { filter == null || it.first == filter }
+                if (found.isEmpty()) item(key = "none") {
+                    EmptyHint(stringResource(if (words.isEmpty()) R.string.orbit_tasks_group_empty else R.string.orbit_agents_none))
+                }
+                found.forEach { (group, members) ->
+                    // One group picked is named by its button already.
+                    if (filter == null) item(key = "group-${group.name}") { SectionTitle(stringResource(group.title)) }
+                    taskRows(members, tasks, dues, latestRuns, open, shown.matches)
+                }
+                return@LazyColumn
+            }
+            val system = groups.firstOrNull { it.first == TaskGroup.SYSTEM }?.second.orEmpty()
+            val userGroups = groups.filter { it.first != TaskGroup.SYSTEM }
+            if (userGroups.isEmpty()) item(key = "empty") { EmptyHint(stringResource(R.string.orbit_tasks_empty, who)) }
+            userGroups.forEach { (group, members) ->
+                item(key = "group-${group.name}") { SectionTitle(stringResource(group.title)) }
+                taskRows(members.take(3), tasks, dues, latestRuns, open)
+                if (members.size > 3) item(key = "more-${group.name}") {
+                    TextButton(onClick = { focus.clearFocus(); onOpenGroup(group) }) {
+                        Text(stringResource(R.string.orbit_tasks_show_all))
+                    }
                 }
             }
+            // Orbit's own routines go last, so the list above shows only the user's tasks.
+            if (system.isNotEmpty()) item(key = "system") {
+                SystemTasksRow(system) { focus.clearFocus(); onOpenGroup(TaskGroup.SYSTEM) }
+            }
         }
-        // Orbit's own routines go last, so the list above shows only the user's tasks.
-        if (system.isNotEmpty()) item(key = "system") { SystemTasksRow(system) { onOpenGroup(TaskGroup.SYSTEM) } }
     }
 }
 
@@ -772,6 +905,8 @@ private fun LazyListScope.taskRows(
     dues: Map<String, Long>,
     latestRuns: Map<String, OrbitRunEntity>,
     onOpen: (String) -> Unit,
+    /** By task, the piece of its text a search found it by. */
+    matches: Map<String, String> = emptyMap(),
 ) {
     itemsIndexed(members, key = { _, task -> task.id }, contentType = { _, _ -> "task" }) { index, task ->
         val shape: Shape = when {
@@ -786,14 +921,14 @@ private fun LazyListScope.taskRows(
                 Modifier.padding(start = 70.dp, end = 16.dp),
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
             )
-            TaskListRow(task, tasks, dues[task.id], latestRuns[task.id], shape) { onOpen(task.id) }
+            TaskListRow(task, tasks, dues[task.id], latestRuns[task.id], shape, matches[task.id]) { onOpen(task.id) }
         }
     }
 }
 
 @Composable
 private fun TaskListRow(task: OrbitTaskEntity, tasks: List<OrbitTaskEntity>, dueAt: Long?, lastRun: OrbitRunEntity?,
-    shape: Shape, onClick: () -> Unit) {
+    shape: Shape, match: String?, onClick: () -> Unit) {
     val icon = taskScheduleIcon(task)
     Row(
         Modifier.fillMaxWidth().clip(shape).clickable(role = Role.Button, onClick = onClick)
@@ -809,6 +944,9 @@ private fun TaskListRow(task: OrbitTaskEntity, tasks: List<OrbitTaskEntity>, due
             rememberSideChatTitle(task.chatId)?.let { side ->
                 Text(stringResource(R.string.orbit_task_in_side_chat, side), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            match?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text(if (task.state == "ACTIVE") taskSchedule(task, tasks, dueAt) else taskState(task),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1385,6 +1523,18 @@ internal fun rememberSideChatTitle(chatId: String): String? {
     val untitled = stringResource(R.string.orbit_chats_side_section)
     return settings.orbits.firstNotNullOfOrNull { orbit -> orbit.sideChats.firstOrNull { it.chatId == chatId } }
         ?.let { it.title.ifBlank { untitled } }
+}
+
+/** The titles of all side chats, by the chat each one is. */
+@Composable
+private fun rememberSideChatTitles(): Map<String, String> {
+    val preferences = com.ai.assistance.operit.data.preferences.OrbitPreferences
+        .getInstance(LocalContext.current.applicationContext)
+    val settings by preferences.settingsFlow.collectAsState(initial = preferences.snapshot)
+    val untitled = stringResource(R.string.orbit_chats_side_section)
+    return remember(settings.orbits, untitled) {
+        settings.orbits.flatMap { it.sideChats }.associate { it.chatId to it.title.ifBlank { untitled } }
+    }
 }
 
 /** A round pill button; the main action is dark like Orbit's send button, the other is gray. */
