@@ -160,16 +160,11 @@ internal object OrbitMailClient {
         return OrbitMailBox.replyTo(account, original, all, OrbitMailBox.Draft(null, null, null, null, ""), quote, mail.id)
     }
 
-    /**
-     * The alias of [box] that [mail] was written from or, for mail that came in, to: an answer goes on
-     * from it and does not give the main address away. Null when the main address is there as well.
-     */
+    /** The alias of [box] an answer to [mail] goes on from ([OrbitMailAccount.aliasFor]). */
     fun aliasOf(box: OrbitPostbox, mail: OrbitMailContent): String? {
         val account = box.web?.takeIf { it.aliases.isNotEmpty() } ?: return null
-        fun own(shown: String) = addresses(shown).map { it.address }.filter(account::owns)
-        val own = own(mail.from).ifEmpty { own(mail.to) + own(mail.cc) + own(mail.bcc) }
-        if (own.any { it.equals(account.email, true) }) return null
-        return account.aliases.firstOrNull { alias -> own.any { it.equals(alias, true) } }
+        fun all(shown: String) = addresses(shown).map { it.address }
+        return account.aliasFor(all(mail.from), all(mail.to) + all(mail.cc) + all(mail.bcc))
     }
 
     /** [mail] passed on: a new mail with it underneath. Its files are added by the page. */

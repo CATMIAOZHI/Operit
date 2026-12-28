@@ -128,7 +128,7 @@ internal object OrbitOutlookBox {
                 if (answer.status == 401 && attempt == 0) { current = token(current); continue }
                 if (busy(answer)) throw Busy()
                 if (signInRefused(answer)) throw OrbitMailAccounts.refused(context, orbitId, account.id, current)
-                if (code(answer) == "ErrorSendAsDenied") throw OrbitMailFromRefused("$what: Outlook does not let ${account.email} send from that address")
+                if (code(answer) == "ErrorSendAsDenied") throw OrbitMailFromRefused("Outlook does not let ${account.email} send from that address; nothing was sent")
                 if (answer.status == 403) throw policy(what, account.email, answer)
                 if (answer.status == 404) throw Gone()
                 answer.orFail(what)
@@ -624,7 +624,9 @@ internal object OrbitOutlookBox {
         OrbitMailBox.addressList(draft.cc)
         OrbitMailBox.addressList(draft.bcc)
         val api = Api(context, orbitId, account)
-        val message = full(api, messageId, "subject,from,replyTo,toRecipients,ccRecipients,receivedDateTime,sentDateTime," +
+        // The address the mail came to is only looked for when it may be an alias to answer from.
+        val seek = draft.from == null && account.aliases.isNotEmpty()
+        val message = full(api, messageId, "subject,from,replyTo,toRecipients,ccRecipients,${if (seek) "bccRecipients," else ""}receivedDateTime,sentDateTime," +
             "internetMessageId,internetMessageHeaders,body")
         // The original's addresses and thread headers are enough for the reply's recipients, subject and thread.
         val original = MimeMessage(OrbitMailBox.session(account.email))
@@ -640,7 +642,10 @@ internal object OrbitOutlookBox {
         referencesOf(message)?.let { original.setHeader("References", it) }
 
         val quote = OrbitMailBox.quoted(body(message).value, address(message.optJSONObject("from")), date(message), english)
-        return OrbitMailBox.replyTo(account, original, all, draft, quote, id)
+        fun plain(array: JSONArray?) = internetAddresses(array).map { it.address.orEmpty() }
+        val alias = if (seek) account.aliasFor(plain(JSONArray().put(message.optJSONObject("from") ?: JSONObject())),
+            listOf("toRecipients", "ccRecipients", "bccRecipients").flatMap { plain(message.optJSONArray(it)) }) else null
+        return OrbitMailBox.replyTo(account, original, all, draft, quote, id, alias)
     }
 
     /** [composed] as Graph takes a MIME message: base64 of the whole message. */
@@ -675,10 +680,9 @@ internal object OrbitOutlookBox {
     /** Saves [composed] in Drafts; nothing is sent. */
     suspend fun saveDraft(context: Context, orbitId: String, account: OrbitMailAccount, composed: OrbitMailBox.Composed): JSONObject {
         val api = Api(context, orbitId, account)
-        if (composed.files.sumOf { it.file.length() } <= INLINE_FILES) {
-            api.call("Saving the draft", url("messages"), "POST", mime = mime(account, composed))
-        } else draftWithFiles(api, composed)
+        draftWithFiles(api, composed)
         return JSONObject().put("saved", true).put("folder", ROLE_NAMES.getValue("drafts"))
+            .apply { composed.from?.let { put("from", it) } }
             .put("note", "Saved as a draft in ${account.email}; nothing was sent. The user can open it in their mail app.")
     }
 

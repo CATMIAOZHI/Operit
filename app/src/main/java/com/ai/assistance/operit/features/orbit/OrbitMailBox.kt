@@ -126,7 +126,9 @@ internal object OrbitMailBox {
     // ---- writing ----
 
     /** What the model asked to write; checked before anything connects. */
-    class Draft(val to: String?, val cc: String?, val bcc: String?, val subject: String?, val body: String)
+    class Draft(val to: String?, val cc: String?, val bcc: String?, val subject: String?, val body: String,
+        /** The sender asked for, the mailbox's own address or an alias; null when it was not said. */
+        val from: String? = null)
 
     /**
      * A message ready to go, exactly as its send card shows it: the final recipients (one address
@@ -200,10 +202,10 @@ internal object OrbitMailBox {
         return composed
     }
 
-    /** A new message. */
-    fun composeNew(draft: Draft, needsRecipient: Boolean): Composed = checkRecipients(Composed(
+    /** A new message, from the mailbox [account] when it has aliases. */
+    fun composeNew(draft: Draft, needsRecipient: Boolean, account: OrbitMailAccount? = null): Composed = checkRecipients(Composed(
         addressList(draft.to), addressList(draft.cc), addressList(draft.bcc), draft.subject.orEmpty(), draft.body,
-        null, null, null, null,
+        null, null, null, null, from = draft.from?.takeUnless { it.equals(account?.email, true) },
     ), needsRecipient)
 
     fun quoted(body: String, who: String, whenSent: String, english: Boolean, keep: Int = QUOTE_CHARS): String {
@@ -225,9 +227,10 @@ internal object OrbitMailBox {
 
     /**
      * The reply to [original]: to its reply address or sender (or everyone with [all]) unless
-     * [draft] names the recipients, "Re:" its subject unless one is given, with [quote] under it.
+     * [draft] names the recipients, "Re:" its subject unless one is given, with [quote] under it. It goes
+     * out from the address [draft] names, or else from the alias [from].
      */
-    fun replyTo(account: OrbitMailAccount, original: Message, all: Boolean, draft: Draft, quote: String, id: String): Composed {
+    fun replyTo(account: OrbitMailAccount, original: Message, all: Boolean, draft: Draft, quote: String, id: String, from: String? = null): Composed {
         // reply() works out who to answer (Reply-To, everyone for reply-all, minus this account),
         // "Re:" and the thread headers.
         val reply = original.reply(all) as MimeMessage
@@ -244,6 +247,7 @@ internal object OrbitMailBox {
             inReplyTo = reply.getHeader("In-Reply-To", null),
             references = reply.getHeader("References", " "),
             answerId = id,
+            from = (draft.from ?: from)?.takeUnless { it.equals(account.email, true) },
         )
     }
 
