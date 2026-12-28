@@ -1102,9 +1102,13 @@ object AIMessageManager {
             // supplied the shared service (manual, automatic and insert-at-message summaries).
             val summaryService = chatId?.let { EnhancedAIService.getChatInstance(context, it) }
                 ?: enhancedAiService
-            val summary =
+            // While its request cannot get out, the chat that waits for it says so.
+            val ahead = kotlinx.coroutines.currentCoroutineContext()[com.ai.assistance.operit.api.chat.compaction.IsolatedSummary]?.background == true
+            val writtenFor = chatId?.let { com.ai.assistance.operit.api.chat.llmprovider.LlmChat(it, ahead) }
+            val summary = kotlinx.coroutines.withContext(writtenFor ?: kotlin.coroutines.EmptyCoroutineContext) {
                 cachedGenerator?.invoke(effectiveSummaryConfig)?.takeIf { it.isNotBlank() }
                     ?: generateShrinkingOnOverflow(summaryService, conversationToSummarize, previousSummary, effectiveSummaryConfig)
+            }
             AppLogger.d(TAG, "AI生成总结完成: ${summary.take(50)}...")
 
             if (summary.isBlank()) {

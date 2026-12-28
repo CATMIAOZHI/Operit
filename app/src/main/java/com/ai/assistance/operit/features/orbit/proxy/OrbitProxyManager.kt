@@ -55,6 +55,11 @@ object OrbitProxyManager {
     private const val TAG = "OrbitProxy"
     private const val HEALTH_EVERY_MS = 20_000L
     private const val RECHECK_MS = 1_500L
+    /**
+     * For how long after the network's internet came back a request that fails may still fail because of it: one
+     * sent before may take 5 minutes to be found dead, and then a try and a look for the server.
+     */
+    private const val REGAINED_MS = 10 * 60_000L
 
     enum class State { OFF, STARTING, READY, FAILED }
 
@@ -1226,12 +1231,44 @@ object OrbitProxyManager {
         check(unheard = if (taken) null else told)
     }
 
+    /** The network that stayed while its internet was gone for a while, until [cannotGetOut] or another network; since [regainedAt]. */
+    @Volatile private var regained: Network? = null
+    @Volatile private var regainedAt = 0L
+
+    /**
+     * A request still cannot reach its server. When the network's internet was gone and is back, the core's
+     * connections over it may be as dead as on a new network, so it is told, once. Not before a request fails:
+     * Android also says so when only its own check failed, and telling the core closes everything that works. What
+     * fails long after has another reason.
+     */
+    fun cannotGetOut() {
+        synchronized(networkLock) {
+            val network = regained ?: return
+            regained = null
+            if (android.os.SystemClock.elapsedRealtime() - regainedAt > REGAINED_MS) return
+            if (coreNetwork == network) coreNetwork = null
+        }
+        scope.launch { followNetwork() }
+    }
+
+    /** A server beyond this network answered a request: the core's connections work, whatever fails now. */
+    fun gotOut() {
+        if (regained != null) regained = null
+    }
+
     private fun watchNetwork() {
         val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return
         runCatching {
             connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                /** The network that had internet when last heard of, and the one that has since lost it. */
+                private var online: Network? = null
+                private var cutOff: Network? = null
+
                 override fun onAvailable(network: Network) {
                     scope.launch { checkWifi() }
+                    online = null
+                    cutOff = null
+                    regained = null
                     defaultNetwork = network
                     scope.launch { followNetwork() }
                 }
@@ -1239,6 +1276,15 @@ object OrbitProxyManager {
                 override fun onCapabilitiesChanged(network: Network, capabilities: android.net.NetworkCapabilities) {
                     // A Wi-Fi's name may be known only once it is fully up; any other network ends the exception.
                     scope.launch { checkWifi() }
+                    if (!capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                        if (online == network) cutOff = network
+                        return
+                    }
+                    online = network
+                    if (cutOff != network) return
+                    cutOff = null
+                    regainedAt = android.os.SystemClock.elapsedRealtime()
+                    regained = network
                 }
 
                 override fun onLost(network: Network) {
@@ -1246,6 +1292,7 @@ object OrbitProxyManager {
                     synchronized(networkLock) {
                         if (defaultNetwork == network) defaultNetwork = null
                         if (coreNetwork == network) coreNetwork = null
+                        if (regained == network) regained = null
                     }
                     scope.launch { checkWifi() }
                 }

@@ -1,5 +1,6 @@
 package com.ai.assistance.operit.ui.features.orbit
 
+import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
@@ -38,6 +39,9 @@ import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.api.chat.ChatRuntimeHolder
 import com.ai.assistance.operit.api.chat.ChatRuntimeSlot
+import com.ai.assistance.operit.api.chat.llmprovider.ChatWait
+import com.ai.assistance.operit.api.chat.llmprovider.LlmNetwork
+import com.ai.assistance.operit.api.chat.llmprovider.LlmWait
 import com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator
 import com.ai.assistance.operit.core.agent.collaboration.CollaborationTools
 import com.ai.assistance.operit.core.tools.ToolExecutionTimingKey
@@ -75,10 +79,38 @@ internal enum class OrbitRunIndicator { NONE, DOTS, DETAILS }
 /** The detailed row observes its own run, including scheduled turns and manual compaction. */
 internal fun OrbitAppearance.runIndicator(
     loading: Boolean, userWaiting: Boolean, waitingForSummary: Boolean,
+    /** Its request cannot get out: dots alone would look stuck. */
+    waitingForConnection: Boolean = false,
 ): OrbitRunIndicator = when {
-    detailedRunStatus -> OrbitRunIndicator.DETAILS
+    detailedRunStatus || waitingForConnection -> OrbitRunIndicator.DETAILS
     (loading && userWaiting) || waitingForSummary -> OrbitRunIndicator.DOTS
     else -> OrbitRunIndicator.NONE
+}
+
+/** What the chat waits for while a model request it needs cannot get out. */
+@Composable
+internal fun connectionWaitOf(chatId: String): LlmWait? {
+    val app = LocalContext.current.applicationContext
+    return remember(chatId, app) { connectionWait(chatId, LlmNetwork.waiting) { orbitRun(app, chatId) } }.collectAsState(null).value
+}
+
+/** A summary written ahead counts only while the chat is being compacted, which then waits for it. */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun connectionWait(
+    chatId: String,
+    waiting: Flow<Map<String, ChatWait>>,
+    run: () -> Flow<InputProcessingState?>,
+): Flow<LlmWait?> = waiting.map { it[chatId] }.distinctUntilChanged().flatMapLatest { wait ->
+    if (wait?.now != null || wait?.ahead == null) flowOf(wait?.now)
+    else run().map { state -> wait.ahead.takeIf { state is InputProcessingState.Summarizing } }
+}.distinctUntilChanged()
+
+/** The chat's run in the main window or the floating one. */
+private fun orbitRun(app: Context, chatId: String): Flow<InputProcessingState?> {
+    val holder = ChatRuntimeHolder.getInstance(app)
+    val main = holder.getCore(ChatRuntimeSlot.MAIN).orbitRun(chatId)
+    val floating = holder.observeFloating<InputProcessingState?>(null) { it.orbitRun(chatId) }
+    return combine(main, floating) { here, there -> here ?: there }.distinctUntilChanged()
 }
 
 internal data class OrbitRunStatus(
@@ -96,9 +128,7 @@ internal fun OrbitRunStatusRow(chatId: String) {
     val status by remember(chatId, app, speech) {
         val holder = ChatRuntimeHolder.getInstance(app)
         val core = holder.getCore(ChatRuntimeSlot.MAIN)
-        val main = core.orbitRun(chatId)
-        val floating = holder.observeFloating<InputProcessingState?>(null) { it.orbitRun(chatId) }
-        val run = combine(main, floating) { here, there -> here ?: there }.distinctUntilChanged()
+        val run = orbitRun(app, chatId)
         val browser = OrbitBrowserControl.waitingForUser.flatMapLatest { waiting ->
             if (waiting.isEmpty()) return@flatMapLatest flowOf(BrowserWait.NONE)
             val coordinator by lazy { CollaborationCoordinator.getInstance(app) }
@@ -113,7 +143,8 @@ internal fun OrbitRunStatusRow(chatId: String) {
                 }
             }
         }.distinctUntilChanged().flowOn(Dispatchers.Default)
-        orbitRunStatuses(run, snapshotFlow { speech?.value }, browser).holdOrbitStatuses()
+        val connection = connectionWait(chatId, LlmNetwork.waiting) { run }
+        orbitRunStatuses(run, snapshotFlow { speech?.value }, browser, connection).holdOrbitStatuses()
     }.collectAsState(initial = null)
     // Only enter/exit fades the whole row. The mark keeps turning across label changes.
     AnimatedContent(
@@ -222,6 +253,8 @@ internal fun orbitRunStatuses(
     run: Flow<InputProcessingState?>,
     speakingRequest: Flow<String?>,
     browser: Flow<BrowserWait>,
+    /** What this chat's model request waits for. */
+    connection: Flow<LlmWait?> = flowOf(null),
 ): Flow<OrbitRunStatus?> = run.flatMapLatest { state ->
     when (state) {
         null -> flowOf(null)
@@ -234,6 +267,8 @@ internal fun orbitRunStatuses(
         }
         else -> flowOf(OrbitRunStatus(R.string.pet_thinking))
     }
+}.combine(connection) { status, waiting ->
+    if (status != null && waiting != null) OrbitRunStatus(waiting.label) else status
 }.combine(browser) { status, waiting ->
     val agentHeld = waiting == BrowserWait.AGENT && status?.label == R.string.orbit_run_wait_agents
     if (status != null && (waiting == BrowserWait.HERE || agentHeld)) OrbitRunStatus(R.string.orbit_run_wait_browser)
