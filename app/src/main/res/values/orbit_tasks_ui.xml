@@ -34,6 +34,7 @@
     <string name="orbit_tasks_group_finished">已结束</string>
     <string name="orbit_tasks_show_all">查看全部</string>
     <string name="orbit_tasks_group_empty">这个分组暂时没有任务。</string>
+    <string name="orbit_tasks_search">搜标题、内容或聊天</string>
     <string name="orbit_tasks_group_system">系统任务</string>
     <string name="orbit_tasks_system_separator">、</string>
     <plurals name="orbit_activity_scheduled">
