@@ -42,9 +42,10 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Mail the user wrote on the mail page, from the first word until it is out: drafts kept on this
- * phone and mail being sent. A send waits [OrbitMailStore.UNDO_MS] so it can be taken back, then for
- * a network, and is then tried exactly once. What did not go out stays here for the user to send again;
- * when a broken connection leaves it unknown, it says so and never sends a second time by itself.
+ * phone and mail being sent. A send waits as long as the user wants to be able to take it back
+ * ([OrbitMailSettings.undoSeconds]), then for a network, and is then tried exactly once. What did not go
+ * out stays here for the user to send again; when a broken connection leaves it unknown, it says so and
+ * never sends a second time by itself. Drafts Orbit wrote are here too, and mail of its the user allowed.
  */
 internal class OrbitMailOutbox private constructor(private val context: Context, private val orbitId: String) {
     enum class State { DRAFT, WAITING, SENDING, FAILED, UNKNOWN }
@@ -69,12 +70,16 @@ internal class OrbitMailOutbox private constructor(private val context: Context,
         val changedAt: Long = System.currentTimeMillis(),
         /** The alias of [box] it goes out from; null for the mailbox's own address. */
         val from: String? = null,
+        /** What stands under the text, above the original; null for nothing. */
+        val signature: String? = null,
+        /** It goes without a signature from any mailbox: the user took it off, or the text has its own. */
+        val unsigned: Boolean = false,
     ) {
         val blank: Boolean get() = to.isBlank() && cc.isBlank() && bcc.isBlank() && body.isBlank() && files.isEmpty() && bring.isEmpty() &&
             (subject.isBlank() || quote != null)
 
         fun composed(): OrbitMailBox.Composed = OrbitMailBox.Composed(
-            typed(to), typed(cc), typed(bcc), subject, body,
+            typed(to), typed(cc), typed(bcc), subject, OrbitMailSettings.signed(body, signature),
             quote, inReplyTo, references, answerId, files, from)
     }
 
@@ -89,6 +94,7 @@ internal class OrbitMailOutbox private constructor(private val context: Context,
 
     private fun file() = OrbitSecretFile.forOrbit(context, orbitId, STORE, MAX_BYTES)
     private fun folder(id: String) = File(root(context, orbitId), id)
+    private fun undoMs() = OrbitMailSettings.undoSeconds(context, orbitId) * 1_000L
 
     private suspend fun <T> locked(block: suspend () -> T): T = withContext(Dispatchers.IO) { lock.withLock { read(); block() } }
 
@@ -99,7 +105,22 @@ internal class OrbitMailOutbox private constructor(private val context: Context,
             // The app went away in the middle of sending: only the mailbox knows whether it went out.
             if (it.state == State.SENDING) it.copy(state = State.UNKNOWN, problem = R.string.orbit_mail_send_unknown) else it
         }
+        runCatching { sweep() }
     }
+
+    /** Clears copies of files that came to no mail: the app went away while they were being made. */
+    private fun sweep() {
+        // By the name of their own folder, which is made up anew for each.
+        val kept = _entries.value.orEmpty().flatMap { it.files }.mapNotNullTo(HashSet()) { it.file.parentFile?.name }
+        root(context, orbitId).listFiles()?.filter { it.name !in filling }?.forEach { mail ->
+            mail.listFiles()?.filter { it.name !in kept }?.forEach { it.deleteRecursively() }
+            // Only an empty one goes.
+            mail.delete()
+        }
+    }
+
+    /** Mails given files since the app started. */
+    private val filling: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     private fun write(entries: List<Entry>) {
         check(!dropped) { "This Orbit is being deleted" }
@@ -108,11 +129,14 @@ internal class OrbitMailOutbox private constructor(private val context: Context,
         _entries.value = entries
     }
 
-    /** Reads the list, and makes sure mail still waiting has its work: the app may have gone away before it was set up. */
-    suspend fun load() {
+    /** Reads the list, once. */
+    suspend fun load() { if (_entries.value == null) locked { } }
+
+    /** Makes sure mail still waiting has its work: the app may have gone away before it was set up. */
+    suspend fun resume() {
         locked { _entries.value.orEmpty().filter { it.state == State.WAITING } }.forEach {
-            val left = it.changedAt + OrbitMailStore.UNDO_MS - System.currentTimeMillis()
-            schedule(it.id, left.coerceIn(0L, OrbitMailStore.UNDO_MS), ExistingWorkPolicy.KEEP)
+            val left = it.changedAt + undoMs() - System.currentTimeMillis()
+            schedule(it.id, left.coerceIn(0L, undoMs()), ExistingWorkPolicy.KEEP)
         }
     }
 
@@ -136,6 +160,11 @@ internal class OrbitMailOutbox private constructor(private val context: Context,
 
     /** Opens [entry] for writing. Nothing is kept of it until something is changed. */
     fun begin(entry: Entry) { writing[entry.id] = entry }
+
+    /** How many editors show each mail: two for a moment, while one takes the place of another. */
+    private val open = ConcurrentHashMap<String, Int>()
+    fun opened(id: String) { open.merge(id, 1, Int::plus) }
+    fun closed(id: String) { open.computeIfPresent(id) { _, n -> (n - 1).takeIf { it > 0 } } }
 
     /** [entry] as it is now, after a change by the user. */
     fun edit(entry: Entry) {
@@ -162,12 +191,14 @@ internal class OrbitMailOutbox private constructor(private val context: Context,
 
     /** What became of a mail whose editor closed. */
     enum class Left { KEPT, NOTHING, FAILED }
+    /** One at a time: a second one must not keep what the first one kept already, over a newer change. */
+    private val leaving = Mutex()
 
     /**
      * The editor closed: what was changed is kept as a draft now, and a mail nothing was changed on goes
      * away. When it cannot be kept it stays here as it is, for the editor to open again.
      */
-    suspend fun leave(id: String): Left = toTheEnd {
+    suspend fun leave(id: String): Left = toTheEnd { leaving.withLock {
         keeping.remove(id)?.cancel()
         val entry = writing[id]
         if (entry != null && id in changed) {
@@ -187,7 +218,7 @@ internal class OrbitMailOutbox private constructor(private val context: Context,
             AppLogger.w(TAG, "Could not clear a mail's files: ${e.javaClass.simpleName}")
         }
         Left.NOTHING
-    }
+    } }
 
     /** Sent or thrown away: nothing typed before may bring it back. */
     private fun stopWriting(id: String) {
@@ -207,11 +238,57 @@ internal class OrbitMailOutbox private constructor(private val context: Context,
             return@locked false
         }
         check(old != null || all.size < MAX_ENTRIES) { "Too many drafts" }
+        write(listOf(asDraft(entry, old)) + all.filter { it.id != entry.id })
+        true
+    }
+
+    /** [entry] as it is kept in place of [old]. */
+    private fun asDraft(entry: Entry, old: Entry?): Entry {
         // Editing a mail whose fate is unknown keeps saying so until it is sent anew; a refused sender is settled by another one.
         val state = if (old != null && (old.state == State.UNKNOWN || old.state == State.FAILED && !senderFixed(old, entry))) old.state else State.DRAFT
-        write(listOf(entry.copy(state = state, problem = old?.problem.takeIf { state != State.DRAFT },
-            answer = if (state != State.DRAFT) old?.answer.orEmpty() else "", changedAt = System.currentTimeMillis())) + all.filter { it.id != entry.id })
-        true
+        return entry.copy(state = state, problem = old?.problem.takeIf { state != State.DRAFT },
+            answer = if (state != State.DRAFT) old?.answer.orEmpty() else "", changedAt = System.currentTimeMillis())
+    }
+
+    // ---- what Orbit writes ----
+
+    /** Puts [entry] among the drafts the way [finish] completes it; one that is there already stays as it is. */
+    suspend fun add(entry: Entry, finish: (Entry) -> Entry = { it }): Entry = toTheEnd { locked {
+        _entries.value.orEmpty().firstOrNull { it.id == entry.id } ?: put(entry, finish(entry))
+    } }
+
+    /**
+     * Changes the mail [id] the way [change] says, in one step with everything else done to it here. Not while
+     * the user has it open (what they type would win), nor once it is on its way.
+     */
+    suspend fun revise(id: String, change: (Entry) -> Entry): Entry {
+        // Its editor went away without closing it.
+        if (writing.containsKey(id) && !open.containsKey(id)) leave(id)
+        return toTheEnd { locked {
+            check(!open.containsKey(id) && !writing.containsKey(id)) {
+                "The user has this draft open right now. Tell them the new wording, or change it once they closed it"
+            }
+            val old = checkNotNull(_entries.value.orEmpty().firstOrNull { it.id == id }) { "No draft $id here: it was sent or deleted. List them with drafts" }
+            check(old.state != State.WAITING && old.state != State.SENDING) { "This mail is already being sent" }
+            put(old, change(old))
+        } }
+    }
+
+    /** Keeps [entry], made from [before]. When it cannot be kept, the files that came to it go again. */
+    private fun put(before: Entry, entry: Entry): Entry {
+        var kept = false
+        try {
+            check(!entry.blank) { "Nothing was saved: the draft is empty" }
+            val all = _entries.value.orEmpty()
+            val old = all.firstOrNull { it.id == entry.id }
+            check(old != null || all.size < MAX_ENTRIES) { "Too many drafts" }
+            val now = asDraft(entry, old)
+            write(listOf(now) + all.filter { it.id != entry.id })
+            kept = true
+            return now
+        } finally {
+            if (!kept) entry.files.filter { it !in before.files }.forEach { it.file.parentFile?.deleteRecursively() }
+        }
     }
 
     /** Throws a mail away, files and all. One that is going out this moment is left alone. */
@@ -244,7 +321,7 @@ internal class OrbitMailOutbox private constructor(private val context: Context,
                 write(listOf(entry.copy(state = State.WAITING, problem = null, answer = "", changedAt = System.currentTimeMillis())) +
                     all.filter { it.id != entry.id })
             }
-            schedule(entry.id, OrbitMailStore.UNDO_MS)
+            schedule(entry.id, undoMs())
         }
     }
 
@@ -284,15 +361,7 @@ internal class OrbitMailOutbox private constructor(private val context: Context,
         val sending = OrbitMailSending()
         val outcome = try {
             currentCoroutineContext().ensureActive()
-            val box = OrbitMailClient.boxes(context, orbitId).firstOrNull { it.id == entry.box }
-            if (box == null) Outcome(State.FAILED, R.string.orbit_mail_send_no_box)
-            else if (!box.sendsFrom(entry.from)) Outcome(State.FAILED, R.string.orbit_mail_send_no_alias)
-            // Never without a file the user put on it.
-            else if (entry.files.any { !it.file.isFile }) Outcome(State.FAILED, R.string.orbit_mail_send_no_file)
-            else {
-                OrbitMailClient.send(context, orbitId, box, entry.composed(), sending)
-                Outcome(null)
-            }
+            attempt(entry) { box -> OrbitMailClient.send(context, orbitId, box, entry.composed(), sending) }
         } catch (e: Throwable) {
             val cancelled = e is CancellationException
             AppLogger.w(TAG, "Sending stopped: ${e.javaClass.simpleName}")
@@ -306,7 +375,43 @@ internal class OrbitMailOutbox private constructor(private val context: Context,
         withContext(NonCancellable) { settle(entry, outcome) }
     }
 
-    private suspend fun settle(entry: Entry, outcome: Outcome) {
+    /** Runs [send] when [entry] can go out as it is; otherwise says what is missing. */
+    private suspend fun attempt(entry: Entry, send: suspend (OrbitPostbox) -> Unit): Outcome {
+        val box = OrbitMailClient.boxes(context, orbitId).firstOrNull { it.id == entry.box }
+        return when {
+            box == null -> Outcome(State.FAILED, R.string.orbit_mail_send_no_box)
+            !box.sendsFrom(entry.from) -> Outcome(State.FAILED, R.string.orbit_mail_send_no_alias)
+            // Never without a file the user put on it.
+            entry.files.any { !it.file.isFile } -> Outcome(State.FAILED, R.string.orbit_mail_send_no_file)
+            else -> {
+                send(box)
+                Outcome(null)
+            }
+        }
+    }
+
+    /**
+     * Sends a mail of Orbit's that the user just allowed on its card: at once, and once. When it does not get
+     * out it stays here like one the user wrote, to be put right and sent again on the mail page.
+     */
+    suspend fun sendAllowed(entry: Entry, send: suspend (OrbitPostbox, OrbitMailSending) -> Unit): Outcome = toTheEnd {
+        val going = entry.copy(state = State.SENDING, changedAt = System.currentTimeMillis())
+        // Written before anything leaves, as in [deliver].
+        locked { write(listOf(going) + _entries.value.orEmpty()) }
+        val sending = OrbitMailSending()
+        val result = try {
+            attempt(going) { box -> send(box, sending) }
+        } catch (e: Exception) {
+            AppLogger.w(TAG, "Sending stopped: ${e.javaClass.simpleName}")
+            // Never left waiting: nothing would send it later without the user knowing.
+            outcome(sending, cancelled = false, e)
+        }
+        // The card says what came of it.
+        withContext(NonCancellable) { settle(going, result, tell = false) }
+        result
+    }
+
+    private suspend fun settle(entry: Entry, outcome: Outcome, tell: Boolean = true) {
         locked {
             val all = _entries.value.orEmpty()
             val now = if (outcome.state == null) all.filter { it.id != entry.id } else all.map {
@@ -330,7 +435,7 @@ internal class OrbitMailOutbox private constructor(private val context: Context,
                     OrbitMailClient.move(context, orbitId, box, listOf(old), OrbitMailRoles.TRASH)
                 }
             }
-        } else if (outcome.state != State.WAITING) OrbitMailWatch.tellUnsent(context, orbitId, entry, outcome.state == State.UNKNOWN)
+        } else if (tell && outcome.state != State.WAITING) OrbitMailWatch.tellUnsent(context, orbitId, entry, outcome.state == State.UNKNOWN)
     }
 
     /** What became of a send; [state] null: it is out. */
@@ -338,6 +443,7 @@ internal class OrbitMailOutbox private constructor(private val context: Context,
 
     /** A new empty mail's folder for files, made when the first is added. */
     fun newFile(entryId: String, name: String): File {
+        filling += entryId
         val clean = name.replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), "_").take(120).trim('.', ' ').ifEmpty { "file" }
         val dir = File(folder(entryId), UUID.randomUUID().toString().take(8))
         check(dir.mkdirs()) { "Could not make a folder for the file" }
@@ -346,6 +452,7 @@ internal class OrbitMailOutbox private constructor(private val context: Context,
 
     /** Fetches [bring] for the mail [entryId]. */
     suspend fun fetch(entryId: String, bring: Bring): OrbitMailFile {
+        filling += entryId
         val box = OrbitMailClient.boxes(context, orbitId).firstOrNull { it.id == bring.box } ?: throw IllegalStateException("The mailbox is not connected")
         val file = OrbitMailClient.attachment(context, orbitId, box, bring.mail, bring.index, folder(entryId))
         return OrbitMailFile(bring.name, bring.type, file)
@@ -376,7 +483,7 @@ internal class OrbitMailOutbox private constructor(private val context: Context,
         suspend fun resume(context: Context) {
             OrbitPreferences.getInstance(context).current().orbits.filter { !it.deleting }.forEach { orbit ->
                 val outbox = of(context, orbit.id)
-                if (outbox.file().exists()) outbox.load()
+                if (outbox.file().exists() || root(context, orbit.id).exists()) outbox.resume()
             }
         }
 
@@ -421,7 +528,7 @@ internal class OrbitMailOutbox private constructor(private val context: Context,
             .put("to", e.to).put("cc", e.cc).put("bcc", e.bcc).put("subject", e.subject).put("body", e.body)
             .putOpt("quote", e.quote).putOpt("in_reply_to", e.inReplyTo).putOpt("references", e.references)
             .putOpt("answer_id", e.answerId).putOpt("replaces", e.replaces).put("answer", e.answer).put("changed_at", e.changedAt)
-            .putOpt("from", e.from)
+            .putOpt("from", e.from).putOpt("signature", e.signature).put("unsigned", e.unsigned)
             // Texts are kept by name: their numbers change with every build.
             .putOpt("problem", e.problem?.let(PROBLEMS::get))
             .put("files", JSONArray().apply {
@@ -449,7 +556,7 @@ internal class OrbitMailOutbox private constructor(private val context: Context,
                     Bring(it.optString("box"), it.optString("mail"), it.optInt("index"), it.optString("name"), it.optString("type"), it.optLong("size"))
                 },
                 problem = opt("problem")?.let { name -> PROBLEMS.entries.firstOrNull { it.value == name }?.key }, answer = o.optString("answer"),
-                changedAt = o.optLong("changed_at"), from = opt("from"),
+                changedAt = o.optLong("changed_at"), from = opt("from"), signature = opt("signature"), unsigned = o.optBoolean("unsigned"),
             )
         }
 

@@ -250,7 +250,10 @@ internal object OrbitConnectorSend {
             handler.executeToolWithExecutor(contextualTool, executor)
         }
         // Some tools only open the phone's own send screen; what they returned says whether it went out.
-        val outcome = if (name == CALENDAR_CHANGE) {
+        val outcome = if (OrbitMailDesk.isSend(approval.action)) {
+            // Said in the user's words already.
+            if (result.success) result.result.toString() else result.error.orEmpty()
+        } else if (name == CALENDAR_CHANGE) {
             // A calendar change says plainly what happened.
             val done = runCatching { JSONObject(result.result.toString()) }.getOrNull()
             val error = (result.error ?: "")

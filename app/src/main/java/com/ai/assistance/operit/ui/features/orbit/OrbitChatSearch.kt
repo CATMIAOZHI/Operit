@@ -882,6 +882,7 @@ private fun approvalState(approval: OrbitApprovals.Approval): Int? = when (appro
     OrbitApprovals.PENDING -> R.string.orbit_approval_state_pending
     OrbitApprovals.APPROVED -> R.string.orbit_approval_state_approved
     OrbitApprovals.DENIED -> R.string.orbit_approval_state_denied
+    OrbitApprovals.TAKEN, OrbitApprovals.TAKING -> R.string.orbit_approval_state_taken
     else -> null
 }
 

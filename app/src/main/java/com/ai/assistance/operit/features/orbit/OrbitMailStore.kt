@@ -74,11 +74,18 @@ internal class OrbitMailStore private constructor(private val context: Context, 
     private val lanes = ConcurrentHashMap<Place, Mutex>()
 
     /**
-     * What the user changed, until a list read after the change says the same: read state, and mail moved
-     * away. By [OrbitMailItem.key]: two mailboxes may number their mail alike.
+     * What was changed, until a list read after the change says the same: read state, and the places mail is
+     * [gone] from. By [OrbitMailItem.key]: two mailboxes may number their mail alike.
      */
-    private class Change(val read: Boolean?, val gone: Boolean, @Volatile var doneAt: Long? = null)
+    private class Change(val read: Boolean?, val gone: (Place) -> Boolean = { false }, @Volatile var doneAt: Long? = null)
     private val changes = ConcurrentHashMap<String, Change>()
+
+    /** Puts [change] down for the mails [keys]. What was changed long ago is dropped: no read takes that long. */
+    private fun note(keys: Collection<String>, change: Change) {
+        val old = SystemClock.elapsedRealtime() - FORGET_CHANGE_MS
+        changes.values.removeAll { one -> one.doneAt?.let { it < old } == true }
+        keys.forEach { changes[it] = change }
+    }
 
     private val opened = object : LinkedHashMap<String, OrbitMailContent>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, OrbitMailContent>?) = size > OPENED
@@ -163,7 +170,7 @@ internal class OrbitMailStore private constructor(private val context: Context, 
                 val startedAt = SystemClock.elapsedRealtime()
                 val known = before?.items.orEmpty().associateBy { it.id }
                 val page = OrbitMailClient.page(context, orbitId, box, place.folder, place.query, null, known)
-                val fresh = applyChanges(page.items, startedAt).map { item ->
+                val fresh = applyChanges(place, page.items, startedAt).map { item ->
                     if (item.preview.isEmpty()) known[item.id]?.let { item.copy(preview = it.preview) } ?: item else item
                 }
                 readAt[place] = SystemClock.elapsedRealtime()
@@ -197,7 +204,7 @@ internal class OrbitMailStore private constructor(private val context: Context, 
             try {
                 val startedAt = SystemClock.elapsedRealtime()
                 val page = OrbitMailClient.page(context, orbitId, box, place.folder, place.query, next, emptyMap())
-                val more = applyChanges(page.items, startedAt)
+                val more = applyChanges(place, page.items, startedAt)
                 edit(place) { old ->
                     val there = old.items.mapTo(HashSet()) { it.id }
                     val new = more.filter { it.id !in there }
@@ -258,8 +265,8 @@ internal class OrbitMailStore private constructor(private val context: Context, 
         }
     }
 
-    /** What the user changed since [startedAt], put over a list the server gave before it knew. */
-    private fun applyChanges(items: List<OrbitMailItem>, startedAt: Long): List<OrbitMailItem> {
+    /** What was changed since [startedAt], put over a list of [place] the server gave before it knew. */
+    private fun applyChanges(place: Place, items: List<OrbitMailItem>, startedAt: Long): List<OrbitMailItem> {
         // What was moved away is in no later list; no read takes this long.
         changes.values.removeAll { change -> change.doneAt?.let { it < startedAt - FORGET_CHANGE_MS } == true }
         return items.mapNotNull { item ->
@@ -269,7 +276,7 @@ internal class OrbitMailStore private constructor(private val context: Context, 
                 changes.remove(item.key, change)
                 return@mapNotNull item
             }
-            if (change.gone) null else item.copy(unread = change.read?.not() ?: item.unread)
+            if (change.gone(place)) null else item.copy(unread = change.read?.not() ?: item.unread)
         }
     }
 
@@ -295,6 +302,16 @@ internal class OrbitMailStore private constructor(private val context: Context, 
 
     /** A mail opened before, if it is still at hand: it shows at once. */
     fun held(box: String, id: String): OrbitMailContent? = synchronized(opened) { opened[mailKey(box, id)] }
+
+    /** Whether the mail [id] is junk now, or that cannot be told: one [held] may have been moved since. */
+    suspend fun junk(box: OrbitPostbox, id: String): Boolean = try {
+        OrbitMailClient.junk(context, orbitId, box, id)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        AppLogger.w(TAG, "Could not look where a mail is: ${e.javaClass.simpleName}")
+        true
+    }
 
     private val folderLists = ConcurrentHashMap<String, List<OrbitMailFolder>>()
 
@@ -336,9 +353,9 @@ internal class OrbitMailStore private constructor(private val context: Context, 
 
     /** Marks mail read or unread, at once here and then on the server. [quiet]: a failure is not worth telling. */
     fun mark(box: OrbitPostbox, ids: List<String>, read: Boolean, quiet: Boolean = false) {
-        val change = Change(read, gone = false)
-        val before = ids.associateWith { id -> find(box.id, id)?.unread }
-        ids.forEach { changes[mailKey(box.id, it)] = change }
+        val change = Change(read)
+        val before = ids.associateWith { id -> find(box.id, id)?.unread ?: held(box.id, id)?.unread }
+        note(ids.map { mailKey(box.id, it) }, change)
         setUnread(box.id, ids.toSet(), !read)
         scope.launch {
             val (left, problem) = inParts(ids) { OrbitMailClient.mark(context, orbitId, box, it, read) }
@@ -356,7 +373,27 @@ internal class OrbitMailStore private constructor(private val context: Context, 
 
     private fun setUnread(box: String, ids: Set<String>, unread: Boolean) {
         change(box, { it.id in ids && it.unread != unread }) { it.copy(unread = unread) }
+        synchronized(opened) { opened.values.forEach { if (it.box == box && it.id in ids) it.unread = unread } }
         keepSoon()
+    }
+
+    /** Orbit's tool just marked mail on the server. The lists say so at once, also over a read of them that began before. */
+    suspend fun markedByOrbit(box: String, ids: List<String>, read: Boolean) {
+        load()
+        note(ids.map { mailKey(box, it) }, Change(read, doneAt = SystemClock.elapsedRealtime()))
+        setUnread(box, ids.toSet(), !read)
+    }
+
+    /** Orbit's tool just archived the mails [ids] on the server. They leave the lists they are no longer in. */
+    suspend fun archivedByOrbit(box: OrbitPostbox, ids: List<String>) {
+        load()
+        val keys = ids.mapTo(HashSet()) { mailKey(box.id, it) }
+        val gone = { place: Place ->
+            val role = place.folder.takeIf { it in OrbitMailRoles.order } ?: heldFolders(box.id)?.firstOrNull { it.name == place.folder }?.role
+            place.box == box.id && archivingLeaves(box.web?.provider, role)
+        }
+        note(keys, Change(null, gone, doneAt = SystemClock.elapsedRealtime()))
+        remove(keys, gone)
     }
 
     /**
@@ -366,8 +403,8 @@ internal class OrbitMailStore private constructor(private val context: Context, 
     fun move(boxes: List<OrbitPostbox>, items: List<OrbitMailItem>, role: String): Unit = synchronized(this) {
         commitMove()
         val before = _slots.value.mapValues { (_, slot) -> slot.items }
-        val change = Change(null, gone = true)
-        items.forEach { changes[it.key] = change }
+        val change = Change(null, gone = { true })
+        note(items.map { it.key }, change)
         remove(items.mapTo(HashSet()) { it.key })
         val move = Move(items, role)
         _move.value = move
@@ -414,9 +451,11 @@ internal class OrbitMailStore private constructor(private val context: Context, 
     /** Does a waiting move now, as when the page closes. */
     fun commitMove() { synchronized(this) { pending?.complete(true) } }
 
-    private fun remove(keys: Set<String>) {
+    private fun remove(keys: Set<String>, from: (Place) -> Boolean = { true }) {
         _slots.update { all ->
-            all.mapValues { (_, slot) -> if (slot.items.none { it.key in keys }) slot else slot.copy(items = slot.items.filter { it.key !in keys }) }
+            all.mapValues { (place, slot) ->
+                if (slot.items.none { it.key in keys } || !from(place)) slot else slot.copy(items = slot.items.filter { it.key !in keys })
+            }
         }
         keepSoon()
     }
@@ -439,6 +478,7 @@ internal class OrbitMailStore private constructor(private val context: Context, 
         removed += box
         OrbitImapBox.forget(orbitId, box)
         _slots.update { all -> all.filterKeys { it.box != box } }
+        changes.keys.removeAll { it.startsWith(mailKey(box, "")) }
         synchronized(opened) { opened.values.removeAll { it.box == box } }
         folderLists.remove(box)
         save()
@@ -454,7 +494,7 @@ internal class OrbitMailStore private constructor(private val context: Context, 
         private const val PREVIEWS_AT_ONCE = 3
         private const val FORGET_CHANGE_MS = 180_000L
         const val PREVIEW_CHARS = 160
-        /** How long a move or a send can be taken back. */
+        /** How long a move can be taken back. */
         const val UNDO_MS = 5_000L
 
         private val stores = ConcurrentHashMap<String, OrbitMailStore>()
@@ -471,6 +511,7 @@ internal class OrbitMailStore private constructor(private val context: Context, 
             } catch (e: Exception) {
                 AppLogger.w(TAG, "Could not drop a mailbox's kept mail: ${e.javaClass.simpleName}")
             }
+            OrbitMailSettings.boxRemoved(context, orbitId, box)
             OrbitMailWatch.boxRemoved(context, orbitId, box)
         }
 
@@ -487,6 +528,15 @@ internal class OrbitMailStore private constructor(private val context: Context, 
         /** A list's text on one line, cut to a preview. */
         internal fun shorten(text: String): String =
             text.take(PREVIEW_CHARS * 4).replace(Regex("[\\s\\u200B\\u200C\\u200D\\u034F\\uFEFF\\u00AD]+"), " ").trim().take(PREVIEW_CHARS)
+
+        /** Whether archived mail leaves a folder with [role] in a mailbox of [provider] (null: IMAP). */
+        internal fun archivingLeaves(provider: OrbitMailProvider?, role: String?): Boolean = when (provider) {
+            // Only the inbox label comes off.
+            OrbitMailProvider.GMAIL -> role == OrbitMailRoles.INBOX
+            OrbitMailProvider.OUTLOOK -> role != OrbitMailRoles.ARCHIVE && role != OrbitMailRoles.ALL
+            // Mail is numbered by folder: in the archive it is another one.
+            null -> true
+        }
 
         /**
          * The newest page [fresh] over what was shown. Older pages already loaded stay when the new page

@@ -40,16 +40,42 @@ import java.util.concurrent.atomic.AtomicLong
 
 /**
  * The pictures of one mail, fetched for its web view: those inside the mail from its mailbox, those on
- * the web (only once the user asked for them) without cookies and never from the user's own network.
+ * the web (only on a page that allows them) without cookies and never from the user's own network.
+ * [may] is asked once, before the first one from the web; they wait for its answer, and on a no none is fetched
+ * until [askAgain].
  */
 internal class OrbitMailPictures(
     private val context: Context, private val orbitId: String, private val box: OrbitPostbox, private val mail: String,
-    private val scope: CoroutineScope,
+    private val scope: CoroutineScope, private val may: suspend () -> Boolean,
 ) {
     @Volatile var page: OrbitMailHtml.Page? = null
     private val gate = Semaphore(4)
-    private val taken = AtomicLong()
-    private val fromWeb = ConcurrentHashMap<String, Deferred<ByteArray?>>()
+
+    /** One answer of [may], with the pictures from the web fetched on it. */
+    private inner class Web {
+        private val allowed = scope.async(start = CoroutineStart.LAZY) { may() }
+        private val taken = AtomicLong()
+        private val fetched = ConcurrentHashMap<String, Deferred<ByteArray?>>()
+
+        fun picture(url: String): Deferred<ByteArray?> = fetched.computeIfAbsent(url) {
+            scope.async(Dispatchers.IO) {
+                if (!allowed.await()) return@async null
+                gate.withPermit {
+                    if (taken.get() >= MAX_WEB) return@withPermit null
+                    runCatching { OrbitSiteIcons.picture(url, OrbitMailClient.MAX_PICTURE.toLong()) }.getOrNull()
+                        // Counted once it is here; those fetched at the same time do not get past the limit together.
+                        ?.takeIf { taken.addAndGet(it.size.toLong()) <= MAX_WEB }
+                }
+            }
+        }
+    }
+
+    @Volatile private var web = Web()
+
+    /** Those on the web, held back until now, are asked for anew by a page loaded after this. */
+    fun askAgain() {
+        web = Web()
+    }
 
     private val inside: Deferred<Map<String, ByteArray>> = scope.async(Dispatchers.IO, CoroutineStart.LAZY) {
         val wanted = page?.inside?.values?.toSet().orEmpty()
@@ -63,17 +89,6 @@ internal class OrbitMailPictures(
         }
     }
 
-    private fun web(url: String): Deferred<ByteArray?> = fromWeb.computeIfAbsent(url) {
-        scope.async(Dispatchers.IO) {
-            gate.withPermit {
-                if (taken.get() >= MAX_WEB) return@withPermit null
-                runCatching { OrbitSiteIcons.picture(url, OrbitMailClient.MAX_PICTURE.toLong()) }.getOrNull()
-                    // Counted once it is here; those fetched at the same time do not get past the limit together.
-                    ?.takeIf { taken.addAndGet(it.size.toLong()) <= MAX_WEB }
-            }
-        }
-    }
-
     /** What the page calls [name] (p0, r0 …); null when it has no such picture. The bytes come when they are read. */
     fun open(name: String): InputStream? {
         val page = page ?: return null
@@ -82,7 +97,7 @@ internal class OrbitMailPictures(
             return Later { inside.await()[cid] }
         }
         page.remote[name]?.let { url ->
-            val job = web(url)
+            val job = web.picture(url)
             return Later { job.await() }
         }
         return null

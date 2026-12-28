@@ -1127,14 +1127,19 @@ internal object OrbitImapBox {
         changed
     }
 
+    /** What [archive] did: how many it [moved], and which of the ids are no longer where they were. */
+    class Archived(val moved: Int, val left: List<String>)
+
     suspend fun archive(
         context: Context,
         orbitId: String,
         account: OrbitServiceAccount,
         ids: List<String>,
-    ): Int = withStore(context, orbitId, account) { store, _, checkActive ->
+    ): Archived = withStore(context, orbitId, account) { store, _, checkActive ->
         require(ids.isNotEmpty() && ids.size <= OrbitMailBox.MAX_IDS) { "Give 1-${OrbitMailBox.MAX_IDS} message ids" }
-        moveTo(store, ids, resolveFolder(store, "archive"), checkActive)
+        val target = resolveFolder(store, "archive")
+        // Mail that lies in the archive already is left alone; what was gone from its folder is gone from its list too.
+        Archived(moveTo(store, ids, target, checkActive), ids.filterNot { decodeId(it).folder.equals(target.fullName, ignoreCase = true) })
     }
 
     /** Moves mail into [target], touching only these messages. */
@@ -1196,6 +1201,13 @@ internal object OrbitImapBox {
         return ROLE_NAMES.entries.firstOrNull { last in it.value }?.key
     }
 
+    /** Whether [folder] holds junk, or may: some servers call the junk folder what others call the trash. */
+    private fun mayHoldJunk(folder: Folder): Boolean {
+        if (folder.fullName.equals("INBOX", true)) return false
+        val attributes = runCatching { (folder as? IMAPFolder)?.attributes?.toList() }.getOrNull() ?: return true
+        return roleOf(folder.fullName, attributes) == OrbitMailRoles.SPAM || folder.fullName.endsWith("垃圾箱")
+    }
+
     private fun roles(store: Store): List<Pair<Folder, String?>> {
         val all = allFolders(store).map { folder ->
             val attributes = (folder as? IMAPFolder)?.let { f -> runCatching { f.attributes.toList() }.getOrNull() }.orEmpty()
@@ -1222,6 +1234,19 @@ internal object OrbitImapBox {
         seen.attachments.any { (part, _) -> part !in shown || part.disposition.equals(Part.ATTACHMENT, true) }
     }.getOrDefault(false)
 
+    /** What a list shows of a mail, fetched for all of them at once. */
+    private val LISTED get() = FetchProfile().apply {
+        add(FetchProfile.Item.ENVELOPE)
+        add(FetchProfile.Item.FLAGS)
+        add(FetchProfile.Item.CONTENT_INFO)
+    }
+
+    private fun itemOf(account: OrbitServiceAccount, folder: Folder, uid: Long, m: Message) = OrbitMailItem(
+        id = idOf(folder, uid), box = account.id, from = formatAddresses(m.from),
+        to = formatAddresses(m.getRecipients(Message.RecipientType.TO)), subject = m.subject.orEmpty(),
+        date = dateOf(m), unread = !m.isSet(Flags.Flag.SEEN), attachments = carriesFiles(m), preview = "",
+    )
+
     /** A page of [folderName] (its full name, or "inbox"), or of what [query] finds in it. */
     suspend fun mailPage(context: Context, orbitId: String, account: OrbitServiceAccount, folderName: String, query: String?,
         before: String?): OrbitMailList = withKeptStore(context, orbitId, account) { store, _, checkActive ->
@@ -1237,19 +1262,11 @@ internal object OrbitImapBox {
             }
             if (pairs.isNotEmpty()) {
                 checkActive()
-                folder.fetch(pairs.map { it.second }.toTypedArray(), FetchProfile().apply {
-                    add(FetchProfile.Item.ENVELOPE)
-                    add(FetchProfile.Item.FLAGS)
-                    add(FetchProfile.Item.CONTENT_INFO)
-                })
+                folder.fetch(pairs.map { it.second }.toTypedArray(), LISTED)
             }
             OrbitMailList(pairs.map { (uid, m) ->
                 checkActive()
-                OrbitMailItem(
-                    id = idOf(folder, uid), box = account.id, from = formatAddresses(m.from),
-                    to = formatAddresses(m.getRecipients(Message.RecipientType.TO)), subject = m.subject.orEmpty(),
-                    date = dateOf(m), unread = !m.isSet(Flags.Flag.SEEN), attachments = carriesFiles(m), preview = "",
-                )
+                itemOf(account, folder, uid, m)
             }, next?.toString())
         } finally {
             runCatching { folder.close(false) }
@@ -1257,6 +1274,28 @@ internal object OrbitImapBox {
     }
 
     private const val PREVIEW_BYTES = 8 * 1024
+
+    suspend fun mailItems(context: Context, orbitId: String, account: OrbitServiceAccount, ids: List<String>): Map<String, OrbitMailItem> =
+        withKeptStore(context, orbitId, account) { store, _, checkActive ->
+            val found = HashMap<String, OrbitMailItem>()
+            for ((folderName, group) in ids.map { it to decodeId(it) }.groupBy { it.second.folder }) {
+                checkActive()
+                val folder = store.getFolder(folderName)
+                folder.open(Folder.READ_ONLY)
+                try {
+                    checkValidity(folder, group.map { it.second.validity })
+                    val messages = (folder as UIDFolder).getMessagesByUID(group.map { it.second.uid }.toLongArray())
+                    folder.fetch(messages.filterNotNull().toTypedArray(), LISTED)
+                    group.zip(messages.toList()).forEach { (named, message) ->
+                        checkActive()
+                        if (message != null) found[named.first] = itemOf(account, folder, named.second.uid, message)
+                    }
+                } finally {
+                    runCatching { folder.close(false) }
+                }
+            }
+            found
+        }
 
     /** The first text part, plain before HTML, for a preview. */
     private fun textPart(part: Part, type: String, depth: Int = 0): Part? {
@@ -1327,7 +1366,22 @@ internal object OrbitImapBox {
                     },
                     messageId = msg.getHeader("Message-ID")?.firstOrNull().orEmpty().trim(),
                     references = msg.getHeader("References")?.joinToString(" ").orEmpty().replace(Regex("\\s+"), " ").trim(),
+                    junk = mayHoldJunk(folder),
                 )
+            } finally {
+                runCatching { folder.close(false) }
+            }
+        }
+
+    suspend fun mailJunk(context: Context, orbitId: String, account: OrbitServiceAccount, id: String): Boolean =
+        withKeptStore(context, orbitId, account) { store, _, _ ->
+            val ref = decodeId(id)
+            val folder = store.getFolder(ref.folder)
+            folder.open(Folder.READ_ONLY)
+            try {
+                // Moved to another folder, it is no longer here.
+                messageOf(folder, ref)
+                mayHoldJunk(folder)
             } finally {
                 runCatching { folder.close(false) }
             }
@@ -1442,25 +1496,6 @@ internal object OrbitImapBox {
         } finally {
             runCatching { folder.close(false) }
         }
-    }
-
-    suspend fun saveDraft(
-        context: Context,
-        orbitId: String,
-        account: OrbitServiceAccount,
-        composed: OrbitMailBox.Composed,
-    ): JSONObject = withStore(context, orbitId, account) { store, cfg, checkActive ->
-        checkActive()
-        val drafts = resolveFolder(store, "drafts")
-        val mime = OrbitMailBox.mime(OrbitMailBox.session(cfg.email), fakeMailAccount(cfg, account), composed)
-        mime.setFlag(Flags.Flag.DRAFT, true)
-        drafts.open(Folder.READ_WRITE)
-        try {
-            drafts.appendMessages(arrayOf(mime))
-        } finally {
-            runCatching { drafts.close(false) }
-        }
-        JSONObject().put("saved", true).put("folder", drafts.fullName).put("subject", composed.subject)
     }
 
     suspend fun send(

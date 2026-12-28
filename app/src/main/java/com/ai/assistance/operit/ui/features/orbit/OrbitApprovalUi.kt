@@ -52,6 +52,8 @@ import com.ai.assistance.operit.data.preferences.OrbitPreferences
 import com.ai.assistance.operit.data.preferences.OrbitProfile
 import com.ai.assistance.operit.features.orbit.OrbitApprovalActions
 import com.ai.assistance.operit.features.orbit.OrbitApprovals
+import com.ai.assistance.operit.features.orbit.OrbitMailDesk
+import com.ai.assistance.operit.features.orbit.OrbitNavigation
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -65,6 +67,7 @@ internal fun approvalIcon(a: OrbitApprovals.Approval?): String = when {
     a.kind == OrbitApprovals.PERMISSION -> if (a.state == OrbitApprovals.APPROVED) "shield-check" else "bell-off"
     a.state == OrbitApprovals.APPROVED -> "shield-check"
     a.state == OrbitApprovals.DENIED -> "shield-x"
+    a.state == OrbitApprovals.TAKEN || a.state == OrbitApprovals.TAKING -> "file-pen-line"
     OrbitApprovalActions.type(a.action) == OrbitApprovalActions.IMPORT_PACKAGES -> "package-plus"
     OrbitApprovalActions.type(a.action) == OrbitApprovalActions.TOGGLE_PACKAGES -> "package"
     OrbitApprovalActions.type(a.action) == OrbitApprovalActions.CREATE_MODEL -> "cpu"
@@ -90,6 +93,7 @@ internal fun approvalStateText(a: OrbitApprovals.Approval): String = stringResou
         else R.string.orbit_approval_state_permission_off
     a.state == OrbitApprovals.APPROVED -> R.string.orbit_approval_state_approved
     a.state == OrbitApprovals.DENIED -> R.string.orbit_approval_state_denied
+    a.state == OrbitApprovals.TAKEN || a.state == OrbitApprovals.TAKING -> R.string.orbit_approval_state_taken
     else -> R.string.orbit_approval_state_pending
 })
 
@@ -258,6 +262,26 @@ internal fun OrbitApprovalCard(card: JSONObject) {
                     Box(CARD_BUTTON_PADDING, contentAlignment = Alignment.Center) {
                         Text(stringResource(R.string.orbit_approval_allow_always), style = MaterialTheme.typography.titleMedium,
                             textAlign = TextAlign.Center)
+                    }
+                }
+            }
+            if (a != null && OrbitMailDesk.isSend(a.action)) {
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    onClick = {
+                        val owner = orbit
+                        if (owner != null && !busy) {
+                            busy = true
+                            scope.launch { try { takeMail(context, owner, a) } finally { busy = false } }
+                        }
+                    },
+                    enabled = ready,
+                    shape = RoundedCornerShape(50),
+                    color = colors.surface,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                ) {
+                    Box(CARD_BUTTON_PADDING, contentAlignment = Alignment.Center) {
+                        Text(stringResource(R.string.orbit_mail_take_over), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
                     }
                 }
             }
@@ -589,6 +613,22 @@ internal fun OrbitApprovalSheet(
                             }
                         }
                     }
+                    if (OrbitMailDesk.isSend(approval.action)) {
+                        Spacer(Modifier.height(8.dp))
+                        Surface(
+                            onClick = {
+                                busy = true
+                                scope.launch { if (try { takeMail(context, orbit, approval) } finally { busy = false }) onDismiss() }
+                            },
+                            enabled = !busy, shape = RoundedCornerShape(50),
+                            color = colors.surface, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        ) {
+                            Box(CARD_BUTTON_PADDING, contentAlignment = Alignment.Center) {
+                                Text(stringResource(R.string.orbit_mail_take_over), style = MaterialTheme.typography.titleMedium,
+                                    textAlign = TextAlign.Center)
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                     Surface(
                         onClick = { declining = true }, enabled = !busy, shape = RoundedCornerShape(50),
@@ -628,6 +668,25 @@ private fun detailForUser(orbit: OrbitProfile?, approval: OrbitApprovals.Approva
         }
     }
     return full ?: approval.detail
+}
+
+/**
+ * The user finishes the mail of the open card [approval] themselves: it opens as a draft on the mail page. False
+ * when it stayed as it was.
+ */
+private suspend fun takeMail(context: android.content.Context, orbit: OrbitProfile, approval: OrbitApprovals.Approval): Boolean {
+    val draft = try {
+        OrbitApprovals.takeOver(context, orbit, approval.id)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        com.ai.assistance.operit.util.AppLogger.w("OrbitApprovalUi", "Could not take a mail over: ${e.javaClass.simpleName}")
+        Toast.makeText(context, (e as? OrbitApprovalActions.Problem)?.message ?: context.getString(R.string.orbit_mail_take_over_failed), Toast.LENGTH_LONG).show()
+        return false
+    }
+    if (draft == null) Toast.makeText(context, R.string.orbit_approval_already, Toast.LENGTH_SHORT).show()
+    else OrbitNavigation.openMail(OrbitNavigation.Mail(orbit.id, draft = draft))
+    return true
 }
 
 /** Tells the user an approval failed: why and what to do when the app knows, else to try again. */

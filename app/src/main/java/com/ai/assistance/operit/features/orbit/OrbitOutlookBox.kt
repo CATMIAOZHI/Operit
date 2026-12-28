@@ -46,6 +46,8 @@ internal object OrbitOutlookBox {
     )
     private const val ALL = "All Mail"
     private const val SUMMARY = "id,subject,from,receivedDateTime,sentDateTime,isRead,hasAttachments"
+    /** What a list on the mail page shows of a mail. */
+    private const val ITEM = "$SUMMARY,toRecipients,bodyPreview,inferenceClassification"
     private val ID = Regex("[A-Za-z0-9_=+/-]{1,512}")
 
     /** Graph no longer has the message or folder (404). */
@@ -677,15 +679,6 @@ internal object OrbitOutlookBox {
         }
     }
 
-    /** Saves [composed] in Drafts; nothing is sent. */
-    suspend fun saveDraft(context: Context, orbitId: String, account: OrbitMailAccount, composed: OrbitMailBox.Composed): JSONObject {
-        val api = Api(context, orbitId, account)
-        draftWithFiles(api, composed)
-        return JSONObject().put("saved", true).put("folder", ROLE_NAMES.getValue("drafts"))
-            .apply { composed.from?.let { put("from", it) } }
-            .put("note", "Saved as a draft in ${account.email}; nothing was sent. The user can open it in their mail app.")
-    }
-
     /**
      * A draft of [composed] with all its files; returns its id. Files too large for one request go on it one
      * by one. A draft that could not be finished is removed again.
@@ -782,21 +775,53 @@ internal object OrbitOutlookBox {
     suspend fun mailPage(context: Context, orbitId: String, account: OrbitMailAccount, folderName: String, query: String?,
         before: String?): OrbitMailList {
         val api = Api(context, orbitId, account)
-        val listed = listed(api, box(api, folderName, "inbox"), query, unreadOnly = false, OrbitMailBox.MAX_LIST, before,
-            "$SUMMARY,toRecipients,bodyPreview,inferenceClassification")
+        val listed = listed(api, box(api, folderName, "inbox"), query, unreadOnly = false, OrbitMailBox.MAX_LIST, before, ITEM)
         return OrbitMailList(values(listed.first).mapNotNull { mailItem(account, it) }, listed.second)
+    }
+
+    suspend fun mailItems(context: Context, orbitId: String, account: OrbitMailAccount, ids: List<String>): Map<String, OrbitMailItem> = coroutineScope {
+        val api = Api(context, orbitId, account)
+        ids.map { id ->
+            async {
+                try {
+                    mailItem(account, api.call("Reading mail", url("messages", messageId(account, id), query = listOf("\$select" to ITEM))))?.let { id to it }
+                } catch (e: Gone) {
+                    null
+                }
+            }
+        }.awaitAll().filterNotNull().toMap()
+    }
+
+    /** The junk folder of each account, by id, as it is asked for once. */
+    private val junkFolders = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** The id of the junk folder; "" when there is none, null when that cannot be told now. */
+    private suspend fun junkFolder(api: Api): String? {
+        junkFolders[api.account.id]?.let { return it }
+        val id = try {
+            api.call("Reading folders", url("mailFolders", "junkemail", query = listOf("\$select" to "id"))).optString("id")
+        } catch (e: Gone) {
+            ""
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return null
+        }
+        junkFolders[api.account.id] = id
+        return id
     }
 
     suspend fun mailOpen(context: Context, orbitId: String, account: OrbitMailAccount, id: String): OrbitMailContent {
         val messageId = messageId(account, id)
         val api = Api(context, orbitId, account)
-        val (message, attachments) = coroutineScope {
+        val (message, attachments, junkFolder) = coroutineScope {
             val message = async {
                 full(api, messageId, "subject,from,replyTo,toRecipients,ccRecipients,bccRecipients,receivedDateTime,sentDateTime,isRead," +
-                    "internetMessageId,internetMessageHeaders,body", text = false)
+                    "internetMessageId,internetMessageHeaders,parentFolderId,body", text = false)
             }
             val attachments = async { attachments(api, messageId) }
-            message.await() to attachments.await()
+            val junk = async { junkFolder(api) }
+            Triple(message.await(), attachments.await(), junk.await())
         }
         val body = message.optJSONObject("body")
         val raw = body?.optString("content").orEmpty()
@@ -816,7 +841,17 @@ internal object OrbitOutlookBox {
                     inline = attachment.optBoolean("isInline") && typeOf(attachment).startsWith("image/"))
             },
             messageId = message.optString("internetMessageId").trim(), references = referencesOf(message).orEmpty(),
+            junk = isJunk(message, junkFolder),
         )
+    }
+
+    /** [folder] as [junkFolder] tells it. */
+    private fun isJunk(message: JSONObject, folder: String?) = folder == null || message.optString("parentFolderId") == folder
+
+    suspend fun mailJunk(context: Context, orbitId: String, account: OrbitMailAccount, id: String): Boolean = coroutineScope {
+        val api = Api(context, orbitId, account)
+        val folder = async { junkFolder(api) }
+        isJunk(api.call("Reading mail", url("messages", messageId(account, id), query = listOf("\$select" to "parentFolderId"))), folder.await())
     }
 
     /** The pictures named by [cids]; one over [maxBytes], or past [totalBytes] together, is left out. */

@@ -45,6 +45,10 @@ internal object OrbitApprovals {
     const val APPROVED = "approved"
     const val DENIED = "denied"
     const val SAVED = "saved"
+    /** Not allowed, but the user does it themselves instead: a mail they finish on the mail page. */
+    const val TAKEN = "taken"
+    /** On its way to [TAKEN]: closed, while its draft is still being written. */
+    const val TAKING = "taking"
 
     const val SOURCE_ORBIT = "orbit"
 
@@ -90,6 +94,8 @@ internal object OrbitApprovals {
         val result: String = "",
     ) {
         val pending get() = kind == REQUEST && state == PENDING
+        /** The user's answer is in, and nothing is left to do before Orbit may hear it. */
+        val answered get() = kind == REQUEST && state != PENDING && state != TAKING
     }
 
     private val changes = MutableStateFlow(0)
@@ -166,7 +172,7 @@ internal object OrbitApprovals {
                 val approval = Approval(UUID.randomUUID().toString().take(8), REQUEST, SOURCE_ORBIT, t, d, chatId,
                     PENDING, "", System.currentTimeMillis(), 0L, false, action = action)
                 // Sealed before it is listed, so it can be approved as soon as it shows.
-                if (action.isNotEmpty()) seal(context, orbitId, approval, current.filter { it.pending }.map { it.id }.toSet())
+                if (action.isNotEmpty()) seal(context, orbitId, approval, current.filter { it.pending || it.state == TAKING }.map { it.id }.toSet())
                 write(context, orbitId, current + approval)
                 approval
             }
@@ -302,10 +308,100 @@ internal object OrbitApprovals {
         return decided
     }
 
-    /** Answers that never reached Orbit (the app closed while it was busy) go out again. */
+    /**
+     * The user would rather finish the mail of the open request [id] themselves: it becomes a draft on the mail
+     * page, and Orbit hears not to send it. Returns the draft's id, or null when the request was answered
+     * meanwhile. The request is closed before the draft is there, so the mail can never go out from both; when
+     * the app stops in between, [deliverPending] goes on from there.
+     */
+    suspend fun takeOver(context: Context, orbit: OrbitProfile, id: String): String? = alone(orbit.id, id) { key ->
+        val open = lock(orbit.id).withLock { read(context, orbit.id).firstOrNull { it.id == id }?.takeIf { it.pending && !doneActions.containsKey(key) } }
+            ?: return@alone null
+        checkMail(context, orbit.id, open)
+        if (sentMarked(orbit.id, open)) throw OrbitApprovalActions.Problem(alreadyDone(context, open))
+        val taking = replace(context, orbit.id, id) { now -> now.takeIf { it.pending }?.copy(state = TAKING, decidedAt = System.currentTimeMillis()) }
+            ?: return@alone null
+        finishTaking(context, orbit, taking)
+    }
+
+    /** Runs [block] to its end while nothing else answers the request [id]; null when something does already. */
+    private suspend fun <T> alone(orbitId: String, id: String, block: suspend (key: String) -> T?): T? {
+        val key = "$orbitId/$id"
+        if (!deciding.add(key)) return null
+        return try {
+            withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { block(key) }
+        } finally {
+            deciding.remove(key)
+        }
+    }
+
+    /** As for a yes: only a mail, and only what the card really showed. */
+    private fun checkMail(context: Context, orbitId: String, a: Approval) {
+        if (!OrbitMailDesk.isSend(a.action) || !sealed(context, orbitId, a)) {
+            throw OrbitApprovalActions.Problem(context.getString(com.ai.assistance.operit.R.string.orbit_approval_changed))
+        }
+    }
+
+    /**
+     * Makes the draft of [a], which is being taken over, and closes the request for good; without a draft it is
+     * open again. Like a send it is marked as used, but only once the draft is there: found marked (in either
+     * place), nothing is made a second time, and an older copy of the list cannot send the mail any more.
+     */
+    private suspend fun finishTaking(context: Context, orbit: OrbitProfile, a: Approval): String {
+        val draft = OrbitMailDesk.cardDraft(orbit.id, a)
+        try {
+            if (!sentMarked(orbit.id, a) && !sealedTaken(context, orbit.id, a)) {
+                checkMail(context, orbit.id, a)
+                OrbitMailDesk.keepCard(context, orbit.id, a)
+            }
+        } catch (e: Exception) {
+            // An earlier try may have made it already: the request is open again only when there surely is no draft.
+            val there = runCatching { OrbitMailOutbox.of(context, orbit.id).get(draft) != null }.getOrDefault(true)
+            // When even that cannot be kept, [deliverPending] tries again.
+            val again = !there && runCatching {
+                replace(context, orbit.id, a.id) { now -> now.takeIf { it.state == TAKING }?.copy(state = PENDING, decidedAt = 0L) }
+            }.getOrNull() != null
+            throw if (again) e else OrbitApprovalActions.Problem(context.getString(com.ai.assistance.operit.R.string.orbit_mail_take_over_later))
+        }
+        try {
+            // Without the mark the seal says it instead.
+            try {
+                markSent(orbit.id, a)
+            } catch (e: Exception) {
+                sealTaken(context, orbit.id, a)
+            }
+            replace(context, orbit.id, a.id) { now -> now.takeIf { it.state == TAKING }?.copy(state = TAKEN) }?.let { deliver(context, orbit, it) }
+        } catch (e: Exception) {
+            // The user has their draft; the rest is done by [deliverPending].
+            AppLogger.w("OrbitApprovals", "Could not close a mail taken over: ${e.javaClass.simpleName}")
+        }
+        return draft
+    }
+
+    /** Puts what [change] makes of the approval [id] in its place, or leaves it on null. Returns the new one. */
+    private suspend fun replace(context: Context, orbitId: String, id: String, change: (Approval) -> Approval?): Approval? = lock(orbitId).withLock {
+        val current = read(context, orbitId)
+        val next = current.firstOrNull { it.id == id }?.let(change) ?: return@withLock null
+        write(context, orbitId, current.map { if (it.id == id) next else it })
+        next
+    }
+
+    /** Answers that never reached Orbit (the app closed while it was busy) go out again, and what the user took over is finished. */
     suspend fun deliverPending(context: Context, orbit: OrbitProfile) {
-        list(context, orbit.id).filter { it.kind == REQUEST && it.state != PENDING && !it.notified }
-            .filter { (orbit.id + "/" + it.id) !in runningSends }
+        val all = list(context, orbit.id)
+        all.filter { it.state == TAKING }.forEach { asked ->
+            try {
+                alone(orbit.id, asked.id) {
+                    lock(orbit.id).withLock { read(context, orbit.id).firstOrNull { it.id == asked.id && it.state == TAKING } }
+                        ?.let { finishTaking(context, orbit, it) }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.w("OrbitApprovals", "Could not finish taking a mail over: ${e.javaClass.simpleName}")
+            }
+        }
+        all.filter { it.answered && !it.notified && (orbit.id + "/" + it.id) !in runningSends }
             .forEach { deliver(context, orbit, it) }
     }
 
@@ -314,6 +410,17 @@ internal object OrbitApprovals {
         markerLine.find(content)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
 
     fun notice(english: Boolean, a: Approval): String {
+        if (a.state == TAKEN) return if (english) {
+            "$MARKER Taken over by the user: ${a.title}\n" +
+                "Instead of letting you send it (approval_id ${a.id}), the user moved this mail to their mail page to change it and send it " +
+                "themselves. This is not a message from the user and they cannot see this note.\n" +
+                "Do not send it, write it again or ask again. Unless something else is still to be done, call " +
+                "${OrbitReactionNotice.NOTHING_TO_DO}. Do not mention hidden notes."
+        } else {
+            "$MARKER 用户自己来：${a.title}\n" +
+                "用户没有让你直接发（approval_id ${a.id}），而是把这封邮件拿到邮箱页，自己改、自己发。这不是用户发的消息，用户也看不到这段话。\n" +
+                "不要再发，不要重写，也不要再申请。没有别的事要做，就调用 ${OrbitReactionNotice.NOTHING_TO_DO}。不要提“隐藏消息”这些内部说法。"
+        }
         val approved = a.state == APPROVED
         val note = a.note.takeIf { it.isNotBlank() }
         val done = approved && a.action.isNotEmpty()
@@ -375,7 +482,7 @@ internal object OrbitApprovals {
                     lock(orbit.id).withLock { read(app, orbit.id).firstOrNull { it.id == a.id } }
                 }
                 suspend fun wanted() = key !in runningSends &&
-                    latest()?.let { it.kind == REQUEST && it.state != PENDING && !it.notified } == true
+                    latest()?.let { it.answered && !it.notified } == true
                 deliverAgain.remove(key)
                 // The chat may be busy with a reply or another note; the answer waits its turn.
                 val deadline = android.os.SystemClock.elapsedRealtime() + IDLE_WAIT_MS
@@ -440,6 +547,20 @@ internal object OrbitApprovals {
         next.put(a.id, fingerprint(a))
         seals(context, orbitId).write(next.toString())
     }
+
+    /**
+     * Turns the seal of [a] into one that says its draft was made: it can no longer be approved. When the seals
+     * cannot be read this throws and leaves them, as the other open requests need theirs.
+     */
+    private suspend fun sealTaken(context: Context, orbitId: String, a: Approval) = lock(orbitId).withLock {
+        val store = seals(context, orbitId)
+        store.write((store.read()?.let(::JSONObject) ?: JSONObject()).put(a.id, TAKEN_SEAL + fingerprint(a)).toString())
+    }
+
+    private fun sealedTaken(context: Context, orbitId: String, a: Approval): Boolean =
+        readSeals(context, orbitId).optString(a.id) == TAKEN_SEAL + fingerprint(a)
+
+    private const val TAKEN_SEAL = "taken:"
 
     private fun sealed(context: Context, orbitId: String, a: Approval): Boolean =
         readSeals(context, orbitId).optString(a.id).let { it.isNotEmpty() && it == fingerprint(a) }

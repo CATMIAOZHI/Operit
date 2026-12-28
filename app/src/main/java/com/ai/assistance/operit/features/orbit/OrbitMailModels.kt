@@ -76,7 +76,9 @@ internal data class OrbitMailAttachment(
 internal class OrbitMailContent(
     val id: String, val box: String,
     val from: String, val to: String, val cc: String, val replyTo: String,
-    val subject: String, val date: Long, val unread: Boolean,
+    val subject: String, val date: Long,
+    /** Goes along when the mail is marked while it is held. */
+    @Volatile var unread: Boolean,
     val text: String, val html: String?,
     /** The mail is longer than what is kept of it. */
     val truncated: Boolean,
@@ -84,6 +86,8 @@ internal class OrbitMailContent(
     val messageId: String, val references: String,
     /** Only mail the user wrote says who else got it. */
     val bcc: String = "",
+    /** It lay in the junk folder when it was opened, or it could not be told that it did not. */
+    val junk: Boolean = false,
 )
 
 /** A picture inside a mail's text. */

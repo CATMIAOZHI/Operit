@@ -46,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -93,6 +94,7 @@ import com.ai.assistance.operit.features.orbit.OrbitMailHtml
 import com.ai.assistance.operit.features.orbit.OrbitMailItem
 import com.ai.assistance.operit.features.orbit.OrbitMailOutbox
 import com.ai.assistance.operit.features.orbit.OrbitMailRoles
+import com.ai.assistance.operit.features.orbit.OrbitMailSettings
 import com.ai.assistance.operit.features.orbit.OrbitMailStore
 import com.ai.assistance.operit.features.orbit.OrbitPostbox
 import com.ai.assistance.operit.ui.features.settings.components.settingsCardColor
@@ -103,16 +105,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
 
 private const val TEXT_STEP = 20_000
+/** How long pictures wait for the answer whether a mail is junk. */
+private const val CLEAN_MS = 30_000L
 
 /**
  * One mail to read. Nothing in it can act: its HTML is cleaned and drawn without scripts or network,
- * pictures on the web wait for the user, and a link says where it leads before it opens.
+ * pictures on the web wait for the user (unless they set it otherwise), and a link says where it leads before it opens.
  * [role] is the folder it was opened from, when that is a known one.
  */
 @Composable
@@ -126,7 +131,8 @@ internal fun OrbitMailReader(
     val item = remember(box.id, id) { store.find(box.id, id) }
     var attempt by remember { mutableIntStateOf(0) }
     var problem by remember(box.id, id) { mutableStateOf<Int?>(null) }
-    val content by produceState(remember(box.id, id) { store.held(box.id, id) }, box.id, id, attempt, box.needsSignIn) {
+    val held = remember(box.id, id) { store.held(box.id, id) }
+    val content by produceState(held, box.id, id, attempt, box.needsSignIn) {
         if (value != null) return@produceState
         problem = null
         try {
@@ -139,15 +145,20 @@ internal fun OrbitMailReader(
         }
     }
     val mail = content
-    // Opened is read, once: marked unread again here, it stays so.
+    // Junk never tells its sender by itself that somebody looked. One opened before may have become junk since, also
+    // when the list it was opened from does not know yet: that is asked first.
+    val loads = remember(orbit.id) { role != OrbitMailRoles.SPAM && OrbitMailSettings.loadsPictures(context, orbit.id) }
+    var unread by rememberSaveable(box.id, id) { mutableStateOf(false) }
+    // Opened is read, once, unless the user marks it themselves: marked unread again here, it stays so.
     var marked by rememberSaveable(box.id, id) { mutableStateOf(false) }
     LaunchedEffect(mail != null) {
         if (mail != null && !marked) {
             marked = true
-            if (item?.unread ?: mail.unread) store.mark(box, listOf(id), read = true, quiet = true)
+            val new = item?.unread ?: mail.unread
+            if (!OrbitMailSettings.marksRead(context, orbit.id)) unread = new
+            else if (new) store.mark(box, listOf(id), read = true, quiet = true)
         }
     }
-    var unread by rememberSaveable(box.id, id) { mutableStateOf(false) }
     // Colors as the sender chose them, on white, in a dark theme.
     var plain by rememberSaveable(box.id, id) { mutableStateOf(false) }
     val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -159,8 +170,9 @@ internal fun OrbitMailReader(
     fun bring(mail: OrbitMailContent) = mail.attachments
         .filterNot { file -> file.inline || file.cid?.let { mail.html.orEmpty().contains("cid:$it", ignoreCase = true) } == true }
         .map { OrbitMailOutbox.Bring(box.id, id, it.index, it.name, it.type, it.size) }
-    /** Anything written from this mail goes on from the alias it came to. */
-    fun write(entry: OrbitMailOutbox.Entry) = onWrite(entry.copy(from = mail?.let { OrbitMailClient.aliasOf(box, it) }))
+    /** Anything written from this mail goes on from the alias it came to. A draft gone on with has its signature in it. */
+    fun write(entry: OrbitMailOutbox.Entry) = onWrite(entry.copy(from = mail?.let { OrbitMailClient.aliasOf(box, it) },
+        signature = if (entry.replaces == null) OrbitMailSettings.signature(context, orbit.id, box.id) else null, unsigned = entry.replaces != null))
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -209,7 +221,8 @@ internal fun OrbitMailReader(
                 }
             } else {
                 Assist(orbit, mail) { text -> write(mailEntry(box.id, OrbitMailClient.reply(box, mail, all = false, english = english), body = text)) }
-                MailContent(orbit, box, mail, dark = darkTheme && !plain, darkTheme = darkTheme,
+                MailContent(orbit, box, mail, dark = darkTheme && !plain, darkTheme = darkTheme, pictures = loads && (mail === held || !mail.junk),
+                    clean = if (mail === held) suspend { !store.junk(box, id) } else null,
                     onWriteTo = { to, subject -> write(mailEntry(box.id).copy(to = to, subject = subject)) })
             }
             Spacer(Modifier.height(24.dp))
@@ -300,12 +313,20 @@ private fun MailHead(mail: OrbitMailContent?, item: OrbitMailItem?, box: OrbitPo
     }
 }
 
-/** The mail itself: its text or page, what was left out of it, and its files. */
+/**
+ * The mail itself: its text or page, what was left out of it, and its files. [pictures]: those on the web load by
+ * themselves, once [clean], when there is one, answered that they may; it is asked only when there are any. The page
+ * is there from the start and stays: its pictures come into it, or on a no wait for the user.
+ */
 @Composable
-private fun MailContent(orbit: OrbitProfile, box: OrbitPostbox, mail: OrbitMailContent, dark: Boolean, darkTheme: Boolean, onWriteTo: (String, String) -> Unit) {
+private fun MailContent(orbit: OrbitProfile, box: OrbitPostbox, mail: OrbitMailContent, dark: Boolean, darkTheme: Boolean, pictures: Boolean, clean: (suspend () -> Boolean)?,
+    onWriteTo: (String, String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var remote by rememberSaveable(mail.id) { mutableStateOf(false) }
+    var asked by rememberSaveable(mail.id) { mutableStateOf(false) }
+    /** [clean] answered no, or not in time. */
+    var refused by remember(mail.id) { mutableStateOf(false) }
+    val remote = asked || pictures
     // The page could not be drawn: the text says the same.
     var asText by rememberSaveable(mail.id) { mutableStateOf(mail.html == null) }
     val fold = stringResource(R.string.orbit_mail_quote_fold)
@@ -326,19 +347,29 @@ private fun MailContent(orbit: OrbitProfile, box: OrbitPostbox, mail: OrbitMailC
         OrbitDelayedSpinner()
         return
     }
-    if (!asText && shown != null && shown.blocked > 0) MailBanner("image-off", stringResource(R.string.orbit_mail_pictures_hidden),
-        stringResource(R.string.orbit_mail_pictures_show)) { remote = true }
+    val inside = remember(mail.id) {
+        OrbitMailPictures(context.applicationContext, orbit.id, box, mail.id, scope) {
+            (asked || clean == null || withTimeoutOrNull(CLEAN_MS) { clean() } == true).also { if (!it) refused = true }
+        }
+    }
+    if (!asText && shown != null && !asked && (refused || !pictures && shown.blocked > 0)) MailBanner("image-off", stringResource(R.string.orbit_mail_pictures_hidden),
+        stringResource(R.string.orbit_mail_pictures_show)) {
+        asked = true
+        if (refused) inside.askAgain()
+    }
     if (!asText && shown != null) {
-        val pictures = remember(mail.id) { OrbitMailPictures(context.applicationContext, orbit.id, box, mail.id, scope) }
         // Where the web view cannot turn a mail dark, it stays the white page it was made as.
         val paper = darkTheme && !(dark && mailCanDarken)
-        OrbitMailBody(shown, pictures, dark && mailCanDarken,
-            Modifier.fillMaxWidth().padding(horizontal = if (paper) 8.dp else 16.dp, vertical = 8.dp)
-                .then(if (paper) Modifier.clip(RoundedCornerShape(16.dp)).background(Color.White).padding(8.dp) else Modifier),
-            onLink = { url ->
-                if (url.startsWith("mailto:", true)) runCatching { MailTo.parse(url) }.getOrNull()?.let { onWriteTo(it.to.orEmpty(), it.subject.orEmpty()) }
-                else link = url
-            }, onBroken = { asText = true })
+        // Shown after a no, the same page asks for its pictures anew.
+        key(refused && asked) {
+            OrbitMailBody(shown, inside, dark && mailCanDarken,
+                Modifier.fillMaxWidth().padding(horizontal = if (paper) 8.dp else 16.dp, vertical = 8.dp)
+                    .then(if (paper) Modifier.clip(RoundedCornerShape(16.dp)).background(Color.White).padding(8.dp) else Modifier),
+                onLink = { url ->
+                    if (url.startsWith("mailto:", true)) runCatching { MailTo.parse(url) }.getOrNull()?.let { onWriteTo(it.to.orEmpty(), it.subject.orEmpty()) }
+                    else link = url
+                }, onBroken = { asText = true })
+        }
     } else MailText(mail.text) { link = it }
     if (mail.truncated) Text(stringResource(R.string.orbit_mail_truncated), Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

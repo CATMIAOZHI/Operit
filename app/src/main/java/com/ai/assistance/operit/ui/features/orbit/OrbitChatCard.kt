@@ -113,6 +113,8 @@ fun OrbitChatCard(source: String) {
         OrbitChatCards.ACCOUNT_LOGIN -> OrbitAccountLoginCard(card)
         OrbitChatCards.SPEECH_SETTINGS -> OrbitSpeechSettingsCard(card.optString("orbit_id"))
         OrbitChatCards.WEIXIN_LOGIN -> OrbitWeixinLoginCard(card)
+        OrbitChatCards.MAIL -> OrbitMailCard(card)
+        OrbitChatCards.MAIL_DRAFT -> key(source) { OrbitMailDraftCard(card) }
         OrbitChatCards.DATA_EXPORT -> OrbitDataExportCard(card)
         OrbitChatCards.OPEN_PAGE -> OrbitOpenPageCard(card)
     }

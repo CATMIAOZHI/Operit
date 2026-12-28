@@ -680,18 +680,6 @@ internal object OrbitGmailBox {
         }
     }
 
-    /** Saves [composed] in Drafts; nothing is sent. */
-    suspend fun saveDraft(context: Context, orbitId: String, account: OrbitMailAccount, composed: OrbitMailBox.Composed): JSONObject {
-        val api = Api(context, orbitId, account)
-        val thread = threadOf(api, composed)
-        val message = JSONObject().apply { thread?.let { put("threadId", it) } }
-        if (composed.files.isEmpty()) api.call("Saving the draft", url("drafts"),
-            JSONObject().put("message", message.put("raw", raw(account, composed))))
-        else upload(api, composed, "Saving the draft", "drafts", JSONObject().put("message", message), OrbitMailSending())
-        return JSONObject().put("saved", true).put("folder", "DRAFT")
-            .put("note", "Saved as a draft in ${account.email}; nothing was sent. The user can open it in their mail app.")
-    }
-
     // ---- the mail page ----
 
     suspend fun mailFolders(context: Context, orbitId: String, account: OrbitMailAccount): List<OrbitMailFolder> {
@@ -720,6 +708,11 @@ internal object OrbitGmailBox {
             preview = org.jsoup.parser.Parser.unescapeEntities(message.optString("snippet"), false),
             quiet = labels.any { it in QUIET },
         )
+    }
+
+    suspend fun mailItems(context: Context, orbitId: String, account: OrbitMailAccount, ids: List<String>): Map<String, OrbitMailItem> = coroutineScope {
+        val api = Api(context, orbitId, account)
+        ids.map { id -> async { mailItem(api, messageId(account, id))?.let { id to it } } }.awaitAll().filterNotNull().toMap()
     }
 
     /**
@@ -775,8 +768,14 @@ internal object OrbitGmailBox {
             },
             messageId = header(payload, "Message-ID").orEmpty().trim(),
             references = header(payload, "References").orEmpty().replace(Regex("\\s+"), " ").trim(),
+            junk = isJunk(message),
         )
     }
+
+    private fun isJunk(message: JSONObject) = "SPAM" in labelsOf(message)
+
+    suspend fun mailJunk(context: Context, orbitId: String, account: OrbitMailAccount, id: String): Boolean =
+        isJunk(Api(context, orbitId, account).call("Reading mail", url("messages/${messageId(account, id)}", "format" to "minimal")))
 
     /** The pictures named by [cids]; one over [maxBytes], or past [totalBytes] together, is left out. */
     suspend fun mailPictures(context: Context, orbitId: String, account: OrbitMailAccount, id: String, cids: Set<String>,
