@@ -14,6 +14,7 @@ import com.ai.assistance.operit.features.orbit.OrbitMailAccounts
 import com.ai.assistance.operit.features.orbit.OrbitMailBox
 import com.ai.assistance.operit.features.orbit.OrbitMailClient
 import com.ai.assistance.operit.features.orbit.OrbitMailDesk
+import com.ai.assistance.operit.features.orbit.OrbitMailQuotes
 import com.ai.assistance.operit.features.orbit.OrbitMailSettings
 import com.ai.assistance.operit.features.orbit.OrbitMemoryScope
 import com.ai.assistance.operit.features.orbit.OrbitPostbox
@@ -40,6 +41,7 @@ internal object OrbitMailTools {
     internal const val DRAFT_ID = "redraft：要改的草稿；drafts：只看这一份，正文最多给前${OrbitMailDesk.DRAFT_CHARS}字，返回 more 就说明后面还有"
     internal const val REDRAFT = "redraft 只改填了的那几项；填 body 会换掉整篇正文，drafts 返回 more 时你没看到全文，不要用看到的那部分去换。"
     internal const val UNSENT = "  - 没发出去的邮件会留在用户邮箱页的「草稿和发件箱」里，由用户改好再发；用户没让你重发，就不要另外再发一封。"
+    internal const val QUOTED = "read：用户从邮箱页引用到输入框的邮件，填那个 reply_to 的 timestamp，不用填 id 和 account；返回里有 id"
     private const val FROM = "发件人：邮箱自己的地址，或它登记的别名（见 orbit_mail 的 accounts）；不填时，写新邮件用用户选的默认发件人（没选就用邮箱自己的地址），回复发到别名的邮件用那个别名"
 
     val prompt = ToolPrompt(
@@ -54,6 +56,7 @@ internal object OrbitMailTools {
             ToolParameterSchema("limit", "integer", "list/search/contacts：最多几条，1-50，默认20", false),
             ToolParameterSchema("before", description = "list/search：上次返回的 next_before，原样传回，往前接着找更早的", required = false),
             ToolParameterSchema("id", description = "read/attachment：邮件 id（来自 list/search）；mark/archive 可用逗号隔开多个，最多50；show 最多${OrbitMailDesk.MAX_SHOW}", required = false),
+            ToolParameterSchema("quoted_time", description = QUOTED, required = false),
             ToolParameterSchema("start_char", "integer", "read：从正文第几个字开始，用上次的 next_start_char 接着读", false),
             ToolParameterSchema("max_chars", "integer", "read：最多读多少字，默认6000，最多20000", false),
             ToolParameterSchema("index", "integer", "attachment：read 返回的附件编号", false),
@@ -173,8 +176,12 @@ $SIGNATURE
             ok(MAIL, OrbitMailDesk.redraft(context, orbitId, chatId(), postboxes(context, orbitId, a["account"]),
                 a["draft_id"] ?: throw IllegalArgumentException("redraft needs draft_id"), OrbitMailDesk.Change.of(a)))
         } else {
-            val (account, from) = if (action == "draft") writer(context, orbitId, a, new = a["reply_to_id"] == null)
-                else OrbitMailAccounts.pick(context, orbitId, a["account"]) to null
+            val quoted = a["quoted_time"]?.takeIf { action == "read" && a["id"] == null }?.let { OrbitMailQuotes.find(context, orbitId, it) }
+            val (account, from) = when {
+                action == "draft" -> writer(context, orbitId, a, new = a["reply_to_id"] == null)
+                quoted != null -> (OrbitMailAccounts.list(context, orbitId).firstOrNull { it.id == quoted.box } ?: OrbitMailQuotes.notHere(quoted)) to null
+                else -> OrbitMailAccounts.pick(context, orbitId, a["account"]) to null
+            }
             val english = LocaleUtils.usesEnglishPrompt(context)
             val limit = (int(a["limit"], "limit") ?: 20)
             val result: Any = when (action) {
@@ -183,7 +190,7 @@ $SIGNATURE
                 "search" -> OrbitMailBox.search(context, orbitId, account,
                     a["query"] ?: throw IllegalArgumentException("search needs query"), a["folder"], limit,
                     flag(a["unread_only"]), a["before"]?.trim()?.takeIf { it.isNotEmpty() }).put("note", UNTRUSTED)
-                "read" -> OrbitMailBox.read(context, orbitId, account, a["id"] ?: throw IllegalArgumentException("read needs id"),
+                "read" -> OrbitMailBox.read(context, orbitId, account, quoted?.id ?: a["id"] ?: throw IllegalArgumentException("read needs id or quoted_time"),
                     (int(a["start_char"], "start_char") ?: 1).coerceAtLeast(1),
                     (int(a["max_chars"], "max_chars") ?: 6000).coerceIn(500, 20_000)).put("note", UNTRUSTED)
                 "attachment" -> OrbitMailBox.saveAttachment(context, orbitId, account,

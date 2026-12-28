@@ -10,6 +10,7 @@ import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -30,9 +31,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,13 +52,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -68,7 +64,6 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -78,7 +73,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
@@ -103,6 +97,7 @@ import com.ai.assistance.operit.util.LocaleUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -114,6 +109,8 @@ import java.util.Date
 private const val TEXT_STEP = 20_000
 /** How long pictures wait for the answer whether a mail is junk. */
 private const val CLEAN_MS = 30_000L
+/** How long a mail that comes back may take to be long enough for the place it was scrolled to. */
+private const val PLACE_MS = 5_000L
 
 /**
  * One mail to read. Nothing in it can act: its HTML is cleaned and drawn without scripts or network,
@@ -123,7 +120,7 @@ private const val CLEAN_MS = 30_000L
 @Composable
 internal fun OrbitMailReader(
     orbit: OrbitProfile, store: OrbitMailStore, box: OrbitPostbox, boxes: List<OrbitPostbox>, id: String, role: String?,
-    onBack: () -> Unit, onConnect: () -> Unit, onWrite: (OrbitMailOutbox.Entry) -> Unit, onDraft: (String) -> Unit,
+    onBack: () -> Unit, onConnect: () -> Unit, onWrite: (OrbitMailOutbox.Entry) -> Unit, onAsk: (OrbitMailContent, Boolean) -> Unit,
     onMove: (OrbitMailItem, String) -> Unit,
 ) {
     OrbitPageBack(onBack = onBack)
@@ -199,16 +196,14 @@ internal fun OrbitMailReader(
                     }
                     if (mail != null) MailMenuItem("bot", stringResource(R.string.orbit_mail_to_orbit, orbit.name)) {
                         menu = false
-                        // Only who and when, and the number Orbit reads it by: what a stranger wrote is not put into the user's own words.
-                        onDraft(context.getString(R.string.orbit_mail_to_orbit_draft, box.email, OrbitMailClient.addressOf(mail.from),
-                            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(mail.date)), id))
+                        onAsk(mail, false)
                     }
                     if (darkTheme && mailCanDarken && mail?.html != null) MailMenuItem("sun",
                         stringResource(if (plain) R.string.orbit_mail_colors_dark else R.string.orbit_mail_colors_own)) { menu = false; plain = !plain }
                 }
             }
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        Column(Modifier.weight(1f).verticalScroll(rememberMailScroll())) {
             MailHead(mail, item, box)
             if (mail == null) {
                 val stopped = problem
@@ -220,7 +215,7 @@ internal fun OrbitMailReader(
                         else stringResource(if (signIn) R.string.orbit_mail_sign_in else R.string.orbit_mail_retry)) { if (signIn) onConnect() else attempt++ }
                 }
             } else {
-                Assist(orbit, mail) { text -> write(mailEntry(box.id, OrbitMailClient.reply(box, mail, all = false, english = english), body = text)) }
+                Assist(orbit, mail) { reply -> onAsk(mail, reply) }
                 MailContent(orbit, box, mail, dark = darkTheme && !plain, darkTheme = darkTheme, pictures = loads && (mail === held || !mail.junk),
                     clean = if (mail === held) suspend { !store.junk(box, id) } else null,
                     onWriteTo = { to, subject -> write(mailEntry(box.id).copy(to = to, subject = subject)) })
@@ -260,6 +255,26 @@ private fun BottomAction(icon: String, text: String, modifier: Modifier, onClick
             Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
+}
+
+/**
+ * How far a mail is scrolled. When the mail comes back (from its ball, or after a turn of the phone), its page
+ * is drawn anew and short at first: it goes back to its place once it is long enough, unless the user scrolls.
+ */
+@Composable
+internal fun rememberMailScroll(): ScrollState {
+    val scroll = rememberScrollState()
+    val place = rememberSaveable { intArrayOf(0) }
+    LaunchedEffect(scroll) {
+        val wanted = place[0]
+        // Until the page is laid out the state still says the old place, and then as much as the short page allows.
+        if (wanted > 0) withTimeoutOrNull(PLACE_MS) {
+            snapshotFlow { scroll.isScrollInProgress || scroll.maxValue in wanted until Int.MAX_VALUE }.first { it }
+            if (!scroll.isScrollInProgress) scroll.scrollTo(wanted)
+        }
+        snapshotFlow { scroll.value }.collect { place[0] = it }
+    }
+    return scroll
 }
 
 /** Subject, sender and time; a tap on the sender shows every address in full. */
@@ -543,17 +558,16 @@ private fun MailFiles(orbit: OrbitProfile, box: OrbitPostbox, mail: String, file
 }
 
 /**
- * Lets the user's model work on this mail: sum it up, translate it, answer a question, write a reply.
- * It only ever gives words back; a reply goes to the editor, where the user sends it or not.
+ * What a model can do with this mail. It is summed up or translated right here, in words that stay on this page;
+ * to write a reply ([onAsk] with true) or to ask something, the mail goes to Orbit in the chat.
  */
 @Composable
-private fun Assist(orbit: OrbitProfile, mail: OrbitMailContent, onReply: (String) -> Unit) {
+private fun Assist(orbit: OrbitProfile, mail: OrbitMailContent, onAsk: (Boolean) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var ask by rememberSaveable(mail.id) { mutableStateOf<OrbitMailAssist.Ask?>(null) }
-    var words by rememberSaveable(mail.id) { mutableStateOf("") }
     var answer by rememberSaveable(mail.id) { mutableStateOf<String?>(null) }
-    var failed by remember(mail.id) { mutableStateOf(false) }
+    var failed by rememberSaveable(mail.id) { mutableStateOf(false) }
     var job by remember(mail.id) { mutableStateOf<Job?>(null) }
     fun run(what: OrbitMailAssist.Ask) {
         job?.cancel()
@@ -561,7 +575,7 @@ private fun Assist(orbit: OrbitProfile, mail: OrbitMailContent, onReply: (String
         failed = false
         val now = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
-                answer = OrbitMailAssist.run(context, orbit.id, mail, what, words)
+                answer = OrbitMailAssist.run(context, orbit.id, mail, what)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -574,43 +588,22 @@ private fun Assist(orbit: OrbitProfile, mail: OrbitMailContent, onReply: (String
         job = now
         now.start()
     }
-    fun close() { job?.cancel(); job = null; ask = null; words = ""; answer = null; failed = false }
+    fun close() { job?.cancel(); job = null; ask = null; answer = null; failed = false }
 
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OrbitMailAssist.Ask.entries.forEach { what ->
+        fun toggle(what: OrbitMailAssist.Ask) {
             val on = ask == what
-            Surface(onClick = {
-                if (on) close() else {
-                    close()
-                    ask = what
-                    if (what == OrbitMailAssist.Ask.SUMMARY || what == OrbitMailAssist.Ask.TRANSLATE) run(what)
-                }
-            }, shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primary.copy(alpha = if (on) 0.22f else 0.10f)) {
-                Row(Modifier.heightIn(min = 40.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(orbitIcon(when (what) {
-                        OrbitMailAssist.Ask.SUMMARY -> "sparkles"
-                        OrbitMailAssist.Ask.TRANSLATE -> "languages"
-                        OrbitMailAssist.Ask.REPLY -> "pen-line"
-                        OrbitMailAssist.Ask.QUESTION -> "message-circle-question"
-                    }), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(when (what) {
-                        OrbitMailAssist.Ask.SUMMARY -> R.string.orbit_mail_ai_summary
-                        OrbitMailAssist.Ask.TRANSLATE -> R.string.orbit_mail_ai_translate
-                        OrbitMailAssist.Ask.REPLY -> R.string.orbit_mail_ai_reply
-                        OrbitMailAssist.Ask.QUESTION -> R.string.orbit_mail_ai_question
-                    }), style = MaterialTheme.typography.labelLarge)
-                }
-            }
+            close()
+            if (!on) { ask = what; run(what) }
         }
+        AssistChip("sparkles", stringResource(R.string.orbit_mail_ai_summary), ask == OrbitMailAssist.Ask.SUMMARY) { toggle(OrbitMailAssist.Ask.SUMMARY) }
+        AssistChip("languages", stringResource(R.string.orbit_mail_ai_translate), ask == OrbitMailAssist.Ask.TRANSLATE) { toggle(OrbitMailAssist.Ask.TRANSLATE) }
+        AssistChip("pen-line", stringResource(R.string.orbit_mail_ai_reply)) { onAsk(true) }
+        AssistChip("message-circle-question", stringResource(R.string.orbit_mail_ai_question)) { onAsk(false) }
     }
     val what = ask ?: return
-    val asksWords = what == OrbitMailAssist.Ask.REPLY || what == OrbitMailAssist.Ask.QUESTION
     Surface(shape = RoundedCornerShape(20.dp), color = settingsCardColor(false), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         Column(Modifier.padding(14.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
-            if (asksWords) WordsField(words, { words = it.take(1_000) },
-                stringResource(if (what == OrbitMailAssist.Ask.REPLY) R.string.orbit_mail_ai_reply_hint else R.string.orbit_mail_ai_question_hint),
-                enabled = job == null && (what == OrbitMailAssist.Ask.REPLY || words.isNotBlank())) { run(what) }
             val said = answer
             when {
                 job != null -> Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -618,22 +611,22 @@ private fun Assist(orbit: OrbitProfile, mail: OrbitMailContent, onReply: (String
                     Spacer(Modifier.width(10.dp))
                     Text(stringResource(R.string.orbit_mail_ai_working), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { if (asksWords) { job?.cancel(); job = null } else close() }) { Text(stringResource(R.string.orbit_mail_ai_stop)) }
-                }
-                failed -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.orbit_mail_ai_failed), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = { run(what) }) { Text(stringResource(R.string.orbit_mail_retry)) }
+                    TextButton(onClick = ::close) { Text(stringResource(R.string.orbit_mail_ai_stop)) }
                 }
                 said != null -> {
-                    if (asksWords) Spacer(Modifier.height(10.dp))
                     // Its links are not followed from here: the mail could have put them into its mouth.
                     OrbitMarkdownText(said, Modifier.fillMaxWidth(), links = false)
                     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.orbit_mail_ai_note), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(onClick = { copyMailText(context, said) }) { Text(stringResource(R.string.orbit_mail_copy)) }
-                        if (what == OrbitMailAssist.Ask.REPLY) TextButton(onClick = { onReply(said) }) { Text(stringResource(R.string.orbit_mail_ai_use)) }
                     }
+                }
+                // It failed, or the page went away before the answer came. A model costs money: only the user asks it again.
+                else -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(if (failed) R.string.orbit_mail_ai_failed else R.string.orbit_mail_ai_left), Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = { run(what) }) { Text(stringResource(R.string.orbit_mail_retry)) }
                 }
             }
         }
@@ -641,19 +634,11 @@ private fun Assist(orbit: OrbitProfile, mail: OrbitMailContent, onReply: (String
 }
 
 @Composable
-private fun WordsField(value: String, onChange: (String) -> Unit, hint: String, enabled: Boolean, onGo: () -> Unit) {
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { if (value.isEmpty()) runCatching { focus.requestFocus() } }
-    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    fun go() { if (enabled) { keyboard?.hide(); onGo() } }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surface).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f).padding(vertical = 10.dp)) {
-            if (value.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            BasicTextField(value, onChange, Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = hint }, maxLines = 4,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { go() }))
+private fun AssistChip(icon: String, label: String, on: Boolean = false, onClick: () -> Unit) =
+    Surface(onClick = onClick, shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primary.copy(alpha = if (on) 0.22f else 0.10f)) {
+        Row(Modifier.heightIn(min = 40.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(orbitIcon(icon), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(6.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge)
         }
-        IconButton(onClick = ::go, enabled = enabled) { Icon(orbitIcon("send-horizontal"), stringResource(R.string.orbit_mail_ai_go), Modifier.size(20.dp)) }
     }
-}

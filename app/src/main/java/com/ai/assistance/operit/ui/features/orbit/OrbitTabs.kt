@@ -197,12 +197,18 @@ private val lastOrbitDraft = java.util.concurrent.ConcurrentHashMap<String, Pair
 
 /**
  * Puts [text] in the input box of Orbit's main chat without sending it; the user finishes it
- * and decides whether to send. Something the user typed there stays, with the text after it.
+ * and decides whether to send. Something the user typed there stays, with the text after it. A blank
+ * [text] only takes back an earlier prompt that is still there untouched.
  */
 internal fun draftToOrbit(context: android.content.Context, orbit: OrbitProfile, text: String) {
     val core = ChatRuntimeHolder.getInstance(context.applicationContext).getCore(ChatRuntimeSlot.MAIN)
     val current = core.draftForChat(orbit.chatId)
     val last = lastOrbitDraft[orbit.chatId]
+    if (text.isBlank()) {
+        if (last != null && current == last.second) core.setDraftForChat(orbit.chatId, last.first)
+        lastOrbitDraft.remove(orbit.chatId)
+        return
+    }
     // Untouched since the last tap: keep what the user had typed before it, drop the old prompt.
     val own = if (last != null && current == last.second) last.first else current.trimEnd()
     val draft = if (own.isBlank()) text else own + "\n\n" + text

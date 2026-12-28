@@ -153,7 +153,10 @@ object AIMessageManager {
         val roleName = (message.roleName?.takeIf { it.isNotBlank() }
             ?: if (message.sender == "ai") "AI" else context.getString(R.string.ai_message_user))
             .replace("\"", "'")
-        val instruction = context.getString(R.string.ai_message_replying_to_previous)
+        // A mail quoted from the mail page is nobody's message in this chat, and Orbit has to open it to read it.
+        val instruction = if (message.sender == com.ai.assistance.operit.features.orbit.OrbitMailQuotes.SENDER)
+            com.ai.assistance.operit.features.orbit.OrbitMailQuotes.guide(context, message.timestamp)
+            else context.getString(R.string.ai_message_replying_to_previous)
         return "<reply_to sender=\"${roleName}\" timestamp=\"${message.timestamp}\">${instruction}\"${cleanContent}\"</reply_to>"
     }
 

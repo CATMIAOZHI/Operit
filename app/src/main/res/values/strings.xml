@@ -111,7 +111,6 @@
     <string name="chat_display_mode">显示模式</string>
     <string name="chat_autoglm_warning">禁止使用autoglm作为对话主模型。对话模型和ui控制模型是分离的，请选择任意一个别的聪明的大模型。如有疑问，请仔细阅读文档学习软件的模型配置机制。</string>
     <string name="chat_model_count">%d个模型</string>
-    <string name="chat_reply_instruction">用户正在回复你之前的这条消息：</string>
     <string name="chat_workspace_status">工作区状态</string>
     <string name="attach_local_storage_repo">附加本地储存仓库</string>
 

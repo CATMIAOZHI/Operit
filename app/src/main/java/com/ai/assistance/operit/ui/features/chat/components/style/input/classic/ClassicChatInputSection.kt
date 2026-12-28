@@ -112,6 +112,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import com.ai.assistance.operit.data.preferences.ApiPreferences
 import com.ai.assistance.operit.data.preferences.OrbitPreferences
+import com.ai.assistance.operit.features.orbit.OrbitMailQuotes
 import com.ai.assistance.operit.ui.features.chat.viewmodel.ChatViewModel
 import com.ai.assistance.operit.ui.theme.isLiquidGlassSupported
 import com.ai.assistance.operit.ui.theme.isWaterGlassSupported
@@ -492,7 +493,8 @@ fun ClassicChatInputSection(
                             .trim()
                             .let { if (it.length > 50) it.take(50) + "..." else it }
                         Text(
-                            text = "${stringResource(R.string.reply_message)}: $previewText",
+                            text = (if (message.sender == OrbitMailQuotes.SENDER) message.roleName else stringResource(R.string.reply_message)) +
+                                ": $previewText",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

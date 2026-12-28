@@ -104,7 +104,6 @@
     <string name="chat_display_mode">Display Mode</string>
     <string name="chat_autoglm_warning">Using autoglm as the main conversation model is prohibited. The conversation model and UI control model are separated. Please choose any other smart large model. If you have questions, please read the documentation carefully to learn about the model configuration mechanism.</string>
     <string name="chat_model_count">%d models</string>
-    <string name="chat_reply_instruction">User is replying to your previous message:</string>
     <string name="chat_workspace_status">Workspace Status</string>
     <string name="attach_local_storage_repo">Attach Local Storage Repository</string>
     <string name="chat_style_bubble_show_avatar">Show avatars</string>
