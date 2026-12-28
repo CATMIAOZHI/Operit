@@ -982,13 +982,10 @@
     <string name="patch_update_launching_installer">설치 프로그램 실행 중...</string>
     <string name="patch_update_stage_selecting_mirror">미러 선택 중</string>
     <string name="patch_update_stage_downloading_meta">패치 메타데이터 다운로드 중</string>
-    <string name="patch_update_label_meta">패치 메타데이터</string>
     <string name="patch_update_stage_resolving_chain">패치 체인 해결 중</string>
     <string name="patch_update_chain_progress">스캔 진행률: %1$d/%2$d</string>
     <string name="patch_update_stage_downloading_meta_step">패치 메타데이터 다운로드 중(%1$d/%2$d)</string>
-    <string name="patch_update_label_meta_step">패치 메타데이터 %1$d/%2$d</string>
     <string name="patch_update_stage_downloading_patch_step">패치 패키지(%1$d/%2$d) 다운로드 중</string>
-    <string name="patch_update_label_patch_step">패치 패키지 %1$d/%2$d</string>
     <string name="patch_update_stage_verifying_patch_step">패치 패키지 확인 중(%1$d/%2$d)</string>
     <string name="patch_update_stage_applying_patch_step">패치 적용 중(%1$d/%2$d)</string>
     <string name="patch_update_stage_verifying_new_apk_step">새 APK 확인 중(%1$d/%2$d)</string>

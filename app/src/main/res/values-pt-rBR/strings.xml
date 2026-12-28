@@ -962,13 +962,10 @@
     <string name="patch_update_launching_installer">Levantando e instalando...</string>
     <string name="patch_update_stage_selecting_mirror">Selecionando imagem</string>
     <string name="patch_update_stage_downloading_meta">Baixando metainformações do patch</string>
-    <string name="patch_update_label_meta">Meta informações do patch</string>
     <string name="patch_update_stage_resolving_chain">Resolvendo link de patch</string>
     <string name="patch_update_chain_progress">Progresso da verificação: %1$d/%2$d</string>
     <string name="patch_update_stage_downloading_meta_step">Baixando metainformações do patch (%1$d/%2$d)</string>
-    <string name="patch_update_label_meta_step">Meta informações do patch %1$d/%2$d</string>
     <string name="patch_update_stage_downloading_patch_step">Baixando pacote de patch (%1$d/%2$d)</string>
-    <string name="patch_update_label_patch_step">Pacote de patches %1$d/%2$d</string>
     <string name="patch_update_stage_verifying_patch_step">Verificando pacote de patch (%1$d/%2$d)</string>
     <string name="patch_update_stage_applying_patch_step">Mesclando patches (%1$d/%2$d)</string>
     <string name="patch_update_stage_verifying_new_apk_step">Verificando novo APK (%1$d/%2$d)</string>
