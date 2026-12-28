@@ -199,7 +199,9 @@ internal fun OrbitLive2DAvatar(
                     // Taps go to the avatar's own button around it.
                     isEnabled = false
                     onError = { reason -> failed = true; loadedCallback?.invoke(reason) }
-                    onModelInfo = { shown = true; loadedCallback?.invoke(null) }
+                    onModelInfo = { loadedCallback?.invoke(null) }
+                    // Loaded again after a pause, the model leaves its place to the still picture meanwhile.
+                    onShowing = { shown = it }
                     view = this
                 }
             },

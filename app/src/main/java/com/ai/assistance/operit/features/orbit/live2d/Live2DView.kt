@@ -25,6 +25,8 @@ class Live2DView(context: Context) : TextureView(context), TextureView.SurfaceTe
     var onHit: ((String) -> Unit)? = null
     var onError: ((String) -> Unit)? = null
     var onModelInfo: ((String) -> Unit)? = null
+    /** True once a frame of the model is on screen, false when it goes: hidden, stopped or failed. */
+    var onShowing: ((Boolean) -> Unit)? = null
 
     private data class Layout(val width: Int = 0, val height: Int = 0, val scale: Float = 1f,
                               val x: Float = 0f, val y: Float = 0f)
@@ -154,6 +156,7 @@ class Live2DView(context: Context) : TextureView(context), TextureView.SurfaceTe
         val session = active ?: return
         active = null
         alpha = 0f
+        onShowing?.invoke(false)
         session.cancelled = true
         Render.worker.removeCallbacks(session)
         Render.worker.post { session.close() }
@@ -237,7 +240,10 @@ class Live2DView(context: Context) : TextureView(context), TextureView.SurfaceTe
                 val dt = if (lastTime == 0L) 1f / fps else (now - lastTime) / 1e9f
                 val done = Live2DNative.draw(handle, dt.coerceIn(0.001f, 0.1f), mouth, gazeX, gazeY)
                 check(eglSwapBuffers(Render.display, target)) { OrbitModuleText.get(R.string.orbit_live2d_msg_swap_failed) }
-                if (lastTime == 0L) callback { alpha = 1f }
+                if (lastTime == 0L) callback {
+                    alpha = 1f
+                    onShowing?.invoke(true)
+                }
                 lastTime = now
                 if (done) playback.next()
                 if (!cancelled) Render.worker.postAtTime(this, start + 1000L / fps)
@@ -252,6 +258,7 @@ class Live2DView(context: Context) : TextureView(context), TextureView.SurfaceTe
             close()
             callback {
                 alpha = 0f
+                onShowing?.invoke(false)
                 onError?.invoke(error.message ?: OrbitModuleText.get(R.string.orbit_live2d_msg_load_failed))
             }
         }

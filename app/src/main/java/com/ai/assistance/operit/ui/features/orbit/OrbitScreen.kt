@@ -7,7 +7,6 @@ import com.ai.assistance.operit.widget.OrbitWidgetLaunch
 
 import androidx.compose.animation.animateContentSize
 import android.Manifest
-import android.net.Uri
 import android.os.Build
 import android.text.format.DateUtils
 import android.widget.Toast
@@ -33,7 +32,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -130,7 +128,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
-import coil.compose.rememberAsyncImagePainter
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.api.chat.ChatRuntimeHolder
 import com.ai.assistance.operit.api.chat.ChatRuntimeSlot
@@ -1909,8 +1906,9 @@ private fun OrbitChatPage(
         val headerAvatar = orbit.appearance.avatarSize != com.ai.assistance.operit.data.preferences.OrbitAvatarSize.HIDDEN
         // The profile stays in view until its closing motion ends; the picture keeps playing so far.
         val profileOnScreen by remember(sharedAvatar) { androidx.compose.runtime.derivedStateOf { sharedAvatar.profile.value < 1f } }
-        // On the profile it plays while moving there, or while its place is in view and uncovered.
-        val profileSlotShown = sharedAvatar.isMoving.value ||
+        // On the profile it plays while moving there, or while its place is in view and uncovered. A
+        // profile about to open has no place yet: it plays on, so a Live2D model is not loaded again.
+        val profileSlotShown = sharedAvatar.isMoving.value || !profileOnScreen ||
             (sharedAvatar.profileInView && !sharedAvatar.profileCovered)
         OrbitSharedAvatarLayer(
             orbit, sharedAvatar,
@@ -2210,6 +2208,7 @@ internal fun OrbitHeader(
         ) {
             val shared = LocalOrbitSharedAvatar.current
             if (avatarSize > 0 && shared != null) OrbitAvatarSlot(
+                orbit = orbit,
                 shared = shared,
                 size = avatarSize,
                 modifier = Modifier.zIndex(1f),
@@ -2475,6 +2474,8 @@ internal fun OrbitAvatar(
     onClick: (() -> Unit)? = null,
     animatePet: Boolean = false,
     petVisible: Boolean = true,
+    /** The width of the edge around the picture. */
+    ring: androidx.compose.ui.unit.Dp = 2.dp,
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -2524,19 +2525,12 @@ internal fun OrbitAvatar(
                     } else Modifier
                 )
                 .background(Color.White)
-                .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                .border(ring, MaterialTheme.colorScheme.surface, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         val uri = avatarUri
-        val still: @Composable () -> Unit = {
-            if (!uri.isNullOrBlank()) {
-                Image(
-                    painter = rememberAsyncImagePainter(model = Uri.parse(uri)),
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = if (fitsWhole) ContentScale.Fit else ContentScale.Crop,
-                )
-            } else if (orbit != null) {
+        val noPhoto: @Composable () -> Unit = {
+            if (orbit != null) {
                 // An Orbit without a picture shows its own logo, which moves with what it is doing.
                 OrbitLogoAvatar(
                     activity = if (animatePet) petActivity else com.ai.assistance.operit.pet.PetActivity.IDLE,
@@ -2553,6 +2547,13 @@ internal fun OrbitAvatar(
                     modifier = Modifier.size((size / 2).dp),
                 )
             }
+        }
+        val still: @Composable () -> Unit = {
+            if (uri.isNullOrBlank()) noPhoto()
+            else OrbitPhoto(
+                uri, size, if (fitsWhole) ContentScale.Fit else ContentScale.Crop,
+                Modifier.fillMaxSize(), fallback = noPhoto,
+            )
         }
         if (live2dId != null && live2dUsable && animatePet) {
             val speaking by com.ai.assistance.operit.api.voice.SpeechLevel.speaking.collectAsState()
