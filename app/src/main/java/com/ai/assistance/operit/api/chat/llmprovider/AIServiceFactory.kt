@@ -46,7 +46,7 @@ private object LlmNetworkEventListenerFactory : EventListener.Factory {
         return LlmNetworkEventListener(
             call.request().tag(LlmRequestTraceContext::class.java),
             call.request().tag(com.ai.assistance.operit.core.chat.LlmRequestPerf::class.java),
-            call.request().tag(LlmAttempt::class.java),
+            call.request().tag(LlmAttempt::class.java)?.also { it.observed = true },
         )
     }
 }

@@ -45,6 +45,9 @@ import okhttp3.internal.http2.StreamResetException
 
 /** One go of a model request, tagged on it: how far it got, as [LlmNetworkEventListener] sees it. */
 internal class LlmAttempt(val stream: Boolean, private val onConnected: () -> Unit = {}) {
+    /** Its client tells how far it gets. One that does not leaves [connected] false whatever happens. */
+    @Volatile var observed = false
+
     /** It had a connection to send over, new or kept from before. */
     @Volatile var connected = false
         private set
@@ -276,6 +279,8 @@ internal class LlmReconnect(
         }
         val url = server
         if (url == null || gaveUp || error is OrbitNet.BlockedException) return ended()
+        // Not known to have missed the server: an ordinary failure.
+        if (failed?.observed == false) return ended()
         // Before it was sent, only what the network did to it (renewing the login, say) is for here.
         if (failed == null && !error.isOfNetwork()) return ended()
         val phone = network() ?: return lostFor() < OFFLINE_MS || ended()

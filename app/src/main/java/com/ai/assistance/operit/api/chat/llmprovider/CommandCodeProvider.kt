@@ -91,6 +91,8 @@ internal object CommandCodePolicy {
 internal class CommandCodeTransport : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val original = chain.request()
+        // LlmReconnect looking whether the server can be reached: there is nothing to translate.
+        if (original.method == "HEAD") return chain.proceed(original)
         check(original.url.toString() == CommandCodeProvider.ENDPOINT) { "Unexpected Command Code endpoint" }
         val buffer = Buffer()
         requireNotNull(original.body).writeTo(buffer)
