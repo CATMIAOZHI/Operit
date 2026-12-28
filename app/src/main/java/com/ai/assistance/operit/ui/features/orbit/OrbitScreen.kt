@@ -628,8 +628,8 @@ private fun OrbitChatPage(
     // The about page was opened by "update now" on the chat's update card: it starts the update.
     var aboutUpdates by remember(orbit.id) { mutableStateOf(false) }
 
-    /** The page a shortcut at the top of the menu stands for. */
-    fun shortcutPage(shortcut: OrbitShortcut): OrbitSubPage =
+    /** The page a shortcut at the top of the menu stands for. The browser has none: its window opens over what shows. */
+    fun shortcutPage(shortcut: OrbitShortcut): OrbitSubPage? =
         when (shortcut) {
             OrbitShortcut.VAULT -> OrbitSubPage.VAULT
             OrbitShortcut.TOTP -> OrbitSubPage.TOTP
@@ -652,6 +652,10 @@ private fun OrbitChatPage(
                 OrbitSubPage.MIJIA
             }
             OrbitShortcut.MAIL -> OrbitSubPage.MAIL
+            OrbitShortcut.BROWSER -> {
+                linkScope.launch { com.ai.assistance.operit.features.orbit.OrbitBrowserWatch.openOwn(context, orbit.id) }
+                null
+            }
         }
     var openVaultEntryId by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
     // One check of the vault holds for its pages and entries until the user leaves them all.
@@ -1725,7 +1729,7 @@ private fun OrbitChatPage(
             onDismiss = { showChats = false },
             onOpenSettings = { push(OrbitSubPage.SETTINGS) },
             shortcuts = settings.sidebarShortcuts,
-            onShortcut = { push(shortcutPage(it)) },
+            onShortcut = { picked -> shortcutPage(picked)?.let { push(it) } },
         )
         // Search inside the chat on screen; a result opens its chat on that message.
         OrbitCoverPage(visible = chatSearchOpen && !devView, onDismiss = { chatSearchOpen = false }, fade = true) {
@@ -1917,7 +1921,9 @@ private fun OrbitChatPage(
             shortcuts = settings.sidebarShortcuts,
             // Like a tab: what was open over the page closes (asking first about an unsaved edit), and
             // the tool's page is all that shows, so picking it again never stacks a second copy.
-            onShortcut = { if (showInPage()) stackNames = shortcutPage(it).name },
+            onShortcut = { picked ->
+                if (picked == OrbitShortcut.BROWSER || showInPage()) shortcutPage(picked)?.let { stackNames = it.name }
+            },
         )
     }
     // The recorded developer view sliding over the page it opens from or goes back to, over every

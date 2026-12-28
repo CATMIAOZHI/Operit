@@ -825,7 +825,8 @@ internal enum class OrbitShortcut(val key: String, val icon: String, val label: 
     MODULES("modules", "puzzle", R.string.orbit_shortcut_modules),
     BACKUP("backup", "database-backup", R.string.orbit_shortcut_backup),
     MIJIA("mijia", "house-plug", R.string.orbit_shortcut_mijia),
-    MAIL("mail", "mail", R.string.orbit_shortcut_mail);
+    MAIL("mail", "mail", R.string.orbit_shortcut_mail),
+    BROWSER("browser", "globe", R.string.orbit_profile_tab_browser);
 
     companion object {
         fun of(key: String): OrbitShortcut? = entries.firstOrNull { it.key == key }
