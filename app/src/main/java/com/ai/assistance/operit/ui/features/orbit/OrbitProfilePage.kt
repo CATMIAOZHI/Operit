@@ -485,6 +485,7 @@ private fun EditableOrbitAvatar(orbit: OrbitProfile, onDraft: (String) -> Unit, 
     Box(modifier) {
         // Orbit's one picture shows here; it moves in from the chat header on top of the page.
         if (shared != null) OrbitAvatarSlot(
+            orbit = orbit,
             shared = shared,
             size = ORBIT_PROFILE_AVATAR_DP,
             onClickLabel = stringResource(R.string.orbit_change_avatar),
