@@ -14,7 +14,9 @@
     <string name="orbit_mail_add_box">Manage and add mailboxes</string>
 
     <!-- The list -->
-    <string name="orbit_mail_all_inboxes">All inboxes</string>
+    <string name="orbit_mail_all_boxes">All mailboxes</string>
+    <string name="orbit_mail_one_box">One mailbox</string>
+    <string name="orbit_mail_without_folder">No such folder in %1$s</string>
     <string name="orbit_mail_choose_folder">Choose mailbox and folder</string>
     <string name="orbit_mail_folder_inbox">Inbox</string>
     <string name="orbit_mail_folder_sent">Sent</string>

@@ -14,7 +14,9 @@
     <string name="orbit_mail_add_box">管理和添加邮箱</string>
 
     <!-- The list -->
-    <string name="orbit_mail_all_inboxes">所有收件箱</string>
+    <string name="orbit_mail_all_boxes">所有邮箱</string>
+    <string name="orbit_mail_one_box">单个邮箱</string>
+    <string name="orbit_mail_without_folder">%1$s 没有这个文件夹</string>
     <string name="orbit_mail_choose_folder">选择邮箱和文件夹</string>
     <string name="orbit_mail_folder_inbox">收件箱</string>
     <string name="orbit_mail_folder_sent">已发送</string>
