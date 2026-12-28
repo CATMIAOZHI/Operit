@@ -90,6 +90,9 @@ data class OrbitCardSlot(
     val loadedFrom: Long = Long.MIN_VALUE,
     val loadedUntil: Long = Long.MAX_VALUE,
 )
+/** Whether [LocalOrbitChatFooter] draws any card in a place. */
+val LocalOrbitChatCardsAt = compositionLocalOf<((slot: OrbitCardSlot) -> Boolean)?> { null }
+
 /** Drawn after everything else in an Orbit chat while Orbit is not replying: the app's update card. */
 val LocalOrbitChatEnd = compositionLocalOf<(@Composable (bubbleColor: androidx.compose.ui.graphics.Color) -> Unit)?> { null }
 
@@ -682,6 +685,16 @@ const val ORBIT_BUBBLE_SHARE = 0.9f
 
 /** What an Orbit bubble or card leaves free above and below itself; two of these are the gap between messages. */
 val ORBIT_BUBBLE_EDGE = 2.dp
+
+/** What is added to that gap where the talk passes from the user to Orbit or back. */
+val ORBIT_TURN_GAP = 8.dp
+
+/**
+ * Whether [next], shown right after [previous], is said by the other side, so it sits further away. A time line
+ * between the two already keeps them apart. [cardsBetween]: cards, which are Orbit's, sit after [previous].
+ */
+internal fun orbitTurnPasses(previous: ChatMessage, next: ChatMessage, cardsBetween: Boolean = false): Boolean =
+    (next.sender == "user") != (previous.sender == "user" && !cardsBetween) && !next.startsOrbitTime(previous.orbitShownUntil)
 
 /** The widest the empty side next to a picked message or bubble is used for its mark. */
 val ORBIT_PICK_SIDE = 76.dp

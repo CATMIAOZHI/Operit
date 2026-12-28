@@ -86,4 +86,17 @@ class OrbitChatTimeRowsTest {
             TimeZone.setDefault(previous)
         }
     }
+
+    @Test fun onlyTheOtherSideSitsFurtherAway() {
+        val user = { time: Long -> ChatMessage("user", "hi", time) }
+        assertEquals(true, orbitTurnPasses(user(0), said(minute)))
+        assertEquals(true, orbitTurnPasses(said(0), user(minute)))
+        assertEquals(false, orbitTurnPasses(user(0), user(minute)))
+        assertEquals(false, orbitTurnPasses(said(0), said(minute)))
+        // The time line after a pause keeps them apart already.
+        assertEquals(false, orbitTurnPasses(user(0), said(6 * minute)))
+        // Orbit's cards after the user's message count as Orbit's.
+        assertEquals(false, orbitTurnPasses(user(0), said(minute), cardsBetween = true))
+        assertEquals(true, orbitTurnPasses(user(0), user(minute), cardsBetween = true))
+    }
 }
