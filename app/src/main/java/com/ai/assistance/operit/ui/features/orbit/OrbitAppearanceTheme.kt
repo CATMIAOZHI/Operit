@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.ui.features.orbit
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -146,7 +147,9 @@ internal fun OrbitAppearanceTheme(
             onDispose { if (OrbitActiveTheme.scheme === scheme) OrbitActiveTheme.scheme = null }
         }
     }
-    CompositionLocalProvider(LocalOrbitBubbleColor provides bubble, LocalOrbitAvatarColor provides avatarColor) {
+    // The text color comes along: the one from outside follows the phone's light or dark, not this Orbit's.
+    CompositionLocalProvider(LocalOrbitBubbleColor provides bubble, LocalOrbitAvatarColor provides avatarColor,
+        LocalContentColor provides scheme.onBackground) {
         MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, content = content)
     }
 }
