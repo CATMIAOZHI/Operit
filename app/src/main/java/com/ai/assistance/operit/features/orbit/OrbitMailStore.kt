@@ -7,6 +7,7 @@ import com.ai.assistance.operit.util.AppLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -94,6 +95,19 @@ internal class OrbitMailStore private constructor(private val context: Context, 
 
     private val opened = object : LinkedHashMap<String, OrbitMailContent>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, OrbitMailContent>?) = size > OPENED
+    }
+
+    /** Summaries and translations of the mail. */
+    val answers = OrbitMailAnswers(
+        file = { OrbitSecretFile.forOrbit(context, orbitId, OrbitMailAnswers.STORE, OrbitMailAnswers.MAX_BYTES) },
+        boxes = { OrbitMailClient.boxes(context, orbitId).mapTo(HashSet()) { it.id } })
+
+    /**
+     * Called on the main thread. At hand before this returns, or before anyone who looks for it later; written in the
+     * background, also when the page is left meanwhile. Not started on [scope]'s own dispatcher: the write would not leave this thread.
+     */
+    fun keepAnswer(mail: OrbitMailContent, ask: OrbitMailAssist.Ask, english: Boolean, text: String) {
+        scope.launch(Dispatchers.Main.immediate, CoroutineStart.UNDISPATCHED) { answers.keep(mail, ask, english, text) }
     }
 
     // ---- the kept inboxes ----
@@ -550,12 +564,15 @@ internal class OrbitMailStore private constructor(private val context: Context, 
 
         /** A mailbox was disconnected. Its kept mail goes too, whether or not the page was opened. */
         suspend fun boxRemoved(context: Context, orbitId: String, box: String) {
-            try {
-                of(context, orbitId).forgetBox(box)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                AppLogger.w(TAG, "Could not drop a mailbox's kept mail: ${e.javaClass.simpleName}")
+            val store = of(context, orbitId)
+            listOf<suspend () -> Unit>({ store.answers.forgetBox(box) }, { store.forgetBox(box) }).forEach { forget ->
+                try {
+                    forget()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AppLogger.w(TAG, "Could not drop a mailbox's kept mail: ${e.javaClass.simpleName}")
+                }
             }
             OrbitMailSettings.boxRemoved(context, orbitId, box)
             OrbitMailWatch.boxRemoved(context, orbitId, box)
@@ -568,6 +585,7 @@ internal class OrbitMailStore private constructor(private val context: Context, 
                 store.scope.coroutineContext[Job]?.cancel()
                 // A write already under way finishes before the files are removed.
                 store.loadLock.withLock { }
+                store.answers.close()
             }
         }
 

@@ -17,6 +17,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -215,7 +216,7 @@ internal fun OrbitMailReader(
                         else stringResource(if (signIn) R.string.orbit_mail_sign_in else R.string.orbit_mail_retry)) { if (signIn) onConnect() else attempt++ }
                 }
             } else {
-                Assist(orbit, mail) { reply -> onAsk(mail, reply) }
+                Assist(store, mail) { reply -> onAsk(mail, reply) }
                 MailContent(orbit, box, mail, dark = darkTheme && !plain, darkTheme = darkTheme, pictures = loads && (mail === held || !mail.junk),
                     clean = if (mail === held) suspend { !store.junk(box, id) } else null,
                     onWriteTo = { to, subject -> write(mailEntry(box.id).copy(to = to, subject = subject)) })
@@ -559,28 +560,30 @@ private fun MailFiles(orbit: OrbitProfile, box: OrbitPostbox, mail: String, file
 
 /**
  * What a model can do with this mail. It is summed up or translated right here, in words that stay on this page;
- * to write a reply ([onAsk] with true) or to ask something, the mail goes to Orbit in the chat.
+ * to write a reply ([onAsk] with true) or to ask something, the mail goes to Orbit in the chat. What it wrote once is
+ * shown again from the [store]; only the user has it written anew.
  */
 @Composable
-private fun Assist(orbit: OrbitProfile, mail: OrbitMailContent, onAsk: (Boolean) -> Unit) {
+private fun Assist(store: OrbitMailStore, mail: OrbitMailContent, onAsk: (Boolean) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var ask by rememberSaveable(mail.id) { mutableStateOf<OrbitMailAssist.Ask?>(null) }
     var answer by rememberSaveable(mail.id) { mutableStateOf<String?>(null) }
     var failed by rememberSaveable(mail.id) { mutableStateOf(false) }
     var job by remember(mail.id) { mutableStateOf<Job?>(null) }
-    fun run(what: OrbitMailAssist.Ask) {
+    fun run(what: OrbitMailAssist.Ask, anew: Boolean = false) {
         job?.cancel()
-        answer = null
         failed = false
         val now = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
-                answer = OrbitMailAssist.run(context, orbit.id, mail, what)
+                answer = OrbitMailAssist.run(context, store, mail, what, anew)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 AppLogger.w("OrbitMailReader", "The model could not work on a mail: ${e.javaClass.simpleName}")
-                failed = true
+                // What it wrote before is still there to read.
+                if (answer == null) failed = true
+                else Toast.makeText(context, R.string.orbit_mail_ai_failed, Toast.LENGTH_LONG).show()
             } finally {
                 if (job === coroutineContext[Job]) job = null
             }
@@ -605,20 +608,23 @@ private fun Assist(orbit: OrbitProfile, mail: OrbitMailContent, onAsk: (Boolean)
     Surface(shape = RoundedCornerShape(20.dp), color = settingsCardColor(false), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         Column(Modifier.padding(14.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
             val said = answer
+            // Its links are not followed from here: the mail could have put them into its mouth. While it is written
+            // anew, the words of before stay, and nothing on the page moves.
+            if (said != null) OrbitMarkdownText(said, Modifier.fillMaxWidth(), links = false)
             when {
                 job != null -> Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(10.dp))
                     Text(stringResource(R.string.orbit_mail_ai_working), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = ::close) { Text(stringResource(R.string.orbit_mail_ai_stop)) }
+                    TextButton(onClick = { if (said == null) close() else { job?.cancel(); job = null } }) { Text(stringResource(R.string.orbit_mail_ai_stop)) }
                 }
-                said != null -> {
-                    // Its links are not followed from here: the mail could have put them into its mouth.
-                    OrbitMarkdownText(said, Modifier.fillMaxWidth(), links = false)
-                    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.orbit_mail_ai_note), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // The buttons go under the note where there is no room beside it.
+                said != null -> FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(stringResource(R.string.orbit_mail_ai_note), Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row {
+                        TextButton(onClick = { run(what, anew = true) }) { Text(stringResource(R.string.orbit_mail_ai_again)) }
                         TextButton(onClick = { copyMailText(context, said) }) { Text(stringResource(R.string.orbit_mail_copy)) }
                     }
                 }

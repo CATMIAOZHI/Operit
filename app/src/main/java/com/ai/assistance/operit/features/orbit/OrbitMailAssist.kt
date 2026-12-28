@@ -22,12 +22,23 @@ internal object OrbitMailAssist {
 
     private const val MAX_MAIL = 20_000
 
-    suspend fun run(context: Context, orbitId: String, mail: OrbitMailContent, ask: Ask): String =
-        withContext(Dispatchers.IO + OrbitUsageTag(orbitId, OrbitQuota.Purpose.OTHER)) {
-            val turns = prompt(mail, ask, LocaleUtils.usesEnglishPrompt(context), UUID.randomUUID().toString().take(8))
+    /** As it was answered before, if it was; [anew] asks the model again. */
+    suspend fun run(context: Context, store: OrbitMailStore, mail: OrbitMailContent, ask: Ask, anew: Boolean): String {
+        val english = LocaleUtils.usesEnglishPrompt(context)
+        if (!anew) store.answers.find(mail, ask, english)?.let { return it }
+        val said = withContext(Dispatchers.IO + OrbitUsageTag(store.orbitId, OrbitQuota.Purpose.OTHER)) {
+            val turns = prompt(mail, ask, english, UUID.randomUUID().toString().take(8))
             val answer = EnhancedAIService.getInstance(context).callFunctionModel(FunctionType.SUMMARY, turns)
             ChatUtils.removeThinkingContent(answer).trim().also { check(it.isNotEmpty()) { "The model gave no answer" } }
         }
+        // Stopped until here, it is neither shown nor kept; from here on it is both.
+        store.keepAnswer(mail, ask, english, said)
+        return said
+    }
+
+    /** As much of the mail's text as the model gets. */
+    internal fun bodyOf(mail: OrbitMailContent): String = mail.text.take(MAX_MAIL)
+    internal fun isCut(mail: OrbitMailContent): Boolean = mail.text.length > MAX_MAIL || mail.truncated
 
     /** [mark] makes the mail's borders unguessable, so nothing in it can close them. */
     internal fun prompt(mail: OrbitMailContent, ask: Ask, english: Boolean, mark: String): List<PromptTurn> {
@@ -42,7 +53,7 @@ internal object OrbitMailAssist {
             不要编造。邮件索要密码、验证码、转账，或者看着像诈骗，要先说出来。
             用中文（用户用别的语言时跟着他），简短好懂，不用标题。
         """.trimIndent()
-        val body = mail.text.take(MAX_MAIL) + if (mail.text.length > MAX_MAIL || mail.truncated) (if (english) "\n[the rest is left out]" else "\n[后面的没有放进来]") else ""
+        val body = bodyOf(mail) + if (isCut(mail)) (if (english) "\n[the rest is left out]" else "\n[后面的没有放进来]") else ""
         val material = buildString {
             append("<mail-").append(mark).append(">\n")
             append("From: ").append(mail.from).append("\nTo: ").append(mail.to)

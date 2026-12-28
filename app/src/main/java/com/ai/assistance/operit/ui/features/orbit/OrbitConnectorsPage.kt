@@ -44,7 +44,9 @@ import com.ai.assistance.operit.ui.features.settings.components.SettingsRowDivid
 import com.ai.assistance.operit.ui.features.settings.components.settingsCardColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** A sign-in being shown, step by step. [expected] is the address when signing in again. */
 private sealed interface MailSignIn {
@@ -581,16 +583,19 @@ internal fun OrbitConnectorsPage(
                 disconnecting = true
                 scope.launch {
                     try {
-                        when (target) {
-                            is DisconnectTarget.Mail -> OrbitMailAccounts.remove(context, orbit.id, target.account.id)
-                            is DisconnectTarget.Service -> OrbitServiceAccounts.remove(context, orbit.id, target.account.id)
+                        // Once begun it is done to the end, also when the page is left.
+                        withContext(NonCancellable) {
+                            when (target) {
+                                is DisconnectTarget.Mail -> OrbitMailAccounts.remove(context, orbit.id, target.account.id)
+                                is DisconnectTarget.Service -> OrbitServiceAccounts.remove(context, orbit.id, target.account.id)
+                            }
+                            // What the mail page kept of it goes too.
+                            when (target) {
+                                is DisconnectTarget.Mail -> target.account.id
+                                is DisconnectTarget.Service -> target.account.id
+                                    .takeIf { target.account.connectorId == com.ai.assistance.operit.features.orbit.OrbitImapBox.CONNECTOR_ID }
+                            }?.let { com.ai.assistance.operit.features.orbit.OrbitMailStore.boxRemoved(context, orbit.id, it) }
                         }
-                        // What the mail page kept of it goes too.
-                        when (target) {
-                            is DisconnectTarget.Mail -> target.account.id
-                            is DisconnectTarget.Service -> target.account.id
-                                .takeIf { target.account.connectorId == com.ai.assistance.operit.features.orbit.OrbitImapBox.CONNECTOR_ID }
-                        }?.let { com.ai.assistance.operit.features.orbit.OrbitMailStore.boxRemoved(context, orbit.id, it) }
                         disconnect = null
                     } catch (e: CancellationException) {
                         throw e
