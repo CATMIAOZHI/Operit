@@ -652,6 +652,19 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
                 return true
             }
         }
+        if (intent?.action == com.ai.assistance.operit.features.orbit.OrbitMailWatch.ACTION_OPEN) {
+            intent.getStringExtra(com.ai.assistance.operit.features.orbit.OrbitMailWatch.EXTRA_ORBIT)?.let { orbitId ->
+                com.ai.assistance.operit.features.orbit.OrbitNavigation.openMail(
+                    com.ai.assistance.operit.features.orbit.OrbitNavigation.Mail(
+                        orbitId,
+                        intent.getStringExtra(com.ai.assistance.operit.features.orbit.OrbitMailWatch.EXTRA_BOX),
+                        intent.getStringExtra(com.ai.assistance.operit.features.orbit.OrbitMailWatch.EXTRA_MAIL),
+                    )
+                )
+            }
+            requestMainNavItem(NavItem.Orbit)
+            return true
+        }
         if (intent?.action == ACTION_OPEN_SETTINGS_SHORTCUT) {
             // The Orbit page opens the running Orbit's own settings, or the app's with none running.
             orbitWidgetLaunch = com.ai.assistance.operit.widget.OrbitWidgetLaunch(

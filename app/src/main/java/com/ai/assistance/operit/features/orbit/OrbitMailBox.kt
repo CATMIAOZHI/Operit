@@ -13,7 +13,9 @@ import java.util.Properties
 import javax.mail.Message
 import javax.mail.Session
 import javax.mail.internet.InternetAddress
+import javax.mail.internet.MimeBodyPart
 import javax.mail.internet.MimeMessage
+import javax.mail.internet.MimeMultipart
 
 /**
  * Gmail and Outlook behind one set of mail actions, both over their HTTPS APIs (port 443), which
@@ -24,13 +26,16 @@ import javax.mail.internet.MimeMessage
  */
 internal object OrbitMailBox {
     const val MAX_LIST = 50
-    private const val MAX_RECIPIENTS = 50
+    /** To, Cc and Bcc of one mail together. */
+    const val MAX_RECIPIENTS = 50
     const val MAX_IDS = 50
     const val MAX_ATTACHMENT_BYTES = 25L * 1024 * 1024
     /** At most this much of a text part is kept (decoded). */
     const val MAX_TEXT_BYTES = 512 * 1024
     /** The original quoted under a reply; also what its send card shows. */
     const val QUOTE_CHARS = 1500
+    /** Files going out with one mail, together: base64 makes them a third larger, and services take 25 MB. */
+    const val MAX_FILES_BYTES = 18L * 1024 * 1024
 
     private fun gmail(account: OrbitMailAccount) = account.provider == OrbitMailProvider.GMAIL
 
@@ -91,13 +96,17 @@ internal object OrbitMailBox {
         if (gmail(account)) OrbitGmailBox.saveAttachment(context, orbitId, account, id, index)
         else OrbitOutlookBox.saveAttachment(context, orbitId, account, id, index)
 
-    /** A new file for an attachment named [rawName], in a folder of its own under the Orbit's mail/. */
-    fun attachmentFile(context: Context, orbitId: String, rawName: String, index: Int): File {
-        val root = OrbitPreferences.getInstance(context).orbitDir(orbitId)
+    /**
+     * A new file for an attachment named [rawName], in a folder of its own under the Orbit's mail/,
+     * or under [into] (the mail page only opens it, so it is not one of Orbit's files).
+     */
+    fun attachmentFile(context: Context, orbitId: String, rawName: String, index: Int, into: File? = null): File {
         val name = rawName.replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), "_").take(120)
             .trim('.', ' ').ifEmpty { "attachment-$index" }
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-        val dir = File(root, "mail/$stamp-${java.util.UUID.randomUUID().toString().take(4)}")
+        val folder = "$stamp-${java.util.UUID.randomUUID().toString().take(4)}"
+        val dir = if (into != null) File(into, folder)
+            else File(OrbitPreferences.getInstance(context).orbitDir(orbitId), "mail/$folder")
         check(dir.mkdirs() || dir.isDirectory) { "Could not make a folder for the attachment" }
         return File(dir, name)
     }
@@ -126,6 +135,7 @@ internal object OrbitMailBox {
     class Composed(
         val to: List<String>, val cc: List<String>, val bcc: List<String>, val subject: String, val body: String,
         val quote: String?, val inReplyTo: String?, val references: String?, val answerId: String?,
+        val files: List<OrbitMailFile> = emptyList(),
     ) {
         val recipients: Int get() = to.size + cc.size + bcc.size
     }
@@ -138,7 +148,24 @@ internal object OrbitMailBox {
         return InternetAddress(email, name, "UTF-8")
     }
 
-    private fun clean(address: InternetAddress): String = cleanAddress(address).toUnicodeString()
+    private fun clean(address: InternetAddress): String = shown(cleanAddress(address))
+
+    /**
+     * "Name <a@b>", to be read by people and as an address again. A name (or a broken address) holding
+     * marks that mean something in a list of addresses is quoted: it must not turn into more of them.
+     */
+    fun shown(address: InternetAddress): String {
+        fun quoted(text: String) = "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        if (address.isGroup) return address.address
+        val email = address.address.orEmpty().let { a -> if (a.any { it in ADDRESS_MARKS || it.isWhitespace() }) quoted(a) else a }
+        val name = address.personal?.let { runCatching { javax.mail.internet.MimeUtility.decodeText(it) }.getOrDefault(it) }
+            ?.replace(Regex("[\\s\\p{Cntrl}]+"), " ")?.trim()
+        if (name.isNullOrEmpty()) return email
+        // The marks of a Chinese keyboard too: typed between addresses, they count as commas.
+        return (if (name.any { it in ADDRESS_MARKS || it in "@:.[]，；、" }) quoted(name) else name) + " <$email>"
+    }
+
+    private const val ADDRESS_MARKS = "()<>,;\\\""
 
     /** Exactly one address in [text]. */
     fun single(text: String): InternetAddress {
@@ -177,8 +204,8 @@ internal object OrbitMailBox {
         null, null, null, null,
     ), needsRecipient)
 
-    fun quoted(body: String, who: String, whenSent: String, english: Boolean): String {
-        val text = body.take(QUOTE_CHARS)
+    fun quoted(body: String, who: String, whenSent: String, english: Boolean, keep: Int = QUOTE_CHARS): String {
+        val text = body.take(keep)
         val head = if (english) "On $whenSent, $who wrote:" else "$whenSent，$who 写道："
         return head + "\n" + text.lines().joinToString("\n") { "> $it" }
     }
@@ -218,25 +245,49 @@ internal object OrbitMailBox {
         )
     }
 
-    fun mime(session: Session, account: OrbitMailAccount, composed: Composed): MimeMessage =
-        MimeMessage(session).apply {
+    /** [onWrite] runs when the message starts going out over a connection. */
+    fun mime(session: Session, account: OrbitMailAccount, composed: Composed, onWrite: () -> Unit = {}): MimeMessage =
+        object : MimeMessage(session) {
+            override fun writeTo(os: java.io.OutputStream, ignoreList: Array<out String>?) {
+                onWrite()
+                super.writeTo(os, ignoreList)
+            }
+        }.apply {
             setFrom(InternetAddress(account.email))
             if (composed.to.isNotEmpty()) setRecipients(Message.RecipientType.TO, composed.to.map(::single).toTypedArray())
             if (composed.cc.isNotEmpty()) setRecipients(Message.RecipientType.CC, composed.cc.map(::single).toTypedArray())
             if (composed.bcc.isNotEmpty()) setRecipients(Message.RecipientType.BCC, composed.bcc.map(::single).toTypedArray())
             setSubject(composed.subject, "UTF-8")
-            setText(composed.body + (composed.quote?.let { "\n\n" + it } ?: ""), "UTF-8")
+            val text = composed.body + (composed.quote?.let { "\n\n" + it } ?: "")
+            if (composed.files.isEmpty()) setText(text, "UTF-8")
+            else setContent(MimeMultipart("mixed").apply {
+                addBodyPart(MimeBodyPart().apply { setText(text, "UTF-8") })
+                composed.files.forEach { addBodyPart(filePart(it)) }
+            })
             composed.inReplyTo?.let { setHeader("In-Reply-To", it.replace(Regex("[\\r\\n]+"), " ")) }
             composed.references?.let { setHeader("References", it.replace(Regex("[\\r\\n]+"), " ")) }
             sentDate = Date()
             saveChanges()
         }
 
+    /** [file] as an attachment, always base64: a text file then arrives byte for byte. */
+    private fun filePart(file: OrbitMailFile): MimeBodyPart = MimeBodyPart().apply {
+        val type = file.type.takeIf { it.matches(Regex("[\\w.+-]{1,60}/[\\w.+-]{1,80}")) && !it.startsWith("multipart/", true) &&
+            !it.startsWith("message/", true) } ?: "application/octet-stream"
+        dataHandler = javax.activation.DataHandler(object : javax.activation.FileDataSource(file.file) {
+            override fun getContentType() = type
+        })
+        setFileName(file.name.replace(Regex("[\\r\\n]+"), " "))
+        disposition = javax.mail.Part.ATTACHMENT
+        setHeader("Content-Transfer-Encoding", "base64")
+    }
+
     /** Sends [composed] as it is; the service keeps a copy in its sent folder. */
-    suspend fun send(context: Context, orbitId: String, account: OrbitMailAccount, composed: Composed) {
+    suspend fun send(context: Context, orbitId: String, account: OrbitMailAccount, composed: Composed,
+        sending: OrbitMailSending = OrbitMailSending()) {
         checkRecipients(composed, needsRecipient = true)
-        if (gmail(account)) OrbitGmailBox.send(context, orbitId, account, composed)
-        else OrbitOutlookBox.send(context, orbitId, account, composed)
+        if (gmail(account)) OrbitGmailBox.send(context, orbitId, account, composed, sending)
+        else OrbitOutlookBox.send(context, orbitId, account, composed, sending)
     }
 
     /** Saves [composed] in the mailbox's Drafts; nothing is sent. */

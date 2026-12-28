@@ -2,15 +2,18 @@ package com.ai.assistance.operit.features.orbit
 
 import android.content.Context
 import android.util.Base64
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
@@ -31,6 +34,8 @@ import javax.mail.internet.MimeUtility
  */
 internal object OrbitGmailBox {
     private const val API = "https://gmail.googleapis.com/gmail/v1/users/me"
+    /** The same actions for a mail too large for a JSON request. */
+    private const val UPLOAD = "https://gmail.googleapis.com/upload/gmail/v1/users/me"
     private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
     /** Gmail's own folders (labels), by the role words the tool uses. */
     private val ROLES = linkedMapOf("INBOX" to "inbox", "SENT" to "sent", "DRAFT" to "drafts", "SPAM" to "spam", "TRASH" to "trash")
@@ -89,6 +94,17 @@ internal object OrbitGmailBox {
         override fun writeTo(sink: okio.BufferedSink) { sink.write(bytes) }
     }
 
+    /** A mail on its way out: never sent twice by OkHttp itself, and [sending] says once it left. */
+    private class Outgoing(private val body: okhttp3.RequestBody, private val sending: OrbitMailSending) : okhttp3.RequestBody() {
+        override fun contentType() = body.contentType()
+        override fun contentLength() = body.contentLength()
+        override fun isOneShot() = true
+        override fun writeTo(sink: okio.BufferedSink) {
+            sending.handedOver = true
+            body.writeTo(sink)
+        }
+    }
+
     /**
      * Attachments may take a while: their own longer limit, still cancelled with the action, and
      * at most two at a time, so they never take every request slot the other mail actions use.
@@ -139,6 +155,22 @@ internal object OrbitGmailBox {
                 val answer = if (maxBody != null) OrbitConnectorHttp.call(request, maxBody) else OrbitConnectorHttp.call(request)
                 if (answer.ok) null to (if (answer.body.isBlank()) JSONObject() else JSONObject(answer.body)) else answer to null
             }
+
+        /** POSTs a mail (or draft) as [body], keeping in [sending] how far it got. */
+        suspend fun deliver(what: String, url: HttpUrl, body: okhttp3.RequestBody, sending: OrbitMailSending, large: Boolean) {
+            val outgoing = Outgoing(body, sending)
+            send(what, { Request.Builder().url(url).header("Authorization", "Bearer $it").post(outgoing).build() }) { request ->
+                val answer = OrbitConnectorHttp.call(request, client = if (large) downloads else null)
+                if (answer.ok) {
+                    sending.accepted = true
+                    null to Unit
+                } else {
+                    // Gmail turned it down, so it did not go out; a server error leaves that open.
+                    if (answer.status < 500) sending.handedOver = false
+                    answer to null
+                }
+            }
+        }
 
         /** Streams the "data" of an attachment answer at [url], decoded, into [file]; at most [limit] bytes. */
         suspend fun download(what: String, url: HttpUrl, file: java.io.File, limit: Long): Long =
@@ -337,7 +369,7 @@ internal object OrbitGmailBox {
     private fun addresses(value: String?): String {
         if (value.isNullOrBlank()) return ""
         return runCatching {
-            InternetAddress.parseHeader(value, false).joinToString(", ") { it.toUnicodeString() }
+            InternetAddress.parseHeader(value, false).joinToString(", ") { OrbitMailBox.shown(it) }
         }.getOrNull() ?: runCatching { MimeUtility.decodeText(value) }.getOrDefault(value)
     }
 
@@ -379,24 +411,27 @@ internal object OrbitGmailBox {
             .put("has_attachments", header(payload, "Content-Type").orEmpty().trim().startsWith("multipart/mixed", true))
     }
 
-    private suspend fun page(api: Api, box: Box, query: String?, limit: Int, before: String?): JSONObject {
+    /** One page of message ids of [box], newest first, and Gmail's word for the next page. */
+    private suspend fun messageIdsOf(api: Api, box: Box, query: String?, count: Int, before: String?): Pair<List<String>, String?> {
         // Gmail leaves spam and trash out unless asked, also when they are the folder looked at.
         // Only for words that look there (not "-in:spam", nor inside quoted text).
         val unquoted = query.orEmpty().replace(Regex("\"[^\"]*\""), " ")
         val spamOrTrash = box.label == "SPAM" || box.label == "TRASH" ||
             Regex("(?<![-\\w:])in:(spam|trash|anywhere)\\b", RegexOption.IGNORE_CASE).containsMatchIn(unquoted)
-        val listed = api.call("Reading mail", url("messages",
-            "maxResults" to limit.coerceIn(1, OrbitMailBox.MAX_LIST).toString(),
-            "labelIds" to box.label, "q" to query?.takeIf { it.isNotBlank() },
-            "includeSpamTrash" to "true".takeIf { spamOrTrash },
-            "pageToken" to before?.trim()?.takeIf { it.isNotEmpty() }))
+        val listed = api.call("Reading mail", url("messages", "maxResults" to count.toString(), "labelIds" to box.label,
+            "q" to query?.takeIf { it.isNotBlank() }, "includeSpamTrash" to "true".takeIf { spamOrTrash }, "pageToken" to before))
         val array = listed.optJSONArray("messages") ?: JSONArray()
-        val ids = (0 until array.length()).mapNotNull { array.optJSONObject(it)?.optString("id")?.takeIf { id -> ID.matches(id) } }
+        return (0 until array.length()).mapNotNull { array.optJSONObject(it)?.optString("id")?.takeIf { id -> ID.matches(id) } } to
+            listed.optString("nextPageToken").ifEmpty { null }
+    }
+
+    private suspend fun page(api: Api, box: Box, query: String?, limit: Int, before: String?): JSONObject {
+        val (ids, next) = messageIdsOf(api, box, query, limit.coerceIn(1, OrbitMailBox.MAX_LIST), before?.trim()?.takeIf { it.isNotEmpty() })
         // Each message is read on its own; HTTP keeps at most a few requests to Gmail going at once.
         val messages = coroutineScope { ids.map { async { summary(api, it) } }.awaitAll() }.filterNotNull()
         return JSONObject().put("account", api.account.email).put("folder", box.name)
             .put("messages", JSONArray().apply { messages.forEach { put(it) } })
-            .apply { listed.optString("nextPageToken").takeIf { it.isNotEmpty() }?.let { put("next_before", it) } }
+            .apply { next?.let { put("next_before", it) } }
     }
 
     private fun words(vararg parts: String?): String = parts.filterNot { it.isNullOrBlank() }.joinToString(" ")
@@ -508,7 +543,8 @@ internal object OrbitGmailBox {
     }
 
     /** Saves attachment [index] of a message into the Orbit's folder (mail/…); returns where. */
-    suspend fun saveAttachment(context: Context, orbitId: String, account: OrbitMailAccount, id: String, index: Int): JSONObject {
+    suspend fun saveAttachment(context: Context, orbitId: String, account: OrbitMailAccount, id: String, index: Int,
+        into: java.io.File? = null): JSONObject {
         val messageId = messageId(account, id)
         val api = Api(context, orbitId, account)
         val attachments = parts(full(api, messageId)).attachments
@@ -522,7 +558,7 @@ internal object OrbitGmailBox {
         // An attachment without data is only taken as empty when Gmail says it is (size 0).
         val empty = inline == null && attachmentId == null && body.has("size") && size == 0L
         check(inline != null || attachmentId != null || empty) { "This attachment cannot be downloaded" }
-        val file = OrbitMailBox.attachmentFile(context, orbitId, fileName(part, index), index)
+        val file = OrbitMailBox.attachmentFile(context, orbitId, fileName(part, index), index, into)
         // Saved under a temporary name; the file appears only once it is complete.
         val partial = java.io.File(file.parentFile, ".${file.name}.part")
         val written = try {
@@ -613,20 +649,166 @@ internal object OrbitGmailBox {
     }
 
     /** Sends [composed] as it is (Gmail keeps a copy in Sent). */
-    suspend fun send(context: Context, orbitId: String, account: OrbitMailAccount, composed: OrbitMailBox.Composed) {
+    suspend fun send(context: Context, orbitId: String, account: OrbitMailAccount, composed: OrbitMailBox.Composed,
+        sending: OrbitMailSending = OrbitMailSending()) {
         val api = Api(context, orbitId, account)
-        val message = JSONObject().put("raw", raw(account, composed))
-        threadOf(api, composed)?.let { message.put("threadId", it) }
-        api.call("Sending mail", url("messages/send"), message)
+        val thread = threadOf(api, composed)
+        if (composed.files.isEmpty()) {
+            val message = JSONObject().put("raw", raw(account, composed))
+            thread?.let { message.put("threadId", it) }
+            api.deliver("Sending mail", url("messages/send"), message.toString().toRequestBody(JSON_TYPE), sending, large = false)
+        } else upload(api, composed, "Sending mail", "messages/send", JSONObject().apply { thread?.let { put("threadId", it) } }, sending)
+    }
+
+    /** POSTs [composed] with its files, streamed from a file of its own. */
+    private suspend fun upload(api: Api, composed: OrbitMailBox.Composed, what: String, path: String, about: JSONObject,
+        sending: OrbitMailSending) {
+        val file = java.io.File.createTempFile("mail-", ".eml", api.context.cacheDir)
+        try {
+            withContext(Dispatchers.IO) {
+                file.outputStream().buffered().use {
+                    OrbitMailBox.mime(OrbitMailBox.session(api.account.email), api.account, composed).writeTo(it)
+                }
+            }
+            val body = okhttp3.MultipartBody.Builder().setType("multipart/related".toMediaType())
+                .addPart(about.toString().toRequestBody(JSON_TYPE))
+                .addPart(file.asRequestBody("message/rfc822".toMediaType())).build()
+            api.deliver(what, "$UPLOAD/$path".toHttpUrl().newBuilder().addQueryParameter("uploadType", "multipart").build(),
+                body, sending, large = true)
+        } finally {
+            file.delete()
+        }
     }
 
     /** Saves [composed] in Drafts; nothing is sent. */
     suspend fun saveDraft(context: Context, orbitId: String, account: OrbitMailAccount, composed: OrbitMailBox.Composed): JSONObject {
         val api = Api(context, orbitId, account)
-        val message = JSONObject().put("raw", raw(account, composed))
-        threadOf(api, composed)?.let { message.put("threadId", it) }
-        api.call("Saving the draft", url("drafts"), JSONObject().put("message", message))
+        val thread = threadOf(api, composed)
+        val message = JSONObject().apply { thread?.let { put("threadId", it) } }
+        if (composed.files.isEmpty()) api.call("Saving the draft", url("drafts"),
+            JSONObject().put("message", message.put("raw", raw(account, composed))))
+        else upload(api, composed, "Saving the draft", "drafts", JSONObject().put("message", message), OrbitMailSending())
         return JSONObject().put("saved", true).put("folder", "DRAFT")
             .put("note", "Saved as a draft in ${account.email}; nothing was sent. The user can open it in their mail app.")
+    }
+
+    // ---- the mail page ----
+
+    suspend fun mailFolders(context: Context, orbitId: String, account: OrbitMailAccount): List<OrbitMailFolder> {
+        val listed = folders(context, orbitId, account)
+        return (0 until listed.length()).map { listed.getJSONObject(it) }
+            .map { OrbitMailFolder(it.optString("name"), it.optString("role").ifEmpty { null }) }
+    }
+
+    /** Promotions, social updates and forums, as Gmail sorts them. */
+    private val QUIET = setOf("CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL", "CATEGORY_FORUMS")
+
+    private suspend fun mailItem(api: Api, messageId: String): OrbitMailItem? {
+        val message = try {
+            api.call("Reading mail", url("messages/$messageId", "format" to "metadata", "metadataHeaders" to "From",
+                "metadataHeaders" to "To", "metadataHeaders" to "Subject", "metadataHeaders" to "Content-Type"))
+        } catch (e: Gone) {
+            return null
+        }
+        val payload = message.optJSONObject("payload") ?: JSONObject()
+        val labels = labelsOf(message)
+        return OrbitMailItem(
+            id = idOf(api.account, messageId), box = api.account.id, from = addresses(header(payload, "From")),
+            to = addresses(header(payload, "To")), subject = decoded(header(payload, "Subject")),
+            date = message.optString("internalDate").toLongOrNull() ?: 0L, unread = "UNREAD" in labels,
+            attachments = header(payload, "Content-Type").orEmpty().trim().startsWith("multipart/mixed", true),
+            preview = org.jsoup.parser.Parser.unescapeEntities(message.optString("snippet"), false),
+            quiet = labels.any { it in QUIET },
+        )
+    }
+
+    /**
+     * A page of [folderName], or of what [query] finds there. Gmail lists only ids, so mail already
+     * in [known] is not read again: a second list, of the unread ones, says what changed on it.
+     */
+    suspend fun mailPage(context: Context, orbitId: String, account: OrbitMailAccount, folderName: String, query: String?,
+        before: String?, known: Map<String, OrbitMailItem>): OrbitMailList = coroutineScope {
+        val api = Api(context, orbitId, account)
+        val box = box(api, folderName, "inbox")
+        val words = words(box.query, query)
+        val listing = async { messageIdsOf(api, box, words, OrbitMailBox.MAX_LIST, before) }
+        val unread = if (known.isEmpty() || before != null) null
+            else async { messageIdsOf(api, box, words(words, "is:unread"), 500, null).first.toSet() }
+        val (ids, next) = listing.await()
+        val unreadIds = unread?.await()
+        val items = ids.map { id ->
+            val old = if (unreadIds == null) null else known[idOf(account, id)]
+            async { if (old != null) old.copy(unread = id in unreadIds!!) else mailItem(api, id) }
+        }.awaitAll().filterNotNull()
+        OrbitMailList(items, next)
+    }
+
+    /** Every picture part with a Content-ID, wherever it is in the mail. */
+    private fun pictures(part: JSONObject, into: MutableMap<String, JSONObject>) {
+        part.optJSONArray("parts")?.let { list -> for (i in 0 until list.length()) list.optJSONObject(i)?.let { pictures(it, into) } }
+        if (typeOf(part).startsWith("image/")) cidOf(part)?.let { into.putIfAbsent(it, part) }
+    }
+
+    private fun cidOf(part: JSONObject): String? =
+        (header(part, "Content-ID") ?: header(part, "Content-Id"))?.trim()?.removePrefix("<")?.removeSuffix(">")?.takeIf { it.isNotEmpty() }
+
+    suspend fun mailOpen(context: Context, orbitId: String, account: OrbitMailAccount, id: String): OrbitMailContent {
+        val messageId = messageId(account, id)
+        val api = Api(context, orbitId, account)
+        val message = full(api, messageId)
+        val payload = message.optJSONObject("payload") ?: JSONObject()
+        val parts = parts(message)
+        val (plain, html) = coroutineScope {
+            val plain = async { text(api, messageId, parts.plain) }
+            val html = async { text(api, messageId, parts.html) }
+            plain.await() to html.await()?.takeIf { it.value.isNotBlank() }
+        }
+        val text = OrbitMailBox.text(plain, html)
+        return OrbitMailContent(
+            id = id, box = account.id, from = addresses(header(payload, "From")), to = addresses(header(payload, "To")),
+            cc = addresses(header(payload, "Cc")), replyTo = addresses(header(payload, "Reply-To")),
+            bcc = addresses(header(payload, "Bcc")),
+            subject = decoded(header(payload, "Subject")), date = message.optString("internalDate").toLongOrNull() ?: 0L,
+            unread = "UNREAD" in labelsOf(message), text = text.value, html = html?.value, truncated = html?.truncated ?: text.truncated,
+            attachments = parts.attachments.mapIndexed { i, part ->
+                OrbitMailAttachment(i + 1, fileName(part, i + 1), typeOf(part), part.optJSONObject("body")?.optLong("size") ?: 0L, cidOf(part))
+            },
+            messageId = header(payload, "Message-ID").orEmpty().trim(),
+            references = header(payload, "References").orEmpty().replace(Regex("\\s+"), " ").trim(),
+        )
+    }
+
+    /** The pictures named by [cids]; one over [maxBytes], or past [totalBytes] together, is left out. */
+    suspend fun mailPictures(context: Context, orbitId: String, account: OrbitMailAccount, id: String, cids: Set<String>,
+        maxBytes: Int, totalBytes: Int): Map<String, OrbitMailPicture> {
+        val messageId = messageId(account, id)
+        val api = Api(context, orbitId, account)
+        val all = LinkedHashMap<String, JSONObject>()
+        pictures(full(api, messageId).optJSONObject("payload") ?: JSONObject(), all)
+        var total = 0L
+        val wanted = all.filterKeys { it in cids }.filterValues { part ->
+            val size = part.optJSONObject("body")?.optLong("size") ?: 0L
+            (size in 1..maxBytes.toLong() && total + size <= totalBytes).also { if (it) total += size }
+        }
+        return coroutineScope {
+            wanted.map { (cid, part) ->
+                async {
+                    val body = part.getJSONObject("body")
+                    val data = body.optString("data").ifEmpty {
+                        api.call("Reading mail", url("messages/$messageId/attachments/${body.optString("attachmentId")}"),
+                            maxBody = body.optLong("size") * 3 / 2 + 64 * 1024).optString("data")
+                    }
+                    cid to OrbitMailPicture(typeOf(part), bytes(data))
+                }
+            }.awaitAll().toMap()
+        }
+    }
+
+    /** Moves mail to the inbox, the trash or the archive ([OrbitMailRoles]). */
+    suspend fun mailMove(context: Context, orbitId: String, account: OrbitMailAccount, ids: List<String>, role: String): Int = when (role) {
+        OrbitMailRoles.INBOX -> modify(context, orbitId, account, ids, listOf("INBOX"), listOf("TRASH", "SPAM"))
+        OrbitMailRoles.TRASH -> modify(context, orbitId, account, ids, listOf("TRASH"), listOf("INBOX"))
+        OrbitMailRoles.ARCHIVE -> archive(context, orbitId, account, ids)
+        else -> throw IllegalArgumentException("Folder not found: $role")
     }
 }

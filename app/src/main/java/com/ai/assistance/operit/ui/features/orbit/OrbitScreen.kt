@@ -623,6 +623,8 @@ private fun OrbitChatPage(
     var tasksReset by rememberSaveable(orbit.id) { mutableStateOf(0) }
     // The account the Mi Home page opens with; null: the first that works.
     var openMijiaAccount by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
+    // What a mail notification asked the mail page to open; null once it did.
+    var openMail by remember(orbit.id) { mutableStateOf<com.ai.assistance.operit.features.orbit.OrbitNavigation.Mail?>(null) }
     // The about page was opened by "update now" on the chat's update card: it starts the update.
     var aboutUpdates by remember(orbit.id) { mutableStateOf(false) }
 
@@ -649,6 +651,7 @@ private fun OrbitChatPage(
                 openMijiaAccount = null
                 OrbitSubPage.MIJIA
             }
+            OrbitShortcut.MAIL -> OrbitSubPage.MAIL
         }
     var openVaultEntryId by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
     // One check of the vault holds for its pages and entries until the user leaves them all.
@@ -1072,9 +1075,27 @@ private fun OrbitChatPage(
         }
         com.ai.assistance.operit.features.orbit.OrbitNavigation.consume(id)
     }
+    // A tapped mail notification opens the mail page over whatever was showing.
+    val mailRequest by com.ai.assistance.operit.features.orbit.OrbitNavigation.pendingMail.collectAsState()
+    LaunchedEffect(mailRequest) {
+        val request = mailRequest ?: return@LaunchedEffect
+        if (request.orbitId == orbit.id) {
+            if (cardLeaveGuard.tryLeave() && leaveGuard.tryLeave()) {
+                closeChatOverlays()
+                tab = OrbitTab.CHAT
+                openMail = request
+                stackNames = OrbitSubPage.MAIL.name
+            } else android.widget.Toast.makeText(context, context.getString(R.string.orbit_open_blocked_unsaved),
+                android.widget.Toast.LENGTH_LONG).show()
+        }
+        com.ai.assistance.operit.features.orbit.OrbitNavigation.consume(request)
+    }
     // A report counts as seen only while its chat is really on screen: chat tab, app in front.
     val pageLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val lifecycleState by pageLifecycle.currentStateFlow.collectAsState()
+    // Coming back to Orbit looks for new mail, when the user has reminders on.
+    val inFront = lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+    LaunchedEffect(inFront) { if (inFront) com.ai.assistance.operit.features.orbit.OrbitMailWatch.onForeground(context) }
     // Covered by the menu, the profile or a full page over it, the chat is not being read.
     // The profile is revealed under the back preview without changing the selected chat.
     val profileShown = showProfile && (!devView || devPicture != null || devEntering)
@@ -1219,6 +1240,17 @@ private fun OrbitChatPage(
                 },
                 onOpenMijia = { openMijiaAccount = it; push(OrbitSubPage.MIJIA) })
             OrbitSubPage.MIJIA -> OrbitMijiaPage(orbit, openMijiaAccount, onBack = back)
+            OrbitSubPage.MAIL -> OrbitMailPage(orbit, openMail, onStarted = { openMail = null },
+                onConnect = { box ->
+                    val web = box?.web
+                    when {
+                        box == null -> push(OrbitSubPage.CONNECTORS)
+                        web != null -> openConnector(
+                            com.ai.assistance.operit.features.orbit.OrbitConnectorCatalog.forMail(web.provider)?.id.orEmpty(), web.email, null, null)
+                        else -> openConnector(com.ai.assistance.operit.features.orbit.OrbitImapBox.CONNECTOR_ID, box.imap?.label, box.id, null)
+                    }
+                },
+                onDraft = ::draftToChat, onBack = back)
             OrbitSubPage.WEIXIN -> OrbitWeixinPage(orbit, onBack = back, onOpenChat = { chat ->
                 talkChatId = chat
                 tab = OrbitTab.CHAT
@@ -2001,7 +2033,7 @@ private fun OrbitChatPage(
     }
 }
 
-private enum class OrbitSubPage { SETTINGS, TASK, PROCESS, AGENTS, SOUL, MEMORY, MEMORY_LIBRARY, IDENTITY, USER, PROMPTS, PROMPT, ALIGNMENT, FILES, PACKAGES, TOOL_PERMISSIONS, TOOL_ACCESS, VAULT, VAULT_ENTRY, USAGE, USAGE_TRENDS, APPEARANCE, PET, MODELS, CONTEXT, MODEL_CONFIG, PHONE_PERMISSIONS, DEVICE_ACCESS, NOTIFICATION_SETTINGS, SPEECH_SETTINGS, CHANNELS, CONNECTORS, WEIXIN, TEXT_SETTINGS, AUTOMATION_SETTINGS, BACKUP, ABOUT, UPDATE_HISTORY, LANGUAGE, STORAGE, COMPONENTS, MCP_CONFIG, TERMINAL_STARTUP, HELP, AGREEMENT, APP_COSTS, APP_PRICING, APP_GROUPS, ROLE_CARDS, LESSONS, KEY_USE, APPROVAL_RECORDS, MODULES, PROXY, TOTP, DEVICES, MIJIA, TOOL_RECORDS }
+private enum class OrbitSubPage { SETTINGS, TASK, PROCESS, AGENTS, SOUL, MEMORY, MEMORY_LIBRARY, IDENTITY, USER, PROMPTS, PROMPT, ALIGNMENT, FILES, PACKAGES, TOOL_PERMISSIONS, TOOL_ACCESS, VAULT, VAULT_ENTRY, USAGE, USAGE_TRENDS, APPEARANCE, PET, MODELS, CONTEXT, MODEL_CONFIG, PHONE_PERMISSIONS, DEVICE_ACCESS, NOTIFICATION_SETTINGS, SPEECH_SETTINGS, CHANNELS, CONNECTORS, WEIXIN, TEXT_SETTINGS, AUTOMATION_SETTINGS, BACKUP, ABOUT, UPDATE_HISTORY, LANGUAGE, STORAGE, COMPONENTS, MCP_CONFIG, TERMINAL_STARTUP, HELP, AGREEMENT, APP_COSTS, APP_PRICING, APP_GROUPS, ROLE_CARDS, LESSONS, KEY_USE, APPROVAL_RECORDS, MODULES, PROXY, TOTP, DEVICES, MIJIA, MAIL, TOOL_RECORDS }
 
 /** iOS-like timing: a quick start that settles softly (UIKit's default presentation curve). */
 internal object OrbitMotion {

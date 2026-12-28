@@ -428,6 +428,14 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
                 runCatching { com.ai.assistance.operit.data.updates.AppUpdateAutoCheck.sync(applicationContext) }
                     .onFailure { AppLogger.w(TAG, "Could not schedule the update check: ${it.message}") }
             }
+            // Every quarter of an hour, look for new mail while an Orbit has mail reminders on.
+            applicationScope.launch {
+                runCatching { com.ai.assistance.operit.features.orbit.OrbitMailWatch.sync(applicationContext) }
+                    .onFailure { AppLogger.w(TAG, "Could not schedule the mail check: ${it.message}") }
+                // Mail the user sent just before the app went away still goes out.
+                runCatching { com.ai.assistance.operit.features.orbit.OrbitMailOutbox.resume(applicationContext) }
+                    .onFailure { AppLogger.w(TAG, "Could not look for mail still to send: ${it.javaClass.simpleName}") }
+            }
             applicationScope.launch {
                 runCatching { com.ai.assistance.operit.data.model.ModelAutoConfig.refreshIfStale(applicationContext) }
                     .onFailure { AppLogger.w(TAG, "Model catalog refresh failed: ${it.message}") }

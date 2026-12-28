@@ -347,6 +347,14 @@ object OrbitSiteIcons {
         return null
     }
 
+    /**
+     * A picture at a public https address, under the same rules as the icons: no cookies, no address on the
+     * user's own network, every redirect checked. Null when it is not there or larger than [limit].
+     */
+    internal fun picture(url: String, limit: Long): ByteArray? = url.toHttpUrlOrNull()?.let {
+        get(it, limit, cut = false, until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(SITE_MS)).first
+    }
+
     /** The body (null unless 200; [cut] keeps the start of a longer one, else it is null) and where it came from. */
     private fun get(url: HttpUrl, limit: Long, cut: Boolean, until: Long): Pair<ByteArray?, HttpUrl> {
         var from = url

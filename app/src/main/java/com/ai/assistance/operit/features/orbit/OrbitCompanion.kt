@@ -90,6 +90,7 @@ object OrbitCompanion {
         }
         stopInFlightUnlessActive(appContext)
         applySchedule(appContext)
+        OrbitMailWatch.syncSoon(appContext)
         if (profile != null) OrbitAppUpdate.onOrbitResumed(appContext)
         return profile
     }
@@ -99,6 +100,7 @@ object OrbitCompanion {
         OrbitPreferences.getInstance(context.applicationContext).setActive(null, expectedOrbitId)
         stopInFlightUnlessActive(context)
         applySchedule(context)
+        OrbitMailWatch.syncSoon(context)
     }
 
     /**
@@ -143,6 +145,10 @@ object OrbitCompanion {
         OrbitReactions.drop(orbitId)
         // WeChat stops first and drops what it holds: a poll still running could write its store back.
         OrbitWeixin.forget(appContext, orbitId)
+        // So does the mail page: nothing it holds is sent or written any more.
+        OrbitMailWatch.forget(appContext, orbitId)
+        OrbitMailOutbox.forget(appContext, orbitId)
+        OrbitMailStore.forget(orbitId)
         // Its vault and forget plan are encrypted outside the Orbit's folder.
         OrbitServiceAccounts.deleteForOrbit(appContext, orbitId)
         OrbitVault.deleteForOrbit(appContext, orbitId)
