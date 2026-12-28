@@ -2,6 +2,7 @@ package com.ai.assistance.operit.ui.features.chat.components
 
 import com.ai.assistance.operit.ui.features.orbit.OrbitAwareAlertDialog
 import com.ai.assistance.operit.ui.features.orbit.OrbitRunStatusRow
+import com.ai.assistance.operit.ui.features.orbit.connectionWaitOf
 import com.ai.assistance.operit.ui.features.orbit.LocalOrbitChatAppearance
 import com.ai.assistance.operit.ui.features.orbit.LocalOrbitChatVisible
 import com.ai.assistance.operit.ui.features.orbit.OrbitRunIndicator
@@ -789,6 +790,7 @@ fun ChatArea(
                         loading = isLoading,
                         userWaiting = orbitUserWaiting,
                         waitingForSummary = summaryHeldSend != null && summaryHeldSend.sentAfter == null,
+                        waitingForConnection = connectionWaitOf(currentChatId) != null,
                     )
                     when (indicator) {
                         OrbitRunIndicator.DETAILS -> key(currentChatId) { OrbitRunStatusRow(currentChatId) }

@@ -36,7 +36,7 @@ internal class LlmRequestPerf(
     start: LlmPerfStart? = null,
     streaming: Boolean = true,
     /** The chat this request is for; the developer view keeps its body and retries under it. */
-    private val chatId: String? = null,
+    val chatId: String? = null,
     /** Whether it sends tool results back (else a new message), for the developer view. */
     private val toolResult: Boolean = false,
 ) : AbstractCoroutineContextElement(Key) {

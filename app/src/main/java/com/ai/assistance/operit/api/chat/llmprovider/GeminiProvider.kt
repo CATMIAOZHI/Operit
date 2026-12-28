@@ -1607,7 +1607,9 @@ open class GeminiProvider(
         emitConnectionStatus(context.getString(R.string.gemini_connecting))
         emitSavepoint(requestSavepointId)
 
+        val reconnect = LlmReconnect(context, client, apiEndpoint, enableRetry, { isManuallyCancelled })
         while (retryCount <= maxRetries) {
+            reconnect.ready()
             // 在循环开始时检查是否已被取消
             if (isManuallyCancelled) {
                 logError("请求被用户取消，停止重试。")
@@ -1706,7 +1708,7 @@ open class GeminiProvider(
                 if (requestBody is AntigravityTransport.JsonBody) perf?.bodySize(request.body?.contentLength() ?: -1L)
 
                 announceAccountSwitch(apiKeyProvider, onNonFatalError)
-                val call = client.newCall(request.withPerf(perf))
+                val call = client.newCall(reconnect.sending(request.withPerf(perf), stream))
                 activeCall = call
                 kotlin.coroutines.coroutineContext[com.ai.assistance.operit.core.chat.SamplingInterrupt]
                     ?.bindAbort { call.cancel() }
@@ -1836,6 +1838,7 @@ open class GeminiProvider(
                     retriedMalformedFinish = true
                 }
                 emitRollback(requestSavepointId)
+                if (!isManuallyCancelled && reconnect.again(e)) continue
                 retryCount = handleRetryableError(
                     context,
                     e,

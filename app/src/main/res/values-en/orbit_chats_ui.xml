@@ -5,6 +5,8 @@
     <string name="orbit_run_calling_count">Using %1$d tools</string>
     <string name="orbit_run_wait_agents">Waiting for subagents</string>
     <string name="orbit_run_wait_browser">Waiting for you to return browser control</string>
+    <string name="orbit_run_wait_network">Waiting for the network to come back</string>
+    <string name="orbit_run_wait_server">Can\'t reach the model right now, trying again</string>
     <string name="orbit_run_read_file">Read File</string>
     <string name="orbit_run_write_file">Write File</string>
     <string name="orbit_run_time">Time</string>

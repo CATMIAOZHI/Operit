@@ -1,6 +1,8 @@
 package com.ai.assistance.operit.ui.features.orbit
 
 import com.ai.assistance.operit.R
+import com.ai.assistance.operit.api.chat.llmprovider.ChatWait
+import com.ai.assistance.operit.api.chat.llmprovider.LlmWait
 import com.ai.assistance.operit.core.tools.ToolExecutionTimingRepository
 import com.ai.assistance.operit.data.model.AITool
 import com.ai.assistance.operit.data.model.InputProcessingState
@@ -123,6 +125,44 @@ class OrbitRunStatusTest {
         run.value = InputProcessingState.Summarizing("")
         runCurrent()
         assertEquals(OrbitRunStatus(R.string.pet_summarizing), shown.last())
+    }
+
+    @Test fun aRunWithoutAConnectionSaysSoUntilItGoesOnOrEnds() = runTest {
+        val run = MutableStateFlow<InputProcessingState?>(InputProcessingState.Receiving("", "one"))
+        val connection = MutableStateFlow<LlmWait?>(LlmWait.NETWORK)
+        val shown = mutableListOf<OrbitRunStatus?>()
+        orbitRunStatuses(run, flowOf(null), flowOf(BrowserWait.NONE), connection).onEach { shown += it }.launchIn(backgroundScope)
+        runCurrent()
+        connection.value = null
+        runCurrent()
+        connection.value = LlmWait.SERVER
+        runCurrent()
+        run.value = null
+        runCurrent()
+        assertEquals(
+            listOf(OrbitRunStatus(R.string.orbit_run_wait_network), thinking, OrbitRunStatus(R.string.orbit_run_wait_server), null),
+            shown,
+        )
+        val classic = OrbitAppearance()
+        assertEquals(OrbitRunIndicator.DETAILS,
+            classic.runIndicator(loading = true, userWaiting = true, waitingForSummary = false, waitingForConnection = true))
+    }
+
+    @Test fun aSummaryWrittenAheadIsWaitedForOnlyWhileCompacting() = runTest {
+        val waiting = MutableStateFlow(mapOf("chat" to ChatWait(now = null, ahead = LlmWait.NETWORK)))
+        val run = MutableStateFlow<InputProcessingState?>(InputProcessingState.Receiving("", "one"))
+        val shown = mutableListOf<LlmWait?>()
+        connectionWait("chat", waiting) { run }.onEach { shown += it }.launchIn(backgroundScope)
+        runCurrent()
+        run.value = InputProcessingState.Summarizing("")
+        runCurrent()
+        run.value = null
+        runCurrent()
+        waiting.value = mapOf("chat" to ChatWait(now = LlmWait.SERVER, ahead = LlmWait.NETWORK))
+        runCurrent()
+        waiting.value = emptyMap()
+        runCurrent()
+        assertEquals(listOf(null, LlmWait.NETWORK, null, LlmWait.SERVER, null), shown)
     }
 
     @Test fun timingScopeAndInvocationIndexSelectActualRunningCallsAndAuthorization() = runTest {
