@@ -46,11 +46,13 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -103,6 +105,7 @@ import com.ai.assistance.operit.features.orbit.OrbitPostbox
 import com.ai.assistance.operit.features.orbit.OrbitNavigation
 import com.ai.assistance.operit.features.orbit.OrbitServiceAccounts
 import com.ai.assistance.operit.ui.features.settings.components.settingsCardColor
+import com.ai.assistance.operit.util.AppLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -110,8 +113,29 @@ import java.util.Calendar
 import java.util.Date
 import java.util.UUID
 
-/** Which mail the list shows: every inbox together ([box] null), or one folder of one mailbox. */
+/** Which mail the list shows: a known folder of every mailbox together ([box] null), or one folder of one mailbox. */
 internal data class MailView(val box: String? = null, val folder: String = OrbitMailRoles.INBOX, val role: String? = OrbitMailRoles.INBOX) : java.io.Serializable
+
+/** What [view] reads of [boxes], or searches for [query]: a known folder by its role in each, whatever they call it. */
+internal fun mailPlaces(view: MailView, boxes: List<OrbitPostbox>, query: String?): List<OrbitMailStore.Place> =
+    boxes.filter { view.box == null || it.id == view.box }.map { box ->
+        // Gmail and Outlook search the whole mailbox; other servers one folder at a time.
+        val role = if (query != null && box.web != null && view.role == OrbitMailRoles.INBOX) OrbitMailRoles.ALL else view.role
+        OrbitMailStore.Place(box.id, role ?: view.folder, query, known = role != null)
+    }
+
+/** The folders to choose over all [boxes] together: those one of them has, and any that may be there while its [folders] are not known yet. */
+internal fun mergedRoles(boxes: List<OrbitPostbox>, folders: (String) -> List<OrbitMailFolder>?): List<String> = OrbitMailRoles.order.filter { role ->
+    boxes.any { box -> folders(box.id)?.any { it.role == role } ?: true }
+}
+
+/** What each mailbox is called where mail of several stands together: its service, or as much of its address as tells it apart. */
+internal fun mailBoxNames(boxes: List<OrbitPostbox>): Map<String, String> {
+    val short = boxes.map { box -> if (boxes.count { it.service == box.service } == 1) box.service else box.email.substringBefore('@') }
+    return boxes.indices.associate { at ->
+        boxes[at].id to if (short.count { it.equals(short[at], ignoreCase = true) } == 1) short[at] else boxes[at].email
+    }
+}
 
 /** A page over the list. [role]: the known folder a mail was opened from. */
 internal data class MailRoute(val kind: Kind, val box: String = "", val id: String = "", val role: String? = null) : java.io.Serializable {
@@ -390,18 +414,18 @@ internal fun MailList(
     var picked by remember(view, query, filter) { mutableStateOf(emptySet<String>()) }
     var refreshing by remember { mutableStateOf(false) }
 
-    val ids = boxes.map { it.id }
     val looking = searching && query.isNotEmpty()
-    val places = remember(ids, view, query, searching) {
-        if (searching && query.isEmpty()) emptyList()
-        else boxes.filter { view.box == null || it.id == view.box }.map { box ->
-            // Gmail and Outlook search the whole mailbox; other servers one folder at a time.
-            val folder = if (looking && box.web != null && view.role == OrbitMailRoles.INBOX) OrbitMailRoles.ALL else view.folder
-            OrbitMailStore.Place(box.id, folder, query.takeIf { looking })
-        }
+    val places = remember(boxes, view, query, searching) {
+        if (searching && query.isEmpty()) emptyList() else mailPlaces(view, boxes, query.takeIf { looking })
     }
+    val together = view.box == null && boxes.size > 1
+    val names = remember(boxes) { mailBoxNames(boxes) }
     val slots by store.slots.collectAsState()
     val shown = places.map { slots[it] }
+    // Not every mailbox has every folder: over several, that is no failure of the one without.
+    val without = if (!together) emptyList()
+        else places.zip(shown).filter { it.second?.problem == R.string.orbit_mail_err_folder }.map { it.first.box }
+    val firstLook = shown.any { (it == null || it.checkedAt == 0L) && it?.problem == null }
     val all = remember(shown) { OrbitMailStore.merge(shown.filterNotNull()) }
     val items = remember(all, filter) {
         when (filter) {
@@ -421,14 +445,28 @@ internal fun MailList(
             store.refresh(current, places.filter { place ->
                 val at = store.slots.value[place]?.checkedAt ?: 0L
                 at == 0L || place.query == null && now - at !in 0 until STALE_MS
-            })
+            }, asked = false)
             delay(LOOK_EVERY_MS)
+        }
+    }
+    // Gmail and Outlook always have a folder with all mail. Of others only their list of folders tells, for the choice above.
+    LaunchedEffect(boxes, visible) {
+        if (!visible || boxes.size < 2 || boxes.any { it.web != null }) return@LaunchedEffect
+        boxes.forEach { box ->
+            if (box.needsSignIn || store.heldFolders(box.id) != null) return@forEach
+            try {
+                store.folders(box)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.w("OrbitMailPage", "Could not read the folders: ${e.javaClass.simpleName}")
+            }
         }
     }
     fun refresh() {
         if (refreshing) return
         refreshing = true
-        scope.launch { try { store.refresh(boxes, places) } finally { refreshing = false } }
+        scope.launch { try { store.refresh(boxes, places, asked = true) } finally { refreshing = false } }
     }
     fun leaveSearch() { searching = false; typed = ""; query = ""; store.forgetSearches() }
 
@@ -440,8 +478,10 @@ internal fun MailList(
         if (stood != listed) list.scrollToItem(0)
         stood = listed
     }
-    val selecting = picked.isNotEmpty()
-    val chosenItems = if (selecting) items.filter { it.key in picked } else emptyList()
+    // Picked mail may leave the list by itself: what is no longer there is not picked any more.
+    val chosenItems = remember(items, picked) { if (picked.isEmpty()) emptyList() else items.filter { it.key in picked } }
+    val selecting = chosenItems.isNotEmpty()
+    LaunchedEffect(chosenItems) { if (chosenItems.size < picked.size) picked = chosenItems.mapTo(HashSet()) { it.key } }
     BackHandler(enabled = searching) { leaveSearch() }
     BackHandler(enabled = selecting) { picked = emptySet() }
     val sentFolder = view.role == OrbitMailRoles.SENT || view.role == OrbitMailRoles.DRAFTS
@@ -498,8 +538,14 @@ internal fun MailList(
                         MailBanner("circle-alert", pluralStringResource(R.plurals.orbit_mail_unsent_banner, unsent, unsent),
                             stringResource(R.string.orbit_mail_look), onDrafts)
                     }
+                    if (without.isNotEmpty()) item(key = "without") {
+                        Text(stringResource(R.string.orbit_mail_without_folder, without.mapNotNull { names[it] }.joinToString("、")),
+                            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     places.zip(shown).forEach { (place, slot) ->
                         val problem = slot?.problem ?: return@forEach
+                        if (place.box in without) return@forEach
                         val box = boxes.firstOrNull { it.id == place.box } ?: return@forEach
                         item(key = "problem-${place.box}") {
                             val signIn = problem == R.string.orbit_mail_err_sign_in
@@ -511,7 +557,7 @@ internal fun MailList(
                     }
                     if (!looking && view.role == OrbitMailRoles.INBOX && all.isNotEmpty()) item(key = "ask") { ReminderOffer(orbit.id) }
                     items(items, key = { it.key }) { item ->
-                        MailRow(item, box = if (view.box == null && boxes.size > 1) boxes.firstOrNull { it.id == item.box }?.service else null,
+                        MailRow(item, box = if (together) names[item.box] else null,
                             written = sentFolder, picked = item.key in picked, selecting = selecting, modifier = Modifier.animateItem(),
                             onLongClick = { picked = if (item.key in picked) picked - item.key else picked + item.key }) {
                             if (selecting) picked = if (item.key in picked) picked - item.key else picked + item.key
@@ -521,11 +567,10 @@ internal fun MailList(
                     }
                     // The one whose mail ends first holds the others back; it is read on.
                     val unended = places.zip(shown).filter { it.second?.next != null }
-                    fun List<Pair<OrbitMailStore.Place, OrbitMailStore.Slot?>>.nearest() = maxByOrNull { it.second?.items?.lastOrNull()?.date ?: Long.MAX_VALUE }
+                    fun List<Pair<OrbitMailStore.Place, OrbitMailStore.Slot?>>.nearest() = maxByOrNull { OrbitMailStore.edge(it.second) }
                     // A mailbox where a search found nothing so far holds nobody back: it comes last.
-                    val further = unended.filterNot { (_, slot) -> slot?.dry == true && slot.items.isEmpty() }.nearest() ?: unended.nearest()
+                    val further = unended.filterNot { (place, slot) -> place.query != null && slot?.dry == true && slot.items.isEmpty() }.nearest() ?: unended.nearest()
                     val loading = shown.any { it == null || it.loading }
-                    val firstLook = shown.any { (it == null || it.checkedAt == 0L) && it?.problem == null }
                     val none = when {
                         looking -> R.string.orbit_mail_found_none
                         filter == MailFilter.UNREAD -> R.string.orbit_mail_none_unread
@@ -549,11 +594,13 @@ internal fun MailList(
                             }
                         }
                         items.isEmpty() && places.isNotEmpty() && (firstLook || loading && all.isEmpty()) -> item(key = "loading") { OrbitDelayedSpinner() }
-                        items.isEmpty() && places.isNotEmpty() && shown.none { it?.problem != null } -> item(key = "empty") {
+                        items.isEmpty() && places.isNotEmpty() && places.zip(shown).none { (place, slot) -> slot?.problem != null && place.box !in without } -> item(key = "empty") {
                             MailEmpty(stringResource(none))
                         }
                     }
                 }
+                // Mail of the others still comes in between, or newer mail on top: said where nothing moves for it.
+                if (firstLook && items.isNotEmpty()) LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(2.dp))
             }
         }
         if (!selecting && !searching) Box(Modifier.fillMaxSize().navigationBarsPadding()) {
@@ -584,10 +631,10 @@ private fun ListTitle(view: MailView, single: OrbitPostbox?, modifier: Modifier,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f, fill = false)) {
-            Text(if (view.box == null && single == null) stringResource(R.string.orbit_mail_all_inboxes) else mailFolderLabel(view.role, view.folder),
+            Text(mailFolderLabel(view.role, view.folder),
                 Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (single != null) Text(single.email, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(single?.email ?: stringResource(R.string.orbit_mail_all_boxes), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(4.dp))
         Icon(orbitIcon("chevron-down"), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -688,7 +735,7 @@ private fun MailRow(item: OrbitMailItem, box: String?, written: Boolean, picked:
                     style = MaterialTheme.typography.titleMedium, fontWeight = if (item.unread) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.width(8.dp))
-                Text(listOfNotNull(box, mailTime(context, item.date)).joinToString(" · "), style = MaterialTheme.typography.labelMedium,
+                Text(mailTime(context, item.date), style = MaterialTheme.typography.labelMedium,
                     color = if (item.unread) colors.onSurface else colors.onSurfaceVariant, maxLines = 1)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -697,6 +744,12 @@ private fun MailRow(item: OrbitMailItem, box: String?, written: Boolean, picked:
                 if (item.attachments) {
                     Spacer(Modifier.width(6.dp))
                     Icon(orbitIcon("paperclip"), stringResource(R.string.orbit_mail_has_files), Modifier.size(14.dp), tint = colors.onSurfaceVariant)
+                }
+                // Not beside the time: who wrote needs the room there.
+                if (box != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(box, Modifier.widthIn(max = 104.dp), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (item.preview.isNotEmpty()) Text(item.preview, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
@@ -750,15 +803,23 @@ internal fun rememberReminderSwitch(orbitId: String): (Boolean) -> Unit {
     }
 }
 
-/** All inboxes, each mailbox with its folders, and the mail written here. */
+/** The folders of all mailboxes together, each mailbox with its own, and the mail written here. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FolderSheet(store: OrbitMailStore, boxes: List<OrbitPostbox>, view: MailView, drafts: Int, onDismiss: () -> Unit,
     onPick: (MailView) -> Unit, onDrafts: () -> Unit, onConnect: () -> Unit) {
     var open by rememberSaveable { mutableStateOf(view.box ?: boxes.singleOrNull()?.id) }
-    OrbitModalBottomSheet(onDismiss) {
+    // As it is when it opens: a row does not come or go under the finger.
+    val roles = remember { mergedRoles(boxes, store::heldFolders) }
+    OrbitModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).navigationBarsPadding().padding(bottom = 16.dp)) {
-            if (boxes.size > 1) FolderRow("mails", stringResource(R.string.orbit_mail_all_inboxes), view.box == null) { onPick(MailView()) }
+            if (boxes.size > 1) {
+                SheetLabel(stringResource(R.string.orbit_mail_all_boxes))
+                roles.forEach { role ->
+                    FolderRow(mailFolderIcon(role), mailFolderLabel(role, ""), view.box == null && view.role == role) { onPick(MailView(null, role, role)) }
+                }
+                SheetLabel(stringResource(R.string.orbit_mail_one_box))
+            }
             boxes.forEach { box ->
                 val expanded = open == box.id
                 if (boxes.size > 1) Row(
@@ -772,13 +833,18 @@ private fun FolderSheet(store: OrbitMailStore, boxes: List<OrbitPostbox>, view: 
                     }
                     Icon(orbitIcon(if (expanded) "chevron-up" else "chevron-down"), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (expanded) BoxFolders(store, box, view, onPick)
+                // The only mailbox is the same as all of them.
+                if (expanded) BoxFolders(store, box, if (boxes.size == 1) view.copy(box = box.id) else view, onPick)
             }
             FolderRow("file-pen-line", stringResource(R.string.orbit_mail_drafts), false, count = drafts) { onDrafts() }
             FolderRow("plus", stringResource(R.string.orbit_mail_add_box), false) { onConnect() }
         }
     }
 }
+
+@Composable
+private fun SheetLabel(text: String) = Text(text, Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp).semantics { heading() },
+    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 private fun BoxFolders(store: OrbitMailStore, box: OrbitPostbox, view: MailView, onPick: (MailView) -> Unit) {
@@ -796,8 +862,8 @@ private fun BoxFolders(store: OrbitMailStore, box: OrbitPostbox, view: MailView,
     }
     FolderRow("inbox", mailFolderLabel(OrbitMailRoles.INBOX, ""), view.box == box.id && view.role == OrbitMailRoles.INBOX) { onPick(MailView(box.id)) }
     folders?.filter { it.role != OrbitMailRoles.INBOX }?.forEach { folder ->
-        val it = MailView(box.id, folder.name, folder.role)
-        FolderRow(mailFolderIcon(folder.role), mailFolderLabel(folder.role, folder.name), view == it) { onPick(it) }
+        val on = view.box == box.id && view.role == folder.role && (folder.role != null || view.folder == folder.name)
+        FolderRow(mailFolderIcon(folder.role), mailFolderLabel(folder.role, folder.name), on) { onPick(MailView(box.id, folder.name, folder.role)) }
     }
     if (folders == null) problem?.let { MailBanner("circle-alert", stringResource(it), stringResource(R.string.orbit_mail_retry)) { attempt++ } } ?: Busy()
 }

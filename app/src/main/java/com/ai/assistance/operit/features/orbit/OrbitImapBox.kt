@@ -523,9 +523,11 @@ internal object OrbitImapBox {
         }
     }
 
+    /** Every folder with mail in it. Fails when the server gives no list: that says nothing about which folders there are. */
     private fun allFolders(store: Store): List<Folder> =
-        runCatching { store.defaultFolder.list("*").toList() }.getOrElse { listOf(store.getFolder("INBOX")) }
-            .filter { runCatching { (it.type and Folder.HOLDS_MESSAGES) != 0 }.getOrDefault(false) }
+        // A list the server refuses comes back empty; a mailbox always has its inbox.
+        store.defaultFolder.list("*").also { check(it.isNotEmpty()) { "The mail server gave no list of its folders; try again later" } }
+            .filter { (it.type and Folder.HOLDS_MESSAGES) != 0 }
 
     private fun resolveFolder(store: Store, name: String?): Folder {
         val wanted = name?.trim().orEmpty().ifEmpty { "inbox" }
@@ -1220,7 +1222,8 @@ internal object OrbitImapBox {
 
     suspend fun mailFolders(context: Context, orbitId: String, account: OrbitServiceAccount): List<OrbitMailFolder> =
         withKeptStore(context, orbitId, account) { store, _, _ ->
-            roles(store).take(100).map { (folder, role) -> OrbitMailFolder(folder.fullName, role) }
+            // The known ones first, so none of them is cut off among many others.
+            roles(store).sortedBy { it.second == null }.take(100).map { (folder, role) -> OrbitMailFolder(folder.fullName, role) }
         }
 
     private fun dateOf(message: Message): Long =
@@ -1247,10 +1250,15 @@ internal object OrbitImapBox {
         date = dateOf(m), unread = !m.isSet(Flags.Flag.SEEN), attachments = carriesFiles(m), preview = "",
     )
 
-    /** A page of [folderName] (its full name, or "inbox"), or of what [query] finds in it. */
-    suspend fun mailPage(context: Context, orbitId: String, account: OrbitServiceAccount, folderName: String, query: String?,
+    /** The folder with [role] ([OrbitMailRoles]), as [mailFolders] tells it. */
+    private fun roleFolder(store: Store, role: String): Folder = if (role == OrbitMailRoles.INBOX) store.getFolder("INBOX")
+        else roles(store).firstOrNull { it.second == role }?.first ?: throw IllegalArgumentException("Folder not found: $role")
+
+    /** A page of the folder at [place], or of what its query finds there. */
+    suspend fun mailPage(context: Context, orbitId: String, account: OrbitServiceAccount, place: OrbitMailStore.Place,
         before: String?): OrbitMailList = withKeptStore(context, orbitId, account) { store, _, checkActive ->
-        val folder = resolveFolder(store, folderName)
+        val query = place.query
+        val folder = place.role?.let { roleFolder(store, it) } ?: resolveFolder(store, place.folder)
         folder.open(Folder.READ_ONLY)
         try {
             val uidFolder = folder as? UIDFolder ?: error("Server does not support IMAP UIDs")
@@ -1427,9 +1435,7 @@ internal object OrbitImapBox {
     /** Moves mail to the folder with [role] ([OrbitMailRoles]). */
     suspend fun mailMove(context: Context, orbitId: String, account: OrbitServiceAccount, ids: List<String>, role: String): Int =
         withStore(context, orbitId, account) { store, _, checkActive ->
-            val target = if (role == OrbitMailRoles.INBOX) store.getFolder("INBOX")
-                else roles(store).firstOrNull { it.second == role }?.first ?: throw IllegalArgumentException("Folder not found: $role")
-            moveTo(store, ids, target, checkActive)
+            moveTo(store, ids, roleFolder(store, role), checkActive)
         }
 
     /** Servers that put mail sent over SMTP into the sent folder themselves. */

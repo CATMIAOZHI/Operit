@@ -64,12 +64,12 @@ internal object OrbitMailClient {
         { OrbitImapBox.mailFolders(context, orbitId, it) },
     ).sortedWith(compareBy({ f -> OrbitMailRoles.order.indexOf(f.role).let { if (it < 0) OrbitMailRoles.order.size else it } }, { it.name.lowercase() }))
 
-    /** [known]: mail already held, which need not all be read again. */
-    suspend fun page(context: Context, orbitId: String, box: OrbitPostbox, folder: String, query: String?, before: String?,
+    /** [known]: mail already held, which need not all be read again. Gmail and Outlook take a role for a folder's name as it is. */
+    suspend fun page(context: Context, orbitId: String, box: OrbitPostbox, place: OrbitMailStore.Place, before: String?,
         known: Map<String, OrbitMailItem>): OrbitMailList = box.on(
-        { OrbitGmailBox.mailPage(context, orbitId, it, folder, query, before, known) },
-        { OrbitOutlookBox.mailPage(context, orbitId, it, folder, query, before) },
-        { OrbitImapBox.mailPage(context, orbitId, it, folder, query, before) },
+        { OrbitGmailBox.mailPage(context, orbitId, it, place.folder, place.query, before, known) },
+        { OrbitOutlookBox.mailPage(context, orbitId, it, place.folder, place.query, before) },
+        { OrbitImapBox.mailPage(context, orbitId, it, place, before) },
     )
 
     /** The beginning of each mail's text where a list does not bring it (IMAP). */

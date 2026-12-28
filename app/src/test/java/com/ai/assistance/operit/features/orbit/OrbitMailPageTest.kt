@@ -2,7 +2,11 @@ package com.ai.assistance.operit.features.orbit
 
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.tools.OrbitMailTools
+import com.ai.assistance.operit.ui.features.orbit.MailView
+import com.ai.assistance.operit.ui.features.orbit.mailBoxNames
 import com.ai.assistance.operit.ui.features.orbit.mailPieces
+import com.ai.assistance.operit.ui.features.orbit.mailPlaces
+import com.ai.assistance.operit.ui.features.orbit.mergedRoles
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -276,6 +280,51 @@ class OrbitMailPageTest {
         assertEquals(listOf("5", "4", "3"), OrbitMailStore.insert(listOf(item("5", 5), item("3", 3)), listOf(item("4", 4))).map { it.id })
     }
 
+    private fun postbox(id: String, email: String, service: String, web: OrbitMailProvider? = null) = OrbitPostbox(id, email, service, needsSignIn = false,
+        web = web?.let { OrbitMailAccount(id, it, email, 0L, needsSignIn = false, consumer = true, calendar = false) })
+
+    @Test
+    fun aFolderOfAllMailboxesIsReadInEachByWhatItIs() {
+        val boxes = listOf(postbox("g", "me@gmail.com", "Gmail", OrbitMailProvider.GMAIL), postbox("q", "1@qq.com", "QQ"))
+        val sent = MailView(null, OrbitMailRoles.SENT, OrbitMailRoles.SENT)
+        assertEquals(listOf("g", "q").map { OrbitMailStore.Place(it, OrbitMailRoles.SENT) }, mailPlaces(sent, boxes, null))
+        // The same list as in the mailbox alone, whatever it calls the folder: nothing is read twice.
+        assertEquals(listOf(OrbitMailStore.Place("q", OrbitMailRoles.SENT)), mailPlaces(MailView("q", "Sent Messages", OrbitMailRoles.SENT), boxes, null))
+        // A folder of the user's own is never taken for a known one, even when it is named like it.
+        assertNull(mailPlaces(MailView("q", OrbitMailRoles.ARCHIVE, null), boxes, null).single().role)
+        // Searching the inboxes, Gmail looks everywhere; searching another folder stays in it.
+        assertEquals(listOf(OrbitMailRoles.ALL, OrbitMailRoles.INBOX), mailPlaces(MailView(), boxes, "x").map { it.role })
+        assertEquals(listOf(OrbitMailRoles.SENT, OrbitMailRoles.SENT), mailPlaces(sent, boxes, "x").map { it.role })
+    }
+
+    @Test
+    fun onlyFoldersThatAMailboxHasAreOffered() {
+        val imap = listOf(postbox("q", "1@qq.com", "QQ"), postbox("n", "2@163.com", "163"))
+        // Not known yet: offered, and the list says which mailbox turns out to have none.
+        assertTrue(OrbitMailRoles.ALL in mergedRoles(imap) { null })
+        assertEquals(listOf(OrbitMailRoles.INBOX, OrbitMailRoles.SENT),
+            mergedRoles(imap) { listOf(OrbitMailFolder("INBOX", OrbitMailRoles.INBOX), OrbitMailFolder("Sent", OrbitMailRoles.SENT)) })
+    }
+
+    @Test
+    fun twoMailboxesOfOneServiceAreToldApart() {
+        val names = mailBoxNames(listOf(postbox("1", "work@outlook.com", "Outlook"), postbox("2", "home@outlook.com", "Outlook"),
+            postbox("3", "me@gmail.com", "Gmail"), postbox("4", "me@a.test", "mail.test"), postbox("5", "me@b.test", "mail.test")))
+        assertEquals(listOf("work", "home", "Gmail", "me@a.test", "me@b.test"), listOf("1", "2", "3", "4", "5").map { names[it] })
+        val twice = mailBoxNames(listOf(postbox("1", "work@outlook.com", "Outlook"), postbox("2", "home@outlook.com", "Outlook"),
+            postbox("3", "Work@gmail.com", "Gmail"), postbox("4", "other@gmail.com", "Gmail")))
+        assertEquals(listOf("work@outlook.com", "home", "Work@gmail.com", "other"), listOf("1", "2", "3", "4").map { twice[it] })
+    }
+
+    @Test
+    fun movedMailLeavesOnlyTheListsItIsNoLongerIn() {
+        fun leaves(provider: OrbitMailProvider?, target: String, vararg roles: String?) = roles.map { OrbitMailStore.moveLeaves(provider, target, it) }
+        assertEquals(listOf(true, false), leaves(OrbitMailProvider.GMAIL, OrbitMailRoles.ARCHIVE, OrbitMailRoles.INBOX, OrbitMailRoles.ALL))
+        assertEquals(listOf(true, false, false), leaves(OrbitMailProvider.OUTLOOK, OrbitMailRoles.INBOX, OrbitMailRoles.ARCHIVE, OrbitMailRoles.ALL, OrbitMailRoles.INBOX))
+        assertEquals(listOf(true, true, false), leaves(OrbitMailProvider.GMAIL, OrbitMailRoles.TRASH, OrbitMailRoles.ALL, null, OrbitMailRoles.TRASH))
+        assertEquals(listOf(true, true), leaves(null, OrbitMailRoles.ARCHIVE, OrbitMailRoles.INBOX, OrbitMailRoles.ALL))
+    }
+
     @Test
     fun aLongTextIsCutAtLineEndsWithoutLosingAny() {
         val text = (1..900).joinToString("\n") { "line $it" }
@@ -283,6 +332,15 @@ class OrbitMailPageTest {
         assertEquals(text, pieces.joinToString("\n"))
         assertTrue(pieces.all { it.length <= 500 })
         assertEquals("x".repeat(1_200), mailPieces("x".repeat(1_200), 500).joinToString(""))
+    }
+
+    @Test
+    fun oneOldMailInATrashDoesNotHoldTheRestBack() {
+        // Thrown away last, but the oldest: IMAP lists it by when it came into the folder.
+        val trash = OrbitMailStore.Slot(listOf(item("9", 90, "a"), item("8", 80, "a"), item("1", 1, "a")), next = "more")
+        val other = OrbitMailStore.Slot(listOf(item("7", 70, "b"), item("6", 60, "b"), item("5", 50, "b")), next = "more")
+        assertEquals(listOf("a/9", "a/8", "b/7", "b/6", "b/5"), OrbitMailStore.merge(listOf(trash, other)).map { it.key })
+        assertTrue(OrbitMailStore.edge(trash) > OrbitMailStore.edge(other))
     }
 
     // ---- the model ----

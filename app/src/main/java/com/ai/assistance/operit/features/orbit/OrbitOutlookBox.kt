@@ -47,7 +47,7 @@ internal object OrbitOutlookBox {
     private const val ALL = "All Mail"
     private const val SUMMARY = "id,subject,from,receivedDateTime,sentDateTime,isRead,hasAttachments"
     /** What a list on the mail page shows of a mail. */
-    private const val ITEM = "$SUMMARY,toRecipients,bodyPreview,inferenceClassification"
+    private const val ITEM = "$SUMMARY,toRecipients,bodyPreview,inferenceClassification,parentFolderId"
     private val ID = Regex("[A-Za-z0-9_=+/-]{1,512}")
 
     /** Graph no longer has the message or folder (404). */
@@ -299,9 +299,9 @@ internal object OrbitOutlookBox {
         return found
     }
 
-    /** The ids of Outlook's own folders that this mailbox has (an account may have no Archive). */
-    private suspend fun ownFolders(api: Api): Map<String, String> = coroutineScope {
-        ROLES.keys.map { name ->
+    /** The ids of Outlook's own folders [names] that this mailbox has (an account may have no Archive). */
+    private suspend fun ownFolders(api: Api, names: Collection<String> = ROLES.keys): Map<String, String> = coroutineScope {
+        names.map { name ->
             async {
                 try {
                     name to api.call("Reading folders", url("mailFolders", name, query = listOf("\$select" to "id"))).optString("id")
@@ -771,12 +771,26 @@ internal object OrbitOutlookBox {
         )
     }
 
-    /** A page of [folderName], or of what [query] finds there. */
+    /** The trash and the junk folder of each account, by id. */
+    private val aside = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
+    /** How many pages with nothing but such mail are passed over at once. */
+    private const val PASSED = 4
+
+    /** A page of [folderName], or of what [query] finds there. Graph's list of all mail has the trash and the junk in it; here it has not. */
     suspend fun mailPage(context: Context, orbitId: String, account: OrbitMailAccount, folderName: String, query: String?,
         before: String?): OrbitMailList {
         val api = Api(context, orbitId, account)
-        val listed = listed(api, box(api, folderName, "inbox"), query, unreadOnly = false, OrbitMailBox.MAX_LIST, before, ITEM)
-        return OrbitMailList(values(listed.first).mapNotNull { mailItem(account, it) }, listed.second)
+        val box = box(api, folderName, "inbox")
+        val left = if (box.folderId != null || query != null) emptySet()
+            else aside[account.id] ?: ownFolders(api, listOf("deleteditems", "junkemail")).values.toSet().also { aside[account.id] = it }
+        var from = before
+        repeat(PASSED) {
+            val (page, next) = listed(api, box, query, unreadOnly = false, OrbitMailBox.MAX_LIST, from, ITEM)
+            val items = values(page).filter { it.optString("parentFolderId") !in left }.mapNotNull { mailItem(account, it) }
+            if (left.isEmpty() || items.isNotEmpty() || next == null) return OrbitMailList(items, next)
+            from = next
+        }
+        return OrbitMailList(emptyList(), from)
     }
 
     suspend fun mailItems(context: Context, orbitId: String, account: OrbitMailAccount, ids: List<String>): Map<String, OrbitMailItem> = coroutineScope {
