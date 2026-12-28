@@ -96,7 +96,7 @@ internal object OrbitNetworkTools {
   - status: whether the proxy is on and running, why not, the profile in use, the outbound mode, the node most of Orbit goes through, and each part's route. When Orbit cannot reach something, look here first, then logs and connections.
   - profiles lists the saved profiles (never their links). Pass a profile's select as profile; it is its name, or name#1, name#2 … when names repeat.
   - nodes lists the groups, the node each uses now, and their nodes. test measures delay in ms (one node, or up to $MAX_TESTS nodes of a group); timeout means it did not answer. Only while the proxy runs.
-  - rules lists the added rules (numbered), rule sets and routes; route sends one part of Orbit (model = model calls, tool = tools, terminal = the terminal, other = the browser and the rest) to one group, DIRECT or REJECT when no added rule or rule set matched first.
+  - rules lists the added rules (numbered), rule sets and routes; route sends one part of Orbit (model = model calls, with what else runs on a Codex or Grok login: codex_search, codex_draw, grok_search, grok_draw, grok_video; tool = the other tools, terminal = the terminal, other = the browser and the rest) to one group, DIRECT or REJECT when no added rule or rule set matched first.
   - connections shows what goes out now: host, the rule it matched and the node chain. logs shows the proxy's recent log lines.
   - request_change puts one approval card in the chat for one change; end the turn with one short line. After approval the app makes it and sends you a hidden note. A change the proxy cannot run (it does not come up with it) is undone at once, so the network keeps working; the note says why. A card applies only to the settings it was made for: if they changed before approval, nothing is done and you are told to look again.
     use_profile switches the profile (a new one that fails falls back to the old). update_profile downloads a subscription again. select_node picks a node in a group. mode: rule (by rules), global (everything through the proxy) or direct (nothing through it). add_rule / remove_rule add or remove one of the user's rules. route sets or clears (target=default) one part's route. lan_direct=true lets local network addresses skip the proxy.
@@ -373,8 +373,8 @@ internal object OrbitNetworkTools {
                 require(plan.rules.none { it.type == type && it.value == value && it.feature == feature }) { "A rule for $type,$value already exists; remove it first" }
                 action.put("rule", ruleJson(rule))
                 Request(t("Add rule $type,$value", "添加规则 $type,$value"),
-                    t("New rule: $type,$value → $target${featureLabel(feature, true)}. ${targetNote(target, true)}$restartNote",
-                        "新规则：$type,$value → $target${featureLabel(feature, false)}。${targetNote(target, false)}$restartNote"), action)
+                    t("New rule: $type,$value → $target${featureLabel(feature, true)}. ${coverNote(feature, true)}${targetNote(target, true)}$restartNote",
+                        "新规则：$type,$value → $target${featureLabel(feature, false)}。${coverNote(feature, false)}${targetNote(target, false)}$restartNote"), action)
             }
             "remove_rule" -> {
                 val n = arg("rule").toIntOrNull() ?: error("Give rule: its number from rules")
@@ -394,8 +394,8 @@ internal object OrbitNetworkTools {
                 val label = featureLabel(user, english).trim('（', '）', ' ', '(', ')')
                 fun shown(v: String) = if (v == "default") t("by the rules", "按规则") else v
                 Request(t("Route for $label: ${shown(target)}", "${label}的分流改成「${shown(target)}」"),
-                    t("$label: \"${shown(now)}\" → \"${shown(target)}\". ${targetNote(target, true)}$restartNote",
-                        "$label：「${shown(now)}」→「${shown(target)}」。${targetNote(target, false)}$restartNote"), action)
+                    t("$label: \"${shown(now)}\" → \"${shown(target)}\". ${coverNote(user, true)}${targetNote(target, true)}$restartNote",
+                        "$label：「${shown(now)}」→「${shown(target)}」。${coverNote(user, false)}${targetNote(target, false)}$restartNote"), action)
             }
             "lan_direct" -> {
                 val on = when (arg("value").lowercase()) { "true" -> true; "false" -> false; else -> error("value must be true or false") }
@@ -442,6 +442,15 @@ internal object OrbitNetworkTools {
     private fun targetNote(target: String, english: Boolean): String = when (target) {
         "DIRECT" -> if (english) "DIRECT means without the proxy. " else "DIRECT 表示不走代理、直接连。"
         "REJECT", "REJECT-DROP" -> if (english) "$target blocks it. " else "$target 表示直接拦截。"
+        else -> ""
+    }
+
+    /** What goes with a part of Orbit that its name does not say. */
+    private fun coverNote(user: String?, english: Boolean): String = when (featureName(user)) {
+        "model" -> if (english) "This includes Codex and Grok search, drawing and video, account sign-in, model lists and quota checks. "
+            else "也包括 Codex、Grok 的搜索、绘图和视频，以及账号登录、模型列表和额度查询。"
+        "tool" -> if (english) "Codex and Grok search, drawing and video are not included; they go with model calls. "
+            else "不包括 Codex、Grok 的搜索、绘图和视频，它们跟模型调用走。"
         else -> ""
     }
 

@@ -8,6 +8,7 @@ import com.ai.assistance.operit.data.collects.ApiProviderConfigs
 import com.ai.assistance.operit.util.AppLogger
 import com.ai.assistance.operit.data.model.ApiProviderType
 import com.ai.assistance.operit.data.model.ModelOption
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import java.io.File
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -44,9 +45,9 @@ object ModelListFetcher {
     private val KIMI_CODING_MODELS =
             listOf("kimi-for-coding")
 
-    // 使用更长的超时时间
+    // 使用更长的超时时间；和模型对话走同一条代理线路
     private val client =
-            OkHttpClient.Builder()
+            OrbitNet.builder(OrbitNet.Feature.MODEL)
                     .connectTimeout(30, TimeUnit.SECONDS)
                     .readTimeout(30, TimeUnit.SECONDS)
                     .writeTimeout(30, TimeUnit.SECONDS)

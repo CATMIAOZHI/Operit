@@ -6,6 +6,7 @@ import com.ai.assistance.operit.data.preferences.CodexAuthPreferences
 import com.ai.assistance.operit.data.preferences.CodexAuthState
 import com.ai.assistance.operit.data.preferences.CodexStoredUsageSnapshot
 import com.ai.assistance.operit.data.preferences.CodexUsagePreferences
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import com.ai.assistance.operit.util.AppLogger
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -22,7 +23,7 @@ import okhttp3.OkHttpClient
 class CodexAuthManager private constructor(context: Context) {
     private val appContext = context.applicationContext
     private val preferences = CodexAuthPreferences.getInstance(context)
-    private val httpClient = OkHttpClient.Builder()
+    private val httpClient = OrbitNet.builder(OrbitNet.Feature.MODEL)
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)

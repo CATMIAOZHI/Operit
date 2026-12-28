@@ -7,6 +7,7 @@ import com.ai.assistance.operit.data.api.AccountProvider
 import com.ai.assistance.operit.data.api.GrokClientIdentity
 import com.ai.assistance.operit.data.api.ProviderAccountManager
 import com.ai.assistance.operit.data.api.grokAccessToken
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import com.ai.assistance.operit.util.ImageSourcePathPolicy
 import com.ai.assistance.operit.util.OperitPaths
 import java.io.File
@@ -26,7 +27,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -58,7 +58,8 @@ object GrokVideoBridge {
     private const val MAX_POLL_FAILURES = 3
     private const val ERROR_BYTES = 16L * 1024
     private val TERMINAL = setOf("done", "failed", "error", "expired", "cancelled")
-    private val client = OkHttpClient.Builder()
+    // The same account and way out as its models: where they get through, this does too.
+    private val client = OrbitNet.builder(OrbitNet.Feature.MODEL)
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(2, TimeUnit.MINUTES)
         .writeTimeout(2, TimeUnit.MINUTES)

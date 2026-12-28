@@ -2,6 +2,7 @@ package com.ai.assistance.operit.data.api
 
 import com.ai.assistance.operit.BuildConfig
 import com.ai.assistance.operit.data.model.ModelOption
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -13,7 +14,7 @@ import org.json.JSONObject
 
 /** The account's picker-visible Codex catalog, following the Codex client's /models request. */
 class CodexModelsClient(
-    private val client: OkHttpClient = OkHttpClient.Builder()
+    private val client: OkHttpClient = OrbitNet.builder(OrbitNet.Feature.MODEL)
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .callTimeout(30, TimeUnit.SECONDS)
