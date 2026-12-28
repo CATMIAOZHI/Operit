@@ -46,6 +46,7 @@ private object LlmNetworkEventListenerFactory : EventListener.Factory {
         return LlmNetworkEventListener(
             call.request().tag(LlmRequestTraceContext::class.java),
             call.request().tag(com.ai.assistance.operit.core.chat.LlmRequestPerf::class.java),
+            call.request().tag(LlmAttempt::class.java)?.also { it.observed = true },
         )
     }
 }
@@ -54,8 +55,17 @@ private class LlmNetworkEventListener(
     private val traceContext: LlmRequestTraceContext?,
     /** 这次请求的计时卡，没有就只写原来的逐条日志。 */
     private val perf: com.ai.assistance.operit.core.chat.LlmRequestPerf?,
+    private val attempt: LlmAttempt?,
 ) : EventListener() {
     private val startedAtNs = System.nanoTime()
+
+    /** Ends the call when its connection takes too long to be ready. */
+    @Volatile private var opening: java.util.concurrent.ScheduledFuture<*>? = null
+
+    private fun opened() {
+        opening?.cancel(false)
+        opening = null
+    }
 
     private fun elapsedMs(): Long = (System.nanoTime() - startedAtNs) / 1_000_000
 
@@ -115,6 +125,8 @@ private class LlmNetworkEventListener(
     }
 
     override fun connectStart(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy) {
+        opened()
+        opening = LlmNetwork.limitOpening(call)
         log("connectStart", "target=${formatSocketAddress(inetSocketAddress)}, proxy=${proxy.type()}")
     }
 
@@ -134,6 +146,7 @@ private class LlmNetworkEventListener(
         proxy: Proxy,
         protocol: Protocol?
     ) {
+        opened()
         log(
             "connectEnd",
             "target=${formatSocketAddress(inetSocketAddress)}, protocol=${protocol ?: "unknown"}"
@@ -147,6 +160,7 @@ private class LlmNetworkEventListener(
         protocol: Protocol?,
         ioe: IOException
     ) {
+        opened()
         logFailure(
             "connectFailed",
             ioe,
@@ -155,6 +169,8 @@ private class LlmNetworkEventListener(
     }
 
     override fun connectionAcquired(call: Call, connection: Connection) {
+        opened()
+        attempt?.connected()
         val route = runCatching { formatSocketAddress(connection.route().socketAddress) }.getOrDefault("unknown")
         log("connectionAcquired", "route=$route, protocol=${connection.protocol()}")
     }
@@ -185,6 +201,7 @@ private class LlmNetworkEventListener(
     }
 
     override fun responseHeadersEnd(call: Call, response: Response) {
+        LlmNetwork.answered(call.request().url.host)
         log("responseHeadersEnd", "code=${response.code}, message=${response.message}")
     }
 
@@ -197,10 +214,12 @@ private class LlmNetworkEventListener(
     }
 
     override fun callEnd(call: Call) {
+        opened()
         log("callEnd")
     }
 
     override fun callFailed(call: Call, ioe: IOException) {
+        opened()
         logFailure("callFailed", ioe)
     }
 }
@@ -208,11 +227,17 @@ private class LlmNetworkEventListener(
 private object SharedHttpClient {
     val instance: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            // Increase the connection timeout to handle slow networks better.
-            .connectTimeout(60, TimeUnit.SECONDS)
-            // Set long read/write timeouts for streaming responses.
+            .connectTimeout(LlmNetwork.CONNECT_SECONDS, TimeUnit.SECONDS)
+            // A reply that is not streamed may take long to come, without a sign of life before it.
             .readTimeout(1000, TimeUnit.SECONDS)
             .writeTimeout(1000, TimeUnit.SECONDS)
+            // A lost network says nothing: without these a request waits on a connection long gone,
+            // and the next one is sent over it again.
+            .pingInterval(LlmNetwork.PING_SECONDS, TimeUnit.SECONDS)
+            .addInterceptor { chain ->
+                val streamed = chain.request().tag(LlmAttempt::class.java)?.stream == true
+                (if (streamed) chain.withReadTimeout(LlmNetwork.SILENCE_SECONDS.toInt(), TimeUnit.SECONDS) else chain).proceed(chain.request())
+            }
             .eventListenerFactory(LlmNetworkEventListenerFactory)
             // Use a connection pool to reuse connections, improving latency and reducing resource usage.
             // Increased idle connections to 10 from the default of 5.

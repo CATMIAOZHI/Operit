@@ -35,8 +35,8 @@ object OrbitTaskRunner {
     private const val BUSY_RETRY_MS = 60_000L
     /** How soon a run put off for used-up allowances looks again (the user may raise one). */
     private const val QUOTA_RETRY_MS = 30 * 60_000L
-    /** How long a due task waits in one go for Orbit's chat to be quiet. */
-    private const val WAKE_IDLE_WAIT_MS = 60_000L
+    /** How long a due task waits here for a chat that just got busy; after that it goes once the reply there ends. */
+    private const val WAKE_IDLE_WAIT_MS = 5_000L
     /** How long a task woken in Orbit's chat may wait for the chat to be free; the turn itself is the chat's. */
     private const val WAKE_TIMEOUT_MINUTES = 8
     /** How long handing over waiting reports may take after a run. */
@@ -331,6 +331,7 @@ object OrbitTaskRunner {
         // Woken in the chat, Orbit's own turn needs no long lane; the limit only bounds the wait.
         val timeoutMinutes = if (task.useSubagent) OrbitTaskRepository.timeoutMinutes(task) else WAKE_TIMEOUT_MINUTES
         var deferred = false
+        var waitsForReply = false
         // A stale model turn must never submit through a successor's execution token.
         val chatId = "orbit-task-" + UUID.nameUUIDFromBytes("${token.id}:${token.generation}".toByteArray())
         val job = currentCoroutineContext().job
@@ -488,13 +489,20 @@ object OrbitTaskRunner {
                     complete(context, state, task.lastObservation, "", "", OrbitRunEntity.UNCHANGED)
                 } else if (!task.useSubagent) {
                     val left = timeoutMinutes * 60_000L - (SystemClock.elapsedRealtime() - runStart)
-                    if (wakeOrbit(context, orbit, state, task, checkpoint, left) == OrbitWake.Told.BUSY) {
-                        // The user is talking with Orbit; it hears about the task once the chat is quiet.
-                        val retryAt = System.currentTimeMillis() + BUSY_RETRY_MS
-                        OrbitTaskScheduler.markBusyRetry(token.eventId, retryAt)
+                    val chat = chatToWake(context, orbit, task)
+                    // The user is talking with Orbit; it hears about the task once the chat is quiet.
+                    val waits = OrbitWake.lookAgainWhenQuiet(context, chat)
+                    waitsForReply = waits
+                    if (waits || wakeOrbit(context, orbit, state, task, checkpoint, chat, left) == OrbitWake.Told.BUSY) {
+                        // The end of the reply brings it forward; the retry is for when that is never seen.
+                        val retryAt = System.currentTimeMillis() + if (waits) 2 * BUSY_RETRY_MS else BUSY_RETRY_MS
+                        OrbitTaskScheduler.markBusyRetry(token.eventId, retryAt, chat)
                         dao.defer(token, retryAt, boot,
                             System.currentTimeMillis(), SystemClock.elapsedRealtime())
                         deferred = true
+                        // The wait may have ended just before the task was put back, and missed it.
+                        if (!OrbitWake.lookAgainWhenQuiet(context, chat) && waits)
+                            dao.setEventDue(token.eventId, System.currentTimeMillis())
                     }
                 } else {
                     val db = AppDatabase.getDatabase(context)
@@ -593,8 +601,9 @@ object OrbitTaskRunner {
                 setActive(chatId, null, state)
             }
         }
-        // Put off for a busy chat: end now so the retry is scheduled on time; reports wait for it.
-        !deferred
+        // Put off: end now so the retry is scheduled on time. One that only waits for a reply to end took
+        // no time, so the lane goes on to the other due tasks instead of being woken for each of them.
+        !deferred || waitsForReply
     }
 
     internal suspend fun readUrl(url: String): String = withContext(Dispatchers.IO) {
@@ -796,20 +805,21 @@ object OrbitTaskRunner {
         ToolResult(OrbitReviewReader.TOOL, false, StringResultData(""), error = e.message ?: e.toString())
     }
 
+    /** The chat [task] wakes Orbit in: its own, or the main chat once that side chat is gone. */
+    private suspend fun chatToWake(context: Context, orbit: OrbitProfile, task: OrbitTaskEntity): String =
+        // A side chat whose history was deleted in the chat history settings is still listed; its
+        // task wakes in the main chat, like its results.
+        task.chatId.takeIf { it in orbit.talkChatIds && (it == orbit.chatId ||
+            withContext(Dispatchers.IO) { AppDatabase.getDatabase(context).chatDao().getChatById(it) != null }) } ?: orbit.chatId
+
     /**
-     * The default for a due task: Orbit is woken in the chat the task belongs to with a hidden
+     * The default for a due task: Orbit is woken in [chatId], the chat the task belongs to, with a hidden
      * notice and handles it there itself, with the whole conversation in mind. The run is done once
      * that chat turn finishes; taking the notice alone leaves recoverable work. A busy chat sends nothing and is
      * reported as [OrbitWake.Told.BUSY], so the caller can try again later.
      */
     private suspend fun wakeOrbit(context: Context, orbit: com.ai.assistance.operit.data.preferences.OrbitProfile,
-        state: ActiveRun, task: OrbitTaskEntity, run: OrbitRunEntity, leftMs: Long): OrbitWake.Told {
-        // A side chat whose history was deleted in the chat history settings is still listed; its
-        // task wakes in the main chat, like its results.
-        val chatId = task.chatId.takeIf { it in orbit.talkChatIds && (it == orbit.chatId ||
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                AppDatabase.getDatabase(context).chatDao().getChatById(it) != null
-            }) } ?: orbit.chatId
+        state: ActiveRun, task: OrbitTaskEntity, run: OrbitRunEntity, chatId: String, leftMs: Long): OrbitWake.Told {
         val english = com.ai.assistance.operit.util.LocaleUtils.usesEnglishPrompt(context)
         val checkIn = task.kind in setOf("DAILY", "ONCE")
         // Orbit wakes inside the conversation, so an excerpt of it would only repeat what it sees.

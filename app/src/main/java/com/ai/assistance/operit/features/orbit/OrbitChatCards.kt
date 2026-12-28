@@ -37,6 +37,9 @@ internal object OrbitChatCards {
     fun task(id: String, title: String): JSONObject =
         JSONObject().put("kind", TASK).put("task_id", id).put("title", title)
 
+    /** Whether [content] holds a card that is one small row, for a task or an approval. A title cannot fake it: quotes inside a value are escaped. */
+    fun isSmall(content: String): Boolean = content.contains("\"kind\":\"$TASK\"") || content.contains("\"kind\":\"$APPROVAL\"")
+
     fun backgroundTask(id: String, title: String, inTurn: Boolean = false) = com.ai.assistance.operit.data.model.ChatMessage(
         sender = if (inTurn) WAKE_TASK_CARD else BACKGROUND_TASK_CARDS,
         content = task(id, title).toString(),
@@ -55,6 +58,10 @@ internal object OrbitChatCards {
     const val DATA_EXPORT = "data_export"
     /** Links the user's WeChat: the QR scan opens right from the card. */
     const val WEIXIN_LOGIN = "weixin_login"
+    /** Mails Orbit shows the user; a tap opens one on the mail page. */
+    const val MAIL = "mail"
+    /** A mail Orbit wrote, for the user to go on with and send on the mail page. */
+    const val MAIL_DRAFT = "mail_draft"
     /** Opens a settings page from the chat: the WeChat link, role cards, model settings, tool access, models, notifications. */
     const val OPEN_PAGE = "open_page"
     const val PAGE_WEIXIN = "weixin"
@@ -113,6 +120,9 @@ internal object OrbitChatCards {
                 (accountProviders[o?.optString("provider")]?.let(::accountLabel).orEmpty())
             SPEECH_SETTINGS -> (if (english) "Voice settings card" else "语音设置卡片") to ""
             WEIXIN_LOGIN -> (if (english) "WeChat link card" else "连接微信卡片") to ""
+            MAIL -> (if (english) "Mail card" else "邮件卡片") to
+                o?.optJSONArray("mails")?.optJSONObject(0)?.optString("subject").orEmpty().replace(Regex("[\\r\\n\\[\\]<>]"), " ").trim().take(60)
+            MAIL_DRAFT -> (if (english) "Mail draft card" else "邮件草稿卡片") to field("subject")
             DATA_EXPORT -> (if (english) "Data export card" else "数据导出卡片") to ""
             OPEN_PAGE -> (if (english) "Settings card" else "设置卡片") to when (o?.optString("page")) {
                 PAGE_WEIXIN -> if (english) "WeChat" else "微信"
@@ -276,6 +286,24 @@ internal object OrbitChatCards {
     fun dataExport(orbitId: String): JSONObject = JSONObject()
         .put("kind", DATA_EXPORT)
         .put("orbit_id", orbitId)
+
+    /** [mails] of the mailbox [box]: who wrote them, what about and when. */
+    fun mails(orbitId: String, box: String, mails: List<OrbitMailItem>): JSONObject = JSONObject()
+        .put("kind", MAIL)
+        .put("orbit_id", orbitId)
+        .put("box", box)
+        .put("mails", JSONArray().apply {
+            mails.forEach {
+                put(JSONObject().put("id", it.id).put("from", it.from.take(200)).put("subject", it.subject.take(200)).put("date", it.date))
+            }
+        })
+
+    fun mailDraft(orbitId: String, draft: OrbitMailOutbox.Entry): JSONObject = JSONObject()
+        .put("kind", MAIL_DRAFT)
+        .put("orbit_id", orbitId)
+        .put("draft_id", draft.id)
+        .put("to", draft.to.take(200))
+        .put("subject", draft.subject.take(200))
 
     /** Nothing secret: the code is worked out on the phone once the user passes the check. */
     fun totpCode(orbitId: String, credentialId: String, site: String): JSONObject = JSONObject()

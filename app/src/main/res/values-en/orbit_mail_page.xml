@@ -1,0 +1,257 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mail page: lists, reading, writing, reminders. -->
+<resources>
+    <string name="orbit_shortcut_mail">Mail</string>
+    <string name="orbit_mail_title">Mail</string>
+
+    <!-- Getting started -->
+    <string name="orbit_mail_connect_title">No mailbox connected yet</string>
+    <string name="orbit_mail_connect_text">Connect Gmail, Outlook, QQ, 163, iCloud or another mailbox to read and send mail here.</string>
+    <string name="orbit_mail_connect">Connect a mailbox</string>
+    <string name="orbit_mail_box_gone">This mailbox was disconnected</string>
+    <string name="orbit_mail_retry">Try again</string>
+    <string name="orbit_mail_sign_in">Sign in</string>
+    <string name="orbit_mail_add_box">Manage and add mailboxes</string>
+
+    <!-- The list -->
+    <string name="orbit_mail_all_boxes">All mailboxes</string>
+    <string name="orbit_mail_one_box">One mailbox</string>
+    <string name="orbit_mail_without_folder">No such folder in %1$s</string>
+    <string name="orbit_mail_choose_folder">Choose mailbox and folder</string>
+    <string name="orbit_mail_folder_inbox">Inbox</string>
+    <string name="orbit_mail_folder_sent">Sent</string>
+    <string name="orbit_mail_folder_drafts">Drafts in the mailbox</string>
+    <string name="orbit_mail_folder_archive">Archive</string>
+    <string name="orbit_mail_folder_trash">Trash</string>
+    <string name="orbit_mail_folder_spam">Spam</string>
+    <string name="orbit_mail_folder_all">All mail</string>
+    <string name="orbit_mail_search">Search mail</string>
+    <string name="orbit_mail_search_hint">Subject, sender or text</string>
+    <string name="orbit_mail_search_close">Close search</string>
+    <string name="orbit_mail_more">More</string>
+    <string name="orbit_mail_refresh">Refresh</string>
+    <string name="orbit_mail_read_all">Mark all listed as read</string>
+    <string name="orbit_mail_filter_all">All</string>
+    <string name="orbit_mail_filter_unread">Unread</string>
+    <string name="orbit_mail_filter_files">With files</string>
+    <string name="orbit_mail_older">Look further back</string>
+    <string name="orbit_mail_none">No mail here</string>
+    <string name="orbit_mail_none_unread">None of the listed mail is unread</string>
+    <string name="orbit_mail_none_files">None of the listed mail has files</string>
+    <string name="orbit_mail_found_none">No mail found</string>
+    <string name="orbit_mail_no_subject">(no subject)</string>
+    <string name="orbit_mail_to_name">To %1$s</string>
+    <string name="orbit_mail_yesterday">Yesterday</string>
+    <string name="orbit_mail_has_files">Has files</string>
+    <string name="orbit_mail_state_unread">Unread</string>
+    <string name="orbit_mail_state_picked">Selected</string>
+    <string name="orbit_mail_open">Open mail</string>
+    <string name="orbit_mail_pick">Select</string>
+    <string name="orbit_mail_pick_end">Cancel selection</string>
+    <plurals name="orbit_mail_picked">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+
+    <!-- Changing -->
+    <string name="orbit_mail_mark_read">Mark as read</string>
+    <string name="orbit_mail_mark_unread">Mark as unread</string>
+    <string name="orbit_mail_archive">Archive</string>
+    <string name="orbit_mail_trash">Move to trash</string>
+    <string name="orbit_mail_to_inbox">Move to inbox</string>
+    <string name="orbit_mail_undo">Undo</string>
+    <plurals name="orbit_mail_moved_trash">
+        <item quantity="one">%1$d mail moved to trash</item>
+        <item quantity="other">%1$d mails moved to trash</item>
+    </plurals>
+    <plurals name="orbit_mail_moved_archive">
+        <item quantity="one">%1$d mail archived</item>
+        <item quantity="other">%1$d mails archived</item>
+    </plurals>
+    <plurals name="orbit_mail_moved_inbox">
+        <item quantity="one">%1$d mail moved to inbox</item>
+        <item quantity="other">%1$d mails moved to inbox</item>
+    </plurals>
+    <string name="orbit_mail_failed">%1$s: %2$s</string>
+    <string name="orbit_mail_fail_mark">Could not change the read state</string>
+    <string name="orbit_mail_fail_trash">Could not move to trash</string>
+    <string name="orbit_mail_fail_archive">Could not archive</string>
+    <string name="orbit_mail_fail_move">Could not move the mail</string>
+    <string name="orbit_mail_fail_file">Could not download the file</string>
+
+    <!-- What went wrong -->
+    <string name="orbit_mail_err_sign_in">The sign-in has expired. Sign in to this mailbox again</string>
+    <string name="orbit_mail_err_gone">This mail is no longer there; it may have been moved or deleted</string>
+    <string name="orbit_mail_err_busy">The mail service is busy. Try again in a while</string>
+    <string name="orbit_mail_err_proxy">The proxy is not ready, so the mailbox cannot be reached</string>
+    <string name="orbit_mail_err_network">No connection. Check the network and try again</string>
+    <string name="orbit_mail_err_folder">This mailbox has no such folder</string>
+    <string name="orbit_mail_err_other">The mailbox did not answer as expected. Try again later</string>
+
+    <!-- Reading -->
+    <string name="orbit_mail_details">Show details</string>
+    <string name="orbit_mail_details_hide">Hide details</string>
+    <string name="orbit_mail_field">%1$s: %2$s</string>
+    <string name="orbit_mail_field_from">From</string>
+    <string name="orbit_mail_field_to">To</string>
+    <string name="orbit_mail_field_cc">Cc</string>
+    <string name="orbit_mail_field_bcc">Bcc</string>
+    <string name="orbit_mail_field_reply_to">Reply to</string>
+    <string name="orbit_mail_field_date">Date</string>
+    <string name="orbit_mail_field_box">Mailbox</string>
+    <string name="orbit_mail_field_subject">Subject</string>
+    <string name="orbit_mail_quote_fold">Show quoted text</string>
+    <string name="orbit_mail_pictures_hidden">Web pictures are not loaded. Loading them can tell the sender you read this mail.</string>
+    <string name="orbit_mail_pictures_show">Show pictures</string>
+    <string name="orbit_mail_truncated">This mail is too long; the rest is not shown.</string>
+    <string name="orbit_mail_no_text">This mail has no text</string>
+    <string name="orbit_mail_read_on">Read on</string>
+    <string name="orbit_mail_colors_own">Use original colors</string>
+    <string name="orbit_mail_colors_dark">Use dark colors</string>
+    <string name="orbit_mail_files">Files (%1$d)</string>
+    <string name="orbit_mail_file_save">Save to phone</string>
+    <string name="orbit_mail_file_saved">File saved</string>
+    <string name="orbit_mail_copy">Copy</string>
+    <string name="orbit_mail_copied">Copied</string>
+    <string name="orbit_mail_link_title">Open this website?</string>
+    <string name="orbit_mail_link_masked">Careful: the mail says %1$s, but this opens %2$s.</string>
+    <string name="orbit_mail_link_open">Open</string>
+    <string name="orbit_mail_link_call">Call this number?</string>
+    <string name="orbit_mail_link_dial">Dial</string>
+    <string name="orbit_mail_reply">Reply</string>
+    <string name="orbit_mail_reply_all">Reply all</string>
+    <string name="orbit_mail_forward">Forward</string>
+    <string name="orbit_mail_draft_go_on">Continue writing</string>
+    <string name="orbit_mail_to_orbit">Hand to %1$s</string>
+    <string name="orbit_mail_to_orbit_draft">Look at this mail in the mailbox %1$s: sent by %2$s on %3$s, mail id %4$s. Please </string>
+
+    <!-- The model's help -->
+    <string name="orbit_mail_ai_summary">Summarize</string>
+    <string name="orbit_mail_ai_translate">Translate</string>
+    <string name="orbit_mail_ai_reply">Write a reply</string>
+    <string name="orbit_mail_ai_question">Ask</string>
+    <string name="orbit_mail_ai_reply_hint">What should it say? Optional</string>
+    <string name="orbit_mail_ai_question_hint">What do you want to know?</string>
+    <string name="orbit_mail_ai_go">Start</string>
+    <string name="orbit_mail_ai_working">Reading this mail…</string>
+    <string name="orbit_mail_ai_stop">Stop</string>
+    <string name="orbit_mail_ai_failed">That did not work. Check the model and the network</string>
+    <string name="orbit_mail_ai_note">Written by AI; it may be wrong</string>
+    <string name="orbit_mail_ai_use">Use as reply</string>
+
+    <!-- Writing -->
+    <string name="orbit_mail_write">Write mail</string>
+    <string name="orbit_mail_body">Write something</string>
+    <string name="orbit_mail_copies">Cc/Bcc</string>
+    <string name="orbit_mail_from_choose">Choose a mailbox to send from</string>
+    <string name="orbit_mail_alias">Alias</string>
+    <string name="orbit_mail_aliases">Manage aliases</string>
+    <string name="orbit_mail_aliases_title">Outlook aliases</string>
+    <string name="orbit_mail_aliases_text">Enter an alias you already set up in Outlook for %1$s to choose it as the sender when you write.\n\nThe first time, send one to another mailbox of yours and check which sender it shows.</string>
+    <string name="orbit_mail_aliases_close">Close</string>
+    <string name="orbit_mail_alias_address">Alias address</string>
+    <string name="orbit_mail_alias_add">Add and use</string>
+    <string name="orbit_mail_alias_remove">Remove alias %1$s</string>
+    <string name="orbit_mail_alias_bad">This address is not valid</string>
+    <string name="orbit_mail_alias_known">This address is already here</string>
+    <string name="orbit_mail_alias_not_saved">Could not save it. Try again</string>
+    <string name="orbit_mail_send">Send</string>
+    <string name="orbit_mail_send_anyway">Send anyway</string>
+    <string name="orbit_mail_send_failed">Could not put it in the outbox. Try again</string>
+    <string name="orbit_mail_no_subject_title">Send without a subject?</string>
+    <string name="orbit_mail_no_recipient">Add a recipient first</string>
+    <string name="orbit_mail_no_recipient_yet">No recipient yet</string>
+    <string name="orbit_mail_bad_address">An address is not right. Separate several with commas.</string>
+    <string name="orbit_mail_many_recipients">One mail can go to at most %1$d people</string>
+    <string name="orbit_mail_quote_with">Original included</string>
+    <string name="orbit_mail_quote_remove">Remove</string>
+    <string name="orbit_mail_file_add">Add files</string>
+    <string name="orbit_mail_file_remove">Remove file %1$s</string>
+    <string name="orbit_mail_file_unreadable">A file could not be read and was not added</string>
+    <string name="orbit_mail_file_not_fetched">Not downloaded</string>
+    <string name="orbit_mail_files_too_large">Files can be at most %1$s together</string>
+    <string name="orbit_mail_files_wait">The files are not ready yet. Wait a moment or remove them</string>
+
+    <!-- Drafts and the outbox -->
+    <string name="orbit_mail_drafts">Drafts and outbox</string>
+    <string name="orbit_mail_drafts_note">Drafts here are kept on this phone only.</string>
+    <string name="orbit_mail_drafts_none">No drafts and nothing waiting to be sent</string>
+    <string name="orbit_mail_draft_kept">Saved as a draft</string>
+    <string name="orbit_mail_draft_not_kept">The draft could not be saved. Delete some old drafts or free up space first</string>
+    <string name="orbit_mail_drafts_manage">Manage drafts</string>
+    <string name="orbit_mail_draft_gone">This draft is no longer there</string>
+    <string name="orbit_mail_draft_delete">Delete draft</string>
+    <string name="orbit_mail_delete_title">Delete this draft?</string>
+    <string name="orbit_mail_delete_text">Its text and files are deleted for good.</string>
+    <string name="orbit_mail_state_draft">Draft</string>
+    <string name="orbit_mail_state_waiting">Waiting to be sent; open it to take it back</string>
+    <string name="orbit_mail_state_failed">Not sent</string>
+    <string name="orbit_mail_take_back">Take back</string>
+    <string name="orbit_mail_take_back_failed">Could not take it back. It may have been sent already</string>
+    <string name="orbit_mail_pill_waiting">Sending in a moment</string>
+    <string name="orbit_mail_pill_offline">Will be sent once there is a connection</string>
+    <string name="orbit_mail_pill_sending">Sending…</string>
+    <string name="orbit_mail_pill_sent">Sent</string>
+    <string name="orbit_mail_look">View</string>
+    <plurals name="orbit_mail_unsent_banner">
+        <item quantity="one">%1$d mail is not confirmed as sent</item>
+        <item quantity="other">%1$d mails are not confirmed as sent</item>
+    </plurals>
+    <string name="orbit_mail_send_unknown">The connection broke while sending, so it may or may not be out. Look in Sent before you send it again.</string>
+    <string name="orbit_mail_send_refused">The mail server refused this mail</string>
+    <string name="orbit_mail_send_no_box">The mailbox to send from was disconnected. Choose another one</string>
+    <string name="orbit_mail_send_no_file">A file is missing. Add it again</string>
+    <string name="orbit_mail_send_no_alias">The alias to send from was removed. Choose another sender</string>
+    <string name="orbit_mail_send_from_refused">Outlook does not allow sending from this address. Choose another sender, or check on Outlook on the web that the alias is set up</string>
+
+    <!-- Reminders -->
+    <string name="orbit_mail_reminders">New mail reminders</string>
+    <string name="orbit_mail_reminders_text">Checks the inboxes about every 15 minutes; a sleeping phone may take longer. No reminders for Promotions, Social and Forums in Gmail, or for Other in Outlook.</string>
+    <string name="orbit_mail_offer_title">Get a reminder for new mail?</string>
+    <string name="orbit_mail_offer_yes">Remind me</string>
+    <string name="orbit_mail_offer_no">No thanks</string>
+    <string name="orbit_mail_notifications_off">The phone does not allow notifications, so reminders cannot show</string>
+    <string name="orbit_mail_notifications_open">Allow</string>
+    <string name="orbit_mail_channel">New mail</string>
+    <plurals name="orbit_mail_new_count">
+        <item quantity="one">%1$d new mail</item>
+        <item quantity="other">%1$d new mails</item>
+    </plurals>
+    <string name="orbit_mail_new_hidden">Open Orbit to see it</string>
+    <string name="orbit_mail_unsent_title">A mail was not sent</string>
+    <string name="orbit_mail_unknown_title">A mail may not have been sent</string>
+    <string name="orbit_mail_unsent_hidden">Open Orbit to see it</string>
+
+    <!-- Settings -->
+    <string name="orbit_mail_settings">Mail settings</string>
+    <string name="orbit_mail_settings_write">Writing</string>
+    <string name="orbit_mail_settings_write_note">Mail %1$s writes for you uses this sender and signature too.</string>
+    <string name="orbit_mail_settings_read">Reading</string>
+    <string name="orbit_mail_settings_remind">Reminders</string>
+    <string name="orbit_mail_settings_boxes">Mailboxes</string>
+    <string name="orbit_mail_sender">Default sender</string>
+    <string name="orbit_mail_sender_auto">Automatic</string>
+    <string name="orbit_mail_sender_text">Used for new mail. Written inside one mailbox, mail comes from that one.</string>
+    <string name="orbit_mail_signature">Signature</string>
+    <string name="orbit_mail_signature_none">Not set</string>
+    <string name="orbit_mail_signature_text">Goes under mail sent from %1$s. Leave it empty for none.</string>
+    <string name="orbit_mail_signature_remove">No signature on this mail</string>
+    <string name="orbit_mail_undo_time">Time to take back</string>
+    <string name="orbit_mail_undo_time_text">A mail can be taken back for %1$d seconds after Send</string>
+    <string name="orbit_mail_undo_seconds">%1$d seconds</string>
+    <string name="orbit_mail_marks_read">Mark as read when opened</string>
+    <string name="orbit_mail_loads_pictures">Show web pictures automatically</string>
+    <string name="orbit_mail_loads_pictures_text">Senders may then learn that you read their mail. Pictures in junk mail never show by themselves.</string>
+
+    <!-- In the chat with Orbit -->
+    <string name="orbit_mail_card_draft_to">Draft · to %1$s</string>
+    <string name="orbit_mail_card_draft_gone">Already sent or deleted</string>
+    <string name="orbit_mail_take_over">Edit and send it myself</string>
+    <string name="orbit_mail_take_over_failed">Could not make a draft of it. Try again</string>
+    <string name="orbit_mail_take_over_later">Could not tell whether the draft was kept. It is looked after the next time you open Orbit</string>
+    <string name="orbit_approval_state_taken">Left to you</string>
+    <string name="orbit_mail_card_sent">Sent to %1$s</string>
+    <string name="orbit_mail_card_failed">Not sent: %1$s\nThe mail is in Drafts and outbox on the mail page, to change and send again.</string>
+    <string name="orbit_mail_card_unknown">%1$s\nThe mail is in Drafts and outbox on the mail page.</string>
+    <string name="orbit_mail_card_not_sent">Not sent: %1$s</string>
+</resources>

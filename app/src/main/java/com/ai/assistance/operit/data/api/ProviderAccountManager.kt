@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.ai.assistance.operit.data.model.ApiProviderType
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import com.ai.assistance.operit.ui.features.codex.CodexOAuthLoopbackCallbackServer
 import com.ai.assistance.operit.util.AppLogger
 import java.io.IOException
@@ -185,7 +186,7 @@ class ProviderAccountManager private constructor(context: Context, val provider:
             }
         }
     }
-    private val client = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()
+    private val client = OrbitNet.builder(OrbitNet.Feature.MODEL).callTimeout(30, TimeUnit.SECONDS).build()
 
     private fun readPool(): Pool {
         return try { readStoredPool() } catch (_: SecurityException) {

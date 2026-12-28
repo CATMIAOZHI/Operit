@@ -213,8 +213,8 @@ android {
         targetSdk = 34
         // Every stable release increments versionCode by one, including a baseline update.
         // Stable and dev must agree; see docs/agent/dev-to-main-promotion.md.
-        versionCode = 100229
-        versionName = "1.12.2-ry.49"
+        versionCode = 100230
+        versionName = "1.12.2-ry.50"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -414,7 +414,8 @@ if (readmeShots == null) {
         }
     }
     tasks.withType<Test>().configureEach {
-        javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
+        // The engine's own classes are built for Java 25.
+        javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(if (browserBuild) 25 else 21)) })
         systemProperty("roborazzi.test.record", "true")
         systemProperty("orbit.readme.shots", readmeShots)
         // Always drawn again, even when nothing in the code changed.

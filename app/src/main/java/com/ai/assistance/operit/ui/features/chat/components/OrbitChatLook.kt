@@ -90,6 +90,9 @@ data class OrbitCardSlot(
     val loadedFrom: Long = Long.MIN_VALUE,
     val loadedUntil: Long = Long.MAX_VALUE,
 )
+/** Whether [LocalOrbitChatFooter] draws any card in a place. */
+val LocalOrbitChatCardsAt = compositionLocalOf<((slot: OrbitCardSlot) -> Boolean)?> { null }
+
 /** Drawn after everything else in an Orbit chat while Orbit is not replying: the app's update card. */
 val LocalOrbitChatEnd = compositionLocalOf<(@Composable (bubbleColor: androidx.compose.ui.graphics.Color) -> Unit)?> { null }
 
@@ -178,19 +181,51 @@ fun OrbitNoteLift(modifier: Modifier = Modifier, content: @Composable () -> Unit
 const val ORBIT_CHAT_TIME_GAP_MS = 5 * 60 * 1000L
 
 /**
- * The rows that start a message coming [ORBIT_CHAT_TIME_GAP_MS] or more after the message shown
- * before it (or the first one), with that message's time. Rows are in order; rows of one message
+ * A card Orbit posts on its own (a task it changed in the background) is no part of the talk above
+ * it, so it shows its time after a much shorter pause and never seems sent with those messages.
+ */
+const val ORBIT_OWN_CARD_TIME_GAP_MS = 60 * 1000L
+
+/** How a card starts in a shown message; see [ORBIT_CARD_FENCE]. */
+internal const val ORBIT_CARD_OPENING = "```$ORBIT_CARD_FENCE\n"
+
+/** When the first thing this message shows was sent: its words, or its cards when it has no words. */
+internal val ChatMessage.orbitShownFrom: Long
+    get() {
+        if (orbitCardsAt <= 0L) return timestamp
+        // A long reply shared in parts can leave blank lines before the cards.
+        val first = content.indexOfFirst { !it.isWhitespace() }
+        return if (first >= 0 && content.startsWith(ORBIT_CARD_OPENING, first)) orbitCardsAt else timestamp
+    }
+
+/** When the last thing this message shows was sent; the next time line counts from here. */
+internal val ChatMessage.orbitShownUntil: Long
+    get() = if (orbitCardsAt > 0L && content.contains(ORBIT_CARD_OPENING)) orbitCardsAt else timestamp
+
+/** Whether a time line goes above this message, when what shows before it was sent at [previous] (null: nothing does). */
+internal fun ChatMessage.startsOrbitTime(previous: Long?): Boolean {
+    if (previous == null) return true
+    val pause = orbitShownFrom - previous
+    // A card that came in while a reply was being written can be older than that reply's own cards,
+    // which show above it: then too it says when it was sent.
+    return if (isOrbitBackgroundCard) kotlin.math.abs(pause) >= ORBIT_OWN_CARD_TIME_GAP_MS
+    else pause >= ORBIT_CHAT_TIME_GAP_MS
+}
+
+/**
+ * The rows that start a message coming after a pause (see [startsOrbitTime]; or the first one),
+ * with that message's time. Rows are in order, null for a row without a message; rows of one message
  * sit together, so the first row of each message is where its time would go.
  */
-fun orbitChatTimeRows(rowMessages: List<Pair<String, Long?>>): Map<String, Long> {
+internal fun orbitChatTimeRows(rowMessages: List<Pair<String, ChatMessage?>>): Map<String, Long> {
     val out = HashMap<String, Long>()
     var previous: Long? = null
     var lastMessageTime: Long? = null
-    rowMessages.forEach { (key, time) ->
-        if (time == null || time == lastMessageTime) return@forEach
-        if (previous == null || time - previous!! >= ORBIT_CHAT_TIME_GAP_MS) out[key] = time
-        previous = time
-        lastMessageTime = time
+    rowMessages.forEach { (key, message) ->
+        if (message == null || message.timestamp == lastMessageTime) return@forEach
+        if (message.startsOrbitTime(previous)) out[key] = message.orbitShownFrom
+        previous = message.orbitShownUntil
+        lastMessageTime = message.timestamp
     }
     return out
 }
@@ -648,6 +683,19 @@ fun OrbitSelectRangePill(onClick: () -> Unit, compact: Boolean = false) {
 /** The widest an Orbit bubble of words (the user's or Orbit's) gets, as a share of the row. */
 const val ORBIT_BUBBLE_SHARE = 0.9f
 
+/** What an Orbit bubble or card leaves free above and below itself; two of these are the gap between messages. */
+val ORBIT_BUBBLE_EDGE = 2.dp
+
+/** What is added to that gap where the talk passes from the user to Orbit or back. */
+val ORBIT_TURN_GAP = 8.dp
+
+/**
+ * Whether [next], shown right after [previous], is said by the other side, so it sits further away. A time line
+ * between the two already keeps them apart. [cardsBetween]: cards, which are Orbit's, sit after [previous].
+ */
+internal fun orbitTurnPasses(previous: ChatMessage, next: ChatMessage, cardsBetween: Boolean = false): Boolean =
+    (next.sender == "user") != (previous.sender == "user" && !cardsBetween) && !next.startsOrbitTime(previous.orbitShownUntil)
+
 /** The widest the empty side next to a picked message or bubble is used for its mark. */
 val ORBIT_PICK_SIDE = 76.dp
 
@@ -894,11 +942,13 @@ object OrbitSpeech {
         "orbit_vault", "orbit_file", "orbit_request_approval", "orbit_permission_card", "orbit_packages",
         "orbit_models", "orbit_components", "orbit_settings", "orbit_skills", "orbit_voice",
         "orbit_channel", "orbit_soul", "orbit_mcp", "orbit_task", "orbit_connectors", "orbit_proxy",
+        // Reserved names: no package or MCP server can take them, written exactly like this.
+        "orbit_gmail:mail", "orbit_outlook:mail", "orbit_imap:mail",
     )
     // A tool result's opening tag is read once, up to its first `>`: a card tool's name, then a
     // success; or, for a sending tool stopped for the user's OK, an error carrying the approval card.
     private val toolResultOpening = Regex("^<tool_result[A-Za-z0-9_]*\\s", RegexOption.IGNORE_CASE)
-    private val cardToolName = Regex("\\bname=\"(?:${CARD_TOOLS.joinToString("|")})\"", RegexOption.IGNORE_CASE)
+    private val cardToolName = Regex("\\bname=\"(?:${CARD_TOOLS.joinToString("|")})\"")
     private val successStatus = Regex("\\bstatus=\"success\"", RegexOption.IGNORE_CASE)
     private val errorStatus = Regex("\\bstatus=\"error\"", RegexOption.IGNORE_CASE)
     private val placeholder = Regex("\uE000(\\d+)\uE001")
@@ -1484,16 +1534,19 @@ object OrbitSpeech {
     internal fun windowHistory(
         messages: List<ChatMessage>, busy: Boolean = false, splitSteps: Boolean = true,
         earlierCards: List<OrbitToolCard> = emptyList(), lastReplyOutside: Boolean = false,
+        nextTurnAt: Long? = null,
         onTurnCards: ((Long, List<OrbitToolCard>) -> Unit)? = null,
     ): List<ChatMessage> {
         val out = ArrayList<ChatMessage>(messages.size)
         val pending = earlierCards.associateByTo(linkedMapOf()) { it.key }
         var lastAi = -1
-        fun flush() {
+        fun flush(nextTurn: Long?) {
             if (lastAi >= 0 && pending.isNotEmpty()) {
                 val row = out[lastAi]
                 val cards = pending.values.toList()
-                out[lastAi] = row.copy(content = (row.content + cards.fences()).trim())
+                val after = (lastAi + 1 until out.size).firstOrNull { !out[it].isOrbitBackgroundCard && !hidden(out[it]) }
+                out[lastAi] = row.copy(content = (row.content + cards.fences()).trim(),
+                    orbitCardsAt = cardsSentAt(row, after?.let { out[it].timestamp } ?: nextTurn))
                 onTurnCards?.invoke(row.timestamp, cards)
             }
             pending.clear()
@@ -1511,7 +1564,7 @@ object OrbitSpeech {
                 continue
             }
             if (message.startsOrbitTurn()) {
-                flush()
+                flush(message.timestamp)
                 lastAi = -1
             }
             if (message.sender != "ai" || message.displayMode.isCollaborationEvent ||
@@ -1524,8 +1577,19 @@ object OrbitSpeech {
             lastAi = out.size
             out += message.copy(content = speech, contentStream = null)
         }
-        if (!busy && !lastReplyOutside) flush()
+        if (!busy && !lastReplyOutside) flush(nextTurnAt)
         return out
+    }
+
+    /**
+     * When the cards under [row] were sent, if that needs its own time line; else 0. A reply has the
+     * time it was started, but its cards come once it is done, which can be much later. A time past the
+     * next message at [nextAt] (an old reply written again) would put the chat out of order.
+     */
+    private fun cardsSentAt(row: ChatMessage, nextAt: Long?): Long {
+        val done = row.completedAt
+        if (done <= row.timestamp || (nextAt != null && done > nextAt)) return 0L
+        return if (row.content.isBlank() || done - row.timestamp >= ORBIT_CHAT_TIME_GAP_MS) done else 0L
     }
 
     private val cardBlock = Regex("\\n*```$ORBIT_CARD_FENCE\\n([^\\n]*)\\n```\\n*")
@@ -1841,12 +1905,16 @@ private fun closesMessage(): Boolean =
 
 @Composable
 private fun ReactionBadge(reaction: String, label: String, alignment: Alignment, start: androidx.compose.ui.unit.Dp = 0.dp, end: androidx.compose.ui.unit.Dp = 0.dp) {
-    // Lifted 10dp to overlap the bubble's lower corner, without leaving that gap below.
+    // Lifted to overlap the bubble's lower corner by 6dp, without leaving that gap below. In Orbit's
+    // look the badge ends its message, so it keeps the edge a bubble keeps.
+    val look = LocalOrbitChatLook.current
+    val lifted = 6.dp + if (look) ORBIT_BUBBLE_EDGE else 4.dp
+    val below = if (look) ORBIT_BUBBLE_EDGE else 0.dp
     Box(
         Modifier.fillMaxWidth().padding(start = start, end = end).layout { measurable, constraints ->
             val placeable = measurable.measure(constraints)
-            val lift = 10.dp.roundToPx()
-            layout(placeable.width, (placeable.height - lift).coerceAtLeast(0)) { placeable.place(0, -lift) }
+            val lift = lifted.roundToPx()
+            layout(placeable.width, (placeable.height - lift + below.roundToPx()).coerceAtLeast(0)) { placeable.place(0, -lift) }
         },
         contentAlignment = alignment,
     ) {

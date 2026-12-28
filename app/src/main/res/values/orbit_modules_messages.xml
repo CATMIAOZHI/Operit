@@ -8,6 +8,7 @@
     <string name="orbit_net_direct_denied">Orbit 代理开启时不能使用%1$s：它会绕过代理直接联网。关闭代理后可用。</string>
     <string name="orbit_net_what_system_download">系统下载</string>
     <string name="orbit_net_bypass">Orbit 代理开启时，这个请求想绕过代理，已被拦下</string>
+    <string name="orbit_net_routes_changing">代理线路正在切换，请稍后再试</string>
     <string name="orbit_net_no_dns">Orbit 代理开启时不直接查询域名：%1$s</string>
     <string name="orbit_net_unsure">Orbit 代理开启时，这个请求无法确保走代理，已被拦下</string>
 

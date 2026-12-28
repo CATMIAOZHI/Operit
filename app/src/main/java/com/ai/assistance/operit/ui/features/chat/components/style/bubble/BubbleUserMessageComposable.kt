@@ -244,7 +244,11 @@ fun BubbleUserMessageComposable(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 0.dp, vertical = if (isHiddenPlaceholder) 0.dp else 4.dp)
+            .padding(vertical = when {
+                isHiddenPlaceholder -> 0.dp
+                orbitLook -> com.ai.assistance.operit.ui.features.chat.components.ORBIT_BUBBLE_EDGE
+                else -> 4.dp
+            })
     ) {
         // Display reply info above attachments if present
         replyInfo?.let { reply ->

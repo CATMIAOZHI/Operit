@@ -100,9 +100,30 @@ internal data class OrbitMailAccount(
     val consumer: Boolean,
     /** Signed in in a way that also asked for calendar and contacts (not Outlook's code sign-in). */
     val calendar: Boolean,
+    /** Other addresses of this mailbox the user can send from. The service names none to the app: the user adds them. */
+    val aliases: List<String> = emptyList(),
 ) {
     /** How the model names this mailbox when the same address is on both services. */
     val qualified: String get() = "${provider.id}:$email"
+
+    /** Whether [address] is this mailbox's own. */
+    fun owns(address: String): Boolean = address.equals(email, true) || aliases.any { it.equals(address, true) }
+
+    /** The one of this mailbox's own addresses that [address] names; throws with those it has. */
+    fun sender(address: String): String = (listOf(email) + aliases).firstOrNull { it.equals(address.trim(), true) }
+        ?: throw IllegalArgumentException("${address.trim()} is not an address $email can send from; it has: ${(listOf(email) + aliases).joinToString()}" +
+            if (provider == OrbitMailProvider.OUTLOOK) ". The user adds Outlook aliases on Orbit's mail page: write a mail, From, Manage aliases" else "")
+
+    /**
+     * The alias to answer a mail from, written by [from] and sent [to] these (Cc and Bcc too): the one the user
+     * wrote it from or, for mail that came in, got it at, so the main address is not given away. Null when the
+     * main address is there as well, or none of them is the user's.
+     */
+    fun aliasFor(from: List<String>, to: List<String>): String? {
+        val own = from.filter(::owns).ifEmpty { to.filter(::owns) }
+        if (own.any { it.equals(email, true) }) return null
+        return aliases.firstOrNull { alias -> own.any { it.equals(alias, true) } }
+    }
 }
 
 /** Thrown when an account has to be connected again; the message says so in plain words. */
@@ -167,7 +188,8 @@ internal object OrbitMailAccounts {
     private fun account(json: JSONObject): OrbitMailAccount? {
         val provider = OrbitMailProvider.of(json.optString("provider")) ?: return null
         return OrbitMailAccount(json.optString("id"), provider, json.optString("email"), json.optLong("added_at"),
-            json.optBoolean("needs_sign_in"), json.optBoolean("consumer"), json.optBoolean("calendar"))
+            json.optBoolean("needs_sign_in"), json.optBoolean("consumer"), json.optBoolean("calendar"),
+            json.optJSONArray("aliases")?.let { array -> (0 until array.length()).map { array.getString(it) } }.orEmpty())
     }
 
     /** Whether this Orbit has any mailbox, without decrypting anything (the store is deleted when empty). */
@@ -238,10 +260,22 @@ internal object OrbitMailAccounts {
                 .put("calendar", calendar || same?.optBoolean("calendar") == true)
                 // An Outlook token from now on is a Graph one; older entries hold one for IMAP.
                 .apply { if (provider == OrbitMailProvider.OUTLOOK) put("graph", true) }
+                .putOpt("aliases", same?.optJSONArray("aliases"))
                 .put("refresh_token", refresh).put("access_token", tokens.access)
                 .put("expires_at", System.currentTimeMillis() + tokens.expiresInSeconds * 1000)
             writeLocked(context, orbitId, if (same == null) all + entry else all.map { if (it === same) entry else it })
             checkNotNull(account(entry))
+        }
+    }
+
+    /** Adds or removes [alias] as an address mailbox [id] can send from. */
+    suspend fun setAlias(context: Context, orbitId: String, id: String, alias: String, there: Boolean) = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val all = readLocked(context, orbitId)
+            val json = all.firstOrNull { it.optString("id") == id } ?: error("That mailbox is no longer connected")
+            val others = checkNotNull(account(json)).aliases.filterNot { it.equals(alias, true) }
+            json.put("aliases", JSONArray(if (there) others + alias else others))
+            writeLocked(context, orbitId, all)
         }
     }
 
@@ -293,8 +327,8 @@ internal object OrbitMailAccounts {
 
     /**
      * The account to use: the one named by [name] (an address, or "gmail:address" / "outlook:address"
-     * when one address is on both), or the only one when [name] is blank. Throws with a message the
-     * model can act on.
+     * when one address is on both; an alias names its mailbox), or the only one when [name] is blank.
+     * Throws with a message the model can act on.
      */
     suspend fun pick(context: Context, orbitId: String, name: String?): OrbitMailAccount {
         val all = list(context, orbitId)
@@ -307,8 +341,9 @@ internal object OrbitMailAccounts {
         }
         val provider = OrbitMailProvider.entries.firstOrNull { wanted.startsWith(it.id + ":", true) }
         val address = if (provider != null) wanted.substringAfter(':').trim() else wanted
-        val found = all.filter { it.email.equals(address, true) && (provider == null || it.provider == provider) }
-        check(found.size <= 1) { "$address is connected on both services; pass account as one of: $names" }
+        val there = all.filter { provider == null || it.provider == provider }
+        val found = there.filter { it.email.equals(address, true) }.ifEmpty { there.filter { it.owns(address) } }
+        check(found.size <= 1) { "$address belongs to several connected mailboxes; pass account as one of: $names" }
         return found.firstOrNull() ?: error("No connected mailbox $wanted; connected: $names")
     }
 

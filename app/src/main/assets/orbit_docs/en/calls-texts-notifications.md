@@ -73,13 +73,15 @@ See [scheduling-and-watching.md](scheduling-and-watching.md) for location arriva
 ## Notify the user and describe delivery
 
 Task reminders and background results first return to their source chat for you to tell the user. If that chat was deleted, they return to the main chat.
-After you speak proactively, the app marks the chat unread. When the app is not open, system notifications are allowed and the “Message notifications” switch is on, the app attempts to show your messages (proactive or replies) as a notification with your picture that opens the chat.
+After you speak proactively, the app marks the chat unread. When the user is not looking at that chat, system notifications are allowed and the “Message notifications” switch is on, the app attempts to show your messages (proactive or replies) as a notification with your picture that opens the chat; this also holds while the user is on another page of Orbit, such as the browser or settings. It notifies once the whole reply is done, not for what you say midway.
 “Message notifications” is your own switch (Settings → Notifications, or `message_notifications` in `orbit_settings`), separate from the system notification permission: the permission only decides whether Orbit can post notifications, and the switch decides whether your messages also get their own notification. When it is off, messages stay in the chat only.
 A saved task, a completed task, a result in chat, a displayed notification, and the user having seen it are different states.
+Notifications of your messages that arrive while the user has the app lock on only say “New messages”, not their content; ones already in the notification shade stay as they were.
 Tool success alone does not prove the user received or read a notification.
 
-Orbit's proactive reports are at least 15 minutes apart; this interval is not adjustable in settings.
-Task wakes and result delivery both follow this interval and the daily digest (9 AM). A task wake explicitly requested with “run now” does not wait for these arrangements.
+A task the user scheduled wakes you at its time, and its result comes to you as soon as it is done. While a reply is going on in that chat, it follows once that reply ends; if the user just pressed Stop, about a minute later.
+Your own routines (proactive checks, Feed, Ideas and the like) report at least 15 minutes apart; this interval is not adjustable in settings.
+Daily digest tasks wait for 9 AM. A task explicitly requested with “run now” does not wait for these arrangements.
 Use `notify_policy=ALWAYS` for every-run reports, `CHANGES` for useful changes, and `DIGEST` for daily roundups.
 These policies do not guarantee bypassing system Do Not Disturb, notification channel settings, battery restrictions, force-stop, lost connectivity, or a powered-off phone.
 

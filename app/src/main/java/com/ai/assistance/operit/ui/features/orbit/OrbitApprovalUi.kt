@@ -1,7 +1,6 @@
 package com.ai.assistance.operit.ui.features.orbit
 
 import android.widget.Toast
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -39,19 +37,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.preferences.OrbitPreferences
 import com.ai.assistance.operit.data.preferences.OrbitProfile
 import com.ai.assistance.operit.features.orbit.OrbitApprovalActions
 import com.ai.assistance.operit.features.orbit.OrbitApprovals
+import com.ai.assistance.operit.features.orbit.OrbitMailDesk
+import com.ai.assistance.operit.features.orbit.OrbitNavigation
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -65,6 +63,7 @@ internal fun approvalIcon(a: OrbitApprovals.Approval?): String = when {
     a.kind == OrbitApprovals.PERMISSION -> if (a.state == OrbitApprovals.APPROVED) "shield-check" else "bell-off"
     a.state == OrbitApprovals.APPROVED -> "shield-check"
     a.state == OrbitApprovals.DENIED -> "shield-x"
+    a.state == OrbitApprovals.TAKEN || a.state == OrbitApprovals.TAKING -> "file-pen-line"
     OrbitApprovalActions.type(a.action) == OrbitApprovalActions.IMPORT_PACKAGES -> "package-plus"
     OrbitApprovalActions.type(a.action) == OrbitApprovalActions.TOGGLE_PACKAGES -> "package"
     OrbitApprovalActions.type(a.action) == OrbitApprovalActions.CREATE_MODEL -> "cpu"
@@ -90,6 +89,7 @@ internal fun approvalStateText(a: OrbitApprovals.Approval): String = stringResou
         else R.string.orbit_approval_state_permission_off
     a.state == OrbitApprovals.APPROVED -> R.string.orbit_approval_state_approved
     a.state == OrbitApprovals.DENIED -> R.string.orbit_approval_state_denied
+    a.state == OrbitApprovals.TAKEN || a.state == OrbitApprovals.TAKING -> R.string.orbit_approval_state_taken
     else -> R.string.orbit_approval_state_pending
 })
 
@@ -104,8 +104,9 @@ private fun rememberOrbit(orbitId: String): OrbitProfile? {
 }
 
 /**
- * An approval request in the chat: what Orbit wants to do, and approve / decline while it waits.
- * Once answered it shows the answer; the same request is in the approval list.
+ * An approval request in the chat: what Orbit wants to do and whether it was answered, as small as a task's card.
+ * A tap opens [OrbitApprovalSheet], where the whole request is read and answered; the same request is in the
+ * approval list.
  */
 @Composable
 internal fun OrbitApprovalCard(card: JSONObject) {
@@ -115,172 +116,28 @@ internal fun OrbitApprovalCard(card: JSONObject) {
     val id = card.optString("approval_id")
     if (orbitId.isBlank() || id.isBlank()) return
     val version by OrbitApprovals.version.collectAsState()
-    // Starts from the last known state, so a card scrolled back into view keeps its height;
-    // "gone" only shows once the list was really read.
+    // Starts from the last known state; "gone" only shows once the list was really read.
     val known = remember(orbitId, id) { OrbitApprovals.cached(orbitId, id) }
     val lookup by produceState<Pair<Boolean, OrbitApprovals.Approval?>>((known != null) to known, orbitId, id, version) {
         value = true to runCatching { OrbitApprovals.find(context, orbitId, id) }.getOrNull()
     }
-    val approval = lookup.second
-    val loading = !lookup.first
+    val a = lookup.second
+    val gone = lookup.first && a == null
     val orbit = rememberOrbit(orbitId)
-    var sheet by remember { mutableStateOf<Boolean?>(null) } // null: closed; true: approve; false: decline
-    var busy by remember { mutableStateOf(false) }
-    // The request a fingerprint check was started for, if one is showing.
-    var checkingId by remember(orbitId, id) { mutableStateOf<String?>(null) }
-    // Which button started that check: "always allow" rather than "allow once".
-    var checkingAlways by remember(orbitId, id) { mutableStateOf(false) }
-    var cut by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val a = approval
-    val title = a?.title ?: card.optString("title")
-    val detail = a?.let { detailForUser(orbit, it) } ?: if (loading) card.optString("detail") else ""
-    // While the list is read the card is laid out as a waiting request, which it nearly always is.
-    val waiting = a?.pending ?: loading
-    // A sending tool's call, a hook loading keys or a passkey: allow once, or always allow.
-    val offersAlways = a?.let { OrbitApprovals.offersAlways(it.action) } == true
-    Column(
-        Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(16.dp))
-            .orbitCardGestures(onClick = { if (a != null) sheet = true })
-            .padding(vertical = 4.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Surface(shape = RoundedCornerShape(14.dp), color = colors.surface, modifier = Modifier.size(52.dp)) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(orbitIcon(approvalIcon(a)), null, Modifier.size(26.dp),
-                        tint = if (a?.state == OrbitApprovals.DENIED && a.kind != OrbitApprovals.PERMISSION) colors.error
-                        else colors.onSurface)
-                }
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(
-                    when {
-                        a != null -> approvalStateText(a)
-                        lookup.first -> stringResource(R.string.orbit_approval_card_gone)
-                        else -> ""
-                    },
-                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 1,
-                )
-            }
-        }
-        if (detail.isNotBlank()) {
-            Spacer(Modifier.height(10.dp))
-            Text(detail, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis,
-                onTextLayout = { cut = it.hasVisualOverflow })
-        }
-        if (waiting) {
-            val ready = a != null && orbit != null && !busy
-            fun send(target: OrbitApprovals.Approval, owner: OrbitProfile, always: Boolean) {
-                busy = true
-                scope.launch {
-                    val result = runCatching { OrbitApprovals.decide(context, owner, target.id, true, "", always = always) }
-                    busy = false
-                    when {
-                        result.isFailure -> approvalFailed(context, result.exceptionOrNull())
-                        result.getOrNull() == null -> Toast.makeText(context, R.string.orbit_approval_already, Toast.LENGTH_SHORT).show()
-                        // The app just did something for Orbit: show what came of it.
-                        target.action.isNotEmpty() -> sheet = true
-                    }
-                }
-            }
-            // The fingerprint answer counts only for the card that asked, still showing the same request.
-            val deviceCheck = rememberOrbitDeviceCheck { ok ->
-                val wanted = checkingId
-                checkingId = null
-                busy = false
-                val target = a
-                val owner = orbit
-                if (ok && wanted != null && target != null && owner != null && target.id == wanted) {
-                    send(target, owner, always = checkingAlways)
-                }
-            }
-            fun approve(always: Boolean) {
-                // A second tap before the buttons turn off does nothing.
-                if (busy || checkingId != null) return
-                val target = a ?: return
-                val owner = orbit ?: return
-                // Part of the request is hidden, or a key is to be typed: that is done in the sheet.
-                if (cut || OrbitApprovalActions.needsSecret(target.action) ||
-                    OrbitApprovalActions.picksModels(target.action)) { sheet = true; return }
-                // Letting Orbit use the user's own password: only they can say yes, with their fingerprint or screen lock.
-                if (OrbitApprovalActions.needsDeviceCheck(target.action)) {
-                    if (!com.ai.assistance.operit.features.orbit.OrbitAppLock.deviceSecure(context)) {
-                        Toast.makeText(context, R.string.orbit_vault_orbit_allowed_lock_needed, Toast.LENGTH_LONG).show()
-                    } else {
-                        checkingId = target.id
-                        checkingAlways = always
-                        busy = true
-                        deviceCheck(target.title)
-                    }
-                    return
-                }
-                send(target, owner, always)
-            }
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Surface(
-                    onClick = { sheet = false },
-                    enabled = ready,
-                    shape = RoundedCornerShape(50),
-                    color = colors.surface,
-                    modifier = Modifier.weight(1f).heightIn(min = 46.dp),
-                ) {
-                    Box(CARD_BUTTON_PADDING, contentAlignment = Alignment.Center) {
-                        Text(stringResource(R.string.orbit_approval_deny), style = MaterialTheme.typography.titleMedium,
-                            textAlign = TextAlign.Center)
-                    }
-                }
-                Surface(
-                    onClick = { approve(always = false) },
-                    enabled = ready,
-                    shape = RoundedCornerShape(50),
-                    color = colors.primary,
-                    contentColor = colors.onPrimary,
-                    modifier = Modifier.weight(1f).heightIn(min = 46.dp),
-                ) {
-                    Box(CARD_BUTTON_PADDING, contentAlignment = Alignment.Center) {
-                        Text(stringResource(if (offersAlways) R.string.orbit_approval_allow_once else R.string.orbit_approval_approve),
-                            style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                    }
-                }
-            }
-            if (offersAlways) {
-                Spacer(Modifier.height(10.dp))
-                Surface(
-                    onClick = { approve(always = true) },
-                    enabled = ready,
-                    shape = RoundedCornerShape(50),
-                    color = colors.surface,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
-                ) {
-                    Box(CARD_BUTTON_PADDING, contentAlignment = Alignment.Center) {
-                        Text(stringResource(R.string.orbit_approval_allow_always), style = MaterialTheme.typography.titleMedium,
-                            textAlign = TextAlign.Center)
-                    }
-                }
-            }
-        } else {
-            // Answered: the same height as the two buttons, so the card does not shrink once read.
-            Spacer(Modifier.height(14.dp))
-            Surface(
-                onClick = { if (a != null) sheet = true },
-                enabled = a != null && orbit != null,
-                shape = RoundedCornerShape(50),
-                color = colors.surface,
-                modifier = Modifier.fillMaxWidth().height(46.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(stringResource(R.string.orbit_approval_view), style = MaterialTheme.typography.titleMedium)
-                }
-            }
-        }
-    }
-    val open = sheet
-    if (open != null && a != null && orbit != null) {
-        OrbitApprovalSheet(orbit, a, startDeclining = open == false, onDismiss = { sheet = null })
-    }
+    var sheet by remember(orbitId, id) { mutableStateOf(false) }
+    OrbitChatCardRow(
+        approvalIcon(a), a?.title ?: card.optString("title"),
+        when {
+            a != null -> approvalStateText(a)
+            gone -> stringResource(R.string.orbit_approval_card_gone)
+            else -> stringResource(R.string.loading)
+        },
+        iconTint = if (a?.state == OrbitApprovals.DENIED && a.kind != OrbitApprovals.PERMISSION) colors.error else colors.onSurface,
+        // It waits for the user: said more strongly than an answer long given.
+        strong = a?.pending == true,
+        onClick = if (gone) null else ({ sheet = true }),
+    )
+    if (sheet && a != null && orbit != null) OrbitApprovalSheet(orbit, a, onDismiss = { sheet = false })
 }
 
 /**
@@ -292,14 +149,13 @@ internal fun OrbitApprovalCard(card: JSONObject) {
 internal fun OrbitApprovalSheet(
     orbit: OrbitProfile,
     approval: OrbitApprovals.Approval,
-    startDeclining: Boolean = false,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
     var note by remember(approval.id) { mutableStateOf("") }
-    var declining by remember(approval.id) { mutableStateOf(startDeclining) }
+    var declining by remember(approval.id) { mutableStateOf(false) }
     var busy by remember(approval.id) { mutableStateOf(false) }
     // A model's API key, typed here and handed straight to the app's model settings.
     val needsKey = approval.pending && OrbitApprovalActions.needsSecret(approval.action)
@@ -589,6 +445,22 @@ internal fun OrbitApprovalSheet(
                             }
                         }
                     }
+                    if (OrbitMailDesk.isSend(approval.action)) {
+                        Spacer(Modifier.height(8.dp))
+                        Surface(
+                            onClick = {
+                                busy = true
+                                scope.launch { if (try { takeMail(context, orbit, approval) } finally { busy = false }) onDismiss() }
+                            },
+                            enabled = !busy, shape = RoundedCornerShape(50),
+                            color = colors.surface, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        ) {
+                            Box(CARD_BUTTON_PADDING, contentAlignment = Alignment.Center) {
+                                Text(stringResource(R.string.orbit_mail_take_over), style = MaterialTheme.typography.titleMedium,
+                                    textAlign = TextAlign.Center)
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                     Surface(
                         onClick = { declining = true }, enabled = !busy, shape = RoundedCornerShape(50),
@@ -628,6 +500,25 @@ private fun detailForUser(orbit: OrbitProfile?, approval: OrbitApprovals.Approva
         }
     }
     return full ?: approval.detail
+}
+
+/**
+ * The user finishes the mail of the open card [approval] themselves: it opens as a draft on the mail page. False
+ * when it stayed as it was.
+ */
+private suspend fun takeMail(context: android.content.Context, orbit: OrbitProfile, approval: OrbitApprovals.Approval): Boolean {
+    val draft = try {
+        OrbitApprovals.takeOver(context, orbit, approval.id)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        com.ai.assistance.operit.util.AppLogger.w("OrbitApprovalUi", "Could not take a mail over: ${e.javaClass.simpleName}")
+        Toast.makeText(context, (e as? OrbitApprovalActions.Problem)?.message ?: context.getString(R.string.orbit_mail_take_over_failed), Toast.LENGTH_LONG).show()
+        return false
+    }
+    if (draft == null) Toast.makeText(context, R.string.orbit_approval_already, Toast.LENGTH_SHORT).show()
+    else OrbitNavigation.openMail(OrbitNavigation.Mail(orbit.id, draft = draft))
+    return true
 }
 
 /** Tells the user an approval failed: why and what to do when the app knows, else to try again. */

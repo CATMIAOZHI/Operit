@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.features.orbit
 
 import com.ai.assistance.operit.data.model.OrbitNotificationEntity
+import com.ai.assistance.operit.data.model.OrbitTaskEntity
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
@@ -28,6 +29,21 @@ class OrbitDeliveryPolicyTest {
         val now = at("2026-03-08T01:00:00-05:00")
         assertEquals(at("2026-03-08T08:00:00-04:00"), OrbitDeliveryPolicy.nextAllowed(
             OrbitNotificationEntity("orbit", quietEnabled = true), now, false, now, ZoneId.of("America/New_York")))
+    }
+
+    @Test fun `only Orbit's own routines wait after it spoke, the user's tasks do not`() {
+        val now = at("2026-10-17T14:00:00+08:00")
+        val policy = OrbitNotificationEntity("orbit", lastDeliveredAt = now - 60_000L)
+        fun task(id: String) = OrbitTaskEntity(
+            id = id, orbitId = "orbit", chatId = "chat", title = "Task", instruction = "",
+            kind = "ASSIST", source = "", intervalMinutes = 60, dailyMinute = 0, notifyPolicy = "ALWAYS",
+            state = "ACTIVE", version = 1, nextRunAt = 1, lastObservation = "", lastFingerprint = "",
+            createdAt = 0, updatedAt = 0,
+        )
+        fun due(task: OrbitTaskEntity?) = OrbitDeliveryPolicy.nextAllowed(OrbitDeliveryPolicy.of(policy, task), now, false, now, zone)
+        assertEquals(now, due(task("the user's own")))
+        assertEquals(now + 14 * 60_000L, due(task(OrbitRoutines.proactiveScanId("orbit"))))
+        assertEquals(now + 14 * 60_000L, due(task(OrbitRoutines.feedId("orbit"))))
     }
 
     @Test fun `inside the repeated hour when clocks go back, quiet lasts until the second end time`() {

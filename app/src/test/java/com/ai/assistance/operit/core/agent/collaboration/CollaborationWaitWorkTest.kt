@@ -15,7 +15,8 @@ class CollaborationWaitWorkTest {
         reservations: Set<String> = emptySet(),
         peers: Set<String> = emptySet(),
         streaming: Set<String> = emptySet(),
-    ) = hasWaitableWork(root, own, mailboxEmpty, jobs, reservations, peers, streaming)
+        rootWakePending: Boolean = false,
+    ) = hasWaitableWork(root, own, mailboxEmpty, jobs, reservations, peers, streaming, rootWakePending)
 
     @Test fun anEmptyTreeHasNothingToWaitFor() {
         assertFalse(has())
@@ -23,6 +24,10 @@ class CollaborationWaitWorkTest {
 
     @Test fun unconsumedMailAlwaysCounts() {
         assertTrue(has(mailboxEmpty = false))
+    }
+
+    @Test fun anIdleRootAboutToWakeForTheCallersMessageCounts() {
+        assertTrue(has(rootWakePending = true))
     }
 
     @Test fun ownJobAndOtherRootConversationsDoNotCount() {

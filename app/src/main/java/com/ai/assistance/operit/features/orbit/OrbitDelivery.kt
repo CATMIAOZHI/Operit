@@ -9,19 +9,21 @@ import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.ai.assistance.operit.R
-import com.ai.assistance.operit.core.application.ActivityLifecycleManager
 import com.ai.assistance.operit.data.db.AppDatabase
 import com.ai.assistance.operit.data.preferences.OrbitPreferences
 import com.ai.assistance.operit.pet.PetTasks
 import com.ai.assistance.operit.ui.main.MainActivity
+import com.ai.assistance.operit.util.AppLogger
 import com.ai.assistance.operit.util.ReplyPlainText
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 object OrbitDelivery {
+    private const val TAG = "OrbitDelivery"
+
     /**
-     * The delivery rules every Orbit follows (no quiet hours, reports at least 15 minutes apart,
-     * digests at 9:00); only when this Orbit last reported is read from its stored row.
+     * The delivery rules every Orbit follows (no quiet hours, its own routines' reports at least 15
+     * minutes apart, digests at 9:00); only when this Orbit last reported is read from its stored row.
      */
     private suspend fun policyOf(context: Context, orbitId: String) =
         com.ai.assistance.operit.data.model.OrbitNotificationEntity(
@@ -29,13 +31,23 @@ object OrbitDelivery {
             lastDeliveredAt = AppDatabase.getDatabase(context).orbitTaskDao().notificationPolicy(orbitId)?.lastDeliveredAt ?: 0,
         )
 
+    /**
+     * When a waiting report may go to Orbit. One the user asked for goes at once: from a task they
+     * scheduled, or any they ran with "run now". Orbit's own routines keep their spacing; a digest
+     * waits for its morning.
+     */
     internal suspend fun dueAt(context: Context, item: com.ai.assistance.operit.data.model.OrbitDeliveryEntity, now: Long): Long {
         val dao = AppDatabase.getDatabase(context).orbitTaskDao()
-        val policy = policyOf(context, item.orbitId)
+        // Already a message in the chat, only its notification is left: no rule holds it.
+        val task = if (item.messageId != null) null else dao.task(item.taskId)
+            ?.takeIf { OrbitRoutines.isRoutine(it) || it.notifyPolicy == "DIGEST" }
+            ?.takeUnless { dao.runEventId(item.runId)?.let(::isRunNow) == true }
         return maxOf(item.retryAt,
-            OrbitDeliveryPolicy.nextAllowed(if (item.messageId == null) policy else policy.copy(intervalMinutes = 0),
-                item.createdAt, item.messageId == null && dao.task(item.taskId)?.notifyPolicy == "DIGEST", now))
+            OrbitDeliveryPolicy.nextAllowed(OrbitDeliveryPolicy.of(policyOf(context, item.orbitId), task),
+                item.createdAt, task?.notifyPolicy == "DIGEST", now))
     }
+
+    private fun isRunNow(eventId: String) = eventId.contains(":manual:")
 
     /**
      * When Orbit may be woken for a due task. "Run now" is the user asking, so it goes at once. A
@@ -44,10 +56,9 @@ object OrbitDelivery {
      */
     internal suspend fun wakeAllowedAt(context: Context, task: com.ai.assistance.operit.data.model.OrbitTaskEntity,
         event: com.ai.assistance.operit.data.model.OrbitEventEntity, now: Long): Long {
-        if (event.id.contains(":manual:")) return now
-        val policy = policyOf(context, task.orbitId).let { if (OrbitRoutines.isRoutine(task)) it else it.copy(intervalMinutes = 0) }
-        return OrbitDeliveryPolicy.nextAllowed(policy, event.createdAt, task.notifyPolicy == "DIGEST", now,
-            graceMs = DIGEST_WAKE_GRACE_MS)
+        if (isRunNow(event.id)) return now
+        return OrbitDeliveryPolicy.nextAllowed(OrbitDeliveryPolicy.of(policyOf(context, task.orbitId), task),
+            event.createdAt, task.notifyPolicy == "DIGEST", now, graceMs = DIGEST_WAKE_GRACE_MS)
     }
 
     /** A task queued up to this long after the digest time still wakes Orbit that morning. */
@@ -67,8 +78,8 @@ object OrbitDelivery {
         try {
             val end = android.os.SystemClock.elapsedRealtime() + budgetMs
             postWaiting(context, orbitId)
-            // Each chat is tried once per pass: a busy chat waits for the next wake-up, and the
-            // reports for the other chats still go now.
+            // Each chat is tried once per pass: a busy chat's reports go once its reply ends, and
+            // the reports for the other chats still go now.
             val busy = HashSet<String>()
             repeat(1 + com.ai.assistance.operit.data.preferences.OrbitSettings.MAX_SIDE_CHATS) {
                 val left = end - android.os.SystemClock.elapsedRealtime()
@@ -84,7 +95,7 @@ object OrbitDelivery {
      * A task stopped for the user's answer asks them itself: the request Orbit wrote for the user
      * when the task stopped goes into the chat as Orbit's message, under the task's name, with a
      * notification. It is not handed to Orbit as a draft to weigh, so it cannot be left out. Quiet
-     * hours hold it like any report; a chat in the middle of a reply gets it a little later.
+     * hours hold it like any report; a chat in the middle of a reply gets it right after.
      */
     private suspend fun postWaiting(context: Context, orbitId: String) {
         val dao = AppDatabase.getDatabase(context).orbitTaskDao()
@@ -96,7 +107,6 @@ object OrbitDelivery {
         var left = MAX_WAITING_PER_PASS
         for (id in dao.pendingWaitingRequests(orbitId)) {
             if (left <= 0) break
-            val replying = holder.streamingChatIdsNow()
             val chatId = OrbitExecutionGate.serialized {
                 val orbit = OrbitPreferences.getInstance(context).current().active
                 if (orbit?.id != orbitId || orbit.deleting) return@serialized null
@@ -117,10 +127,7 @@ object OrbitDelivery {
                 if (dao.forgetMissingMessage(id) > 0) ask = dao.delivery(id) ?: return@serialized ""
                 // A request not (or no longer) in any chat goes to the chat its task is in now.
                 if (ask.messageId == null && dao.followTaskChat(id, orbit.chatId) == 1) ask = dao.delivery(id) ?: return@serialized ""
-                if (ask.messageId == null && ask.chatId in replying) {
-                    dao.postponeDelivery(id, now + BUSY_RETRY_MS)
-                    return@serialized ""
-                }
+                if (ask.messageId == null && OrbitWake.lookAgainWhenQuiet(context, ask.chatId)) return@serialized ""
                 val text = waitingText(context, dao, ask)
                 // Already a message when the app stopped before it was marked: only the notification is left.
                 val item = if (ask.messageId != null) ask else
@@ -157,8 +164,6 @@ object OrbitDelivery {
     }
 
     private const val MAX_WAITING_PER_PASS = 10
-    /** A chat in the middle of a reply is asked again after this. */
-    private const val BUSY_RETRY_MS = 2 * 60_000L
     /**
      * Chats that got a report the user has not looked at yet, kept for this app session. The
      * Orbit page shows a dot for them and clears a chat once it is on screen.
@@ -177,14 +182,14 @@ object OrbitDelivery {
     fun clearNotifications(context: Context, chatId: String) {
         com.ai.assistance.operit.api.chat.AIForegroundService.cancelReplyNotification(context, chatId)
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        val said = "orbit:said-$chatId-"
+        val said = "${OrbitNotificationLog.SAID_TAG}$chatId-"
         runCatching { manager.activeNotifications }.getOrNull()?.forEach {
             if (it.tag?.startsWith(said) == true) manager.cancel(it.tag, it.id)
         }
     }
 
-    /** How long a report waits for a busy chat before it is retried on a later wake-up. */
-    private const val IDLE_WAIT_MS = 60_000L
+    /** How long a report waits here for a chat that just got busy; after that it goes once the reply there ends. */
+    private const val IDLE_WAIT_MS = 5_000L
     /** How long the whole hand-off may take, Orbit's reply included (to show it as a notification). */
     private const val TOTAL_WAIT_MS = 6 * 60_000L
 
@@ -211,7 +216,12 @@ object OrbitDelivery {
                     .forEach { dao.movePendingDeliveries(orbitId, it, orbit.chatId) }
                 // A draft that ran out while it waited is moot; Orbit never hears of it.
                 dao.expirePending(orbitId, now)
-                val pending = dao.pendingDeliveries(orbitId).filter { dueAt(context, it, now) <= now }
+                val pending = dao.pendingDeliveries(orbitId).filter {
+                    val at = dueAt(context, it, now)
+                    if (at > now) AppLogger.d(TAG, "Report ${it.id} is held for ${(at - now) / 1000} s more " +
+                        "(${if (at == it.retryAt) "tried before" else "spacing or digest"})")
+                    at <= now
+                }
                 // A report already posted as a message by an older build is done.
                 // A waiting task's request is left to postWaiting, which still owes its notification.
                 pending.filter { it.messageId != null && !dao.waitingRequest(it.id) }
@@ -219,6 +229,12 @@ object OrbitDelivery {
                 // One notice goes to one chat; reports for other chats follow on the next pass.
                 // A waiting task's request is posted by postWaiting, never handed over as a draft.
                 for (due in pending.filter { it.messageId == null && it.chatId !in busy && !dao.waitingRequest(it.id) }.groupBy { it.chatId }.values) {
+                    // A reply is going on there: they go as soon as it ends, and the other chats' now.
+                    val chat = due.first().chatId
+                    if (OrbitWake.lookAgainWhenQuiet(context, chat)) {
+                        busy += chat
+                        continue
+                    }
                     val batch = dao.validPending(due.take(6).map { it.id })
                     if (batch.isNotEmpty()) return@serialized orbit to batch
                 }
@@ -227,6 +243,8 @@ object OrbitDelivery {
         val (orbit, batch) = picked ?: return false
         val chatId = batch.first().chatId
         val ids = batch.map { it.id }
+        AppLogger.d(TAG, "Handing ${ids.size} report(s) to chat $chatId, the oldest ready for " +
+            "${(now - batch.minOf { it.createdAt }) / 1000} s")
         val earlier = dao.toldSince(orbitId, now - TOLD_LOOKBACK_MS, TOLD_LIMIT)
         val preferences = try {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -241,10 +259,9 @@ object OrbitDelivery {
             earlier, preferences)
         val turn = OrbitChatDecision.Turn()
         val told = OrbitWake.tell(context, orbit, chatId, notice, IDLE_WAIT_MS, totalWaitMs, decision = turn,
-            // A report cancelled, replaced or moved to another chat while this one was busy is not
-            // told here, and stops the wait for this chat; the next pass picks it up where it now belongs.
+            // A report cancelled, replaced or moved to another chat meanwhile is not told here; the
+            // next pass picks it up where it now belongs.
             ready = { OrbitExecutionGate.serialized { dao.validPending(ids).let { it.size == ids.size && it.all { d -> d.chatId == chatId } } } },
-            stillWanted = { dao.countStillPending(ids, chatId, System.currentTimeMillis()) == ids.size },
             onSending = {
                 OrbitExecutionGate.serialized {
                     if (!dao.validPending(ids).let { it.size == ids.size && it.all { d -> d.chatId == chatId } }) {
@@ -268,8 +285,12 @@ object OrbitDelivery {
                 OrbitTaskScheduler.reschedule(context, fromWorker = true)
             })
         if (told == OrbitWake.Told.BUSY) {
-            // Only the ones still meant for this chat wait for it; one moved elsewhere goes on at once.
             OrbitExecutionGate.serialized {
+                // The chat may have got busy right after they were marked as handed over.
+                dao.takeBackHandoff(turn.turnId)
+                // They go once its reply ends. A quiet chat that did not take them is tried again later,
+                // and later each time; one moved elsewhere goes on at once.
+                if (OrbitWake.lookAgainWhenQuiet(context, chatId)) return@serialized
                 val stillHere = dao.validPending(ids).filter { it.chatId == chatId }.map { it.id }
                 if (stillHere.isNotEmpty()) dao.retryDeliveries(stillHere, System.currentTimeMillis())
             }
@@ -285,7 +306,7 @@ object OrbitDelivery {
 
     /**
      * Orbit said something on its own (a due task, a background result): mark the chat unread and,
-     * when the app is not open, show what it said as a notification that opens the chat.
+     * unless the user is looking at that chat, show what it said as a notification that opens it.
      */
     fun announce(context: Context, chatId: String, title: String, text: String) {
         unread.update { it + chatId }
@@ -326,7 +347,7 @@ object OrbitDelivery {
     private const val NOTIFY_BLOCKED = "notify_blocked"
 
     private fun tellBlocked(context: Context, orbitId: String) = OrbitNotices.once(context, orbitId, NOTIFY_BLOCKED,
-        "[orbit-notify] 通知发不出去\n这是 App 发给你的说明，不是用户说的，用户也看不到。刚才 App 在后台想把你说的话用通知告诉用户，" +
+        "[orbit-notify] 通知发不出去\n这是 App 发给你的说明，不是用户说的，用户也看不到。刚才 App 想把你说的话用通知告诉用户，" +
             "但系统把 Orbit 的通知（或它的消息通知渠道）关掉了，用户没收到。找合适的时机用一句话告诉用户，并调用 " +
             "orbit_permission_card permission=notify 放一张卡片让他打开。他以前说过不要通知的话，就调用 orbit_nothing_to_do 保持安静。",
         "[orbit-notify] Notifications cannot get through\nThis is a note from the app, not from the user; they cannot see it. " +
@@ -335,32 +356,71 @@ object OrbitDelivery {
             "permission=notify to put a card in the chat for turning them on. If they said before they don't want notifications, " +
             "call orbit_nothing_to_do to stay quiet.")
 
-    /** The notification channel for what Orbit says while the app is in the background. */
-    const val CHANNEL = "orbit_check_in"
+    /** The notification channel for what Orbit says on its own. It pops up, like a reply. */
+    private const val CHANNEL = "orbit_message"
+    /** Its channel before that, which did not pop up. An app can never raise a channel, so a new one took over. */
+    private const val OLD_CHANNEL = "orbit_check_in"
+
+    /** The user turned the older channel off or made it quieter or louder: that stays. */
+    private fun changedByUser(old: NotificationChannel?) =
+        old != null && old.importance != NotificationManager.IMPORTANCE_DEFAULT
+
+    /** The channel in use, for its page in the system settings. */
+    fun channelId(context: Context): String {
+        val old = context.getSystemService(NotificationManager::class.java)?.getNotificationChannel(OLD_CHANNEL)
+        return if (changedByUser(old)) OLD_CHANNEL else CHANNEL
+    }
 
     /** False when the user turned off Orbit's own notification channel in the system settings. */
     fun channelOn(context: Context): Boolean {
         if (android.os.Build.VERSION.SDK_INT < 26) return true
-        val channel = context.getSystemService(NotificationManager::class.java)?.getNotificationChannel(CHANNEL) ?: return true
+        val channel = context.getSystemService(NotificationManager::class.java)?.getNotificationChannel(channelId(context)) ?: return true
         return channel.importance != NotificationManager.IMPORTANCE_NONE
     }
 
+    /** Decided once per app session: the older channel stays (see [ensureChannel]). */
+    private var keepsOldChannel = false
+
+    /**
+     * Makes the channel if needed; the older one goes, and what the user set for it carries over. One
+     * at a time: two messages at once must not each remove the channel the other settled on.
+     */
+    @Synchronized
+    private fun ensureChannel(context: Context, manager: NotificationManager): String {
+        val old = manager.getNotificationChannel(OLD_CHANNEL)
+        if (changedByUser(old) || (old != null && keepsOldChannel)) return OLD_CHANNEL
+        manager.createNotificationChannel(NotificationChannel(CHANNEL,
+            context.getString(R.string.orbit_notification_channel), NotificationManager.IMPORTANCE_HIGH).apply {
+            if (old != null) {
+                setSound(old.sound, old.audioAttributes)
+                enableVibration(old.shouldVibrate())
+                setShowBadge(old.canShowBadge())
+            }
+        })
+        if (old == null) return CHANNEL
+        // An app cannot copy the lock screen and Do Not Disturb settings; a new channel starts with the
+        // app's. Where the older one differs, the user set it so, and it stays.
+        val made = manager.getNotificationChannel(CHANNEL)
+        keepsOldChannel = made == null || old.lockscreenVisibility != made.lockscreenVisibility ||
+            old.canBypassDnd() != made.canBypassDnd()
+        manager.deleteNotificationChannel(if (keepsOldChannel) CHANNEL else OLD_CHANNEL)
+        return if (keepsOldChannel) OLD_CHANNEL else CHANNEL
+    }
+
     private fun notify(context: Context, key: String, chatId: String, title: String, body: String) {
-        if (ActivityLifecycleManager.getCurrentActivity() != null) return
+        if (OrbitChatInView.isRead(chatId)) return OrbitNotificationLog.skipped(chatId, "the user is looking at it")
         // The Orbit's own switch: off keeps what it says in the chat only.
         val settings = runCatching { OrbitPreferences.getInstance(context).loadedSettingsBlocking() }.getOrNull()
         val orbit = settings?.orbitForChat(chatId)
-        if (orbit?.messageNotifications == false) return
+        if (orbit?.messageNotifications == false) return OrbitNotificationLog.skipped(chatId, "message notifications are off")
         // Blocked by the system (app notifications or Orbit's channel off): Orbit hears it once, so it can ask.
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled() || !channelOn(context)) {
             orbit?.let { tellBlocked(context, it.id) }
-            return
+            return OrbitNotificationLog.skipped(chatId, "turned off in the system settings")
         }
         orbit?.let { OrbitNotices.clear(context, it.id, NOTIFY_BLOCKED) }
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        val channel = CHANNEL
-        manager.createNotificationChannel(NotificationChannel(channel,
-            context.getString(R.string.orbit_notification_channel), NotificationManager.IMPORTANCE_DEFAULT))
+        val channel = ensureChannel(context, manager)
         val pending = openChatIntent(context, chatId, key)
         // Hide the preview whenever the lock is enabled, including its background grace period.
         val privatePreview = settings == null || settings.appLock
@@ -376,8 +436,11 @@ object OrbitDelivery {
                 } }?.let(::setLargeIcon)
             }
             .setContentIntent(pending).setAutoCancel(true).setOnlyAlertOnce(true).build()
-        // Reading the picture took a moment; if the app came to the front meanwhile, it shows the chat.
-        if (ActivityLifecycleManager.getCurrentActivity() != null) return
-        manager.notify("orbit:$key", 0, notification)
+        // Reading the picture took a moment; the chat may have come into view meanwhile.
+        if (OrbitChatInView.isRead(chatId)) return OrbitNotificationLog.skipped(chatId, "the user is looking at it")
+        val tag = "orbit:$key"
+        OrbitNotificationLog.post(manager, tag, 0, notification)
+        // Opened right while it was posted: the chat already cleared its notifications by then.
+        if (OrbitChatInView.isRead(chatId)) manager.cancel(tag, 0)
     }
 }

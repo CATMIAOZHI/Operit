@@ -1488,7 +1488,9 @@ class ClaudeProvider(
         emitSavepoint(requestSavepointId)
 
         AppLogger.d("AIService", "准备连接到Claude AI服务...")
+        val reconnect = LlmReconnect(context, client, apiEndpoint, enableRetry, { isManuallyCancelled })
         while (retryCount <= maxRetries) {
+            reconnect.ready()
             tokenCacheManager.setOutputTokens(0)
             if (isManuallyCancelled) {
                 AppLogger.d("AIService", "【Claude】请求被用户取消，停止重试。")
@@ -1523,7 +1525,7 @@ class ClaudeProvider(
                 )
                 val request = createRequest(builtRequestBody.body, stream)
                 announceAccountSwitch(apiKeyProvider, onNonFatalError)
-                client.newCall(request.withPerf(perf))
+                client.newCall(reconnect.sending(request.withPerf(perf), stream))
             } catch (e: Exception) {
                 throw e
             }
@@ -2049,7 +2051,7 @@ class ClaudeProvider(
                     )
                     // 不增加 retryCount，因为这是格式问题而非网络问题
                     AppLogger.w("AIService", "【Claude】Thinking格式不兼容，已自动切换，准备立即重试")
-                } else {
+                } else if (isManuallyCancelled || !reconnect.again(e)) {
                     retryCount = handleRetryableError(
                         context,
                         e,

@@ -39,10 +39,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -71,13 +68,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -142,7 +135,6 @@ import com.ai.assistance.operit.R
 import com.ai.assistance.operit.api.chat.ChatRuntimeHolder
 import com.ai.assistance.operit.api.chat.ChatRuntimeSlot
 import com.ai.assistance.operit.data.model.CharacterCard
-import com.ai.assistance.operit.data.preferences.CharacterCardManager
 import com.ai.assistance.operit.data.preferences.OrbitPreferences
 import com.ai.assistance.operit.data.preferences.OrbitChatOrigin
 import com.ai.assistance.operit.data.preferences.OrbitProfile
@@ -155,7 +147,6 @@ import com.ai.assistance.operit.ui.common.dynamicui.CardIcons
 import com.ai.assistance.operit.ui.common.centeredMaxWidth
 import com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatLook
 import com.ai.assistance.operit.ui.features.settings.components.SettingsCard
-import com.ai.assistance.operit.ui.features.settings.components.SettingsIconBadge
 import com.ai.assistance.operit.ui.features.settings.components.SettingsInfoBanner
 import com.ai.assistance.operit.ui.features.settings.components.SettingsNavRow
 import com.ai.assistance.operit.ui.features.settings.components.SettingsRowDivider
@@ -200,7 +191,7 @@ private fun toast(context: android.content.Context, messageRes: Int) {
 
 /**
  * The Orbit page. While an Orbit is running it is that Orbit's chat, with its look and name on
- * top; while every Orbit is paused it lists them and lets the user start one.
+ * top; while it is paused it is [OrbitHomePage], still in that Orbit's look, with a button to go on.
  *
  * [chatContent] draws the regular chat screen for a chat id with the given header, so this page
  * keeps the model, thinking, permission, attachment and voice controls of the main chat. Its links
@@ -210,7 +201,7 @@ private fun toast(context: android.content.Context, messageRes: Int) {
 fun OrbitScreen(
     hasBackgroundImage: Boolean,
     onOpenMemory: () -> Unit,
-    /** The app's own settings, asked for from the app icon while no Orbit is running. */
+    /** The settings from before Orbit, opened from the page shown while no Orbit is running. */
     onOpenAppSettings: () -> Unit,
     chatContent: @Composable (chatId: String, links: OrbitChatLinks, header: @Composable () -> Unit) -> Unit,
 ) {
@@ -222,7 +213,7 @@ fun OrbitScreen(
     // Outside the lock, so locking again never hands the screen back to the chat from before.
     loadedSettings.activeOrbitId?.let { androidx.compose.runtime.key(it) { OrbitRestoresPreviousChat(it) } }
     // With the app lock on, nothing of Orbit draws until the system check is passed.
-    OrbitAppLockGate(enabled = loadedSettings.appLock, orbit = loadedSettings.active) {
+    OrbitAppLockGate(enabled = loadedSettings.appLock, orbit = loadedSettings.active ?: loadedSettings.pausedOrbit) {
         OrbitScreenContent(loadedSettings, hasBackgroundImage, onOpenAppSettings, chatContent)
     }
 }
@@ -283,7 +274,7 @@ private fun OrbitRestoresPreviousChat(orbitId: String) {
 private val orbitHandBack = java.util.concurrent.ConcurrentHashMap<String, String>()
 
 /**
- * No Orbit is running (the first setup, or the list of paused Orbits), so no chat can take a share.
+ * No Orbit is running (the first setup, or the page of a paused Orbit), so no chat can take a share.
  * It is let go with a note, rather than turning up later in a chat started since.
  */
 @Composable
@@ -315,9 +306,14 @@ private fun OrbitScreenContent(
     // It stays up while setup runs, even after the new Orbit is saved, until every step is done.
     val setupRunning by com.ai.assistance.operit.features.orbit.OrbitSetup.inProgress.collectAsState()
     var showSetup by rememberSaveable { mutableStateOf(!com.ai.assistance.operit.features.orbit.OrbitSetup.skipped(context)) }
+    // Opened again from the home page: back returns to it. On first start back leaves the app.
+    var setupFromHome by rememberSaveable { mutableStateOf(com.ai.assistance.operit.features.orbit.OrbitSetup.skipped(context)) }
     val widgetLaunch = LocalOrbitWidgetLaunch.current
     val consumeWidget = LocalConsumeOrbitWidget.current
-    var showRoleCards by rememberSaveable { mutableStateOf(false) }
+    // The pages open over the home page.
+    var homePages by rememberSaveable { mutableStateOf("") }
+    // An Orbit that runs again leaves them behind, so the next pause starts at the home page.
+    LaunchedEffect(activeOrbitId) { if (activeOrbitId != null) homePages = "" }
     // A setup the app was closed in the middle of is undone first, then the setup page runs again.
     var recovering by remember { mutableStateOf(com.ai.assistance.operit.features.orbit.OrbitSetup.interrupted(context)) }
     // Settings asked for while the setup runs wait for the new Orbit; a setup that fails drops them.
@@ -333,11 +329,16 @@ private fun OrbitScreenContent(
                 !noOrbit || OrbitPreferences.getInstance(context).current().active?.deleting == false -> Unit
                 else -> {
                     consumeWidget(widgetLaunch)
-                    if (settingsAfterSetup !== widgetLaunch) onOpenAppSettings()
+                    // Without a running Orbit its home page holds the settings that work meanwhile.
+                    if (settingsAfterSetup !== widgetLaunch) {
+                        homePages = ""
+                        showSetup = false
+                        setupFromHome = true
+                    }
                 }
             }
         } else if (widgetLaunch != null && (noOrbit || setupRunning)) {
-            if (!showRoleCards && loadedSettings.orbits.isEmpty()) showSetup = true
+            if (homePages.isEmpty() && loadedSettings.orbits.isEmpty()) showSetup = true
             consumeWidget(widgetLaunch)
         }
     }
@@ -354,9 +355,7 @@ private fun OrbitScreenContent(
     }
     if (setupRunning || recovering || (activeOrbitId == null && showSetup && loadedSettings.orbits.isEmpty())) {
         val setupBack = rememberOrbitBackMotion()
-        // Opened again from the list: back returns to the list. On first start it leaves the app.
-        val fromList = com.ai.assistance.operit.features.orbit.OrbitSetup.skipped(context)
-        OrbitBackHandler(setupBack, enabled = fromList || setupRunning, canDismiss = !setupRunning) {
+        OrbitBackHandler(setupBack, enabled = setupFromHome || setupRunning, canDismiss = !setupRunning) {
             showSetup = false
         }
         LetGoOfShareWithoutOrbit()
@@ -364,6 +363,7 @@ private fun OrbitScreenContent(
             com.ai.assistance.operit.ui.main.MarkLaunchReadyAfterFrame()
             OrbitSetupPage(onSkip = {
                 com.ai.assistance.operit.features.orbit.OrbitSetup.skip(context)
+                setupFromHome = true
                 showSetup = false
             })
         }
@@ -373,28 +373,17 @@ private fun OrbitScreenContent(
     if (activeOrbitId == null) {
         com.ai.assistance.operit.ui.main.MarkLaunchReadyAfterFrame()
         LetGoOfShareWithoutOrbit()
-        // The role card library slides in over the list, like Orbit's other pages.
-        Box(Modifier.fillMaxSize()) {
-            // The covered list is not read out or reachable by a screen reader.
-            Box(Modifier.fillMaxSize().then(if (showRoleCards) Modifier.clearAndSetSemantics { } else Modifier)) {
-                OrbitHome(
-                    settings = loadedSettings,
-                    hasBackgroundImage = hasBackgroundImage,
-                    covered = showRoleCards,
-                    onManageRoleCards = { showRoleCards = true },
-                    onOpenSetup = { showSetup = true },
-                )
-            }
-            OrbitCoverPage(visible = showRoleCards, onDismiss = { showRoleCards = false }, dim = 0.1f) {
-                com.ai.assistance.operit.ui.theme.FillsCaptionStrips(MaterialTheme.colorScheme.background)
-                // As wide as Orbit's other pages on a tablet, with the list hidden at the sides.
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                    Box(readableWidth.fillMaxHeight()) {
-                        OrbitRoleCardsPage(onBack = { showRoleCards = false })
-                    }
-                }
-            }
-        }
+        OrbitHomePage(
+            settings = loadedSettings,
+            hasBackgroundImage = hasBackgroundImage,
+            pageNames = homePages,
+            onPageNames = { homePages = it },
+            onOpenSetup = {
+                setupFromHome = true
+                showSetup = true
+            },
+            onOpenAppSettings = onOpenAppSettings,
+        )
         return
     }
 
@@ -634,11 +623,13 @@ private fun OrbitChatPage(
     var tasksReset by rememberSaveable(orbit.id) { mutableStateOf(0) }
     // The account the Mi Home page opens with; null: the first that works.
     var openMijiaAccount by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
+    // What a mail notification asked the mail page to open; null once it did.
+    var openMail by remember(orbit.id) { mutableStateOf<com.ai.assistance.operit.features.orbit.OrbitNavigation.Mail?>(null) }
     // The about page was opened by "update now" on the chat's update card: it starts the update.
     var aboutUpdates by remember(orbit.id) { mutableStateOf(false) }
 
-    /** The page a shortcut at the top of the menu stands for. */
-    fun shortcutPage(shortcut: OrbitShortcut): OrbitSubPage =
+    /** The page a shortcut at the top of the menu stands for. The browser has none: its window opens over what shows. */
+    fun shortcutPage(shortcut: OrbitShortcut): OrbitSubPage? =
         when (shortcut) {
             OrbitShortcut.VAULT -> OrbitSubPage.VAULT
             OrbitShortcut.TOTP -> OrbitSubPage.TOTP
@@ -659,6 +650,11 @@ private fun OrbitChatPage(
             OrbitShortcut.MIJIA -> {
                 openMijiaAccount = null
                 OrbitSubPage.MIJIA
+            }
+            OrbitShortcut.MAIL -> OrbitSubPage.MAIL
+            OrbitShortcut.BROWSER -> {
+                linkScope.launch { com.ai.assistance.operit.features.orbit.OrbitBrowserWatch.openOwn(context, orbit.id) }
+                null
             }
         }
     var openVaultEntryId by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
@@ -1083,8 +1079,27 @@ private fun OrbitChatPage(
         }
         com.ai.assistance.operit.features.orbit.OrbitNavigation.consume(id)
     }
+    // A tapped mail notification opens the mail page over whatever was showing.
+    val mailRequest by com.ai.assistance.operit.features.orbit.OrbitNavigation.pendingMail.collectAsState()
+    LaunchedEffect(mailRequest) {
+        val request = mailRequest ?: return@LaunchedEffect
+        if (request.orbitId == orbit.id) {
+            if (cardLeaveGuard.tryLeave() && leaveGuard.tryLeave()) {
+                closeChatOverlays()
+                tab = OrbitTab.CHAT
+                openMail = request
+                stackNames = OrbitSubPage.MAIL.name
+            } else android.widget.Toast.makeText(context, context.getString(R.string.orbit_open_blocked_unsaved),
+                android.widget.Toast.LENGTH_LONG).show()
+        }
+        com.ai.assistance.operit.features.orbit.OrbitNavigation.consume(request)
+    }
     // A report counts as seen only while its chat is really on screen: chat tab, app in front.
-    val lifecycleState by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val pageLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val lifecycleState by pageLifecycle.currentStateFlow.collectAsState()
+    // Coming back to Orbit looks for new mail, when the user has reminders on.
+    val inFront = lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+    LaunchedEffect(inFront) { if (inFront) com.ai.assistance.operit.features.orbit.OrbitMailWatch.onForeground(context) }
     // Covered by the menu, the profile or a full page over it, the chat is not being read.
     // The profile is revealed under the back preview without changing the selected chat.
     val profileShown = showProfile && (!devView || devPicture != null || devEntering)
@@ -1111,6 +1126,13 @@ private fun OrbitChatPage(
     // Like a messenger: once the chat is in front of the user, its notifications are cleared.
     // The developer view may show one of its subagents instead; the chat itself is not read then.
     val chatReadable = chatOnScreen && !(devView && devSubChatId != null)
+    // While it is, a message in it needs no notification. A page kept drawn behind another does not count.
+    val chatInView = chatReadable && com.ai.assistance.operit.ui.main.components.LocalIsCurrentScreen.current
+    DisposableEffect(currentChatId, chatInView, pageLifecycle) {
+        val view = Any()
+        if (chatInView) com.ai.assistance.operit.features.orbit.OrbitChatInView.show(view, currentChatId, pageLifecycle)
+        onDispose { com.ai.assistance.operit.features.orbit.OrbitChatInView.hide(view) }
+    }
     LaunchedEffect(currentChatId, chatReadable) {
         if (chatReadable) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { com.ai.assistance.operit.features.orbit.OrbitDelivery.clearNotifications(context, currentChatId) }
@@ -1222,6 +1244,17 @@ private fun OrbitChatPage(
                 },
                 onOpenMijia = { openMijiaAccount = it; push(OrbitSubPage.MIJIA) })
             OrbitSubPage.MIJIA -> OrbitMijiaPage(orbit, openMijiaAccount, onBack = back)
+            OrbitSubPage.MAIL -> OrbitMailPage(orbit, openMail, onStarted = { openMail = null },
+                onConnect = { box ->
+                    val web = box?.web
+                    when {
+                        box == null -> push(OrbitSubPage.CONNECTORS)
+                        web != null -> openConnector(
+                            com.ai.assistance.operit.features.orbit.OrbitConnectorCatalog.forMail(web.provider)?.id.orEmpty(), web.email, null, null)
+                        else -> openConnector(com.ai.assistance.operit.features.orbit.OrbitImapBox.CONNECTOR_ID, box.imap?.label, box.id, null)
+                    }
+                },
+                onDraft = ::draftToChat, onBack = back)
             OrbitSubPage.WEIXIN -> OrbitWeixinPage(orbit, onBack = back, onOpenChat = { chat ->
                 talkChatId = chat
                 tab = OrbitTab.CHAT
@@ -1553,6 +1586,12 @@ private fun OrbitChatPage(
                                 OrbitChatCardsSlot(chatCardsIndex, color, cardVisibleState, slot)
                             }
                         },
+                    com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatCardsAt provides
+                        if (chatCardsIndex == null) null else remember(chatCardsIndex) {
+                            { slot: com.ai.assistance.operit.ui.features.chat.components.OrbitCardSlot ->
+                                !chatCardsIndex.value.forSlot(slot).isEmpty
+                            }
+                        },
                     com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatEnd provides
                         if (devView || currentChatId != orbit.chatId) null else remember(orbit.id, currentChatId) {
                             { color: androidx.compose.ui.graphics.Color ->
@@ -1696,7 +1735,7 @@ private fun OrbitChatPage(
             onDismiss = { showChats = false },
             onOpenSettings = { push(OrbitSubPage.SETTINGS) },
             shortcuts = settings.sidebarShortcuts,
-            onShortcut = { push(shortcutPage(it)) },
+            onShortcut = { picked -> shortcutPage(picked)?.let { push(it) } },
         )
         // Search inside the chat on screen; a result opens its chat on that message.
         OrbitCoverPage(visible = chatSearchOpen && !devView, onDismiss = { chatSearchOpen = false }, fade = true) {
@@ -1888,7 +1927,9 @@ private fun OrbitChatPage(
             shortcuts = settings.sidebarShortcuts,
             // Like a tab: what was open over the page closes (asking first about an unsaved edit), and
             // the tool's page is all that shows, so picking it again never stacks a second copy.
-            onShortcut = { if (showInPage()) stackNames = shortcutPage(it).name },
+            onShortcut = { picked ->
+                if (picked == OrbitShortcut.BROWSER || showInPage()) shortcutPage(picked)?.let { stackNames = it.name }
+            },
         )
     }
     // The recorded developer view sliding over the page it opens from or goes back to, over every
@@ -2004,7 +2045,7 @@ private fun OrbitChatPage(
     }
 }
 
-private enum class OrbitSubPage { SETTINGS, TASK, PROCESS, AGENTS, SOUL, MEMORY, MEMORY_LIBRARY, IDENTITY, USER, PROMPTS, PROMPT, ALIGNMENT, FILES, PACKAGES, TOOL_PERMISSIONS, TOOL_ACCESS, VAULT, VAULT_ENTRY, USAGE, USAGE_TRENDS, APPEARANCE, PET, MODELS, CONTEXT, MODEL_CONFIG, PHONE_PERMISSIONS, DEVICE_ACCESS, NOTIFICATION_SETTINGS, SPEECH_SETTINGS, CHANNELS, CONNECTORS, WEIXIN, TEXT_SETTINGS, AUTOMATION_SETTINGS, BACKUP, ABOUT, UPDATE_HISTORY, LANGUAGE, STORAGE, COMPONENTS, MCP_CONFIG, TERMINAL_STARTUP, HELP, AGREEMENT, APP_COSTS, APP_PRICING, APP_GROUPS, ROLE_CARDS, LESSONS, KEY_USE, APPROVAL_RECORDS, MODULES, PROXY, TOTP, DEVICES, MIJIA, TOOL_RECORDS }
+private enum class OrbitSubPage { SETTINGS, TASK, PROCESS, AGENTS, SOUL, MEMORY, MEMORY_LIBRARY, IDENTITY, USER, PROMPTS, PROMPT, ALIGNMENT, FILES, PACKAGES, TOOL_PERMISSIONS, TOOL_ACCESS, VAULT, VAULT_ENTRY, USAGE, USAGE_TRENDS, APPEARANCE, PET, MODELS, CONTEXT, MODEL_CONFIG, PHONE_PERMISSIONS, DEVICE_ACCESS, NOTIFICATION_SETTINGS, SPEECH_SETTINGS, CHANNELS, CONNECTORS, WEIXIN, TEXT_SETTINGS, AUTOMATION_SETTINGS, BACKUP, ABOUT, UPDATE_HISTORY, LANGUAGE, STORAGE, COMPONENTS, MCP_CONFIG, TERMINAL_STARTUP, HELP, AGREEMENT, APP_COSTS, APP_PRICING, APP_GROUPS, ROLE_CARDS, LESSONS, KEY_USE, APPROVAL_RECORDS, MODULES, PROXY, TOTP, DEVICES, MIJIA, MAIL, TOOL_RECORDS }
 
 /** iOS-like timing: a quick start that settles softly (UIKit's default presentation curve). */
 internal object OrbitMotion {
@@ -3040,237 +3081,6 @@ private fun orbitSettingsEntries(
     }
 }
 
-/** The page while every Orbit is paused: what Orbit is, the user's Orbits, and how to start one. */
-@Composable
-private fun OrbitHome(
-    settings: OrbitSettings,
-    hasBackgroundImage: Boolean,
-    /** True while a page covers the list: the app menu stays shut and names are read again after. */
-    covered: Boolean,
-    onManageRoleCards: () -> Unit,
-    onOpenSetup: () -> Unit,
-) {
-    val context = LocalContext.current
-    val resources = LocalResources.current
-    val scope = rememberCoroutineScope()
-    // The chat page puts its buttons in the top bar; this list has none.
-    val setTopBarActions = com.ai.assistance.operit.ui.main.LocalTopBarActions.current
-    LaunchedEffect(Unit) { setTopBarActions {} }
-    val cardManager = remember { CharacterCardManager.getInstance(context) }
-    val cardIds by cardManager.characterCardListFlow.collectAsState(initial = emptyList())
-    val cards by
-        // Read again when the role card page closes, since a card renamed there keeps its id.
-        produceState(initialValue = emptyList<CharacterCard>(), cardIds, covered) {
-            if (covered) return@produceState
-            value = withContext(Dispatchers.Default) { cardManager.getAllCharacterCards() }
-        }
-    val cardColor = settingsCardColor(hasBackgroundImage)
-    var pendingDelete by remember { mutableStateOf<OrbitProfile?>(null) }
-    var starting by remember { mutableStateOf(false) }
-    var removingId by remember { mutableStateOf<String?>(null) }
-    val openDrawer = com.ai.assistance.operit.ui.main.LocalOpenAppDrawer.current
-    // Only this list opens the app's menu inside Orbit; the tablet sidebar closes as soon as it goes
-    // or a page covers it, so nothing in the menu can be tapped next to that page.
-    val reportHome = com.ai.assistance.operit.ui.main.LocalOrbitHomeShown.current
-    DisposableEffect(reportHome, covered) {
-        if (covered) onDispose { } else {
-            reportHome(true)
-            onDispose { reportHome(false) }
-        }
-    }
-
-    fun start(action: suspend () -> Unit) {
-        if (starting) return
-        starting = true
-        scope.launch {
-            try {
-                action()
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                // Starting an Orbit swaps this list for its chat, which cancels this scope. That is success.
-                throw e
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "Could not start Orbit", e)
-                toast(context, R.string.orbit_open_chat_failed)
-            }
-            starting = false
-        }
-    }
-
-    Column(
-        modifier =
-            Modifier.fillMaxSize()
-                .statusBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .centeredMaxWidth(ORBIT_FORM_MAX_WIDTH)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        OrbitCircleButton(
-            icon = orbitIcon("equal"),
-            contentDescription = stringResource(R.string.menu),
-            onClick = openDrawer,
-        )
-        OrbitHeroCard(cardColor = cardColor)
-
-        if (settings.orbits.isEmpty()) {
-            SettingsCard(backgroundColor = cardColor) {
-                SettingsNavRow(
-                    title = stringResource(R.string.orbit_setup_entry),
-                    subtitle = stringResource(R.string.orbit_setup_entry_note),
-                    icon = lucide("key-round"),
-                    searchable = false,
-                    onClick = onOpenSetup,
-                )
-            }
-        }
-
-        if (settings.orbits.isNotEmpty()) {
-            Column {
-                SettingsSectionTitle(
-                    text = stringResource(R.string.orbit_section_my_orbits),
-                    icon = lucide("orbit"),
-                )
-                SettingsCard(backgroundColor = cardColor) {
-                    settings.orbits.sortedByDescending { it.createdAt }.forEachIndexed { index, orbit ->
-                        if (index > 0) SettingsRowDivider()
-                        val card = cards.firstOrNull { it.id == orbit.sourceRoleCardId }
-                        OrbitRow(
-                            orbit = orbit,
-                            // New Orbits run under the default card; only older ones made from a role show it.
-                            roleName = card?.name?.takeIf { orbit.sourceRoleCardId != CharacterCardManager.DEFAULT_CHARACTER_CARD_ID },
-                            enabled = !starting && removingId == null,
-                            removing = removingId == orbit.id,
-                            onResume = { start { OrbitCompanion.resume(context, orbit.id) } },
-                            onDelete = { pendingDelete = orbit },
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                SettingsInfoBanner(
-                    text = stringResource(R.string.orbit_paused_hint),
-                    backgroundColor = cardColor,
-                )
-            }
-        }
-
-        SettingsCard(backgroundColor = cardColor) {
-            SettingsNavRow(
-                title = stringResource(R.string.orbit_manage_role_cards),
-                subtitle = stringResource(R.string.orbit_manage_role_cards_desc),
-                icon = lucide("square-user"),
-                searchable = false,
-                onClick = onManageRoleCards,
-            )
-        }
-
-        // There is one Orbit: a new one can be made only when there is none.
-        if (settings.orbits.isEmpty()) Button(
-            enabled = !starting && removingId == null,
-            // Starts with the main app's models and greets the user, like the setup page does.
-            // Without a model that can answer, the quick setup opens instead of an Orbit that cannot talk.
-            onClick = {
-                start {
-                    if (com.ai.assistance.operit.features.orbit.OrbitSetup.existing(context) == null) onOpenSetup()
-                    else com.ai.assistance.operit.features.orbit.OrbitSetup.startWithExisting(context)
-                }
-            },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-        ) {
-            if (starting) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.onPrimary,
-                )
-            } else {
-                Icon(imageVector = lucide("orbit"), contentDescription = null, modifier = Modifier.size(20.dp))
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(stringResource(R.string.orbit_create))
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-    }
-
-    pendingDelete?.let { orbit ->
-        OrbitDeleteDialog(
-            orbit = orbit,
-            onDismiss = { pendingDelete = null },
-            onConfirm = {
-                if (removingId == null) {
-                    pendingDelete = null
-                    removingId = orbit.id
-                    scope.launch {
-                        try {
-                            OrbitCompanion.remove(context, orbit.id)
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            AppLogger.e(TAG, "Orbit deletion did not finish", e)
-                            toast(context, R.string.orbit_delete_incomplete)
-                        } finally {
-                            removingId = null
-                        }
-                    }
-                }
-            },
-        )
-    }
-}
-
-@Composable
-private fun OrbitRow(
-    orbit: OrbitProfile,
-    roleName: String?,
-    enabled: Boolean,
-    removing: Boolean,
-    onResume: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        OrbitAvatar(orbit = orbit, size = 44)
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = orbit.name.ifBlank { stringResource(R.string.nav_orbit) },
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            // The role card only seeded this Orbit; once it is deleted there is nothing to show.
-            if (orbit.deleting) {
-                Text(
-                    stringResource(if (removing) R.string.orbit_deleting else R.string.orbit_delete_incomplete),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else if (roleName != null) {
-                Text(
-                    text = stringResource(R.string.orbit_role_label, roleName),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        IconButton(enabled = enabled, onClick = onDelete) {
-            Icon(
-                imageVector = lucide("trash-2"),
-                contentDescription = stringResource(R.string.orbit_delete),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        FilledTonalButton(enabled = enabled, onClick = if (orbit.deleting) onDelete else onResume) {
-            if (removing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            else Text(stringResource(if (orbit.deleting) R.string.orbit_retry_delete else R.string.orbit_resume))
-        }
-    }
-}
-
 @Composable
 private fun lastRunText(settings: OrbitSettings): String {
     val outcome = settings.lastRunOutcome ?: return stringResource(R.string.orbit_last_run_never)
@@ -3284,92 +3094,6 @@ private fun lastRunText(settings: OrbitSettings): String {
         OrbitRunOutcome.SPOKE -> stringResource(R.string.orbit_last_run_spoke, time)
         OrbitRunOutcome.SILENT -> stringResource(R.string.orbit_last_run_silent, time)
         OrbitRunOutcome.FAILED -> stringResource(R.string.orbit_last_run_failed, time, settings.lastRunDetail)
-    }
-}
-
-@Composable
-private fun OrbitHeroCard(cardColor: Color) {
-    SettingsCard(backgroundColor = cardColor, contentPadding = PaddingValues(18.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SettingsIconBadge(
-                icon = lucide("orbit"),
-                size = 56,
-                containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(modifier = Modifier.width(16.dp))
-            Column {
-                Text(
-                    text = stringResource(R.string.nav_orbit),
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = stringResource(R.string.orbit_tagline),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        HorizontalDivider(
-            modifier = Modifier.padding(vertical = 16.dp),
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-        )
-        Text(text = stringResource(R.string.orbit_intro), style = MaterialTheme.typography.bodyLarge)
-        Spacer(modifier = Modifier.height(14.dp))
-        val pillars =
-            listOf(
-                Triple("contact-round", R.string.orbit_pillar_role_title, R.string.orbit_pillar_role_desc),
-                Triple("brain", R.string.orbit_pillar_memory_title, R.string.orbit_pillar_memory_desc),
-                Triple("heart-handshake", R.string.orbit_pillar_proactive_title, R.string.orbit_pillar_proactive_desc),
-                Triple("calendar-clock", R.string.orbit_pillar_task_title, R.string.orbit_pillar_task_desc),
-            )
-        BoxWithConstraints {
-            // Two columns fit a six-character title from about 260dp; narrower screens stack them.
-            val columns = if (maxWidth < 260.dp) 1 else 2
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                pillars.chunked(columns).forEach { rowPillars ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        rowPillars.forEach { (icon, title, description) ->
-                            PillarTile(
-                                icon = lucide(icon),
-                                title = stringResource(title),
-                                description = stringResource(description),
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PillarTile(icon: ImageVector, title: String, description: String, modifier: Modifier = Modifier) {
-    Column(
-        modifier =
-            modifier.clip(RoundedCornerShape(18.dp))
-                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
-                .padding(14.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(22.dp),
-        )
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(text = title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = description,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 

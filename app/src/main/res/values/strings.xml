@@ -6984,7 +6984,6 @@
     <string name="orbit_pillar_task_desc">持续执行计划、提醒与检查</string>
     <string name="orbit_choose_companion">选择陪伴角色</string>
     <string name="orbit_manage_role_cards">管理角色卡</string>
-    <string name="orbit_manage_role_cards_desc">Orbit 可以参考角色卡来定性格、换头像，改角色卡不会影响已有的 Orbit</string>
     <string name="orbit_memory_row">技能与学习</string>
     <string name="orbit_memory_row_desc">它学到的技能、学习记录和记忆改动历史</string>
     <string name="orbit_memory_unavailable">暂时无法打开这个 Orbit 的记忆，请重试。不会改用全局记忆。</string>
@@ -7048,6 +7047,12 @@
     <string name="orbit_notification_channel_desc">Orbit 主动找你时的通知</string>
     <string name="orbit_run_paused">Orbit 已暂停</string>
     <string name="orbit_section_my_orbits">我的 Orbit</string>
+    <string name="orbit_section_other_orbits">其他 Orbit</string>
+    <string name="orbit_paused_state">已暂停</string>
+    <string name="orbit_paused_note">聊天和记忆都还在。继续后，它才会回复你、执行任务。</string>
+    <string name="orbit_delete_row">删除 %1$s</string>
+    <string name="orbit_old_settings">旧版设置</string>
+    <string name="orbit_old_settings_desc">子代理、外部接口等以前的设置</string>
     <string name="orbit_paused_hint">只能有一个 Orbit。想重新开始，先删掉现在这个，再新建一个。</string>
     <string name="orbit_resume">继续</string>
     <string name="orbit_create">开始 Orbit</string>
@@ -7119,7 +7124,7 @@
     <string name="orbit_task_model_help">选好后会填入聊天框，由你告诉 %1$s 修改。</string>
     <string name="orbit_task_model_draft">请将任务「%1$s」（task_id=%2$s）的指定模型改为%3$s（model=%4$s），其他设置保持不变。</string>
     <string name="orbit_pause">暂停 %1$s</string>
-    <string name="orbit_pause_desc">暂停后可以换成别的角色，聊天记录会保留</string>
+    <string name="orbit_pause_desc">暂停后不回复，也不执行任务；聊天和记忆都会保留</string>
     <string name="orbit_quota_paused_error">本周额度和额外额度都用完了，%1$s 已暂停。可以在 %2$s 设置顶部调高额度，或等 %3$s 每周额度重置。</string>
     <string name="orbit_quota_weekly">每周额度</string>
     <string name="orbit_quota_weekly_reset">每周额度将在 %1$s 重置</string>
@@ -7936,7 +7941,6 @@
     <string name="orbit_send_always_note">用户选了始终允许 %1$s：以后在这里用它不再弹卡片。</string>
     <string name="orbit_approval_already">这条申请已经处理过了</string>
     <string name="orbit_approval_failed">没能保存，请再试一次</string>
-    <string name="orbit_approval_view">查看详情</string>
     <string name="orbit_approval_vault_title">存进了保险箱</string>
     <string name="orbit_approval_sheet_asks">%1$s 想做这件事，需要你点头</string>
     <string name="orbit_approval_vault_site">网站</string>
@@ -8031,7 +8035,7 @@
     <string name="orbit_backup_row">备份或恢复聊天记录、记忆、模型配置和数据库</string>
     <string name="orbit_about_row">版本、检查更新、更新日志和开源许可</string>
     <string name="orbit_app_lock">应用锁</string>
-    <string name="orbit_app_lock_desc">打开 Orbit 时，用指纹、面容或锁屏密码验证。离开超过 1 分钟再回来会重新验证</string>
+    <string name="orbit_app_lock_desc">打开 Orbit 时，用指纹、面容或锁屏密码验证。离开超过 1 分钟再回来会重新验证。开启后收到的消息通知只写「有新消息」，不显示内容</string>
     <string name="orbit_app_lock_turn_on">开启应用锁</string>
     <string name="orbit_app_lock_turn_off">关闭应用锁</string>
     <string name="orbit_app_lock_prompt_title">解锁 %1$s</string>
@@ -8121,8 +8125,7 @@
     <string name="orbit_totp_title">两步验证</string>
     <string name="orbit_totp_row_desc">像身份验证器一样，看网站登录的动态验证码</string>
     <string name="orbit_totp_desc">网站登录要的动态验证码，在这台手机上算出来。你自己添加的，要先经你同意，%1$s 才能取用验证码；它永远看不到密钥。</string>
-    <string name="orbit_totp_add">添加</string>
-    <string name="orbit_totp_empty">还没有两步验证。点「添加」，扫网站给的二维码、粘贴链接或输入密钥，也能一次导入 Google 验证器导出的账号。</string>
+    <string name="orbit_totp_empty">还没有两步验证。点右下角的加号，扫网站给的二维码、粘贴链接或输入密钥，也能一次导入 Google 验证器导出的账号。</string>
     <string name="orbit_totp_hint">点一下复制验证码，长按可以置顶、编辑、复制密钥或删除；你自己添加的，还能选择让不让 %1$s 使用。</string>
     <string name="orbit_totp_copy">复制验证码</string>
     <string name="orbit_totp_copied">验证码已复制</string>
@@ -8214,8 +8217,8 @@
     <string name="orbit_vault_locked">这里已上锁，验证身份后才能查看</string>
     <string name="orbit_vault_lock_title">进入时验证身份</string>
     <string name="orbit_vault_lock_all">所有页面都要验证身份</string>
-    <string name="orbit_vault_lock_all_desc">打开后，进保险箱（包括设置）要先验证指纹或锁屏密码。验证一次就能看所有页面，离开保险箱或切到后台后要重新验证</string>
-    <string name="orbit_vault_lock_page_desc">进这一页要先验证指纹或锁屏密码。离开保险箱或切到后台后要重新验证</string>
+    <string name="orbit_vault_lock_all_desc">打开后，进保险箱（包括设置）要先验证指纹或锁屏密码。验证一次就能看所有页面，离开保险箱或切到后台后要重新验证；去导入密码或选备份文件，5 分钟内直接回来，一般不用</string>
+    <string name="orbit_vault_lock_page_desc">进这一页要先验证指纹或锁屏密码。离开保险箱或切到后台后要重新验证；去导入密码或选备份文件，5 分钟内直接回来，一般不用</string>
     <string name="orbit_totp_search_hint">搜索网站或账号</string>
     <string name="orbit_totp_backup_note">两步验证只存在这台手机的保险箱里，普通备份不包含。换手机前，请到保险箱导出加密备份，并把网站给的恢复码另存好。</string>
     <string name="orbit_totp_recovery_note">两步验证只存在这台手机上，普通备份不包含。请把网站给的恢复码另存好，手机丢了也能登录。</string>
@@ -8259,6 +8262,7 @@
     <string name="orbit_vault_restore_failed">没恢复成功，请再试一次</string>
     <string name="orbit_vault_restore_not_backup">这不是保险箱备份文件</string>
     <string name="orbit_vault_restore_damaged">备份文件不完整或被改动过，什么都没恢复</string>
+    <string name="orbit_vault_reading_file">正在读取文件…</string>
     <string name="orbit_vault_backup_working">正在导出备份…离开这一页也会继续</string>
     <string name="orbit_totp_export_other">这不是正在导入的这份导出里的二维码。请继续扫同一份；要换一份，先点「不导入了」</string>
     <string name="orbit_totp_import_invalid">另有 %1$d 个账号的名字有问题，没有导入，请在原来的验证器里保留它们。</string>
@@ -8310,7 +8314,7 @@
     <string name="orbit_vault_tab_settings">设置</string>
     <string name="orbit_vault_passwords_desc">网站和 App 的密码、通行密钥。点进去查看详情或管理，%1$s 始终看不到保存的值。</string>
     <string name="orbit_vault_keys_desc">%1$s 调用服务用的 API 密钥和 OAuth 登录。点进去查看详情或管理，%1$s 始终看不到保存的值。</string>
-    <string name="orbit_vault_passwords_empty">还没有密码。可以在上面添加，在「设置」里导入，或者让 %1$s 登录时帮你存。</string>
+    <string name="orbit_vault_passwords_empty">还没有密码。可以点右下角的加号添加，在「设置」里导入，或者让 %1$s 登录时帮你存。</string>
     <string name="orbit_vault_keys_empty">还没有 API 密钥。需要时，%1$s 会在聊天里弹出安全卡片。</string>
     <string name="orbit_vault_import_row">导入密码</string>
     <string name="orbit_vault_import_row_desc">从 Chrome、Edge、Bitwarden、1Password 导出的 CSV 文件</string>

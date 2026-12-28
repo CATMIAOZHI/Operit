@@ -1,13 +1,17 @@
 
 package com.ai.assistance.operit.ui.features.chat.components.style.bubble
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -124,16 +128,27 @@ fun BubbleStyleChatMessage(
                 }
             } else {
                     // Always the same stack, even for one bubble: a reply that grows a second bubble
-                    // while streaming keeps the first one as it is drawn. The gap matches the one
-                    // between saved messages, so nothing moves when the parts are saved apart.
+                    // while streaming keeps the first one as it is drawn. No gap beyond each bubble's own
+                    // edges, as between saved messages, so nothing moves when the parts are saved apart.
                     Column(
                         Modifier.fillMaxWidth().then(
                             if (heightMemory == null || isHidden) Modifier
                             else Modifier.onSizeChanged { heightMemory.updateMeasured(message.timestamp, it.height) }
                         ),
-                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
                     ) {
+                        // Cards sent long after the words above them show when; without words above,
+                        // the time line over the whole message already says it.
+                        val cardsFrom = if (message.orbitCardsAt > 0L) pieces.indexOfFirst {
+                            it.content.startsWith(com.ai.assistance.operit.ui.features.chat.components.ORBIT_CARD_OPENING)
+                        } else -1
                         pieces.forEachIndexed { i, piece ->
+                            if (i > 0 && i == cardsFrom) {
+                                // Like the time lines between messages: a tap or press on it is not one on
+                                // the message around it, and a screen reader reads it on its own.
+                                Box(Modifier.pointerInput(Unit) { detectTapGestures {} }.semantics(mergeDescendants = true) {}) {
+                                    com.ai.assistance.operit.ui.features.chat.components.OrbitChatTimeLine(message.orbitCardsAt)
+                                }
+                            }
                             key(i) {
                                 com.ai.assistance.operit.ui.features.chat.components.OrbitPieceFrame(piece, i) {
                                     bubble(message.copy(content = piece.content), null)

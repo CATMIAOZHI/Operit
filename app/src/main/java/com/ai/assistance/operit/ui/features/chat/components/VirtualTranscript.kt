@@ -813,7 +813,7 @@ internal fun VirtualTranscript(
     com.ai.assistance.operit.ui.theme.ProvideAiMarkdownTextLayoutSettings {
     // Orbit's chat reads like a messenger: a time line above a message that comes after a pause.
     val timeRows = if (look) remember(rows, messages) {
-        orbitChatTimeRows(rows.map { row -> row.key to messages.getOrNull(row.messageIndex)?.timestamp })
+        orbitChatTimeRows(rows.map { row -> row.key to messages.getOrNull(row.messageIndex) })
     } else emptyMap()
     // Xiaomi's long screenshot cannot see Compose lists; an empty real view behind this one stands in.
     var screenshotBridge by remember { mutableStateOf<LongScreenshotBridgeView?>(null) }
@@ -881,7 +881,8 @@ internal fun VirtualTranscript(
                 .nestedScroll(connection).onPlaced { listPlacement[0] = it },
             contentPadding = PaddingValues(
                 start = horizontalPadding, end = horizontalPadding,
-                top = topPadding, bottom = bottomPadding + 16.dp,
+                // The space a message leaves in other chats; Orbit's messages leave none (see below).
+                top = topPadding, bottom = bottomPadding + if (look) 24.dp else 16.dp,
             ),
         ) {
             items(rows, key = { it.key }, contentType = { it.section }) { row ->
@@ -921,8 +922,9 @@ internal fun VirtualTranscript(
                             process.toggle(row.group.key)
                         }
                     }
-                    // Only the end of a reply leaves space outside its background.
-                    if (row.cardLast && row.markdownSlice?.last != false) {
+                    // Only the end of a reply leaves space outside its background. Orbit's bubbles sit
+                    // closer: the edge each one keeps (ORBIT_BUBBLE_EDGE) is all the gap there is.
+                    if (!look && row.cardLast && row.markdownSlice?.last != false) {
                         Spacer(Modifier.height(8.dp))
                     }
                 }

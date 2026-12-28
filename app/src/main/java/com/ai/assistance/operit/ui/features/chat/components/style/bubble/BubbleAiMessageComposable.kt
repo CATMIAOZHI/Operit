@@ -135,7 +135,12 @@ fun BubbleAiMessageComposable(
     val orbitCardOnly = orbitLook && remember(message.content) {
         message.content.startsWith("```" + com.ai.assistance.operit.ui.features.chat.components.ORBIT_CARD_FENCE + "\n")
     }
+    // A task's or an approval's card is a small link, so its bubble sits closer around it.
+    val verticalInset = if (orbitCardOnly && remember(message.content) {
+            com.ai.assistance.operit.features.orbit.OrbitChatCards.isSmall(message.content)
+        }) 8.dp else 12.dp
     val bubbleWideLayoutEnabled = settings.layout.wide || orbitLook
+    val outerEdge = if (orbitLook) com.ai.assistance.operit.ui.features.chat.components.ORBIT_BUBBLE_EDGE else 4.dp
     val showThinkingProcess = settings.layout.thinking
     val showStatusTags = settings.layout.status
     val effectiveShowThinkingProcess = forceShowThinkingProcess || showThinkingProcess ||
@@ -301,9 +306,9 @@ fun BubbleAiMessageComposable(
                 .padding(
                     // Orbit's replies start right at the chat's edge, mirroring the user's bubbles.
                     start = if (bubbleShowAvatar || orbitLook) 0.dp else 8.dp,
-                    top = if (firstBlock) 4.dp else 0.dp,
+                    top = if (firstBlock) outerEdge else 0.dp,
                     end = 0.dp,
-                    bottom = if (lastBlock) 4.dp else 0.dp,
+                    bottom = if (lastBlock) outerEdge else 0.dp,
                 )
                 .then(sizeTrackingModifier)
                 .alpha(alpha)
@@ -452,9 +457,9 @@ fun BubbleAiMessageComposable(
                                     modifier =
                                         Modifier.padding(
                                             start = bubbleContentPaddingLeft.dp,
-                                            top = if (firstBlock) 12.dp else 0.dp,
+                                            top = if (firstBlock) verticalInset else 0.dp,
                                             end = bubbleContentPaddingRight.dp,
-                                            bottom = if (lastBlock) 12.dp else 0.dp,
+                                            bottom = if (lastBlock) verticalInset else 0.dp,
                                     ),
                                     state = rendererState,
                                     fillMaxWidth = shouldUseExpandedBubbleLayout,

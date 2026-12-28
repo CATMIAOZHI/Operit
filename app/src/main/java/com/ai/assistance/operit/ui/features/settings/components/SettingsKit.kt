@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
@@ -31,12 +32,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -351,7 +353,8 @@ fun SettingsSwitchRow(
             (if (searchable) modifier.settingsSearchTarget(title) else modifier)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .clickable(enabled = enabled && !loading) { change(!checked) }
+                // Nothing is said of a value that is not known yet.
+                .then(if (loading) Modifier else Modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = change))
                 .padding(horizontal = horizontalPadding, vertical = 10.dp)
                 .alpha(if (enabled) 1f else 0.38f),
         verticalAlignment = Alignment.CenterVertically
@@ -373,13 +376,10 @@ fun SettingsSwitchRow(
         androidx.compose.runtime.key(loading) {
             Switch(
                 checked = checked,
-                onCheckedChange = change,
+                // The row is the switch: a screen reader finds one, with its title.
+                onCheckedChange = null,
                 enabled = enabled && !loading,
-                modifier = if (loading) {
-                    Modifier.alpha(0f).clearAndSetSemantics {}
-                } else {
-                    Modifier
-                },
+                modifier = Modifier.minimumInteractiveComponentSize().alpha(if (loading) 0f else 1f),
             )
         }
     }

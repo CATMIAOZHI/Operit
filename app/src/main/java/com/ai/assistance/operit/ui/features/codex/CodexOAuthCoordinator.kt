@@ -8,6 +8,7 @@ import com.ai.assistance.operit.data.api.CodexOAuthClient
 import com.ai.assistance.operit.data.api.CodexOAuthProtocol
 import com.ai.assistance.operit.data.api.CodexPkceCodes
 import com.ai.assistance.operit.data.preferences.CodexAuthState
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
@@ -26,7 +27,7 @@ internal data class CodexOAuthLoginSession(
 internal class CodexOAuthCoordinator(context: Context) {
     private val authManager = CodexAuthManager.getInstance(context)
     private val oauthClient = CodexOAuthClient(
-        client = okhttp3.OkHttpClient.Builder()
+        client = OrbitNet.builder(OrbitNet.Feature.MODEL)
             .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
             .writeTimeout(30, java.util.concurrent.TimeUnit.SECONDS)

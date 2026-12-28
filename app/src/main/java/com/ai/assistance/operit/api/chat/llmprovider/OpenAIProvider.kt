@@ -3479,8 +3479,10 @@ open class OpenAIProvider(
             var usageOptionDroppedBody: RequestBody? = null
             // Whose encrypted reasoning the kept body was filtered for (the account at the time).
             var preparedBodyScope: String? = null
+            val reconnect = LlmReconnect(context, client, apiEndpoint, enableRetry, { isManuallyCancelled })
 
             while (retryCount <= maxRetries) {
+                reconnect.ready()
                 // 在循环开始时检查是否已被取消
                 checkCancellation(context)
                 // Each attempt counts its own output: what an earlier attempt streamed was rolled back.
@@ -3562,7 +3564,7 @@ open class OpenAIProvider(
                 checkAuthenticationContinuity(firstAuthenticatedRequest, request)
                 if (firstAuthenticatedRequest == null) firstAuthenticatedRequest = request
                 // 创建Call对象并保存到activeCall中，以便可以取消
-                val call = client.newCall(request.withPerf(perf))
+                val call = client.newCall(reconnect.sending(request.withPerf(perf), effectiveStream))
                 synchronized(activeRefLock) { activeCall = call }
                 var attemptResponse: Response? = null
                 // This attempt's references go however it ends, so a cached provider does not keep
@@ -3863,6 +3865,7 @@ open class OpenAIProvider(
                         )
                     }
                 }
+                if (!cancelled && reconnect.again(e)) continue
                 retryCount = handleRetryableError(
                     context,
                     e,

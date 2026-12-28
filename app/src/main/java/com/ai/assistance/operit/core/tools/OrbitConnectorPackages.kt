@@ -203,6 +203,10 @@ internal object OrbitConnectorPackages {
             appendLine("Using package: $pkg")
             appendLine("Description: ${connector.name} connector. ${connector.summary}")
             appendLine("Accounts: " + accounts.joinToString { if (it.needsSignIn) "${it.email} (needs signing in again)" else it.email })
+            connector.mail?.let { provider ->
+                OrbitMailAccounts.list(context, orbit.id).filter { it.provider == provider && it.aliases.isNotEmpty() }
+                    .forEach { appendLine("Aliases of ${it.email}: ${it.aliases.joinToString()}") }
+            }
             appendLine()
             appendLine("Available tools in this package:")
             specsFor(connector).forEach { spec ->

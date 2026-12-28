@@ -8,6 +8,7 @@ import com.ai.assistance.operit.data.api.CodexAuthManager
 import com.ai.assistance.operit.data.api.CodexHttpException
 import com.ai.assistance.operit.data.api.CodexOAuthProtocol
 import com.ai.assistance.operit.data.api.isCodexExpiredToken
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import com.ai.assistance.operit.util.ImageSourcePathPolicy
 import com.ai.assistance.operit.util.OperitPaths
 import java.io.File
@@ -23,7 +24,6 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -36,7 +36,8 @@ object CodexDrawBridge {
     private const val MAX_REFERENCE_IMAGES = 5
     private const val MAX_OUTPUT_BYTES = 30 * 1024 * 1024
     private const val REQUEST_TIMEOUT_MINUTES = 25L
-    private val client = OkHttpClient.Builder()
+    // The same account and way out as its models: where they get through, this does too.
+    private val client = OrbitNet.builder(OrbitNet.Feature.MODEL)
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .writeTimeout(2, TimeUnit.MINUTES)

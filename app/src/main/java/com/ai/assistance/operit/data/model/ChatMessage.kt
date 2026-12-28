@@ -32,6 +32,8 @@ data class ChatMessage(
                 null, // 修改为Stream<String>类型，与EnhancedAIService.sendMessage返回类型匹配
         /** A display copy of an independent task card, never the reply being written. */
         @Transient val isOrbitBackgroundCard: Boolean = false,
+        /** On a display copy: when the cards under this reply were sent, if they show a time of their own; else 0. */
+        @Transient val orbitCardsAt: Long = 0L,
 ) : Parcelable {
     init {
         ChatMessageTimestampAllocator.observe(timestamp)

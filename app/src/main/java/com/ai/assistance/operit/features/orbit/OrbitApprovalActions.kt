@@ -131,9 +131,6 @@ internal object OrbitApprovalActions {
     /** The key typed on this card goes into a voice profile rather than a model configuration. */
     fun secretForVoice(action: String): Boolean = type(action) == VOICE_PROFILE
 
-    /** The user picks the models on the sheet, from the provider's own list, before approving. */
-    fun picksModels(action: String): Boolean = type(action) == CREATE_MODEL
-
     /** Approving needs the user's fingerprint or screen lock: letting Orbit use a password or passkey they saved. */
     fun needsDeviceCheck(action: String): Boolean = type(action) == OrbitVaultAllow.ACTION
 

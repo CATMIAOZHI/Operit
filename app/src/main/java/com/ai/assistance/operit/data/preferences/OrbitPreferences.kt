@@ -154,6 +154,8 @@ data class OrbitSettings(
     val favoriteSettings: List<String> = DEFAULT_FAVORITE_SETTINGS,
     /** The tools pinned at the top of Orbit's menu, in their order. */
     val sidebarShortcuts: List<String> = DEFAULT_SIDEBAR_SHORTCUTS,
+    /** The Orbit that ran last before the pause, so the page of a paused Orbit shows that one. */
+    val lastPausedOrbitId: String? = null,
 ) {
     val active: OrbitProfile?
         get() = activeOrbitId?.let { id -> orbits.firstOrNull { it.id == id } }
@@ -286,6 +288,7 @@ class OrbitPreferences private constructor(context: Context) {
                 ?.split(',')?.filter { it.isNotBlank() } ?: OrbitSettings.DEFAULT_FAVORITE_SETTINGS,
             sidebarShortcuts = preferences[SIDEBAR_SHORTCUTS]
                 ?.split(',')?.filter { it.isNotBlank() } ?: OrbitSettings.DEFAULT_SIDEBAR_SHORTCUTS,
+            lastPausedOrbitId = preferences[LAST_PAUSED_ORBIT_ID],
         )
     }
 
@@ -685,6 +688,7 @@ class OrbitPreferences private constructor(context: Context) {
                 preferences[dailyKey(previousId)] = dailySettings(preferences, previousId).toString()
             }
             if (orbitId == null) {
+                if (previousId != null) preferences[LAST_PAUSED_ORBIT_ID] = previousId
                 preferences.remove(ACTIVE_ORBIT_ID)
             } else {
                 check(decodeOrbits(preferences[ORBITS]).any { it.id == orbitId && !it.deleting })
@@ -748,6 +752,7 @@ class OrbitPreferences private constructor(context: Context) {
         private val ORBITS = stringPreferencesKey("orbit_profiles")
         private val CHAT_OWNERS = stringPreferencesKey("orbit_chat_owners")
         private val ACTIVE_ORBIT_ID = stringPreferencesKey("active_orbit_id")
+        private val LAST_PAUSED_ORBIT_ID = stringPreferencesKey("last_paused_orbit_id")
         private val PROACTIVE_ENABLED = booleanPreferencesKey("proactive_enabled")
         private val CHECK_IN_MINUTE = intPreferencesKey("check_in_minute_of_day")
         private val FOCUS_NOTES = stringPreferencesKey("focus_notes")

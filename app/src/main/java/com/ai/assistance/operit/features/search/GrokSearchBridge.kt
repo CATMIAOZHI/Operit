@@ -4,6 +4,7 @@ import android.content.Context
 import com.ai.assistance.operit.data.api.AccountProvider
 import com.ai.assistance.operit.data.api.ProviderAccountManager
 import com.ai.assistance.operit.data.api.grokAccessToken
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.time.LocalDate
@@ -21,7 +22,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -44,7 +44,8 @@ object GrokSearchBridge {
     private const val MAX_HANDLES = 20
     private const val MAX_RESPONSE_BYTES = 4L * 1024 * 1024
     private const val ERROR_BYTES = 16L * 1024
-    private val client = OkHttpClient.Builder()
+    // The same account and way out as its models: where they get through, this does too.
+    private val client = OrbitNet.builder(OrbitNet.Feature.MODEL)
         .connectTimeout(30, TimeUnit.SECONDS)
         // The model searches, reads and answers before the response starts.
         .readTimeout(3, TimeUnit.MINUTES)

@@ -1,0 +1,251 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mail page: lists, reading, writing, reminders, settings; and its cards in the chat. -->
+<resources>
+    <string name="orbit_shortcut_mail">邮箱</string>
+    <string name="orbit_mail_title">邮箱</string>
+
+    <!-- Getting started -->
+    <string name="orbit_mail_connect_title">还没有连接邮箱</string>
+    <string name="orbit_mail_connect_text">连接 Gmail、Outlook、QQ、163、iCloud 或其他邮箱后，就能在这里收发邮件。</string>
+    <string name="orbit_mail_connect">去连接邮箱</string>
+    <string name="orbit_mail_box_gone">这个邮箱已经断开了</string>
+    <string name="orbit_mail_retry">重试</string>
+    <string name="orbit_mail_sign_in">重新登录</string>
+    <string name="orbit_mail_add_box">管理和添加邮箱</string>
+
+    <!-- The list -->
+    <string name="orbit_mail_all_boxes">所有邮箱</string>
+    <string name="orbit_mail_one_box">单个邮箱</string>
+    <string name="orbit_mail_without_folder">%1$s 没有这个文件夹</string>
+    <string name="orbit_mail_choose_folder">选择邮箱和文件夹</string>
+    <string name="orbit_mail_folder_inbox">收件箱</string>
+    <string name="orbit_mail_folder_sent">已发送</string>
+    <string name="orbit_mail_folder_drafts">邮箱里的草稿</string>
+    <string name="orbit_mail_folder_archive">归档</string>
+    <string name="orbit_mail_folder_trash">垃圾箱</string>
+    <string name="orbit_mail_folder_spam">垃圾邮件</string>
+    <string name="orbit_mail_folder_all">所有邮件</string>
+    <string name="orbit_mail_search">搜索邮件</string>
+    <string name="orbit_mail_search_hint">搜主题、发件人、正文</string>
+    <string name="orbit_mail_search_close">关闭搜索</string>
+    <string name="orbit_mail_more">更多</string>
+    <string name="orbit_mail_refresh">刷新</string>
+    <string name="orbit_mail_read_all">把列出的都标为已读</string>
+    <string name="orbit_mail_filter_all">全部</string>
+    <string name="orbit_mail_filter_unread">未读</string>
+    <string name="orbit_mail_filter_files">有附件</string>
+    <string name="orbit_mail_older">再找更早的</string>
+    <string name="orbit_mail_none">这里没有邮件</string>
+    <string name="orbit_mail_none_unread">已列出的邮件里没有未读的</string>
+    <string name="orbit_mail_none_files">已列出的邮件里没有带附件的</string>
+    <string name="orbit_mail_found_none">没有找到相关邮件</string>
+    <string name="orbit_mail_no_subject">（无主题）</string>
+    <string name="orbit_mail_to_name">发给 %1$s</string>
+    <string name="orbit_mail_yesterday">昨天</string>
+    <string name="orbit_mail_has_files">有附件</string>
+    <string name="orbit_mail_state_unread">未读</string>
+    <string name="orbit_mail_state_picked">已选中</string>
+    <string name="orbit_mail_open">打开邮件</string>
+    <string name="orbit_mail_pick">选择</string>
+    <string name="orbit_mail_pick_end">取消选择</string>
+    <plurals name="orbit_mail_picked">
+        <item quantity="other">选了 %1$d 封</item>
+    </plurals>
+
+    <!-- Changing -->
+    <string name="orbit_mail_mark_read">标为已读</string>
+    <string name="orbit_mail_mark_unread">标为未读</string>
+    <string name="orbit_mail_archive">归档</string>
+    <string name="orbit_mail_trash">移到垃圾箱</string>
+    <string name="orbit_mail_to_inbox">移回收件箱</string>
+    <string name="orbit_mail_undo">撤销</string>
+    <plurals name="orbit_mail_moved_trash">
+        <item quantity="other">%1$d 封已移到垃圾箱</item>
+    </plurals>
+    <plurals name="orbit_mail_moved_archive">
+        <item quantity="other">%1$d 封已归档</item>
+    </plurals>
+    <plurals name="orbit_mail_moved_inbox">
+        <item quantity="other">%1$d 封已移回收件箱</item>
+    </plurals>
+    <string name="orbit_mail_failed">%1$s：%2$s</string>
+    <string name="orbit_mail_fail_mark">没能更改已读状态</string>
+    <string name="orbit_mail_fail_trash">没能移到垃圾箱</string>
+    <string name="orbit_mail_fail_archive">没能归档</string>
+    <string name="orbit_mail_fail_move">没能移动邮件</string>
+    <string name="orbit_mail_fail_file">没能下载附件</string>
+
+    <!-- What went wrong -->
+    <string name="orbit_mail_err_sign_in">登录失效了，请重新登录这个邮箱</string>
+    <string name="orbit_mail_err_gone">这封邮件已经不在了，可能被移动或删除了</string>
+    <string name="orbit_mail_err_busy">邮箱服务有点忙，过一会儿再试</string>
+    <string name="orbit_mail_err_proxy">代理还没准备好，邮箱连不上</string>
+    <string name="orbit_mail_err_network">网络连不上，请检查后再试</string>
+    <string name="orbit_mail_err_folder">这个邮箱里没有找到对应的文件夹</string>
+    <string name="orbit_mail_err_other">邮箱没有正常回应，稍后再试</string>
+
+    <!-- Reading -->
+    <string name="orbit_mail_details">显示详细信息</string>
+    <string name="orbit_mail_details_hide">收起详细信息</string>
+    <string name="orbit_mail_field">%1$s：%2$s</string>
+    <string name="orbit_mail_field_from">发件人</string>
+    <string name="orbit_mail_field_to">收件人</string>
+    <string name="orbit_mail_field_cc">抄送</string>
+    <string name="orbit_mail_field_bcc">密送</string>
+    <string name="orbit_mail_field_reply_to">回复地址</string>
+    <string name="orbit_mail_field_date">时间</string>
+    <string name="orbit_mail_field_box">所在邮箱</string>
+    <string name="orbit_mail_field_subject">主题</string>
+    <string name="orbit_mail_quote_fold">显示引用的原文</string>
+    <string name="orbit_mail_pictures_hidden">网络图片没有加载。加载后，发件人可能会知道你看过这封邮件。</string>
+    <string name="orbit_mail_pictures_show">显示图片</string>
+    <string name="orbit_mail_truncated">邮件太长，后面的没有显示。</string>
+    <string name="orbit_mail_no_text">这封邮件没有文字</string>
+    <string name="orbit_mail_read_on">继续看</string>
+    <string name="orbit_mail_colors_own">用原来的颜色</string>
+    <string name="orbit_mail_colors_dark">用深色显示</string>
+    <string name="orbit_mail_files">附件（%1$d）</string>
+    <string name="orbit_mail_file_save">保存到手机</string>
+    <string name="orbit_mail_file_saved">附件已保存</string>
+    <string name="orbit_mail_copy">复制</string>
+    <string name="orbit_mail_copied">已复制</string>
+    <string name="orbit_mail_link_title">打开这个网站？</string>
+    <string name="orbit_mail_link_masked">小心：邮件里写的是 %1$s，点开的却是 %2$s。</string>
+    <string name="orbit_mail_link_open">打开</string>
+    <string name="orbit_mail_link_call">拨打这个号码？</string>
+    <string name="orbit_mail_link_dial">去拨号</string>
+    <string name="orbit_mail_reply">回复</string>
+    <string name="orbit_mail_reply_all">全部回复</string>
+    <string name="orbit_mail_forward">转发</string>
+    <string name="orbit_mail_draft_go_on">继续写</string>
+    <string name="orbit_mail_to_orbit">交给 %1$s 处理</string>
+    <string name="orbit_mail_to_orbit_draft">看一下邮箱 %1$s 里的这封邮件：%2$s 在 %3$s 发来的，邮件 id 是 %4$s。帮我</string>
+
+    <!-- The model's help -->
+    <string name="orbit_mail_ai_summary">总结</string>
+    <string name="orbit_mail_ai_translate">翻译</string>
+    <string name="orbit_mail_ai_reply">写回复</string>
+    <string name="orbit_mail_ai_question">提问</string>
+    <string name="orbit_mail_ai_reply_hint">想怎么回？不写也可以</string>
+    <string name="orbit_mail_ai_question_hint">想问这封邮件什么？</string>
+    <string name="orbit_mail_ai_go">开始</string>
+    <string name="orbit_mail_ai_working">正在看这封邮件…</string>
+    <string name="orbit_mail_ai_stop">停止</string>
+    <string name="orbit_mail_ai_failed">没能完成，请检查模型和网络</string>
+    <string name="orbit_mail_ai_note">AI 写的，可能有错</string>
+    <string name="orbit_mail_ai_use">用来回复</string>
+
+    <!-- Writing -->
+    <string name="orbit_mail_write">写邮件</string>
+    <string name="orbit_mail_body">写点什么</string>
+    <string name="orbit_mail_copies">抄送/密送</string>
+    <string name="orbit_mail_from_choose">选择发件邮箱</string>
+    <string name="orbit_mail_alias">别名</string>
+    <string name="orbit_mail_aliases">管理别名</string>
+    <string name="orbit_mail_aliases_title">Outlook 别名</string>
+    <string name="orbit_mail_aliases_text">填上 %1$s 在 Outlook 里开好的别名，写邮件时就能选它当发件人。\n\n第一次用，先发一封给自己的另一个邮箱，看看收到的发件人对不对。</string>
+    <string name="orbit_mail_aliases_close">关闭</string>
+    <string name="orbit_mail_alias_address">别名地址</string>
+    <string name="orbit_mail_alias_add">添加并使用</string>
+    <string name="orbit_mail_alias_remove">去掉别名 %1$s</string>
+    <string name="orbit_mail_alias_bad">这个地址写得不对</string>
+    <string name="orbit_mail_alias_known">这个地址已经有了</string>
+    <string name="orbit_mail_alias_not_saved">没存下来，请再试一次</string>
+    <string name="orbit_mail_send">发送</string>
+    <string name="orbit_mail_send_anyway">直接发送</string>
+    <string name="orbit_mail_send_failed">没能交给发件箱，请再试一次</string>
+    <string name="orbit_mail_no_subject_title">还没写主题，要直接发送吗？</string>
+    <string name="orbit_mail_no_recipient">还没填收件人</string>
+    <string name="orbit_mail_no_recipient_yet">还没有收件人</string>
+    <string name="orbit_mail_bad_address">有邮箱地址写得不对，请检查一下。多个地址用逗号隔开。</string>
+    <string name="orbit_mail_many_recipients">一封邮件最多发给 %1$d 个人</string>
+    <string name="orbit_mail_quote_with">已附上原文</string>
+    <string name="orbit_mail_quote_remove">去掉</string>
+    <string name="orbit_mail_file_add">添加附件</string>
+    <string name="orbit_mail_file_remove">去掉附件 %1$s</string>
+    <string name="orbit_mail_file_unreadable">有个文件读不出来，没有加上</string>
+    <string name="orbit_mail_file_not_fetched">没下载下来</string>
+    <string name="orbit_mail_files_too_large">附件加起来不能超过 %1$s</string>
+    <string name="orbit_mail_files_wait">附件还没准备好，等一下或去掉它</string>
+
+    <!-- Drafts and the outbox -->
+    <string name="orbit_mail_drafts">草稿和发件箱</string>
+    <string name="orbit_mail_drafts_note">这里的草稿只存在这台手机上。</string>
+    <string name="orbit_mail_drafts_none">没有草稿，也没有等着发的邮件</string>
+    <string name="orbit_mail_draft_kept">已存为草稿</string>
+    <string name="orbit_mail_draft_not_kept">草稿没存下来。请先删掉一些旧草稿，或清理手机空间</string>
+    <string name="orbit_mail_drafts_manage">管理草稿</string>
+    <string name="orbit_mail_draft_gone">这封草稿已经不在了</string>
+    <string name="orbit_mail_draft_delete">删除草稿</string>
+    <string name="orbit_mail_delete_title">删除这封草稿？</string>
+    <string name="orbit_mail_delete_text">写好的内容和附件会一起删掉，找不回来。</string>
+    <string name="orbit_mail_state_draft">草稿</string>
+    <string name="orbit_mail_state_waiting">等待发送，点开可以撤回</string>
+    <string name="orbit_mail_state_failed">没有发出去</string>
+    <string name="orbit_mail_take_back">撤回</string>
+    <string name="orbit_mail_take_back_failed">没能撤回，邮件可能已经发出</string>
+    <string name="orbit_mail_pill_waiting">马上发送</string>
+    <string name="orbit_mail_pill_offline">连上网络后自动发送</string>
+    <string name="orbit_mail_pill_sending">正在发送…</string>
+    <string name="orbit_mail_pill_sent">已发送</string>
+    <string name="orbit_mail_look">查看</string>
+    <plurals name="orbit_mail_unsent_banner">
+        <item quantity="other">有 %1$d 封邮件没有确认发出</item>
+    </plurals>
+    <string name="orbit_mail_send_unknown">发送时断开了，不确定有没有发出。请先看看「已发送」，再决定要不要重发。</string>
+    <string name="orbit_mail_send_refused">邮箱服务器拒收了这封邮件</string>
+    <string name="orbit_mail_send_no_box">发件的邮箱已经断开，请换一个邮箱</string>
+    <string name="orbit_mail_send_no_file">有个附件不见了，请重新添加</string>
+    <string name="orbit_mail_send_no_alias">发件用的别名已经去掉了，请重新选发件人</string>
+    <string name="orbit_mail_send_from_refused">Outlook 不让用这个地址发信。请换一个发件人，或到 Outlook 网页版看看这个别名开好了没有</string>
+
+    <!-- Reminders -->
+    <string name="orbit_mail_reminders">新邮件提醒</string>
+    <string name="orbit_mail_reminders_text">大约每 15 分钟看一次收件箱，手机休眠时可能会晚一些。Gmail 的推广、社交和论坛邮件，以及 Outlook 的“其他”邮件不提醒。</string>
+    <string name="orbit_mail_offer_title">有新邮件时提醒你吗？</string>
+    <string name="orbit_mail_offer_yes">提醒我</string>
+    <string name="orbit_mail_offer_no">不用</string>
+    <string name="orbit_mail_notifications_off">手机没有允许通知，提醒发不出来</string>
+    <string name="orbit_mail_notifications_open">去允许</string>
+    <string name="orbit_mail_channel">新邮件</string>
+    <plurals name="orbit_mail_new_count">
+        <item quantity="other">%1$d 封新邮件</item>
+    </plurals>
+    <string name="orbit_mail_new_hidden">打开 Orbit 查看</string>
+    <string name="orbit_mail_unsent_title">邮件没有发出去</string>
+    <string name="orbit_mail_unknown_title">不确定邮件有没有发出</string>
+    <string name="orbit_mail_unsent_hidden">打开 Orbit 查看</string>
+
+    <!-- Settings -->
+    <string name="orbit_mail_settings">邮箱设置</string>
+    <string name="orbit_mail_settings_write">写邮件</string>
+    <string name="orbit_mail_settings_write_note">%1$s 替你写的邮件，也用这里的发件人和签名。</string>
+    <string name="orbit_mail_settings_read">看邮件</string>
+    <string name="orbit_mail_settings_remind">提醒</string>
+    <string name="orbit_mail_settings_boxes">邮箱</string>
+    <string name="orbit_mail_sender">默认发件人</string>
+    <string name="orbit_mail_sender_auto">自动选择</string>
+    <string name="orbit_mail_sender_text">写新邮件时用它。进了某个邮箱再写，就用那个邮箱。</string>
+    <string name="orbit_mail_signature">签名</string>
+    <string name="orbit_mail_signature_none">没有设置</string>
+    <string name="orbit_mail_signature_text">从 %1$s 发出的邮件，会在正文下面加上它。留空就不加。</string>
+    <string name="orbit_mail_signature_remove">这封不加签名</string>
+    <string name="orbit_mail_undo_time">撤回时间</string>
+    <string name="orbit_mail_undo_time_text">点发送后 %1$d 秒内可以撤回</string>
+    <string name="orbit_mail_undo_seconds">%1$d 秒</string>
+    <string name="orbit_mail_marks_read">打开后标为已读</string>
+    <string name="orbit_mail_loads_pictures">自动显示网络图片</string>
+    <string name="orbit_mail_loads_pictures_text">打开后，发件人可能会知道你看过邮件。垃圾邮件里的图片不会自动显示。</string>
+
+    <!-- In the chat with Orbit -->
+    <string name="orbit_mail_card_draft_to">草稿 · 给 %1$s</string>
+    <string name="orbit_mail_card_draft_gone">已经发出或删除了</string>
+    <string name="orbit_mail_take_over">我自己改了再发</string>
+    <string name="orbit_mail_take_over_failed">没能转成草稿，请再试一次</string>
+    <string name="orbit_mail_take_over_later">暂时没法确认草稿有没有存好，下次打开 Orbit 会接着处理</string>
+    <string name="orbit_approval_state_taken">你来处理</string>
+    <string name="orbit_mail_card_sent">已发给 %1$s</string>
+    <string name="orbit_mail_card_failed">没有发出去：%1$s\n邮件留在邮箱的「草稿和发件箱」里，可以改好再发。</string>
+    <string name="orbit_mail_card_unknown">%1$s\n邮件留在邮箱的「草稿和发件箱」里。</string>
+    <string name="orbit_mail_card_not_sent">没有发出去：%1$s</string>
+</resources>

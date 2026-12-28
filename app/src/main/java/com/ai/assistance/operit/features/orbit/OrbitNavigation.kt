@@ -14,4 +14,17 @@ internal object OrbitNavigation {
     fun openChat(chatId: String) { pending.value = chatId }
 
     fun consume(chatId: String) { pending.compareAndSet(chatId, null) }
+
+    /**
+     * The mail page of [orbitId], opened on one mail when its mailbox and id are given ([inInbox]: it lies in
+     * the inbox), or on the [draft] with that id.
+     */
+    data class Mail(val orbitId: String, val box: String? = null, val id: String? = null, val draft: String? = null, val inInbox: Boolean = false)
+
+    private val mail = MutableStateFlow<Mail?>(null)
+    val pendingMail: StateFlow<Mail?> = mail
+
+    fun openMail(request: Mail) { mail.value = request }
+
+    fun consume(request: Mail) { mail.compareAndSet(request, null) }
 }

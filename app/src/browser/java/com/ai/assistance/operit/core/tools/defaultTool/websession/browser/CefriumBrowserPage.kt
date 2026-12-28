@@ -510,6 +510,8 @@ internal class CefriumBrowserPage private constructor(
     private fun openDevTools() {
         if (devToolsOpen || closed) return
         devToolsOpen = true
+        heldMute?.let(browser::setAudioMuted)
+        heldMute = null
         val calls = heldDevToolsCalls.toList()
         heldDevToolsCalls.clear()
         calls.forEach { sendDevTools(it.method, it.params, it.callback) }
@@ -621,10 +623,18 @@ internal class CefriumBrowserPage private constructor(
         return true
     }
 
-    override fun isAudioMuted(): Boolean? = if (closed) null else browser.isAudioMuted
+    /**
+     * A mute asked for before the first load started. The engine makes the page a moment after the
+     * tab and drops a mute set before then without a word, so it is set again in [openDevTools],
+     * before the page can play anything. A tab left unmuted would also lower other apps' sound.
+     */
+    private var heldMute: Boolean? = null
+
+    override fun isAudioMuted(): Boolean? = if (closed) null else heldMute ?: browser.isAudioMuted
 
     override fun setAudioMuted(muted: Boolean): Boolean {
         if (closed) return false
+        if (!devToolsOpen) heldMute = muted
         browser.setAudioMuted(muted)
         return true
     }

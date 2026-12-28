@@ -1,5 +1,6 @@
 package com.ai.assistance.operit.data.api
 
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -350,7 +351,7 @@ object OpenCodeGoQuotaMemory {
  * Redirects are refused rather than followed: a quota probe carries a live API key, so it must not
  * be replayed to whatever host a redirect names.
  */
-internal fun quotaHttpClient(): OkHttpClient = OkHttpClient.Builder()
+internal fun quotaHttpClient(): OkHttpClient = OrbitNet.builder(OrbitNet.Feature.MODEL)
     .callTimeout(15, TimeUnit.SECONDS)
     .followRedirects(false)
     .followSslRedirects(false)

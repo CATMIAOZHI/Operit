@@ -240,7 +240,7 @@
     <string name="orbit_accessibility_update">Update</string>
     <string name="orbit_accessibility_enable">Turn on the accessibility service</string>
     <string name="orbit_browser_overlay_then_back">Allow Orbit to display over other apps; the page opens by itself when you come back</string>
-    <string name="orbit_browser_own_overlay_then_tap">Allow Orbit to display over other apps, then come back and tap Open browser again</string>
+    <string name="orbit_browser_own_overlay_then_tap">Allow Orbit to display over other apps, then come back and open the browser again</string>
     <string name="orbit_page_card_mcp_title">MCP settings</string>
     <string name="orbit_page_card_mcp_sub">Add, edit or switch MCP servers on and off</string>
     <string name="orbit_page_card_mcp_open">Open MCP settings</string>
