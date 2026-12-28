@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.AtomicFile
 import com.ai.assistance.operit.BuildConfig
 import com.ai.assistance.operit.data.collects.DefaultModelPricingCollect
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -92,7 +93,7 @@ class PricingCatalogRepository(
         /** And no sooner than this after an attempt that failed (offline, a timeout). */
         internal const val AUTO_RETRY_MS = 60 * 60_000L
 
-        private fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
+        private fun defaultHttpClient(): OkHttpClient = OrbitNet.builder(OrbitNet.Feature.DOWNLOAD)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .writeTimeout(10, TimeUnit.SECONDS)

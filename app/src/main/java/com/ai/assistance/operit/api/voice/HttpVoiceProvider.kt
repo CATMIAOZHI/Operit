@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Base64
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.preferences.SpeechServicesPreferences
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import com.ai.assistance.operit.util.AppLogger
 import com.ai.assistance.operit.util.HttpLogSanitizer
 import java.io.File
@@ -82,7 +83,7 @@ open class HttpVoiceProvider(
     // OkHttpClient实例
     private val activeCalls = java.util.concurrent.ConcurrentHashMap<Request, Call>()
     private val httpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        OrbitNet.builder(OrbitNet.Feature.VOICE)
             .connectTimeout(DEFAULT_TIMEOUT.toLong(), TimeUnit.SECONDS)
             .readTimeout(DEFAULT_TIMEOUT.toLong(), TimeUnit.SECONDS)
             .writeTimeout(DEFAULT_TIMEOUT.toLong(), TimeUnit.SECONDS)

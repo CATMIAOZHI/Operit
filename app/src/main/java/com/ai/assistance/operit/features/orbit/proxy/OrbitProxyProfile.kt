@@ -363,9 +363,14 @@ object OrbitProxyProfile {
             if (plan.mitm.enabled) put("mitm", mitmSection(plan.mitm))
         }
 
-        // The browsers come in through their own door; every other part by its login.
+        // The browsers come in through their own door, and what the user cannot send somewhere of its
+        // own goes with them; every other part by its login.
         fun inbound(feature: String): String? = when {
-            feature == OrbitNet.BROWSER -> "IN-NAME,${OrbitNet.WEB_LISTENER}"
+            feature == OrbitNet.BROWSER -> {
+                val door = "IN-NAME,${OrbitNet.WEB_LISTENER}"
+                val rest = OrbitNet.restUsers.filter { it in users }
+                if (rest.isEmpty()) door else "OR,(($door),(IN-USER,${rest.joinToString("/")}))"
+            }
             feature in users -> "IN-USER,$feature"
             else -> null
         }

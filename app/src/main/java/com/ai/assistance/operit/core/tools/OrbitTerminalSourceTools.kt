@@ -7,6 +7,7 @@ import com.ai.assistance.operit.data.model.ToolParameterSchema
 import com.ai.assistance.operit.data.model.ToolPrompt
 import com.ai.assistance.operit.data.model.ToolResult
 import com.ai.assistance.operit.features.orbit.OrbitMemoryScope
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import com.ai.assistance.operit.terminal.data.MirrorSource
 import com.ai.assistance.operit.terminal.data.PackageManagerType
 import com.ai.assistance.operit.terminal.utils.SourceManager
@@ -193,7 +194,7 @@ internal object OrbitTerminalSourceTools {
     }
 
     private val http: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        OrbitNet.builder(OrbitNet.Feature.TERMINAL)
             .connectTimeout(TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
             .readTimeout(TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
             // Bounds the whole request, DNS and body included, so a bad network cannot hold probe.

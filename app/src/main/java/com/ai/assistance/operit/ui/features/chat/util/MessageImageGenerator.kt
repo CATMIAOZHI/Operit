@@ -9,6 +9,7 @@ import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import com.ai.assistance.operit.R
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import com.ai.assistance.operit.util.AppLogger
 import android.view.View
 import android.view.ViewGroup
@@ -131,6 +132,7 @@ object MessageImageGenerator {
                         // 为截图渲染提供只使用软件 Bitmap 的 ImageLoader，避免
                         // "Software rendering doesn't support hardware bitmaps" 崩溃
                         val softwareImageLoader = ImageLoader.Builder(context)
+                            .okHttpClient { OrbitNet.client(OrbitNet.Feature.MEDIA) }
                             .allowHardware(false)
                             .diskCachePolicy(CachePolicy.ENABLED)
                             .memoryCachePolicy(CachePolicy.ENABLED)

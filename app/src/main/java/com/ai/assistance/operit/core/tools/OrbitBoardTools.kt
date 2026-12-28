@@ -10,6 +10,7 @@ import com.ai.assistance.operit.features.orbit.OrbitBoardRepository
 import com.ai.assistance.operit.features.orbit.OrbitBoardRepository.Board
 import com.ai.assistance.operit.features.orbit.OrbitFeedGenerator
 import com.ai.assistance.operit.features.orbit.OrbitMemoryScope
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
 import org.json.JSONObject
@@ -475,7 +476,7 @@ internal object OrbitBoardTools {
         }
     }
     private val downloadClient by lazy {
-        okhttp3.OkHttpClient.Builder()
+        OrbitNet.builder(OrbitNet.Feature.MEDIA)
             .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
             .callTimeout(MAX_IMAGE_DOWNLOAD_MS, java.util.concurrent.TimeUnit.MILLISECONDS)

@@ -3,6 +3,7 @@ package com.ai.assistance.operit.data.model
 import android.content.Context
 import android.util.AtomicFile
 import com.ai.assistance.operit.BuildConfig
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -182,7 +183,7 @@ class OfficialModelCapabilitiesRepository(
         }
 
         private fun defaultHttpClient(): OkHttpClient =
-            OkHttpClient.Builder()
+            OrbitNet.builder(OrbitNet.Feature.DOWNLOAD)
                 .connectTimeout(10, TimeUnit.SECONDS)
                 .readTimeout(20, TimeUnit.SECONDS)
                 .writeTimeout(10, TimeUnit.SECONDS)

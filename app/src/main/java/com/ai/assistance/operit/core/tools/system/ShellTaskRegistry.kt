@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.core.tools.system
 
 import com.ai.assistance.operit.core.tools.ShellTaskResultData
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import java.io.InputStream
 import java.util.UUID
 import java.util.concurrent.ArrayBlockingQueue
@@ -48,7 +49,7 @@ internal class ShellTaskRegistry(
         val control = ArrayBlockingQueue<String>(3)
         try {
             launcher = factory()
-            process = launcher.launch(ManagedShellScript.supervisor(launcher.prepareCommand(run.command), run.id))
+            process = launcher.launch(ManagedShellScript.supervisor(OrbitNet.shellCommand(launcher.prepareCommand(run.command)), run.id))
             val active = process
             outputThread = thread(isDaemon = true, name = "shell-output") {
                 try {

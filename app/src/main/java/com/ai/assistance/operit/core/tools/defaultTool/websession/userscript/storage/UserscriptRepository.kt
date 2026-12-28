@@ -17,6 +17,7 @@ import com.ai.assistance.operit.core.tools.defaultTool.websession.userscript.Use
 import com.ai.assistance.operit.core.tools.defaultTool.websession.userscript.UserscriptResourceEntry
 import com.ai.assistance.operit.core.tools.defaultTool.websession.userscript.UserscriptResourcePayload
 import com.ai.assistance.operit.core.tools.defaultTool.websession.userscript.UserscriptRunAt
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import com.ai.assistance.operit.util.AppLogger
 import com.ai.assistance.operit.util.OperitPaths
 import java.io.File
@@ -31,7 +32,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import okhttp3.OkHttpClient
 import okhttp3.Request
 
 internal class UserscriptRepository private constructor(
@@ -59,7 +59,7 @@ internal class UserscriptRepository private constructor(
     private val scriptsDir by lazy { File(rootDir, "scripts").apply { mkdirs() } }
     private val cacheDir by lazy { File(rootDir, "cache").apply { mkdirs() } }
     private val httpClient by lazy {
-        OkHttpClient.Builder()
+        OrbitNet.builder(OrbitNet.Feature.DOWNLOAD)
             .followRedirects(true)
             .followSslRedirects(true)
             .build()

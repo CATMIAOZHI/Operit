@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.core.tools.system.shell
 
 import android.content.Context
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import com.ai.assistance.operit.util.AppLogger
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.tools.system.AndroidPermissionLevel
@@ -261,7 +262,8 @@ class RootShellExecutor(private val context: Context) : ShellExecutor {
             val innerCommand = match.groupValues[2]
             // 使用更低级别的日志，减少输出量
             AppLogger.v(TAG, "提取run-as内部命令: $innerCommand")
-            innerCommand
+            // What names Orbit Proxy ahead of it stays.
+            if (command.startsWith(OrbitNet.SHELL_PROXY)) "${command.substringBefore(';')}; $innerCommand" else innerCommand
         } else {
             // 没有匹配到run-as格式，直接返回原命令
             command
