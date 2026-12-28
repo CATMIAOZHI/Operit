@@ -74,6 +74,7 @@ import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.model.ChatMessage
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import com.ai.assistance.operit.ui.common.markdown.LocalMarkdownSnapshot
 import com.ai.assistance.operit.ui.common.markdown.MarkdownSnapshot
 import com.ai.assistance.operit.ui.features.chat.components.OrbitChatTimeLine
@@ -127,7 +128,8 @@ internal object OrbitShareImage {
 
     private fun loader(context: Context): ImageLoader =
         softwareLoader ?: synchronized(this) {
-            softwareLoader ?: ImageLoader.Builder(context.applicationContext).allowHardware(false).build()
+            softwareLoader ?: ImageLoader.Builder(context.applicationContext).allowHardware(false)
+                .okHttpClient { OrbitNet.client(OrbitNet.Feature.MEDIA) }.build()
                 .also { softwareLoader = it }
         }
 

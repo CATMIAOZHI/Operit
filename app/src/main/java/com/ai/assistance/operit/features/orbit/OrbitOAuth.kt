@@ -8,6 +8,7 @@ import androidx.browser.customtabs.CustomTabsIntent
 import androidx.browser.customtabs.CustomTabsService
 import com.ai.assistance.operit.data.preferences.OrbitPreferences
 import com.ai.assistance.operit.features.orbit.credentials.OrbitCredentialTrust
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,7 +17,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
@@ -25,7 +25,7 @@ internal object OrbitOAuth {
     private const val PENDING_MS = 10 * 60_000L
     private val pendingLock = Mutex()
     private val client by lazy {
-        OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+        OrbitNet.builder(OrbitNet.Feature.OTHER).followRedirects(false).followSslRedirects(false)
             .connectTimeout(20, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
             .callTimeout(45, TimeUnit.SECONDS).build()
     }

@@ -41,6 +41,7 @@ import com.ai.assistance.operit.core.tools.defaultTool.websession.userscript.sto
 import com.ai.assistance.operit.core.tools.defaultTool.websession.userscript.storage.UserscriptStorageLoadException
 import com.ai.assistance.operit.core.tools.defaultTool.websession.userscript.storage.UserscriptRepository
 import com.ai.assistance.operit.core.tools.defaultTool.websession.userscript.ui.WebSessionUserscriptUiStateStore
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import com.ai.assistance.operit.util.AppLogger
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -63,7 +64,6 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
@@ -183,7 +183,7 @@ internal class WebSessionUserscriptManager(
      * followed here, one hop at a time, so each is checked before anything is sent to it.
      */
     private val requestClient by lazy {
-        OkHttpClient.Builder()
+        OrbitNet.builder(OrbitNet.Feature.OTHER)
             .followRedirects(false)
             .followSslRedirects(false)
             .addInterceptor { chain -> followHops(chain) }

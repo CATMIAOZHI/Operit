@@ -1,5 +1,6 @@
 package com.ai.assistance.operit.data.api
 
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import com.ai.assistance.operit.util.AppLogger
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -7,7 +8,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /**
@@ -28,7 +28,7 @@ object GrokClientIdentity {
     )
     private val VERSION = Regex("""\d+\.\d+\.\d+""")
     private val client by lazy {
-        OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS)
+        OrbitNet.builder(OrbitNet.Feature.MODEL).connectTimeout(5, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS)
             .callTimeout(8, TimeUnit.SECONDS).build()
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

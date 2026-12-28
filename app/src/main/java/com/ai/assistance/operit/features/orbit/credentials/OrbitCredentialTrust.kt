@@ -6,8 +6,8 @@ import android.content.pm.Signature
 import android.os.Build
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.features.orbit.OrbitVault
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
@@ -177,7 +177,7 @@ internal object OrbitCredentialTrust {
 
     private val client by lazy {
         // Asset links must come from the site itself: no redirects.
-        OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+        OrbitNet.builder(OrbitNet.Feature.OTHER).followRedirects(false).followSslRedirects(false)
             .connectTimeout(5, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS).callTimeout(8, TimeUnit.SECONDS).build()
     }
     private class Links(val at: Long, val apps: Map<String, Set<String>>)

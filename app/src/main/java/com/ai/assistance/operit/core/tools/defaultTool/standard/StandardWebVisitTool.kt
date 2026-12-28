@@ -6,6 +6,7 @@ import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import com.ai.assistance.operit.util.AppLogger
 import android.view.Gravity
 import android.view.View
@@ -98,7 +99,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.first
-import okhttp3.OkHttpClient
 import org.json.JSONObject
 
 /** Tool for web page visiting and content extraction */
@@ -404,7 +404,7 @@ class StandardWebVisitTool(private val context: Context) : ToolExecutor {
 
     // 创建OkHttpClient实例，配置超时
     private val client =
-            OkHttpClient.Builder()
+            OrbitNet.builder(OrbitNet.Feature.OTHER)
                     .connectTimeout(10, TimeUnit.SECONDS)
                     .readTimeout(15, TimeUnit.SECONDS)
                     .build()

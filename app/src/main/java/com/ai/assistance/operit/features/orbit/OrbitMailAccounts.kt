@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.features.orbit
 
 import android.content.Context
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -15,7 +16,6 @@ import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.FormBody
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import org.json.JSONArray
@@ -160,7 +160,7 @@ internal object OrbitMailAccounts {
     val changes: StateFlow<Int> = version.asStateFlow()
 
     internal val http by lazy {
-        OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+        OrbitNet.builder(OrbitNet.Feature.OTHER).followRedirects(false).followSslRedirects(false)
             .connectTimeout(20, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
             .callTimeout(45, TimeUnit.SECONDS).build()
     }
