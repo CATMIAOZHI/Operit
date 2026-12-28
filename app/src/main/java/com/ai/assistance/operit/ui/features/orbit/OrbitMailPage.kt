@@ -233,7 +233,6 @@ internal fun OrbitMailPage(
 
     val entries by outbox.entries.collectAsState()
     val known = boxes
-    // A surface, for its text color: the one from outside follows the phone, not this Orbit's light or dark.
     Surface(color = MaterialTheme.colorScheme.background) { Box(Modifier.fillMaxSize()) {
         OrbitPushHost(
             entries = routes,
