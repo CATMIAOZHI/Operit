@@ -128,6 +128,7 @@ internal object OrbitOutlookBox {
                 if (answer.status == 401 && attempt == 0) { current = token(current); continue }
                 if (busy(answer)) throw Busy()
                 if (signInRefused(answer)) throw OrbitMailAccounts.refused(context, orbitId, account.id, current)
+                if (code(answer) == "ErrorSendAsDenied") throw OrbitMailFromRefused("$what: Outlook does not let ${account.email} send from that address")
                 if (answer.status == 403) throw policy(what, account.email, answer)
                 if (answer.status == 404) throw Gone()
                 answer.orFail(what)
@@ -658,11 +659,11 @@ internal object OrbitOutlookBox {
     suspend fun send(context: Context, orbitId: String, account: OrbitMailAccount, composed: OrbitMailBox.Composed,
         sending: OrbitMailSending = OrbitMailSending()) {
         val api = Api(context, orbitId, account)
-        if (composed.files.sumOf { it.file.length() } <= INLINE_FILES) {
+        // From an alias it goes through a draft too, which shows whether Outlook keeps that sender.
+        if (composed.from == null && composed.files.sumOf { it.file.length() } <= INLINE_FILES) {
             api.deliver("Sending mail", url("sendMail"), OneShot(mime(account, composed).toByteArray(Charsets.US_ASCII), MIME_TYPE), sending)
             return
         }
-        // Too large for one request: a draft gets its files one by one, and is then sent.
         val draft = draftWithFiles(api, composed)
         try {
             api.deliver("Sending mail", url("messages", draft, "send"), OneShot(ByteArray(0), JSON_TYPE), sending)
@@ -681,21 +682,42 @@ internal object OrbitOutlookBox {
             .put("note", "Saved as a draft in ${account.email}; nothing was sent. The user can open it in their mail app.")
     }
 
-    /** A draft of [composed] with all its files; returns its id. One that could not be finished is removed again. */
+    /**
+     * A draft of [composed] with all its files; returns its id. Files too large for one request go on it one
+     * by one. A draft that could not be finished is removed again.
+     */
     private suspend fun draftWithFiles(api: Api, composed: OrbitMailBox.Composed): String {
-        val bare = OrbitMailBox.Composed(composed.to, composed.cc, composed.bcc, composed.subject, composed.body, composed.quote,
-            composed.inReplyTo, composed.references, composed.answerId)
-        val id = api.call("Saving the draft", url("messages"), "POST", mime = mime(api.account, bare)).optString("id")
+        val whole = composed.files.sumOf { it.file.length() } <= INLINE_FILES
+        val first = if (whole) composed else OrbitMailBox.Composed(composed.to, composed.cc, composed.bcc, composed.subject, composed.body, composed.quote,
+            composed.inReplyTo, composed.references, composed.answerId, from = composed.from)
+        val saved = api.call("Saving the draft", url("messages"), "POST", mime = mime(api.account, first))
+        val id = saved.optString("id")
         check(ID.matches(id)) { "Outlook did not name the draft" }
         var done = false
         try {
-            composed.files.forEach { attach(api, id, it) }
+            composed.from?.let { keepSender(api, id, saved, it) }
+            if (!whole) composed.files.forEach { attach(api, id, it) }
             done = true
             return id
         } finally {
             if (!done) drop(api, id)
         }
     }
+
+    /**
+     * Makes sure the draft [id], [saved] a moment ago, still has [alias] as its sender, asking for it once
+     * more. Outlook may put the main address back, which must not go out without the user knowing.
+     */
+    private suspend fun keepSender(api: Api, id: String, saved: JSONObject, alias: String) {
+        if (sentFrom(saved, alias)) return
+        val from = JSONObject().put("from", JSONObject().put("emailAddress", JSONObject().put("address", alias)))
+        if (sentFrom(api.call("Setting the sender", url("messages", id), "PATCH", json = from), alias)) return
+        throw OrbitMailFromRefused("Outlook did not keep the alias as the sender; nothing was sent")
+    }
+
+    /** Whether [message], as Graph gives it, has [address] as its sender. */
+    internal fun sentFrom(message: JSONObject, address: String): Boolean =
+        message.optJSONObject("from")?.optJSONObject("emailAddress")?.optString("address").equals(address, true)
 
     /** Removes a draft this app just made. */
     private suspend fun drop(api: Api, id: String) = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {

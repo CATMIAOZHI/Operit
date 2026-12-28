@@ -2,6 +2,7 @@ package com.ai.assistance.operit.features.orbit
 
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.ui.features.orbit.mailPieces
+import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -125,6 +126,45 @@ class OrbitMailPageTest {
         assertEquals(listOf("a@example.com", "b@example.com"), OrbitMailOutbox.typed("a@example.com，b@example.com； "))
         assertEquals(emptyList<String>(), OrbitMailOutbox.typed(" , "))
         assertTrue(runCatching { OrbitMailOutbox.typed("a@example.com, bob") }.exceptionOrNull() is IllegalArgumentException)
+    }
+
+    @Test
+    fun mailToAnAliasIsAnsweredFromItAndNeverFromTheMainAddressInstead() {
+        val account = OrbitMailAccount("a", OrbitMailProvider.OUTLOOK, "main@example.com", 0L, needsSignIn = false, consumer = true, calendar = true,
+            aliases = listOf("alias@example.com"))
+        val box = OrbitPostbox("a", account.email, "Outlook", false, web = account)
+        fun mail(from: String, to: String, cc: String = "", bcc: String = "") = OrbitMailContent("1", "a", from, to, cc, "", "Hi", 0L, false, "text", null, false,
+            emptyList(), "<1@x>", "", bcc)
+        val got = mail("X <x@example.com>", "Me <Alias@example.com>, y@example.com")
+        assertEquals("alias@example.com", OrbitMailClient.aliasOf(box, got))
+        assertEquals("alias@example.com", OrbitMailClient.aliasOf(box, mail("x@example.com", "list@example.com", bcc = "alias@example.com")))
+        // Neither of the user's own addresses is among those answered.
+        val reply = OrbitMailClient.reply(box, got, all = true, english = true)
+        assertEquals(listOf("x@example.com", "y@example.com"), (reply.to + reply.cc).map(OrbitMailClient::addressOf).sorted())
+        assertNull(OrbitMailClient.aliasOf(box, mail("x@example.com", "alias@example.com", "main@example.com")))
+        assertNull(OrbitMailClient.aliasOf(box, mail("x@example.com", "list@example.com")))
+        // Mail the user wrote: who it went out from counts, not who got it.
+        assertNull(OrbitMailClient.aliasOf(box, mail("main@example.com", "alias@example.com")))
+
+        val composed = OrbitMailBox.Composed(listOf("x@example.com"), emptyList(), emptyList(), "Hi", "text", null, null, null, null, from = "alias@example.com")
+        assertEquals("alias@example.com", (OrbitMailBox.mime(OrbitMailBox.session(account.email), account, composed).from.single() as InternetAddress).address)
+        fun saved(address: String) = JSONObject().put("from", JSONObject().put("emailAddress", JSONObject().put("address", address)))
+        assertTrue(OrbitOutlookBox.sentFrom(saved("Alias@example.com"), "alias@example.com"))
+        assertFalse(OrbitOutlookBox.sentFrom(saved("main@example.com"), "alias@example.com"))
+        assertFalse(OrbitOutlookBox.sentFrom(JSONObject(), "alias@example.com"))
+        val refused = OrbitMailOutbox.outcome(OrbitMailSending(), false, OrbitMailFromRefused("no"))
+        assertEquals(OrbitMailOutbox.State.FAILED, refused.state)
+        assertEquals(R.string.orbit_mail_send_from_refused, refused.problem)
+        assertTrue(box.sendsFrom(null) && box.sendsFrom("alias@example.com") && !box.sendsFrom("gone@example.com"))
+
+        // Another sender settles a refused one; it settles neither a broken network nor an unknown fate.
+        fun old(state: OrbitMailOutbox.State, problem: Int) = OrbitMailOutbox.Entry("1", state, "a", "x@example.com", "", "", "Hi", "text",
+            problem = problem, from = "alias@example.com")
+        val failed = old(OrbitMailOutbox.State.FAILED, R.string.orbit_mail_send_from_refused)
+        assertTrue(OrbitMailOutbox.senderFixed(failed, failed.copy(from = null)))
+        assertFalse(OrbitMailOutbox.senderFixed(failed, failed.copy(body = "more")))
+        listOf(old(OrbitMailOutbox.State.FAILED, R.string.orbit_mail_err_network), old(OrbitMailOutbox.State.UNKNOWN, R.string.orbit_mail_send_unknown))
+            .forEach { assertFalse(OrbitMailOutbox.senderFixed(it, it.copy(from = null))) }
     }
 
     // ---- lists ----

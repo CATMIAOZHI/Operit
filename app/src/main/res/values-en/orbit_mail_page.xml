@@ -142,6 +142,17 @@
     <string name="orbit_mail_body">Write something</string>
     <string name="orbit_mail_copies">Cc/Bcc</string>
     <string name="orbit_mail_from_choose">Choose a mailbox to send from</string>
+    <string name="orbit_mail_alias">Alias</string>
+    <string name="orbit_mail_aliases">Manage aliases</string>
+    <string name="orbit_mail_aliases_title">Outlook aliases</string>
+    <string name="orbit_mail_aliases_text">Enter an alias you already set up in Outlook for %1$s to choose it as the sender when you write.\n\nThe first time, send one to another mailbox of yours and check which sender it shows.</string>
+    <string name="orbit_mail_aliases_close">Close</string>
+    <string name="orbit_mail_alias_address">Alias address</string>
+    <string name="orbit_mail_alias_add">Add and use</string>
+    <string name="orbit_mail_alias_remove">Remove alias %1$s</string>
+    <string name="orbit_mail_alias_bad">This address is not valid</string>
+    <string name="orbit_mail_alias_known">This address is already here</string>
+    <string name="orbit_mail_alias_not_saved">Could not save it. Try again</string>
     <string name="orbit_mail_send">Send</string>
     <string name="orbit_mail_send_anyway">Send anyway</string>
     <string name="orbit_mail_send_failed">Could not put it in the outbox. Try again</string>
@@ -187,6 +198,8 @@
     <string name="orbit_mail_send_refused">The mail server refused this mail</string>
     <string name="orbit_mail_send_no_box">The mailbox to send from was disconnected. Choose another one</string>
     <string name="orbit_mail_send_no_file">A file is missing. Add it again</string>
+    <string name="orbit_mail_send_no_alias">The alias to send from was removed. Choose another sender</string>
+    <string name="orbit_mail_send_from_refused">Outlook does not allow sending from this address. Choose another sender, or check on Outlook on the web that the alias is set up</string>
 
     <!-- Reminders -->
     <string name="orbit_mail_reminders">New mail reminders</string>

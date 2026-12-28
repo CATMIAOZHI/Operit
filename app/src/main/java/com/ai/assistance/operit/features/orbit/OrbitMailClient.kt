@@ -155,9 +155,21 @@ internal object OrbitMailClient {
             mail.messageId.takeIf { it.isNotEmpty() }?.let { setHeader("Message-ID", oneLine(it)) }
             mail.references.takeIf { it.isNotEmpty() }?.let { setHeader("References", oneLine(it)) }
         }
-        val account = OrbitMailAccount(box.id, OrbitMailProvider.GMAIL, box.email, 0L, needsSignIn = false, consumer = false, calendar = false)
+        val account = box.web ?: OrbitMailAccount(box.id, OrbitMailProvider.GMAIL, box.email, 0L, needsSignIn = false, consumer = false, calendar = false)
         val quote = OrbitMailBox.quoted(mail.text, mail.from, OrbitMailBox.dateFormat.format(Date(mail.date)), english, REPLY_QUOTE)
         return OrbitMailBox.replyTo(account, original, all, OrbitMailBox.Draft(null, null, null, null, ""), quote, mail.id)
+    }
+
+    /**
+     * The alias of [box] that [mail] was written from or, for mail that came in, to: an answer goes on
+     * from it and does not give the main address away. Null when the main address is there as well.
+     */
+    fun aliasOf(box: OrbitPostbox, mail: OrbitMailContent): String? {
+        val account = box.web?.takeIf { it.aliases.isNotEmpty() } ?: return null
+        fun own(shown: String) = addresses(shown).map { it.address }.filter(account::owns)
+        val own = own(mail.from).ifEmpty { own(mail.to) + own(mail.cc) + own(mail.bcc) }
+        if (own.any { it.equals(account.email, true) }) return null
+        return account.aliases.firstOrNull { alias -> own.any { it.equals(alias, true) } }
     }
 
     /** [mail] passed on: a new mail with it underneath. Its files are added by the page. */
@@ -184,6 +196,7 @@ internal object OrbitMailClient {
     fun problem(e: Throwable): Int = when {
         e is OrbitMailSignInNeeded || e is OrbitServiceSignInNeeded || "needs to be connected again" in e.message.orEmpty() ->
             R.string.orbit_mail_err_sign_in
+        e is OrbitMailFromRefused -> R.string.orbit_mail_send_from_refused
         gone(e) -> R.string.orbit_mail_err_gone
         "too many requests" in e.message.orEmpty() -> R.string.orbit_mail_err_busy
         e is com.ai.assistance.operit.features.orbit.proxy.OrbitNet.BlockedException -> R.string.orbit_mail_err_proxy
