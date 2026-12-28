@@ -136,6 +136,8 @@ internal object OrbitMailBox {
         val to: List<String>, val cc: List<String>, val bcc: List<String>, val subject: String, val body: String,
         val quote: String?, val inReplyTo: String?, val references: String?, val answerId: String?,
         val files: List<OrbitMailFile> = emptyList(),
+        /** One of the mailbox's aliases as the sender; null for its own address. */
+        val from: String? = null,
     ) {
         val recipients: Int get() = to.size + cc.size + bcc.size
     }
@@ -230,7 +232,7 @@ internal object OrbitMailBox {
         // "Re:" and the thread headers.
         val reply = original.reply(all) as MimeMessage
         fun own(list: Array<javax.mail.Address>?) = list.orEmpty().filterIsInstance<InternetAddress>()
-            .filterNot { it.address.orEmpty().equals(account.email, true) }
+            .filterNot { account.owns(it.address.orEmpty()) }
             .mapNotNull { runCatching { clean(it) }.getOrNull() }
         return Composed(
             to = addressList(draft.to).ifEmpty { own(reply.getRecipients(Message.RecipientType.TO)) },
@@ -253,7 +255,7 @@ internal object OrbitMailBox {
                 super.writeTo(os, ignoreList)
             }
         }.apply {
-            setFrom(InternetAddress(account.email))
+            setFrom(InternetAddress(composed.from ?: account.email))
             if (composed.to.isNotEmpty()) setRecipients(Message.RecipientType.TO, composed.to.map(::single).toTypedArray())
             if (composed.cc.isNotEmpty()) setRecipients(Message.RecipientType.CC, composed.cc.map(::single).toTypedArray())
             if (composed.bcc.isNotEmpty()) setRecipients(Message.RecipientType.BCC, composed.bcc.map(::single).toTypedArray())

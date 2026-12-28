@@ -100,9 +100,14 @@ internal data class OrbitMailAccount(
     val consumer: Boolean,
     /** Signed in in a way that also asked for calendar and contacts (not Outlook's code sign-in). */
     val calendar: Boolean,
+    /** Other addresses of this mailbox the user can send from. The service names none to the app: the user adds them. */
+    val aliases: List<String> = emptyList(),
 ) {
     /** How the model names this mailbox when the same address is on both services. */
     val qualified: String get() = "${provider.id}:$email"
+
+    /** Whether [address] is this mailbox's own. */
+    fun owns(address: String): Boolean = address.equals(email, true) || aliases.any { it.equals(address, true) }
 }
 
 /** Thrown when an account has to be connected again; the message says so in plain words. */
@@ -167,7 +172,8 @@ internal object OrbitMailAccounts {
     private fun account(json: JSONObject): OrbitMailAccount? {
         val provider = OrbitMailProvider.of(json.optString("provider")) ?: return null
         return OrbitMailAccount(json.optString("id"), provider, json.optString("email"), json.optLong("added_at"),
-            json.optBoolean("needs_sign_in"), json.optBoolean("consumer"), json.optBoolean("calendar"))
+            json.optBoolean("needs_sign_in"), json.optBoolean("consumer"), json.optBoolean("calendar"),
+            json.optJSONArray("aliases")?.let { array -> (0 until array.length()).map { array.getString(it) } }.orEmpty())
     }
 
     /** Whether this Orbit has any mailbox, without decrypting anything (the store is deleted when empty). */
@@ -238,10 +244,22 @@ internal object OrbitMailAccounts {
                 .put("calendar", calendar || same?.optBoolean("calendar") == true)
                 // An Outlook token from now on is a Graph one; older entries hold one for IMAP.
                 .apply { if (provider == OrbitMailProvider.OUTLOOK) put("graph", true) }
+                .putOpt("aliases", same?.optJSONArray("aliases"))
                 .put("refresh_token", refresh).put("access_token", tokens.access)
                 .put("expires_at", System.currentTimeMillis() + tokens.expiresInSeconds * 1000)
             writeLocked(context, orbitId, if (same == null) all + entry else all.map { if (it === same) entry else it })
             checkNotNull(account(entry))
+        }
+    }
+
+    /** Adds or removes [alias] as an address mailbox [id] can send from. */
+    suspend fun setAlias(context: Context, orbitId: String, id: String, alias: String, there: Boolean) = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val all = readLocked(context, orbitId)
+            val json = all.firstOrNull { it.optString("id") == id } ?: error("That mailbox is no longer connected")
+            val others = checkNotNull(account(json)).aliases.filterNot { it.equals(alias, true) }
+            json.put("aliases", JSONArray(if (there) others + alias else others))
+            writeLocked(context, orbitId, all)
         }
     }
 

@@ -67,13 +67,15 @@ internal class OrbitMailOutbox private constructor(private val context: Context,
         /** Why it did not go out: a text of the app, and the server's own words when it gave any. */
         val problem: Int? = null, val answer: String = "",
         val changedAt: Long = System.currentTimeMillis(),
+        /** The alias of [box] it goes out from; null for the mailbox's own address. */
+        val from: String? = null,
     ) {
         val blank: Boolean get() = to.isBlank() && cc.isBlank() && bcc.isBlank() && body.isBlank() && files.isEmpty() && bring.isEmpty() &&
             (subject.isBlank() || quote != null)
 
         fun composed(): OrbitMailBox.Composed = OrbitMailBox.Composed(
             typed(to), typed(cc), typed(bcc), subject, body,
-            quote, inReplyTo, references, answerId, files)
+            quote, inReplyTo, references, answerId, files, from)
     }
 
     private val _entries = MutableStateFlow<List<Entry>?>(null)
@@ -205,8 +207,8 @@ internal class OrbitMailOutbox private constructor(private val context: Context,
             return@locked false
         }
         check(old != null || all.size < MAX_ENTRIES) { "Too many drafts" }
-        // Editing a mail whose fate is unknown keeps saying so until it is sent anew.
-        val state = if (old?.state == State.UNKNOWN || old?.state == State.FAILED) old.state else State.DRAFT
+        // Editing a mail whose fate is unknown keeps saying so until it is sent anew; a refused sender is settled by another one.
+        val state = if (old != null && (old.state == State.UNKNOWN || old.state == State.FAILED && !senderFixed(old, entry))) old.state else State.DRAFT
         write(listOf(entry.copy(state = state, problem = old?.problem.takeIf { state != State.DRAFT },
             answer = if (state != State.DRAFT) old?.answer.orEmpty() else "", changedAt = System.currentTimeMillis())) + all.filter { it.id != entry.id })
         true
@@ -284,6 +286,7 @@ internal class OrbitMailOutbox private constructor(private val context: Context,
             currentCoroutineContext().ensureActive()
             val box = OrbitMailClient.boxes(context, orbitId).firstOrNull { it.id == entry.box }
             if (box == null) Outcome(State.FAILED, R.string.orbit_mail_send_no_box)
+            else if (!box.sendsFrom(entry.from)) Outcome(State.FAILED, R.string.orbit_mail_send_no_alias)
             // Never without a file the user put on it.
             else if (entry.files.any { !it.file.isFile }) Outcome(State.FAILED, R.string.orbit_mail_send_no_file)
             else {
@@ -348,6 +351,9 @@ internal class OrbitMailOutbox private constructor(private val context: Context,
         return OrbitMailFile(bring.name, bring.type, file)
     }
 
+    /** Adds or removes [alias] as an address the mailbox [box] can send from. */
+    suspend fun setAlias(box: String, alias: String, there: Boolean) = OrbitMailAccounts.setAlias(context, orbitId, box, alias, there)
+
     companion object {
         private const val TAG = "OrbitMailOutbox"
         private const val STORE = "mailoutbox"
@@ -404,10 +410,18 @@ internal class OrbitMailOutbox private constructor(private val context: Context,
             else -> Outcome(State.FAILED, OrbitMailClient.problem(e))
         }
 
+        /** Why a mail did not go out that another sender puts right. */
+        private val SENDER_PROBLEMS = setOf(R.string.orbit_mail_send_no_box, R.string.orbit_mail_send_no_alias, R.string.orbit_mail_send_from_refused)
+
+        /** Whether [old] did not go out because of its sender, and [now] has another one. */
+        internal fun senderFixed(old: Entry, now: Entry): Boolean =
+            old.state == State.FAILED && old.problem in SENDER_PROBLEMS && (old.box != now.box || old.from != now.from)
+
         private fun json(e: Entry) = JSONObject().put("id", e.id).put("state", e.state.name).put("box", e.box)
             .put("to", e.to).put("cc", e.cc).put("bcc", e.bcc).put("subject", e.subject).put("body", e.body)
             .putOpt("quote", e.quote).putOpt("in_reply_to", e.inReplyTo).putOpt("references", e.references)
             .putOpt("answer_id", e.answerId).putOpt("replaces", e.replaces).put("answer", e.answer).put("changed_at", e.changedAt)
+            .putOpt("from", e.from)
             // Texts are kept by name: their numbers change with every build.
             .putOpt("problem", e.problem?.let(PROBLEMS::get))
             .put("files", JSONArray().apply {
@@ -435,13 +449,14 @@ internal class OrbitMailOutbox private constructor(private val context: Context,
                     Bring(it.optString("box"), it.optString("mail"), it.optInt("index"), it.optString("name"), it.optString("type"), it.optLong("size"))
                 },
                 problem = opt("problem")?.let { name -> PROBLEMS.entries.firstOrNull { it.value == name }?.key }, answer = o.optString("answer"),
-                changedAt = o.optLong("changed_at"),
+                changedAt = o.optLong("changed_at"), from = opt("from"),
             )
         }
 
         private val PROBLEMS: Map<Int, String> = mapOf(
             R.string.orbit_mail_send_unknown to "unknown", R.string.orbit_mail_send_refused to "refused",
             R.string.orbit_mail_send_no_box to "no_box", R.string.orbit_mail_send_no_file to "no_file", R.string.orbit_mail_err_sign_in to "sign_in",
+            R.string.orbit_mail_send_no_alias to "no_alias", R.string.orbit_mail_send_from_refused to "from_refused",
             R.string.orbit_mail_err_gone to "gone", R.string.orbit_mail_err_busy to "busy", R.string.orbit_mail_err_proxy to "proxy",
             R.string.orbit_mail_err_network to "network", R.string.orbit_mail_err_folder to "folder", R.string.orbit_mail_err_other to "other",
         )

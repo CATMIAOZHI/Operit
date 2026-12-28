@@ -13,7 +13,15 @@ internal data class OrbitPostbox(
     /** Set for Gmail and Outlook; otherwise [imap] is. */
     val web: OrbitMailAccount? = null,
     val imap: OrbitServiceAccount? = null,
-)
+) {
+    val aliases: List<String> get() = web?.aliases.orEmpty()
+
+    /** The user can name aliases for it: Outlook sends from them. */
+    val takesAliases: Boolean get() = web?.provider == OrbitMailProvider.OUTLOOK
+
+    /** Whether mail can go out from [from]: one of its aliases, or null for its own address. */
+    fun sendsFrom(from: String?): Boolean = from == null || aliases.any { it.equals(from, true) }
+}
 
 /** A folder: [name] is what its connector takes, [role] one of [OrbitMailRoles] when it is a known one. */
 internal data class OrbitMailFolder(val name: String, val role: String?)
@@ -96,3 +104,6 @@ internal class OrbitMailSending {
 
 /** The server answered that it did not take the mail. */
 internal class OrbitMailRefused(message: String) : IllegalStateException(message)
+
+/** The service does not let this mailbox send from the address chosen as the sender; nothing was sent. */
+internal class OrbitMailFromRefused(message: String) : IllegalStateException(message)

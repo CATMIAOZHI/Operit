@@ -41,6 +41,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -131,6 +132,8 @@ private fun Writer(outbox: OrbitMailOutbox, store: OrbitMailStore, boxes: List<O
     var adding by remember { mutableIntStateOf(0) }
     var askSubject by remember { mutableStateOf(false) }
     var askDelete by remember { mutableStateOf(false) }
+    /** The mailbox whose aliases are being added and removed. */
+    var aliasesOf by rememberSaveable { mutableStateOf<String?>(null) }
     /** [byUser]: a change worth keeping as a draft. */
     fun change(byUser: Boolean = true, to: (OrbitMailOutbox.Entry) -> OrbitMailOutbox.Entry) {
         if (sending) return
@@ -198,10 +201,12 @@ private fun Writer(outbox: OrbitMailOutbox, store: OrbitMailStore, boxes: List<O
             copies = copies || entry.cc.isNotBlank() || entry.bcc.isNotBlank()
             return wrong(R.string.orbit_mail_bad_address)
         }
+        val box = boxes.firstOrNull { it.id == entry.box }
         when {
             composed.recipients == 0 -> return wrong(R.string.orbit_mail_no_recipient)
             composed.recipients > OrbitMailBox.MAX_RECIPIENTS -> { problem = context.getString(R.string.orbit_mail_many_recipients, OrbitMailBox.MAX_RECIPIENTS); return }
-            boxes.none { it.id == entry.box } -> return wrong(R.string.orbit_mail_send_no_box)
+            box == null -> return wrong(R.string.orbit_mail_send_no_box)
+            !box.sendsFrom(entry.from) -> return wrong(R.string.orbit_mail_send_no_alias)
             entry.bring.isNotEmpty() || adding > 0 -> return wrong(R.string.orbit_mail_files_wait)
             entry.subject.isBlank() && !withoutSubject -> { askSubject = true; return }
         }
@@ -245,12 +250,19 @@ private fun Writer(outbox: OrbitMailOutbox, store: OrbitMailStore, boxes: List<O
         // With the way to make room; this mail stays as it is meanwhile.
         if (entry.id in unkept) MailBanner("circle-alert", stringResource(R.string.orbit_mail_draft_not_kept), stringResource(R.string.orbit_mail_drafts_manage), onDrafts)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            // Why it is still here, when it was sent before.
-            if (problem == null && (first.state == OrbitMailOutbox.State.FAILED || first.state == OrbitMailOutbox.State.UNKNOWN))
+            // Why it is still here, when it was sent before; not once its sender is put right.
+            val fixed = OrbitMailOutbox.senderFixed(first, entry) || aliasBack(first, boxes)
+            if (problem == null && (first.state == OrbitMailOutbox.State.UNKNOWN || first.state == OrbitMailOutbox.State.FAILED && !fixed))
                 MailBanner("circle-alert", mailStateText(first), null) { }
             // What it answers and the draft it was opened from are mails of the other mailbox, and mean nothing (or another mail) in this one.
-            if (boxes.size > 1 || boxes.none { it.id == entry.box }) FromRow(boxes, entry.box) { box ->
-                if (box != entry.box) change { it.copy(box = box, answerId = null, replaces = null) }
+            fun from(box: String, alias: String?) {
+                if (box != entry.box) change { it.copy(box = box, from = alias, answerId = null, replaces = null) }
+                else if (alias != entry.from) change { it.copy(from = alias) }
+            }
+            if (boxes.size > 1 || boxes.none { it.id == entry.box } || boxes.any { it.takesAliases }) FromRow(boxes, entry.box, entry.from, onAliases = { aliasesOf = it }, onPick = ::from)
+            boxes.firstOrNull { it.id == aliasesOf }?.let { box ->
+                AliasDialog(box, add = { alias -> outbox.setAlias(box.id, alias, there = true); problem = null; from(box.id, alias) },
+                    remove = { alias -> outbox.setAlias(box.id, alias, there = false) }, onClose = { aliasesOf = null })
             }
             AddressRow(stringResource(R.string.orbit_mail_field_to), entry.to, people, focus = first.to.isBlank(),
                 trailing = {
@@ -365,21 +377,88 @@ private fun FieldRow(label: String, content: @Composable androidx.compose.founda
 }
 
 @Composable
-private fun FromRow(boxes: List<OrbitPostbox>, box: String, onPick: (String) -> Unit) = FieldRow(stringResource(R.string.orbit_mail_field_from)) {
+private fun FromRow(boxes: List<OrbitPostbox>, box: String, from: String?, onAliases: (String) -> Unit, onPick: (String, String?) -> Unit) =
+    FieldRow(stringResource(R.string.orbit_mail_field_from)) {
     var open by remember { mutableStateOf(false) }
     Box(Modifier.weight(1f)) {
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { open = true }.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(boxes.firstOrNull { it.id == box }?.email ?: stringResource(R.string.orbit_mail_from_choose), Modifier.weight(1f),
+            Text(boxes.firstOrNull { it.id == box }?.let { from ?: it.email } ?: stringResource(R.string.orbit_mail_from_choose), Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Icon(orbitIcon("chevron-down"), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         OrbitDropdownMenu(open, { open = false }) {
             boxes.forEach { one ->
-                DropdownMenuItem(text = { Text(one.email) }, onClick = { open = false; onPick(one.id) },
-                    trailingIcon = { if (one.id == box) Icon(orbitIcon("check"), null, Modifier.size(18.dp)) })
+                (listOf(null) + one.aliases).forEach { alias ->
+                    DropdownMenuItem(text = {
+                        Column {
+                            Text(alias ?: one.email)
+                            if (alias != null) Text(stringResource(R.string.orbit_mail_alias), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }, onClick = { open = false; onPick(one.id, alias) },
+                        trailingIcon = { if (one.id == box && alias.equals(from, true)) Icon(orbitIcon("check"), stringResource(R.string.orbit_mail_state_picked), Modifier.size(18.dp)) })
+                }
+                if (one.takesAliases) DropdownMenuItem(text = {
+                    Column {
+                        Text(stringResource(R.string.orbit_mail_aliases))
+                        if (boxes.count { it.takesAliases } > 1) Text(one.email, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }, onClick = { open = false; onAliases(one.id) }, leadingIcon = { Icon(orbitIcon("pencil"), null, Modifier.size(20.dp)) })
             }
         }
     }
+}
+
+/** The other addresses the mailbox [box] can send from, as the user names them: Outlook does not list them to the app. */
+@Composable
+private fun AliasDialog(box: OrbitPostbox, add: suspend (String) -> Unit, remove: suspend (String) -> Unit, onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var typed by rememberSaveable { mutableStateOf("") }
+    var problem by remember { mutableStateOf<Int?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    fun run(work: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                work()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.w("OrbitMailWriter", "Could not change the aliases: ${e.javaClass.simpleName}")
+                problem = R.string.orbit_mail_alias_not_saved
+            } finally {
+                busy = false
+            }
+        }
+    }
+    OrbitDialog(onDismissRequest = onClose, title = stringResource(R.string.orbit_mail_aliases_title), dismissEnabled = !busy, text = {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(stringResource(R.string.orbit_mail_aliases_text, box.email))
+            if (box.aliases.isNotEmpty()) Column {
+                box.aliases.forEach { alias ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(alias, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                        IconButton(onClick = { run { remove(alias) } }, enabled = !busy) {
+                            Icon(orbitIcon("trash-2"), stringResource(R.string.orbit_mail_alias_remove, alias), Modifier.size(20.dp))
+                        }
+                    }
+                }
+            }
+            OutlinedTextField(typed, { typed = it.take(254); problem = null }, Modifier.fillMaxWidth(), singleLine = true, isError = problem != null,
+                label = { Text(stringResource(R.string.orbit_mail_alias_address)) }, supportingText = problem?.let { { Text(stringResource(it)) } },
+                shape = RoundedCornerShape(20.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false))
+        }
+    }, confirmButton = {
+        OrbitDialogAction(enabled = typed.isNotBlank() && !busy, onClick = {
+            val alias = runCatching { OrbitMailBox.single(typed.trim()).address }.getOrNull()
+            when {
+                alias == null -> problem = R.string.orbit_mail_alias_bad
+                box.web?.owns(alias) == true -> problem = R.string.orbit_mail_alias_known
+                else -> run { add(alias); onClose() }
+            }
+        }) { Text(stringResource(R.string.orbit_mail_alias_add)) }
+    }, dismissButton = { OrbitDialogAction(onClick = onClose, enabled = !busy, secondary = true) { Text(stringResource(R.string.orbit_mail_aliases_close)) } })
 }
 
 /** Addresses, separated by commas; people the user has mail with are suggested while one is typed. */
@@ -454,6 +533,10 @@ internal fun mailStateText(entry: OrbitMailOutbox.Entry): String {
     }
 }
 
+/** Whether [entry] did not go out for want of its alias, which has been added again since. */
+private fun aliasBack(entry: OrbitMailOutbox.Entry, boxes: List<OrbitPostbox>): Boolean =
+    entry.problem == R.string.orbit_mail_send_no_alias && boxes.any { it.id == entry.box && it.sendsFrom(entry.from) }
+
 /** Mail written here that is not out: drafts, mail waiting to go, and mail that did not go out. */
 @Composable
 internal fun OrbitMailDrafts(entries: List<OrbitMailOutbox.Entry>?, boxes: List<OrbitPostbox>, onBack: () -> Unit,
@@ -486,7 +569,9 @@ internal fun OrbitMailDrafts(entries: List<OrbitMailOutbox.Entry>?, boxes: List<
                             }
                             Text(entry.subject.ifBlank { stringResource(R.string.orbit_mail_no_subject) }, style = MaterialTheme.typography.bodyMedium,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(mailStateText(entry) + (boxes.firstOrNull { it.id == entry.box }?.takeIf { boxes.size > 1 && !bad }?.let { " · " + it.email }.orEmpty()),
+                            Text(mailStateText(if (aliasBack(entry, boxes)) entry.copy(problem = null) else entry) +
+                                (boxes.firstOrNull { it.id == entry.box }?.takeIf { (boxes.size > 1 || entry.from != null) && !bad }
+                                ?.let { " · " + (entry.from ?: it.email) }.orEmpty()),
                                 style = MaterialTheme.typography.bodySmall, color = if (bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (going) CircularProgressIndicator(Modifier.padding(14.dp).size(20.dp), strokeWidth = 2.dp)

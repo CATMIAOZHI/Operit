@@ -138,6 +138,17 @@
     <string name="orbit_mail_body">写点什么</string>
     <string name="orbit_mail_copies">抄送/密送</string>
     <string name="orbit_mail_from_choose">选择发件邮箱</string>
+    <string name="orbit_mail_alias">别名</string>
+    <string name="orbit_mail_aliases">管理别名</string>
+    <string name="orbit_mail_aliases_title">Outlook 别名</string>
+    <string name="orbit_mail_aliases_text">填上 %1$s 在 Outlook 里开好的别名，写邮件时就能选它当发件人。\n\n第一次用，先发一封给自己的另一个邮箱，看看收到的发件人对不对。</string>
+    <string name="orbit_mail_aliases_close">关闭</string>
+    <string name="orbit_mail_alias_address">别名地址</string>
+    <string name="orbit_mail_alias_add">添加并使用</string>
+    <string name="orbit_mail_alias_remove">去掉别名 %1$s</string>
+    <string name="orbit_mail_alias_bad">这个地址写得不对</string>
+    <string name="orbit_mail_alias_known">这个地址已经有了</string>
+    <string name="orbit_mail_alias_not_saved">没存下来，请再试一次</string>
     <string name="orbit_mail_send">发送</string>
     <string name="orbit_mail_send_anyway">直接发送</string>
     <string name="orbit_mail_send_failed">没能交给发件箱，请再试一次</string>
@@ -182,6 +193,8 @@
     <string name="orbit_mail_send_refused">邮箱服务器拒收了这封邮件</string>
     <string name="orbit_mail_send_no_box">发件的邮箱已经断开，请换一个邮箱</string>
     <string name="orbit_mail_send_no_file">有个附件不见了，请重新添加</string>
+    <string name="orbit_mail_send_no_alias">发件用的别名已经去掉了，请重新选发件人</string>
+    <string name="orbit_mail_send_from_refused">Outlook 不让用这个地址发信。请换一个发件人，或到 Outlook 网页版看看这个别名开好了没有</string>
 
     <!-- Reminders -->
     <string name="orbit_mail_reminders">新邮件提醒</string>

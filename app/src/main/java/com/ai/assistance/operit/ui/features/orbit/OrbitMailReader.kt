@@ -159,6 +159,8 @@ internal fun OrbitMailReader(
     fun bring(mail: OrbitMailContent) = mail.attachments
         .filterNot { file -> file.inline || file.cid?.let { mail.html.orEmpty().contains("cid:$it", ignoreCase = true) } == true }
         .map { OrbitMailOutbox.Bring(box.id, id, it.index, it.name, it.type, it.size) }
+    /** Anything written from this mail goes on from the alias it came to. */
+    fun write(entry: OrbitMailOutbox.Entry) = onWrite(entry.copy(from = mail?.let { OrbitMailClient.aliasOf(box, it) }))
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -206,30 +208,30 @@ internal fun OrbitMailReader(
                         else stringResource(if (signIn) R.string.orbit_mail_sign_in else R.string.orbit_mail_retry)) { if (signIn) onConnect() else attempt++ }
                 }
             } else {
-                Assist(orbit, mail) { text -> onWrite(mailEntry(box.id, OrbitMailClient.reply(box, mail, all = false, english = english), body = text)) }
+                Assist(orbit, mail) { text -> write(mailEntry(box.id, OrbitMailClient.reply(box, mail, all = false, english = english), body = text)) }
                 MailContent(orbit, box, mail, dark = darkTheme && !plain, darkTheme = darkTheme,
-                    onWriteTo = { to, subject -> onWrite(mailEntry(box.id).copy(to = to, subject = subject)) })
+                    onWriteTo = { to, subject -> write(mailEntry(box.id).copy(to = to, subject = subject)) })
             }
             Spacer(Modifier.height(24.dp))
         }
         if (mail != null) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (role == OrbitMailRoles.DRAFTS) BottomAction("pencil", stringResource(R.string.orbit_mail_draft_go_on), Modifier.weight(1f)) {
-                onWrite(mailEntry(box.id, body = mail.text, replaces = id, bring = bring(mail)).copy(to = mail.to, cc = mail.cc, bcc = mail.bcc, subject = mail.subject,
+                write(mailEntry(box.id, body = mail.text, replaces = id, bring = bring(mail)).copy(to = mail.to, cc = mail.cc, bcc = mail.bcc, subject = mail.subject,
                     references = mail.references.ifEmpty { null }, inReplyTo = mail.references.trim().substringAfterLast(' ').ifEmpty { null }))
             } else {
-                val others = remember(mail) {
-                    val own = boxes.mapTo(HashSet()) { it.email.lowercase() }
+                val others = remember(mail, boxes) {
+                    val own = boxes.flatMapTo(HashSet()) { one -> (one.aliases + one.email).map { it.lowercase() } }
                     (OrbitMailClient.addresses(mail.from) + OrbitMailClient.addresses(mail.to) + OrbitMailClient.addresses(mail.cc))
                         .mapTo(HashSet()) { it.address.lowercase() }.count { it !in own }
                 }
                 BottomAction("reply", stringResource(R.string.orbit_mail_reply), Modifier.weight(1f)) {
-                    onWrite(mailEntry(box.id, OrbitMailClient.reply(box, mail, all = false, english = english)))
+                    write(mailEntry(box.id, OrbitMailClient.reply(box, mail, all = false, english = english)))
                 }
                 if (others > 1) BottomAction("reply-all", stringResource(R.string.orbit_mail_reply_all), Modifier.weight(1f)) {
-                    onWrite(mailEntry(box.id, OrbitMailClient.reply(box, mail, all = true, english = english)))
+                    write(mailEntry(box.id, OrbitMailClient.reply(box, mail, all = true, english = english)))
                 }
                 BottomAction("forward", stringResource(R.string.orbit_mail_forward), Modifier.weight(1f)) {
-                    onWrite(mailEntry(box.id, OrbitMailClient.forward(mail, english), bring = bring(mail)))
+                    write(mailEntry(box.id, OrbitMailClient.forward(mail, english), bring = bring(mail)))
                 }
             }
         }
