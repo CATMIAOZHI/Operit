@@ -43,9 +43,12 @@ internal object OrbitConnectorHttp {
         }
     }
 
-    /** Sends [request] as it is; a cancelled caller cancels it. An answer over [maxBody] bytes fails. */
-    suspend fun call(request: Request, maxBody: Long = MAX_BODY): Answer = suspendCancellableCoroutine { continuation ->
-        val call: Call = http.newCall(request)
+    /**
+     * Sends [request] as it is; a cancelled caller cancels it. An answer over [maxBody] bytes fails.
+     * [client] is for one that may take longer than usual.
+     */
+    suspend fun call(request: Request, maxBody: Long = MAX_BODY, client: okhttp3.OkHttpClient? = null): Answer = suspendCancellableCoroutine { continuation ->
+        val call: Call = (client ?: http).newCall(request)
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) = continuation.resumeWithException(e)

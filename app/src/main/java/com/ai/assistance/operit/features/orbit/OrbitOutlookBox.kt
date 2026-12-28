@@ -82,6 +82,17 @@ internal object OrbitOutlookBox {
         override fun writeTo(sink: okio.BufferedSink) { sink.write(bytes) }
     }
 
+    /** A mail on its way out: never sent twice by OkHttp itself, and [sending] says once it left. */
+    private class Outgoing(private val body: okhttp3.RequestBody, private val sending: OrbitMailSending) : okhttp3.RequestBody() {
+        override fun contentType() = body.contentType()
+        override fun contentLength() = body.contentLength()
+        override fun isOneShot() = true
+        override fun writeTo(sink: okio.BufferedSink) {
+            sending.handedOver = true
+            body.writeTo(sink)
+        }
+    }
+
     /** Attachments may take a while: their own longer limit, and at most two at a time. */
     private val downloads by lazy {
         OrbitMailAccounts.http.newBuilder().callTimeout(10, java.util.concurrent.TimeUnit.MINUTES)
@@ -140,6 +151,22 @@ internal object OrbitOutlookBox {
             return send(what, { request(url, it, method, body, text) }) { request ->
                 val answer = if (maxBody != null) OrbitConnectorHttp.call(request, maxBody) else OrbitConnectorHttp.call(request)
                 if (answer.ok) null to (if (answer.body.isBlank()) JSONObject() else JSONObject(answer.body)) else answer to null
+            }
+        }
+
+        /** The request that makes Outlook send a mail, keeping in [sending] how far it got. */
+        suspend fun deliver(what: String, url: HttpUrl, body: okhttp3.RequestBody, sending: OrbitMailSending) {
+            val outgoing = Outgoing(body, sending)
+            send(what, { request(url, it, "POST", outgoing, false) }) { request ->
+                val answer = OrbitConnectorHttp.call(request)
+                if (answer.ok) {
+                    sending.accepted = true
+                    null to Unit
+                } else {
+                    // Outlook turned it down, so it did not go out; a server error leaves that open.
+                    if (answer.status < 500) sending.handedOver = false
+                    answer to null
+                }
             }
         }
 
@@ -324,7 +351,7 @@ internal object OrbitOutlookBox {
         val addr = email.optString("address").trim()
         val name = email.optString("name").trim().takeIf { it.isNotEmpty() && !it.equals(addr, true) }
         if (addr.isEmpty()) return name.orEmpty()
-        return runCatching { InternetAddress(addr, name, "UTF-8").toUnicodeString() }.getOrDefault(addr)
+        return runCatching { OrbitMailBox.shown(InternetAddress(addr, name, "UTF-8")) }.getOrDefault(addr)
     }
 
     private fun addresses(array: JSONArray?): String =
@@ -385,12 +412,14 @@ internal object OrbitOutlookBox {
         return link
     }
 
-    private suspend fun page(api: Api, box: Box, search: String?, unreadOnly: Boolean, limit: Int, before: String?): JSONObject {
+    /** One page of messages as Graph lists them, with the [select]ed fields, and the word for the next page. */
+    private suspend fun listed(api: Api, box: Box, search: String?, unreadOnly: Boolean, limit: Int, before: String?,
+        select: String): Pair<JSONObject, String?> {
         val take = limit.coerceIn(1, OrbitMailBox.MAX_LIST)
         val context = pageContext(api.account, box, search, unreadOnly)
         val url = before?.trim()?.takeIf { it.isNotEmpty() }?.let { pageOf(it, context) } ?: run {
             val segments = if (box.folderId == null) arrayOf("messages") else arrayOf("mailFolders", box.folderId, "messages")
-            val query = mutableListOf("\$top" to take.toString(), "\$select" to SUMMARY)
+            val query = mutableListOf("\$top" to take.toString(), "\$select" to select)
             if (search != null) {
                 // Graph's search words (from:, subject:, hasattachments:true…); it sorts by date itself
                 // and takes no filter alongside, so unread is picked out below.
@@ -407,11 +436,16 @@ internal object OrbitOutlookBox {
         } catch (e: Gone) {
             throw IllegalArgumentException("No folder \"${box.name}\" in this mailbox; see action=folders")
         }
+        return listed to nextBefore(listed.optString("@odata.nextLink"), context)
+    }
+
+    private suspend fun page(api: Api, box: Box, search: String?, unreadOnly: Boolean, limit: Int, before: String?): JSONObject {
+        val (listed, next) = listed(api, box, search, unreadOnly, limit, before, SUMMARY)
         val messages = values(listed).filter { !(search != null && unreadOnly && it.optBoolean("isRead", true)) }
             .mapNotNull { summary(api.account, it) }
         return JSONObject().put("account", api.account.email).put("folder", box.name)
             .put("messages", JSONArray().apply { messages.forEach { put(it) } })
-            .apply { nextBefore(listed.optString("@odata.nextLink"), context)?.let { put("next_before", it) } }
+            .apply { next?.let { put("next_before", it) } }
     }
 
     suspend fun list(context: Context, orbitId: String, account: OrbitMailAccount, folderName: String?, limit: Int,
@@ -457,8 +491,8 @@ internal object OrbitOutlookBox {
         }
     }
 
-    private suspend fun full(api: Api, messageId: String, select: String): JSONObject =
-        api.call("Reading mail", url("messages", messageId, query = listOf("\$select" to select)), text = true,
+    private suspend fun full(api: Api, messageId: String, select: String, text: Boolean = true): JSONObject =
+        api.call("Reading mail", url("messages", messageId, query = listOf("\$select" to select)), text = text,
             maxBody = 16L * 1024 * 1024)
 
     /** The text Outlook made of the message, up to what is kept. */
@@ -511,7 +545,8 @@ internal object OrbitOutlookBox {
     }
 
     /** Saves attachment [index] of a message into the Orbit's folder (mail/…); returns where. */
-    suspend fun saveAttachment(context: Context, orbitId: String, account: OrbitMailAccount, id: String, index: Int): JSONObject {
+    suspend fun saveAttachment(context: Context, orbitId: String, account: OrbitMailAccount, id: String, index: Int,
+        into: java.io.File? = null): JSONObject {
         val messageId = messageId(account, id)
         val api = Api(context, orbitId, account)
         val attachments = attachments(api, messageId)
@@ -523,7 +558,7 @@ internal object OrbitOutlookBox {
         check(attachment.optLong("size") <= OrbitMailBox.MAX_ATTACHMENT_BYTES) { "The attachment is larger than 25 MB and was not saved" }
         val attachmentId = attachment.optString("id").takeIf { ID.matches(it) }
             ?: throw IllegalStateException("This attachment cannot be downloaded")
-        val named = OrbitMailBox.attachmentFile(context, orbitId, fileName(attachment, index), index)
+        val named = OrbitMailBox.attachmentFile(context, orbitId, fileName(attachment, index), index, into)
         // Saved under a temporary name; the file appears only once it is complete.
         val partial = java.io.File(named.parentFile, ".${named.name}.part")
         var file = named
@@ -559,9 +594,11 @@ internal object OrbitOutlookBox {
     }
 
     suspend fun mark(context: Context, orbitId: String, account: OrbitMailAccount, ids: List<String>, read: Boolean): Int =
-        each(context, orbitId, account, ids) { api, messageId ->
-            api.call("Changing mail", url("messages", messageId), "PATCH", json = JSONObject().put("isRead", read))
-        }
+        each(context, orbitId, account, ids) { api, messageId -> setRead(api, messageId, read) }
+
+    private suspend fun setRead(api: Api, messageId: String, read: Boolean) {
+        api.call("Changing mail", url("messages", messageId), "PATCH", json = JSONObject().put("isRead", read))
+    }
 
     /** Moves messages into the Archive folder. */
     suspend fun archive(context: Context, orbitId: String, account: OrbitMailAccount, ids: List<String>): Int =
@@ -570,6 +607,13 @@ internal object OrbitOutlookBox {
         }
 
     // ---- writing ----
+
+    /** The mail's References header, on one line. */
+    private fun referencesOf(message: JSONObject): String? = message.optJSONArray("internetMessageHeaders")?.let { headers ->
+        (0 until headers.length()).mapNotNull { headers.optJSONObject(it) }
+            .firstOrNull { it.optString("name").equals("References", true) }
+            ?.optString("value")?.replace(Regex("[\\r\\n]+"), " ")?.trim()?.takeIf { it.isNotEmpty() }
+    }
 
     suspend fun composeReply(context: Context, orbitId: String, account: OrbitMailAccount, id: String, all: Boolean,
         draft: OrbitMailBox.Draft, english: Boolean): OrbitMailBox.Composed {
@@ -592,12 +636,8 @@ internal object OrbitOutlookBox {
         original.setSubject(message.optString("subject"), "UTF-8")
         message.optString("internetMessageId").replace(Regex("[\\r\\n]+"), " ").trim().takeIf { it.isNotEmpty() }
             ?.let { original.setHeader("Message-ID", it) }
-        message.optJSONArray("internetMessageHeaders")?.let { headers ->
-            (0 until headers.length()).mapNotNull { headers.optJSONObject(it) }
-                .firstOrNull { it.optString("name").equals("References", true) }
-                ?.optString("value")?.replace(Regex("[\\r\\n]+"), " ")?.trim()?.takeIf { it.isNotEmpty() }
-                ?.let { original.setHeader("References", it) }
-        }
+        referencesOf(message)?.let { original.setHeader("References", it) }
+
         val quote = OrbitMailBox.quoted(body(message).value, address(message.optJSONObject("from")), date(message), english)
         return OrbitMailBox.replyTo(account, original, all, draft, quote, id)
     }
@@ -609,15 +649,210 @@ internal object OrbitOutlookBox {
         return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }
 
+    /** Files larger than this together do not fit in one request to Graph (4 MB, and base64 adds a third). */
+    private const val INLINE_FILES = 2L * 1024 * 1024
+    /** A larger file goes up in parts of this size; Graph wants a multiple of 320 KB. */
+    private const val CHUNK = 10 * 320 * 1024
+
     /** Sends [composed] as it is (Outlook keeps a copy in Sent Items). */
-    suspend fun send(context: Context, orbitId: String, account: OrbitMailAccount, composed: OrbitMailBox.Composed) {
-        Api(context, orbitId, account).call("Sending mail", url("sendMail"), "POST", mime = mime(account, composed))
+    suspend fun send(context: Context, orbitId: String, account: OrbitMailAccount, composed: OrbitMailBox.Composed,
+        sending: OrbitMailSending = OrbitMailSending()) {
+        val api = Api(context, orbitId, account)
+        if (composed.files.sumOf { it.file.length() } <= INLINE_FILES) {
+            api.deliver("Sending mail", url("sendMail"), OneShot(mime(account, composed).toByteArray(Charsets.US_ASCII), MIME_TYPE), sending)
+            return
+        }
+        // Too large for one request: a draft gets its files one by one, and is then sent.
+        val draft = draftWithFiles(api, composed)
+        try {
+            api.deliver("Sending mail", url("messages", draft, "send"), OneShot(ByteArray(0), JSON_TYPE), sending)
+        } finally {
+            if (!sending.handedOver) drop(api, draft)
+        }
     }
 
     /** Saves [composed] in Drafts; nothing is sent. */
     suspend fun saveDraft(context: Context, orbitId: String, account: OrbitMailAccount, composed: OrbitMailBox.Composed): JSONObject {
-        Api(context, orbitId, account).call("Saving the draft", url("messages"), "POST", mime = mime(account, composed))
+        val api = Api(context, orbitId, account)
+        if (composed.files.sumOf { it.file.length() } <= INLINE_FILES) {
+            api.call("Saving the draft", url("messages"), "POST", mime = mime(account, composed))
+        } else draftWithFiles(api, composed)
         return JSONObject().put("saved", true).put("folder", ROLE_NAMES.getValue("drafts"))
             .put("note", "Saved as a draft in ${account.email}; nothing was sent. The user can open it in their mail app.")
+    }
+
+    /** A draft of [composed] with all its files; returns its id. One that could not be finished is removed again. */
+    private suspend fun draftWithFiles(api: Api, composed: OrbitMailBox.Composed): String {
+        val bare = OrbitMailBox.Composed(composed.to, composed.cc, composed.bcc, composed.subject, composed.body, composed.quote,
+            composed.inReplyTo, composed.references, composed.answerId)
+        val id = api.call("Saving the draft", url("messages"), "POST", mime = mime(api.account, bare)).optString("id")
+        check(ID.matches(id)) { "Outlook did not name the draft" }
+        var done = false
+        try {
+            composed.files.forEach { attach(api, id, it) }
+            done = true
+            return id
+        } finally {
+            if (!done) drop(api, id)
+        }
+    }
+
+    /** Removes a draft this app just made. */
+    private suspend fun drop(api: Api, id: String) = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+        runCatching { kotlinx.coroutines.withTimeoutOrNull(10_000) { api.call("Removing the draft", url("messages", id), "DELETE") } }
+        Unit
+    }
+
+    /** Puts [file] on the draft [id], in parts through an upload session. */
+    private suspend fun attach(api: Api, id: String, file: OrbitMailFile) {
+        val size = file.file.length()
+        val item = JSONObject().put("name", file.name).put("contentType", file.type)
+        if (size <= INLINE_FILES) {
+            val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { file.file.readBytes() }
+            api.call("Adding a file", url("messages", id, "attachments"), "POST", json = item
+                .put("@odata.type", "#microsoft.graph.fileAttachment").put("contentBytes", Base64.encodeToString(bytes, Base64.NO_WRAP)))
+            return
+        }
+        val session = api.call("Adding a file", url("messages", id, "attachments", "createUploadSession"), "POST",
+            json = JSONObject().put("AttachmentItem", item.put("attachmentType", "file").put("size", size)))
+        // The address carries its own permission and takes no sign-in; only Microsoft's own hosts are used.
+        val target = session.optString("uploadUrl").toHttpUrlOrNull()?.takeIf { url ->
+            url.isHttps && listOf("office.com", "office365.com", "outlook.com", "microsoft.com", "live.com").any { url.host.endsWith(".$it") }
+        } ?: error("Outlook gave no place for the file")
+        java.io.RandomAccessFile(file.file, "r").use { input ->
+            var at = 0L
+            while (at < size) {
+                val part = ByteArray(minOf(CHUNK.toLong(), size - at).toInt())
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { input.seek(at); input.readFully(part) }
+                val answer = OrbitConnectorHttp.call(Request.Builder().url(target)
+                    .header("Content-Range", "bytes $at-${at + part.size - 1}/$size")
+                    .put(OneShot(part, "application/octet-stream".toMediaType())).build(), client = downloads)
+                answer.orFail("Adding a file")
+                at += part.size
+            }
+        }
+    }
+
+    // ---- the mail page ----
+
+    suspend fun mailFolders(context: Context, orbitId: String, account: OrbitMailAccount): List<OrbitMailFolder> {
+        val listed = folders(context, orbitId, account)
+        return (0 until listed.length()).map { listed.getJSONObject(it) }
+            .map { OrbitMailFolder(it.optString("name"), it.optString("role").ifEmpty { null }) }
+    }
+
+    private fun mailItem(account: OrbitMailAccount, message: JSONObject): OrbitMailItem? {
+        val id = message.optString("id").takeIf { ID.matches(it) } ?: return null
+        return OrbitMailItem(
+            id = idOf(account, id), box = account.id, from = address(message.optJSONObject("from")),
+            to = addresses(message.optJSONArray("toRecipients")), subject = message.optString("subject"),
+            date = (instant(message.optString("receivedDateTime")) ?: instant(message.optString("sentDateTime")))?.time ?: 0L,
+            unread = !message.optBoolean("isRead", true), attachments = message.optBoolean("hasAttachments"),
+            preview = message.optString("bodyPreview"), quiet = message.optString("inferenceClassification") == "other",
+        )
+    }
+
+    /** A page of [folderName], or of what [query] finds there. */
+    suspend fun mailPage(context: Context, orbitId: String, account: OrbitMailAccount, folderName: String, query: String?,
+        before: String?): OrbitMailList {
+        val api = Api(context, orbitId, account)
+        val listed = listed(api, box(api, folderName, "inbox"), query, unreadOnly = false, OrbitMailBox.MAX_LIST, before,
+            "$SUMMARY,toRecipients,bodyPreview,inferenceClassification")
+        return OrbitMailList(values(listed.first).mapNotNull { mailItem(account, it) }, listed.second)
+    }
+
+    suspend fun mailOpen(context: Context, orbitId: String, account: OrbitMailAccount, id: String): OrbitMailContent {
+        val messageId = messageId(account, id)
+        val api = Api(context, orbitId, account)
+        val (message, attachments) = coroutineScope {
+            val message = async {
+                full(api, messageId, "subject,from,replyTo,toRecipients,ccRecipients,bccRecipients,receivedDateTime,sentDateTime,isRead," +
+                    "internetMessageId,internetMessageHeaders,body", text = false)
+            }
+            val attachments = async { attachments(api, messageId) }
+            message.await() to attachments.await()
+        }
+        val body = message.optJSONObject("body")
+        val raw = body?.optString("content").orEmpty()
+        val keep = OrbitMailBox.MAX_TEXT_BYTES
+        val kept = OrbitMailBox.Text(raw.take(keep), raw.length > keep)
+        val html = kept.takeIf { body?.optString("contentType").equals("html", true) && it.value.isNotBlank() }
+        val text = OrbitMailBox.text(if (html == null) kept else null, html)
+        return OrbitMailContent(
+            id = id, box = account.id, from = address(message.optJSONObject("from")), to = addresses(message.optJSONArray("toRecipients")),
+            cc = addresses(message.optJSONArray("ccRecipients")), replyTo = addresses(message.optJSONArray("replyTo")),
+            bcc = addresses(message.optJSONArray("bccRecipients")),
+            subject = message.optString("subject"),
+            date = (instant(message.optString("receivedDateTime")) ?: instant(message.optString("sentDateTime")))?.time ?: 0L,
+            unread = !message.optBoolean("isRead", true), text = text.value, html = html?.value, truncated = kept.truncated,
+            attachments = attachments.mapIndexed { i, attachment ->
+                OrbitMailAttachment(i + 1, fileName(attachment, i + 1), typeOf(attachment), attachment.optLong("size"),
+                    inline = attachment.optBoolean("isInline") && typeOf(attachment).startsWith("image/"))
+            },
+            messageId = message.optString("internetMessageId").trim(), references = referencesOf(message).orEmpty(),
+        )
+    }
+
+    /** The pictures named by [cids]; one over [maxBytes], or past [totalBytes] together, is left out. */
+    suspend fun mailPictures(context: Context, orbitId: String, account: OrbitMailAccount, id: String, cids: Set<String>,
+        maxBytes: Int, totalBytes: Int): Map<String, OrbitMailPicture> {
+        val messageId = messageId(account, id)
+        val api = Api(context, orbitId, account)
+        var total = 0L
+        // Outlook names a picture's Content-ID only on the attachment itself.
+        val wanted = attachments(api, messageId).filter { attachment ->
+            val size = attachment.optLong("size")
+            typeOf(attachment).startsWith("image/") && size in 1..maxBytes.toLong() && ID.matches(attachment.optString("id")) &&
+                (total + size <= totalBytes).also { if (it) total += size }
+        }
+        return coroutineScope {
+            wanted.map { attachment ->
+                async {
+                    val whole = api.call("Reading mail", url("messages", messageId, "attachments", attachment.optString("id")),
+                        maxBody = maxBytes * 3L / 2 + 64 * 1024)
+                    val cid = whole.optString("contentId").trim().removePrefix("<").removeSuffix(">")
+                    if (cid in cids) cid to OrbitMailPicture(typeOf(attachment), Base64.decode(whole.optString("contentBytes"), Base64.DEFAULT))
+                    else null
+                }
+            }.awaitAll().filterNotNull().toMap()
+        }
+    }
+
+    /**
+     * [each] with a result for every message: those that failed, and why. One that is not there any more
+     * needs nothing done.
+     */
+    private suspend fun eachAlone(context: Context, orbitId: String, account: OrbitMailAccount, ids: List<String>,
+        change: suspend (Api, String) -> Unit): Map<String, Exception> {
+        val messages = ids.zip(ids.map { messageId(account, it) })
+        val api = Api(context, orbitId, account)
+        // A few at a time: a mail the user opens meanwhile does not wait behind all of them.
+        return messages.chunked(4).flatMap { some -> coroutineScope {
+            some.map { (id, messageId) ->
+                async {
+                    try {
+                        change(api, messageId)
+                        null
+                    } catch (e: Gone) {
+                        null
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        id to e
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        } }.toMap()
+    }
+
+    suspend fun mailMark(context: Context, orbitId: String, account: OrbitMailAccount, ids: List<String>, read: Boolean): Map<String, Exception> =
+        eachAlone(context, orbitId, account, ids) { api, messageId -> setRead(api, messageId, read) }
+
+    /** Moves mail to the inbox, the trash or the archive ([OrbitMailRoles]). */
+    suspend fun mailMove(context: Context, orbitId: String, account: OrbitMailAccount, ids: List<String>, role: String): Map<String, Exception> {
+        val folder = ROLES.entries.firstOrNull { it.value == role }?.key ?: throw IllegalArgumentException("Folder not found: $role")
+        return eachAlone(context, orbitId, account, ids) { api, messageId ->
+            api.call("Moving mail", url("messages", messageId, "move"), "POST", json = JSONObject().put("destinationId", folder))
+        }
     }
 }

@@ -585,6 +585,12 @@ internal fun OrbitConnectorsPage(
                             is DisconnectTarget.Mail -> OrbitMailAccounts.remove(context, orbit.id, target.account.id)
                             is DisconnectTarget.Service -> OrbitServiceAccounts.remove(context, orbit.id, target.account.id)
                         }
+                        // What the mail page kept of it goes too.
+                        when (target) {
+                            is DisconnectTarget.Mail -> target.account.id
+                            is DisconnectTarget.Service -> target.account.id
+                                .takeIf { target.account.connectorId == com.ai.assistance.operit.features.orbit.OrbitImapBox.CONNECTOR_ID }
+                        }?.let { com.ai.assistance.operit.features.orbit.OrbitMailStore.boxRemoved(context, orbit.id, it) }
                         disconnect = null
                     } catch (e: CancellationException) {
                         throw e

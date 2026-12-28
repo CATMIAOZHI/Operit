@@ -195,11 +195,11 @@ private fun VaultTabBar(selected: VaultTab, onSelect: (VaultTab) -> Unit) {
 internal val VaultAddClearance = 88.dp
 
 /**
- * The round plus at the bottom right, floating over a tab's list; [label] says what it adds. Put it
+ * The round plus at the bottom right, floating over a list; [label] says what it adds. Put it
  * after the list: only the button itself takes touches.
  */
 @Composable
-internal fun VaultAddButton(label: String, onClick: () -> Unit) {
+internal fun VaultAddButton(label: String, icon: String = "plus", onClick: () -> Unit) {
     Box(Modifier.fillMaxSize().padding(end = 20.dp, bottom = 12.dp), contentAlignment = Alignment.BottomEnd) {
         Surface(
             onClick = onClick,
@@ -210,7 +210,7 @@ internal fun VaultAddButton(label: String, onClick: () -> Unit) {
             modifier = Modifier.size(56.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(orbitIcon("plus"), contentDescription = label, modifier = Modifier.size(26.dp))
+                Icon(orbitIcon(icon), contentDescription = label, modifier = Modifier.size(26.dp))
             }
         }
     }

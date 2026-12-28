@@ -1,0 +1,555 @@
+package com.ai.assistance.operit.features.orbit
+
+import android.content.Context
+import android.os.SystemClock
+import com.ai.assistance.operit.R
+import com.ai.assistance.operit.util.AppLogger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * What the mail page shows of one Orbit's mailboxes. The newest page of each inbox is kept, encrypted
+ * and outside backups, so the page opens with something to read; everything else lives in memory. A
+ * change by the user (read, archived, deleted) shows at once and is put right again if the server
+ * refuses it.
+ */
+internal class OrbitMailStore private constructor(private val context: Context, val orbitId: String) {
+    /** A folder of one mailbox, or a search in it. */
+    data class Place(val box: String, val folder: String, val query: String? = null)
+
+    data class Slot(
+        val items: List<OrbitMailItem> = emptyList(),
+        /** Continues after the last item; null at the end. */
+        val next: String? = null,
+        /** When it was last read from the server; 0 for what an earlier session left. */
+        val checkedAt: Long = 0L,
+        val loading: Boolean = false,
+        val loadingMore: Boolean = false,
+        /** The last page read brought nothing new: a search may go on like this through the whole mailbox. */
+        val dry: Boolean = false,
+        /** What went wrong the last time, as a text of the app. */
+        val problem: Int? = null,
+    )
+
+    /** Mail on its way to another folder, which the user can still take back. */
+    class Move(val items: List<OrbitMailItem>, val role: String)
+
+    private val _slots = MutableStateFlow<Map<Place, Slot>>(emptyMap())
+    val slots: StateFlow<Map<Place, Slot>> = _slots.asStateFlow()
+    private val _move = MutableStateFlow<Move?>(null)
+    /** The last move, while it can be taken back. */
+    val move: StateFlow<Move?> = _move.asStateFlow()
+    private val _failure = MutableStateFlow<Failure?>(null)
+    /** A change that did not go through, for the page to say; [consume] it once shown. */
+    val failure: StateFlow<Failure?> = _failure.asStateFlow()
+
+    class Failure(val action: Int, val reason: Int)
+
+    fun consume(failure: Failure) { _failure.compareAndSet(failure, null) }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val loadLock = Mutex()
+    @Volatile private var loaded = false
+    /** One read of a place at a time. */
+    private val lanes = ConcurrentHashMap<Place, Mutex>()
+
+    /**
+     * What the user changed, until a list read after the change says the same: read state, and mail moved
+     * away. By [OrbitMailItem.key]: two mailboxes may number their mail alike.
+     */
+    private class Change(val read: Boolean?, val gone: Boolean, @Volatile var doneAt: Long? = null)
+    private val changes = ConcurrentHashMap<String, Change>()
+
+    private val opened = object : LinkedHashMap<String, OrbitMailContent>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, OrbitMailContent>?) = size > OPENED
+    }
+
+    // ---- the kept inboxes ----
+
+    private fun file() = OrbitSecretFile.forOrbit(context, orbitId, STORE, MAX_BYTES)
+
+    /** Reads what an earlier session kept, once; mailboxes that are no longer connected are dropped. */
+    suspend fun load() = loadLock.withLock {
+        if (loaded) return@withLock
+        withContext(Dispatchers.IO) {
+            val kept = try {
+                file().read()?.let(::parse).orEmpty()
+            } catch (e: Exception) {
+                // Only a copy of what the servers have: a broken one is thrown away.
+                AppLogger.w(TAG, "Could not read the kept mail: ${e.javaClass.simpleName}")
+                runCatching { file().delete() }
+                emptyMap()
+            }
+            val boxes = runCatching { OrbitMailClient.boxes(context, orbitId).mapTo(HashSet()) { it.id } }.getOrNull()
+            _slots.update { now -> kept.filterKeys { (boxes == null || it.box in boxes) && it !in now } + now }
+        }
+        loaded = true
+    }
+
+    private var saving: Job? = null
+
+    /** Keeps the inboxes as they are in a moment, once for many changes. */
+    private fun keepSoon() = synchronized(this) {
+        saving?.cancel()
+        saving = scope.launch {
+            delay(SAVE_AFTER_MS)
+            runCatching { save() }.exceptionOrNull()?.let {
+                if (it is CancellationException) throw it
+                AppLogger.w(TAG, "Could not keep the mail list: ${it.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private suspend fun save() = withContext(Dispatchers.IO) { loadLock.withLock {
+        if (!loaded || dropped) return@withLock
+        val array = JSONArray()
+        _slots.value.forEach { (place, slot) ->
+            if (place.folder != OrbitMailRoles.INBOX || place.query != null || slot.checkedAt == 0L && slot.items.isEmpty()) return@forEach
+            array.put(JSONObject().put("box", place.box).put("items", JSONArray().apply {
+                slot.items.take(OrbitMailBox.MAX_LIST).forEach { put(json(it)) }
+            }))
+        }
+        if (array.length() == 0) file().delete()
+        else file().write(JSONObject().put("v", 1).put("inboxes", array).toString())
+    } }
+
+    @Volatile private var dropped = false
+
+    // ---- reading ----
+
+    /** Reads the newest page of each of [places] again; those already being read are waited for. */
+    suspend fun refresh(boxes: List<OrbitPostbox>, places: List<Place>) {
+        load()
+        coroutineScope {
+            places.mapNotNull { place -> boxes.firstOrNull { it.id == place.box }?.let { it to place } }
+                .map { (box, place) -> async { refresh(box, place) } }.awaitAll()
+        }
+    }
+
+    /** Reads the newest page of [place]; returns the mail that came in since the last read (none the first time). */
+    suspend fun refresh(box: OrbitPostbox, place: Place): List<OrbitMailItem> {
+        load()
+        if (box.needsSignIn) {
+            edit(place) { it.copy(problem = R.string.orbit_mail_err_sign_in, loading = false) }
+            return emptyList()
+        }
+        val asked = SystemClock.elapsedRealtime()
+        return lanes.getOrPut(place) { Mutex() }.withLock {
+            // Someone else read it while this one waited.
+            val before = _slots.value[place]
+            if (before != null && before.checkedAt > 0L && readAt[place]?.let { it >= asked } == true) return@withLock emptyList()
+            edit(place) { it.copy(loading = true) }
+            try {
+                val startedAt = SystemClock.elapsedRealtime()
+                val known = before?.items.orEmpty().associateBy { it.id }
+                val page = OrbitMailClient.page(context, orbitId, box, place.folder, place.query, null, known)
+                val fresh = applyChanges(page.items, startedAt).map { item ->
+                    if (item.preview.isEmpty()) known[item.id]?.let { item.copy(preview = it.preview) } ?: item else item
+                }
+                readAt[place] = SystemClock.elapsedRealtime()
+                edit(place) { old ->
+                    join(old, fresh, page.next).copy(loading = false, problem = null, dry = fresh.isEmpty(), checkedAt = System.currentTimeMillis())
+                }
+                if (kept(place)) keepSoon()
+                fillPreviews(box, place, fresh)
+                if (before == null || box.id in removed) emptyList() else arrived(before.items, fresh)
+            } catch (e: CancellationException) {
+                edit(place) { it.copy(loading = false) }
+                throw e
+            } catch (e: Exception) {
+                AppLogger.w(TAG, "Could not read mail: ${e.javaClass.simpleName}")
+                edit(place) { it.copy(loading = false, problem = OrbitMailClient.problem(e)) }
+                emptyList()
+            }
+        }
+    }
+
+    private val readAt = ConcurrentHashMap<Place, Long>()
+
+    private fun kept(place: Place) = place.folder == OrbitMailRoles.INBOX && place.query == null
+
+    /** Reads the page after what [place] shows. */
+    suspend fun more(box: OrbitPostbox, place: Place) {
+        lanes.getOrPut(place) { Mutex() }.withLock {
+            val slot = _slots.value[place] ?: return
+            val next = slot.next ?: return
+            edit(place) { it.copy(loadingMore = true) }
+            try {
+                val startedAt = SystemClock.elapsedRealtime()
+                val page = OrbitMailClient.page(context, orbitId, box, place.folder, place.query, next, emptyMap())
+                val more = applyChanges(page.items, startedAt)
+                edit(place) { old ->
+                    val there = old.items.mapTo(HashSet()) { it.id }
+                    val new = more.filter { it.id !in there }
+                    old.copy(items = old.items + new, next = page.next, loadingMore = false, dry = new.isEmpty(), problem = null)
+                }
+                fillPreviews(box, place, more)
+            } catch (e: CancellationException) {
+                edit(place) { it.copy(loadingMore = false) }
+                throw e
+            } catch (e: Exception) {
+                AppLogger.w(TAG, "Could not read more mail: ${e.javaClass.simpleName}")
+                edit(place) { it.copy(loadingMore = false, problem = OrbitMailClient.problem(e)) }
+            }
+        }
+    }
+
+    /** IMAP lists carry no preview; the newest mails get theirs a moment later. */
+    private fun fillPreviews(box: OrbitPostbox, place: Place, items: List<OrbitMailItem>) {
+        if (box.imap == null) return
+        val wanted = items.filter { it.preview.isEmpty() && it.key !in previewed }.take(PREVIEWS)
+        if (wanted.isEmpty()) return
+        previewed += wanted.map { it.key }
+        scope.launch {
+            // A few at a time: a mail the user opens meanwhile waits only for these.
+            for (some in wanted.chunked(PREVIEWS_AT_ONCE)) {
+                if (box.id in removed) return@launch
+                try {
+                    val found = OrbitMailClient.previews(context, orbitId, box, some.map { it.id })
+                        .mapValues { shorten(it.value) }.filterValues { it.isNotEmpty() }
+                    if (found.isEmpty()) continue
+                    change(box.id, { it.id in found }) { it.copy(preview = found.getValue(it.id)) }
+                    if (kept(place)) keepSoon()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    previewed -= some.mapTo(HashSet()) { it.key }
+                }
+            }
+        }
+    }
+
+    private val previewed: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** Drops a search once the page leaves it. */
+    fun forgetSearches() = _slots.update { all -> all.filterKeys { it.query == null } }
+
+    /** Mailboxes disconnected while the app runs: a read still under way brings nothing of them back. */
+    private val removed: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    private fun edit(place: Place, change: (Slot) -> Slot) =
+        _slots.update { if (place.box in removed) it else it + (place to change(it[place] ?: Slot())) }
+
+    /** Changes the mails of [box] that [which] picks, in every list they are in. */
+    private fun change(box: String, which: (OrbitMailItem) -> Boolean, to: (OrbitMailItem) -> OrbitMailItem) = _slots.update { all ->
+        all.mapValues { (place, slot) ->
+            if (place.box != box || slot.items.none(which)) slot
+            else slot.copy(items = slot.items.map { if (which(it)) to(it) else it })
+        }
+    }
+
+    /** What the user changed since [startedAt], put over a list the server gave before it knew. */
+    private fun applyChanges(items: List<OrbitMailItem>, startedAt: Long): List<OrbitMailItem> {
+        // What was moved away is in no later list; no read takes this long.
+        changes.values.removeAll { change -> change.doneAt?.let { it < startedAt - FORGET_CHANGE_MS } == true }
+        return items.mapNotNull { item ->
+            val change = changes[item.key] ?: return@mapNotNull item
+            val done = change.doneAt
+            if (done != null && done < startedAt) {
+                changes.remove(item.key, change)
+                return@mapNotNull item
+            }
+            if (change.gone) null else item.copy(unread = change.read?.not() ?: item.unread)
+        }
+    }
+
+    /** A mail opened to read; the last few stay at hand. */
+    suspend fun open(box: OrbitPostbox, id: String): OrbitMailContent {
+        val key = mailKey(box.id, id)
+        synchronized(opened) { opened[key] }?.let { return it }
+        val content = try {
+            OrbitMailClient.open(context, orbitId, box, id)
+        } catch (e: Exception) {
+            if (OrbitMailClient.gone(e)) remove(setOf(key))
+            throw e
+        }
+        synchronized(opened) { if (box.id !in removed) opened[key] = content }
+        val preview = shorten(content.text)
+        if (preview.isNotEmpty()) change(box.id, { it.id == id && it.preview.isEmpty() }) { it.copy(preview = preview) }
+        return content
+    }
+
+    fun find(box: String, id: String): OrbitMailItem? = _slots.value.entries.firstNotNullOfOrNull { (place, slot) ->
+        if (place.box == box) slot.items.firstOrNull { it.id == id } else null
+    }
+
+    /** A mail opened before, if it is still at hand: it shows at once. */
+    fun held(box: String, id: String): OrbitMailContent? = synchronized(opened) { opened[mailKey(box, id)] }
+
+    private val folderLists = ConcurrentHashMap<String, List<OrbitMailFolder>>()
+
+    /** The folders of [box] as last read. */
+    fun heldFolders(box: String): List<OrbitMailFolder>? = folderLists[box]
+
+    suspend fun folders(box: OrbitPostbox): List<OrbitMailFolder> =
+        OrbitMailClient.folders(context, orbitId, box).also { folderLists[box.id] = it }
+
+    /** Everyone in the lists at hand, as "Name <a@b>", most recent first: whom to suggest while an address is typed. */
+    fun people(): List<String> = _slots.value.values.flatMap { it.items }.sortedByDescending { it.date }
+        .flatMap { OrbitMailClient.addresses(it.from) + OrbitMailClient.addresses(it.to) }
+        .distinctBy { it.address.lowercase() }.map { OrbitMailBox.shown(it) }
+
+    // ---- changing ----
+
+    /**
+     * Runs [act], which answers with what failed, over [ids] in the parts a service takes. Returns those
+     * that are not known to be done, and why the first of them is not.
+     */
+    private suspend fun inParts(ids: List<String>, act: suspend (List<String>) -> Map<String, Exception>): Pair<List<String>, Exception?> {
+        val left = ArrayList<String>()
+        var problem: Exception? = null
+        for (part in ids.chunked(OrbitMailBox.MAX_IDS)) {
+            if (problem != null) { left += part; continue }
+            val failed = try {
+                act(part)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // One mail that is not there any more needs nothing done.
+                if (part.size == 1 && OrbitMailClient.gone(e)) emptyMap() else part.associateWith { e }
+            }
+            left += failed.keys
+            problem = failed.values.firstOrNull()
+        }
+        return left to problem
+    }
+
+    /** Marks mail read or unread, at once here and then on the server. [quiet]: a failure is not worth telling. */
+    fun mark(box: OrbitPostbox, ids: List<String>, read: Boolean, quiet: Boolean = false) {
+        val change = Change(read, gone = false)
+        val before = ids.associateWith { id -> find(box.id, id)?.unread }
+        ids.forEach { changes[mailKey(box.id, it)] = change }
+        setUnread(box.id, ids.toSet(), !read)
+        scope.launch {
+            val (left, problem) = inParts(ids) { OrbitMailClient.mark(context, orbitId, box, it, read) }
+            change.doneAt = SystemClock.elapsedRealtime()
+            if (problem != null) {
+                // Only what this change set goes back; a later one stands.
+                val own = left.filter { changes.remove(mailKey(box.id, it), change) }
+                own.forEach { id -> before[id]?.let { setUnread(box.id, setOf(id), it) } }
+                AppLogger.w(TAG, "Could not mark mail: ${problem.javaClass.simpleName}")
+                if (!quiet) _failure.value = Failure(R.string.orbit_mail_fail_mark, OrbitMailClient.problem(problem))
+            }
+            keepSoon()
+        }
+    }
+
+    private fun setUnread(box: String, ids: Set<String>, unread: Boolean) {
+        change(box, { it.id in ids && it.unread != unread }) { it.copy(unread = unread) }
+        keepSoon()
+    }
+
+    /**
+     * Moves mail to the folder with [role]. It leaves the list at once; the servers are told only after
+     * [UNDO_MS], so taking it back is simply not doing it. A second move sends the first on its way.
+     */
+    fun move(boxes: List<OrbitPostbox>, items: List<OrbitMailItem>, role: String): Unit = synchronized(this) {
+        commitMove()
+        val before = _slots.value.mapValues { (_, slot) -> slot.items }
+        val change = Change(null, gone = true)
+        items.forEach { changes[it.key] = change }
+        remove(items.mapTo(HashSet()) { it.key })
+        val move = Move(items, role)
+        _move.value = move
+        val commit = CompletableDeferred<Boolean>()
+        pending = commit
+        fun back(some: List<OrbitMailItem>) {
+            some.forEach { changes.remove(it.key, change) }
+            putBack(before, some)
+        }
+        scope.launch {
+            val go = withTimeoutOrNull(UNDO_MS) { commit.await() } ?: true
+            _move.compareAndSet(move, null)
+            if (!go) {
+                back(items)
+                return@launch
+            }
+            val unsure = ArrayList<Pair<OrbitPostbox, Place>>()
+            items.groupBy { it.box }.forEach { (id, some) ->
+                val box = boxes.firstOrNull { it.id == id } ?: return@forEach
+                val (left, problem) = inParts(some.map { it.id }) { OrbitMailClient.move(context, orbitId, box, it, role) }
+                if (problem == null) return@forEach
+                val stay = some.filter { it.id in left }
+                back(stay)
+                // Part of these may have gone through before it broke off: the lists they are in are read again.
+                val keys = stay.mapTo(HashSet()) { it.key }
+                before.forEach { (place, had) -> if (place.box == id && place.query == null && had.any { it.key in keys }) unsure += box to place }
+                AppLogger.w(TAG, "Could not move mail: ${problem.javaClass.simpleName}")
+                _failure.value = Failure(when (role) {
+                    OrbitMailRoles.TRASH -> R.string.orbit_mail_fail_trash
+                    OrbitMailRoles.ARCHIVE -> R.string.orbit_mail_fail_archive
+                    else -> R.string.orbit_mail_fail_move
+                }, OrbitMailClient.problem(problem))
+            }
+            change.doneAt = SystemClock.elapsedRealtime()
+            keepSoon()
+            unsure.forEach { (box, place) -> refresh(box, place) }
+        }
+    }
+
+    private var pending: CompletableDeferred<Boolean>? = null
+    /** Takes the last move back. */
+    fun undoMove() { synchronized(this) { pending?.complete(false) } }
+
+    /** Does a waiting move now, as when the page closes. */
+    fun commitMove() { synchronized(this) { pending?.complete(true) } }
+
+    private fun remove(keys: Set<String>) {
+        _slots.update { all ->
+            all.mapValues { (_, slot) -> if (slot.items.none { it.key in keys }) slot else slot.copy(items = slot.items.filter { it.key !in keys }) }
+        }
+        keepSoon()
+    }
+
+    /** [items] back where they stood in each list. */
+    private fun putBack(before: Map<Place, List<OrbitMailItem>>, items: List<OrbitMailItem>) {
+        val keys = items.mapTo(HashSet()) { it.key }
+        _slots.update { all ->
+            all.mapValues { (place, slot) ->
+                val back = before[place]?.filter { it.key in keys }.orEmpty().filter { b -> slot.items.none { it.key == b.key } }
+                if (back.isEmpty()) slot else slot.copy(items = insert(slot.items, back))
+            }
+        }
+        keepSoon()
+    }
+
+    /** The mailbox was disconnected: nothing of it stays. */
+    private suspend fun forgetBox(box: String) {
+        load()
+        removed += box
+        OrbitImapBox.forget(orbitId, box)
+        _slots.update { all -> all.filterKeys { it.box != box } }
+        synchronized(opened) { opened.values.removeAll { it.box == box } }
+        folderLists.remove(box)
+        save()
+    }
+
+    companion object {
+        private const val TAG = "OrbitMailStore"
+        private const val STORE = "mailcache"
+        private const val MAX_BYTES = 6_000_000
+        private const val SAVE_AFTER_MS = 1_500L
+        private const val OPENED = 12
+        private const val PREVIEWS = 15
+        private const val PREVIEWS_AT_ONCE = 3
+        private const val FORGET_CHANGE_MS = 180_000L
+        const val PREVIEW_CHARS = 160
+        /** How long a move or a send can be taken back. */
+        const val UNDO_MS = 5_000L
+
+        private val stores = ConcurrentHashMap<String, OrbitMailStore>()
+
+        fun of(context: Context, orbitId: String): OrbitMailStore =
+            stores.getOrPut(orbitId) { OrbitMailStore(context.applicationContext, orbitId) }
+
+        /** A mailbox was disconnected. Its kept mail goes too, whether or not the page was opened. */
+        suspend fun boxRemoved(context: Context, orbitId: String, box: String) {
+            try {
+                of(context, orbitId).forgetBox(box)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.w(TAG, "Could not drop a mailbox's kept mail: ${e.javaClass.simpleName}")
+            }
+            OrbitMailWatch.boxRemoved(context, orbitId, box)
+        }
+
+        /** The Orbit is being deleted: nothing more is written; its files go with its other stores. */
+        suspend fun forget(orbitId: String) {
+            stores.remove(orbitId)?.let { store ->
+                store.dropped = true
+                store.scope.coroutineContext[Job]?.cancel()
+                // A write already under way finishes before the files are removed.
+                store.loadLock.withLock { }
+            }
+        }
+
+        /** A list's text on one line, cut to a preview. */
+        internal fun shorten(text: String): String =
+            text.take(PREVIEW_CHARS * 4).replace(Regex("[\\s\\u200B\\u200C\\u200D\\u034F\\uFEFF\\u00AD]+"), " ").trim().take(PREVIEW_CHARS)
+
+        /**
+         * The newest page [fresh] over what was shown. Older pages already loaded stay when the new page
+         * reaches into them; otherwise there may be a gap, and the list starts over.
+         */
+        internal fun join(old: Slot, fresh: List<OrbitMailItem>, next: String?): Slot {
+            val ids = fresh.mapTo(HashSet()) { it.id }
+            val last = old.items.indexOfLast { it.id in ids }
+            val older = if (last < 0 || next == null) emptyList() else old.items.drop(last + 1)
+            // Only older mail that came from a later page stays: what stood among the new page's and is gone was moved away.
+            val stay = if (old.items.size <= OrbitMailBox.MAX_LIST) emptyList() else older
+            return if (stay.isEmpty()) old.copy(items = fresh, next = next) else old.copy(items = fresh + stay, next = old.next)
+        }
+
+        /**
+         * Mail in [fresh] that came in after everything in [before]. By date, not only by id: a mail
+         * further down also turns up when newer ones are moved away, and a folder the server renumbered
+         * has new ids for everything.
+         */
+        internal fun arrived(before: List<OrbitMailItem>, fresh: List<OrbitMailItem>): List<OrbitMailItem> {
+            val known = before.mapTo(HashSet()) { it.id }
+            val newest = before.maxOfOrNull { it.date } ?: 0L
+            return fresh.filter { it.id !in known && it.date > newest }
+        }
+
+        /** [back] put into [list] by date, newest first. */
+        internal fun insert(list: List<OrbitMailItem>, back: List<OrbitMailItem>): List<OrbitMailItem> {
+            val out = list.toMutableList()
+            back.forEach { item ->
+                val at = out.indexOfFirst { it.date < item.date }
+                if (at < 0) out += item else out.add(at, item)
+            }
+            return out
+        }
+
+        /**
+         * Several places as one list, newest first. A place with more to load hides what is older than its
+         * last mail in the others, so nothing turns up in the middle later.
+         */
+        internal fun merge(slots: List<Slot>): List<OrbitMailItem> {
+            if (slots.size == 1) return slots[0].items
+            val horizon = horizon(slots)
+            return slots.flatMap { it.items }.filter { it.date >= horizon }.distinctBy { it.key }.sortedByDescending { it.date }
+        }
+
+        /** The date down to which every place is loaded. */
+        internal fun horizon(slots: List<Slot>): Long =
+            slots.filter { it.next != null }.mapNotNull { it.items.lastOrNull()?.date }.maxOrNull() ?: Long.MIN_VALUE
+
+        private fun json(item: OrbitMailItem) = JSONObject().put("id", item.id).put("from", item.from.take(300)).put("to", item.to.take(300))
+            .put("subject", item.subject.take(300)).put("date", item.date).put("unread", item.unread)
+            .put("files", item.attachments).put("preview", item.preview.take(PREVIEW_CHARS)).put("quiet", item.quiet)
+
+        private fun parse(text: String): Map<Place, Slot> {
+            val inboxes = JSONObject(text).optJSONArray("inboxes") ?: return emptyMap()
+            return (0 until inboxes.length()).map { inboxes.getJSONObject(it) }.associate { inbox ->
+                val box = inbox.getString("box")
+                val items = inbox.getJSONArray("items")
+                Place(box, OrbitMailRoles.INBOX) to Slot((0 until items.length()).map { items.getJSONObject(it) }.map {
+                    OrbitMailItem(it.getString("id"), box, it.optString("from"), it.optString("to"), it.optString("subject"),
+                        it.optLong("date"), it.optBoolean("unread"), it.optBoolean("files"), it.optString("preview"), it.optBoolean("quiet"))
+                })
+            }
+        }
+    }
+}
