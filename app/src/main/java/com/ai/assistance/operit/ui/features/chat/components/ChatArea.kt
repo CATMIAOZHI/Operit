@@ -426,6 +426,15 @@ fun ChatArea(
     // The loaded page's edges; a card placed beyond them waits for its page.
     val orbitLoadedFrom = if (hasOlderDisplayHistory) chatHistory.firstOrNull()?.timestamp ?: Long.MIN_VALUE else Long.MIN_VALUE
     val orbitLoadedUntil = if (hasNewerDisplayHistory) chatHistory.lastOrNull()?.timestamp ?: Long.MAX_VALUE else Long.MAX_VALUE
+    // The place for cards after a shown message (by its place in [orbitShown]). After the last loaded
+    // message, cards going by their time wait for the newer page where they belong; cards already
+    // placed after this message stay.
+    val orbitSlotAfter: (Int) -> OrbitCardSlot = { at ->
+        val time = chatHistory[orbitShown[at]].timestamp
+        val last = at == orbitShown.lastIndex
+        if (last && hasNewerDisplayHistory) OrbitCardSlot(time, Long.MAX_VALUE, Long.MAX_VALUE, orbitShownTimes, orbitLoadedFrom, orbitLoadedUntil)
+        else OrbitCardSlot(time, time, if (last) null else chatHistory[orbitShown[at + 1]].timestamp, orbitShownTimes, orbitLoadedFrom, orbitLoadedUntil)
+    }
     val orbitCardReply = remember(onReplyToMessage, allowTranscriptMutation) {
         onReplyToMessage?.takeIf { allowTranscriptMutation }?.let { reply ->
             { summary: String, time: Long -> reply(ChatMessage(sender = "ai", content = summary, timestamp = time)) }
@@ -565,9 +574,11 @@ fun ChatArea(
             if (orbitLook && !hasOlderDisplayHistory && orbitShownAt[renderIndex] == 0 &&
                 com.ai.assistance.operit.ui.common.markdown.LocalTranscriptMarkdownSlice.current?.first != false) {
                 LocalOrbitChatFooter.current?.let { cards ->
+                    val slot = OrbitCardSlot(Long.MIN_VALUE, Long.MIN_VALUE, renderedMessage.timestamp, orbitShownTimes, orbitLoadedFrom, orbitLoadedUntil)
                     androidx.compose.runtime.CompositionLocalProvider(LocalOrbitLiveCardReply provides orbitCardReply) {
-                        cards(aiMessageColor, OrbitCardSlot(Long.MIN_VALUE, Long.MIN_VALUE, renderedMessage.timestamp, orbitShownTimes, orbitLoadedFrom, orbitLoadedUntil))
+                        cards(aiMessageColor, slot)
                     }
+                    if (stored.sender == "user" && orbitCardsIn(slot)) Spacer(Modifier.height(ORBIT_TURN_GAP))
                 }
             }
                         val devMark = if (devView &&
@@ -664,19 +675,19 @@ fun ChatArea(
                             bubbleAiContentPaddingRight = bubbleAiContentPaddingRight,
                         )
             if (orbitLook) {
-                val cards = LocalOrbitChatFooter.current
                 val at = orbitShownAt[renderIndex]
-                if (cards != null && at != null &&
-                    com.ai.assistance.operit.ui.common.markdown.LocalTranscriptMarkdownSlice.current?.last != false) {
-                    val last = at == orbitShown.lastIndex
-                    val time = renderedMessage.timestamp
-                    // After the last loaded message, cards going by their time wait for the newer page
-                    // where they belong; cards already placed after this message stay.
-                    val slot = if (last && hasNewerDisplayHistory) OrbitCardSlot(time, Long.MAX_VALUE, Long.MAX_VALUE, orbitShownTimes, orbitLoadedFrom, orbitLoadedUntil)
-                    else OrbitCardSlot(time, time, if (last) null else chatHistory[orbitShown[at + 1]].timestamp, orbitShownTimes, orbitLoadedFrom, orbitLoadedUntil)
-                    androidx.compose.runtime.CompositionLocalProvider(LocalOrbitLiveCardReply provides orbitCardReply) {
-                        cards(aiMessageColor, slot)
+                if (at != null && com.ai.assistance.operit.ui.common.markdown.LocalTranscriptMarkdownSlice.current?.last != false) {
+                    val slot = orbitSlotAfter(at)
+                    // Cards are Orbit's: only after the user's words do they change who spoke last.
+                    val hasCards = stored.sender == "user" && orbitCardsIn(slot)
+                    if (hasCards) Spacer(Modifier.height(ORBIT_TURN_GAP))
+                    LocalOrbitChatFooter.current?.let { cards ->
+                        androidx.compose.runtime.CompositionLocalProvider(LocalOrbitLiveCardReply provides orbitCardReply) {
+                            cards(aiMessageColor, slot)
+                        }
                     }
+                    val next = orbitShown.getOrNull(at + 1)?.let(chatHistory::get)
+                    if (next != null && orbitTurnPasses(stored, next, hasCards)) Spacer(Modifier.height(ORBIT_TURN_GAP))
                 }
             }
         },
@@ -733,9 +744,16 @@ fun ChatArea(
                 }
                 if (!orbitLook) Spacer(Modifier.height(8.dp))
             }
+            // Whether what the chat ends with is Orbit's: the user's words after it sit further away, as their row will.
+            val endsWithOrbit = orbitLook && !hasNewerDisplayHistory && orbitShown.isNotEmpty() &&
+                (chatHistory[orbitShown.last()].sender != "user" || orbitCardsIn(orbitSlotAfter(orbitShown.lastIndex)))
+            // Only cards so far: the first message goes below them and its time line above them, as in its row.
+            val onlyCards = orbitLook && orbitShown.isEmpty() && !hasNewerDisplayHistory && !hasOlderDisplayHistory &&
+                orbitCardsIn(ORBIT_FIRST_SLOT)
             val heldBubble: @Composable () -> Unit = {
                 heldMessage?.let { held ->
-                    heldTimeLine?.let { OrbitChatTimeLine(it) }
+                    heldTimeLine?.takeUnless { onlyCards }?.let { OrbitChatTimeLine(it) }
+                    if (onlyCards || (heldTimeLine == null && endsWithOrbit)) Spacer(Modifier.height(ORBIT_TURN_GAP))
                     sentBubble(held)
                 }
             }
@@ -774,14 +792,17 @@ fun ChatArea(
             if (orbitLook) {
                 // A chat with no shown message yet still shows its cards.
                 if (orbitShown.isEmpty() && !hasNewerDisplayHistory && !hasOlderDisplayHistory) {
+                    if (onlyCards) (if (heldMessage != null) heldTimeLine else steeringShown.firstOrNull()?.third)?.let { OrbitChatTimeLine(it) }
                     androidx.compose.runtime.CompositionLocalProvider(LocalOrbitLiveCardReply provides orbitCardReply) {
-                        LocalOrbitChatFooter.current?.invoke(aiMessageColor, OrbitCardSlot(Long.MIN_VALUE, Long.MIN_VALUE, null, emptySet()))
+                        LocalOrbitChatFooter.current?.invoke(aiMessageColor, ORBIT_FIRST_SLOT)
                     }
                 }
                 heldBubble()
-                steeringShown.forEach { (id, message, timeLine) ->
+                steeringShown.forEachIndexed { index, (id, message, timeLine) ->
                     androidx.compose.runtime.key(id) {
-                        timeLine?.let { OrbitChatTimeLine(it) }
+                        val first = index == 0 && heldMessage == null
+                        timeLine?.takeUnless { first && onlyCards }?.let { OrbitChatTimeLine(it) }
+                        if (first && (onlyCards || (timeLine == null && endsWithOrbit))) Spacer(Modifier.height(ORBIT_TURN_GAP))
                         sentBubble(message)
                     }
                 }
@@ -796,6 +817,10 @@ fun ChatArea(
                         OrbitRunIndicator.DETAILS -> key(currentChatId) { OrbitRunStatusRow(currentChatId) }
                         OrbitRunIndicator.DOTS -> {
                             val typing = stringResource(R.string.orbit_typing, currentOrbitName())
+                            // Where the reply will be: away from the user's words above.
+                            if (heldMessage != null || steeringShown.isNotEmpty() || (orbitShown.isNotEmpty() && !endsWithOrbit)) {
+                                Spacer(Modifier.height(ORBIT_TURN_GAP))
+                            }
                             Surface(
                                 shape = RoundedCornerShape(topStart = 4.dp, topEnd = 20.dp, bottomEnd = 20.dp, bottomStart = 20.dp),
                                 color = aiMessageColor,
@@ -2497,4 +2522,15 @@ private fun buildOrbitReplyTarget(
     message.sender == "ai" && orbitLook ->
         message.copy(content = OrbitSpeech.splitCards(message.content).first, contentStream = null)
     else -> message
+}
+
+/** Where cards sit in an Orbit chat with no message to show yet. */
+private val ORBIT_FIRST_SLOT = OrbitCardSlot(Long.MIN_VALUE, Long.MIN_VALUE, null, emptySet())
+
+/** Whether Orbit's chat draws a card in this place. Follows the cards, and redraws only a place that changes. */
+@Composable
+private fun orbitCardsIn(slot: OrbitCardSlot): Boolean {
+    val cardsAt = LocalOrbitChatCardsAt.current ?: return false
+    val any by remember(cardsAt, slot) { androidx.compose.runtime.derivedStateOf { cardsAt(slot) } }
+    return any
 }

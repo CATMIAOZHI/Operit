@@ -1586,6 +1586,12 @@ private fun OrbitChatPage(
                                 OrbitChatCardsSlot(chatCardsIndex, color, cardVisibleState, slot)
                             }
                         },
+                    com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatCardsAt provides
+                        if (chatCardsIndex == null) null else remember(chatCardsIndex) {
+                            { slot: com.ai.assistance.operit.ui.features.chat.components.OrbitCardSlot ->
+                                !chatCardsIndex.value.forSlot(slot).isEmpty
+                            }
+                        },
                     com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatEnd provides
                         if (devView || currentChatId != orbit.chatId) null else remember(orbit.id, currentChatId) {
                             { color: androidx.compose.ui.graphics.Color ->
