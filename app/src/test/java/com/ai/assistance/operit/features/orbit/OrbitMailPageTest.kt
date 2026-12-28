@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.features.orbit
 
 import com.ai.assistance.operit.R
+import com.ai.assistance.operit.core.tools.OrbitMailTools
 import com.ai.assistance.operit.ui.features.orbit.mailPieces
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
@@ -165,6 +166,31 @@ class OrbitMailPageTest {
         assertFalse(OrbitMailOutbox.senderFixed(failed, failed.copy(body = "more")))
         listOf(old(OrbitMailOutbox.State.FAILED, R.string.orbit_mail_err_network), old(OrbitMailOutbox.State.UNKNOWN, R.string.orbit_mail_send_unknown))
             .forEach { assertFalse(OrbitMailOutbox.senderFixed(it, it.copy(from = null))) }
+    }
+
+    @Test
+    fun orbitSendsFromTheAddressItsCardShows() {
+        val account = OrbitMailAccount("a", OrbitMailProvider.OUTLOOK, "main@example.com", 0L, needsSignIn = false, consumer = true, calendar = true,
+            aliases = listOf("alias@example.com"))
+        assertEquals("alias@example.com", account.sender(" ALIAS@example.com"))
+        assertTrue("alias@example.com" in runCatching { account.sender("other@example.com") }.exceptionOrNull()!!.message!!)
+
+        fun draft(from: String?) = OrbitMailBox.Draft("x@example.com", null, null, "Hi", "text", from)
+        fun card(composed: OrbitMailBox.Composed) = OrbitMailTools.describe(account, composed, english = true).lineSequence().first()
+        val new = OrbitMailBox.composeNew(draft("alias@example.com"), true, account)
+        assertEquals("alias@example.com", new.from)
+        assertEquals("From: alias@example.com（Outlook alias）", card(new))
+        listOf(null, "main@example.com").forEach { from ->
+            val own = OrbitMailBox.composeNew(draft(from), true, account)
+            assertNull(own.from)
+            assertEquals("From: main@example.com（Outlook）", card(own))
+        }
+
+        // An answer keeps the alias the mail came to, unless another sender is asked for.
+        val original = MimeMessage(OrbitMailBox.session(account.email)).apply { setFrom(InternetAddress("x@example.com")); setSubject("Hi") }
+        fun reply(from: String?) = OrbitMailBox.replyTo(account, original, false, draft(from), "> old", "1", from = "alias@example.com").from
+        assertEquals("alias@example.com", reply(null))
+        assertNull(reply("main@example.com"))
     }
 
     // ---- lists ----
