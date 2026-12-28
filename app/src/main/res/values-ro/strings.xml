@@ -32,7 +32,6 @@
     <string name="chat_display_mode">Modul de afișare</string>
     <string name="chat_autoglm_warning">Utilizarea este interzisăautoglmCa model principal de dialog. Modelul de dialog șiuiModelele de control sunt separate; vă rugăm să alegeți orice alt model inteligent. Dacă aveți întrebări, vă rugăm să citiți cu atenție documentația pentru a înțelege mecanismul de configurare a modelelor din cadrul software-ului.</string>
     <string name="chat_model_count">%dun model</string>
-    <string name="chat_reply_instruction">Utilizatorul îți răspunde la mesajul tău anterior:</string>
     <string name="chat_workspace_status">Starea zonei de lucru</string>
     <string name="attach_local_storage_repo">Adăugarea unui depozit de stocare local</string>
 

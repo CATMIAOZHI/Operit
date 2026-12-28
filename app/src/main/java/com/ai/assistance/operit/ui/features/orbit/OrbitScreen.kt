@@ -625,6 +625,13 @@ private fun OrbitChatPage(
     var openMijiaAccount by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
     // What a mail notification asked the mail page to open; null once it did.
     var openMail by remember(orbit.id) { mutableStateOf<com.ai.assistance.operit.features.orbit.OrbitNavigation.Mail?>(null) }
+    // The mail page put aside as a ball over the chat while the user talks to Orbit about a mail; what
+    // it showed is kept in [mailPlace] until it is closed for good, or the ball is.
+    var mailAside by rememberSaveable(orbit.id) { mutableStateOf(false) }
+    val mailBall = rememberSaveable(orbit.id, saver = OrbitMailBallState.Saver) { OrbitMailBallState() }
+    val mailPlace = key(orbit.id) { androidx.compose.runtime.saveable.rememberSaveableStateHolder() }
+    val mailOpen = OrbitSubPage.MAIL in stack
+    LaunchedEffect(mailOpen) { if (mailOpen) mailAside = false }
     // The about page was opened by "update now" on the chat's update card: it starts the update.
     var aboutUpdates by remember(orbit.id) { mutableStateOf(false) }
 
@@ -754,6 +761,21 @@ private fun OrbitChatPage(
     val messageScope = rememberCoroutineScope()
     var showImport by remember { mutableStateOf(false) }
     val pushState = remember(orbit.id) { OrbitPushState() }
+    key(orbit.id) {
+        OrbitForgetLeftPage(mailPlace, OrbitSubPage.MAIL.name, kept = mailOpen || mailAside, push = pushState) {
+            com.ai.assistance.operit.features.orbit.OrbitMailStore.of(context, orbit.id).forgetSearches()
+        }
+    }
+    LaunchedEffect(mailBall.zooming) {
+        if (!mailBall.zooming) return@LaunchedEffect
+        // One move of the stack: the next one slides again.
+        kotlinx.coroutines.withTimeoutOrNull(1_500) {
+            val moving = androidx.compose.runtime.snapshotFlow { pushState.moving != OrbitPushState.MOVE_NONE }
+            moving.first { it }
+            moving.first { !it }
+        }
+        mailBall.zooming = false
+    }
     // Developer option: the same chat drawn as a normal Operit chat (thinking, tools, hidden turns,
     // the full long-press menu) instead of Orbit's messaging look. Turning the option off leaves it.
     var devChatView by rememberSaveable(orbit.id) { mutableStateOf(false) }
@@ -1021,6 +1043,21 @@ private fun OrbitChatPage(
         chatSearchOpen = false
         if (editingFile != null) { editingFile = null; filesVersion++ }
     }
+    // A mail to answer or to ask about waits above the main chat's input box, as a post from the feed does,
+    // and the mail page shrinks to its ball.
+    fun askAboutMail(
+        box: com.ai.assistance.operit.features.orbit.OrbitPostbox, id: String,
+        mail: com.ai.assistance.operit.features.orbit.OrbitMailContent, reply: Boolean,
+    ) {
+        chatViewModel.setReplyToMessage(
+            com.ai.assistance.operit.features.orbit.OrbitMailQuotes.quote(context, orbit.id, box, id, mail), orbit.chatId)
+        draftToOrbit(context, orbit, if (reply) resources.getString(R.string.orbit_mail_quote_reply) else "")
+        mailBall.zooming = true
+        mailAside = true
+        closeChatOverlays()
+        talkChatId = orbit.chatId
+        tab = OrbitTab.CHAT
+    }
     // An editor dialog keeps its window and unsaved input until the user finishes with it.
     val window = androidx.compose.ui.platform.LocalWindowInfo.current
     LaunchedEffect(widgetLaunch, orbit.id) {
@@ -1244,17 +1281,23 @@ private fun OrbitChatPage(
                 },
                 onOpenMijia = { openMijiaAccount = it; push(OrbitSubPage.MIJIA) })
             OrbitSubPage.MIJIA -> OrbitMijiaPage(orbit, openMijiaAccount, onBack = back)
-            OrbitSubPage.MAIL -> OrbitMailPage(orbit, openMail, onStarted = { openMail = null },
-                onConnect = { box ->
-                    val web = box?.web
-                    when {
-                        box == null -> push(OrbitSubPage.CONNECTORS)
-                        web != null -> openConnector(
-                            com.ai.assistance.operit.features.orbit.OrbitConnectorCatalog.forMail(web.provider)?.id.orEmpty(), web.email, null, null)
-                        else -> openConnector(com.ai.assistance.operit.features.orbit.OrbitImapBox.CONNECTOR_ID, box.imap?.label, box.id, null)
+            OrbitSubPage.MAIL -> {
+                mailPlace.SaveableStateProvider(OrbitSubPage.MAIL.name) {
+                    Box(Modifier.fillMaxSize().mailBallZoom(mailBall, pushState)) {
+                        OrbitMailPage(orbit, openMail, onStarted = { openMail = null },
+                            onConnect = { box ->
+                                val web = box?.web
+                                when {
+                                    box == null -> push(OrbitSubPage.CONNECTORS)
+                                    web != null -> openConnector(
+                                        com.ai.assistance.operit.features.orbit.OrbitConnectorCatalog.forMail(web.provider)?.id.orEmpty(), web.email, null, null)
+                                    else -> openConnector(com.ai.assistance.operit.features.orbit.OrbitImapBox.CONNECTOR_ID, box.imap?.label, box.id, null)
+                                }
+                            },
+                            onAsk = ::askAboutMail, onBack = back)
                     }
-                },
-                onDraft = ::draftToChat, onBack = back)
+                }
+            }
             OrbitSubPage.WEIXIN -> OrbitWeixinPage(orbit, onBack = back, onOpenChat = { chat ->
                 talkChatId = chat
                 tab = OrbitTab.CHAT
@@ -1470,6 +1513,7 @@ private fun OrbitChatPage(
             }
         }
         val pageColor = MaterialTheme.colorScheme.background
+        val chatHidden = showChats || chatSearchOpen || stack.isNotEmpty() || profileShown || editingFile != null || devPicture != null
         // While the menu is open, screen readers only see the menu, not the page behind it.
         Column(
             Modifier.fillMaxSize().graphicsLayer {
@@ -1477,7 +1521,8 @@ private fun OrbitChatPage(
                 // Leaving the developer view, the Orbit chat waits a little to the left under its
                 // recording. The developer view itself never moves: without a recording (Android 8,
                 // or a swipe let go before it was ready) it simply stays, so no bare page shows.
-                translationX = (if (showProfile) 0f else -size.width * 0.3f * pushState.baseCover()) +
+                // The mail page grows out of its ball over it instead, so it stays where it is.
+                translationX = (if (showProfile || mailBall.zooming) 0f else -size.width * 0.3f * pushState.baseCover()) +
                     (if (devPicture != null && !showProfile) -size.width * 0.3f * (1f - devLeave.value) else 0f)
             }.drawWithContent {
                 if (devPictureWanted && devView) {
@@ -1503,7 +1548,7 @@ private fun OrbitChatPage(
             }.then(
                 // Pages on the stack cover the chat; screen readers only see the top one.
                 // The recording on its way out covers it too, until the Orbit chat is fully shown.
-                if (showChats || chatSearchOpen || stack.isNotEmpty() || profileShown || editingFile != null || devPicture != null) Modifier.clearAndSetSemantics { }
+                if (chatHidden) Modifier.clearAndSetSemantics { }
                 else Modifier
             )
         ) {
@@ -1517,6 +1562,7 @@ private fun OrbitChatPage(
                     LocalOrbitChatVisible provides cardVisibleState,
                     LocalOrbitChatAppearance provides orbit.appearance,
                     com.ai.assistance.operit.ui.features.chat.screens.LocalOrbitDeveloperMode provides settings.developerMode,
+                    com.ai.assistance.operit.ui.features.chat.screens.LocalComposerHeight provides mailBall.composer,
                     LocalOrbitWidgetLaunch provides composerLaunch?.takeIf { it === widgetLaunch },
                     com.ai.assistance.operit.ui.features.chat.screens.LocalComposerRouteVisible provides { expected ->
                         val shown = talkChatId.takeIf { it in orbit.talkChatIds || it == justCreatedChatId } ?: orbit.chatId
@@ -1722,6 +1768,16 @@ private fun OrbitChatPage(
                         .exclude(androidx.compose.foundation.layout.WindowInsets.captionBar)))
             }
         }
+        // The mail page put aside: over the chat and the tabs, under the menu and every page.
+        androidx.compose.runtime.SideEffect { mailBall.overChat = tab == OrbitTab.CHAT }
+        OrbitMailBall(mailBall, shown = mailAside && !mailOpen && !devView && devPicture == null, covered = chatHidden,
+            onOpen = {
+                // The keyboard belongs to the chat's input box, which goes out of sight.
+                pageFocus.clearFocus(force = true)
+                mailBall.zooming = true
+                openOver(OrbitSubPage.MAIL)
+            },
+            onClose = { mailAside = false })
         // Orbit's own menu, opened only by the round button at the top left.
         OrbitSideMenu(
             visible = showChats,

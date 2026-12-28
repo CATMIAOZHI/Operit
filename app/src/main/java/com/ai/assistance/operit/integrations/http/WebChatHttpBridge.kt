@@ -1733,15 +1733,10 @@ class WebChatHttpBridge(
 
         val replyMatch = ChatMarkupRegex.replyToTag.find(cleanedContent)
         val replyPreview = replyMatch?.let { match ->
-            val instruction = appContext.getString(R.string.chat_reply_instruction)
             WebReplyPreview(
                 sender = match.groupValues.getOrNull(1).orEmpty(),
                 timestamp = match.groupValues.getOrNull(2)?.toLongOrNull() ?: 0L,
-                content = match.groupValues.getOrNull(3)
-                    .orEmpty()
-                    .removePrefix(instruction)
-                    .trim()
-                    .removeSurrounding("\"")
+                content = com.ai.assistance.operit.util.QuoteExcerpt.wordsIn(match.groupValues.getOrNull(3).orEmpty())
             )
         }
         if (replyMatch != null) {

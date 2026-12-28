@@ -150,6 +150,7 @@ object OrbitCompanion {
         OrbitMailOutbox.forget(appContext, orbitId)
         OrbitMailStore.forget(orbitId)
         OrbitMailSettings.forget(appContext, orbitId)
+        OrbitMailQuotes.forget(appContext, orbitId)
         // Its vault and forget plan are encrypted outside the Orbit's folder.
         OrbitServiceAccounts.deleteForOrbit(appContext, orbitId)
         OrbitVault.deleteForOrbit(appContext, orbitId)

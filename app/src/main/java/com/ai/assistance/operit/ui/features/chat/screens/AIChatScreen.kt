@@ -981,6 +981,8 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     var showCharacterSelector by remember { mutableStateOf(false) }
 
     var bottomBarHeightPx by remember { mutableStateOf(0) }
+    val hostComposerHeight = LocalComposerHeight.current
+    SideEffect { hostComposerHeight?.intValue = bottomBarHeightPx }
     // Orbit's "added" note above its message box; the round button above the box steps over it.
     var orbitNoteHeightPx by remember { mutableStateOf(0) }
     val noteGapPx = with(density) { 8.dp.roundToPx() }

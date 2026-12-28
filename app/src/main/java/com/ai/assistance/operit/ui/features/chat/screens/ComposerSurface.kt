@@ -2,6 +2,7 @@ package com.ai.assistance.operit.ui.features.chat.screens
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -9,6 +10,8 @@ import androidx.compose.runtime.rememberUpdatedState
 /** A host such as Orbit can keep the chat composed behind another page. */
 internal val LocalComposerRouteVisible = compositionLocalOf<(String?) -> Boolean> { { true } }
 internal val LocalOrbitDeveloperMode = compositionLocalOf { false }
+/** Where the chat tells its host how high its input box is, in pixels, so what floats over it can stay clear. */
+internal val LocalComposerHeight = compositionLocalOf<MutableIntState?> { null }
 
 internal class ComposerSurface(private val visible: () -> Boolean) : () -> Boolean {
     @Volatile private var closed = false

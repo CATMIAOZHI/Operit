@@ -1198,7 +1198,6 @@
     <string name="chat_display_mode">Modo de visualización</string>
     <string name="chat_autoglm_warning">No está permitido usar autoglm como modelo principal de diálogo. El modelo de diálogo y el modelo de control de la interfaz de usuario están separados. Por favor, elige cualquier otro modelo grande inteligente. Si tienes dudas, lee atentamente la documentación para aprender el mecanismo de configuración de modelos del software.</string>
     <string name="chat_model_count">%d modelos</string>
-    <string name="chat_reply_instruction">El usuario está respondiendo a este mensaje tuyo anterior:</string>
     <string name="chat_workspace_status">Estado del espacio de trabajo</string>
     <string name="attach_local_storage_repo">Adjuntar repositorio de almacenamiento local</string>
     <string name="floating_screen_content">Contenido de la pantalla</string>

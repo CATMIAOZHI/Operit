@@ -111,7 +111,6 @@
     <string name="chat_display_mode">Mode Tampilan</string>
     <string name="chat_autoglm_warning">Dilarang menggunakan autoglm sebagai model utama untuk obrolan. Model obrolan dan model kontrol UI terpisah, silakan pilih model besar cerdas lainnya. Jika ada pertanyaan, harap baca dokumentasi dengan cermat untuk mempelajari mekanisme konfigurasi model perangkat lunak.</string>
     <string name="chat_model_count">%d model</string>
-    <string name="chat_reply_instruction">Pengguna sedang membalas pesan Anda sebelumnya ini:</string>
     <string name="chat_workspace_status">Status Ruang Kerja</string>
     <string name="attach_local_storage_repo">Lampirkan Repositori Penyimpanan Lokal</string>
     <string name="floating_screen_content">Konten Layar</string>

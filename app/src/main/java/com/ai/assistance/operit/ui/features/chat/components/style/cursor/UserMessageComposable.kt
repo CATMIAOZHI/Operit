@@ -491,18 +491,10 @@ private fun parseMessageContent(context: android.content.Context, content: Strin
     // Extract reply information
     val replyMatch = ChatMarkupRegex.replyToTag.find(cleanedContent)
     val replyInfo = replyMatch?.let { match ->
-        val fullContent = match.groupValues[3]
-        // 指示语，用于从回复内容中提取纯净的预览文本
-        val instruction = context.getString(R.string.chat_reply_instruction)
-        val displayContent = fullContent
-            .removePrefix(instruction)
-            .trim()
-            .removeSurrounding("\"")
-
         ReplyInfo(
             sender = match.groupValues[1],
             timestamp = match.groupValues[2].toLongOrNull() ?: 0L,
-            content = displayContent
+            content = com.ai.assistance.operit.util.QuoteExcerpt.wordsIn(match.groupValues[3])
         )
     }
 
