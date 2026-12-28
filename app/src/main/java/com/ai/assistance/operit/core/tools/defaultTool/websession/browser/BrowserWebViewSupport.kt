@@ -31,6 +31,7 @@ import com.ai.assistance.operit.core.application.ActivityLifecycleManager
 import com.ai.assistance.operit.core.tools.defaultTool.standard.StandardBrowserSessionTools
 import com.ai.assistance.operit.core.tools.defaultTool.websession.userscript.UserscriptInstallSourceType
 import com.ai.assistance.operit.util.AppLogger
+import com.ai.assistance.operit.ui.features.websession.browser.isBlankPage
 import java.util.LinkedHashSet
 import java.util.Locale
 import java.util.UUID
@@ -180,7 +181,11 @@ internal fun StandardBrowserSessionTools.configureWebView(
         addJavascriptInterface(BrowserWebDownloadBridge(this@configureWebView, session), "OperitWebDownloadBridge")
         addJavascriptInterface(BrowserAsyncBridge(), "OperitAsyncBridge")
         addJavascriptInterface(BrowserTextSelectionBridge(), "OperitTextSelectionBridge")
-        setDownloadListener(createDownloadListener(session))
+        val downloads = createDownloadListener(session)
+        setDownloadListener { url, userAgent, contentDisposition, mimeType, contentLength ->
+            sessionWindowGotNoPage(session)
+            downloads.onDownloadStart(url, userAgent, contentDisposition, mimeType, contentLength)
+        }
         setOnLongClickListener { true }
         isLongClickable = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -1315,6 +1320,7 @@ internal fun StandardBrowserSessionTools.buildBrowserState(
         regularTabCount = StandardBrowserSessionTools.sessions.values.count { it.isOwnTabOf(regular) },
         pageTitle = activeSession?.pageTitle.orEmpty(),
         currentUrl = activeSession?.currentUrl?.ifBlank { "about:blank" } ?: "about:blank",
+        blankWindow = activeSession?.windowUrl != null,
         canGoBack = activeSession?.canGoBack == true,
         canGoForward = activeSession?.canGoForward == true,
         isLoading = activeSession?.isLoading == true,
@@ -1349,8 +1355,11 @@ internal fun StandardBrowserSessionTools.buildBrowserState(
                 sessionById(id)?.let { session ->
                     WebSessionBrowserTab(
                         sessionId = session.id,
-                        title = sessionDisplayTitle(session),
+                        title =
+                            if (session.windowUrl != null && session.isLoading) context.getString(R.string.loading)
+                            else sessionDisplayTitle(session),
                         url = session.currentUrl.ifBlank { "about:blank" },
+                        blankWindow = session.windowUrl != null,
                         isActive = session.id == activeId,
                         hasSslError = session.hasSslError,
                         ownerLabel =
@@ -1563,6 +1572,8 @@ internal fun StandardBrowserSessionTools.configureCookiePolicy(webView: WebView,
 internal fun StandardBrowserSessionTools.createPopupSessionOnMain(
     parentSession: BrowserToolSession,
     enginePopup: EngineBrowserPage? = null,
+    /** Where the window goes, when known. */
+    url: String = "",
 ): BrowserToolSession {
     val popupId = UUID.randomUUID().toString()
     // A window a sign-in page opens is part of the sign-in, before its first page.
@@ -1583,6 +1594,10 @@ internal fun StandardBrowserSessionTools.createPopupSessionOnMain(
         BrowserSignInCatch.tabClosed(popupId)
         throw e
     }
+    // Not its address yet: until that page comes, the opener can write into the window what it likes.
+    val target = url.takeUnless { isBlankPage(it) || it.startsWith("javascript:", ignoreCase = true) }.orEmpty()
+    popupSession.windowUrl = target
+    popupSession.isLoading = target.isNotEmpty()
     StandardBrowserSessionTools.sessions[popupSession.id] = popupSession
     addSessionOrder(popupSession.id)
     ensureOverlayOnMain(context.applicationContext)

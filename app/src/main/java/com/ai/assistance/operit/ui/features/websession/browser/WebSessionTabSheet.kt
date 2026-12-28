@@ -132,15 +132,14 @@ internal fun WebSessionTabSheet(
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 }
-                                val blank = isBlankPage(tab.url)
                                 Text(
-                                    text = if (blank) stringResource(R.string.web_session_blank_tab) else tab.title,
+                                    text = if (tab.showsNewTabPage) stringResource(R.string.web_session_blank_tab) else tab.title,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.Medium
                                 )
-                                if (!blank) Text(
+                                if (!isBlankPage(tab.url)) Text(
                                     text = tab.url,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
