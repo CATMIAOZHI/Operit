@@ -72,6 +72,7 @@
     <string name="orbit_proxy_lan">Local network direct</string>
     <string name="orbit_proxy_lan_note">This phone and your home network skip the proxy</string>
     <string name="orbit_proxy_feature_model">Model requests use</string>
+    <string name="orbit_proxy_feature_note">Codex and Grok search, drawing and video, and account sign-in, model lists and quota checks, go the same way as model requests.</string>
     <string name="orbit_proxy_feature_tool">Tool requests use</string>
     <string name="orbit_proxy_feature_other">Everything else uses (browser, pictures, downloads)</string>
     <string name="orbit_proxy_feature_terminal">The terminal uses</string>

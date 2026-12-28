@@ -4,6 +4,7 @@ import android.content.Context
 import com.ai.assistance.operit.data.api.CodexAuthManager
 import com.ai.assistance.operit.data.api.CodexHttpException
 import com.ai.assistance.operit.data.api.isCodexExpiredToken
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.UUID
@@ -24,7 +25,6 @@ import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -71,7 +71,8 @@ object CodexSearchBridge {
         }
     }
 
-    private val client = OkHttpClient.Builder()
+    // The same account and way out as its models: where they get through, this does too.
+    private val client = OrbitNet.builder(OrbitNet.Feature.MODEL)
         .cookieJar(Cookies)
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(3, TimeUnit.MINUTES)
@@ -104,6 +105,9 @@ object CodexSearchBridge {
                                 direct(context, account, query, model, contextSize, session, budget)
                             } catch (error: CodexHttpException) {
                                 // A refused login goes to the login recovery, not to the fallback.
+                                throw error
+                            } catch (error: OrbitNet.BlockedException) {
+                                // Both endpoints use the same proxy.
                                 throw error
                             } catch (error: IOException) {
                                 // The direct endpoint is internal and may refuse; the model route still searches.

@@ -5,6 +5,7 @@ import com.ai.assistance.operit.features.orbit.modules.OrbitModuleText
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import okhttp3.Authenticator
+import okhttp3.Connection
 import okhttp3.Credentials
 import okhttp3.Dns
 import okhttp3.Interceptor
@@ -12,6 +13,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.Route
+import okhttp3.internal.connection.RealConnection
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -114,7 +116,41 @@ object OrbitNet {
     val routeEpoch: Int get() = _routeEpoch.get()
     private val _routeEpoch = java.util.concurrent.atomic.AtomicInteger()
 
-    fun routesChanged() { _routeEpoch.incrementAndGet() }
+    fun routesChanged() {
+        _routeEpoch.incrementAndGet()
+        synchronized(used) {
+            for (connection in used.keys) retire(connection)
+            used.clear()
+        }
+    }
+
+    /** Connections [attach]ed clients used since the routes last changed; held weakly. */
+    private val used = java.util.WeakHashMap<Connection, Unit>()
+
+    /** [connection] takes no new requests; those on it, a chat being answered say, go on to their end. */
+    private fun retire(connection: Connection) {
+        val real = connection as? RealConnection ?: return
+        synchronized(real) { real.noNewExchanges = true }
+    }
+
+    /**
+     * Whether [connection] goes the way new requests go now. One opened before the routes changed takes no
+     * new requests from here on: it may not have been in [used] yet when they changed.
+     */
+    private fun current(connection: Connection): Boolean {
+        val opened = (connection.route().proxy as? Way)?.epoch
+        synchronized(used) {
+            if (opened == routeEpoch) {
+                used[connection] = Unit
+                return true
+            }
+        }
+        retire(connection)
+        return false
+    }
+
+    /** The proxy as the way out of one new connection, with the [routeEpoch] it was chosen at. */
+    private class Way(val epoch: Int, address: InetSocketAddress) : Proxy(Proxy.Type.HTTP, address)
 
     /** Told of every change of [mode], on the thread that made it, before anything else is. */
     @Volatile var modeListener: ((Mode) -> Unit)? = null
@@ -343,9 +379,14 @@ object OrbitNet {
     // Equal for the same feature: clients made one by one can then share connections (OkHttp
     // compares these), while two features never do, each having its own login.
     private data class Selector(private val feature: Feature) : ProxySelector() {
-        override fun select(uri: URI?): List<Proxy> = when (val m = mode) {
-            Mode.Off -> systemSelector?.select(uri)?.takeIf { it.isNotEmpty() } ?: listOf(Proxy.NO_PROXY)
-            else -> listOf(javaProxy()!!)
+        override fun select(uri: URI?): List<Proxy> {
+            // Read first: should the routes change meanwhile, the connection counts as an old one.
+            val epoch = routeEpoch
+            return when (val m = mode) {
+                Mode.Off -> systemSelector?.select(uri)?.takeIf { it.isNotEmpty() } ?: listOf(Proxy.NO_PROXY)
+                is Mode.Blocked -> listOf(Way(epoch, InetSocketAddress(loopback, CLOSED_PORT)))
+                is Mode.Ready -> listOf(Way(epoch, InetSocketAddress(loopback, m.port)))
+            }
         }
 
         override fun connectFailed(uri: URI?, sa: SocketAddress?, ioe: IOException?) {
@@ -364,13 +405,30 @@ object OrbitNet {
         }
     }
 
-    /** Fails a call at once while the proxy is on but not ready. */
+    /** Fails a call at once while the proxy is on but not ready; starts it again when it met an outdated connection. */
     private object Gate : Interceptor {
         override fun intercept(chain: Interceptor.Chain): Response {
-            if (mode is Mode.Blocked) throw BlockedException(blockedMessage())
-            return chain.proceed(chain.request())
+            var starts = 0
+            while (true) {
+                if (mode is Mode.Blocked) throw BlockedException(blockedMessage())
+                if (mode is Mode.Off) return chain.proceed(chain.request())
+                try {
+                    return chain.proceed(chain.request().newBuilder().tag(Attempt::class.java, Attempt()).build())
+                } catch (_: OutdatedException) {
+                    // Nothing was sent, and that connection is not offered again. The routes can change each time one opens, though.
+                    if (++starts == MAX_STARTS) throw BlockedException(OrbitModuleText.get(R.string.orbit_net_routes_changing))
+                }
+            }
         }
     }
+
+    private const val MAX_STARTS = 3
+
+    /** One start of a request by [Gate]; [sent] once any of it (or of a request it led to) may have gone out. */
+    private class Attempt { @Volatile var sent = false }
+
+    /** The request was about to go over a connection that still goes the way before; nothing of it was sent. */
+    private class OutdatedException : IOException("The proxy's routes changed")
 
     /**
      * Runs on the open connection, before the request is sent: with the proxy on, the connection
@@ -381,13 +439,18 @@ object OrbitNet {
             val m = mode
             if (m is Mode.Off) return chain.proceed(chain.request())
             if (m !is Mode.Ready) throw BlockedException(blockedMessage())
-            val proxy = chain.connection()?.route()?.proxy
-            if (proxy == null || proxy.type() != Proxy.Type.HTTP || !isOurs(proxy.address(), m.port)) {
+            val connection = chain.connection()
+            val proxy = connection?.route()?.proxy
+            if (connection == null || proxy == null || proxy.type() != Proxy.Type.HTTP || !isOurs(proxy.address(), m.port)) {
                 // A connection opened before the proxy was on: closed, so it is not offered again.
-                runCatching { chain.connection()?.socket()?.close() }
+                runCatching { connection?.socket()?.close() }
                 throw BlockedException(OrbitModuleText.get(R.string.orbit_net_bypass))
             }
             val request = chain.request()
+            val attempt = request.tag(Attempt::class.java)
+            // One that already sent something is never started again: that could do the same thing twice.
+            if (!current(connection) && attempt?.sent == false) throw OutdatedException()
+            attempt?.sent = true
             // A plain http:// request carries its login itself; https logs in on the tunnel.
             if (!request.isHttps && request.header("Proxy-Authorization") == null) {
                 return chain.proceed(

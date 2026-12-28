@@ -74,6 +74,7 @@
     <string name="orbit_proxy_lan">局域网直连</string>
     <string name="orbit_proxy_lan_note">本机和家里路由器下的地址不走代理</string>
     <string name="orbit_proxy_feature_model">模型请求走</string>
+    <string name="orbit_proxy_feature_note">Codex 和 Grok 的搜索、绘图、视频，以及账号登录、模型列表和额度查询，都跟「模型请求」走同一条线路。</string>
     <string name="orbit_proxy_feature_tool">工具联网走</string>
     <string name="orbit_proxy_feature_other">其他联网走（浏览器、图片、下载等）</string>
     <string name="orbit_proxy_feature_terminal">终端联网走</string>

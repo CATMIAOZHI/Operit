@@ -1298,6 +1298,10 @@ internal fun OrbitProxyPage(onBack: () -> Unit, onOpenModules: () -> Unit) {
                                         )
                                     }
                                 }
+                                item("routing_note") {
+                                    Text(stringResource(R.string.orbit_proxy_feature_note), style = DashText.label(),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp))
+                                }
                             }
                             item("rules_title") { DashSection(stringResource(R.string.orbit_proxy_rules_added), Modifier.padding(top = 12.dp)) }
                             if (shown.isEmpty()) {

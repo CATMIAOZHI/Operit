@@ -8,6 +8,7 @@
     <string name="orbit_net_direct_denied">%1$s can\'t be used while Orbit Proxy is on: it would go around the proxy. Turn the proxy off to use it.</string>
     <string name="orbit_net_what_system_download">The system downloader</string>
     <string name="orbit_net_bypass">This request tried to go around Orbit Proxy and was stopped</string>
+    <string name="orbit_net_routes_changing">Orbit Proxy is switching routes. Try again in a moment</string>
     <string name="orbit_net_no_dns">With Orbit Proxy on, names are not looked up directly: %1$s</string>
     <string name="orbit_net_unsure">This request could not be kept on Orbit Proxy and was stopped</string>
 

@@ -8,6 +8,7 @@ import android.util.Base64
 import com.ai.assistance.operit.data.api.AccountProvider
 import com.ai.assistance.operit.data.api.ProviderAccountManager
 import com.ai.assistance.operit.data.api.grokAccessToken
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import com.ai.assistance.operit.util.OperitPaths
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -24,7 +25,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -51,7 +51,8 @@ object GrokDrawBridge {
     private const val MAX_OUTPUT_BYTES = 30 * 1024 * 1024
     private const val MAX_RESPONSE_BYTES = MAX_OUTPUT_BYTES * 4L / 3 + 64 * 1024
     private const val ERROR_BYTES = 16L * 1024
-    private val client = OkHttpClient.Builder()
+    // The same account and way out as its models: where they get through, this does too.
+    private val client = OrbitNet.builder(OrbitNet.Feature.MODEL)
         .connectTimeout(30, TimeUnit.SECONDS)
         // Imagine buffers the whole image before answering, which can take minutes.
         .readTimeout(4, TimeUnit.MINUTES)
