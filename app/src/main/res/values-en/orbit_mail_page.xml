@@ -172,7 +172,7 @@
 
     <!-- Drafts and the outbox -->
     <string name="orbit_mail_drafts">Drafts and outbox</string>
-    <string name="orbit_mail_drafts_note">Drafts written here are kept on this phone only.</string>
+    <string name="orbit_mail_drafts_note">Drafts here are kept on this phone only.</string>
     <string name="orbit_mail_drafts_none">No drafts and nothing waiting to be sent</string>
     <string name="orbit_mail_draft_kept">Saved as a draft</string>
     <string name="orbit_mail_draft_not_kept">The draft could not be saved. Delete some old drafts or free up space first</string>
@@ -185,6 +185,7 @@
     <string name="orbit_mail_state_waiting">Waiting to be sent; open it to take it back</string>
     <string name="orbit_mail_state_failed">Not sent</string>
     <string name="orbit_mail_take_back">Take back</string>
+    <string name="orbit_mail_take_back_failed">Could not take it back. It may have been sent already</string>
     <string name="orbit_mail_pill_waiting">Sending in a moment</string>
     <string name="orbit_mail_pill_offline">Will be sent once there is a connection</string>
     <string name="orbit_mail_pill_sending">Sending…</string>
@@ -218,4 +219,37 @@
     <string name="orbit_mail_unsent_title">A mail was not sent</string>
     <string name="orbit_mail_unknown_title">A mail may not have been sent</string>
     <string name="orbit_mail_unsent_hidden">Open Orbit to see it</string>
+
+    <!-- Settings -->
+    <string name="orbit_mail_settings">Mail settings</string>
+    <string name="orbit_mail_settings_write">Writing</string>
+    <string name="orbit_mail_settings_write_note">Mail %1$s writes for you uses this sender and signature too.</string>
+    <string name="orbit_mail_settings_read">Reading</string>
+    <string name="orbit_mail_settings_remind">Reminders</string>
+    <string name="orbit_mail_settings_boxes">Mailboxes</string>
+    <string name="orbit_mail_sender">Default sender</string>
+    <string name="orbit_mail_sender_auto">Automatic</string>
+    <string name="orbit_mail_sender_text">Used for new mail. Written inside one mailbox, mail comes from that one.</string>
+    <string name="orbit_mail_signature">Signature</string>
+    <string name="orbit_mail_signature_none">Not set</string>
+    <string name="orbit_mail_signature_text">Goes under mail sent from %1$s. Leave it empty for none.</string>
+    <string name="orbit_mail_signature_remove">No signature on this mail</string>
+    <string name="orbit_mail_undo_time">Time to take back</string>
+    <string name="orbit_mail_undo_time_text">A mail can be taken back for %1$d seconds after Send</string>
+    <string name="orbit_mail_undo_seconds">%1$d seconds</string>
+    <string name="orbit_mail_marks_read">Mark as read when opened</string>
+    <string name="orbit_mail_loads_pictures">Show web pictures automatically</string>
+    <string name="orbit_mail_loads_pictures_text">Senders may then learn that you read their mail. Pictures in junk mail never show by themselves.</string>
+
+    <!-- In the chat with Orbit -->
+    <string name="orbit_mail_card_draft_to">Draft · to %1$s</string>
+    <string name="orbit_mail_card_draft_gone">Already sent or deleted</string>
+    <string name="orbit_mail_take_over">Edit and send it myself</string>
+    <string name="orbit_mail_take_over_failed">Could not make a draft of it. Try again</string>
+    <string name="orbit_mail_take_over_later">Could not tell whether the draft was kept. It is looked after the next time you open Orbit</string>
+    <string name="orbit_approval_state_taken">Left to you</string>
+    <string name="orbit_mail_card_sent">Sent to %1$s</string>
+    <string name="orbit_mail_card_failed">Not sent: %1$s\nThe mail is in Drafts and outbox on the mail page, to change and send again.</string>
+    <string name="orbit_mail_card_unknown">%1$s\nThe mail is in Drafts and outbox on the mail page.</string>
+    <string name="orbit_mail_card_not_sent">Not sent: %1$s</string>
 </resources>

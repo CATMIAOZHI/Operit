@@ -659,6 +659,7 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
                         orbitId,
                         intent.getStringExtra(com.ai.assistance.operit.features.orbit.OrbitMailWatch.EXTRA_BOX),
                         intent.getStringExtra(com.ai.assistance.operit.features.orbit.OrbitMailWatch.EXTRA_MAIL),
+                        inInbox = true,
                     )
                 )
             }

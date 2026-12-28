@@ -929,11 +929,13 @@ object OrbitSpeech {
         "orbit_vault", "orbit_file", "orbit_request_approval", "orbit_permission_card", "orbit_packages",
         "orbit_models", "orbit_components", "orbit_settings", "orbit_skills", "orbit_voice",
         "orbit_channel", "orbit_soul", "orbit_mcp", "orbit_task", "orbit_connectors", "orbit_proxy",
+        // Reserved names: no package or MCP server can take them, written exactly like this.
+        "orbit_gmail:mail", "orbit_outlook:mail", "orbit_imap:mail",
     )
     // A tool result's opening tag is read once, up to its first `>`: a card tool's name, then a
     // success; or, for a sending tool stopped for the user's OK, an error carrying the approval card.
     private val toolResultOpening = Regex("^<tool_result[A-Za-z0-9_]*\\s", RegexOption.IGNORE_CASE)
-    private val cardToolName = Regex("\\bname=\"(?:${CARD_TOOLS.joinToString("|")})\"", RegexOption.IGNORE_CASE)
+    private val cardToolName = Regex("\\bname=\"(?:${CARD_TOOLS.joinToString("|")})\"")
     private val successStatus = Regex("\\bstatus=\"success\"", RegexOption.IGNORE_CASE)
     private val errorStatus = Regex("\\bstatus=\"error\"", RegexOption.IGNORE_CASE)
     private val placeholder = Regex("\uE000(\\d+)\uE001")

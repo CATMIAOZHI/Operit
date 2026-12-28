@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The mail page: lists, reading, writing, reminders. -->
+<!-- The mail page: lists, reading, writing, reminders, settings; and its cards in the chat. -->
 <resources>
     <string name="orbit_shortcut_mail">邮箱</string>
     <string name="orbit_mail_title">邮箱</string>
@@ -168,7 +168,7 @@
 
     <!-- Drafts and the outbox -->
     <string name="orbit_mail_drafts">草稿和发件箱</string>
-    <string name="orbit_mail_drafts_note">在这里写的草稿只存在这台手机上。</string>
+    <string name="orbit_mail_drafts_note">这里的草稿只存在这台手机上。</string>
     <string name="orbit_mail_drafts_none">没有草稿，也没有等着发的邮件</string>
     <string name="orbit_mail_draft_kept">已存为草稿</string>
     <string name="orbit_mail_draft_not_kept">草稿没存下来。请先删掉一些旧草稿，或清理手机空间</string>
@@ -181,6 +181,7 @@
     <string name="orbit_mail_state_waiting">等待发送，点开可以撤回</string>
     <string name="orbit_mail_state_failed">没有发出去</string>
     <string name="orbit_mail_take_back">撤回</string>
+    <string name="orbit_mail_take_back_failed">没能撤回，邮件可能已经发出</string>
     <string name="orbit_mail_pill_waiting">马上发送</string>
     <string name="orbit_mail_pill_offline">连上网络后自动发送</string>
     <string name="orbit_mail_pill_sending">正在发送…</string>
@@ -212,4 +213,37 @@
     <string name="orbit_mail_unsent_title">邮件没有发出去</string>
     <string name="orbit_mail_unknown_title">不确定邮件有没有发出</string>
     <string name="orbit_mail_unsent_hidden">打开 Orbit 查看</string>
+
+    <!-- Settings -->
+    <string name="orbit_mail_settings">邮箱设置</string>
+    <string name="orbit_mail_settings_write">写邮件</string>
+    <string name="orbit_mail_settings_write_note">%1$s 替你写的邮件，也用这里的发件人和签名。</string>
+    <string name="orbit_mail_settings_read">看邮件</string>
+    <string name="orbit_mail_settings_remind">提醒</string>
+    <string name="orbit_mail_settings_boxes">邮箱</string>
+    <string name="orbit_mail_sender">默认发件人</string>
+    <string name="orbit_mail_sender_auto">自动选择</string>
+    <string name="orbit_mail_sender_text">写新邮件时用它。进了某个邮箱再写，就用那个邮箱。</string>
+    <string name="orbit_mail_signature">签名</string>
+    <string name="orbit_mail_signature_none">没有设置</string>
+    <string name="orbit_mail_signature_text">从 %1$s 发出的邮件，会在正文下面加上它。留空就不加。</string>
+    <string name="orbit_mail_signature_remove">这封不加签名</string>
+    <string name="orbit_mail_undo_time">撤回时间</string>
+    <string name="orbit_mail_undo_time_text">点发送后 %1$d 秒内可以撤回</string>
+    <string name="orbit_mail_undo_seconds">%1$d 秒</string>
+    <string name="orbit_mail_marks_read">打开后标为已读</string>
+    <string name="orbit_mail_loads_pictures">自动显示网络图片</string>
+    <string name="orbit_mail_loads_pictures_text">打开后，发件人可能会知道你看过邮件。垃圾邮件里的图片不会自动显示。</string>
+
+    <!-- In the chat with Orbit -->
+    <string name="orbit_mail_card_draft_to">草稿 · 给 %1$s</string>
+    <string name="orbit_mail_card_draft_gone">已经发出或删除了</string>
+    <string name="orbit_mail_take_over">我自己改了再发</string>
+    <string name="orbit_mail_take_over_failed">没能转成草稿，请再试一次</string>
+    <string name="orbit_mail_take_over_later">暂时没法确认草稿有没有存好，下次打开 Orbit 会接着处理</string>
+    <string name="orbit_approval_state_taken">你来处理</string>
+    <string name="orbit_mail_card_sent">已发给 %1$s</string>
+    <string name="orbit_mail_card_failed">没有发出去：%1$s\n邮件留在邮箱的「草稿和发件箱」里，可以改好再发。</string>
+    <string name="orbit_mail_card_unknown">%1$s\n邮件留在邮箱的「草稿和发件箱」里。</string>
+    <string name="orbit_mail_card_not_sent">没有发出去：%1$s</string>
 </resources>

@@ -76,6 +76,14 @@ internal object OrbitMailClient {
     suspend fun previews(context: Context, orbitId: String, box: OrbitPostbox, ids: List<String>): Map<String, String> =
         box.imap?.let { OrbitImapBox.mailPreviews(context, orbitId, it, ids) }.orEmpty()
 
+    /** The mails [ids] as a list shows them, by id, without reading their text; those that are gone are left out. */
+    suspend fun items(context: Context, orbitId: String, box: OrbitPostbox, ids: List<String>): Map<String, OrbitMailItem> =
+        if (ids.isEmpty()) emptyMap() else box.on(
+            { OrbitGmailBox.mailItems(context, orbitId, it, ids) },
+            { OrbitOutlookBox.mailItems(context, orbitId, it, ids) },
+            { OrbitImapBox.mailItems(context, orbitId, it, ids) },
+        )
+
     suspend fun open(context: Context, orbitId: String, box: OrbitPostbox, id: String): OrbitMailContent = box.on(
         { OrbitGmailBox.mailOpen(context, orbitId, it, id) },
         { OrbitOutlookBox.mailOpen(context, orbitId, it, id) },
@@ -86,6 +94,13 @@ internal object OrbitMailClient {
         { OrbitGmailBox.mailPictures(context, orbitId, it, id, cids, MAX_PICTURE, MAX_PICTURES) },
         { OrbitOutlookBox.mailPictures(context, orbitId, it, id, cids, MAX_PICTURE, MAX_PICTURES) },
         { OrbitImapBox.mailPictures(context, orbitId, it, id, cids, MAX_PICTURE, MAX_PICTURES) },
+    )
+
+    /** Whether the mail is junk now ([OrbitMailContent.junk]), without reading it again. */
+    suspend fun junk(context: Context, orbitId: String, box: OrbitPostbox, id: String): Boolean = box.on(
+        { OrbitGmailBox.mailJunk(context, orbitId, it, id) },
+        { OrbitOutlookBox.mailJunk(context, orbitId, it, id) },
+        { OrbitImapBox.mailJunk(context, orbitId, it, id) },
     )
 
     /** Downloads an attachment into a folder of its own under [into]. */
@@ -116,12 +131,6 @@ internal object OrbitMailClient {
         val web = box.web
         if (web != null) OrbitMailBox.send(context, orbitId, web, composed, sending)
         else OrbitImapBox.send(context, orbitId, checkNotNull(box.imap).id, null, box.email, composed, sending, fileSent = true)
-    }
-
-    suspend fun saveDraft(context: Context, orbitId: String, box: OrbitPostbox, composed: OrbitMailBox.Composed) {
-        val web = box.web
-        if (web != null) OrbitMailBox.saveDraft(context, orbitId, web, composed)
-        else OrbitImapBox.saveDraft(context, orbitId, checkNotNull(box.imap), composed)
     }
 
     // ---- answering ----

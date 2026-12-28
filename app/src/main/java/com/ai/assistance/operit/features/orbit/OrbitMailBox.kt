@@ -295,9 +295,4 @@ internal object OrbitMailBox {
         if (gmail(account)) OrbitGmailBox.send(context, orbitId, account, composed, sending)
         else OrbitOutlookBox.send(context, orbitId, account, composed, sending)
     }
-
-    /** Saves [composed] in the mailbox's Drafts; nothing is sent. */
-    suspend fun saveDraft(context: Context, orbitId: String, account: OrbitMailAccount, composed: Composed): JSONObject =
-        if (gmail(account)) OrbitGmailBox.saveDraft(context, orbitId, account, composed)
-        else OrbitOutlookBox.saveDraft(context, orbitId, account, composed)
 }

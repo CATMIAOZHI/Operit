@@ -123,6 +123,33 @@ class OrbitMailPageTest {
     }
 
     @Test
+    fun aSignatureStandsUnderTheTextAndApartFromIt() {
+        val sign = "Me\nme@example.com"
+        assertEquals("Hi", OrbitMailSettings.signed("Hi", null))
+        assertEquals(sign, OrbitMailSettings.signed("", sign))
+        val entry = OrbitMailOutbox.Entry("1", OrbitMailOutbox.State.DRAFT, "a", "x@example.com", "", "", "Hi", "text", quote = "> old", signature = sign)
+        assertEquals("text\n\n$sign", entry.composed().body)
+        assertEquals("> old", entry.composed().quote)
+        // A signature alone is nothing the user wrote.
+        assertTrue(entry.copy(to = "", body = "").blank)
+    }
+
+    @Test
+    fun orbitEmptiesAPartOfADraftOnlyWhenItSaysSo() {
+        val change = OrbitMailDesk.Change.of(mapOf("to" to "x@example.com", "clear" to "cc, BCC"))
+        assertEquals(listOf("x@example.com", "", "", null, null), listOf(change.to, change.cc, change.bcc, change.subject, change.body))
+        assertTrue(runCatching { OrbitMailDesk.Change.of(mapOf("clear" to "files")) }.exceptionOrNull() is IllegalArgumentException)
+    }
+
+    @Test
+    fun archivedMailLeavesOnlyTheListsItIsNoLongerIn() {
+        fun leaves(provider: OrbitMailProvider?, vararg roles: String?) = roles.map { OrbitMailStore.archivingLeaves(provider, it) }
+        assertEquals(listOf(true, false, false), leaves(OrbitMailProvider.GMAIL, OrbitMailRoles.INBOX, OrbitMailRoles.ALL, null))
+        assertEquals(listOf(true, false, false, true), leaves(OrbitMailProvider.OUTLOOK, OrbitMailRoles.INBOX, OrbitMailRoles.ALL, OrbitMailRoles.ARCHIVE, null))
+        assertEquals(listOf(true, true), leaves(null, OrbitMailRoles.INBOX, null))
+    }
+
+    @Test
     fun addressesAreTakenAsPeopleTypeThem() {
         assertEquals(listOf("a@example.com", "b@example.com"), OrbitMailOutbox.typed("a@example.com，b@example.com； "))
         assertEquals(emptyList<String>(), OrbitMailOutbox.typed(" , "))

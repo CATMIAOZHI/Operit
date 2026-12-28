@@ -46,6 +46,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -83,6 +84,7 @@ import com.ai.assistance.operit.features.orbit.OrbitMailBox
 import com.ai.assistance.operit.features.orbit.OrbitMailClient
 import com.ai.assistance.operit.features.orbit.OrbitMailFile
 import com.ai.assistance.operit.features.orbit.OrbitMailOutbox
+import com.ai.assistance.operit.features.orbit.OrbitMailSettings
 import com.ai.assistance.operit.features.orbit.OrbitMailStore
 import com.ai.assistance.operit.features.orbit.OrbitPostbox
 import com.ai.assistance.operit.ui.features.settings.components.settingsCardColor
@@ -100,6 +102,10 @@ import java.io.File
 @Composable
 internal fun OrbitMailWriter(outbox: OrbitMailOutbox, store: OrbitMailStore, boxes: List<OrbitPostbox>, id: String, onDrafts: () -> Unit, onClose: () -> Unit) {
     OrbitPageBack(onBack = onClose)
+    DisposableEffect(outbox, id) {
+        outbox.opened(id)
+        onDispose { outbox.closed(id) }
+    }
     val loaded by produceState<Result<OrbitMailOutbox.Entry?>?>(null, id) {
         value = try { Result.success(outbox.get(id)) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
     }
@@ -255,8 +261,12 @@ private fun Writer(outbox: OrbitMailOutbox, store: OrbitMailStore, boxes: List<O
             if (problem == null && (first.state == OrbitMailOutbox.State.UNKNOWN || first.state == OrbitMailOutbox.State.FAILED && !fixed))
                 MailBanner("circle-alert", mailStateText(first), null) { }
             // What it answers and the draft it was opened from are mails of the other mailbox, and mean nothing (or another mail) in this one.
+            // It gets the signature of the other mailbox too, unless it goes without one.
             fun from(box: String, alias: String?) {
-                if (box != entry.box) change { it.copy(box = box, from = alias, answerId = null, replaces = null) }
+                if (box != entry.box) change {
+                    it.copy(box = box, from = alias, answerId = null, replaces = null,
+                        signature = if (it.unsigned) null else OrbitMailSettings.signature(context, store.orbitId, box))
+                }
                 else if (alias != entry.from) change { it.copy(from = alias) }
             }
             if (boxes.size > 1 || boxes.none { it.id == entry.box } || boxes.any { it.takesAliases }) FromRow(boxes, entry.box, entry.from, onAliases = { aliasesOf = it }, onPick = ::from)
@@ -309,6 +319,14 @@ private fun Writer(outbox: OrbitMailOutbox, store: OrbitMailStore, boxes: List<O
                 }, Modifier.fillMaxWidth().heightIn(min = 180.dp).focusRequester(focus).semantics { contentDescription = bodyLabel },
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface), cursorBrush = SolidColor(colors.primary),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+            }
+            entry.signature?.let { signature ->
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(signature, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+                    IconButton(onClick = { change { it.copy(signature = null, unsigned = true) } }) {
+                        Icon(orbitIcon("x"), stringResource(R.string.orbit_mail_signature_remove), Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+                    }
+                }
             }
             entry.quote?.let { quote ->
                 Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {

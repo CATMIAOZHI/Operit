@@ -2,7 +2,6 @@ package com.ai.assistance.operit.ui.features.orbit
 
 import android.Manifest
 import android.content.Context
-import android.content.Intent
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -40,7 +39,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -50,7 +48,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -99,6 +96,7 @@ import com.ai.assistance.operit.features.orbit.OrbitMailFolder
 import com.ai.assistance.operit.features.orbit.OrbitMailItem
 import com.ai.assistance.operit.features.orbit.OrbitMailOutbox
 import com.ai.assistance.operit.features.orbit.OrbitMailRoles
+import com.ai.assistance.operit.features.orbit.OrbitMailSettings
 import com.ai.assistance.operit.features.orbit.OrbitMailStore
 import com.ai.assistance.operit.features.orbit.OrbitMailWatch
 import com.ai.assistance.operit.features.orbit.OrbitPostbox
@@ -117,7 +115,7 @@ internal data class MailView(val box: String? = null, val folder: String = Orbit
 
 /** A page over the list. [role]: the known folder a mail was opened from. */
 internal data class MailRoute(val kind: Kind, val box: String = "", val id: String = "", val role: String? = null) : java.io.Serializable {
-    enum class Kind { READ, WRITE, DRAFTS }
+    enum class Kind { READ, WRITE, DRAFTS, SETTINGS }
 }
 
 private enum class MailFilter { ALL, UNREAD, FILES }
@@ -127,16 +125,18 @@ private const val LOOK_EVERY_MS = 120_000L
 
 /** A new mail to write from [box], with what a reply or a forwarded mail brings along. */
 internal fun mailEntry(box: String, composed: OrbitMailBox.Composed? = null, body: String = "", replaces: String? = null,
-    bring: List<OrbitMailOutbox.Bring> = emptyList()) = OrbitMailOutbox.Entry(
+    bring: List<OrbitMailOutbox.Bring> = emptyList(), signature: String? = null) = OrbitMailOutbox.Entry(
     id = UUID.randomUUID().toString(), state = OrbitMailOutbox.State.DRAFT, box = box,
     to = composed?.to.orEmpty().joinToString(", "), cc = composed?.cc.orEmpty().joinToString(", "), bcc = composed?.bcc.orEmpty().joinToString(", "),
     subject = composed?.subject.orEmpty(), body = body, quote = composed?.quote, inReplyTo = composed?.inReplyTo,
     references = composed?.references, answerId = composed?.answerId, replaces = replaces, bring = bring,
+    signature = signature,
 )
 
 /**
  * The user's mail: every connected mailbox (Gmail, Outlook, IMAP) in one list, a mail to read, and one
- * to write. [start] asks for one mail or just the list, from a notification; [onStarted] clears it.
+ * to write. [start] asks for one mail, a draft or just the list, from a notification or a card in the chat;
+ * [onStarted] clears it.
  * [onConnect] opens the connectors page, for one mailbox when it has to be signed in to again.
  */
 @Composable
@@ -169,7 +169,7 @@ internal fun OrbitMailPage(
     }
     LaunchedEffect(store) {
         store.load()
-        runCatching { outbox.load() }.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+        runCatching { outbox.resume() }.exceptionOrNull()?.let { if (it is CancellationException) throw it }
     }
     var routes by rememberSaveable(orbit.id) { mutableStateOf(emptyList<MailRoute>()) }
     /** The editor of [id] closed: says whether there is a draft of it, and opens it again when it could not be kept. */
@@ -204,9 +204,13 @@ internal fun OrbitMailPage(
     LaunchedEffect(start) {
         val asked = start ?: return@LaunchedEffect
         // A mail being written is kept as a draft and makes way.
-        val written = routes.filter { it.kind == MailRoute.Kind.WRITE }
-        routes = if (asked.box != null && asked.id != null) listOf(MailRoute(MailRoute.Kind.READ, asked.box, asked.id, OrbitMailRoles.INBOX))
-            else emptyList()
+        val written = routes.filter { it.kind == MailRoute.Kind.WRITE && it.id != asked.draft }
+        routes = when {
+            asked.draft != null -> listOf(MailRoute(MailRoute.Kind.WRITE, id = asked.draft))
+            asked.box != null && asked.id != null ->
+                listOf(MailRoute(MailRoute.Kind.READ, asked.box, asked.id, OrbitMailRoles.INBOX.takeIf { asked.inInbox }))
+            else -> emptyList()
+        }
         written.forEach { left(it.id) }
         started()
     }
@@ -233,13 +237,17 @@ internal fun OrbitMailPage(
 
     val entries by outbox.entries.collectAsState()
     val known = boxes
+    fun openSettings() { routes = routes + MailRoute(MailRoute.Kind.SETTINGS) }
     Surface(color = MaterialTheme.colorScheme.background) { Box(Modifier.fillMaxSize()) {
         OrbitPushHost(
             entries = routes,
             onPop = ::pop,
             base = {
                 if (known.isNullOrEmpty()) Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                    OrbitPageHeader(stringResource(R.string.orbit_mail_title), onBack, Modifier.padding(start = 20.dp, end = 16.dp, top = 8.dp))
+                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.Top) {
+                        OrbitPageHeader(stringResource(R.string.orbit_mail_title), onBack, Modifier.weight(1f))
+                        OrbitCircleButton(orbitIcon("settings-2"), stringResource(R.string.orbit_mail_settings), ::openSettings)
+                    }
                     when {
                         unreadable -> MailNotice("mail", stringResource(R.string.orbit_connectors_err_other), null,
                             stringResource(R.string.orbit_mail_retry)) { attempt++ }
@@ -249,7 +257,8 @@ internal fun OrbitMailPage(
                     }
                 } else MailList(orbit, store, known, entries.orEmpty(), visible, onBack = onBack, onConnect = onConnect,
                     onOpen = { item, role -> routes = routes + MailRoute(MailRoute.Kind.READ, item.box, item.id, role) },
-                    onWrite = ::write, onDrafts = { routes = routes + MailRoute(MailRoute.Kind.DRAFTS) })
+                    onWrite = ::write, onDrafts = { routes = routes + MailRoute(MailRoute.Kind.DRAFTS) },
+                    onSettings = ::openSettings)
             },
         ) { route -> key(route) {
             // Each mail a page of its own: another one opened in its place starts with nothing of the last.
@@ -278,6 +287,7 @@ internal fun OrbitMailPage(
                         }
                     },
                     onDelete = { entry -> scope.launch { runCatching { outbox.delete(entry.id) } } })
+                MailRoute.Kind.SETTINGS -> OrbitMailSettingsPage(orbit, known.orEmpty(), onConnect = { onConnect(null) }, onBack = ::pop)
             }
         } }
         if (routes.lastOrNull()?.kind != MailRoute.Kind.WRITE) MailPills(store, outbox, entries.orEmpty(),
@@ -303,9 +313,10 @@ private fun MailPills(store: OrbitMailStore, outbox: OrbitMailOutbox, entries: L
     val sending = entries.any { it.state == OrbitMailOutbox.State.SENDING }
     // Still waiting well after the time to take it back: there is no network.
     var offline by remember(waiting?.id) { mutableStateOf(false) }
+    val context = LocalContext.current
     LaunchedEffect(waiting?.id) {
         if (waiting != null) {
-            delay((waiting.changedAt + OrbitMailStore.UNDO_MS + 6_000L - System.currentTimeMillis()).coerceAtLeast(0L))
+            delay((waiting.changedAt + OrbitMailSettings.undoSeconds(context, store.orbitId) * 1_000L + 6_000L - System.currentTimeMillis()).coerceAtLeast(0L))
             offline = true
         }
     }
@@ -357,7 +368,7 @@ private fun Pill(text: String?, label: String, action: (() -> Unit)?) {
 internal fun MailList(
     orbit: OrbitProfile, store: OrbitMailStore, boxes: List<OrbitPostbox>, entries: List<OrbitMailOutbox.Entry>, visible: Boolean,
     onBack: () -> Unit, onConnect: (OrbitPostbox?) -> Unit, onOpen: (OrbitMailItem, String?) -> Unit,
-    onWrite: (OrbitMailOutbox.Entry) -> Unit, onDrafts: () -> Unit,
+    onWrite: (OrbitMailOutbox.Entry) -> Unit, onDrafts: () -> Unit, onSettings: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -376,7 +387,6 @@ internal fun MailList(
     }
     var filter by rememberSaveable(orbit.id) { mutableStateOf(MailFilter.ALL) }
     var folders by rememberSaveable { mutableStateOf(false) }
-    var reminders by rememberSaveable { mutableStateOf(false) }
     var picked by remember(view, query, filter) { mutableStateOf(emptySet<String>()) }
     var refreshing by remember { mutableStateOf(false) }
 
@@ -468,7 +478,7 @@ internal fun MailList(
                                     boxes.firstOrNull { it.id == box }?.let { store.mark(it, some.map { m -> m.id }, read = true) }
                                 }
                             },
-                            onDrafts = onDrafts, onReminders = { reminders = true }, onConnect = { onConnect(null) })
+                            onDrafts = onDrafts, onSettings = onSettings)
                     }
                 }
             }
@@ -548,15 +558,16 @@ internal fun MailList(
         }
         if (!selecting && !searching) Box(Modifier.fillMaxSize().navigationBarsPadding()) {
             VaultAddButton(stringResource(R.string.orbit_mail_write), icon = "pen-line") {
-                val from = single ?: boxes.firstOrNull { !it.needsSignIn } ?: boxes.first()
-                onWrite(mailEntry(from.id))
+                // In one mailbox mail is written from that one; over all of them, from the one the user chose.
+                val (from, alias) = OrbitMailSettings.senderIn(context, orbit.id, boxes)?.takeIf { view.box == null || view.box == it.first.id }
+                    ?: ((single ?: boxes.firstOrNull { !it.needsSignIn } ?: boxes.first()) to null)
+                onWrite(mailEntry(from.id, signature = OrbitMailSettings.signature(context, orbit.id, from.id)).copy(from = alias))
             }
         }
     }
 
     if (folders) FolderSheet(store, boxes, view, entries.size, onDismiss = { folders = false },
         onPick = { chosen = it; folders = false }, onDrafts = { folders = false; onDrafts() }, onConnect = { folders = false; onConnect(null) })
-    if (reminders) ReminderSheet(orbit.id, boxes) { reminders = false }
 }
 
 @Composable
@@ -585,7 +596,7 @@ private fun ListTitle(view: MailView, single: OrbitPostbox?, modifier: Modifier,
 
 @Composable
 private fun MoreMenu(refreshing: Boolean, unread: List<OrbitMailItem>, onRefresh: () -> Unit, onReadAll: (List<OrbitMailItem>) -> Unit,
-    onDrafts: () -> Unit, onReminders: () -> Unit, onConnect: () -> Unit) {
+    onDrafts: () -> Unit, onSettings: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         OrbitCircleButton(orbitIcon("ellipsis"), stringResource(R.string.orbit_mail_more), { open = true })
@@ -593,8 +604,7 @@ private fun MoreMenu(refreshing: Boolean, unread: List<OrbitMailItem>, onRefresh
             MailMenuItem("refresh-cw", stringResource(R.string.orbit_mail_refresh), enabled = !refreshing) { open = false; onRefresh() }
             MailMenuItem("mail-open", stringResource(R.string.orbit_mail_read_all), enabled = unread.isNotEmpty()) { open = false; onReadAll(unread) }
             MailMenuItem("file-pen-line", stringResource(R.string.orbit_mail_drafts)) { open = false; onDrafts() }
-            MailMenuItem("bell", stringResource(R.string.orbit_mail_reminders)) { open = false; onReminders() }
-            MailMenuItem("plus", stringResource(R.string.orbit_mail_add_box)) { open = false; onConnect() }
+            MailMenuItem("settings-2", stringResource(R.string.orbit_mail_settings)) { open = false; onSettings() }
         }
     }
 }
@@ -731,53 +741,12 @@ private fun ReminderOffer(orbitId: String) {
 
 /** Turns reminders on or off, asking the phone for notifications when it has not allowed them yet. */
 @Composable
-private fun rememberReminderSwitch(orbitId: String): (Boolean) -> Unit {
+internal fun rememberReminderSwitch(orbitId: String): (Boolean) -> Unit {
     val context = LocalContext.current
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     return { on ->
         OrbitMailWatch.setOn(context, orbitId, on)
         if (on && Build.VERSION.SDK_INT >= 33 && !OrbitMailWatch.notificationsOn(context)) runCatching { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ReminderSheet(orbitId: String, boxes: List<OrbitPostbox>, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val version by OrbitMailWatch.changes.collectAsState()
-    val on = remember(version) { OrbitMailWatch.isOn(context, orbitId) }
-    // Read again on coming back from the phone's settings.
-    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
-    val allowed = remember(lifecycle) { OrbitMailWatch.notificationsOn(context) }
-    val switch = rememberReminderSwitch(orbitId)
-    OrbitModalBottomSheet(onDismiss) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 16.dp)) {
-            SwitchRow(stringResource(R.string.orbit_mail_reminders), stringResource(R.string.orbit_mail_reminders_text), on, switch)
-            if (on && !allowed) MailBanner("bell-off", stringResource(R.string.orbit_mail_notifications_off), stringResource(R.string.orbit_mail_notifications_open)) {
-                runCatching {
-                    context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
-                }
-            }
-            // A single mailbox needs no switch of its own, unless it was turned off while there were more.
-            if (on && (boxes.size > 1 || boxes.any { !OrbitMailWatch.boxOn(context, orbitId, it.id) })) boxes.forEach { box ->
-                val boxOn = remember(version) { OrbitMailWatch.boxOn(context, orbitId, box.id) }
-                SwitchRow(box.email, box.service, boxOn) { OrbitMailWatch.setBox(context, orbitId, box.id, it) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SwitchRow(title: String, text: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).toggleable(on, role = Role.Switch, onValueChange = onChange).padding(horizontal = 4.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Spacer(Modifier.width(12.dp))
-        Switch(on, null)
     }
 }
 
