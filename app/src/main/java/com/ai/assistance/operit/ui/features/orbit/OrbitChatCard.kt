@@ -107,7 +107,7 @@ fun OrbitChatCard(source: String) {
         OrbitChatCards.VAULT_TOTP_CODE -> key(source) { OrbitTotpCodeCard(card) }
         OrbitChatCards.VAULT_TOTP_DELETE -> key(source) { OrbitTotpDeleteCard(card) }
         OrbitChatCards.TASK -> key(source) { TaskChatCard(card) }
-        OrbitChatCards.APPROVAL -> OrbitApprovalCard(card)
+        OrbitChatCards.APPROVAL -> key(source) { OrbitApprovalCard(card) }
         OrbitChatCards.PERMISSION -> OrbitPermissionCard(card)
         OrbitChatCards.CHATGPT_LOGIN -> ChatGptLoginCard(card)
         OrbitChatCards.ACCOUNT_LOGIN -> OrbitAccountLoginCard(card)
@@ -176,13 +176,13 @@ private fun TaskChatCard(card: JSONObject) {
         }
     }
     val title = if (loading) stringResource(R.string.orbit_tasks_title) else current?.title ?: card.optString("title")
-    TaskChatCardRow(title, subtitle) {
+    OrbitChatCardRow("calendar-clock", title, subtitle, onClick = {
         scope.launch {
             openTaskCard(AppDatabase.getDatabase(context).orbitTaskDao(), host.orbitId, id, host.openTask) {
                 Toast.makeText(context, R.string.orbit_task_missing, Toast.LENGTH_SHORT).show()
             }
         }
-    }
+    })
 }
 
 /** Recheck ownership and existence on tap, including taps before the first observation. */
@@ -192,26 +192,36 @@ internal suspend fun openTaskCard(
     if (dao.observeTaskCards(orbitId, listOf(id)).first().isEmpty()) missing() else open(id)
 }
 
+/**
+ * A card that is only a small link: what it is about, how that stands, and a tap to open it. Null [onClick]: there is
+ * nothing left to open. [strong] brings the [subtitle] out. Its bubble sits close around it ([OrbitChatCards.isSmall]).
+ */
 @Composable
-private fun TaskChatCardRow(title: String, subtitle: String, onClick: () -> Unit) {
+internal fun OrbitChatCardRow(
+    icon: String, title: String, subtitle: String,
+    iconTint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
+    strong: Boolean = false, onClick: (() -> Unit)?,
+) {
     val colors = MaterialTheme.colorScheme
     Row(
         // As wide as the other cards, so most names fit. A longer one is cut short: the card is
-        // always the same height, also while its task is still being read.
+        // always the same height, also while what it is about is still being read.
         Modifier.widthIn(max = 300.dp).fillMaxWidth().heightIn(min = 36.dp).clip(RoundedCornerShape(8.dp))
-            .orbitCardGestures(onClick),
+            .orbitCardGestures(onClick).semantics { if (onClick == null) disabled() },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(orbitIcon("calendar-clock"), null, Modifier.size(20.dp), tint = colors.onSurface)
+        Icon(orbitIcon(icon), null, Modifier.size(20.dp), tint = iconTint)
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = colors.onSurface, style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = if (strong) colors.onSurface else colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                fontWeight = if (strong) FontWeight.SemiBold else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Spacer(Modifier.width(2.dp))
-        Icon(orbitIcon("chevron-right"), null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+        if (onClick != null) {
+            Spacer(Modifier.width(2.dp))
+            Icon(orbitIcon("chevron-right"), null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+        }
     }
 }
 

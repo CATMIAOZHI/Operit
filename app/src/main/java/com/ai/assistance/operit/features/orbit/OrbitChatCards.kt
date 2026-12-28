@@ -37,8 +37,8 @@ internal object OrbitChatCards {
     fun task(id: String, title: String): JSONObject =
         JSONObject().put("kind", TASK).put("task_id", id).put("title", title)
 
-    /** Whether [content] holds a task card. A title cannot fake it: quotes inside a value are escaped. */
-    fun hasTask(content: String): Boolean = content.contains("\"kind\":\"$TASK\"")
+    /** Whether [content] holds a card that is one small row, for a task or an approval. A title cannot fake it: quotes inside a value are escaped. */
+    fun isSmall(content: String): Boolean = content.contains("\"kind\":\"$TASK\"") || content.contains("\"kind\":\"$APPROVAL\"")
 
     fun backgroundTask(id: String, title: String, inTurn: Boolean = false) = com.ai.assistance.operit.data.model.ChatMessage(
         sender = if (inTurn) WAKE_TASK_CARD else BACKGROUND_TASK_CARDS,

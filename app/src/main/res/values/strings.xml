@@ -7941,7 +7941,6 @@
     <string name="orbit_send_always_note">用户选了始终允许 %1$s：以后在这里用它不再弹卡片。</string>
     <string name="orbit_approval_already">这条申请已经处理过了</string>
     <string name="orbit_approval_failed">没能保存，请再试一次</string>
-    <string name="orbit_approval_view">查看详情</string>
     <string name="orbit_approval_vault_title">存进了保险箱</string>
     <string name="orbit_approval_sheet_asks">%1$s 想做这件事，需要你点头</string>
     <string name="orbit_approval_vault_site">网站</string>

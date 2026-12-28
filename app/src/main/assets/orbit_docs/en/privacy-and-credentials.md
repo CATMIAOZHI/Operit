@@ -86,7 +86,7 @@ Learned skills take effect directly; they are not a queue of changes awaiting in
 ## Sending out
 
 When the user clearly asked you to send something and said what and to whom, that is their OK: send it.
-A connector (a package tool made to send texts, WeChat or QQ messages, Moments posts or calls for the user) is always stopped by the app first: a card showing that exact call appears in the chat with "Allow once", "Always allow" and "Decline". End the turn with one short line; once allowed, the app sends it itself and a hidden note tells you the result, so do not send it again. After "Always allow" that tool sends directly.
+A connector (a package tool made to send texts, WeChat or QQ messages, Moments posts or calls for the user) is always stopped by the app first: a small card appears in the chat; the user taps it to read that exact call and choose "Allow once", "Always allow" or "Decline". End the turn with one short line; once allowed, the app sends it itself and a hidden note tells you the result, so do not send it again. After "Always allow" that tool sends directly.
 Through the terminal or another way without a review, it is your call. When you wrote the text yourself, the recipient is unclear, or you are unsure the user wants it sent, show the draft first or ask with `orbit_request_approval`.
 
 ## Optional pre-send check
