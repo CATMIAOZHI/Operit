@@ -135,9 +135,9 @@ fun BubbleAiMessageComposable(
     val orbitCardOnly = orbitLook && remember(message.content) {
         message.content.startsWith("```" + com.ai.assistance.operit.ui.features.chat.components.ORBIT_CARD_FENCE + "\n")
     }
-    // A task card is a small link into the task, so its bubble sits closer around it.
+    // A task's or an approval's card is a small link, so its bubble sits closer around it.
     val verticalInset = if (orbitCardOnly && remember(message.content) {
-            com.ai.assistance.operit.features.orbit.OrbitChatCards.hasTask(message.content)
+            com.ai.assistance.operit.features.orbit.OrbitChatCards.isSmall(message.content)
         }) 8.dp else 12.dp
     val bubbleWideLayoutEnabled = settings.layout.wide || orbitLook
     val outerEdge = if (orbitLook) com.ai.assistance.operit.ui.features.chat.components.ORBIT_BUBBLE_EDGE else 4.dp

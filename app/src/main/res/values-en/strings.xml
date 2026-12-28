@@ -7968,7 +7968,6 @@
     <string name="orbit_send_always_note">The user chose always allow for %1$s: it now runs in this Orbit\'s chats without a card.</string>
     <string name="orbit_approval_already">This request was already answered</string>
     <string name="orbit_approval_failed">Couldn\'t save. Please try again</string>
-    <string name="orbit_approval_view">View details</string>
     <string name="orbit_approval_vault_title">Saved to the vault</string>
     <string name="orbit_approval_sheet_asks">%1$s wants to do this and needs your OK</string>
     <string name="orbit_approval_vault_site">Site</string>

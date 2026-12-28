@@ -30,7 +30,7 @@ description: Read, sort and send email for the user - pick the right mailbox, re
 
 - Recipients, subject, body and attachments come from the user. Never add a recipient because they share a domain or might find it useful.
 - Match the tone the user wants and keep the meaning and firmness of what they dictate. Leave out health, financial and other sensitive details the message does not need.
-- With a connector, call mail_send right away: its card shows the full message, and the app sends it once the user approves. When they want to edit it themselves or it needs files, write it with draft of the mail tool; they open the card, change it and send it. To change it yourself, use redraft on the same one.
+- With a connector, call mail_send right away: the user taps its card to read the full message, and the app sends it once they approve. When they want to edit it themselves or it needs files, write it with draft of the mail tool; they open the card, change it and send it. To change it yourself, use redraft on the same one.
 - When the user chose on the card to edit it themselves, the mail is theirs: do not send it or write it again.
 - On the web version, show the full message before sending. After the user approves, call orbit_presend_check and send only on PASS.
 - Report what the mailbox showed, with the recipient and subject. Sent does not mean delivered or read.
