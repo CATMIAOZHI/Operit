@@ -137,6 +137,7 @@
     <string name="orbit_mail_ai_stop">停止</string>
     <string name="orbit_mail_ai_failed">没能完成，请检查模型和网络</string>
     <string name="orbit_mail_ai_left">刚才离开时还没做完</string>
+    <string name="orbit_mail_ai_again">重新生成</string>
     <string name="orbit_mail_ai_note">AI 写的，可能有错</string>
 
     <!-- Writing -->

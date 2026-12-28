@@ -141,6 +141,7 @@
     <string name="orbit_mail_ai_stop">Stop</string>
     <string name="orbit_mail_ai_failed">That did not work. Check the model and the network</string>
     <string name="orbit_mail_ai_left">It was not finished when you left</string>
+    <string name="orbit_mail_ai_again">Regenerate</string>
     <string name="orbit_mail_ai_note">Written by AI; it may be wrong</string>
 
     <!-- Writing -->
