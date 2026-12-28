@@ -11,17 +11,13 @@ import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.api.GitHubApiService
 import com.ai.assistance.operit.util.GithubReleaseUtil
 import com.ai.assistance.operit.util.AppLogger
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedOutputStream
@@ -30,17 +26,15 @@ import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.security.DigestOutputStream
 import java.security.MessageDigest
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.ZipFile
+import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.coroutineContext
 import kotlin.math.min
 
 object PatchUpdateInstaller {
     private const val TAG = "PatchUpdateInstaller"
     private const val MAX_CHAIN_STEPS = 64
-    private const val PATCH_DOWNLOAD_THREAD_COUNT = 6
+
     private const val COPY_BUFFER_BYTES = 1024 * 1024
 
     enum class Stage {
@@ -55,8 +49,7 @@ object PatchUpdateInstaller {
     data class MirrorProbeSummary(
         val ok: Boolean,
         val latencyMs: Long?,
-        val speedBytesPerSec: Long?,
-        val error: String?
+        val speedBytesPerSec: Long?
     )
 
     sealed class ProgressEvent {
@@ -74,22 +67,17 @@ object PatchUpdateInstaller {
             val total: Int
         ) : ProgressEvent()
         data class DownloadProgress(
-            val label: String,
             val readBytes: Long,
             val totalBytes: Long?,
-            val speedBytesPerSec: Long
+            /** Null while nothing comes. */
+            val speedBytesPerSec: Long?
         ) : ProgressEvent()
     }
 
-    private const val PROBE_TIMEOUT_MS = 2500
+
     private val releaseAssetUrlRegex =
         Regex("^https?://github\\.com/([^/]+)/([^/]+)/releases/download/[^/]+/[^?]+(?:\\?.*)?$", RegexOption.IGNORE_CASE)
 
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(120, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .build()
 
     private const val WORK_DIR_NAME = "patch_update"
 
@@ -212,12 +200,7 @@ object PatchUpdateInstaller {
                 context.getString(R.string.patch_update_stage_downloading_meta)
             )
         )
-        downloadToFile(
-            url = selectedTargetMetaUrl,
-            out = targetMetaFile,
-            label = context.getString(R.string.patch_update_label_meta),
-            onEvent = onEvent
-        )
+        UpdateNet.downloadSmall(selectedTargetMetaUrl, targetMetaFile)
         val targetMeta = JSONObject(targetMetaFile.readText())
         validatePersonalDevMetadata(context, targetMeta)
 
@@ -264,12 +247,7 @@ object PatchUpdateInstaller {
                     )
                 )
             )
-            downloadToFile(
-                url = selectMirrorUrl(step.metaUrl, mirrorKey),
-                out = stepMetaFile,
-                label = context.getString(R.string.patch_update_label_meta_step, stepNo, total),
-                onEvent = onEvent
-            )
+            UpdateNet.downloadSmall(selectMirrorUrl(step.metaUrl, mirrorKey), stepMetaFile)
             val stepMeta = JSONObject(stepMetaFile.readText())
             validatePersonalDevMetadata(context, stepMeta)
 
@@ -296,13 +274,10 @@ object PatchUpdateInstaller {
                     )
                 )
             )
-            downloadToFile(
-                url = selectMirrorUrl(step.patchUrl, mirrorKey),
-                out = stepPatchFile,
-                label = context.getString(R.string.patch_update_label_patch_step, stepNo, total),
-                multiThread = true,
-                onEvent = onEvent
-            )
+
+            UpdateNet.download(selectMirrorUrl(step.patchUrl, mirrorKey), stepPatchFile) { read, size, speed ->
+                onEvent(ProgressEvent.DownloadProgress(read, size, speed))
+            }
 
             val patchShaExpected = stepMeta.optString("patchSha256", "")
             if (patchShaExpected.isNotBlank()) {
@@ -332,7 +307,7 @@ object PatchUpdateInstaller {
                     )
                 )
             )
-            applyApkrawPatch(currentApk, stepPatchFile, stepMeta, nextApk)
+            applyApkrawPatch(currentApk, stepPatchFile, stepMeta, nextApk, coroutineContext)
 
             val targetShaExpected = stepMeta.optString("targetSha256", "")
             if (targetShaExpected.isNotBlank()) {
@@ -651,343 +626,43 @@ object PatchUpdateInstaller {
         metaUrl: String,
         onEvent: (ProgressEvent) -> Unit
     ): String {
-        val patchMirrors = GithubReleaseUtil.getMirroredUrls(patchUrl)
-        val metaMirrors = GithubReleaseUtil.getMirroredUrls(metaUrl)
-
-        val keys = LinkedHashSet<String>().apply {
-            addAll(patchMirrors.keys)
-            addAll(metaMirrors.keys)
-            add("GitHub")
-        }
-
+        val keys = GithubReleaseUtil.getMirroredUrls(patchUrl).keys + GithubReleaseUtil.getMirroredUrls(metaUrl).keys + "GitHub"
         onEvent(ProgressEvent.MirrorProbeStarted(keys.size))
-
-        val patchProbeMap = keys.associateWith { key ->
-            if (key == "GitHub") patchUrl else patchMirrors[key] ?: patchUrl
-        }
-        val metaProbeMap = keys.associateWith { key ->
-            if (key == "GitHub") metaUrl else metaMirrors[key] ?: metaUrl
-        }
-
-        val patchResults = GithubReleaseUtil.probeMirrorUrls(patchProbeMap, timeoutMs = PROBE_TIMEOUT_MS)
-        val metaResults = GithubReleaseUtil.probeMirrorUrls(metaProbeMap, timeoutMs = PROBE_TIMEOUT_MS)
-
-        var completed = 0
-        var bestKey: String? = null
-        var bestSpeed = Long.MIN_VALUE
-        var bestLatency = Long.MAX_VALUE
-
-        for (key in keys) {
-            coroutineContext.ensureActive()
-            val patchRes = patchResults[key]
-            val metaRes = metaResults[key]
-
-            val ok = patchRes?.ok == true && metaRes?.ok == true
-            val speed =
-                if (patchRes?.bytesPerSec != null && metaRes?.bytesPerSec != null) {
-                    min(patchRes.bytesPerSec!!, metaRes.bytesPerSec!!)
-                } else {
-                    null
-                }
-            val latency =
-                when {
-                    patchRes?.latencyMs != null && metaRes?.latencyMs != null ->
-                        maxOf(patchRes.latencyMs, metaRes.latencyMs)
-                    patchRes?.latencyMs != null -> patchRes.latencyMs
-                    metaRes?.latencyMs != null -> metaRes.latencyMs
-                    else -> null
-                }
-            val error =
-                when {
-                    patchRes?.ok != true -> patchRes?.error ?: "PATCH_PROBE_FAILED"
-                    metaRes?.ok != true -> metaRes?.error ?: "META_PROBE_FAILED"
-                    else -> null
-                }
-
-            completed += 1
-            val summary = MirrorProbeSummary(ok = ok, latencyMs = latency, speedBytesPerSec = speed, error = error)
-            onEvent(ProgressEvent.MirrorProbeResult(name = key, summary = summary, completed = completed, total = keys.size))
-
-            if (ok) {
-                val speedValue = speed ?: -1L
-                val latencyValue = latency ?: Long.MAX_VALUE
-                if (speed != null) {
-                    if (speedValue > bestSpeed || (speedValue == bestSpeed && latencyValue < bestLatency)) {
-                        bestKey = key
-                        bestSpeed = speedValue
-                        bestLatency = latencyValue
-                    }
-                } else if (bestKey == null) {
-                    bestKey = key
-                    bestLatency = latencyValue
-                }
-            }
-        }
-
-        return bestKey ?: "GitHub"
-    }
-
-    private suspend fun downloadToFile(
-        url: String,
-        out: File,
-        label: String,
-        multiThread: Boolean = false,
-        onEvent: (ProgressEvent) -> Unit
-    ) {
-        if (multiThread) {
-            downloadToFileMultiThread(url = url, out = out, label = label, onEvent = onEvent)
-            return
-        }
-        downloadToFileSingleThread(url = url, out = out, label = label, onEvent = onEvent)
-    }
-
-    private suspend fun downloadToFileSingleThread(
-        url: String,
-        out: File,
-        label: String,
-        onEvent: (ProgressEvent) -> Unit
-    ) {
-        val req = Request.Builder().url(url).build()
-        httpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw IllegalStateException("HTTP ${resp.code}: ${resp.message}")
-            }
-            val body = resp.body ?: throw IllegalStateException("Empty response body")
-            val total = body.contentLength().takeIf { it > 0 }
-            out.parentFile?.mkdirs()
-            if (out.exists()) {
-                runCatching { out.delete() }
-            }
-
-            val buf = ByteArray(128 * 1024)
-            var readTotal = 0L
-            var lastNotifyAt = 0L
-            var lastSpeedSampleAt = 0L
-            var lastSpeedSampleBytes = 0L
-            var speedBytesPerSec = 0L
-
-            onEvent(
-                ProgressEvent.DownloadProgress(
-                    label = label,
-                    readBytes = 0L,
-                    totalBytes = total,
-                    speedBytesPerSec = speedBytesPerSec
-                )
-            )
-
-            FileOutputStream(out).use { fos ->
-                body.byteStream().use { ins ->
-                    while (true) {
-                        coroutineContext.ensureActive()
-                        val n = ins.read(buf)
-                        if (n <= 0) break
-                        fos.write(buf, 0, n)
-                        readTotal += n.toLong()
-
-                        val now = System.currentTimeMillis()
-                        if (lastSpeedSampleAt == 0L) {
-                            lastSpeedSampleAt = now
-                            lastSpeedSampleBytes = readTotal
-                        } else {
-                            val elapsed = now - lastSpeedSampleAt
-                            if (elapsed >= 300) {
-                                val delta = readTotal - lastSpeedSampleBytes
-                                if (delta >= 0) {
-                                    speedBytesPerSec = (delta * 1000L) / elapsed.coerceAtLeast(1L)
-                                }
-                                lastSpeedSampleAt = now
-                                lastSpeedSampleBytes = readTotal
-                            }
-                        }
-
-                        if (now - lastNotifyAt >= 300) {
-                            lastNotifyAt = now
-                            onEvent(
-                                ProgressEvent.DownloadProgress(
-                                    label = label,
-                                    readBytes = readTotal,
-                                    totalBytes = total,
-                                    speedBytesPerSec = speedBytesPerSec
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-
-            onEvent(
-                ProgressEvent.DownloadProgress(
-                    label = label,
-                    readBytes = readTotal,
-                    totalBytes = total,
-                    speedBytesPerSec = speedBytesPerSec
-                )
-            )
-        }
-    }
-
-    private suspend fun downloadToFileMultiThread(
-        url: String,
-        out: File,
-        label: String,
-        onEvent: (ProgressEvent) -> Unit
-    ) {
-        val totalBytes = fetchContentLength(url)
-        verifyRangeDownloadSupported(url)
-
-        out.parentFile?.mkdirs()
-        if (out.exists()) {
-            runCatching { out.delete() }
-        }
-        RandomAccessFile(out, "rw").use { raf ->
-            raf.setLength(totalBytes)
-        }
-
-        val downloadedBytes = AtomicLong(0L)
-        val finished = AtomicBoolean(false)
-
-        onEvent(
-            ProgressEvent.DownloadProgress(
-                label = label,
-                readBytes = 0L,
-                totalBytes = totalBytes,
-                speedBytesPerSec = 0L
-            )
-        )
-
+        // Each source is told of as soon as it is known, not all of them once the slowest is.
+        val telling = Mutex()
+        val results = LinkedHashMap<String, MirrorProbeSummary>()
         coroutineScope {
-            val reporter = launch(Dispatchers.IO) {
-                var lastBytes = 0L
-                var lastAt = System.currentTimeMillis()
-                while (isActive && !finished.get()) {
-                    delay(300)
-                    val now = System.currentTimeMillis()
-                    val currentBytes = downloadedBytes.get()
-                    val delta = (currentBytes - lastBytes).coerceAtLeast(0L)
-                    val elapsed = (now - lastAt).coerceAtLeast(1L)
-                    val speed = (delta * 1000L) / elapsed
-
-                    onEvent(
-                        ProgressEvent.DownloadProgress(
-                            label = label,
-                            readBytes = currentBytes,
-                            totalBytes = totalBytes,
-                            speedBytesPerSec = speed
-                        )
-                    )
-
-                    lastBytes = currentBytes
-                    lastAt = now
+            for (key in keys) launch {
+                val summary = probeMirror(selectMirrorUrl(patchUrl, key), selectMirrorUrl(metaUrl, key))
+                telling.withLock {
+                    results[key] = summary
+                    onEvent(ProgressEvent.MirrorProbeResult(name = key, summary = summary, completed = results.size, total = keys.size))
                 }
             }
-
-            try {
-                val ranges = splitRanges(totalBytes, PATCH_DOWNLOAD_THREAD_COUNT)
-                ranges.map { (start, end) ->
-                    async(Dispatchers.IO) {
-                        downloadRangeToFile(
-                            url = url,
-                            out = out,
-                            start = start,
-                            end = end,
-                            downloadedBytes = downloadedBytes
-                        )
-                    }
-                }.awaitAll()
-            } finally {
-                finished.set(true)
-                reporter.cancel()
-            }
         }
+        return fastestMirror(results) ?: "GitHub"
+    }
 
-        onEvent(
-            ProgressEvent.DownloadProgress(
-                label = label,
-                readBytes = totalBytes,
-                totalBytes = totalBytes,
-                speedBytesPerSec = 0L
-            )
+    /** How one source does for a patch: it has to bring both of its files. */
+    internal suspend fun probeMirror(patchUrl: String, metaUrl: String): MirrorProbeSummary {
+        val patch = GithubReleaseUtil.probeUrl(patchUrl)
+        if (!patch.ok) return MirrorProbeSummary(ok = false, latencyMs = null, speedBytesPerSec = null)
+        val meta = GithubReleaseUtil.probeUrl(metaUrl)
+        return MirrorProbeSummary(
+            ok = meta.ok,
+            latencyMs = listOfNotNull(patch.latencyMs, meta.latencyMs).maxOrNull(),
+            speedBytesPerSec = if (meta.ok) listOfNotNull(patch.bytesPerSec, meta.bytesPerSec).minOrNull() else null,
         )
     }
 
-    private fun fetchContentLength(url: String): Long {
-        val req = Request.Builder().url(url).build()
-        httpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw IllegalStateException("HTTP ${resp.code}: ${resp.message}")
-            }
-            val body = resp.body ?: throw IllegalStateException("Empty response body")
-            val totalBytes = body.contentLength()
-            if (totalBytes <= 0L) {
-                throw IllegalStateException("Server must provide a valid Content-Length for 6-thread patch download")
-            }
-            return totalBytes
-        }
-    }
+    /** The source that answered fastest, or null when none could be reached. */
+    internal fun fastestMirror(results: Map<String, MirrorProbeSummary>): String? =
+        results.entries.filter { it.value.ok }.maxWithOrNull(
+            compareBy<Map.Entry<String, MirrorProbeSummary>> { it.value.speedBytesPerSec ?: -1L }
+                .thenByDescending { it.value.latencyMs ?: Long.MAX_VALUE }
+        )?.key
 
-    private fun verifyRangeDownloadSupported(url: String) {
-        val req = Request.Builder()
-            .url(url)
-            .addHeader("Range", "bytes=0-0")
-            .build()
-        httpClient.newCall(req).execute().use { resp ->
-            if (resp.code != 206) {
-                throw IllegalStateException("Server does not support HTTP Range (required for 6-thread patch download)")
-            }
-        }
-    }
-
-    private fun splitRanges(totalBytes: Long, threadCount: Int): List<Pair<Long, Long>> {
-        val ranges = ArrayList<Pair<Long, Long>>(threadCount)
-        val baseSize = totalBytes / threadCount
-        val remainder = totalBytes % threadCount
-        var start = 0L
-
-        for (i in 0 until threadCount) {
-            val chunkSize = baseSize + if (i < remainder) 1L else 0L
-            if (chunkSize <= 0L) continue
-            val end = start + chunkSize - 1L
-            ranges.add(start to end)
-            start = end + 1L
-        }
-        return ranges
-    }
-
-    private suspend fun downloadRangeToFile(
-        url: String,
-        out: File,
-        start: Long,
-        end: Long,
-        downloadedBytes: AtomicLong
-    ) {
-        val req = Request.Builder()
-            .url(url)
-            .addHeader("Range", "bytes=$start-$end")
-            .build()
-
-        httpClient.newCall(req).execute().use { resp ->
-            if (resp.code != 206) {
-                throw IllegalStateException("HTTP ${resp.code}: Range request failed for bytes=$start-$end")
-            }
-            val body = resp.body ?: throw IllegalStateException("Empty response body for bytes=$start-$end")
-
-            RandomAccessFile(out, "rw").use { raf ->
-                raf.seek(start)
-                val buffer = ByteArray(128 * 1024)
-                body.byteStream().use { ins ->
-                    while (true) {
-                        coroutineContext.ensureActive()
-                        val n = ins.read(buffer)
-                        if (n <= 0) break
-                        raf.write(buffer, 0, n)
-                        downloadedBytes.addAndGet(n.toLong())
-                    }
-                }
-            }
-        }
-    }
-
-    private fun applyApkrawPatch(baseApk: File, patchZip: File, meta: JSONObject, outApk: File) {
+    private fun applyApkrawPatch(baseApk: File, patchZip: File, meta: JSONObject, outApk: File, coroutine: CoroutineContext) {
         val entriesJson = meta.optJSONArray("apkRawEntries") ?: JSONArray()
         val tailName = meta.optString("apkRawTailFile", "tail.bin")
 
@@ -1005,6 +680,7 @@ object PatchUpdateInstaller {
                     // One for the whole APK: a new one per entry was gigabytes of garbage.
                     val buffer = ByteArray(COPY_BUFFER_BYTES)
                     for (i in 0 until entriesJson.length()) {
+                        coroutine.ensureActive()
                         val ent = entriesJson.getJSONObject(i)
                         val name = ent.optString("name", "")
                         val mode = ent.optString("mode", "")

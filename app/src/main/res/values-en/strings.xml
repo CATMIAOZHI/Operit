@@ -1267,6 +1267,11 @@
     <string name="full_update_downloading">Downloading package...</string>
     <string name="full_update_ready_to_install">Ready to install</string>
     <string name="full_update_failed">Full update failed: %1$s</string>
+    <string name="update_download_stopped">Nothing coming yet, still waiting</string>
+    <string name="update_timeout">The download timed out. Try another source</string>
+    <string name="update_timeout_proxy">The download timed out. Try another proxy node or source</string>
+    <string name="update_download_failed">The download did not finish. Check the network or try another source</string>
+    <string name="update_storage_failed">The file could not be saved. Free up some space and try again</string>
     <string name="auto_select">Auto Select</string>
     <string name="mirror_download">%1$s Mirror Download</string>
     <string name="china_mirror">China Accelerated Mirror</string>
@@ -4751,13 +4756,10 @@
     <string name="patch_update_launching_installer">Launching installer...</string>
     <string name="patch_update_stage_selecting_mirror">Selecting mirror</string>
     <string name="patch_update_stage_downloading_meta">Downloading patch metadata</string>
-    <string name="patch_update_label_meta">Patch metadata</string>
     <string name="patch_update_stage_resolving_chain">Resolving patch chain</string>
     <string name="patch_update_chain_progress">Scan progress: %1$d/%2$d</string>
     <string name="patch_update_stage_downloading_meta_step">Downloading patch metadata (%1$d/%2$d)</string>
-    <string name="patch_update_label_meta_step">Patch metadata %1$d/%2$d</string>
     <string name="patch_update_stage_downloading_patch_step">Downloading patch package (%1$d/%2$d)</string>
-    <string name="patch_update_label_patch_step">Patch package %1$d/%2$d</string>
     <string name="patch_update_stage_verifying_patch_step">Verifying patch package (%1$d/%2$d)</string>
     <string name="patch_update_stage_applying_patch_step">Applying patch (%1$d/%2$d)</string>
     <string name="patch_update_stage_verifying_new_apk_step">Verifying new APK (%1$d/%2$d)</string>

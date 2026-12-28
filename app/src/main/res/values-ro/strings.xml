@@ -1138,13 +1138,10 @@
     <string name="patch_update_launching_installer">Se instalează acum...</string>
     <string name="patch_update_stage_selecting_mirror">Se selectează imaginea</string>
     <string name="patch_update_stage_downloading_meta">Se descarcă metadatele patch-ului</string>
-    <string name="patch_update_label_meta">Metainformații despre patch-uri</string>
     <string name="patch_update_stage_resolving_chain">Se analizează linkul către patch</string>
     <string name="patch_update_chain_progress">Progresul scanării:%1$d/%2$d</string>
     <string name="patch_update_stage_downloading_meta_step">Se descarcă metadatele patch-ului (%1$d/%2$d)</string>
-    <string name="patch_update_label_meta_step">Metainformații despre patch-uri %1$d/%2$d</string>
     <string name="patch_update_stage_downloading_patch_step">Se descarcă pachetul de patch-uri (%1$d/%2$d)</string>
-    <string name="patch_update_label_patch_step">Pachet de patch-uri %1$d/%2$d</string>
     <string name="patch_update_stage_verifying_patch_step">Se verifică pachetul de patch-uri (%1$d/%2$d)</string>
     <string name="patch_update_stage_applying_patch_step">Se integrează patch-ul (%1$d/%2$d)</string>
     <string name="patch_update_stage_verifying_new_apk_step">Se verifică noul APK (%1$d/%2$d)</string>

@@ -872,13 +872,10 @@
     <string name="patch_update_launching_installer">Sedang melancarkan pemasangan...</string>
     <string name="patch_update_stage_selecting_mirror">Sedang memilih cermin</string>
     <string name="patch_update_stage_downloading_meta">Sedang memuat turun maklumat meta tambahan</string>
-    <string name="patch_update_label_meta">Maklumat meta tambahan</string>
     <string name="patch_update_stage_resolving_chain">Sedang menyelesaikan rangkaian tambahan</string>
     <string name="patch_update_chain_progress">Kemajuan pengimbasan: %1$d/%2$d</string>
     <string name="patch_update_stage_downloading_meta_step">Sedang memuat turun maklumat meta tambahan (%1$d/%2$d)</string>
-    <string name="patch_update_label_meta_step">Maklumat meta tambahan %1$d/%2$d</string>
     <string name="patch_update_stage_downloading_patch_step">Sedang memuat turun pakej tambahan (%1$d/%2$d)</string>
-    <string name="patch_update_label_patch_step">Pakej tambahan %1$d/%2$d</string>
     <string name="patch_update_stage_verifying_patch_step">Sedang mengesahkan pakej tambahan (%1$d/%2$d)</string>
     <string name="patch_update_stage_applying_patch_step">Sedang menggabungkan tambahan (%1$d/%2$d)</string>
     <string name="patch_update_stage_verifying_new_apk_step">Sedang mengesahkan APK baru (%1$d/%2$d)</string>

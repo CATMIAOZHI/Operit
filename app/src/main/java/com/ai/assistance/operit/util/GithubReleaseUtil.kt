@@ -3,13 +3,15 @@ package com.ai.assistance.operit.util
 import android.content.Context
 import com.ai.assistance.operit.util.AppLogger
 import com.ai.assistance.operit.data.api.GitHubApiService
-import java.net.HttpURLConnection
-import java.net.URL
+import com.ai.assistance.operit.data.updates.UpdateNet
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Request
 
 /**
  * GitHub Release 工具类
@@ -31,8 +33,7 @@ class GithubReleaseUtil(private val context: Context) {
         val ok: Boolean,
         val latencyMs: Long?,
         val bytesPerSec: Long? = null,
-        val sampledBytes: Long? = null,
-        val error: String? = null
+        val sampledBytes: Long? = null
     )
 
     companion object {
@@ -87,86 +88,56 @@ class GithubReleaseUtil(private val context: Context) {
             }
         }
 
-        suspend fun probeMirrorUrls(
-            urls: Map<String, String>,
-            timeoutMs: Int = 2500
-        ): Map<String, ProbeResult> {
-            return withContext(Dispatchers.IO) {
-                coroutineScope {
-                    urls.entries
-                        .map { (name, url) ->
-                            async { name to probeOneUrl(url, timeoutMs) }
-                        }
-                        .awaitAll()
-                        .toMap()
-                }
-            }
+        /** Tries all [urls] at once. */
+        suspend fun probeMirrorUrls(urls: Map<String, String>): Map<String, ProbeResult> = coroutineScope {
+            urls.entries.map { (name, url) -> async { name to probeUrl(url) } }.awaitAll().toMap()
         }
 
         private const val SPEED_TEST_BYTES = 256 * 1024L
+        /** A source still sending after this long is measured by what it has brought. */
+        private const val SPEED_TEST_MS = 6_000L
 
-        private fun probeOneUrl(url: String, timeoutMs: Int): ProbeResult {
+        private val prober by lazy {
+            UpdateNet.client.newBuilder()
+                .connectTimeout(2_500, TimeUnit.MILLISECONDS)
+                .readTimeout(2_500, TimeUnit.MILLISECONDS)
+                // The limit above starts anew with every byte; this one bounds the whole try.
+                .callTimeout(SPEED_TEST_MS + 2_500, TimeUnit.MILLISECONDS)
+                .build()
+        }
+
+        /** Whether and how fast [url] can be downloaded, known within seconds however slow the source is. */
+        suspend fun probeUrl(url: String): ProbeResult {
             val startNs = System.nanoTime()
+            fun elapsedMs() = ((System.nanoTime() - startNs) / 1_000_000).coerceAtLeast(1)
+            fun failed(why: String): ProbeResult {
+                AppLogger.w("GithubReleaseUtil", "Source not usable ($why): $url")
+                return ProbeResult(ok = false, latencyMs = null)
+            }
+            val request = Request.Builder().url(url)
+                .header("User-Agent", "Operit")
+                .header("Range", "bytes=0-${SPEED_TEST_BYTES - 1}")
+                .build()
             return try {
-                var conn: HttpURLConnection? = null
-                try {
-                    conn = com.ai.assistance.operit.features.orbit.proxy.OrbitNet.openConnection(URL(url)) as HttpURLConnection
-                    conn.instanceFollowRedirects = true
-                    conn.connectTimeout = timeoutMs
-                    conn.readTimeout = timeoutMs
-                    conn.requestMethod = "GET"
-                    conn.setRequestProperty("User-Agent", "Operit")
-                    conn.setRequestProperty("Range", "bytes=0-${SPEED_TEST_BYTES - 1}")
-                    conn.connect()
-
-                    val code = conn.responseCode
-                    if (code !in 200..399) {
-                        return ProbeResult(
-                            ok = false,
-                            latencyMs = null,
-                            bytesPerSec = null,
-                            sampledBytes = null,
-                            error = "HTTP $code"
-                        )
-                    }
-
+                UpdateNet.fetch(prober.newCall(request)) { response ->
+                    if (!response.isSuccessful) return@fetch failed("HTTP ${response.code}")
+                    if (UpdateNet.isPage(response)) return@fetch failed("a page")
+                    val body = response.body!!.byteStream()
+                    val buffer = ByteArray(16 * 1024)
                     var sampled = 0L
-                    val buf = ByteArray(16 * 1024)
-                    conn.inputStream.use { ins ->
-                        while (sampled < SPEED_TEST_BYTES) {
-                            val toRead =
-                                minOf(buf.size.toLong(), SPEED_TEST_BYTES - sampled).toInt()
-                            val n = ins.read(buf, 0, toRead)
-                            if (n <= 0) break
-                            sampled += n.toLong()
-                        }
+                    while (sampled < SPEED_TEST_BYTES && elapsedMs() < SPEED_TEST_MS) {
+                        val read = body.read(buffer, 0, minOf(buffer.size.toLong(), SPEED_TEST_BYTES - sampled).toInt())
+                        if (read < 0) break
+                        sampled += read
                     }
-
-                    val costMs = (System.nanoTime() - startNs) / 1_000_000
-                    val safeMs = if (costMs <= 0L) 1L else costMs
-                    val speed = if (sampled > 0L) (sampled * 1000L) / safeMs else null
-
-                    ProbeResult(
-                        ok = sampled > 0L,
-                        latencyMs = costMs,
-                        bytesPerSec = speed,
-                        sampledBytes = sampled,
-                        error = if (sampled > 0L) null else "EMPTY_BODY"
-                    )
-                } finally {
-                    try {
-                        conn?.disconnect()
-                    } catch (_: Exception) {
-                    }
+                    if (sampled == 0L) return@fetch failed("EMPTY_BODY")
+                    val ms = elapsedMs()
+                    ProbeResult(ok = true, latencyMs = ms, bytesPerSec = sampled * 1000L / ms, sampledBytes = sampled)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                ProbeResult(
-                    ok = false,
-                    latencyMs = null,
-                    bytesPerSec = null,
-                    sampledBytes = null,
-                    error = e.javaClass.simpleName
-                )
+                failed(e.javaClass.simpleName)
             }
         }
     }

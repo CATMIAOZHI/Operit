@@ -44,13 +44,17 @@ import com.ai.assistance.operit.data.updates.UpdateManager
 import com.ai.assistance.operit.data.updates.UpdateStatus
 import com.ai.assistance.operit.data.preferences.UserPreferencesManager
 import com.ai.assistance.operit.data.updates.PatchUpdateInstaller
+import com.ai.assistance.operit.data.updates.UpdateNet
 import com.ai.assistance.operit.core.application.ActivityLifecycleManager
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import com.ai.assistance.operit.util.GithubReleaseUtil
 import com.ai.assistance.operit.util.AppLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import com.ai.assistance.operit.ui.components.CustomScaffold
 import com.ai.assistance.operit.ui.features.orbit.OrbitDialogAction
@@ -68,6 +72,8 @@ import com.ai.assistance.operit.ui.features.settings.components.settingsCardColo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.io.InterruptedIOException
 import java.util.Locale
 
 private enum class PatchUpdatePhase {
@@ -86,7 +92,8 @@ private data class PatchUpdateDialogState(
     val progressPercent: Int? = null,
     val readBytes: Long = 0L,
     val totalBytes: Long? = null,
-    val speedBytesPerSec: Long = 0L,
+    /** Null while nothing comes. */
+    val speedBytesPerSec: Long? = 0L,
     val mirrorResults: Map<String, PatchUpdateInstaller.MirrorProbeSummary> = emptyMap(),
     val mirrorCompleted: Int = 0,
     val mirrorTotal: Int = 0,
@@ -109,7 +116,8 @@ private data class FullUpdateDialogState(
     val progressPercent: Int? = null,
     val readBytes: Long = 0L,
     val totalBytes: Long? = null,
-    val speedBytesPerSec: Long = 0L,
+    /** Null while nothing comes. */
+    val speedBytesPerSec: Long? = 0L,
 )
 
 
@@ -273,33 +281,6 @@ private fun reduceFullUpdateState(
             )
         }
     }
-}
-
-private fun pickBestMirrorKey(
-    results: Map<String, PatchUpdateInstaller.MirrorProbeSummary>
-): String? {
-    var bestKey: String? = null
-    var bestSpeed = Long.MIN_VALUE
-    var bestLatency = Long.MAX_VALUE
-
-    for ((key, summary) in results) {
-        if (!summary.ok) continue
-        val speed = summary.speedBytesPerSec
-        val latency = summary.latencyMs ?: Long.MAX_VALUE
-
-        if (speed != null) {
-            if (speed > bestSpeed || (speed == bestSpeed && latency < bestLatency)) {
-                bestKey = key
-                bestSpeed = speed
-                bestLatency = latency
-            }
-        } else if (bestKey == null) {
-            bestKey = key
-            bestLatency = latency
-        }
-    }
-
-    return bestKey
 }
 
 private fun sortPatchMirrorNamesForDisplay(
@@ -603,11 +584,14 @@ private fun AboutScreenContent(
                 mirrorTotal = 0
             )
 
+        val before = patchUpdateJob
         patchUpdateJob =
             scope.launch {
+                // A cancelled update still ending must not touch this one's files or window.
+                before?.join()
                 ActivityLifecycleManager.forceKeepScreenOn(true)
                 val onEvent: (PatchUpdateInstaller.ProgressEvent) -> Unit = { event ->
-                    patchUpdateStateFlow.update { current ->
+                    if (isActive) patchUpdateStateFlow.update { current ->
                         current?.let { reducePatchUpdateState(context, it, event) }
                     }
                 }
@@ -636,8 +620,11 @@ private fun AboutScreenContent(
                     }
                     patchUpdateStateFlow.value = null
                 } catch (e: CancellationException) {
-                    patchUpdateStateFlow.value = null
+                    // Whoever cancelled it closed the window; by now it may be the next update's.
+                    throw e
                 } catch (e: Exception) {
+                    // Cancelled while it was failing: nothing more to show, nor to download instead.
+                    ensureActive()
                     AppLogger.e("AboutScreen", "patch update failed", e)
                     if (fallback != null) {
                         patchUpdateStateFlow.value = null
@@ -648,12 +635,11 @@ private fun AboutScreenContent(
                             PatchUpdateDialogState(
                                 phase = PatchUpdatePhase.ERROR,
                                 message = context.getString(R.string.patch_update_failed_simple),
-                                errorMessage = e.message ?: context.getString(R.string.unknown_error)
+                                errorMessage = updateErrorText(context, e)
                         )
                     }
                 } finally {
                     ActivityLifecycleManager.forceKeepScreenOn(false)
-                    patchUpdateJob = null
                 }
             }
     }
@@ -671,8 +657,11 @@ private fun AboutScreenContent(
                     else R.string.full_update_preparing, update.newVersion)
             )
 
+        val before = fullUpdateJob
         fullUpdateJob =
             scope.launch {
+                before?.join()
+                ActivityLifecycleManager.forceKeepScreenOn(true)
                 try {
                     val apk =
                         FullUpdateInstaller.downloadAndPrepareUpdate(
@@ -681,12 +670,8 @@ private fun AboutScreenContent(
                             downloadMessage = context.getString(R.string.full_update_downloading),
                             readyMessage = context.getString(R.string.full_update_ready_to_install)
                         ) { event ->
-                            fullUpdateStateFlow.update { current ->
-                                if (current == null) {
-                                    null
-                                } else {
-                                    reduceFullUpdateState(current, event)
-                                }
+                            if (isActive) fullUpdateStateFlow.update { current ->
+                                current?.let { reduceFullUpdateState(it, event) }
                             }
                         }
 
@@ -695,17 +680,17 @@ private fun AboutScreenContent(
                     }
                     fullUpdateStateFlow.value = null
                 } catch (e: CancellationException) {
-                    fullUpdateStateFlow.value = null
+                    throw e
                 } catch (e: Exception) {
+                    ensureActive()
                     AppLogger.e("AboutScreen", "full update failed", e)
-                    val errorText = e.message ?: context.getString(R.string.unknown_error)
                     fullUpdateStateFlow.value =
                         FullUpdateDialogState(
                             phase = FullUpdatePhase.ERROR,
-                            message = context.getString(R.string.full_update_failed, errorText)
+                            message = context.getString(R.string.full_update_failed, updateErrorText(context, e))
                         )
                 } finally {
-                    fullUpdateJob = null
+                    ActivityLifecycleManager.forceKeepScreenOn(false)
                 }
             }
     }
@@ -782,7 +767,6 @@ private fun AboutScreenContent(
             state = patchUpdateState!!,
             onCancel = {
                 patchUpdateJob?.cancel()
-                patchUpdateJob = null
                 patchUpdateStateFlow.value = null
             }
         )
@@ -793,7 +777,6 @@ private fun AboutScreenContent(
             state = fullUpdateState!!,
             onCancel = {
                 fullUpdateJob?.cancel()
-                fullUpdateJob = null
                 fullUpdateStateFlow.value = null
             }
         )
@@ -1333,8 +1316,7 @@ private fun PatchUpdateProgressDialog(
                                 val latency = summary.latencyMs ?: 0L
                                 "${formatSpeed(speed)} · ${latency}ms"
                             } else {
-                                summary.error
-                                    ?: stringResource(id = R.string.patch_update_mirror_test_failed)
+                                stringResource(id = R.string.patch_update_mirror_test_failed)
                             }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1376,17 +1358,10 @@ private fun PatchUpdateProgressDialog(
                 } else {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
-                val sizeText =
-                    if (state.totalBytes != null && state.totalBytes > 0) {
-                        "${formatBytes(state.readBytes)} / ${formatBytes(state.totalBytes)}"
-                    } else {
-                        formatBytes(state.readBytes)
-                    }
-                Text(
-                    text = "$sizeText · ${formatSpeed(state.speedBytesPerSec)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                // Its few bytes are not counted.
+                if (state.phase == PatchUpdatePhase.DOWNLOADING_PATCH) {
+                    DownloadLine(state.readBytes, state.totalBytes, state.speedBytesPerSec)
+                }
             }
 
             PatchUpdatePhase.APPLYING_PATCH,
@@ -1529,17 +1504,7 @@ private fun FullUpdateProgressDialog(
                 } else {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
-                val sizeText =
-                    if (state.totalBytes != null && state.totalBytes > 0) {
-                        "${formatBytes(state.readBytes)} / ${formatBytes(state.totalBytes)}"
-                    } else {
-                        formatBytes(state.readBytes)
-                    }
-                Text(
-                    text = "$sizeText · ${formatSpeed(state.speedBytesPerSec)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                DownloadLine(state.readBytes, state.totalBytes, state.speedBytesPerSec)
             }
 
             FullUpdatePhase.READY_TO_INSTALL -> {
@@ -1561,6 +1526,27 @@ private fun FullUpdateProgressDialog(
         }
     }
 }
+
+/** How much is here and how fast it comes, or that nothing comes for now. */
+@Composable
+private fun DownloadLine(readBytes: Long, totalBytes: Long?, bytesPerSecond: Long?) {
+    val size = if (totalBytes != null && totalBytes > 0) "${formatBytes(readBytes)} / ${formatBytes(totalBytes)}" else formatBytes(readBytes)
+    val speed = bytesPerSecond?.let(::formatSpeed) ?: stringResource(id = R.string.update_download_stopped)
+    Text(
+        text = "$size · $speed",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+/** Why an update could not be downloaded, and what to try. */
+private fun updateErrorText(context: Context, e: Exception): String = when (e) {
+    is OrbitNet.BlockedException -> e.message
+    is InterruptedIOException -> context.getString(if (OrbitNet.active) R.string.update_timeout_proxy else R.string.update_timeout)
+    is IOException, is UpdateNet.SourceException -> context.getString(R.string.update_download_failed)
+    is UpdateNet.StorageException -> context.getString(R.string.update_storage_failed)
+    else -> e.message
+} ?: context.getString(R.string.unknown_error)
 
 /** The source that answered fastest, or null when none could be reached. */
 private fun fastestSource(results: Map<String, GithubReleaseUtil.ProbeResult>): String? =
@@ -1613,12 +1599,8 @@ fun DownloadSourceDialog(
         coroutineScope {
             probeUrls.forEach { (name, url) ->
                 launch {
-                    val r = withContext(Dispatchers.IO) {
-                        GithubReleaseUtil.probeMirrorUrls(mapOf(name to url))[name]
-                    }
-                    if (r != null) {
-                        probeResults = probeResults.toMutableMap().apply { put(name, r) }
-                    }
+                    val r = GithubReleaseUtil.probeUrl(url)
+                    probeResults = probeResults.toMutableMap().apply { put(name, r) }
                 }
             }
         }
@@ -1676,7 +1658,7 @@ fun DownloadSourceDialog(
                 val text = if (probe.ok) {
                     probe.latencyMs?.let { "${it}ms" } ?: "ok"
                 } else {
-                    probe.error ?: "fail"
+                    stringResource(id = R.string.patch_update_mirror_test_failed)
                 }
                 Text(
                     text = text,
@@ -1770,42 +1752,7 @@ fun PatchDownloadSourceDialog(
                     val patchProbeUrl = if (key == "GitHub") patchUrl else patchMirrors[key] ?: patchUrl
                     val metaProbeUrl = if (key == "GitHub") metaUrl else metaMirrors[key] ?: metaUrl
 
-                    val patchRes = withContext(Dispatchers.IO) {
-                        GithubReleaseUtil.probeMirrorUrls(mapOf(key to patchProbeUrl))[key]
-                    }
-                    val metaRes = withContext(Dispatchers.IO) {
-                        GithubReleaseUtil.probeMirrorUrls(mapOf(key to metaProbeUrl))[key]
-                    }
-
-                    val ok = patchRes?.ok == true && metaRes?.ok == true
-                    val speed =
-                        if (patchRes?.bytesPerSec != null && metaRes?.bytesPerSec != null) {
-                            minOf(patchRes.bytesPerSec, metaRes.bytesPerSec)
-                        } else {
-                            null
-                        }
-                    val latency =
-                        when {
-                            patchRes?.latencyMs != null && metaRes?.latencyMs != null ->
-                                maxOf(patchRes.latencyMs, metaRes.latencyMs)
-                            patchRes?.latencyMs != null -> patchRes.latencyMs
-                            else -> metaRes?.latencyMs
-                        }
-                    val error =
-                        when {
-                            patchRes?.ok != true -> patchRes?.error ?: "patch_failed"
-                            metaRes?.ok != true -> metaRes?.error ?: "meta_failed"
-                            else -> null
-                        }
-
-                    val summary =
-                        PatchUpdateInstaller.MirrorProbeSummary(
-                            ok = ok,
-                            latencyMs = latency,
-                            speedBytesPerSec = speed,
-                            error = error
-                        )
-
+                    val summary = PatchUpdateInstaller.probeMirror(patchProbeUrl, metaProbeUrl)
                     probeResults = probeResults.toMutableMap().apply { put(key, summary) }
                 }
             }
@@ -1813,7 +1760,7 @@ fun PatchDownloadSourceDialog(
     }
 
     fun autoSelect() {
-        val bestKey = pickBestMirrorKey(probeResults) ?: return
+        val bestKey = PatchUpdateInstaller.fastestMirror(probeResults) ?: return
         onDownload(bestKey)
     }
 
@@ -1864,7 +1811,7 @@ fun PatchDownloadSourceDialog(
                 val text = if (summary.ok) {
                     summary.latencyMs?.let { "${it}ms" } ?: "ok"
                 } else {
-                    summary.error ?: "fail"
+                    stringResource(id = R.string.patch_update_mirror_test_failed)
                 }
                 Text(
                     text = text,
