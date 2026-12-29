@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -613,6 +612,11 @@ fun ChatArea(
                             currentChatId = currentChatId,
                             message = renderedMessage,
                             devMark = devMark,
+                            // A subagent's message shares the card of the reply after it, but is not its top.
+                            devAfterMail = devView && renderIndex > 0 &&
+                                chatHistory[renderIndex - 1].displayMode.isCollaborationEvent,
+                            devLaterPart = devView && renderIndex > 0 && com.ai.assistance.operit.services.core.OrbitMessageBreaks.isPartOf(
+                                renderedMessage, chatHistory[renderIndex - 1]),
                             // A part sealed when the user cut in has no end time; its turn ends at the next row.
                             turnEnd = if (devView && renderedMessage.completedAt <= 0L)
                                 chatHistory.getOrNull(renderIndex + 1)?.timestamp else null,
@@ -646,7 +650,8 @@ fun ChatArea(
                             chatStyle = chatStyle,
                             showMessageTokenStats = showMessageTokenStats && !orbitLook,
                             showMessageTimingStats = showMessageTimingStats && !orbitLook,
-                            showMessageTimestamp = showMessageTimestamp && !orbitLook,
+                            // The developer view says when at the top of every message.
+                            showMessageTimestamp = showMessageTimestamp && !orbitLook && !devView,
                             cursorUserBubbleLiquidGlass = cursorUserBubbleLiquidGlass,
                             cursorUserBubbleWaterGlass = cursorUserBubbleWaterGlass,
                             bubbleUserBubbleLiquidGlass = bubbleUserBubbleLiquidGlass,
@@ -704,8 +709,10 @@ fun ChatArea(
             // Drawn by the same parts as a sent user message, so nothing moves when the real one takes its place.
             // Text only until its full content (attachments, reply) is built, a moment after sending.
             val heldContent = heldShown?.let { it.content ?: it.text }?.takeIf { it.isNotBlank() }
-            val heldMessage = remember(heldContent) {
-                heldContent?.let { ChatMessage(sender = "user", content = it, timestamp = -1L) }
+            // The developer view's card also says when it was sent.
+            val heldAt = if (devView) heldShown?.heldAt ?: -1L else -1L
+            val heldMessage = remember(heldContent, heldAt) {
+                heldContent?.let { ChatMessage(sender = "user", content = it, timestamp = heldAt) }
             }
             // Like a sent message's row: a time line after a pause, and the space after the message.
             val heldTimeLine = heldShown?.heldAt?.takeIf { at ->
@@ -862,7 +869,7 @@ fun ChatArea(
                 }
             }
             if (!orbitLook && isLoading && !hasNewerDisplayHistory && activeRunStartedAt != null) {
-                LiveResponseTimer(activeRunStartedAt)
+                Box(Modifier.padding(start = if (devView) 16.dp else 0.dp)) { LiveResponseTimer(activeRunStartedAt) }
             }
         },
     )
@@ -876,6 +883,10 @@ private fun MessageItem(
     message: ChatMessage,
     /** Developer view of an Orbit chat: text the model reads before this message, shown above it. */
     devMark: String? = null,
+    /** Developer view: the row above is a subagent's message, so this reply still needs its own top. */
+    devAfterMail: Boolean = false,
+    /** Developer view: a later part of a reply sent as several messages; the first part has the top. */
+    devLaterPart: Boolean = false,
     /** Developer view: where this reply's turn ends when the reply has no end time (see MessageInfoDialog). */
     turnEnd: Long? = null,
     showAssistantHeader: Boolean,
@@ -962,12 +973,18 @@ private fun MessageItem(
     val forkOrbitMessage = com.ai.assistance.operit.ui.features.orbit.LocalOrbitForkMessage.current
     // Developer view of an Orbit chat: label the rows the Orbit chat would hide.
     val showHiddenRows = LocalShowHiddenChatRows.current
-    // There, a turn the app started (a background task's prompt) shows as the app's, not as typed by the user.
-    val sentByApp = showHiddenRows && message.sender == "user" && message.displayMode == ChatMessageDisplayMode.TOOL_DELIVERED
+    // There, what the app sent (a background task's prompt, a notice the chat hides) shows as the app's,
+    // not as typed by the user.
+    val sentByApp = showHiddenRows && message.sender == "user" &&
+        (message.displayMode == ChatMessageDisplayMode.TOOL_DELIVERED || isHiddenUserMessage)
     val quietOrbitReply = showHiddenRows && message.sender == "ai" && message.contentStream == null &&
         !message.displayMode.isCollaborationEvent &&
         com.ai.assistance.operit.ui.common.markdown.LocalTranscriptMarkdownSlice.current?.first != false &&
         OrbitSpeech.of(message.content).isBlank()
+    // Developer view: a reply's first part starts with who wrote it, in the fold's header row when it has one.
+    val devReplyHeader = showHiddenRows && message.sender == "ai" && !message.displayMode.isCollaborationEvent &&
+        showAssistantHeader && !devLaterPart && (LocalTranscriptCardEnds.current.first || devAfterMail) &&
+        LocalResponseMessageSection.current != ResponseMessageSection.BODY
     var showEmojiPicker by remember { mutableStateOf(false) }
     // The bubble the long-press menu is for: a card inside the reply, or null for the message itself.
     var menuPiece by remember { mutableStateOf<OrbitPiece?>(null) }
@@ -1288,7 +1305,7 @@ private fun MessageItem(
                 onClick = {
                     if (isMultiSelectMode && isActionable) {
                         onToggleSelection?.invoke()
-                    } else if (!isMultiSelectMode && enableDialogs && isHiddenUserMessage) {
+                    } else if (!isMultiSelectMode && enableDialogs && isHiddenUserMessage && !sentByApp) {
                         showHiddenUserMessageDialog = true
                     }
                 },
@@ -1322,28 +1339,28 @@ private fun MessageItem(
                 Modifier.clearAndSetSemantics {}
             } else Modifier
         ) {
-            if (quietOrbitReply) {
-                OrbitHiddenInChatBadge(Modifier.padding(start = 12.dp, top = 4.dp, bottom = 2.dp))
-            }
-            devMark?.let { mark ->
-                OrbitDevMark(
-                    mark,
-                    Modifier.fillMaxWidth()
-                        .wrapContentWidth(if (message.sender == "user" && !sentByApp) Alignment.End else Alignment.Start)
-                        .padding(horizontal = 12.dp, vertical = 2.dp),
+            // The fold's header row already has the labels of the message it stands for.
+            devMark?.takeUnless { LocalTranscriptCardEnds.current.headed }
+                ?.let { OrbitDevMark(it, Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) }
+            // A part without a top of its own gets a label when the chat hides it.
+            if (devReplyHeader) {
+                com.ai.assistance.operit.ui.features.orbit.OrbitReplyHeader(
+                    message, hidden = if (quietOrbitReply) stringResource(R.string.orbit_dev_hidden_badge) else null,
+                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 )
+            } else if (quietOrbitReply && !LocalTranscriptCardEnds.current.headed) {
+                OrbitDevMark(stringResource(R.string.orbit_dev_hidden_badge),
+                    Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
             }
-            if (showHiddenRows && isHiddenUserMessage) {
-                OrbitHiddenUserRow(message.content)
-            } else if (sentByApp) {
+            if (sentByApp) {
                 com.ai.assistance.operit.ui.features.orbit.OrbitSaidCards(
-                    message, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), original = true, selectable = false,
+                    message, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), original = true, selectable = false,
                 )
             } else when (chatStyle) {
                 ChatStyle.CURSOR -> {
                     CursorStyleChatMessage(
                         message = message,
-                        showAssistantHeader = showAssistantHeader,
+                        showAssistantHeader = showAssistantHeader && !showHiddenRows,
                         userMessageColor = userMessageColor,
                         userMessageLiquidGlassEnabled = cursorUserBubbleLiquidGlass,
                         userMessageWaterGlassEnabled = cursorUserBubbleWaterGlass,

@@ -976,7 +976,8 @@ internal fun VirtualTranscript(
                         LocalTranscriptRuns provides runSnapshot,
                         LocalTranscriptCardEnds provides
                             TranscriptCardEnds(row.cardFirst, row.cardLast,
-                                splitStatsSources[row.messageIndex]?.let(messages::getOrNull)),
+                                splitStatsSources[row.messageIndex]?.let(messages::getOrNull),
+                                headed = row.section == ResponseMessageSection.BODY && row.group?.headerIndex == row.messageIndex),
                         LocalBubbleAiRenderSettings provides bubbleSettings,
                         LocalTranscriptTextMeasurer provides toolLabelTextMeasurer,
                     ) {
@@ -987,9 +988,12 @@ internal fun VirtualTranscript(
                         } else if (row.messageIndex >= 0) renderMessage(row.messageIndex)
                     }
                     if (row.section == ResponseMessageSection.HEADER && row.group != null) {
-                        ResponseActivityHeader(row.group.durationMs, process.isExpanded(row.group.key), textColor) {
-                            onFollowingChange?.invoke(false)
-                            process.toggle(row.group.key)
+                        // In line with the developer view's messages, which bring their own edge.
+                        Box(Modifier.padding(horizontal = if (devView) 16.dp else 0.dp)) {
+                            ResponseActivityHeader(row.group.durationMs, process.isExpanded(row.group.key), textColor) {
+                                onFollowingChange?.invoke(false)
+                                process.toggle(row.group.key)
+                            }
                         }
                     }
                     // Only the end of a reply leaves space outside its background. Orbit's bubbles sit

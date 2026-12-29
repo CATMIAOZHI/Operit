@@ -478,16 +478,33 @@ private fun ProcessMessages(
                     }
                 }
                 // A restored chat can hold two rows with one time; the position keeps keys unique.
-                itemsIndexed(messages, key = { index, message -> "${message.timestamp}:$index" }) { _, message ->
+                itemsIndexed(messages, key = { index, message -> "${message.timestamp}:$index" }) { index, message ->
                     if (message.sender == "user") {
                         // Developers can also open the text exactly as the model got it.
                         OrbitSaidCards(message, Modifier.padding(horizontal = 4.dp), assigned = assigned, original = developer)
                     } else {
-                        // Developers see which of Orbit's rows the chat does not show, and why.
+                        // Developers see who wrote each reply, when and with which model, and which rows the
+                        // chat does not show, and why.
                         Column {
-                            if (developer && message.displayMode != com.ai.assistance.operit.data.model.ChatMessageDisplayMode.NORMAL) {
+                            if (developer && message.sender == "ai") {
+                                val hidden = when {
+                                    message.displayMode != com.ai.assistance.operit.data.model.ChatMessageDisplayMode.NORMAL ->
+                                        orbitHiddenLabel(message.displayMode)
+                                    // Ended without a word for the user.
+                                    message.completedAt > 0 && com.ai.assistance.operit.ui.features.chat.components.OrbitSpeech.of(message.content).isBlank() ->
+                                        stringResource(R.string.orbit_dev_hidden_badge)
+                                    else -> null
+                                }
+                                // A later step or part of a reply goes on under the top its first one drew.
+                                val goesOn = com.ai.assistance.operit.ui.features.chat.components.isAssistantContinuation(messages, index) ||
+                                    index > 0 && com.ai.assistance.operit.services.core.OrbitMessageBreaks.isPartOf(message, messages[index - 1])
                                 // Lined up with the message text, which is inset 16dp.
-                                OrbitHiddenBadge(message.displayMode, Modifier.padding(start = 16.dp, bottom = 4.dp))
+                                if (!goesOn) {
+                                    OrbitReplyHeader(message, hidden, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp))
+                                } else if (hidden != null) {
+                                    com.ai.assistance.operit.ui.features.chat.components.OrbitDevMark(
+                                        hidden, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp))
+                                }
                             }
                             CompositionLocalProvider(
                                 com.ai.assistance.operit.ui.common.dynamicui.LocalDynamicUiOwner provides

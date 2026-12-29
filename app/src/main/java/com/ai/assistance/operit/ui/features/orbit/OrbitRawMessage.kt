@@ -2,11 +2,8 @@ package com.ai.assistance.operit.ui.features.orbit
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -64,20 +61,12 @@ internal fun OrbitFoldableText(
 
 /** "Hidden in chat · kind" for a developer looking at a row the chat does not show. */
 @Composable
-internal fun OrbitHiddenBadge(mode: ChatMessageDisplayMode, modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(50), color = colors.tertiary, modifier = modifier) {
-        Text(
-            stringResource(R.string.orbit_dev_raw_hidden, stringResource(when (mode) {
-                ChatMessageDisplayMode.HIDDEN_PLACEHOLDER -> R.string.orbit_dev_mode_placeholder
-                ChatMessageDisplayMode.ASSISTANT_INTERMEDIATE -> R.string.orbit_dev_mode_intermediate
-                ChatMessageDisplayMode.TOOL_DELIVERED -> R.string.orbit_dev_mode_delivered
-                ChatMessageDisplayMode.COLLABORATION_EVENT,
-                ChatMessageDisplayMode.COLLABORATION_TASK -> R.string.orbit_dev_mode_subagent
-                else -> R.string.orbit_dev_mode_other
-            })),
-            style = MaterialTheme.typography.labelSmall, color = colors.onTertiary,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-        )
-    }
-}
+internal fun orbitHiddenLabel(mode: ChatMessageDisplayMode): String =
+    stringResource(R.string.orbit_dev_raw_hidden, stringResource(when (mode) {
+        ChatMessageDisplayMode.HIDDEN_PLACEHOLDER -> R.string.orbit_dev_mode_placeholder
+        ChatMessageDisplayMode.ASSISTANT_INTERMEDIATE -> R.string.orbit_dev_mode_intermediate
+        ChatMessageDisplayMode.TOOL_DELIVERED -> R.string.orbit_dev_mode_delivered
+        ChatMessageDisplayMode.COLLABORATION_EVENT,
+        ChatMessageDisplayMode.COLLABORATION_TASK -> R.string.orbit_dev_mode_subagent
+        else -> R.string.orbit_dev_mode_other
+    }))

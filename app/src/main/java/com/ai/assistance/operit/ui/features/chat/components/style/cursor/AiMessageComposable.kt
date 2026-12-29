@@ -68,20 +68,22 @@ fun AiMessageComposable(
     val context = LocalContext.current
     val preferencesManager = remember { UserPreferencesManager.getInstance(context) }
     val displayPreferencesManager = remember { DisplayPreferencesManager.getInstance(context) }
-    val showThinkingProcess by preferencesManager.showThinkingProcess.collectAsState(initial = true)
-    val showStatusTags by preferencesManager.showStatusTags.collectAsState(initial = true)
+    // The transcript reads the display settings once for all its rows; anywhere else a message reads its own.
+    val shared = com.ai.assistance.operit.ui.features.chat.components.style.bubble.LocalBubbleAiRenderSettings.current
+    val showThinkingProcess = shared?.layout?.thinking ?: preferencesManager.showThinkingProcess.collectAsState(initial = true).value
+    val showStatusTags = shared?.layout?.status ?: preferencesManager.showStatusTags.collectAsState(initial = true).value
     val effectiveShowThinkingProcess = forceShowThinkingProcess || showThinkingProcess ||
         com.ai.assistance.operit.ui.features.chat.components.LocalShowHiddenChatRows.current
     
     val orbitLook = com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatLook.current
-    val showModelProviderPref by preferencesManager.showModelProvider.collectAsState(initial = true)
-    val showModelNamePref by preferencesManager.showModelName.collectAsState(initial = true)
-    val showRoleNamePref by preferencesManager.showRoleName.collectAsState(initial = true)
+    val showModelProviderPref = shared?.identity?.provider ?: preferencesManager.showModelProvider.collectAsState(initial = true).value
+    val showModelNamePref = shared?.identity?.model ?: preferencesManager.showModelName.collectAsState(initial = true).value
+    val showRoleNamePref = shared?.identity?.role ?: preferencesManager.showRoleName.collectAsState(initial = true).value
     val showModelProvider = showModelProviderPref && !orbitLook
     val showModelName = showModelNamePref && !orbitLook
     val showRoleName = showRoleNamePref && !orbitLook
-    val collapseCompletedProcess by displayPreferencesManager.collapseCompletedProcess.collectAsState(initial = true)
-    val toolCollapseMode by displayPreferencesManager.toolCollapseMode.collectAsState(initial = ToolCollapseMode.FULL)
+    val collapseCompletedProcess = shared?.collapse ?: displayPreferencesManager.collapseCompletedProcess.collectAsState(initial = true).value
+    val toolCollapseMode = shared?.toolMode ?: displayPreferencesManager.toolCollapseMode.collectAsState(initial = ToolCollapseMode.FULL).value
 
     // 链接预览弹窗状态
     var showLinkDialog by remember { mutableStateOf(false) }

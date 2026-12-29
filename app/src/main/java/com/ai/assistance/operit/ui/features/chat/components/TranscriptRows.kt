@@ -13,6 +13,8 @@ internal data class TranscriptCardEnds(
     val first: Boolean,
     val last: Boolean,
     val statsSource: ChatMessage? = null,
+    /** This row's message already has its top in the fold's header row above. */
+    val headed: Boolean = false,
 )
 
 internal val LocalTranscriptCardEnds = compositionLocalOf { TranscriptCardEnds(true, true) }

@@ -1611,9 +1611,10 @@ private fun OrbitChatPage(
                                 (shown in orbit.talkChatIds || shown.startsWith("orbit-task-"))
                         }?.let {
                             val orbitNow = rememberUpdatedState(orbit)
+                            val videoNow = rememberUpdatedState(rememberOrbitVideoAvatar(orbit.id, orbit.avatarVideoId))
                             remember(orbit.name) {
                                 com.ai.assistance.operit.ui.features.chat.components.OrbitOwnAvatar(orbit.name.trim()) {
-                                    OrbitAvatar(orbitNow.value, 32, petVisible = false)
+                                    OrbitAvatar(orbitNow.value, 32, petVisible = false, videoSet = videoNow.value)
                                 }
                             }
                         },
@@ -2477,6 +2478,9 @@ internal fun OrbitAvatar(
     petVisible: Boolean = true,
     /** The width of the edge around the picture. */
     ring: androidx.compose.ui.unit.Dp = 2.dp,
+    /** Its video avatar; a caller drawing the same picture many times reads it once for all of them. */
+    videoSet: com.ai.assistance.operit.features.orbit.OrbitVideoAvatar.AvatarSet? =
+        orbit?.let { rememberOrbitVideoAvatar(it.id, it.avatarVideoId) },
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -2505,7 +2509,6 @@ internal fun OrbitAvatar(
     var lastPetActivity by remember(orbit?.id, petId) { mutableStateOf(com.ai.assistance.operit.pet.PetActivity.IDLE) }
     val petActivity = if (animatePet && petVisible) LocalOrbitActivity.current.value.pet else lastPetActivity
     androidx.compose.runtime.SideEffect { if (petVisible) lastPetActivity = petActivity }
-    val videoSet = orbit?.let { rememberOrbitVideoAvatar(it.id, it.avatarVideoId) }
     val live2dId = orbit?.avatarLive2dId
     val live2dUsable = live2dId != null && rememberLive2DUsable()
     // A see-through video avatar shows whole, like a pet; a plain video fills the circle like a photo.
