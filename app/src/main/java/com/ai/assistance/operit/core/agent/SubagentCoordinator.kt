@@ -349,7 +349,10 @@ class SubagentCoordinator private constructor(context: Context) {
             withTimeout(DELETION_CANCELLATION_TIMEOUT_MS) {
                 jobs.joinAll()
             }
-            runs.forEach { run -> EnhancedAIService.releaseChatInstance(run.childChatId) }
+            runs.forEach { run ->
+                EnhancedAIService.releaseChatInstance(run.childChatId)
+                chatCore.getApiConfigDelegate().setSubagentFallback(run.childChatId, null)
+            }
             return delete()
         } finally {
             withContext(NonCancellable) {
@@ -564,6 +567,7 @@ class SubagentCoordinator private constructor(context: Context) {
             val initialTaskPrompt = SubagentPromptBuilder.buildTaskPrompt(request.prompt)
             val userMessageCountBeforeAttempt =
                 chatCore.getChatHistoryDelegate().countUserMessages(childChatId)
+            chatCore.getApiConfigDelegate().setSubagentFallback(childChatId, null)
             val outcome =
                 try {
                     executeTurn(
@@ -608,6 +612,8 @@ class SubagentCoordinator private constructor(context: Context) {
                     val taskPersisted =
                         chatCore.getChatHistoryDelegate().countUserMessages(childChatId) >
                             userMessageCountBeforeAttempt
+                    chatCore.getApiConfigDelegate().setSubagentFallback(childChatId,
+                        parentModelConfigId to (request.parentModelIndex ?: 0))
                     executeTurn(
                         message =
                             SubagentModelFallbackPolicy.buildFallbackMessage(

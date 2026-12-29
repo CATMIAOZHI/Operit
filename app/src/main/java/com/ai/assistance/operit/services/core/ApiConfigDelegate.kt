@@ -29,8 +29,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -294,13 +296,16 @@ class ApiConfigDelegate(
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val conversationPolicy = contextChatId.flatMapLatest { chatId ->
-        // The policy and whether the chat is an Orbit's; an Orbit's rules apply after any fallback.
         if (chatId == null) contextPreferences.defaults.map { (it as ChatContextPolicy?) to false }
-        else contextPreferences.observe(chatId).map { it?.let(ChatContextPolicy::decode) }
+        else policyOf(chatId)
+    }
+
+    /** The policy and whether the chat is an Orbit's; an Orbit's rules apply after any fallback. */
+    private fun policyOf(chatId: String): kotlinx.coroutines.flow.Flow<Pair<ChatContextPolicy?, Boolean>> =
+        contextPreferences.observe(chatId).map { it?.let(ChatContextPolicy::decode) }
             .combine(orbitSettings.map { it.ownerForChat(chatId) != null }.distinctUntilChanged()) { policy, orbit ->
                 policy to orbit
             }
-    }
 
     private val orbitSettings get() =
         com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(context).settingsFlow
@@ -315,13 +320,45 @@ class ApiConfigDelegate(
             com.ai.assistance.operit.features.orbit.OrbitContextSettings.fixed(policy)
         else policy
 
-    val effectiveResolvedContext = combine(effectiveChatConfig, conversationPolicy, effectiveChatConfigTarget) { config, (policy, orbit), target ->
-        val base = policy ?: ChatContextPolicy.fromLegacy(config)
+    val effectiveResolvedContext = combine(effectiveChatConfig, conversationPolicy, effectiveChatConfigTarget) { config, policy, target ->
         val model = target.takeIf { it.isResolved && it.configId == config.id }
             ?.let { selectedModel(config, it.modelIndex) }
-        resolveChatContext(if (orbit) com.ai.assistance.operit.features.orbit.OrbitContextSettings.fixed(base) else base, config, model)
+        resolve(policy, config, model)
     }.stateIn(configScope, kotlinx.coroutines.flow.SharingStarted.Eagerly,
         resolveChatContext(ChatContextPolicy(), ModelConfigData(id = "", name = "")))
+
+    private fun resolve(policyOf: Pair<ChatContextPolicy?, Boolean>, config: ModelConfigData, model: String?) =
+        policyOf.let { (policy, orbit) ->
+            val base = policy ?: ChatContextPolicy.fromLegacy(config)
+            resolveChatContext(if (orbit) com.ai.assistance.operit.features.orbit.OrbitContextSettings.fixed(base) else base,
+                config, model)
+        }
+
+    /** The model a subagent's turn went to instead of its own, which could not be used. */
+    private val fallbackModels = MutableStateFlow<Map<String, Pair<String, Int>>>(emptyMap())
+
+    /** [model]: configuration and index; null when the turn goes to the subagent's own again. */
+    fun setSubagentFallback(chatId: String, model: Pair<String, Int>?) =
+        fallbackModels.update { if (model != null) it + (chatId to model) else if (chatId in it) it - chatId else it }
+
+    /**
+     * What the turns of [chatId], the open chat, are held to. A subagent's go to its own model, not
+     * to the one its Orbit uses. Null while that model's configuration is gone.
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun observeTurnContext(chatId: String): kotlinx.coroutines.flow.Flow<com.ai.assistance.operit.data.model.ResolvedChatContext?> =
+        com.ai.assistance.operit.data.repository.SubagentRunRepository.getInstance(context).observeByChildChatId(chatId)
+            .map { run -> run?.modelConfigIdSnapshot?.takeIf { it.isNotBlank() }?.let { it to (run.modelIndexSnapshot ?: 0) } }
+            .combine(fallbackModels) { own, fallbacks -> fallbacks[chatId] ?: own }
+            .distinctUntilChanged()
+            .flatMapLatest { own ->
+                if (own == null) effectiveResolvedContext
+                else combine(policyOf(chatId), modelConfigManager.observeStoredConfig(own.first)) { policy, config ->
+                    config?.let { resolve(policy, it, selectedModel(it, own.second)) }
+                }
+            }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.IO)
 
     private fun selectedModel(config: ModelConfigData, index: Int?): String? = index?.let {
         com.ai.assistance.operit.data.model.getModelByIndex(
