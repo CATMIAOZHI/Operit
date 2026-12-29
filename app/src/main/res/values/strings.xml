@@ -3896,6 +3896,13 @@
     <string name="workspace_status">工作区状态</string>
     <string name="workspace">工作区</string>
     <string name="history_dialog_summary">历史对话摘要</string>
+    <string name="summary_until">概括到 %1$s 为止的对话</string>
+    <string name="summary_attached">后面附给 AI 看的</string>
+    <string name="summary_attached_review">对话回顾</string>
+    <string name="summary_attached_packages">工具说明</string>
+    <string name="summary_attached_notes">给 AI 的提醒</string>
+    <string name="summary_chars">%1$s 字</string>
+    <string name="summary_empty">这条摘要没有内容</string>
     <string name="confirm_delete_summary">确认删除摘要</string>
     <string name="confirm_delete_summary_message">你确定要删除这条摘要吗？此操作无法撤销。</string>
     <string name="tool_execution_result">工具执行结果</string>
