@@ -37,6 +37,8 @@ class TokenStatisticsDelegate(
 
     // --- Internal State ---
     private var lastCurrentWindowSize = 0L
+    /** So that a chat being opened never puts an older size over one its turn has just measured. */
+    private val windowLock = Any()
     private var tokenCollectorJob: Job? = null
 
     private val tokenCollectorJobsByChatKey = ConcurrentHashMap<String, Job>()
@@ -92,11 +94,13 @@ class TokenStatisticsDelegate(
         }
         val safeWindowSize = windowSize.toLong().coerceAtLeast(0L)
 
-        lastWindowSizeByChatKey[key] = safeWindowSize
+        synchronized(windowLock) {
+            lastWindowSizeByChatKey[key] = safeWindowSize
 
-        if (isActiveKey(key)) {
-            _currentWindowSize.value = safeWindowSize
-            lastCurrentWindowSize = safeWindowSize
+            if (isActiveKey(key)) {
+                _currentWindowSize.value = safeWindowSize
+                lastCurrentWindowSize = safeWindowSize
+            }
         }
     }
 
@@ -249,6 +253,15 @@ class TokenStatisticsDelegate(
     fun setTokenCounts(inputTokens: Long, outputTokens: Long, windowSize: Long) {
         setTokenCounts(activeChatId, inputTokens, outputTokens, windowSize)
     }
+
+    /**
+     * What was saved of [chatId], which is being opened. [savedWindow] is from the last turn that
+     * ended; a turn still [running] there has measured its own.
+     */
+    fun loadTokenCounts(chatId: String, inputTokens: Int, outputTokens: Int, savedWindow: Int, running: EnhancedAIService?) =
+        synchronized(windowLock) {
+            setTokenCounts(chatId, inputTokens, outputTokens, running?.requestWindowEstimateFlow?.value ?: savedWindow)
+        }
 
     /** 获取当前累计token计数 */
     fun getCumulativeTokenCounts(chatId: String? = activeChatId): Pair<Long, Long> {

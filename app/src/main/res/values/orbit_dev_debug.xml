@@ -84,8 +84,10 @@
     <string name="orbit_dev_tool_changes">改动：%1$s</string>
 
     <string name="orbit_dev_context">上下文用了 %1$d%%</string>
+    <string name="orbit_dev_context_to_compact">已用到自动压缩线的 %1$d%%</string>
+    <string name="orbit_dev_context_now">上下文现在约 %1$s</string>
     <string name="orbit_dev_context_unknown">上下文还没有统计</string>
     <string name="orbit_dev_context_used">现在约 %1$s，最多 %2$s</string>
-    <string name="orbit_dev_context_compact">到约 %1$s 会自动压缩（圆圈上的小点）</string>
+    <string name="orbit_dev_context_compact">现在约 %1$s，到 %2$s 会自动压缩</string>
     <string name="orbit_dev_context_unknown_hint">发过一次消息后，这里会显示用了多少。</string>
 </resources>
