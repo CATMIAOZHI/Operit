@@ -72,17 +72,6 @@ object ContextCompaction {
 
     fun heldTailLimit(ceiling: Int): Int = (ceiling * HELD_TAIL_SHARE).toInt().coerceAtLeast(0)
 
-    /** Whether [history] still starts with [covered] and has at most [tailLimit] tokens after it. */
-    fun coversStart(covered: List<PromptTurn>, history: List<PromptTurn>, tailLimit: Int): Boolean {
-        if (covered.size > history.size || history.subList(0, covered.size) != covered) return false
-        var tail = 0L
-        for (index in covered.size until history.size) {
-            tail += estimateTokens(history[index].content)
-            if (tail > tailLimit) return false
-        }
-        return true
-    }
-
     /**
      * Where the saved rows a held summary leaves word for word ([kept]) start in a request
      * [history]: between the system turns at its start ([leading]) and the turn's own part

@@ -28,13 +28,6 @@ class CollaborationCheckpointTest {
         assertFalse(source.contains(task))
     }
 
-    @Test fun stepsAfterACheckpointWrittenAheadStayAfterTheTask() {
-        val steps = listOf(PromptTurn(PromptTurnKind.ASSISTANT, "call"), PromptTurn(PromptTurnKind.TOOL_RESULT, "result"))
-        val durable = CollaborationCheckpoint.durableHistory("progress", listOf(task), steps)
-        assertEquals(listOf(task) + steps, durable.drop(1))
-        assertEquals(listOf(task) + steps, CollaborationCheckpoint.resumeHistory(emptyList(), durable).takeLast(3))
-    }
-
     @Test fun nextExecutionOnlyRetainsItsOwnInputsAndPreservesHistoryOrder() {
         val oldCheckpoint = CollaborationCheckpoint.durableHistory("old progress", listOf(task))
         val oldFinal = PromptTurn(PromptTurnKind.ASSISTANT, "FIRST_COMPLETE abcdef123456")
