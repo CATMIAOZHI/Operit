@@ -553,6 +553,11 @@
                 android:value="Keeps the user-requested assistant runtime alive for external HTTP control when no standard foreground service type fully describes that mode." />
         </service>
         
+        <service
+            android:name=".data.updates.AppUpdateService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <!-- 添加广播接收器配置 -->
         <receiver
             android:name=".core.tools.javascript.ScriptExecutionReceiver"

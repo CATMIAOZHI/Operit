@@ -40,8 +40,7 @@ object PatchUpdateInstaller {
         DOWNLOADING_META,
         DOWNLOADING_PATCH,
         APPLYING_PATCH,
-        VERIFYING_APK,
-        READY_TO_INSTALL
+        VERIFYING_APK
     }
 
     data class MirrorProbeSummary(
@@ -331,8 +330,8 @@ object PatchUpdateInstaller {
         cleanupPatchWorkDir(workDir, outApk)
         onEvent(
             ProgressEvent.StageChanged(
-                Stage.READY_TO_INSTALL,
-                context.getString(R.string.full_update_ready_to_install)
+                Stage.VERIFYING_APK,
+                context.getString(R.string.update_checking_apk)
             )
         )
         return outApk
@@ -544,13 +543,15 @@ object PatchUpdateInstaller {
     }
 
 
+    /** Deletes what was downloaded or put together. */
+    fun clear(context: Context) {
+        runCatching { File(context.cacheDir, WORK_DIR_NAME).deleteRecursively() }
+    }
+
     private fun prepareCleanWorkDir(context: Context): File {
         // One folder per attempt: a cancelled attempt that is still unwinding deletes only its own.
-        val baseDir = File(context.cacheDir, WORK_DIR_NAME)
-        if (baseDir.exists()) {
-            runCatching { baseDir.deleteRecursively() }
-        }
-        val workDir = File(baseDir, "attempt_${System.nanoTime()}")
+        clear(context)
+        val workDir = File(File(context.cacheDir, WORK_DIR_NAME), "attempt_${System.nanoTime()}")
         workDir.mkdirs()
         return workDir
     }

@@ -1,8 +1,6 @@
 package com.ai.assistance.operit.ui.features.about.screens
 
-import android.content.Context
 import android.content.Intent
-import android.widget.Toast
 import android.net.Uri
 import android.text.Html
 import android.text.method.LinkMovementMethod
@@ -39,29 +37,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.config.DistributionConfig
-import com.ai.assistance.operit.data.updates.FullUpdateInstaller
+import com.ai.assistance.operit.data.updates.AppUpdateDownload
+import com.ai.assistance.operit.data.updates.AppUpdateNotification
 import com.ai.assistance.operit.data.updates.UpdateManager
 import com.ai.assistance.operit.data.updates.UpdateStatus
 import com.ai.assistance.operit.data.preferences.UserPreferencesManager
 import com.ai.assistance.operit.data.updates.PatchUpdateInstaller
-import com.ai.assistance.operit.data.updates.UpdateNet
-import com.ai.assistance.operit.core.application.ActivityLifecycleManager
-import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
+import com.ai.assistance.operit.data.updates.fullApk
+import com.ai.assistance.operit.data.updates.hasApk
+import com.ai.assistance.operit.data.updates.version
 import com.ai.assistance.operit.util.GithubReleaseUtil
-import com.ai.assistance.operit.util.AppLogger
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import com.ai.assistance.operit.ui.components.CustomScaffold
-import com.ai.assistance.operit.ui.features.orbit.OrbitDialogAction
 import com.ai.assistance.operit.ui.features.orbit.LocalOrbitPageActive
 import com.ai.assistance.operit.ui.main.components.LocalIsCurrentScreen
 import com.ai.assistance.operit.ui.features.settings.components.LocalSettingsDialogStyle
 import com.ai.assistance.operit.ui.features.settings.components.SettingsAlertDialog
+import com.ai.assistance.operit.ui.features.settings.components.SettingsDialogActions
 import com.ai.assistance.operit.ui.features.settings.components.SettingsDialogButton
 import com.ai.assistance.operit.ui.features.settings.components.SettingsDialogStyle
 import com.ai.assistance.operit.ui.features.settings.components.SettingsDialogSurface
@@ -69,57 +62,8 @@ import com.ai.assistance.operit.ui.features.settings.components.SettingsDialogTe
 import com.ai.assistance.operit.ui.features.settings.components.SettingsDialogWindow
 import com.ai.assistance.operit.ui.features.settings.components.SettingsDialogs
 import com.ai.assistance.operit.ui.features.settings.components.settingsCardColor
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.withContext
-import java.io.IOException
-import java.io.InterruptedIOException
 import java.util.Locale
-
-private enum class PatchUpdatePhase {
-    SELECTING_MIRROR,
-    DOWNLOADING_META,
-    DOWNLOADING_PATCH,
-    APPLYING_PATCH,
-    VERIFYING_APK,
-    READY_TO_INSTALL,
-    ERROR
-}
-
-private data class PatchUpdateDialogState(
-    val phase: PatchUpdatePhase,
-    val message: String,
-    val progressPercent: Int? = null,
-    val readBytes: Long = 0L,
-    val totalBytes: Long? = null,
-    /** Null while nothing comes. */
-    val speedBytesPerSec: Long? = 0L,
-    val mirrorResults: Map<String, PatchUpdateInstaller.MirrorProbeSummary> = emptyMap(),
-    val mirrorCompleted: Int = 0,
-    val mirrorTotal: Int = 0,
-    val chainScanCompleted: Int = 0,
-    val chainScanTotal: Int = 0,
-    val selectedMirror: String? = null,
-    val errorMessage: String? = null
-)
-
-private enum class FullUpdatePhase {
-    SELECTING_SOURCE,
-    DOWNLOADING_APK,
-    READY_TO_INSTALL,
-    ERROR
-}
-
-private data class FullUpdateDialogState(
-    val phase: FullUpdatePhase,
-    val message: String,
-    val progressPercent: Int? = null,
-    val readBytes: Long = 0L,
-    val totalBytes: Long? = null,
-    /** Null while nothing comes. */
-    val speedBytesPerSec: Long? = 0L,
-)
-
 
 @Composable
 fun HtmlText(
@@ -148,139 +92,6 @@ fun HtmlText(
                 }
         }
     )
-}
-
-private fun mapPatchStage(stage: PatchUpdateInstaller.Stage): PatchUpdatePhase {
-    return when (stage) {
-        PatchUpdateInstaller.Stage.SELECTING_MIRROR -> PatchUpdatePhase.SELECTING_MIRROR
-        PatchUpdateInstaller.Stage.DOWNLOADING_META -> PatchUpdatePhase.DOWNLOADING_META
-        PatchUpdateInstaller.Stage.DOWNLOADING_PATCH -> PatchUpdatePhase.DOWNLOADING_PATCH
-        PatchUpdateInstaller.Stage.APPLYING_PATCH -> PatchUpdatePhase.APPLYING_PATCH
-        PatchUpdateInstaller.Stage.VERIFYING_APK -> PatchUpdatePhase.VERIFYING_APK
-        PatchUpdateInstaller.Stage.READY_TO_INSTALL -> PatchUpdatePhase.READY_TO_INSTALL
-    }
-}
-
-private fun reducePatchUpdateState(
-    context: Context,
-    previous: PatchUpdateDialogState?,
-    event: PatchUpdateInstaller.ProgressEvent
-): PatchUpdateDialogState {
-    val base =
-        previous
-            ?: PatchUpdateDialogState(
-                phase = PatchUpdatePhase.SELECTING_MIRROR,
-                message = "",
-                mirrorTotal = 0
-            )
-
-    return when (event) {
-        is PatchUpdateInstaller.ProgressEvent.StageChanged -> {
-            base.copy(
-                phase = mapPatchStage(event.stage),
-                message = event.message,
-                progressPercent = null,
-                readBytes = 0L,
-                totalBytes = null,
-                speedBytesPerSec = 0L,
-                chainScanCompleted = 0,
-                chainScanTotal = 0
-            )
-        }
-        is PatchUpdateInstaller.ProgressEvent.MirrorProbeStarted -> {
-            base.copy(
-                phase = PatchUpdatePhase.SELECTING_MIRROR,
-                message = context.getString(R.string.patch_update_testing_mirrors),
-                mirrorResults = emptyMap(),
-                mirrorCompleted = 0,
-                mirrorTotal = event.total
-            )
-        }
-        is PatchUpdateInstaller.ProgressEvent.MirrorProbeResult -> {
-            val updated = base.mirrorResults.toMutableMap()
-            updated[event.name] = event.summary
-            base.copy(
-                phase = PatchUpdatePhase.SELECTING_MIRROR,
-                mirrorResults = updated,
-                mirrorCompleted = event.completed,
-                mirrorTotal = event.total
-            )
-        }
-        is PatchUpdateInstaller.ProgressEvent.MirrorSelected -> {
-            base.copy(
-                selectedMirror = event.name,
-                message = context.getString(R.string.patch_update_selected_mirror, event.name)
-            )
-        }
-        is PatchUpdateInstaller.ProgressEvent.ChainScanProgress -> {
-            base.copy(
-                phase = PatchUpdatePhase.VERIFYING_APK,
-                chainScanCompleted = event.scanned,
-                chainScanTotal = event.total
-            )
-        }
-        is PatchUpdateInstaller.ProgressEvent.DownloadProgress -> {
-            val percent =
-                if (event.totalBytes != null && event.totalBytes > 0) {
-                    ((event.readBytes * 100) / event.totalBytes).toInt().coerceIn(0, 100)
-                } else {
-                    null
-                }
-            base.copy(
-                progressPercent = percent,
-                readBytes = event.readBytes,
-                totalBytes = event.totalBytes,
-                speedBytesPerSec = event.speedBytesPerSec
-            )
-        }
-    }
-}
-
-private fun mapFullUpdateStage(stage: FullUpdateInstaller.Stage): FullUpdatePhase {
-    return when (stage) {
-        FullUpdateInstaller.Stage.DOWNLOADING_APK -> FullUpdatePhase.DOWNLOADING_APK
-        FullUpdateInstaller.Stage.READY_TO_INSTALL -> FullUpdatePhase.READY_TO_INSTALL
-    }
-}
-
-private fun reduceFullUpdateState(
-    previous: FullUpdateDialogState?,
-    event: FullUpdateInstaller.ProgressEvent
-): FullUpdateDialogState {
-    val base =
-        previous
-            ?: FullUpdateDialogState(
-                phase = FullUpdatePhase.DOWNLOADING_APK,
-                message = ""
-            )
-
-    return when (event) {
-        is FullUpdateInstaller.ProgressEvent.StageChanged -> {
-            base.copy(
-                phase = mapFullUpdateStage(event.stage),
-                message = event.message,
-                progressPercent = null,
-                readBytes = 0L,
-                totalBytes = null,
-                speedBytesPerSec = 0L
-            )
-        }
-
-        is FullUpdateInstaller.ProgressEvent.DownloadProgress -> {
-            val percent =
-                if (event.totalBytes != null && event.totalBytes > 0) {
-                    ((event.readBytes * 100) / event.totalBytes).toInt().coerceIn(0, 100)
-                } else {
-                    null
-                }
-            base.copy(
-                progressPercent = percent,
-                readBytes = event.readBytes,
-                totalBytes = event.totalBytes,
-                speedBytesPerSec = event.speedBytesPerSec
-            )
-        }
-    }
 }
 
 private fun sortPatchMirrorNamesForDisplay(
@@ -471,20 +282,13 @@ private fun SettingsRow(
 fun AboutScreen(
     navigateToUpdateHistory: () -> Unit,
     dialogStyle: SettingsDialogStyle = SettingsDialogStyle.MATERIAL,
-    /** Opened to update: it downloads the new version at once and says so with [onUpdateStarted]. */
-    startUpdate: Boolean = false,
-    onUpdateStarted: () -> Unit = {},
 ) {
-    SettingsDialogs(dialogStyle) { AboutScreenContent(navigateToUpdateHistory, startUpdate, onUpdateStarted) }
+    SettingsDialogs(dialogStyle) { AboutScreenContent(navigateToUpdateHistory) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AboutScreenContent(
-    navigateToUpdateHistory: () -> Unit,
-    startUpdate: Boolean,
-    onUpdateStarted: () -> Unit,
-) {
+private fun AboutScreenContent(navigateToUpdateHistory: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val orbitStyle = LocalSettingsDialogStyle.current == SettingsDialogStyle.ORBIT
@@ -509,12 +313,8 @@ private fun AboutScreenContent(
 
     // 显示更新对话框
     var showUpdateDialog by remember { mutableStateOf(false) }
-    val patchUpdateStateFlow = remember { MutableStateFlow<PatchUpdateDialogState?>(null) }
-    val patchUpdateState by patchUpdateStateFlow.collectAsState()
-    var patchUpdateJob by remember { mutableStateOf<Job?>(null) }
-    val fullUpdateStateFlow = remember { MutableStateFlow<FullUpdateDialogState?>(null) }
-    val fullUpdateState by fullUpdateStateFlow.collectAsState()
-    var fullUpdateJob by remember { mutableStateOf<Job?>(null) }
+    // The window of the running download; closed, the download goes on.
+    var showProgress by remember { mutableStateOf(false) }
     var pendingFullUpdateMethod by remember { mutableStateOf<UpdateStatus.Available?>(null) }
     var pendingFullUpdate by remember { mutableStateOf<UpdateStatus.Available?>(null) }
     var pendingFullUpdateInApp by remember { mutableStateOf<UpdateStatus.Available?>(null) }
@@ -532,8 +332,6 @@ private fun AboutScreenContent(
     // 结果直接显示在那个框里，用户中途关掉框就不再弹回来（结果看列表行）。
     // 进页面时不再自动弹出上次的结果。
     var checkUpdateJob by remember { mutableStateOf<Job?>(null) }
-    // 这次检查是从聊天卡片的“立即更新”来的：失败后点“重试”，查到了也直接更新。
-    var updatesAfterCheck by remember { mutableStateOf(false) }
     // 这页不在最前面时（上面盖了别的页、正在离场）不再等结果，免得结果框弹到别的页上；
     // 检查本身由 UpdateManager 继续跑完，结果显示在列表行里。
     val inFront = LocalIsCurrentScreen.current && LocalOrbitPageActive.current
@@ -541,11 +339,11 @@ private fun AboutScreenContent(
         if (!inFront) {
             checkUpdateJob?.cancel()
             showUpdateDialog = false
+            showProgress = false
         }
     }
     fun checkForUpdates(fromDialog: Boolean = false) {
         if (checkUpdateJob?.isActive == true) return
-        updatesAfterCheck = false
         checkUpdateJob = scope.launch {
             updateManager.checkForUpdates(appVersion)
             if (!fromDialog) showUpdateDialog = true
@@ -563,143 +361,18 @@ private fun AboutScreenContent(
         showUpdateDialog = false
     }
 
-    fun startPatchUpdateWithMirror(
-        patchUrl: String,
-        metaUrl: String,
-        patchVersion: String,
-        /** The source to download from; null tries them out and takes the fastest. */
-        mirrorKey: String?,
-        /** Gets the same version as a whole APK when the patch cannot be applied; null when there is none. */
-        fallback: (() -> Unit)?,
-    ) {
-        if (patchUpdateJob?.isActive == true) return
+    /** [source]: where to download from, see [AppUpdateDownload.start]. */
+    fun startDownload(update: UpdateStatus, source: String) {
         showUpdateDialog = false
-
-        patchUpdateStateFlow.value =
-            PatchUpdateDialogState(
-                phase = if (mirrorKey == null) PatchUpdatePhase.SELECTING_MIRROR else PatchUpdatePhase.DOWNLOADING_META,
-                message = context.getString(
-                    if (mirrorKey == null) R.string.patch_update_prepare_testing_mirrors
-                    else R.string.patch_update_prepare_downloading, patchVersion),
-                mirrorTotal = 0
-            )
-
-        val before = patchUpdateJob
-        patchUpdateJob =
-            scope.launch {
-                // A cancelled update still ending must not touch this one's files or window.
-                before?.join()
-                ActivityLifecycleManager.forceKeepScreenOn(true)
-                val onEvent: (PatchUpdateInstaller.ProgressEvent) -> Unit = { event ->
-                    if (isActive) patchUpdateStateFlow.update { current ->
-                        current?.let { reducePatchUpdateState(context, it, event) }
-                    }
-                }
-                try {
-                    val apk =
-                        if (mirrorKey == null) {
-                            PatchUpdateInstaller.downloadAndPreparePatchUpdateWithProgress(
-                                context, patchUrl, metaUrl, onEvent)
-                        } else {
-                            PatchUpdateInstaller.downloadAndPreparePatchUpdateWithProgressUsingMirror(
-                                context, patchUrl, metaUrl, mirrorKey, onEvent)
-                        }
-
-                    patchUpdateStateFlow.update { current ->
-                        (current ?: PatchUpdateDialogState(
-                            phase = PatchUpdatePhase.READY_TO_INSTALL,
-                            message = context.getString(R.string.full_update_ready_to_install)
-                        )).copy(
-                            phase = PatchUpdatePhase.READY_TO_INSTALL,
-                            message = context.getString(R.string.full_update_ready_to_install)
-                        )
-                    }
-
-                    withContext(Dispatchers.Main) {
-                        PatchUpdateInstaller.installApk(context, apk)
-                    }
-                    patchUpdateStateFlow.value = null
-                } catch (e: CancellationException) {
-                    // Whoever cancelled it closed the window; by now it may be the next update's.
-                    throw e
-                } catch (e: Exception) {
-                    // Cancelled while it was failing: nothing more to show, nor to download instead.
-                    ensureActive()
-                    AppLogger.e("AboutScreen", "patch update failed", e)
-                    if (fallback != null) {
-                        patchUpdateStateFlow.value = null
-                        Toast.makeText(context, R.string.patch_update_fallback_full, Toast.LENGTH_SHORT).show()
-                        fallback()
-                    } else {
-                        patchUpdateStateFlow.value =
-                            PatchUpdateDialogState(
-                                phase = PatchUpdatePhase.ERROR,
-                                message = context.getString(R.string.patch_update_failed_simple),
-                                errorMessage = updateErrorText(context, e)
-                        )
-                    }
-                } finally {
-                    ActivityLifecycleManager.forceKeepScreenOn(false)
-                }
-            }
-    }
-
-    /** [sourceUrl]: where to download from; null tries the sources out and takes the fastest. */
-    fun startFullUpdateInApp(update: UpdateStatus.Available, sourceUrl: String?) {
-        if (fullUpdateJob?.isActive == true) return
-        showUpdateDialog = false
-
-        fullUpdateStateFlow.value =
-            FullUpdateDialogState(
-                phase = if (sourceUrl == null) FullUpdatePhase.SELECTING_SOURCE else FullUpdatePhase.DOWNLOADING_APK,
-                message = context.getString(
-                    if (sourceUrl == null) R.string.patch_update_prepare_testing_mirrors
-                    else R.string.full_update_preparing, update.newVersion)
-            )
-
-        val before = fullUpdateJob
-        fullUpdateJob =
-            scope.launch {
-                before?.join()
-                ActivityLifecycleManager.forceKeepScreenOn(true)
-                try {
-                    val apk =
-                        FullUpdateInstaller.downloadAndPrepareUpdate(
-                            context = context,
-                            apkUrl = sourceUrl ?: fastestUrl(update.downloadUrl),
-                            downloadMessage = context.getString(R.string.full_update_downloading),
-                            readyMessage = context.getString(R.string.full_update_ready_to_install)
-                        ) { event ->
-                            if (isActive) fullUpdateStateFlow.update { current ->
-                                current?.let { reduceFullUpdateState(it, event) }
-                            }
-                        }
-
-                    withContext(Dispatchers.Main) {
-                        PatchUpdateInstaller.installApk(context, apk)
-                    }
-                    fullUpdateStateFlow.value = null
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    ensureActive()
-                    AppLogger.e("AboutScreen", "full update failed", e)
-                    fullUpdateStateFlow.value =
-                        FullUpdateDialogState(
-                            phase = FullUpdatePhase.ERROR,
-                            message = context.getString(R.string.full_update_failed, updateErrorText(context, e))
-                        )
-                } finally {
-                    ActivityLifecycleManager.forceKeepScreenOn(false)
-                }
-            }
+        AppUpdateDownload.start(context, update, source)
+        showProgress = true
     }
 
     // 处理下载更新 - 自动测速并选择最快下载源
     fun handleDownload() {
         when (val status = updateStatus) {
             is UpdateStatus.Available -> {
-                if (status.downloadUrl.isNotEmpty() && status.downloadUrl.endsWith(".apk")) {
+                if (status.hasApk) {
                     showUpdateDialog = false
                     pendingFullUpdateMethod = status
                 } else {
@@ -720,65 +393,18 @@ private fun AboutScreenContent(
         }
     }
 
-    // 从聊天里的更新卡片点“立即更新”进来：不再一步步选，自动用最快的下载源；补丁用不了就下完整安装包。
-    fun updateNow(status: UpdateStatus) {
-        when {
-            status is UpdateStatus.PatchAvailable -> startPatchUpdateWithMirror(
-                patchUrl = status.patchUrl,
-                metaUrl = status.metaUrl,
-                patchVersion = status.newVersion,
-                mirrorKey = null,
-                fallback = status.fullApk()?.let { apk -> { startFullUpdateInApp(apk, sourceUrl = null) } },
-            )
-            status is UpdateStatus.Available && status.downloadUrl.endsWith(".apk") ->
-                startFullUpdateInApp(status, sourceUrl = null)
-            else -> handleDownload()
-        }
-    }
-    // 弹出“检查中”，查到就直接更新；查的时候用户关掉了，就不更新。
-    fun checkThenUpdate() {
-        if (checkUpdateJob?.isActive == true) return
-        updatesAfterCheck = true
-        showUpdateDialog = true
-        checkUpdateJob = scope.launch {
-            val status = updateManager.checkForUpdates(appVersion)
-            if (showUpdateDialog && (status is UpdateStatus.Available || status is UpdateStatus.PatchAvailable)) {
-                showUpdateDialog = false
-                updateNow(status)
-            }
-        }
-    }
-    LaunchedEffect(inFront, startUpdate) {
-        if (!inFront || !startUpdate) return@LaunchedEffect
-        onUpdateStarted()
-        // 应用重启过就没有上次的结果了，要重新查一次。
-        val known = updateManager.updateStatus.value
-        if (known is UpdateStatus.Available || known is UpdateStatus.PatchAvailable) updateNow(known)
-        else checkThenUpdate()
-    }
-
     // 显示开源许可对话框
     if (showLicenseDialog) {
         LicenseDialog(onDismiss = { showLicenseDialog = false })
     }
 
-    if (patchUpdateState != null) {
-        PatchUpdateProgressDialog(
-            state = patchUpdateState!!,
-            onCancel = {
-                patchUpdateJob?.cancel()
-                patchUpdateStateFlow.value = null
-            }
-        )
-    }
-
-    if (fullUpdateState != null) {
-        FullUpdateProgressDialog(
-            state = fullUpdateState!!,
-            onCancel = {
-                fullUpdateJob?.cancel()
-                fullUpdateStateFlow.value = null
-            }
+    if (inFront && showProgress) {
+        UpdateProgressWindow(
+            onHide = {
+                showProgress = false
+                AppUpdateDownload.tellBackground(context)
+            },
+            onClose = { showProgress = false },
         )
     }
 
@@ -816,7 +442,7 @@ private fun AboutScreenContent(
             onDismiss = { pendingFullUpdateInApp = null },
             onDownload = { url ->
                 pendingFullUpdateInApp = null
-                startFullUpdateInApp(status, url)
+                startDownload(status, url)
             }
         )
     }
@@ -830,13 +456,7 @@ private fun AboutScreenContent(
             onDismiss = { pendingPatchUpdate = null },
             onDownload = { mirrorKey ->
                 pendingPatchUpdate = null
-                startPatchUpdateWithMirror(
-                    patchUrl = status.patchUrl,
-                    metaUrl = status.metaUrl,
-                    patchVersion = status.newVersion,
-                    mirrorKey = mirrorKey,
-                    fallback = fullApk?.let { full -> { pendingFullUpdateInApp = full } },
-                )
+                startDownload(status, mirrorKey)
             },
             onFullApk = fullApk?.let { full -> { pendingPatchUpdate = null; pendingFullUpdateInApp = full } },
         )
@@ -847,12 +467,16 @@ private fun AboutScreenContent(
         UpdateDialog(
             updateStatus = updateStatus,
             appVersion = appVersion,
+            downloaded = AppUpdateDownload.has(updateStatus.version),
             onDismiss = { showUpdateDialog = false },
             onConfirm = {
-                if (updateStatus is UpdateStatus.Available || updateStatus is UpdateStatus.PatchAvailable) {
+                if (AppUpdateDownload.has(updateStatus.version)) {
+                    showUpdateDialog = false
+                    AppUpdateDownload.install(context)
+                } else if (updateStatus is UpdateStatus.Available || updateStatus is UpdateStatus.PatchAvailable) {
                     handleDownload()
                 } else if (updateStatus is UpdateStatus.Error) {
-                    if (updatesAfterCheck) checkThenUpdate() else checkForUpdates(fromDialog = true)
+                    checkForUpdates(fromDialog = true)
                 } else if (updateStatus !is UpdateStatus.Checking) {
                     showUpdateDialog = false
                 }
@@ -927,11 +551,39 @@ private fun AboutScreenContent(
                 }
 
                 SettingsGroup {
-                    SettingsRow(
+                    val download = AppUpdateDownload.state.collectAsState().value
+                    val ready = download?.phase == AppUpdateDownload.Phase.READY
+                    if (download != null) SettingsRow(
+                        icon = Icons.Default.Update,
+                        iconTint = MaterialTheme.colorScheme.primary,
+                        title = when (download.phase) {
+                            AppUpdateDownload.Phase.READY -> stringResource(id = R.string.update_ready, download.version)
+                            AppUpdateDownload.Phase.FAILED -> stringResource(id = R.string.update_not_finished)
+                            else -> AppUpdateNotification.title(context, download.version)
+                        },
+                        subtitleText = if (ready) stringResource(id = R.string.update_ready_tap)
+                            else AppUpdateNotification.line(download).ifEmpty { null },
+                        trailing = if (!download.running) null else {
+                            {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        },
+                        onClick = {
+                            if (ready) AppUpdateDownload.install(context) else showProgress = true
+                        }
+                    )
+                    if (ready) HorizontalDivider(modifier = Modifier.padding(start = 66.dp))
+                    // The row above says it already.
+                    val downloaded = ready && updateStatus.version == download?.version
+                    // Something newer can still be looked for while a downloaded version waits.
+                    if (download == null || ready) SettingsRow(
                         icon = Icons.Default.Update,
                         iconTint = MaterialTheme.colorScheme.primary,
                         title = stringResource(id = R.string.check_for_updates),
-                        subtitleText = updateSubtitle,
+                        subtitleText = updateSubtitle.takeUnless { downloaded },
                         trailing = {
                             if (updateStatus is UpdateStatus.Checking) {
                                 CircularProgressIndicator(
@@ -949,11 +601,7 @@ private fun AboutScreenContent(
                         // 检查中不可点；还没查过、已是最新、上次失败：都重新检查一次。
                         onClick = if (updateStatus is UpdateStatus.Checking) null else {
                             {
-                                when (updateStatus) {
-                                    is UpdateStatus.Available,
-                                    is UpdateStatus.PatchAvailable -> showUpdateDialog = true
-                                    else -> checkForUpdates()
-                                }
+                                if (updateStatus.version != null && !downloaded) showUpdateDialog = true else checkForUpdates()
                             }
                         }
                     )
@@ -1106,6 +754,7 @@ private fun AboutScreenContent(
 fun UpdateDialog(
     updateStatus: UpdateStatus,
     appVersion: String,
+    downloaded: Boolean,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
@@ -1192,10 +841,11 @@ fun UpdateDialog(
                 enabled = updateStatus !is UpdateStatus.Checking
             ) {
                 Text(
-                    when (updateStatus) {
-                        is UpdateStatus.Available -> stringResource(id = R.string.download)
-                        is UpdateStatus.PatchAvailable -> stringResource(id = R.string.patch_update)
-                        is UpdateStatus.Error -> stringResource(id = R.string.action_retry)
+                    when {
+                        downloaded -> stringResource(id = R.string.install)
+                        updateStatus is UpdateStatus.Available -> stringResource(id = R.string.download)
+                        updateStatus is UpdateStatus.PatchAvailable -> stringResource(id = R.string.patch_update)
+                        updateStatus is UpdateStatus.Error -> stringResource(id = R.string.action_retry)
                         else -> stringResource(id = R.string.ok)
                     }
                 )
@@ -1207,27 +857,29 @@ fun UpdateDialog(
     )
 }
 
-/** The cancel or close button of an update progress window: Orbit's pill inside Orbit. */
+/**
+ * How the download of a new version is going. It can be put away at any time with [onHide]: the
+ * download goes on without it. [onClose]: there is nothing left to show.
+ */
 @Composable
-private fun ProgressDialogAction(onClick: () -> Unit, text: String) {
-    if (LocalSettingsDialogStyle.current == SettingsDialogStyle.ORBIT) {
-        OrbitDialogAction(onClick = onClick, secondary = true) { Text(text) }
-    } else {
-        TextButton(onClick = onClick) { Text(text) }
+private fun UpdateProgressWindow(onHide: () -> Unit, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val state = AppUpdateDownload.state.collectAsState().value
+    val ended = state == null || state.phase == AppUpdateDownload.Phase.READY
+    LaunchedEffect(ended) { if (ended) onClose() }
+    DisposableEffect(Unit) {
+        AppUpdateDownload.watched = true
+        onDispose { AppUpdateDownload.watched = false }
     }
-}
-
-/** The window of a running update; [body] scrolls when it is too tall, so its button stays in reach. */
-@Composable
-private fun UpdateProgressWindow(
-    title: String,
-    message: String,
-    isError: Boolean,
-    onClose: () -> Unit,
-    body: @Composable () -> Unit,
-) {
-    // Back and outside taps do nothing: the window closes only through its own button.
-    SettingsDialogWindow(onDismissRequest = { }) {
+    if (state == null || ended) return
+    val failed = state.phase == AppUpdateDownload.Phase.FAILED
+    // Whether there is anything to download is not known yet.
+    val checking = state.phase == AppUpdateDownload.Phase.CHECKING
+    val cancel = {
+        AppUpdateDownload.cancel(context)
+        onClose()
+    }
+    SettingsDialogWindow(onDismissRequest = { if (failed) cancel() else onHide() }) {
         SettingsDialogSurface(
             shape = RoundedCornerShape(16.dp),
             tonalElevation = 6.dp,
@@ -1238,182 +890,105 @@ private fun UpdateProgressWindow(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = title,
+                    text = if (failed) stringResource(id = R.string.update_not_finished)
+                        else AppUpdateNotification.title(context, state.version),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
+                // Scrolls when it is too tall, so the buttons stay in reach.
                 Column(
                     modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = message,
+                    if (state.message.isNotEmpty()) Text(
+                        text = state.message,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    body()
+                    if (!failed) UpdateProgress(state)
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    ProgressDialogAction(
-                        onClick = onClose,
-                        text = stringResource(id = if (isError) R.string.close else R.string.cancel)
-                    )
+                SettingsDialogActions(material = { buttons ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { buttons() }
+                }) {
+                    SettingsDialogTextButton(onClick = cancel) {
+                        Text(stringResource(id = when {
+                            failed -> R.string.close
+                            checking -> R.string.cancel
+                            else -> R.string.update_cancel_download
+                        }))
+                    }
+                    SettingsDialogButton(onClick = { if (failed) AppUpdateDownload.retry(context) else onHide() }) {
+                        Text(stringResource(id = when {
+                            failed -> R.string.action_retry
+                            checking -> R.string.update_hide
+                            else -> R.string.update_go_background
+                        }))
+                    }
                 }
             }
         }
     }
 }
 
+/** How far a running download is. */
 @Composable
-private fun PatchUpdateProgressDialog(
-    state: PatchUpdateDialogState,
-    onCancel: () -> Unit
-) {
-    UpdateProgressWindow(
-        title = stringResource(id = R.string.patch_update),
-        message = state.message,
-        isError = state.phase == PatchUpdatePhase.ERROR,
-        onClose = onCancel,
+private fun UpdateProgress(state: AppUpdateDownload.State) {
+    val selecting = state.phase == AppUpdateDownload.Phase.SELECTING_SOURCE && state.mirrorsTotal > 0
+    val part = when {
+        selecting -> state.mirrorsTried.toFloat() / state.mirrorsTotal
+        state.chainTotal > 0 -> state.chainScanned.toFloat() / state.chainTotal
+        else -> state.percent?.let { it / 100f }
+    }
+    if (part == null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+    else LinearProgressIndicator(progress = part.coerceIn(0f, 1f), modifier = Modifier.fillMaxWidth())
+    if (state.phase == AppUpdateDownload.Phase.DOWNLOADING) {
+        DownloadLine(state.readBytes, state.totalBytes, state.bytesPerSecond)
+    }
+    if (selecting) {
+        Text(
+            text = stringResource(id = R.string.patch_update_mirror_progress, state.mirrorsTried, state.mirrorsTotal),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            sortPatchMirrorNamesForDisplay(state.mirrors.keys, state.mirrors).forEach { name ->
+                state.mirrors[name]?.let { MirrorLine(name, it) }
+            }
+        }
+    } else if (state.chainTotal > 0) {
+        Text(
+            text = stringResource(id = R.string.patch_update_chain_progress, state.chainScanned, state.chainTotal),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+/** One source that was tried out, and how it did. */
+@Composable
+private fun MirrorLine(name: String, summary: PatchUpdateInstaller.MirrorProbeSummary) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        when (state.phase) {
-            PatchUpdatePhase.SELECTING_MIRROR -> {
-                if (state.mirrorTotal > 0) {
-                    Text(
-                        text = stringResource(
-                            id = R.string.patch_update_mirror_progress,
-                            state.mirrorCompleted,
-                            state.mirrorTotal
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (state.selectedMirror != null) {
-                    Text(
-                        text = stringResource(
-                            id = R.string.patch_update_selected_short,
-                            state.selectedMirror
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    sortPatchMirrorNamesForDisplay(state.mirrorResults.keys, state.mirrorResults).forEach { name ->
-                        val summary = state.mirrorResults[name] ?: return@forEach
-                        val statusText =
-                            if (summary.ok) {
-                                stringResource(id = R.string.patch_update_mirror_available)
-                            } else {
-                                stringResource(id = R.string.patch_update_mirror_unavailable)
-                            }
-                        val detail =
-                            if (summary.ok) {
-                                val speed = summary.speedBytesPerSec ?: 0L
-                                val latency = summary.latencyMs ?: 0L
-                                "${formatSpeed(speed)} · ${latency}ms"
-                            } else {
-                                stringResource(id = R.string.patch_update_mirror_test_failed)
-                            }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = name,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    text = statusText,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (summary.ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                                )
-                                Text(
-                                    text = detail,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-                if (state.mirrorResults.isEmpty()) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-            }
-
-            PatchUpdatePhase.DOWNLOADING_META,
-            PatchUpdatePhase.DOWNLOADING_PATCH -> {
-                if (state.progressPercent != null) {
-                    LinearProgressIndicator(
-                        progress = state.progressPercent / 100f,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                } else {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-                // Its few bytes are not counted.
-                if (state.phase == PatchUpdatePhase.DOWNLOADING_PATCH) {
-                    DownloadLine(state.readBytes, state.totalBytes, state.speedBytesPerSec)
-                }
-            }
-
-            PatchUpdatePhase.APPLYING_PATCH,
-            PatchUpdatePhase.VERIFYING_APK,
-            PatchUpdatePhase.READY_TO_INSTALL -> {
-                if (state.phase == PatchUpdatePhase.VERIFYING_APK && state.chainScanTotal > 0) {
-                    val progress =
-                        if (state.chainScanTotal > 0) {
-                            state.chainScanCompleted.toFloat() / state.chainScanTotal.toFloat()
-                        } else {
-                            0f
-                        }
-                    LinearProgressIndicator(
-                        progress = progress.coerceIn(0f, 1f),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(
-                        text = stringResource(
-                            id = R.string.patch_update_chain_progress,
-                            state.chainScanCompleted,
-                            state.chainScanTotal
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Text(
-                            text =
-                                if (state.phase == PatchUpdatePhase.READY_TO_INSTALL) {
-                                    stringResource(id = R.string.patch_update_launching_installer)
-                                } else {
-                                    stringResource(id = R.string.processing)
-                                },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            PatchUpdatePhase.ERROR -> {
-                Text(
-                    text = state.errorMessage ?: stringResource(id = R.string.unknown_error),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
+        Text(
+            text = name,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium
+        )
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = stringResource(id = if (summary.ok) R.string.patch_update_mirror_available else R.string.patch_update_mirror_unavailable),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (summary.ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+            )
+            Text(
+                text = if (summary.ok) "${formatSpeed(summary.speedBytesPerSec ?: 0L)} · ${summary.latencyMs ?: 0L}ms"
+                    else stringResource(id = R.string.patch_update_mirror_test_failed),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -1481,52 +1056,6 @@ private fun FullUpdateMethodDialog(
     )
 }
 
-@Composable
-private fun FullUpdateProgressDialog(
-    state: FullUpdateDialogState,
-    onCancel: () -> Unit
-) {
-    UpdateProgressWindow(
-        title = stringResource(id = R.string.full_update),
-        message = state.message,
-        isError = state.phase == FullUpdatePhase.ERROR,
-        onClose = onCancel,
-    ) {
-        when (state.phase) {
-            FullUpdatePhase.SELECTING_SOURCE -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-
-            FullUpdatePhase.DOWNLOADING_APK -> {
-                if (state.progressPercent != null) {
-                    LinearProgressIndicator(
-                        progress = state.progressPercent / 100f,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                } else {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-                DownloadLine(state.readBytes, state.totalBytes, state.speedBytesPerSec)
-            }
-
-            FullUpdatePhase.READY_TO_INSTALL -> {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                    Text(
-                        text = state.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            // The message says what went wrong.
-            FullUpdatePhase.ERROR -> Unit
-        }
-    }
-}
-
 /** How much is here and how fast it comes, or that nothing comes for now. */
 @Composable
 private fun DownloadLine(readBytes: Long, totalBytes: Long?, bytesPerSecond: Long?) {
@@ -1538,32 +1067,6 @@ private fun DownloadLine(readBytes: Long, totalBytes: Long?, bytesPerSecond: Lon
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
 }
-
-/** Why an update could not be downloaded, and what to try. */
-private fun updateErrorText(context: Context, e: Exception): String = when (e) {
-    is OrbitNet.BlockedException -> e.message
-    is InterruptedIOException -> context.getString(if (OrbitNet.active) R.string.update_timeout_proxy else R.string.update_timeout)
-    is IOException, is UpdateNet.SourceException -> context.getString(R.string.update_download_failed)
-    is UpdateNet.StorageException -> context.getString(R.string.update_storage_failed)
-    else -> e.message
-} ?: context.getString(R.string.unknown_error)
-
-/** The source that answered fastest, or null when none could be reached. */
-private fun fastestSource(results: Map<String, GithubReleaseUtil.ProbeResult>): String? =
-    results.entries.filter { it.value.ok }.maxWithOrNull(
-        compareBy<Map.Entry<String, GithubReleaseUtil.ProbeResult>> { it.value.bytesPerSec ?: -1L }
-            .thenByDescending { it.value.latencyMs ?: Long.MAX_VALUE }
-    )?.key
-
-/** [downloadUrl] through the source that answers fastest; GitHub itself when none could be reached. */
-private suspend fun fastestUrl(downloadUrl: String): String {
-    val sources = GithubReleaseUtil.getMirroredUrls(downloadUrl) + ("GitHub" to downloadUrl)
-    return fastestSource(GithubReleaseUtil.probeMirrorUrls(sources))?.let(sources::get) ?: downloadUrl
-}
-
-/** The same version as a whole APK, if the release has one. */
-private fun UpdateStatus.PatchAvailable.fullApk(): UpdateStatus.Available? =
-    fullApkUrl.takeIf { it.isNotBlank() }?.let { UpdateStatus.Available(newVersion, updateUrl, releaseNotes, it) }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1607,7 +1110,7 @@ fun DownloadSourceDialog(
     }
 
     fun autoSelect() {
-        val selected = fastestSource(probeResults) ?: return
+        val selected = GithubReleaseUtil.fastest(probeResults) ?: return
         val url = probeUrls[selected] ?: return
         onDownload(url)
     }

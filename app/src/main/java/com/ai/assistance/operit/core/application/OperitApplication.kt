@@ -600,6 +600,9 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
                 com.ai.assistance.operit.features.orbit.OrbitAppUpdate.onAppStart(applicationContext)
             }.onFailure { AppLogger.e(TAG, "Failed to tell Orbit about the app update", it) }
             if (isMainAppProcess()) runCatching {
+                com.ai.assistance.operit.data.updates.AppUpdateDownload.restore(applicationContext)
+            }.onFailure { AppLogger.e(TAG, "Failed to restore the downloaded app update", it) }
+            if (isMainAppProcess()) runCatching {
                 com.ai.assistance.operit.features.orbit.OrbitCrashNotice.onAppStart(applicationContext)
             }.onFailure { AppLogger.e(TAG, "Failed to tell Orbit about the last crash", it) }
             runCatching {
