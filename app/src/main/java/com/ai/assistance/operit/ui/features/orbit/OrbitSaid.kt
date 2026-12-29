@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -104,9 +106,7 @@ internal fun OrbitSaidCards(
 ) {
     val context = LocalContext.current
     val said = remember(message.content, message.roleName, message.displayMode, assigned) { OrbitSaid.of(message, assigned) }
-    val time = remember(message.timestamp) {
-        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM).format(Date(message.timestamp))
-    }
+    val time = remember(message.timestamp) { orbitSaidTime(message.timestamp) }
     val attachmentOnly = stringResource(R.string.orbit_user_sent_attachment)
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         said.forEachIndexed { index, one ->
@@ -130,6 +130,7 @@ internal fun OrbitSaidCards(
             }
             val kind = when {
                 one.by == OrbitSaid.By.TASK -> stringResource(R.string.orbit_said_by_app)
+                one.by == OrbitSaid.By.NOTICE && original -> stringResource(R.string.orbit_dev_hidden_badge)
                 one.by != OrbitSaid.By.AGENT -> null
                 assigned && one.kind == "NEW_TASK" -> stringResource(R.string.orbit_process_subagent_task)
                 else -> stringResource(collaborationKindLabelRes(one.kind))
@@ -143,24 +144,70 @@ internal fun OrbitSaidCards(
     }
 }
 
+/** The shape and inner edges of every card that says who sent a message. */
+internal val OrbitSaidShape = RoundedCornerShape(20.dp)
+internal val OrbitSaidPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+
+internal fun orbitSaidTime(at: Long): String =
+    DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM).format(Date(at))
+
+/** The top of such a card: who, and below it what kind of message and when. */
+@Composable
+internal fun OrbitSaidHeader(
+    icon: String,
+    title: String,
+    detail: String,
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.primary,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+    detailColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    /** Drawn instead of [icon], cut round. */
+    picture: (@Composable () -> Unit)? = null,
+) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(32.dp).clip(CircleShape).background(tint.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+            if (picture != null) picture()
+            else Icon(orbitIcon(icon), contentDescription = null, tint = tint, modifier = Modifier.size(17.dp))
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = color,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = MaterialTheme.typography.labelSmall, color = detailColor,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/**
+ * The top of a reply for a developer: whoever wrote it, when, and with which model of which config.
+ * [hidden] says that the chat does not show this reply.
+ */
+@Composable
+internal fun OrbitReplyHeader(message: ChatMessage, hidden: String?, modifier: Modifier = Modifier) {
+    val name = message.roleName.trim()
+    val own = com.ai.assistance.operit.ui.features.chat.components.LocalOrbitOwnAvatar.current?.takeIf { it.name == name }
+    val time = remember(message.timestamp) { orbitSaidTime(message.timestamp) }
+    OrbitSaidHeader(
+        icon = "bot",
+        title = name.ifEmpty { currentOrbitName() },
+        detail = listOfNotNull(
+            hidden,
+            time,
+            if (message.modelName.isBlank()) null
+            else com.ai.assistance.operit.ui.features.chat.components.ReplyModel(message.provider, message.modelName).label,
+        ).joinToString(" · "),
+        modifier = modifier,
+        picture = own?.content,
+    )
+}
+
 @Composable
 private fun SaidCard(icon: String, title: String, detail: String, text: String, selectable: Boolean, original: String?) {
     val colors = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(32.dp).clip(CircleShape).background(colors.primary.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center) {
-                    Icon(orbitIcon(icon), contentDescription = null, tint = colors.primary, modifier = Modifier.size(17.dp))
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(detail, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
+    Surface(shape = OrbitSaidShape, color = colors.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(OrbitSaidPadding)) {
+            OrbitSaidHeader(icon, title, detail)
             OrbitFoldableText(text.ifBlank { "…" }, style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 10.dp), selectable = selectable, foldedLines = 8)
             if (original != null) {

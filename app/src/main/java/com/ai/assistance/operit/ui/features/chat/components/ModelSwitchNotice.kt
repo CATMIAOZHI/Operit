@@ -235,10 +235,16 @@ private const val ORBIT_SEED_BYTE_BUDGET = 4L * 1024 * 1024
 
 /**
  * A quiet line above the first reply of the new model, like Codex's "Model changed"; drawn like
- * Orbit's time lines. The transcript's list already pads it from the screen edges.
+ * Orbit's time lines. The transcript's list already pads it from the screen edges. In the developer
+ * view it is one of its labels.
  */
 @Composable
 internal fun ModelSwitchNotice(switch: ModelSwitch) {
+    if (LocalShowHiddenChatRows.current) {
+        OrbitDevMark(stringResource(R.string.chat_model_switched, switch.from, switch.to),
+            Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        return
+    }
     Box(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 10.dp, bottom = 6.dp),
         contentAlignment = Alignment.Center,

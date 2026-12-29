@@ -1289,7 +1289,10 @@ private fun SubagentCallStatusDisplay(
                 } else {
                     MaterialTheme.colorScheme.error
                 },
-            modifier = Modifier.padding(start = 24.dp, end = 8.dp, bottom = 8.dp),
+            // The developer view keeps it in line with the calls around it.
+            modifier = if (com.ai.assistance.operit.ui.features.chat.components.LocalShowHiddenChatRows.current)
+                Modifier.padding(start = com.ai.assistance.operit.ui.common.markdown.toolGroupIndent())
+                else Modifier.padding(start = 24.dp, end = 8.dp, bottom = 8.dp),
             chatId = parentChatId,
             childChatId = childChatId,
             body = bodyText,
