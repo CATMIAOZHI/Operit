@@ -683,7 +683,7 @@ private fun toolNameRes(tool: String): Int? {
 
 /** A tool as a person calls it ("Browser", "Chat history", "Sent a subagent"); an unknown one by its own name. */
 @Composable
-private fun toolLabel(tool: String): String = toolNameRes(tool)?.let { stringResource(it) } ?: toolName(tool)
+internal fun toolLabel(tool: String): String = toolNameRes(tool)?.let { stringResource(it) } ?: toolName(tool)
 
 /** A step of the record in its own card; a tap opens the whole call and what came back. */
 @Composable
@@ -771,7 +771,7 @@ private fun StepRow(step: OrbitSubagentStep, modifier: Modifier = Modifier) {
 }
 
 /** A darker green that stays readable on light surfaces. */
-private val DONE_GREEN = Color(0xFF1E8E3E)
+internal val DONE_GREEN = Color(0xFF1E8E3E)
 
 /** One subagent: its name and state, what it came back with, its last steps and a way into all of it. */
 @Composable

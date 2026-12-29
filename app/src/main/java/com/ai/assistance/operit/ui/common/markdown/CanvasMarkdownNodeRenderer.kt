@@ -720,7 +720,7 @@ private fun renderNodeContent(
                 com.ai.assistance.operit.ui.common.dynamicui.DynamicUiCard(
                     source = uiSource,
                     closed = codeLines.size > 1 && codeLines.last().trim() == "```",
-                    streaming = LocalMarkdownRenderMode.current == MarkdownRenderMode.STREAMING,
+                    streaming = LocalMarkdownRenderMode.current == MarkdownRenderMode.STREAMING || LocalLiveTranscript.current,
                     blockIndex = pieceIndex ?: orbitIndex ?: index,
                     ink = textColor,
                 )

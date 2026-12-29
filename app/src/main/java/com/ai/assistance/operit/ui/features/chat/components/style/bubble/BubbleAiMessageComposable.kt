@@ -422,7 +422,8 @@ fun BubbleAiMessageComposable(
                                 bottom = if (lastBlock) 12.dp else 0.dp,
                             )) { inlineContent() }
                         } else key(message.timestamp) {
-                            val stream = rememberRevisableTextStream(message.contentStream)
+                            // A slice brings its own part of the reply, also while the reply is being written.
+                            val stream = rememberRevisableTextStream(message.contentStream.takeIf { timelineSlice == null })
                             if (stream != null) {
                                 val charStream = remember(stream) { stream.toCharStream() }
                                 StreamMarkdownRenderer(
@@ -647,7 +648,7 @@ fun BubbleAiMessageComposable(
                                 bottom = if (lastBlock) 12.dp else 0.dp,
                             )) { inlineContent() }
                         } else key(message.timestamp) {
-                            val stream = rememberRevisableTextStream(message.contentStream)
+                            val stream = rememberRevisableTextStream(message.contentStream.takeIf { timelineSlice == null })
                             if (stream != null) {
                                 val charStream = remember(stream) { stream.toCharStream() }
                                 StreamMarkdownRenderer(

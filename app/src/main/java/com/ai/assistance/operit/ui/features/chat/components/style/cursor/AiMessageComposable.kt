@@ -207,7 +207,8 @@ fun AiMessageComposable(
         if (section != ResponseMessageSection.HEADER && inlineContent != null) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { inlineContent() }
         } else if (section != ResponseMessageSection.HEADER) key(message.timestamp) {
-            val streamToRender = rememberRevisableTextStream(overrideStream ?: message.contentStream)
+            // A slice brings its own part of the reply, also while the reply is being written.
+            val streamToRender = rememberRevisableTextStream((overrideStream ?: message.contentStream).takeIf { timelineSlice == null })
             if (streamToRender != null) {
                 // 对于正在流式传输的消息，使用流式渲染器
                 // 将contentStream保存到本地变量以避免智能转换问题

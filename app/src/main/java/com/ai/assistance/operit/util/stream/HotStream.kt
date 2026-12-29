@@ -23,6 +23,12 @@ interface SharedStream<T> : Stream<T> {
 
     /** 重放缓存大小 */
     val replayCache: List<T>
+
+    /** How many entries [replayCache] has, without copying them. */
+    val replayCount: Int get() = replayCache.size
+
+    /** The entry of [replayCache] at [index], or null past its end, without copying the others. */
+    fun replayAt(index: Int): T? = replayCache.getOrNull(index)
 }
 
 /** Replay entries after the first [count]; avoids copying the whole log on every streamed chunk. */
@@ -133,6 +139,14 @@ class MutableSharedStreamImpl<T>(
 
     override val replayCache: List<T>
         get() = replayFrom(0)
+
+    override val replayCount: Int
+        get() = synchronized(stateLock) { (nextIndex - replayStartLocked()).toInt() }
+
+    override fun replayAt(index: Int): T? = synchronized(stateLock) {
+        val at = replayStartLocked() + index
+        if (index < 0 || at >= nextIndex) null else replayBuffer[(at - firstIndex).toInt()]
+    }
 
     /** Read only newly appended events without copying the entire replay on each token. */
     internal fun replayFrom(index: Int): List<T> = synchronized(stateLock) {

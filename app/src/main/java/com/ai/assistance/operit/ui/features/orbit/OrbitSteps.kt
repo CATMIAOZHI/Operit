@@ -164,13 +164,37 @@ internal object OrbitSteps {
         "background", "environment")
 
     private fun askOf(call: Call): String {
-        val given = call.params.filter { it.second.isNotEmpty() }
+        return askOf(call.params)
+    }
+
+    /** In a few words, what a call made with [params] was for. */
+    fun askOf(params: List<Pair<String, String>>): String {
+        val given = params.filter { it.second.isNotEmpty() }
         val kind = kinds.firstNotNullOfOrNull { key -> given.firstOrNull { it.first == key }?.second }
         val main = telling.firstNotNullOfOrNull { key -> given.firstOrNull { it.first == key }?.second }
             ?: given.firstOrNull { it.first !in kinds && it.first.lowercase() !in quiet }?.second
         val text = listOfNotNull(kind, main).joinToString(" · ") { visible(it.take(ASK_LENGTH * 2)).trim() }.replace(spaces, " ")
         return if (text.length > ASK_LENGTH) text.take(ASK_LENGTH).trimEnd() + "…" else text
     }
+
+    /** [params] with the ones that say what the call was for first, and those that only say how it runs last. */
+    fun byWeight(params: List<Pair<String, String>>): List<Pair<String, String>> = params.sortedBy { (name, _) ->
+        val key = name.lowercase()
+        when {
+            key in kinds -> 0
+            key in telling -> 1 + telling.indexOf(key)
+            key in quiet -> telling.size + 2
+            else -> telling.size + 1
+        }
+    }
+
+    /** How a command ended, when its result says so and it was not 0. */
+    fun exitCodeOf(result: String): Int? =
+        // Read without parsing a long log; inside the log itself the quotes are escaped.
+        if (!result.trimStart().startsWith("{")) null
+        else exitCode.find(result)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it != 0 }
+
+    private val exitCode = Regex(""""exitCode"\s*:\s*(-?\d+)""")
 
     /** The whole call: a lone argument as it is, several each after its name. */
     private fun written(call: Call): String {

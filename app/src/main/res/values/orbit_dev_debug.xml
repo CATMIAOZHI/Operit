@@ -72,4 +72,20 @@
     <string name="orbit_dev_result_cancelled">中断</string>
     <string name="orbit_dev_result_log">应用日志原文：</string>
     <string name="orbit_dev_request_unsent_mark">未发出</string>
+
+    <string name="orbit_dev_thinking">思考</string>
+    <string name="orbit_dev_tool_open">看详情</string>
+    <string name="orbit_dev_tool_writing">正在写这次调用</string>
+    <string name="orbit_dev_tool_no_params">这次调用没有带参数</string>
+    <string name="orbit_dev_tool_no_result">没有返回内容</string>
+    <string name="orbit_dev_tool_pending">还没有返回</string>
+    <string name="orbit_dev_tool_raw">原文</string>
+    <string name="orbit_dev_tool_tidy">整理后</string>
+    <string name="orbit_dev_tool_changes">改动：%1$s</string>
+
+    <string name="orbit_dev_context">上下文用了 %1$d%%</string>
+    <string name="orbit_dev_context_unknown">上下文还没有统计</string>
+    <string name="orbit_dev_context_used">现在约 %1$s，最多 %2$s</string>
+    <string name="orbit_dev_context_compact">到约 %1$s 会自动压缩（圆圈上的小点）</string>
+    <string name="orbit_dev_context_unknown_hint">发过一次消息后，这里会显示用了多少。</string>
 </resources>
