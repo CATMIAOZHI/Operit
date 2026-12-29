@@ -1088,6 +1088,7 @@ internal fun VirtualTranscript(
     // The details of a tool call, opened from its line.
     if (devView) {
         DisposableEffect(chatId) {
+            com.ai.assistance.operit.ui.features.chat.components.part.DevThinkingHost.onRead = { currentFollowingChange?.invoke(false) }
             onDispose {
                 com.ai.assistance.operit.ui.features.chat.components.part.DevToolSheetHost.close()
                 com.ai.assistance.operit.ui.features.chat.components.part.DevThinkingHost.clear()

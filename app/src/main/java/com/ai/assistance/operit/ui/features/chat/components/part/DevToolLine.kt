@@ -1,9 +1,16 @@
 package com.ai.assistance.operit.ui.features.chat.components.part
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -219,7 +227,10 @@ internal fun rememberDevToolResult(execution: ToolExecution?): String {
     }
 }
 
-/** A call on one line: the thinking before it, the tool, what it was called for and how it ended. */
+/**
+ * A call on one line: the thinking before it, the tool, what it was called for and how it ended.
+ * Opened, the thinking takes the room above the tool, in the order it happened.
+ */
 @Composable
 internal fun DevToolLine(
     call: DevToolCall,
@@ -237,40 +248,47 @@ internal fun DevToolLine(
     val ask = remember(call.params) { OrbitSteps.askOf(call.params) }
     val thoughts = lead?.nodes.orEmpty()
     val thinkingOpen = DevThinkingHost.isOpen(call.scopeId, thoughts)
-    Column(modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (lead != null) DevThinkingPill(thinkingOpen, shown = lead.takesOver, textColor) {
-                DevThinkingHost.set(call.scopeId, thoughts, !thinkingOpen)
+    Box(modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth()) {
+            if (lead != null && lead.takesOver) AnimatedVisibility(thinkingOpen, enter = thinkingEnter, exit = thinkingExit) {
+                Column {
+                    DevThinkingRoom()
+                    DevThinkingBody(lead.thinking, remember(call.scopeId, thoughts) { DevThinkingHost.reading(call.scopeId, thoughts) }, textColor)
+                }
             }
-            Row(
-                Modifier.weight(1f).heightIn(min = 36.dp).clip(RoundedCornerShape(10.dp))
-                    .then(
-                        if (enableDetails) Modifier.clickable(
-                            role = Role.Button, onClickLabel = stringResource(R.string.orbit_dev_tool_open),
-                        ) { DevToolSheetHost.open(DevToolSheetHost.Request(call, persisted, live)) } else Modifier
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (lead != null) DevThinkingRoom()
+                Row(
+                    Modifier.weight(1f).heightIn(min = 36.dp).clip(RoundedCornerShape(10.dp))
+                        .then(
+                            if (enableDetails) Modifier.clickable(
+                                role = Role.Button, onClickLabel = stringResource(R.string.orbit_dev_tool_open),
+                            ) { DevToolSheetHost.open(DevToolSheetHost.Request(call, persisted, live)) } else Modifier
+                        )
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(orbitIcon(devToolIcon(call.name)), contentDescription = null, tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp))
+                    // One text, so that on a narrow screen it is what gets shorter, and the sign at the end stays.
+                    val nameStyle = MaterialTheme.typography.labelMedium.toSpanStyle().copy(color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        remember(call.name, ask, nameStyle) {
+                            buildAnnotatedString {
+                                withStyle(nameStyle) { append(call.name) }
+                                if (ask.isNotEmpty()) append("  $ask")
+                            }
+                        },
+                        style = MaterialTheme.typography.bodySmall, color = textColor.copy(alpha = 0.7f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
                     )
-                    .padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(orbitIcon(devToolIcon(call.name)), contentDescription = null, tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(16.dp))
-                // One text, so that on a narrow screen it is what gets shorter, and the sign at the end stays.
-                val nameStyle = MaterialTheme.typography.labelMedium.toSpanStyle().copy(color = MaterialTheme.colorScheme.primary)
-                Text(
-                    remember(call.name, ask, nameStyle) {
-                        buildAnnotatedString {
-                            withStyle(nameStyle) { append(call.name) }
-                            if (ask.isNotEmpty()) append("  $ask")
-                        }
-                    },
-                    style = MaterialTheme.typography.bodySmall, color = textColor.copy(alpha = 0.7f),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
-                )
-                if (status != null) DevToolStatusSign(status)
+                    if (status != null) DevToolStatusSign(status)
+                }
             }
         }
-        if (lead != null && lead.takesOver) AnimatedVisibility(thinkingOpen) {
-            DevThinkingBody(lead.thinking, remember(call.scopeId, thoughts) { DevThinkingHost.reading(call.scopeId, thoughts) }, textColor)
+        // Over the room kept for it, so it stays under the finger while the tool moves down and back.
+        if (lead != null && lead.takesOver) DevThinkingPill(thinkingOpen, textColor) {
+            DevThinkingHost.set(call.scopeId, thoughts, !thinkingOpen)
         }
     }
 }
@@ -289,24 +307,28 @@ private fun DevToolStatusSign(status: DevToolStatus) {
     else status.icon?.let { Icon(orbitIcon(it), contentDescription = label, tint = status.tint, modifier = Modifier.size(14.dp)) }
 }
 
-/**
- * Opens the thinking a line starts with. Not [shown], it only keeps the room, so the calls made
- * after the same thinking line up under the first.
- */
+/** Opens the thinking a line starts with. */
 @Composable
-private fun DevThinkingPill(open: Boolean, shown: Boolean, textColor: Color, onClick: () -> Unit) {
+private fun DevThinkingPill(open: Boolean, textColor: Color, onClick: () -> Unit) {
     val turn by animateFloatAsState(if (open) 90f else 0f, label = "devThinking")
     val tint = if (open) MaterialTheme.colorScheme.primary else textColor.copy(alpha = 0.7f)
     val label = stringResource(R.string.thinking_process)
+    DevThinkingShape(
+        tint, turn,
+        Modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button,
+            onClickLabel = stringResource(if (open) R.string.common_collapse else R.string.common_expand), onClick = onClick)
+            .semantics { contentDescription = label },
+    )
+}
+
+/** The room of a [DevThinkingPill], so the calls made after the same thinking line up under the first. */
+@Composable
+private fun DevThinkingRoom() = DevThinkingShape(Color.Transparent, 0f, Modifier.alpha(0f).clearAndSetSemantics { })
+
+@Composable
+private fun DevThinkingShape(tint: Color, turn: Float, modifier: Modifier) {
     Box(
-        Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(10.dp))
-            .then(
-                if (shown) Modifier.clickable(role = Role.Button,
-                    onClickLabel = stringResource(if (open) R.string.common_collapse else R.string.common_expand), onClick = onClick)
-                    .semantics { contentDescription = label }
-                else Modifier.alpha(0f).clearAndSetSemantics { }
-            )
-            .padding(end = 2.dp),
+        Modifier.heightIn(min = 36.dp).then(modifier).padding(end = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
         Surface(shape = RoundedCornerShape(50), color = tint.copy(alpha = 0.1f)) {
@@ -319,6 +341,9 @@ private fun DevThinkingPill(open: Boolean, shown: Boolean, textColor: Color, onC
     }
 }
 
+private val thinkingEnter = fadeIn(tween(220)) + expandVertically(tween(220), expandFrom = Alignment.Top)
+private val thinkingExit = fadeOut(tween(220)) + shrinkVertically(tween(220), shrinkTowards = Alignment.Top)
+
 /**
  * The thinking the reader has open, by the place of its block. Kept outside its line: thinking moves
  * from a line of its own to the head of the call it led to, and stays open there.
@@ -327,20 +352,33 @@ internal object DevThinkingHost {
     /** Where the reader is in open thinking, and its text as it is drawn. */
     class Reading(key: String) {
         val scroll = ScrollState(0)
+        /** Shown at its whole length rather than in a window of its own. */
+        var full by mutableStateOf(false)
+            private set
         val text = StreamMarkdownRendererState("dev-thinking-$key")
+
+        fun toggleFull() {
+            if (!full) onRead?.invoke()
+            full = !full
+        }
     }
 
+    /** Told when the reader opens thinking, before it grows: the list then stops following the newest line. */
+    var onRead: (() -> Unit)? = null
     private val open = mutableStateMapOf<String, Boolean>()
     private val readings = HashMap<String, Reading>()
 
     fun isOpen(scopeId: String?, nodes: List<Int>): Boolean = nodes.any { open["$scopeId:$it"] == true }
 
-    fun set(scopeId: String?, nodes: List<Int>, value: Boolean) = nodes.forEach {
-        val key = "$scopeId:$it"
-        if (value) open[key] = true
-        else {
-            open.remove(key)
-            readings.remove(key)
+    fun set(scopeId: String?, nodes: List<Int>, value: Boolean) {
+        if (value) onRead?.invoke()
+        nodes.forEach {
+            val key = "$scopeId:$it"
+            if (value) open[key] = true
+            else {
+                open.remove(key)
+                readings.remove(key)
+            }
         }
     }
 
@@ -349,6 +387,7 @@ internal object DevThinkingHost {
     fun clear() {
         open.clear()
         readings.clear()
+        onRead = null
     }
 }
 
@@ -365,7 +404,7 @@ internal fun DevThinkingLine(content: String, scopeId: String?, writing: Boolean
     }
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            DevThinkingPill(open, shown = true, textColor, turn)
+            DevThinkingPill(open, textColor, turn)
             Row(
                 Modifier.weight(1f).heightIn(min = 36.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = turn)
                     .padding(horizontal = 6.dp),
@@ -377,7 +416,7 @@ internal fun DevThinkingLine(content: String, scopeId: String?, writing: Boolean
                     color = MaterialTheme.colorScheme.primary, strokeWidth = 1.5.dp)
             }
         }
-        if (place.isNotEmpty()) AnimatedVisibility(open) {
+        if (place.isNotEmpty()) AnimatedVisibility(open, enter = thinkingEnter, exit = thinkingExit) {
             DevThinkingBody(listOf(content), remember(scopeId, place) { DevThinkingHost.reading(scopeId, place) }, textColor)
         }
     }
@@ -394,7 +433,17 @@ private fun DevThinkingBody(contents: List<String>, reading: DevThinkingHost.Rea
         shape = RoundedCornerShape(14.dp), color = textColor.copy(alpha = 0.05f),
         modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp),
     ) {
-        Box(Modifier.heightIn(max = 280.dp).verticalScroll(reading.scroll).padding(12.dp)) {
+        // A tap on the text shows all of it, another one makes it a window again.
+        Box(
+            Modifier.animateContentSize(tween(240))
+                .then(if (reading.full) Modifier else Modifier.heightIn(max = 300.dp).verticalScroll(reading.scroll))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() }, indication = null,
+                    onClickLabel = stringResource(if (reading.full) R.string.common_collapse else R.string.orbit_show_all),
+                    onClick = reading::toggleFull,
+                )
+                .padding(12.dp)
+        ) {
             MaterialTheme(
                 colorScheme = MaterialTheme.colorScheme,
                 typography = remember(typography) { typography.copy(bodyMedium = typography.bodySmall) },
