@@ -2281,15 +2281,8 @@ class MessageCoordinationDelegate(
             }.getOrNull()
 
             /** Still covers the start of [history] and leaves at most [tailLimit] tokens after it. */
-            fun fits(history: List<PromptTurn>, tailLimit: Int): Boolean {
-                if (covered.size > history.size || history.subList(0, covered.size) != covered) return false
-                var tail = 0L
-                for (index in covered.size until history.size) {
-                    tail += ContextCompaction.estimateTokens(history[index].content)
-                    if (tail > tailLimit) return false
-                }
-                return true
-            }
+            fun fits(history: List<PromptTurn>, tailLimit: Int): Boolean =
+                ContextCompaction.coversStart(covered, history, tailLimit)
         }
 
         @Volatile private var steps: StepJob? = null

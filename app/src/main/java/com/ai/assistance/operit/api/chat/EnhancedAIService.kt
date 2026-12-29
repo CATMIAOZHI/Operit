@@ -136,6 +136,12 @@ class EnhancedAIService private constructor(
         private const val IN_PLACE_ROOM = 0.7
         /** Share of the compaction line the summary request of an in-place compaction may take. */
         private const val SUMMARY_INPUT_SHARE = 0.8
+        /** What a subagent's checkpoint keeps, besides the chat's usual summary rules. */
+        private const val AGENT_CHECKPOINT_RULES =
+            "Preserve the assigned task, constraints, all agent paths and pending work, " +
+                "key findings and unresolved messages from the quoted JSON. This is a checkpoint " +
+                "for the same continuing agent. Your own summarization instructions are not part " +
+                "of its task. Never mark unfinished work complete just because you summarized it."
 
         @Volatile private var INSTANCE: EnhancedAIService? = null
 
@@ -575,6 +581,9 @@ class EnhancedAIService private constructor(
             ToolExecutionManager.SubagentToolLoopGuard(),
         var modelExecutionSnapshot: ModelExecutionSnapshot? = null,
         val turnCompactor: com.ai.assistance.operit.api.chat.compaction.TurnCompactor? = null,
+        /** A subagent's checkpoint, written before its context reaches the compaction line. */
+        val checkpointAhead: com.ai.assistance.operit.api.chat.compaction.CheckpointAhead =
+            com.ai.assistance.operit.api.chat.compaction.CheckpointAhead(),
         /**
          * Where this turn's own part of [conversationHistory] starts: its user message, or what it
          * added when it has none. Everything before it, after the system prompt, is the conversation
@@ -673,6 +682,7 @@ class EnhancedAIService private constructor(
         com.ai.assistance.operit.ui.common.dynamicui.CardDelivery.end(context.dynamicUiRunId)
         com.ai.assistance.operit.core.tools.phone.PhoneControlTools.finishTurn(context.toolSequence.scopeId)
         context.turnCompactor?.endTurn()
+        context.checkpointAhead.end()
         activeExecutionContexts.remove(context.executionId, context)
     }
 
@@ -1031,9 +1041,47 @@ class EnhancedAIService private constructor(
     }
 
     /**
+     * Starts a subagent's checkpoint in the background once its turn grows close to the compaction
+     * line, for [compactCollaborationHistory] to take there.
+     */
+    private suspend fun prepareCollaborationCheckpoint(
+        execution: MessageExecutionContext,
+        history: List<PromptTurn>,
+        ratio: Double,
+        maxTokens: Int,
+        threshold: Double,
+    ) {
+        if (ratio < com.ai.assistance.operit.api.chat.compaction.ContextCompaction.precomputeShare(maxTokens, threshold)) {
+            execution.checkpointAhead.startedBelow()
+            return
+        }
+        // Counted for the work the turn does, like a checkpoint written at the line.
+        val usage = kotlinx.coroutines.currentCoroutineContext()[com.ai.assistance.operit.features.orbit.OrbitUsageTag]
+            ?: kotlin.coroutines.EmptyCoroutineContext
+        execution.checkpointAhead.prepare(history, execution.collaborationInputs.size) { covered ->
+            toolProcessingScope.async(
+                Dispatchers.Default + com.ai.assistance.operit.api.chat.compaction.IsolatedSummary(background = true) + usage
+            ) {
+                try {
+                    writeCheckpoint(covered, checkpointBudget(maxTokens), AGENT_CHECKPOINT_RULES)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AppLogger.w(TAG, "Subagent checkpoint not written ahead: ${e.message}")
+                    null
+                }
+            }
+        }
+    }
+
+    /** How much a subagent's checkpoint may quote: the step that reached the line went somewhat past it. */
+    private fun checkpointBudget(maxTokens: Int): Int =
+        (maxTokens + maxTokens / 4L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+
+    /**
      * Compact inside the same v2 session: no generic auto-continuation may take ownership of
-     * the child. Split the persisted assistant at this boundary before saving the checkpoint,
-     * so later turns can append only transcript rows after its cutoff.
+     * the child. A checkpoint written ahead goes in with what the turn did since kept word for word;
+     * without one that fits, the whole history is summarized now.
      */
     private suspend fun compactCollaborationHistory(
         execution: MessageExecutionContext,
@@ -1042,25 +1090,55 @@ class EnhancedAIService private constructor(
         service: AIService,
         tools: List<ToolPrompt>?,
         maxTokens: Int,
+        threshold: Double,
     ): List<PromptTurn> {
+        val ceiling = (maxTokens.toDouble() * threshold).coerceIn(0.0, Int.MAX_VALUE.toDouble()).toInt()
+        val inputs = execution.collaborationInputs.toList()
+        execution.checkpointAhead
+            .take(history, com.ai.assistance.operit.api.chat.compaction.ContextCompaction.heldTailLimit(ceiling))
+            ?.let { ahead ->
+                adoptCollaborationCheckpoint(
+                    execution, chatId, history, ahead.text, inputs.take(ahead.inputs),
+                    tail = history.subList(ahead.covered, history.size), service, tools, ceiling, limit = ceiling,
+                )
+            }?.let { return it }
         // The whole history goes in at first: its oldest part holds findings the agent still needs. Only
-        // a history longer than the window itself (one huge tool result) is cut before it is sent.
-        val summary = writeCheckpoint(
-            history, maxTokens,
-            rules = "Preserve the assigned task, constraints, all agent paths and pending work, " +
-                "key findings and unresolved messages from the quoted JSON. This is a checkpoint " +
-                "for the same continuing agent. Your own summarization instructions are not part " +
-                "of its task. Never mark unfinished work complete just because you summarized it.",
-        )
+        // a history well past the line (one huge tool result) is cut before it is sent.
+        val summary = writeCheckpoint(history, checkpointBudget(maxTokens), AGENT_CHECKPOINT_RULES)
         check(summary.isNotBlank()) { "Agent context compaction returned an empty checkpoint" }
+        return checkNotNull(adoptCollaborationCheckpoint(
+            execution, chatId, history, summary, inputs, tail = emptyList(), service, tools, ceiling, limit = maxTokens,
+        )) { "Agent context remains larger than the configured capacity after compaction" }
+    }
+
+    /**
+     * Goes on from [summary], [inputs] and [tail], and saves them. Splits the persisted assistant at
+     * this boundary before saving the checkpoint, so later turns can append only transcript rows
+     * after its cutoff. Null, changing nothing, when the request would not come under [limit].
+     */
+    private suspend fun adoptCollaborationCheckpoint(
+        execution: MessageExecutionContext,
+        chatId: String,
+        history: List<PromptTurn>,
+        summary: String,
+        inputs: List<PromptTurn>,
+        tail: List<PromptTurn>,
+        service: AIService,
+        tools: List<ToolPrompt>?,
+        ceiling: Int,
+        limit: Int,
+    ): List<PromptTurn>? {
         val durable = com.ai.assistance.operit.core.agent.collaboration.CollaborationCheckpoint
             .durableHistory(com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator.checkpoint(chatId, summary),
-                execution.collaborationInputs.toList())
+                inputs, tail)
         val compacted = com.ai.assistance.operit.core.agent.collaboration.CollaborationCheckpoint
             .resumeHistory(history.filter { it.kind == PromptTurnKind.SYSTEM }, durable)
-        val compactedTokens = estimatePreparedRequestWindow(service, compacted, tools, true)
-        check(compactedTokens < maxTokens) {
-            "Agent context remains larger than the configured capacity after compaction"
+        val compactedTokens = estimatePreparedRequestWindow(service, compacted, tools, false)
+        if (compactedTokens >= limit) return null
+        publishRequestWindowEstimate(compactedTokens)
+        // The next step alone may take the turn past the point where the next one is started.
+        if (compactedTokens < com.ai.assistance.operit.api.chat.compaction.ContextCompaction.precomputeFrom(ceiling)) {
+            execution.checkpointAhead.startedBelow()
         }
         com.ai.assistance.operit.core.chat.OrbitDevRecorder.event(
             chatId, com.ai.assistance.operit.core.chat.OrbitDevRecorder.EVENT_COMPACT,
@@ -2007,9 +2085,13 @@ class EnhancedAIService private constructor(
                     ) {
                         requestHistory = compactCollaborationHistory(
                             execContext, requireNotNull(chatId), requestHistory, serviceForFunction, availableTools, maxTokens,
+                            tokenUsageThreshold,
                         )
                         execContext.conversationHistory.clear()
                         execContext.conversationHistory.addAll(requestHistory)
+                    } else if (maxTokens > 0 && execContext.collaborationInputs.isNotEmpty()) {
+                        // Only a subagent's turn keeps its inputs.
+                        prepareCollaborationCheckpoint(execContext, requestHistory, initialRatio, maxTokens, tokenUsageThreshold)
                     } else if (maxTokens > 0 && initialWindow.toDouble() / maxTokens >= tokenUsageThreshold &&
                         com.ai.assistance.operit.api.chat.enhance.InPlaceCompaction.contains(chatId)
                     ) {
@@ -3606,6 +3688,7 @@ class EnhancedAIService private constructor(
                     if (com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator.getInstance(this@EnhancedAIService.context).isAgent(chatId)) {
                         currentChatHistory = compactCollaborationHistory(
                             context, requireNotNull(chatId), currentChatHistory, serviceForFunction, availableTools, maxTokens,
+                            tokenUsageThreshold,
                         )
                         context.conversationHistory.clear()
                         context.conversationHistory.addAll(currentChatHistory)
@@ -3629,6 +3712,8 @@ class EnhancedAIService private constructor(
                     // 关键修复：在触发总结后，直接返回，因为后续流程将由回调处理
                     return
                     }
+                } else if (context.collaborationInputs.isNotEmpty()) {
+                    prepareCollaborationCheckpoint(context, currentChatHistory, usageRatio, maxTokens, tokenUsageThreshold)
                 }
             }
 
