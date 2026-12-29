@@ -14,6 +14,7 @@ import com.ai.assistance.operit.data.preferences.CharacterCardManager
 import com.ai.assistance.operit.data.preferences.OrbitPreferences
 import com.ai.assistance.operit.data.preferences.OrbitProfile
 import com.ai.assistance.operit.data.preferences.OrbitRunOutcome
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import com.ai.assistance.operit.services.core.*
 import com.ai.assistance.operit.ui.permissions.UnattendedChats
 import com.ai.assistance.operit.util.ChatUtils
@@ -25,7 +26,6 @@ import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
-import okhttp3.OkHttpClient
 import okhttp3.Request
 
 object OrbitTaskRunner {
@@ -88,7 +88,7 @@ object OrbitTaskRunner {
      */
     private val heldTasks = ConcurrentHashMap.newKeySet<String>()
     private val processBootFallback = UUID.randomUUID().toString()
-    private val client = OkHttpClient.Builder().callTimeout(40, TimeUnit.SECONDS)
+    private val client = OrbitNet.builder(OrbitNet.Feature.OTHER).callTimeout(40, TimeUnit.SECONDS)
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).build()
 
     val finishPrompt = ToolPrompt(

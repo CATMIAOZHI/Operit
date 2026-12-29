@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.data.api
 
 import android.os.SystemClock
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import com.ai.assistance.operit.util.AppLogger
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
@@ -46,7 +47,7 @@ data class GitHubReleaseAsset(
 /** Reads a public repository's releases, for the app's own updates. */
 class GitHubApiService {
     
-    private val client = OkHttpClient.Builder()
+    private val client = OrbitNet.builder(OrbitNet.Feature.UPDATE)
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)

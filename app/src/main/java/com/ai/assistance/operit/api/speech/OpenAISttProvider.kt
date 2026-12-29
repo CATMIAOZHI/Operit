@@ -6,6 +6,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import com.ai.assistance.operit.R
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import com.ai.assistance.operit.util.AppLogger
 import com.ai.assistance.operit.api.speech.SpeechPrerollStore
 import java.io.File
@@ -56,7 +57,7 @@ open class OpenAISttProvider(
     }
 
     protected val httpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        OrbitNet.builder(OrbitNet.Feature.VOICE)
             .connectTimeout(DEFAULT_TIMEOUT_SECONDS.toLong(), TimeUnit.SECONDS)
             .readTimeout(DEFAULT_TIMEOUT_SECONDS.toLong(), TimeUnit.SECONDS)
             .writeTimeout(DEFAULT_TIMEOUT_SECONDS.toLong(), TimeUnit.SECONDS)

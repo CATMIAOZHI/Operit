@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Base64
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.preferences.SpeechServicesPreferences
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import com.ai.assistance.operit.util.AppLogger
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
@@ -54,7 +55,7 @@ class OpenAIRealtimeVoiceProvider(
     }
 
     private val webSocketClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        OrbitNet.builder(OrbitNet.Feature.VOICE)
             .connectTimeout(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)
             .writeTimeout(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)

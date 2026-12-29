@@ -2,10 +2,10 @@ package com.ai.assistance.operit.features.orbit
 
 import android.content.Context
 import com.ai.assistance.operit.data.preferences.OrbitPreferences
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
@@ -74,7 +74,7 @@ internal object OrbitVaultBroker {
 
     private val client by lazy {
         // Redirects could carry the key to another host, so they are passed back, not followed.
-        OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+        OrbitNet.builder(OrbitNet.Feature.TERMINAL).followRedirects(false).followSslRedirects(false)
             .connectTimeout(20, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS)
             .writeTimeout(60, TimeUnit.SECONDS)
             // The whole call ends before the connection's own deadline, so a slow service cannot hold a worker.

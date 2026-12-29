@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.LocaleList
 import android.system.Os
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import com.ai.assistance.operit.util.AppLogger
 import com.ai.assistance.operit.util.MemoryDiagnostics
 import androidx.appcompat.app.AppCompatDelegate
@@ -19,7 +20,6 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.request.CachePolicy
-import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 import com.ai.assistance.operit.BuildConfig
 import com.ai.assistance.operit.R
@@ -172,7 +172,7 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
             encodeDefaults = true
         }
 
-        globalImageLoader = ImageLoader.Builder(this).build()
+        globalImageLoader = ImageLoader.Builder(this).okHttpClient { OrbitNet.client(OrbitNet.Feature.MEDIA) }.build()
 
         // Logins of deleted Orbits can only be removed before any tab loads them, so do it now.
         // Other processes never open browser tabs and must not start WebView.
@@ -524,7 +524,7 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
 
         // 初始化全局图片加载器，设置强大的缓存策略
         // 创建自定义 OkHttp 客户端，增加超时时间以支持慢速图片服务器
-        val imageOkHttpClient = OkHttpClient.Builder()
+        val imageOkHttpClient = OrbitNet.builder(OrbitNet.Feature.MEDIA)
                 .connectTimeout(30, TimeUnit.SECONDS) // 连接超时：30秒（默认10秒）
                 .readTimeout(60, TimeUnit.SECONDS)    // 读取超时：60秒（默认10秒）
                 .writeTimeout(30, TimeUnit.SECONDS)   // 写入超时：30秒（默认10秒）

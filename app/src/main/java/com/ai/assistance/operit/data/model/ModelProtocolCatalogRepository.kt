@@ -2,6 +2,7 @@ package com.ai.assistance.operit.data.model
 
 import android.content.Context
 import android.util.AtomicFile
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import java.io.File
 import java.io.FilterInputStream
 import java.io.IOException
@@ -156,7 +157,7 @@ class ModelProtocolCatalogRepository(
             }
         }
 
-        private val client = OkHttpClient.Builder()
+        private val client = OrbitNet.builder(OrbitNet.Feature.DOWNLOAD)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .callTimeout(30, TimeUnit.SECONDS)

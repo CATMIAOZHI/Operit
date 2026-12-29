@@ -65,23 +65,27 @@ fun AiMessageComposable(
     val firstBlock = cardEnds.first && timelineSlice?.first != false
     val lastBlock = cardEnds.last && timelineSlice?.last != false
     val section = LocalResponseMessageSection.current
+    // Inside the developer view's card the words stand where the other cards' words do.
+    val side = if (cardEnds.reply != null) 14.dp else 16.dp
     val context = LocalContext.current
     val preferencesManager = remember { UserPreferencesManager.getInstance(context) }
     val displayPreferencesManager = remember { DisplayPreferencesManager.getInstance(context) }
-    val showThinkingProcess by preferencesManager.showThinkingProcess.collectAsState(initial = true)
-    val showStatusTags by preferencesManager.showStatusTags.collectAsState(initial = true)
+    // The transcript reads the display settings once for all its rows; anywhere else a message reads its own.
+    val shared = com.ai.assistance.operit.ui.features.chat.components.style.bubble.LocalBubbleAiRenderSettings.current
+    val showThinkingProcess = shared?.layout?.thinking ?: preferencesManager.showThinkingProcess.collectAsState(initial = true).value
+    val showStatusTags = shared?.layout?.status ?: preferencesManager.showStatusTags.collectAsState(initial = true).value
     val effectiveShowThinkingProcess = forceShowThinkingProcess || showThinkingProcess ||
         com.ai.assistance.operit.ui.features.chat.components.LocalShowHiddenChatRows.current
     
     val orbitLook = com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatLook.current
-    val showModelProviderPref by preferencesManager.showModelProvider.collectAsState(initial = true)
-    val showModelNamePref by preferencesManager.showModelName.collectAsState(initial = true)
-    val showRoleNamePref by preferencesManager.showRoleName.collectAsState(initial = true)
+    val showModelProviderPref = shared?.identity?.provider ?: preferencesManager.showModelProvider.collectAsState(initial = true).value
+    val showModelNamePref = shared?.identity?.model ?: preferencesManager.showModelName.collectAsState(initial = true).value
+    val showRoleNamePref = shared?.identity?.role ?: preferencesManager.showRoleName.collectAsState(initial = true).value
     val showModelProvider = showModelProviderPref && !orbitLook
     val showModelName = showModelNamePref && !orbitLook
     val showRoleName = showRoleNamePref && !orbitLook
-    val collapseCompletedProcess by displayPreferencesManager.collapseCompletedProcess.collectAsState(initial = true)
-    val toolCollapseMode by displayPreferencesManager.toolCollapseMode.collectAsState(initial = ToolCollapseMode.FULL)
+    val collapseCompletedProcess = shared?.collapse ?: displayPreferencesManager.collapseCompletedProcess.collectAsState(initial = true).value
+    val toolCollapseMode = shared?.toolMode ?: displayPreferencesManager.toolCollapseMode.collectAsState(initial = ToolCollapseMode.FULL).value
 
     // 链接预览弹窗状态
     var showLinkDialog by remember { mutableStateOf(false) }
@@ -205,9 +209,10 @@ fun AiMessageComposable(
         // 只要是同一条消息，StreamMarkdownRenderer就不会被销毁和重建。
         // 这可以防止流被不必要地取消，保证了渲染的连续性。
         if (section != ResponseMessageSection.HEADER && inlineContent != null) {
-            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { inlineContent() }
+            Box(Modifier.fillMaxWidth().padding(horizontal = side)) { inlineContent() }
         } else if (section != ResponseMessageSection.HEADER) key(message.timestamp) {
-            val streamToRender = rememberRevisableTextStream(overrideStream ?: message.contentStream)
+            // A slice brings its own part of the reply, also while the reply is being written.
+            val streamToRender = rememberRevisableTextStream((overrideStream ?: message.contentStream).takeIf { timelineSlice == null })
             if (streamToRender != null) {
                 // 对于正在流式传输的消息，使用流式渲染器
                 // 将contentStream保存到本地变量以避免智能转换问题
@@ -221,7 +226,7 @@ fun AiMessageComposable(
                     xmlRenderer = xmlRenderer,
                     nodeGrouper = nodeGrouper,
                     enableDialogs = enableDialogs,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = side),
                     state = rendererState,
                 )
             } else {
@@ -237,7 +242,7 @@ fun AiMessageComposable(
                     xmlRenderer = xmlRenderer,
                     nodeGrouper = nodeGrouper,
                     enableDialogs = enableDialogs,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = side),
                     state = rendererState,
                 )
             }

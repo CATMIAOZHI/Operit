@@ -1,5 +1,6 @@
 package com.ai.assistance.operit.features.orbit
 
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -59,7 +60,7 @@ internal object OrbitWeixinApi {
     private val octets = "application/octet-stream".toMediaType()
     private val random = SecureRandom()
     private val client: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        OrbitNet.builder(OrbitNet.Feature.OTHER)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(LONG_POLL_MS + 15_000, TimeUnit.MILLISECONDS)
             .writeTimeout(60, TimeUnit.SECONDS)

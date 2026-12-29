@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -159,16 +161,17 @@ fun UserMessageComposable(
             else -> textColor
         }
 
-    Column(modifier = Modifier
-        .fillMaxWidth()
-        .padding(horizontal = 16.dp, vertical = if (isHiddenPlaceholder) 0.dp else 4.dp)) {
+    // Orbit's developer view: the user's words in the same card as everyone else's, in their own color.
+    val devView = com.ai.assistance.operit.ui.features.chat.components.LocalShowHiddenChatRows.current && !isHiddenPlaceholder
+    // What came with the words: above the bubble, or inside the developer view's card, under its top.
+    val cameWith: @Composable () -> Unit = {
         // Display reply info above attachments if present
         replyInfo?.let { reply ->
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 4.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
+                    .padding(bottom = if (devView) 8.dp else 4.dp),
+                color = if (devView) effectiveTextColor.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceVariant,
                 shape = RoundedCornerShape(8.dp)
             ) {
                 Row(
@@ -178,7 +181,7 @@ fun UserMessageComposable(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Reply,
                         contentDescription = context.getString(R.string.reply),
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = if (devView) effectiveTextColor else MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(12.dp)
                     )
 
@@ -187,7 +190,7 @@ fun UserMessageComposable(
                     Text(
                         text = if (reply.sender.isBlank()) reply.content else "${reply.sender}: ${reply.content}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (devView) effectiveTextColor.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -198,14 +201,9 @@ fun UserMessageComposable(
 
         // Display trailing attachments and image links together in one row above the message bubble
         if (trailingAttachments.isNotEmpty() || imageLinks.isNotEmpty()) {
-            // Display attachment row above the bubble
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 4.dp),
-                horizontalArrangement = Arrangement.Start,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            // The tag draws its color half see-through; in the card it needs to stand out a little.
+            val tagColor = if (devView) effectiveTextColor.copy(alpha = 0.2f).compositeOver(effectiveBackgroundColor) else effectiveBackgroundColor
+            val tags: @Composable () -> Unit = {
                 // Display image links as tags
                 imageLinks.forEach { imageLink ->
                     val displayText = context.getString(
@@ -224,7 +222,7 @@ fun UserMessageComposable(
                             content = ""
                         ),
                         textColor = effectiveTextColor,
-                        backgroundColor = effectiveBackgroundColor,
+                        backgroundColor = tagColor,
                         enabled = enableDialogs,
                         onClick = { _ ->
                             // 当点击图片链接时，如果图片未过期则显示预览
@@ -242,7 +240,7 @@ fun UserMessageComposable(
                     AttachmentTag(
                         attachment = attachment,
                         textColor = effectiveTextColor,
-                        backgroundColor = effectiveBackgroundColor,
+                        backgroundColor = tagColor,
                         enabled = enableDialogs,
                         onClick = { attachmentData ->
                             selectedChatAttachment.value =
@@ -259,8 +257,24 @@ fun UserMessageComposable(
                     Spacer(modifier = Modifier.width(4.dp))
                 }
             }
+            // Display attachment row above the bubble
+            if (devView) FlowRow(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { tags() }
+            else Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 4.dp),
+                horizontalArrangement = Arrangement.Start,
+                verticalAlignment = Alignment.CenterVertically
+            ) { tags() }
         }
+    }
 
+    Column(modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 16.dp, vertical = if (isHiddenPlaceholder) 0.dp else 4.dp)) {
+        if (!devView) cameWith()
+
+        val shape = if (devView) com.ai.assistance.operit.ui.features.orbit.OrbitSaidShape else RoundedCornerShape(8.dp)
         val waterGlassEnabled = !isHiddenPlaceholder && enableWaterGlass && isWaterGlassSupported()
         val liquidGlassEnabled =
             !isHiddenPlaceholder && !waterGlassEnabled && enableLiquidGlass && isLiquidGlassSupported()
@@ -278,7 +292,7 @@ fun UserMessageComposable(
                 )
                 .waterGlass(
                     enabled = waterGlassEnabled,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = shape,
                     containerColor = effectiveBackgroundColor,
                     shadowElevation = 10.dp,
                     borderWidth = 0.7.dp,
@@ -286,7 +300,7 @@ fun UserMessageComposable(
                 )
                 .liquidGlass(
                     enabled = liquidGlassEnabled,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = shape,
                     containerColor = effectiveBackgroundColor,
                     shadowElevation = 10.dp,
                     borderWidth = 0.28.dp,
@@ -302,15 +316,13 @@ fun UserMessageComposable(
                         effectiveBackgroundColor
                     },
             ),
-            shape = RoundedCornerShape(8.dp)
+            shape = shape
         ) {
             Column(modifier = Modifier
                 .fillMaxWidth()
-                .padding(
-                    start = 16.dp,
-                    top = if (isHiddenPlaceholder) 0.dp else 16.dp,
-                    end = 16.dp,
-                    bottom = if (isHiddenPlaceholder) 0.dp else 16.dp,
+                .then(
+                    if (devView) Modifier.padding(com.ai.assistance.operit.ui.features.orbit.OrbitSaidPadding)
+                    else Modifier.padding(horizontal = 16.dp, vertical = if (isHiddenPlaceholder) 0.dp else 16.dp)
                 )) {
                 if (isHiddenPlaceholder) {
                     HiddenUserMessagePlaceholderContent(
@@ -319,7 +331,15 @@ fun UserMessageComposable(
                     )
                 } else {
                     // 用户消息标题
-                    Text(
+                    if (devView) com.ai.assistance.operit.ui.features.orbit.OrbitSaidHeader(
+                        icon = if (isProxySender) "bot" else "user",
+                        title = proxySenderName?.takeIf { isProxySender } ?: stringResource(R.string.orbit_process_you_said),
+                        detail = remember(message.timestamp) { com.ai.assistance.operit.ui.features.orbit.orbitSaidTime(message.timestamp) },
+                        modifier = Modifier.padding(bottom = 10.dp),
+                        tint = effectiveTextColor,
+                        color = effectiveTextColor,
+                        detailColor = effectiveTextColor.copy(alpha = 0.7f),
+                    ) else Text(
                         text = if (!proxySenderName.isNullOrBlank()) {
                             "Prompt by $proxySenderName"
                         } else {
@@ -329,6 +349,7 @@ fun UserMessageComposable(
                         color = effectiveTextColor.copy(alpha = 0.7f),
                         modifier = Modifier.padding(bottom = 8.dp)
                     )
+                    if (devView) cameWith()
 
                     Text(
                         text = textContent,
@@ -491,18 +512,10 @@ private fun parseMessageContent(context: android.content.Context, content: Strin
     // Extract reply information
     val replyMatch = ChatMarkupRegex.replyToTag.find(cleanedContent)
     val replyInfo = replyMatch?.let { match ->
-        val fullContent = match.groupValues[3]
-        // 指示语，用于从回复内容中提取纯净的预览文本
-        val instruction = context.getString(R.string.chat_reply_instruction)
-        val displayContent = fullContent
-            .removePrefix(instruction)
-            .trim()
-            .removeSurrounding("\"")
-
         ReplyInfo(
             sender = match.groupValues[1],
             timestamp = match.groupValues[2].toLongOrNull() ?: 0L,
-            content = displayContent
+            content = com.ai.assistance.operit.util.QuoteExcerpt.wordsIn(match.groupValues[3])
         )
     }
 

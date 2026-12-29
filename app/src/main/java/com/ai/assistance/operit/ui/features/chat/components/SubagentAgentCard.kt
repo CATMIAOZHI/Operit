@@ -476,16 +476,21 @@ internal fun SubagentAgentCard(
         if (openable) Modifier.clickable(role = Role.Button) { openDetail() } else Modifier
     val rowSemantics =
         if (openable) Modifier.semantics { contentDescription = openDetailLabel } else Modifier
+    // In Orbit's developer view, one line in the look of the cards around it.
+    val devView = LocalShowHiddenChatRows.current
 
     Column(
         modifier
             .fillMaxWidth()
-            .padding(vertical = 1.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+            .padding(vertical = if (devView) 3.dp else 1.dp)
+            .clip(RoundedCornerShape(if (devView) 16.dp else 10.dp))
+            .background(
+                if (devView) MaterialTheme.colorScheme.surfaceContainerLow
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+            )
             .then(rowSemantics)
             .then(rowModifier)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = if (devView) 14.dp else 10.dp, vertical = if (devView) 9.dp else 4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SubagentAgentAvatar(

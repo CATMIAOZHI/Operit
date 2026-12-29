@@ -213,8 +213,8 @@ android {
         targetSdk = 34
         // Every stable release increments versionCode by one, including a baseline update.
         // Stable and dev must agree; see docs/agent/dev-to-main-promotion.md.
-        versionCode = 100230
-        versionName = "1.12.2-ry.50"
+        versionCode = 100231
+        versionName = "1.12.2-ry.51"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -432,7 +432,7 @@ if (readmeShots == null) {
 }
 
 dependencies {
-    if (browserBuild) implementation("com.cefrium:cefrium-sdk:0.24.0")
+    if (browserBuild) implementation("com.cefrium:cefrium-sdk:0.24.1")
     // Keep this alpha set in sync with compose-bom-alpha 2026.09.00.
     implementation("androidx.a2ui.compose:compose-runtime:1.0.0-alpha01")
     implementation("androidx.a2ui.compose:compose-ui:1.0.0-alpha01")

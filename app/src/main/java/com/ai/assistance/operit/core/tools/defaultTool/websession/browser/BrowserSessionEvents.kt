@@ -5,6 +5,7 @@ import android.net.Uri
 import android.webkit.ValueCallback
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.tools.defaultTool.standard.StandardBrowserSessionTools
+import com.ai.assistance.operit.ui.features.websession.browser.isBlankPage
 import com.ai.assistance.operit.util.AppLogger
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
@@ -24,6 +25,7 @@ private const val SESSION_EVENTS_TAG = "BrowserSessionEvents"
 
 internal fun StandardBrowserSessionTools.sessionPageStarted(session: BrowserToolSession, url: String) {
     session.currentUrl = url
+    if (!isBlankPage(url)) session.windowUrl = null
     session.pageLoaded = false
     session.isLoading = true
     // Counted after the page is marked loading, so a new count never meets the old page's
@@ -77,6 +79,24 @@ internal fun StandardBrowserSessionTools.sessionPageFinished(session: BrowserToo
     }
 }
 
+/**
+ * Where a page's window went brought no page (a download, another app's link): it is an empty tab now,
+ * unless the page that opened it wrote something into it.
+ */
+internal fun StandardBrowserSessionTools.sessionWindowGotNoPage(session: BrowserToolSession) {
+    if (session.windowUrl == null) return
+    if (session.isLoading) {
+        session.isLoading = false
+        refreshSessionUiOnMain(session.id)
+    }
+    session.page.evaluateJavascript("!(document.body && document.body.hasChildNodes())") { empty ->
+        // A page came, or is on its way, meanwhile.
+        if (empty != "true" || session.windowUrl == null || session.isLoading) return@evaluateJavascript
+        session.windowUrl = null
+        refreshSessionUiOnMain(session.id)
+    }
+}
+
 internal fun StandardBrowserSessionTools.sessionHistoryUpdated(session: BrowserToolSession, url: String, isReload: Boolean) {
     session.currentUrl = url
     val pageTitle = session.page.title.orEmpty()
@@ -101,6 +121,24 @@ internal fun StandardBrowserSessionTools.sessionShouldOverrideNavigation(
     uri: Uri,
     mainFrame: Boolean = true,
 ): Boolean {
+    val taken = takesNavigation(session, uri, mainFrame)
+    if (mainFrame && session.windowUrl != null) {
+        val url = uri.toString()
+        if (taken) {
+            sessionWindowGotNoPage(session)
+        } else if (!isBlankPage(url)) {
+            // Opened empty, the window is sent on by a script.
+            session.windowUrl = url
+            if (!session.isLoading) {
+                session.isLoading = true
+                refreshSessionUiOnMain(session.id)
+            }
+        }
+    }
+    return taken
+}
+
+private fun StandardBrowserSessionTools.takesNavigation(session: BrowserToolSession, uri: Uri, mainFrame: Boolean): Boolean {
     // An app sign-in's return address: the sign-in takes it, the tab never loads it.
     if (mainFrame && BrowserSignInCatch.offer(session.id, uri)) return true
     val scheme = uri.scheme?.lowercase()
@@ -270,7 +308,10 @@ private fun StandardBrowserSessionTools.engineEvents(session: BrowserToolSession
             sessionHistoryUpdated(session, url, isReload = false)
         }
 
-        override fun onPageFinished(url: String) = sessionPageFinished(session, url)
+        override fun onPageFinished(url: String) {
+            sessionPageFinished(session, url)
+            if (isBlankPage(url) && !session.windowUrl.isNullOrEmpty()) sessionWindowGotNoPage(session)
+        }
 
         override fun interceptRequest(request: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse? =
             userscriptManager.interceptWebRequest(session.id, request)
@@ -307,7 +348,7 @@ private fun StandardBrowserSessionTools.engineEvents(session: BrowserToolSession
         override fun onPermissionRequestCanceled(request: Any) = withdrawPageRequests(session) { it === request }
 
         override fun onCreateWindow(popup: EngineBrowserPage, url: String): Boolean {
-            val popupSession = runCatching { createPopupSessionOnMain(session, popup) }
+            val popupSession = runCatching { createPopupSessionOnMain(session, popup, url) }
                 .onFailure { AppLogger.w(SESSION_EVENTS_TAG, "Could not open the page's window: ${it.message}") }
                 .getOrNull() ?: return false
             refreshSessionUiOnMain(popupSession.id)

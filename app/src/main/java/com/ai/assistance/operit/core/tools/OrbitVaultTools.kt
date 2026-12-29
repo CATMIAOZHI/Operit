@@ -14,9 +14,9 @@ import com.ai.assistance.operit.features.orbit.OrbitMemoryScope
 import com.ai.assistance.operit.features.orbit.OrbitVault
 import com.ai.assistance.operit.features.orbit.OrbitOAuth
 import com.ai.assistance.operit.features.orbit.OrbitOAuthProtocol
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -596,7 +596,7 @@ internal object OrbitVaultTools {
 
     private val client by lazy {
         // Redirects could carry a key in the query to another host, so they are reported, not followed.
-        OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+        OrbitNet.builder(OrbitNet.Feature.TOOL).followRedirects(false).followSslRedirects(false)
             .connectTimeout(20, TimeUnit.SECONDS).readTimeout(40, TimeUnit.SECONDS).build()
     }
 

@@ -171,7 +171,22 @@ internal fun rememberPersistedToolExecutions(
 internal fun parsePersistedToolExecutions(content: String, texts: Boolean = true): Map<Int, PersistedToolExecution> {
     if (content.isBlank()) return emptyMap()
 
-    val executions = buildMap {
+    val executions = readPersistedToolExecutions(content, texts)
+    // Earlier steering builds stored a turn-global index in a message-local segment.
+    // Recover only a complete contiguous result set; do not guess for partial batches.
+    val offset = executions.keys.minOrNull() ?: return executions
+    val toolCount = ChatMarkupRegex.toolCallPattern.findAll(content).count()
+    if (offset > 0 && toolCount == executions.size &&
+        executions.keys.sorted() == (offset until offset + toolCount).toList()
+    ) {
+        return executions.mapKeys { (index, _) -> index - offset }
+    }
+    return executions
+}
+
+/** The final results in [content] by the index each was saved with. */
+internal fun readPersistedToolExecutions(content: String, texts: Boolean = true): Map<Int, PersistedToolExecution> =
+    buildMap {
         ChatMarkupRegex.toolResultTagWithAttrs.findAll(content).forEach { match ->
             val attrs = match.groupValues[2]
             val invocationIndex = readFinalInvocationIndex(attrs) ?: return@forEach
@@ -200,17 +215,6 @@ internal fun parsePersistedToolExecutions(content: String, texts: Boolean = true
             )
         }
     }
-    // Earlier steering builds stored a turn-global index in a message-local segment.
-    // Recover only a complete contiguous result set; do not guess for partial batches.
-    val offset = executions.keys.minOrNull() ?: return executions
-    val toolCount = ChatMarkupRegex.toolCallPattern.findAll(content).count()
-    if (offset > 0 && toolCount == executions.size &&
-        executions.keys.sorted() == (offset until offset + toolCount).toList()
-    ) {
-        return executions.mapKeys { (index, _) -> index - offset }
-    }
-    return executions
-}
 
 private fun readXmlAttribute(attrs: String, name: String): String? =
     Regex("""\b${Regex.escape(name)}="([^"]*)"""", RegexOption.IGNORE_CASE)
@@ -259,19 +263,26 @@ internal fun shouldAllowUnmatchedTaskExecution(
 ): Boolean =
     requestedToolName == "task" && liveExecution?.toolName == "task"
 
+/** One call as it stands now: how far it got, what is known of it live and saved, and its automatic review. */
+internal class ToolExecution(
+    /** Null while nothing of it is known, e.g. a call that was cut off. */
+    val state: ToolExecutionState?,
+    val live: ToolExecutionTimingSnapshot?,
+    val persisted: PersistedToolExecution?,
+    val review: PermissionReviewEvent?,
+) {
+    val success: Boolean get() = live?.success ?: persisted?.success ?: false
+    val durationMs: Long? get() = live?.durationMs ?: persisted?.durationMs
+}
+
 @Composable
-internal fun ToolExecutionStatusDisplay(
+internal fun rememberToolExecution(
     timingScopeId: String?,
     invocationIndex: Int,
     persistedExecution: PersistedToolExecution?,
     allowUnmatchedLiveExecution: Boolean,
-    enableDialogs: Boolean,
-    modifier: Modifier = Modifier,
-    requestedToolName: String? = null,
-    requestedSubagentName: String? = null,
-    requestedSubagentTaskId: String? = null,
-    requestedSubagentTask: String? = null,
-) {
+    requestedToolName: String?,
+): ToolExecution {
     val context = LocalContext.current
     remember(context) { PermissionReviewEventRepository.initialize(context); true }
     val timings by ToolExecutionTimingRepository.timings.collectAsState()
@@ -311,7 +322,38 @@ internal fun ToolExecutionStatusDisplay(
                         liveExecution = liveExecutionCandidate,
                     ),
         )
-    val state = liveExecution?.state ?: persistedExecution?.state ?: return
+    return ToolExecution(
+        state = liveExecution?.state ?: persistedExecution?.state,
+        live = liveExecution,
+        persisted = persistedExecution,
+        review = reviewEvent,
+    )
+}
+
+@Composable
+internal fun ToolExecutionStatusDisplay(
+    timingScopeId: String?,
+    invocationIndex: Int,
+    persistedExecution: PersistedToolExecution?,
+    allowUnmatchedLiveExecution: Boolean,
+    enableDialogs: Boolean,
+    modifier: Modifier = Modifier,
+    requestedToolName: String? = null,
+    requestedSubagentName: String? = null,
+    requestedSubagentTaskId: String? = null,
+    requestedSubagentTask: String? = null,
+) {
+    val context = LocalContext.current
+    val execution = rememberToolExecution(
+        timingScopeId = timingScopeId,
+        invocationIndex = invocationIndex,
+        persistedExecution = persistedExecution,
+        allowUnmatchedLiveExecution = allowUnmatchedLiveExecution,
+        requestedToolName = requestedToolName,
+    )
+    val reviewEvent = execution.review
+    val liveExecution = execution.live
+    val state = execution.state ?: return
     val toolName =
         requestedToolName
             ?: liveExecution?.toolName
@@ -436,11 +478,13 @@ internal fun ToolExecutionStatusDisplay(
 }
 
 @Composable
-private fun PermissionReviewLifecycleDisplay(
+internal fun PermissionReviewLifecycleDisplay(
     event: PermissionReviewEvent,
     // A service-hosted window has no activity token, so a dialog opened from one would crash the
     // process; the badge keeps its line and its outcome in that case and only drops the detail view.
     enableDialogs: Boolean,
+    /** How far the line stands in, to sit under the call it belongs to. */
+    indent: androidx.compose.ui.unit.Dp = 24.dp,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -558,7 +602,7 @@ private fun PermissionReviewLifecycleDisplay(
                     liveRegion = LiveRegionMode.Polite
                     contentDescription = semanticsDescription
                 }
-                .padding(start = 24.dp, end = 8.dp, top = 2.dp, bottom = 6.dp),
+                .padding(start = indent, end = 8.dp, top = 2.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (event.status == PermissionReviewStatus.IN_PROGRESS) {
@@ -1245,7 +1289,10 @@ private fun SubagentCallStatusDisplay(
                 } else {
                     MaterialTheme.colorScheme.error
                 },
-            modifier = Modifier.padding(start = 24.dp, end = 8.dp, bottom = 8.dp),
+            // The developer view keeps it in line with the calls around it.
+            modifier = if (com.ai.assistance.operit.ui.features.chat.components.LocalShowHiddenChatRows.current)
+                Modifier.padding(start = com.ai.assistance.operit.ui.common.markdown.toolGroupIndent())
+                else Modifier.padding(start = 24.dp, end = 8.dp, bottom = 8.dp),
             chatId = parentChatId,
             childChatId = childChatId,
             body = bodyText,
@@ -1607,12 +1654,12 @@ internal fun resolveSubagentDisplayedTool(
         else -> lastToolName
     }?.takeIf { it.isNotBlank() }
 
-private fun resolveElapsedMs(snapshot: ToolExecutionTimingSnapshot?): Long {
+internal fun resolveElapsedMs(snapshot: ToolExecutionTimingSnapshot?): Long {
     val startedAt = snapshot?.startedAtElapsedMs ?: return 0L
     return (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
 }
 
-private fun resolveResultText(
+internal fun resolveResultText(
     context: Context,
     liveExecution: ToolExecutionTimingSnapshot?,
     persistedExecution: PersistedToolExecution?,

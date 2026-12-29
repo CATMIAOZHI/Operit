@@ -67,6 +67,11 @@ private class DelegatingRevisableSharedTextStream(
     override val replayCache: List<String>
         get() = upstream.replayCache
 
+    override val replayCount: Int
+        get() = upstream.replayCount
+
+    override fun replayAt(index: Int): String? = upstream.replayAt(index)
+
     override suspend fun lock() {
         upstream.lock()
     }

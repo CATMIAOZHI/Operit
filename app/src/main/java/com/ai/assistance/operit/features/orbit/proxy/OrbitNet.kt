@@ -55,6 +55,10 @@ object OrbitNet {
     const val BROWSER = "browser"
     const val WEB_LISTENER = "orbit-web"
 
+    /** The logins that go where [BROWSER] is sent: every part of Orbit the user cannot send somewhere of its own. */
+    val restUsers: List<String> =
+        (Feature.entries - setOf(Feature.MODEL, Feature.TOOL, Feature.TERMINAL, Feature.SUBSCRIPTION)).map { it.user }
+
     sealed class Mode {
         /** The proxy is off: requests go as they always did. */
         object Off : Mode()
@@ -374,6 +378,18 @@ object OrbitNet {
     private fun isOurs(address: SocketAddress?, port: Int): Boolean {
         val a = address as? InetSocketAddress ?: return false
         return a.port == port && (a.address?.isLoopbackAddress == true || a.hostString == "127.0.0.1")
+    }
+
+    /** How a command made by [shellCommand] starts. */
+    const val SHELL_PROXY = "export http_proxy="
+
+    /**
+     * [command] for the phone's own shell, with the proxy named the way curl and most programs look for
+     * it. That is all one can do there: a program that does not look (ping, nc) goes out by itself.
+     */
+    fun shellCommand(command: String): String {
+        val proxy = browserProxy() ?: return command
+        return "$SHELL_PROXY$proxy https_proxy=$proxy all_proxy=$proxy no_proxy=localhost,127.0.0.1,::1; $command"
     }
 
     // Equal for the same feature: clients made one by one can then share connections (OkHttp

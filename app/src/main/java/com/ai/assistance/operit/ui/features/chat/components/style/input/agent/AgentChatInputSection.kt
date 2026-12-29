@@ -149,6 +149,7 @@ import com.ai.assistance.operit.data.preferences.ModelConfigManager
 import com.ai.assistance.operit.data.preferences.MemorySearchSettingsPreferences
 import com.ai.assistance.operit.data.preferences.UserPreferencesManager
 import com.ai.assistance.operit.data.repository.MemoryAutoSaveCandidateRepository
+import com.ai.assistance.operit.features.orbit.OrbitMailQuotes
 import com.ai.assistance.operit.plugins.toolpkg.ToolPkgAiProviderRegistry
 import com.ai.assistance.operit.ui.common.icons.MaterialIconNameResolver
 import com.ai.assistance.operit.ui.common.animations.SimpleAnimatedVisibility
@@ -741,7 +742,8 @@ fun AgentChatInputSection(
                                 .trim()
                                 .let { if (it.length > 50) it.take(50) + "..." else it }
                         Text(
-                            text = "${stringResource(R.string.reply_message)}: $previewText",
+                            text = (if (message.sender == OrbitMailQuotes.SENDER) message.roleName else stringResource(R.string.reply_message)) +
+                                ": $previewText",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

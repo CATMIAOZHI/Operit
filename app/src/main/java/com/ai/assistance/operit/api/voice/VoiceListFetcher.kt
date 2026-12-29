@@ -1,11 +1,11 @@
 package com.ai.assistance.operit.api.voice
 
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import com.ai.assistance.operit.util.AppLogger
 import java.net.URL
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
@@ -14,7 +14,7 @@ object VoiceListFetcher {
     private const val TAG = "VoiceListFetcher"
 
     private val client =
-        OkHttpClient.Builder()
+        OrbitNet.builder(OrbitNet.Feature.VOICE)
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)

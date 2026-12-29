@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -526,6 +525,12 @@ fun ChatArea(
         }
     }
     val devSummaryAt = devSummary?.takeIf { it.first == currentChatId }?.second
+    // Developer view: what the app sent, opened from its line. Kept here, so a reply being written
+    // that scrolls the line away does not close it.
+    var openedSaid by remember(currentChatId) {
+        mutableStateOf<com.ai.assistance.operit.ui.features.orbit.OrbitSaidDetails?>(null)
+    }
+    openedSaid?.let { com.ai.assistance.operit.ui.features.orbit.OrbitSaidSheet(it) { openedSaid = null } }
     VirtualTranscript(
         chatId = currentChatId.orEmpty(),
         messages = chatHistory,
@@ -538,7 +543,8 @@ fun ChatArea(
         onOlder = onLoadOlderDisplayWindow,
         onNewer = onLoadNewerDisplayWindow,
         // An Orbit message stays one piece, so it swipes and carries its reaction as a whole.
-        splitMarkdown = !orbitLook && (chatStyle == ChatStyle.CURSOR ||
+        // The developer view always splits: a whole run is far too long for one piece.
+        splitMarkdown = !orbitLook && (devView || chatStyle == ChatStyle.CURSOR ||
             (bubbleAiImageStyle == null && !bubbleAiBubbleLiquidGlass && !bubbleAiBubbleWaterGlass)),
         skipMessage = if (orbitLook) OrbitSpeech::hidden else null,
         selecting = isMultiSelectMode,
@@ -548,6 +554,7 @@ fun ChatArea(
         reveal = onRevealMessageForLocator,
         onFavorite = onToggleFavoriteMessage,
         textColor = aiTextColor,
+        replyColor = aiMessageColor,
         horizontalPadding = horizontalPadding,
         topPadding = topPadding,
         bottomPadding = bottomPadding,
@@ -562,13 +569,15 @@ fun ChatArea(
             // Once per reply: above its first slice, and above the header when the process fold
             // splits it into a header row and body rows.
             // A fold's header draws the first switch inside the fold, and its body skips that one.
+            var devSwitch: ModelSwitch? = null
             if (com.ai.assistance.operit.ui.common.markdown.LocalTranscriptMarkdownSlice.current?.first != false) {
                 val shownSwitch = when (LocalResponseMessageSection.current) {
                     ResponseMessageSection.HEADER -> foldSwitches[renderIndex]?.second
                     ResponseMessageSection.BODY -> modelSwitches[renderIndex]?.takeIf { renderIndex !in foldClaimed }
                     else -> modelSwitches[renderIndex]
                 }
-                shownSwitch?.let { ModelSwitchNotice(it) }
+                // The developer view draws it with the message's other labels, inside a reply's card too.
+                if (devView) devSwitch = shownSwitch else shownSwitch?.let { ModelSwitchNotice(it) }
             }
             // Cards from before the first message sit above it, where they showed.
             if (orbitLook && !hasOlderDisplayHistory && orbitShownAt[renderIndex] == 0 &&
@@ -612,6 +621,8 @@ fun ChatArea(
                             currentChatId = currentChatId,
                             message = renderedMessage,
                             devMark = devMark,
+                            devSwitch = devSwitch,
+                            onOpenSaid = { openedSaid = it },
                             // A part sealed when the user cut in has no end time; its turn ends at the next row.
                             turnEnd = if (devView && renderedMessage.completedAt <= 0L)
                                 chatHistory.getOrNull(renderIndex + 1)?.timestamp else null,
@@ -645,13 +656,15 @@ fun ChatArea(
                             chatStyle = chatStyle,
                             showMessageTokenStats = showMessageTokenStats && !orbitLook,
                             showMessageTimingStats = showMessageTimingStats && !orbitLook,
-                            showMessageTimestamp = showMessageTimestamp && !orbitLook,
+                            // The developer view says when at the top of every message.
+                            showMessageTimestamp = showMessageTimestamp && !orbitLook && !devView,
                             cursorUserBubbleLiquidGlass = cursorUserBubbleLiquidGlass,
                             cursorUserBubbleWaterGlass = cursorUserBubbleWaterGlass,
                             bubbleUserBubbleLiquidGlass = bubbleUserBubbleLiquidGlass,
                             bubbleUserBubbleWaterGlass = bubbleUserBubbleWaterGlass,
-                            bubbleAiBubbleLiquidGlass = bubbleAiBubbleLiquidGlass,
-                            bubbleAiBubbleWaterGlass = bubbleAiBubbleWaterGlass,
+                            // A bubble drawn in parts cannot be one pane of glass or one picture.
+                            bubbleAiBubbleLiquidGlass = bubbleAiBubbleLiquidGlass && !devView,
+                            bubbleAiBubbleWaterGlass = bubbleAiBubbleWaterGlass && !devView,
                             isHidden = shouldHideLastAiMessage && renderIndex == lastAiIndex,
                             isWriting = isLoading && renderIndex == lastAiIndex && lastAiWritable,
                             isMultiSelectMode = isMultiSelectMode,
@@ -666,7 +679,7 @@ fun ChatArea(
                             onToggleMultiSelectMode = onToggleMultiSelectMode,
                             messageIndex = renderIndex,
                             bubbleUserImageStyle = bubbleUserImageStyle,
-                            bubbleAiImageStyle = bubbleAiImageStyle,
+                            bubbleAiImageStyle = bubbleAiImageStyle.takeIf { !devView },
                             bubbleUserRoundedCornersEnabled = bubbleUserRoundedCornersEnabled,
                             bubbleAiRoundedCornersEnabled = bubbleAiRoundedCornersEnabled,
                             bubbleUserContentPaddingLeft = bubbleUserContentPaddingLeft,
@@ -702,8 +715,10 @@ fun ChatArea(
             // Drawn by the same parts as a sent user message, so nothing moves when the real one takes its place.
             // Text only until its full content (attachments, reply) is built, a moment after sending.
             val heldContent = heldShown?.let { it.content ?: it.text }?.takeIf { it.isNotBlank() }
-            val heldMessage = remember(heldContent) {
-                heldContent?.let { ChatMessage(sender = "user", content = it, timestamp = -1L) }
+            // The developer view's card also says when it was sent.
+            val heldAt = if (devView) heldShown?.heldAt ?: -1L else -1L
+            val heldMessage = remember(heldContent, heldAt) {
+                heldContent?.let { ChatMessage(sender = "user", content = it, timestamp = heldAt) }
             }
             // Like a sent message's row: a time line after a pause, and the space after the message.
             val heldTimeLine = heldShown?.heldAt?.takeIf { at ->
@@ -860,7 +875,7 @@ fun ChatArea(
                 }
             }
             if (!orbitLook && isLoading && !hasNewerDisplayHistory && activeRunStartedAt != null) {
-                LiveResponseTimer(activeRunStartedAt)
+                Box(Modifier.padding(start = if (devView) 16.dp else 0.dp)) { LiveResponseTimer(activeRunStartedAt) }
             }
         },
     )
@@ -874,6 +889,10 @@ private fun MessageItem(
     message: ChatMessage,
     /** Developer view of an Orbit chat: text the model reads before this message, shown above it. */
     devMark: String? = null,
+    /** Developer view: the model changed here. */
+    devSwitch: ModelSwitch? = null,
+    /** Developer view: opens all of what the app sent. */
+    onOpenSaid: (com.ai.assistance.operit.ui.features.orbit.OrbitSaidDetails) -> Unit = {},
     /** Developer view: where this reply's turn ends when the reply has no end time (see MessageInfoDialog). */
     turnEnd: Long? = null,
     showAssistantHeader: Boolean,
@@ -960,12 +979,16 @@ private fun MessageItem(
     val forkOrbitMessage = com.ai.assistance.operit.ui.features.orbit.LocalOrbitForkMessage.current
     // Developer view of an Orbit chat: label the rows the Orbit chat would hide.
     val showHiddenRows = LocalShowHiddenChatRows.current
-    // There, a turn the app started (a background task's prompt) shows as the app's, not as typed by the user.
-    val sentByApp = showHiddenRows && message.sender == "user" && message.displayMode == ChatMessageDisplayMode.TOOL_DELIVERED
+    // There, what the app sent (a background task's prompt, a notice the chat hides) shows as the app's,
+    // not as typed by the user.
+    val sentByApp = showHiddenRows && message.sender == "user" &&
+        (message.displayMode == ChatMessageDisplayMode.TOOL_DELIVERED || isHiddenUserMessage)
     val quietOrbitReply = showHiddenRows && message.sender == "ai" && message.contentStream == null &&
-        !message.displayMode.isCollaborationEvent &&
+        !message.displayMode.isCollaborationEvent && !LocalTranscriptCardEnds.current.preparing &&
         com.ai.assistance.operit.ui.common.markdown.LocalTranscriptMarkdownSlice.current?.first != false &&
         OrbitSpeech.of(message.content).isBlank()
+    // Developer view: the card of the whole reply this is a piece of. Its top says who wrote the reply.
+    val replyCard = LocalTranscriptCardEnds.current.reply
     var showEmojiPicker by remember { mutableStateOf(false) }
     // The bubble the long-press menu is for: a card inside the reply, or null for the message itself.
     var menuPiece by remember { mutableStateOf<OrbitPiece?>(null) }
@@ -1278,20 +1301,24 @@ private fun MessageItem(
                     )
                 } else Modifier
             )
-            .combinedClickable(
-                interactionSource = messageInteractionSource,
-                indication = null,
-                // Picked bubble by bubble, the row itself takes nothing; each bubble does.
-                enabled = !pickByPiece,
-                onClick = {
-                    if (isMultiSelectMode && isActionable) {
-                        onToggleSelection?.invoke()
-                    } else if (!isMultiSelectMode && enableDialogs && isHiddenUserMessage) {
-                        showHiddenUserMessageDialog = true
-                    }
-                },
-                onLongClick = openMessageMenu,
-                onDoubleClick = quickLike,
+            .then(
+                // What the app sent is one line that takes its own taps.
+                if (sentByApp) Modifier
+                else Modifier.combinedClickable(
+                    interactionSource = messageInteractionSource,
+                    indication = null,
+                    // Picked bubble by bubble, the row itself takes nothing; each bubble does.
+                    enabled = !pickByPiece,
+                    onClick = {
+                        if (isMultiSelectMode && isActionable) {
+                            onToggleSelection?.invoke()
+                        } else if (!isMultiSelectMode && enableDialogs && isHiddenUserMessage) {
+                            showHiddenUserMessageDialog = true
+                        }
+                    },
+                    onLongClick = openMessageMenu,
+                    onDoubleClick = quickLike,
+                )
             ),
     ) {
         // While picking, a message that did not go out hides its resend mark (no tap reaches it
@@ -1320,28 +1347,19 @@ private fun MessageItem(
                 Modifier.clearAndSetSemantics {}
             } else Modifier
         ) {
-            if (quietOrbitReply) {
-                OrbitHiddenInChatBadge(Modifier.padding(start = 12.dp, top = 4.dp, bottom = 2.dp))
-            }
-            devMark?.let { mark ->
-                OrbitDevMark(
-                    mark,
-                    Modifier.fillMaxWidth()
-                        .wrapContentWidth(if (message.sender == "user" && !sentByApp) Alignment.End else Alignment.Start)
-                        .padding(horizontal = 12.dp, vertical = 2.dp),
-                )
-            }
-            if (showHiddenRows && isHiddenUserMessage) {
-                OrbitHiddenUserRow(message.content)
-            } else if (sentByApp) {
+            val body: @Composable () -> Unit = {
+            if (sentByApp) {
                 com.ai.assistance.operit.ui.features.orbit.OrbitSaidCards(
-                    message, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), original = true, selectable = false,
+                    message, Modifier.padding(horizontal = 16.dp, vertical = 3.dp), original = true, selectable = false,
+                    // While messages are picked, a tap picks this one.
+                    onOpen = { if (isMultiSelectMode && isActionable) onToggleSelection?.invoke() else onOpenSaid(it) },
+                    onLongClick = openMessageMenu,
                 )
             } else when (chatStyle) {
                 ChatStyle.CURSOR -> {
                     CursorStyleChatMessage(
                         message = message,
-                        showAssistantHeader = showAssistantHeader,
+                        showAssistantHeader = showAssistantHeader && !showHiddenRows,
                         userMessageColor = userMessageColor,
                         userMessageLiquidGlassEnabled = cursorUserBubbleLiquidGlass,
                         userMessageWaterGlassEnabled = cursorUserBubbleWaterGlass,
@@ -1400,6 +1418,40 @@ private fun MessageItem(
             }
 
             footer()
+            }
+            val devMarks: @Composable (Modifier) -> Unit = { at ->
+                devSwitch?.let { OrbitDevMark(stringResource(R.string.chat_model_switched, it.from, it.to), at) }
+                // The fold's header row already has the labels of the message it stands for.
+                devMark?.takeUnless { LocalTranscriptCardEnds.current.headed }?.let { OrbitDevMark(it, at) }
+            }
+            if (replyCard == null) {
+                devMarks(Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+                body()
+            } else {
+                // Labels stand above the whole reply, or inside its card where they come up in the middle.
+                if (replyCard.top) devMarks(Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+                // The fold's bar goes on right below its header row, and rounds the card off itself.
+                val bottom = replyCard.bottom && LocalResponseMessageSection.current != ResponseMessageSection.HEADER
+                Column(
+                    Modifier.orbitReplyCard(aiMessageColor, replyCard.top, bottom)
+                        .padding(top = if (replyCard.top) 12.dp else 0.dp, bottom = if (bottom) 12.dp else 0.dp)
+                ) {
+                    val hidden = if (quietOrbitReply) stringResource(R.string.orbit_dev_hidden_badge) else null
+                    if (replyCard.top) {
+                        com.ai.assistance.operit.ui.features.orbit.OrbitReplyHeader(
+                            message, hidden, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp),
+                        )
+                    } else {
+                        val inside = Modifier.padding(horizontal = 14.dp, vertical = 2.dp)
+                        devMarks(inside)
+                        // A part further down gets a label when the chat hides it.
+                        if (!LocalTranscriptCardEnds.current.headed) hidden?.let { OrbitDevMark(it, inside) }
+                    }
+                    if (LocalTranscriptCardEnds.current.preparing) Box(Modifier.fillMaxWidth().height(480.dp)) {
+                        androidx.compose.material3.CircularProgressIndicator(Modifier.align(Alignment.Center).size(20.dp))
+                    } else body()
+                }
+            }
         }
         }
         }
@@ -2350,7 +2402,8 @@ internal fun MessageFooterBar(
             R.string.chat_message_timestamp_compact,
             formatCompactTimestamp(message.completedAt),
         )
-    val statsTextColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+    // On a reply's card in the developer view the fainter words would be hard to read.
+    val statsTextColor = MaterialTheme.colorScheme.onSurfaceVariant.let { if (LocalShowHiddenChatRows.current) it else it.copy(alpha = 0.68f) }
     // The version switcher can be left alone on a row that does not close its card. Only the closing
     // row is spaced away from the next message, so the ones before it have to hold themselves off it.
     val hasStatistics =

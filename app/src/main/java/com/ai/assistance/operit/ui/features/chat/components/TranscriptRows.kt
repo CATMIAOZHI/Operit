@@ -13,7 +13,22 @@ internal data class TranscriptCardEnds(
     val first: Boolean,
     val last: Boolean,
     val statsSource: ChatMessage? = null,
+    /** This row's message already has its labels in the fold's header row above. */
+    val headed: Boolean = false,
+    /** Orbit's developer view: the card of the whole reply this row is a piece of; null outside a reply. */
+    val reply: ReplyCardEnds? = null,
+    /** The text is still being read: a spinner stands in for the words. */
+    val preparing: Boolean = false,
 )
+
+/** Whether a piece of a reply is the [top] or the [bottom] of the reply's card. */
+internal enum class ReplyCardEnds(val top: Boolean, val bottom: Boolean) {
+    WHOLE(true, true), TOP(true, false), MIDDLE(false, false), BOTTOM(false, true);
+
+    companion object {
+        fun of(top: Boolean, bottom: Boolean) = if (top) { if (bottom) WHOLE else TOP } else if (bottom) BOTTOM else MIDDLE
+    }
+}
 
 internal val LocalTranscriptCardEnds = compositionLocalOf { TranscriptCardEnds(true, true) }
 
@@ -30,6 +45,8 @@ internal data class TranscriptRow(
     val cardLast: Boolean = true,
     val cardKey: String? = null,
     val loadEarlier: Boolean = false,
+    /** See [replyCardEnds]. */
+    val reply: ReplyCardEnds? = null,
 )
 
 /**
@@ -40,9 +57,10 @@ internal data class TranscriptRow(
  * card off. A row that belongs to no turn — a plain message, a card still waiting for a reply — is a
  * block of its own. The summary row stays out of this: it renders the identity, not the card.
  */
-internal fun withCardEnds(rows: List<TranscriptRow>): List<TranscriptRow> =
+internal fun withCardEnds(rows: List<TranscriptRow>, replies: Array<ReplyCardEnds?>? = null): List<TranscriptRow> =
     rows.mapIndexed { index, row ->
-        if (row.section == ResponseMessageSection.HEADER) return@mapIndexed row
+        val reply = replies?.get(index)
+        if (row.section == ResponseMessageSection.HEADER) return@mapIndexed if (reply == null) row else row.copy(reply = reply)
         val block = row.cardKey ?: row.group?.key?.toString() ?: "index:${row.messageIndex}"
         val previous =
             rows.getOrNull(index - 1)?.takeIf { it.section != ResponseMessageSection.HEADER }
@@ -50,8 +68,48 @@ internal fun withCardEnds(rows: List<TranscriptRow>): List<TranscriptRow> =
         row.copy(
             cardFirst = previous == null || (previous.cardKey ?: previous.group?.key?.toString() ?: "index:${previous.messageIndex}") != block,
             cardLast = next == null || (next.cardKey ?: next.group?.key?.toString() ?: "index:${next.messageIndex}") != block,
+            reply = reply,
         )
     }
+
+/**
+ * The developer view draws a whole reply as one card, from its name to its last words: every step,
+ * every part it was sent in, and the subagents' messages that came meanwhile. A message from anyone
+ * else in between ends the card; what Orbit writes after it starts a new one. For each row, its
+ * place in such a card, or null outside one.
+ */
+internal fun replyCardEnds(rows: List<TranscriptRow>, messages: List<ChatMessage>): Array<ReplyCardEnds?> {
+    val inside = BooleanArray(rows.size)
+    val opens = BooleanArray(rows.size)
+    // The last row of the open card, and the last message Orbit wrote in it; null while none is open.
+    var last: TranscriptRow? = null
+    var said: ChatMessage? = null
+    rows.forEachIndexed { index, row ->
+        // Draws nothing: the card goes on past it.
+        if (row.loadMore) return@forEachIndexed
+        // Null for the bar of a fold whose own reply is not loaded.
+        val message = messages.getOrNull(row.messageIndex)
+        val sameTurn = last != null && row.cardKey != null && row.cardKey == last?.cardKey
+        if (message != null && message.displayMode.isCollaborationEvent) {
+            inside[index] = sameTurn
+            last = if (sameTurn) row else null
+        } else if (message == null || message.sender == "ai") {
+            inside[index] = true
+            opens[index] = last == null || !(sameTurn || message != null && (last?.messageIndex == row.messageIndex ||
+                said?.let { OrbitMessageBreaks.isPartOf(message, it) } == true))
+            last = row
+            said = message
+        } else last = null
+    }
+    val ends = arrayOfNulls<ReplyCardEnds>(rows.size)
+    var goesOn = false
+    for (index in rows.indices.reversed()) {
+        if (rows[index].loadMore) continue
+        if (inside[index]) ends[index] = ReplyCardEnds.of(opens[index], !goesOn)
+        goesOn = inside[index] && !opens[index]
+    }
+    return ends
+}
 
 /**
  * For a card closed by a later part of a reply sent as several messages (`<message_break/>`), the

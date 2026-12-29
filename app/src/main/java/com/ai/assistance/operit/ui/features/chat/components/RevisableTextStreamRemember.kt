@@ -42,6 +42,48 @@ fun rememberRevisableTextStream(sourceStream: Stream<String>?): Stream<String>? 
     return displayStream
 }
 
+/** Collects the text with its savepoints and rollbacks, each handed over before the text that follows it. */
+internal suspend fun Stream<String>.collectWithRevisions(
+    carrier: TextStreamEventCarrier? = this as? TextStreamEventCarrier,
+    onEvent: suspend (TextStreamEvent) -> Unit,
+    onText: suspend (String) -> Unit,
+) {
+    val channel = carrier?.eventChannel
+    var processedRevisionEventCount = 0
+    var processedReplayCharCount = 0
+    // Events read ahead of the text. A long run has thousands, so they are fetched once, not per chunk.
+    var fetched: List<TextStreamEvent> = emptyList()
+    var next = 0
+
+    suspend fun drainDueRevisionEvents() {
+        if (channel == null) return
+        while (true) {
+            if (next == fetched.size) {
+                if (channel.replayCount <= processedRevisionEventCount) break
+                fetched = (channel as? MutableSharedStreamImpl<TextStreamEvent>)
+                    ?.replayFrom(processedRevisionEventCount)
+                    ?: channel.replayCache.drop(processedRevisionEventCount)
+                next = 0
+                if (fetched.isEmpty()) break
+            }
+            val event = fetched[next]
+            if (event.replayCharCount?.let { it > processedReplayCharCount } == true) {
+                break
+            }
+            processedRevisionEventCount++
+            next++
+            onEvent(event)
+        }
+    }
+
+    collect { chunk ->
+        drainDueRevisionEvents()
+        processedReplayCharCount += chunk.length
+        onText(chunk)
+    }
+    drainDueRevisionEvents()
+}
+
 internal suspend fun collectRevisableDisplayStream(
     sourceStream: Stream<String>,
     carrier: TextStreamEventCarrier,
@@ -50,23 +92,13 @@ internal suspend fun collectRevisableDisplayStream(
 ) {
     val tracker = TextStreamRevisionTracker()
     var currentDisplayStream = initialDisplayStream
-    var processedRevisionEventCount = 0
-    var processedReplayCharCount = 0
 
-    suspend fun drainDueRevisionEvents() {
-        val channel = carrier.eventChannel
-        val events = (channel as? MutableSharedStreamImpl<TextStreamEvent>)
-            ?.replayFrom(processedRevisionEventCount)
-            ?: channel.replayCache.drop(processedRevisionEventCount)
-        for (event in events) {
-            if (event.replayCharCount?.let { it > processedReplayCharCount } == true) {
-                break
-            }
-            processedRevisionEventCount++
+    var failure: Throwable? = null
+    try {
+        sourceStream.collectWithRevisions(carrier, onEvent = { event ->
             when (event.eventType) {
                 TextStreamEventType.SAVEPOINT -> tracker.savepoint(event.id)
-                TextStreamEventType.ROLLBACK -> {
-                    val snapshot = tracker.rollback(event.id)?.toString() ?: continue
+                TextStreamEventType.ROLLBACK -> tracker.rollback(event.id)?.toString()?.let { snapshot ->
                     val previousDisplayStream = currentDisplayStream
                     val replacementStream =
                         DisplayTextStream()
@@ -78,18 +110,10 @@ internal suspend fun collectRevisableDisplayStream(
                     previousDisplayStream.close()
                 }
             }
-        }
-    }
-
-    var failure: Throwable? = null
-    try {
-        sourceStream.collect { chunk ->
-            drainDueRevisionEvents()
+        }) { chunk ->
             tracker.append(chunk)
-            processedReplayCharCount += chunk.length
             currentDisplayStream.emit(chunk)
         }
-        drainDueRevisionEvents()
     } catch (error: Exception) {
         failure = error
         if (error is CancellationException) throw error

@@ -15,6 +15,7 @@ import com.ai.assistance.operit.features.orbit.OrbitImapBox
 import com.ai.assistance.operit.features.orbit.OrbitMailBox
 import com.ai.assistance.operit.features.orbit.OrbitMailClient
 import com.ai.assistance.operit.features.orbit.OrbitMailDesk
+import com.ai.assistance.operit.features.orbit.OrbitMailQuotes
 import com.ai.assistance.operit.features.orbit.OrbitMailSettings
 import com.ai.assistance.operit.features.orbit.OrbitMemoryScope
 import com.ai.assistance.operit.features.orbit.OrbitNotionBox
@@ -82,6 +83,7 @@ internal object OrbitImapTools {
             ToolParameterSchema("limit", "integer", "list/search：最多几条，1-50，默认20", false),
             ToolParameterSchema("before", description = "list/search：上次返回的 next_before，往前翻更早的", required = false),
             ToolParameterSchema("id", description = "read/attachment：邮件 id；mark/archive 可用逗号隔开多个，最多50；show 最多${OrbitMailDesk.MAX_SHOW}", required = false),
+            ToolParameterSchema("quoted_time", description = OrbitMailTools.QUOTED, required = false),
             ToolParameterSchema("start_char", "integer", "read：从正文第几个字开始", false),
             ToolParameterSchema("max_chars", "integer", "read：最多读多少字，默认6000，最多20000", false),
             ToolParameterSchema("index", "integer", "attachment：read 返回的附件编号", false),
@@ -162,8 +164,13 @@ ${OrbitMailTools.SIGNATURE}
             ServiceToolHelper.ok(MAIL, OrbitMailDesk.redraft(context, orbitId, chatId(), postboxes(context, orbitId, a["account"]),
                 a["draft_id"] ?: throw IllegalArgumentException("redraft needs draft_id"), OrbitMailDesk.Change.of(a)))
         } else {
-            val account = if (action == "draft") writer(context, orbitId, a, new = a["reply_to_id"] == null)
-                else OrbitServiceAccounts.pick(context, orbitId, OrbitImapBox.CONNECTOR_ID, a["account"])
+            val quoted = a["quoted_time"]?.takeIf { action == "read" && a["id"] == null }?.let { OrbitMailQuotes.find(context, orbitId, it) }
+            val account = when {
+                action == "draft" -> writer(context, orbitId, a, new = a["reply_to_id"] == null)
+                quoted != null -> OrbitServiceAccounts.list(context, orbitId, OrbitImapBox.CONNECTOR_ID).firstOrNull { it.id == quoted.box }
+                    ?: OrbitMailQuotes.notHere(quoted)
+                else -> OrbitServiceAccounts.pick(context, orbitId, OrbitImapBox.CONNECTOR_ID, a["account"])
+            }
             val english = LocaleUtils.usesEnglishPrompt(context)
             val limit = ServiceToolHelper.int(a["limit"], "limit") ?: 20
             val res: Any = when (action) {
@@ -173,9 +180,11 @@ ${OrbitMailTools.SIGNATURE}
                     a["query"] ?: throw IllegalArgumentException("search needs query"),
                     a["folder"], limit, ServiceToolHelper.flag(a["unread_only"]), a["before"]).put("note", UNTRUSTED)
                 "read" -> OrbitImapBox.read(context, orbitId, account,
-                    a["id"] ?: throw IllegalArgumentException("read needs id"),
+                    quoted?.id ?: a["id"] ?: throw IllegalArgumentException("read needs id or quoted_time"),
                     (ServiceToolHelper.int(a["start_char"], "start_char") ?: 1).coerceAtLeast(1),
                     (ServiceToolHelper.int(a["max_chars"], "max_chars") ?: 6000).coerceIn(500, 20_000)).put("note", UNTRUSTED)
+                    // The answer goes out from the same mailbox, which the quote did not name for the tool.
+                    .apply { if (quoted != null) put("account", account.label) }
                 "attachment" -> OrbitImapBox.saveAttachment(context, orbitId, account,
                     a["id"] ?: throw IllegalArgumentException("attachment needs id"),
                     ServiceToolHelper.int(a["index"], "index") ?: throw IllegalArgumentException("attachment needs index"))

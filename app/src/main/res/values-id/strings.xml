@@ -111,7 +111,6 @@
     <string name="chat_display_mode">Mode Tampilan</string>
     <string name="chat_autoglm_warning">Dilarang menggunakan autoglm sebagai model utama untuk obrolan. Model obrolan dan model kontrol UI terpisah, silakan pilih model besar cerdas lainnya. Jika ada pertanyaan, harap baca dokumentasi dengan cermat untuk mempelajari mekanisme konfigurasi model perangkat lunak.</string>
     <string name="chat_model_count">%d model</string>
-    <string name="chat_reply_instruction">Pengguna sedang membalas pesan Anda sebelumnya ini:</string>
     <string name="chat_workspace_status">Status Ruang Kerja</string>
     <string name="attach_local_storage_repo">Lampirkan Repositori Penyimpanan Lokal</string>
     <string name="floating_screen_content">Konten Layar</string>
@@ -816,13 +815,10 @@
     <string name="patch_update_launching_installer">Sedang meluncurkan penginstal...</string>
     <string name="patch_update_stage_selecting_mirror">Sedang memilih mirror</string>
     <string name="patch_update_stage_downloading_meta">Sedang mengunduh metadata patch</string>
-    <string name="patch_update_label_meta">Metadata Patch</string>
     <string name="patch_update_stage_resolving_chain">Sedang mengurai rantai patch</string>
     <string name="patch_update_chain_progress">Progres pemindaian: %1$d/%2$d</string>
     <string name="patch_update_stage_downloading_meta_step">Sedang mengunduh metadata patch (%1$d/%2$d)</string>
-    <string name="patch_update_label_meta_step">Metadata Patch %1$d/%2$d</string>
     <string name="patch_update_stage_downloading_patch_step">Sedang mengunduh paket patch (%1$d/%2$d)</string>
-    <string name="patch_update_label_patch_step">Paket Patch %1$d/%2$d</string>
     <string name="patch_update_stage_verifying_patch_step">Sedang memverifikasi paket patch (%1$d/%2$d)</string>
     <string name="patch_update_stage_applying_patch_step">Sedang menggabungkan patch (%1$d/%2$d)</string>
     <string name="patch_update_stage_verifying_new_apk_step">Sedang memverifikasi APK baru (%1$d/%2$d)</string>

@@ -274,6 +274,11 @@ class StandardBrowserSessionTools(internal val context: Context) : ToolExecutor 
         /** The system WebView behind this tab; null when the tab runs on the built-in engine. */
         val webView: WebView? get() = page.webViewOrNull
         @Volatile var currentUrl: String = "about:blank"
+        /**
+         * Where the page that opened this tab as its window sent it ("" for nowhere yet), until a page
+         * comes: the tab is blank meanwhile, but not the new tab page. Null for every other tab.
+         */
+        @Volatile var windowUrl: String? = null
         @Volatile var pageTitle: String = ""
         @Volatile var pageLoaded: Boolean = false
         @Volatile var isLoading: Boolean = false

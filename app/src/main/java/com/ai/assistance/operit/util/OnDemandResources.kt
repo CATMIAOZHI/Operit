@@ -8,6 +8,7 @@ import com.ai.assistance.operit.api.speech.LocalVoiceModels
 import com.ai.assistance.operit.api.speech.SpeechServiceFactory
 import com.ai.assistance.operit.api.voice.VoiceServiceFactory
 import com.ai.assistance.operit.data.preferences.SpeechServiceProfilesPreferences
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import com.ai.assistance.operit.ui.components.ResourceDownloadConfirmActivity
 import com.ai.assistance.operit.ui.components.ResourceDownloadDialogHost
 import java.io.File
@@ -35,7 +36,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
-import okhttp3.OkHttpClient
 import okhttp3.Request
 
 private const val TAG = "OnDemandResources"
@@ -271,7 +271,7 @@ object OnDemandResources {
         )
 
     private val client =
-        OkHttpClient.Builder()
+        OrbitNet.builder(OrbitNet.Feature.DOWNLOAD)
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .build()

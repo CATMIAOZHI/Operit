@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -457,68 +458,39 @@ internal fun rememberOrbitChatToday(context: android.content.Context): Long {
     return OrbitChatDay.value
 }
 
-/** The small "hidden in chat" label used in the developer view. */
-@Composable
-fun OrbitHiddenInChatBadge(modifier: Modifier = Modifier) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.tertiaryContainer,
-        modifier = modifier,
-    ) {
-        Text(
-            stringResource(R.string.orbit_dev_hidden_badge),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onTertiaryContainer,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-        )
-    }
-}
-
 /**
- * Text the model reads with a message but the chat never shows, such as `<message_break/>` or
- * the send time, as the developer view writes it above the message.
+ * The developer view's small label above a message: what the chat does with it ("hidden in chat"),
+ * or text the model reads with it but the chat never shows, such as `<message_break/>` or the send
+ * time. They all look alike.
  */
 @Composable
 fun OrbitDevMark(text: String, modifier: Modifier = Modifier) {
     Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+        // Round on one line, a plain card on several.
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
         modifier = modifier,
     ) {
         Text(
             text,
             style = MaterialTheme.typography.labelSmall,
-            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
         )
     }
 }
 
-/**
- * A user row the chat hides (such as a tapback notice), as the developer view draws it: the label
- * and the first lines of what was sent. A tap shows all of it; a long press opens the menu.
- */
+/** Behind a reply in the developer view: the other cards' color with a little of the theme's in it. */
 @Composable
-fun OrbitHiddenUserRow(content: String) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.25f)),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-    ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            OrbitHiddenInChatBadge()
-            Text(
-                content.trim().ifEmpty { "∅" },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 8,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 6.dp),
-            )
-        }
-    }
+internal fun orbitReplyCardColor(): androidx.compose.ui.graphics.Color = with(MaterialTheme.colorScheme) {
+    primary.copy(alpha = 0.06f).compositeOver(surfaceContainerLow)
+}
+
+/** The developer view's card behind one piece of a reply; see [ReplyCardEnds]. */
+internal fun Modifier.orbitReplyCard(color: androidx.compose.ui.graphics.Color, top: Boolean, bottom: Boolean): Modifier {
+    val upper = if (top) 20.dp else 0.dp
+    val lower = if (bottom) 20.dp else 0.dp
+    return fillMaxWidth().padding(horizontal = 16.dp).background(color, RoundedCornerShape(upper, upper, lower, lower))
 }
 
 /**

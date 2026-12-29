@@ -3,6 +3,7 @@ package com.ai.assistance.operit.data.security
 import android.content.Context
 import android.util.AtomicFile
 import com.ai.assistance.operit.core.config.DistributionConfig
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import com.ai.assistance.operit.util.AppLogger
 import java.io.File
 import java.io.IOException
@@ -15,7 +16,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
-import okhttp3.OkHttpClient
 import okhttp3.Request
 
 @Serializable
@@ -51,7 +51,7 @@ class PluginDenylistRepository(
     private val appContext = context.applicationContext
     private val json = Json { ignoreUnknownKeys = true }
     private val client =
-        OkHttpClient.Builder()
+        OrbitNet.builder(OrbitNet.Feature.DOWNLOAD)
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(8, TimeUnit.SECONDS)
             .writeTimeout(8, TimeUnit.SECONDS)

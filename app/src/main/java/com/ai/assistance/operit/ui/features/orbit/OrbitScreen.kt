@@ -7,7 +7,6 @@ import com.ai.assistance.operit.widget.OrbitWidgetLaunch
 
 import androidx.compose.animation.animateContentSize
 import android.Manifest
-import android.net.Uri
 import android.os.Build
 import android.text.format.DateUtils
 import android.widget.Toast
@@ -33,7 +32,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -130,7 +128,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
-import coil.compose.rememberAsyncImagePainter
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.api.chat.ChatRuntimeHolder
 import com.ai.assistance.operit.api.chat.ChatRuntimeSlot
@@ -625,6 +622,13 @@ private fun OrbitChatPage(
     var openMijiaAccount by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
     // What a mail notification asked the mail page to open; null once it did.
     var openMail by remember(orbit.id) { mutableStateOf<com.ai.assistance.operit.features.orbit.OrbitNavigation.Mail?>(null) }
+    // The mail page put aside as a ball over the chat while the user talks to Orbit about a mail; what
+    // it showed is kept in [mailPlace] until it is closed for good, or the ball is.
+    var mailAside by rememberSaveable(orbit.id) { mutableStateOf(false) }
+    val mailBall = rememberSaveable(orbit.id, saver = OrbitMailBallState.Saver) { OrbitMailBallState() }
+    val mailPlace = key(orbit.id) { androidx.compose.runtime.saveable.rememberSaveableStateHolder() }
+    val mailOpen = OrbitSubPage.MAIL in stack
+    LaunchedEffect(mailOpen) { if (mailOpen) mailAside = false }
     // The about page was opened by "update now" on the chat's update card: it starts the update.
     var aboutUpdates by remember(orbit.id) { mutableStateOf(false) }
 
@@ -754,6 +758,21 @@ private fun OrbitChatPage(
     val messageScope = rememberCoroutineScope()
     var showImport by remember { mutableStateOf(false) }
     val pushState = remember(orbit.id) { OrbitPushState() }
+    key(orbit.id) {
+        OrbitForgetLeftPage(mailPlace, OrbitSubPage.MAIL.name, kept = mailOpen || mailAside, push = pushState) {
+            com.ai.assistance.operit.features.orbit.OrbitMailStore.of(context, orbit.id).forgetSearches()
+        }
+    }
+    LaunchedEffect(mailBall.zooming) {
+        if (!mailBall.zooming) return@LaunchedEffect
+        // One move of the stack: the next one slides again.
+        kotlinx.coroutines.withTimeoutOrNull(1_500) {
+            val moving = androidx.compose.runtime.snapshotFlow { pushState.moving != OrbitPushState.MOVE_NONE }
+            moving.first { it }
+            moving.first { !it }
+        }
+        mailBall.zooming = false
+    }
     // Developer option: the same chat drawn as a normal Operit chat (thinking, tools, hidden turns,
     // the full long-press menu) instead of Orbit's messaging look. Turning the option off leaves it.
     var devChatView by rememberSaveable(orbit.id) { mutableStateOf(false) }
@@ -1021,6 +1040,21 @@ private fun OrbitChatPage(
         chatSearchOpen = false
         if (editingFile != null) { editingFile = null; filesVersion++ }
     }
+    // A mail to answer or to ask about waits above the main chat's input box, as a post from the feed does,
+    // and the mail page shrinks to its ball.
+    fun askAboutMail(
+        box: com.ai.assistance.operit.features.orbit.OrbitPostbox, id: String,
+        mail: com.ai.assistance.operit.features.orbit.OrbitMailContent, reply: Boolean,
+    ) {
+        chatViewModel.setReplyToMessage(
+            com.ai.assistance.operit.features.orbit.OrbitMailQuotes.quote(context, orbit.id, box, id, mail), orbit.chatId)
+        draftToOrbit(context, orbit, if (reply) resources.getString(R.string.orbit_mail_quote_reply) else "")
+        mailBall.zooming = true
+        mailAside = true
+        closeChatOverlays()
+        talkChatId = orbit.chatId
+        tab = OrbitTab.CHAT
+    }
     // An editor dialog keeps its window and unsaved input until the user finishes with it.
     val window = androidx.compose.ui.platform.LocalWindowInfo.current
     LaunchedEffect(widgetLaunch, orbit.id) {
@@ -1244,17 +1278,23 @@ private fun OrbitChatPage(
                 },
                 onOpenMijia = { openMijiaAccount = it; push(OrbitSubPage.MIJIA) })
             OrbitSubPage.MIJIA -> OrbitMijiaPage(orbit, openMijiaAccount, onBack = back)
-            OrbitSubPage.MAIL -> OrbitMailPage(orbit, openMail, onStarted = { openMail = null },
-                onConnect = { box ->
-                    val web = box?.web
-                    when {
-                        box == null -> push(OrbitSubPage.CONNECTORS)
-                        web != null -> openConnector(
-                            com.ai.assistance.operit.features.orbit.OrbitConnectorCatalog.forMail(web.provider)?.id.orEmpty(), web.email, null, null)
-                        else -> openConnector(com.ai.assistance.operit.features.orbit.OrbitImapBox.CONNECTOR_ID, box.imap?.label, box.id, null)
+            OrbitSubPage.MAIL -> {
+                mailPlace.SaveableStateProvider(OrbitSubPage.MAIL.name) {
+                    Box(Modifier.fillMaxSize().mailBallZoom(mailBall, pushState)) {
+                        OrbitMailPage(orbit, openMail, onStarted = { openMail = null },
+                            onConnect = { box ->
+                                val web = box?.web
+                                when {
+                                    box == null -> push(OrbitSubPage.CONNECTORS)
+                                    web != null -> openConnector(
+                                        com.ai.assistance.operit.features.orbit.OrbitConnectorCatalog.forMail(web.provider)?.id.orEmpty(), web.email, null, null)
+                                    else -> openConnector(com.ai.assistance.operit.features.orbit.OrbitImapBox.CONNECTOR_ID, box.imap?.label, box.id, null)
+                                }
+                            },
+                            onAsk = ::askAboutMail, onBack = back)
                     }
-                },
-                onDraft = ::draftToChat, onBack = back)
+                }
+            }
             OrbitSubPage.WEIXIN -> OrbitWeixinPage(orbit, onBack = back, onOpenChat = { chat ->
                 talkChatId = chat
                 tab = OrbitTab.CHAT
@@ -1470,6 +1510,7 @@ private fun OrbitChatPage(
             }
         }
         val pageColor = MaterialTheme.colorScheme.background
+        val chatHidden = showChats || chatSearchOpen || stack.isNotEmpty() || profileShown || editingFile != null || devPicture != null
         // While the menu is open, screen readers only see the menu, not the page behind it.
         Column(
             Modifier.fillMaxSize().graphicsLayer {
@@ -1477,7 +1518,8 @@ private fun OrbitChatPage(
                 // Leaving the developer view, the Orbit chat waits a little to the left under its
                 // recording. The developer view itself never moves: without a recording (Android 8,
                 // or a swipe let go before it was ready) it simply stays, so no bare page shows.
-                translationX = (if (showProfile) 0f else -size.width * 0.3f * pushState.baseCover()) +
+                // The mail page grows out of its ball over it instead, so it stays where it is.
+                translationX = (if (showProfile || mailBall.zooming) 0f else -size.width * 0.3f * pushState.baseCover()) +
                     (if (devPicture != null && !showProfile) -size.width * 0.3f * (1f - devLeave.value) else 0f)
             }.drawWithContent {
                 if (devPictureWanted && devView) {
@@ -1503,7 +1545,7 @@ private fun OrbitChatPage(
             }.then(
                 // Pages on the stack cover the chat; screen readers only see the top one.
                 // The recording on its way out covers it too, until the Orbit chat is fully shown.
-                if (showChats || chatSearchOpen || stack.isNotEmpty() || profileShown || editingFile != null || devPicture != null) Modifier.clearAndSetSemantics { }
+                if (chatHidden) Modifier.clearAndSetSemantics { }
                 else Modifier
             )
         ) {
@@ -1517,6 +1559,7 @@ private fun OrbitChatPage(
                     LocalOrbitChatVisible provides cardVisibleState,
                     LocalOrbitChatAppearance provides orbit.appearance,
                     com.ai.assistance.operit.ui.features.chat.screens.LocalOrbitDeveloperMode provides settings.developerMode,
+                    com.ai.assistance.operit.ui.features.chat.screens.LocalComposerHeight provides mailBall.composer,
                     LocalOrbitWidgetLaunch provides composerLaunch?.takeIf { it === widgetLaunch },
                     com.ai.assistance.operit.ui.features.chat.screens.LocalComposerRouteVisible provides { expected ->
                         val shown = talkChatId.takeIf { it in orbit.talkChatIds || it == justCreatedChatId } ?: orbit.chatId
@@ -1568,9 +1611,10 @@ private fun OrbitChatPage(
                                 (shown in orbit.talkChatIds || shown.startsWith("orbit-task-"))
                         }?.let {
                             val orbitNow = rememberUpdatedState(orbit)
+                            val videoNow = rememberUpdatedState(rememberOrbitVideoAvatar(orbit.id, orbit.avatarVideoId))
                             remember(orbit.name) {
                                 com.ai.assistance.operit.ui.features.chat.components.OrbitOwnAvatar(orbit.name.trim()) {
-                                    OrbitAvatar(orbitNow.value, 32, petVisible = false)
+                                    OrbitAvatar(orbitNow.value, 32, petVisible = false, videoSet = videoNow.value)
                                 }
                             }
                         },
@@ -1722,6 +1766,16 @@ private fun OrbitChatPage(
                         .exclude(androidx.compose.foundation.layout.WindowInsets.captionBar)))
             }
         }
+        // The mail page put aside: over the chat and the tabs, under the menu and every page.
+        androidx.compose.runtime.SideEffect { mailBall.overChat = tab == OrbitTab.CHAT }
+        OrbitMailBall(mailBall, shown = mailAside && !mailOpen && !devView && devPicture == null, covered = chatHidden,
+            onOpen = {
+                // The keyboard belongs to the chat's input box, which goes out of sight.
+                pageFocus.clearFocus(force = true)
+                mailBall.zooming = true
+                openOver(OrbitSubPage.MAIL)
+            },
+            onClose = { mailAside = false })
         // Orbit's own menu, opened only by the round button at the top left.
         OrbitSideMenu(
             visible = showChats,
@@ -1853,8 +1907,9 @@ private fun OrbitChatPage(
         val headerAvatar = orbit.appearance.avatarSize != com.ai.assistance.operit.data.preferences.OrbitAvatarSize.HIDDEN
         // The profile stays in view until its closing motion ends; the picture keeps playing so far.
         val profileOnScreen by remember(sharedAvatar) { androidx.compose.runtime.derivedStateOf { sharedAvatar.profile.value < 1f } }
-        // On the profile it plays while moving there, or while its place is in view and uncovered.
-        val profileSlotShown = sharedAvatar.isMoving.value ||
+        // On the profile it plays while moving there, or while its place is in view and uncovered. A
+        // profile about to open has no place yet: it plays on, so a Live2D model is not loaded again.
+        val profileSlotShown = sharedAvatar.isMoving.value || !profileOnScreen ||
             (sharedAvatar.profileInView && !sharedAvatar.profileCovered)
         OrbitSharedAvatarLayer(
             orbit, sharedAvatar,
@@ -2154,6 +2209,7 @@ internal fun OrbitHeader(
         ) {
             val shared = LocalOrbitSharedAvatar.current
             if (avatarSize > 0 && shared != null) OrbitAvatarSlot(
+                orbit = orbit,
                 shared = shared,
                 size = avatarSize,
                 modifier = Modifier.zIndex(1f),
@@ -2350,7 +2406,7 @@ private fun OrbitDevHeader(
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                 shadowElevation = 3.dp,
                 modifier =
-                    Modifier.widthIn(max = 220.dp)
+                    Modifier.widthIn(max = 260.dp)
                         .clip(RoundedCornerShape(50))
                         .clickable(onClickLabel = switchLabel,
                             role = androidx.compose.ui.semantics.Role.DropdownList) {
@@ -2360,8 +2416,9 @@ private fun OrbitDevHeader(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(start = 18.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+                    modifier = Modifier.padding(start = 6.dp, end = 10.dp, top = 3.dp, bottom = 3.dp),
                 ) {
+                    OrbitDevContextRing(currentChatId, Modifier.padding(end = 6.dp))
                     Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = stringResource(R.string.orbit_dev_view_title),
@@ -2419,6 +2476,11 @@ internal fun OrbitAvatar(
     onClick: (() -> Unit)? = null,
     animatePet: Boolean = false,
     petVisible: Boolean = true,
+    /** The width of the edge around the picture. */
+    ring: androidx.compose.ui.unit.Dp = 2.dp,
+    /** Its video avatar; a caller drawing the same picture many times reads it once for all of them. */
+    videoSet: com.ai.assistance.operit.features.orbit.OrbitVideoAvatar.AvatarSet? =
+        orbit?.let { rememberOrbitVideoAvatar(it.id, it.avatarVideoId) },
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -2447,7 +2509,6 @@ internal fun OrbitAvatar(
     var lastPetActivity by remember(orbit?.id, petId) { mutableStateOf(com.ai.assistance.operit.pet.PetActivity.IDLE) }
     val petActivity = if (animatePet && petVisible) LocalOrbitActivity.current.value.pet else lastPetActivity
     androidx.compose.runtime.SideEffect { if (petVisible) lastPetActivity = petActivity }
-    val videoSet = orbit?.let { rememberOrbitVideoAvatar(it.id, it.avatarVideoId) }
     val live2dId = orbit?.avatarLive2dId
     val live2dUsable = live2dId != null && rememberLive2DUsable()
     // A see-through video avatar shows whole, like a pet; a plain video fills the circle like a photo.
@@ -2468,19 +2529,12 @@ internal fun OrbitAvatar(
                     } else Modifier
                 )
                 .background(Color.White)
-                .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                .border(ring, MaterialTheme.colorScheme.surface, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         val uri = avatarUri
-        val still: @Composable () -> Unit = {
-            if (!uri.isNullOrBlank()) {
-                Image(
-                    painter = rememberAsyncImagePainter(model = Uri.parse(uri)),
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = if (fitsWhole) ContentScale.Fit else ContentScale.Crop,
-                )
-            } else if (orbit != null) {
+        val noPhoto: @Composable () -> Unit = {
+            if (orbit != null) {
                 // An Orbit without a picture shows its own logo, which moves with what it is doing.
                 OrbitLogoAvatar(
                     activity = if (animatePet) petActivity else com.ai.assistance.operit.pet.PetActivity.IDLE,
@@ -2497,6 +2551,13 @@ internal fun OrbitAvatar(
                     modifier = Modifier.size((size / 2).dp),
                 )
             }
+        }
+        val still: @Composable () -> Unit = {
+            if (uri.isNullOrBlank()) noPhoto()
+            else OrbitPhoto(
+                uri, size, if (fitsWhole) ContentScale.Fit else ContentScale.Crop,
+                Modifier.fillMaxSize(), fallback = noPhoto,
+            )
         }
         if (live2dId != null && live2dUsable && animatePet) {
             val speaking by com.ai.assistance.operit.api.voice.SpeechLevel.speaking.collectAsState()

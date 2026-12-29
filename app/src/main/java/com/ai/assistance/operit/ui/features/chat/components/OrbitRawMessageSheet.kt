@@ -101,7 +101,7 @@ internal fun OrbitRawMessageSheet(message: ChatMessage, onDismiss: () -> Unit) {
     }
 }
 
-/** The text in slices of about 40 lines, with a very long line cut every 4000 characters. */
+/** The text in slices of about 40 lines, fewer when they are long, with a very long line cut every 4000 characters. */
 internal fun rawChunks(text: String): List<String> {
     if (text.isEmpty()) return listOf("")
     val out = ArrayList<String>()
@@ -124,7 +124,7 @@ internal fun rawChunks(text: String): List<String> {
             start = j
             lines = 0
         }
-        if (++lines >= 40 || end == text.length) {
+        if (++lines >= 40 || end - start >= MAX_LINE || end == text.length) {
             out += text.substring(start, end)
             start = end + 1
             lines = 0

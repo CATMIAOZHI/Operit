@@ -20,4 +20,7 @@ object QuoteExcerpt {
         val tailStart = flat.offsetByCodePoints(flat.length, -half)
         return flat.substring(0, headEnd).trimEnd() + " … " + flat.substring(tailStart).trimStart()
     }
+
+    /** The quoted words of a reply tag's text, without the line for the model that stands before their quotation marks. */
+    fun wordsIn(tagText: String): String = tagText.substringAfter('"').trim().removeSuffix("\"")
 }

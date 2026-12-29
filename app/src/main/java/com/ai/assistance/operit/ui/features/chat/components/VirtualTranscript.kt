@@ -46,6 +46,7 @@ import com.ai.assistance.operit.ui.common.markdown.LocalTranscriptMarkdownSlice
 import com.ai.assistance.operit.ui.common.markdown.LocalVoiceScope
 import com.ai.assistance.operit.ui.common.markdown.VoiceScope
 import com.ai.assistance.operit.ui.common.markdown.stopVoiceIn
+import com.ai.assistance.operit.ui.common.markdown.liveTranscriptDocuments
 import com.ai.assistance.operit.ui.common.markdown.prepareTranscriptMarkdown
 import com.ai.assistance.operit.data.preferences.DisplayPreferencesManager
 import com.ai.assistance.operit.data.preferences.UserPreferencesManager
@@ -90,6 +91,8 @@ internal fun VirtualTranscript(
     reveal: (suspend (Long) -> Boolean)?,
     onFavorite: ((Long, Boolean) -> Unit)?,
     textColor: Color,
+    /** Behind a reply in Orbit's developer view. */
+    replyColor: Color,
     horizontalPadding: Dp,
     topPadding: Dp,
     bottomPadding: Dp,
@@ -144,7 +147,8 @@ internal fun VirtualTranscript(
     TranscriptDisplayCache.collapse = collapseValue
     val toolMode = toolModeValue!!
     // Orbit's developer view shows all of Orbit's thinking, whatever the display setting.
-    val showThinking = showThinkingValue!! || LocalShowHiddenChatRows.current
+    val devView = LocalShowHiddenChatRows.current
+    val showThinking = showThinkingValue!! || devView
     val collapse = collapseValue!!
     val grouper = remember(toolMode, showThinking) { ThinkToolsXmlNodeGrouper(showThinking, toolCollapseMode = toolMode) }
     // Prepared replies are kept per way of grouping. Orbit's developer view groups with thinking
@@ -166,7 +170,9 @@ internal fun VirtualTranscript(
             val nearby = nearbyByGrouping[other].orEmpty()
             val it = cached.keys.iterator()
             while (it.hasNext()) {
-                if (it.next() !in nearby) it.remove()
+                val timestamp = it.next()
+                // A long reply still being written is kept too, so coming back to it does not start over.
+                if (timestamp !in nearby && cached[timestamp]?.stream?.get() == null) it.remove()
             }
         }
     }
@@ -191,11 +197,28 @@ internal fun VirtualTranscript(
             TranscriptExpansionState.toggle(chatId, id)
         }
     }
-    val rows = remember(baseRows, messages, grouping, documentsVersion, splitMarkdown, collapse, expandedIds, expandedProcesses) {
+    // Replies being written, which the developer view draws in blocks like finished ones, and those
+    // of them that were already long when first seen: these wait for their earlier part to be read,
+    // each time the view is opened anew.
+    val liveReplies = remember(messages, devView, splitMarkdown) {
+        if (devView && splitMarkdown) messages.filter(::canFollowTranscriptMessage) else emptyList()
+    }
+    val longHistory = remember(liveReplies.map { it.contentStream }) {
+        liveReplies.filter { hasLongTranscriptHistory(it.contentStream!!) }.mapTo(hashSetOf()) { it.timestamp }
+    }
+    val caughtUp = remember(chatId, grouper, devView) {
+        java.util.Collections.newSetFromMap(java.util.WeakHashMap<com.ai.assistance.operit.util.stream.Stream<String>, Boolean>())
+    }
+    val behind = remember(liveReplies, longHistory, caughtUp, documentsVersion) {
+        liveReplies.filter { it.timestamp in longHistory && it.contentStream !in caughtUp }.mapTo(hashSetOf()) { it.timestamp }
+    }
+    val rows = remember(baseRows, messages, grouping, documentsVersion, splitMarkdown, collapse, expandedIds, expandedProcesses, devView) {
         transcriptMarkdownRows(baseRows, messages, documents, splitMarkdown, collapse,
             { it in expandedIds },
             toggleExpansion,
-            { it in expandedProcesses })
+            { it in expandedProcesses },
+            developer = devView,
+            behind = behind)
     }
     // With every row a card of its own, each part closes its own card and nothing is borrowed.
     val splitStatsSources =
@@ -232,6 +255,8 @@ internal fun VirtualTranscript(
         )
     }
     val scope = rememberCoroutineScope()
+    /** Counts the reader's drags, so a jump or a return still waiting for its page gives way to one. */
+    var userDrags by remember(chatId) { mutableStateOf(0) }
     // Orbit's developer view draws this chat with more rows than Orbit's own look. Each look keeps
     // the row it was on and whether it was following the newest message, so going to the other look
     // and back lands where it was. Read without observing, so scrolling never recomposes this.
@@ -239,6 +264,7 @@ internal fun VirtualTranscript(
     val lookAnchors = remember(chatId) { HashMap<Boolean, Triple<Any?, Int, Boolean>>() }
     val shownLook = remember(chatId) { booleanArrayOf(look) }
     val rowsForLook by rememberUpdatedState(rows)
+    val behindForLook by rememberUpdatedState(behind)
     val followingForLook by rememberUpdatedState(following)
     if (shownLook[0] != look) {
         androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
@@ -251,18 +277,25 @@ internal fun VirtualTranscript(
     LaunchedEffect(chatId, look) {
         val anchor = lookAnchors[look] ?: return@LaunchedEffect
         val (key, offset, wasFollowing) = anchor
+        val drags = userDrags
         try {
             // Following again goes to the newest message by itself; otherwise stop following first,
             // so it does not pull the list away from the row being restored.
             onFollowingChange?.invoke(wasFollowing)
             if (wasFollowing || key == null) return@LaunchedEffect
-            // The row may still be preparing; wait a little for it, giving up if the reader scrolls.
             // First the old follow has to be gone, or it would pull the list back to the newest message.
-            val index = withTimeoutOrNull(1_500) {
-                snapshotFlow { followingForLook }.first { !it }
-                snapshotFlow { rowsForLook.indexOfFirst { it.key == key } }.first { it >= 0 }
+            withTimeoutOrNull(1_500) { snapshotFlow { followingForLook }.first { !it } } ?: return@LaunchedEffect
+            // A long reply being written is only a placeholder until it is read up to now, however
+            // long that takes; the reader scrolling meanwhile keeps the place scrolled to.
+            snapshotFlow { behindForLook.isEmpty() || userDrags != drags }.first { it }
+            // The row may still be preparing; wait a little for it, giving up if the reader scrolls.
+            withTimeoutOrNull(1_500) {
+                snapshotFlow { rowsForLook.indexOfFirst { it.key == key } }.first { it >= 0 || userDrags != drags }
             } ?: return@LaunchedEffect
-            if (!listState.isScrollInProgress) listState.scrollToItem(index, offset)
+            // A scroll of the list's own may still be running out.
+            snapshotFlow { listState.isScrollInProgress }.first { !it }
+            val index = rowsForLook.indexOfFirst { it.key == key }
+            if (userDrags == drags && index >= 0) listState.scrollToItem(index, offset)
         } finally {
             // A newer anchor saved while this waited is left for its own restore.
             if (lookAnchors[look] === anchor) lookAnchors.remove(look)
@@ -289,8 +322,6 @@ internal fun VirtualTranscript(
     var pendingPiece by remember(chatId) { mutableStateOf<Pair<Long, String>?>(null) }
     /** The jump that already asked for the page after its target, so it asks once. */
     var jumpTopUp by remember(chatId) { mutableStateOf<Long?>(null) }
-    /** Counts the reader's drags, so a jump still loading its page gives way to one. */
-    var userDrags by remember(chatId) { mutableStateOf(0) }
     /** The search jump being loaded and the drag count when it came. */
     var requestDrags by remember(chatId) { mutableStateOf<Pair<Long, Int>?>(null) }
     /** Changes with every search jump, so a new one to the same message replaces the one before. */
@@ -302,7 +333,9 @@ internal fun VirtualTranscript(
     val currentBaseRows by rememberUpdatedState(baseRows)
     val currentMessages by key(chatId) { rememberUpdatedState(messages) }
     val currentReveal by rememberUpdatedState(reveal)
-    val prepareCandidates by remember(listState) { derivedStateOf {
+    val prepareCandidates by remember(listState, grouper, devView) { derivedStateOf {
+        // The map itself is not observed; this says that it changed.
+        documentsVersion
         val visibleItems = listState.layoutInfo.visibleItemsInfo
         val indices = HashSet<Int>(visibleItems.size * 2)
         for (item in visibleItems) {
@@ -324,9 +357,42 @@ internal fun VirtualTranscript(
             .mapNotNull { currentMessages.getOrNull(it.messageIndex) }
         val restoreMessage = if (restoring) currentMessages.firstOrNull { it.timestamp == restoreTimestamp } else null
         (listOfNotNull(restoreMessage) + nearby)
-            .filter { canSplitTranscriptMessage(it) }.distinctBy { it.timestamp }
+            .filter { canSplitTranscriptMessage(it) ||
+                devView && followedTranscriptMessage(it, documents[it.timestamp]) }
+            .distinctBy { it.timestamp }
             .map { it.timestamp to it.content }
     } }
+    /**
+     * A run that moves on folds the group it was in, and one that ends folds all its steps. While
+     * the reader is up there reading them, what they have open stays open.
+     */
+    fun keepOpen(timestamp: Long, old: TranscriptDocumentEntry?, new: com.ai.assistance.operit.ui.common.markdown.TranscriptMarkdownDocument) {
+        val before = old?.takeIf { it.followedVariant != null }?.document ?: return
+        if (followingForLook) return
+        before.items.forEach { item ->
+            if (item !is com.ai.assistance.operit.ui.common.markdown.MarkdownGroupedItem.Group ||
+                item.startIndex < before.openFrom || item.startIndex >= new.openFrom) return@forEach
+            val id = transcriptGroupId(timestamp, item.startIndex)
+            if (foldedTranscriptGroupId(id) !in TranscriptExpansionState.expandedIds(chatId)) TranscriptExpansionState.expand(chatId, id)
+        }
+        if (before.processEnd < 0 && new.processEnd >= 0) TranscriptExpansionState.expand(chatId, transcriptActivityId(timestamp))
+    }
+    // Each reply is followed on its own, wherever the list is scrolled.
+    liveReplies.forEach { message ->
+        val stream = message.contentStream ?: return@forEach
+        val timestamp = message.timestamp
+        key(timestamp, stream) {
+            LaunchedEffect(chatId, grouper) {
+                val source = java.lang.ref.WeakReference(stream)
+                liveTranscriptDocuments(stream, grouper).collect { document ->
+                    keepOpen(timestamp, documents[timestamp], document)
+                    documents[timestamp] = TranscriptDocumentEntry("", document, source, message.selectedVariantIndex)
+                    caughtUp.add(stream)
+                    documentsVersion++
+                }
+            }
+        }
+    }
     LaunchedEffect(chatId, prepareCandidates, grouper, splitMarkdown) {
         if (!splitMarkdown) return@LaunchedEffect
         // Keep block identities for the loaded window. Evicting a document solely because
@@ -339,9 +405,15 @@ internal fun VirtualTranscript(
         // Noted before preparing: leaving the grouping halfway through still keeps these.
         nearbyByGrouping[grouping] = prepareCandidates.mapTo(hashSetOf()) { it.first }
         prepareCandidates.forEach { (timestamp, content) ->
-            if (documents[timestamp]?.content != content) {
+            val held = documents[timestamp]
+            if (held?.content != content || held.stream != null) {
                 val document = prepareTranscriptMarkdown(content, grouper)
-                documents[timestamp] = TranscriptDocumentEntry(content, document)
+                if (devView) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { document.toolThinking }
+                val old = documents[timestamp]
+                keepOpen(timestamp, old, document)
+                val variant = currentMessages.firstOrNull { it.timestamp == timestamp }?.selectedVariantIndex
+                documents[timestamp] = TranscriptDocumentEntry(content, document,
+                    followedVariant = old?.followedVariant?.takeIf { it == variant })
                 documentsVersion++
             }
         }
@@ -357,7 +429,7 @@ internal fun VirtualTranscript(
     LocalTranscriptPreparing.current?.let { sink ->
         // Only rows that are actually being prepared (on screen, nearby or the restore target).
         // Long messages far off screen stay as placeholders and never finish preparing.
-        val pending = remember(prepareCandidates) { prepareCandidates.mapTo(hashSetOf()) { it.first } }
+        val pending = remember(prepareCandidates, behind) { prepareCandidates.mapTo(HashSet(behind)) { it.first } }
         // Before the list's first layout nothing counts as nearby yet, so nothing would look pending.
         val laidOut by remember(listState) { derivedStateOf { listState.layoutInfo.visibleItemsInfo.isNotEmpty() } }
         val preparing = restoring || (rows.isNotEmpty() && !laidOut) || rows.any {
@@ -906,25 +978,31 @@ internal fun VirtualTranscript(
                         LocalTranscriptRuns provides runSnapshot,
                         LocalTranscriptCardEnds provides
                             TranscriptCardEnds(row.cardFirst, row.cardLast,
-                                splitStatsSources[row.messageIndex]?.let(messages::getOrNull)),
+                                splitStatsSources[row.messageIndex]?.let(messages::getOrNull),
+                                headed = row.section == ResponseMessageSection.BODY && row.group?.headerIndex == row.messageIndex,
+                                reply = row.reply, preparing = row.preparingMarkdown),
                         LocalBubbleAiRenderSettings provides bubbleSettings,
                         LocalTranscriptTextMeasurer provides toolLabelTextMeasurer,
                     ) {
-                        if (row.preparingMarkdown) {
+                        // A reply's card in the developer view keeps its top and waits with a spinner inside.
+                        if (row.preparingMarkdown && row.reply == null) {
                             Box(Modifier.fillMaxWidth().height(480.dp)) {
                                 CircularProgressIndicator(Modifier.align(Alignment.Center).size(20.dp))
                             }
                         } else if (row.messageIndex >= 0) renderMessage(row.messageIndex)
                     }
                     if (row.section == ResponseMessageSection.HEADER && row.group != null) {
-                        ResponseActivityHeader(row.group.durationMs, process.isExpanded(row.group.key), textColor) {
-                            onFollowingChange?.invoke(false)
-                            process.toggle(row.group.key)
+                        val card = row.reply?.let { Modifier.orbitReplyCard(replyColor, top = it.top && row.messageIndex < 0, bottom = it.bottom).padding(horizontal = 14.dp) }
+                        Box(card ?: Modifier) {
+                            ResponseActivityHeader(row.group.durationMs, process.isExpanded(row.group.key), textColor) {
+                                onFollowingChange?.invoke(false)
+                                process.toggle(row.group.key)
+                            }
                         }
                     }
                     // Only the end of a reply leaves space outside its background. Orbit's bubbles sit
                     // closer: the edge each one keeps (ORBIT_BUBBLE_EDGE) is all the gap there is.
-                    if (!look && row.cardLast && row.markdownSlice?.last != false) {
+                    if (!look && (row.reply?.bottom ?: (row.cardLast && row.markdownSlice?.last != false))) {
                         Spacer(Modifier.height(8.dp))
                     }
                 }
@@ -1013,6 +1091,19 @@ internal fun VirtualTranscript(
             if (messages.none { it.timestamp == timestamp }) scope.launch {
                 if (reveal?.invoke(timestamp) != true) pendingJump = null
             }
+        }
+    }
+    // The details of a tool call, opened from its line.
+    if (devView) {
+        DisposableEffect(chatId) {
+            com.ai.assistance.operit.ui.features.chat.components.part.DevThinkingHost.onRead = { currentFollowingChange?.invoke(false) }
+            onDispose {
+                com.ai.assistance.operit.ui.features.chat.components.part.DevToolSheetHost.close()
+                com.ai.assistance.operit.ui.features.chat.components.part.DevThinkingHost.clear()
+            }
+        }
+        com.ai.assistance.operit.ui.features.chat.components.part.DevToolSheet(documentsVersion) { timestamp ->
+            messages.firstOrNull { it.timestamp == timestamp }?.let { drawnTranscriptDocument(it, documents[timestamp], devView) }
         }
     }
 }

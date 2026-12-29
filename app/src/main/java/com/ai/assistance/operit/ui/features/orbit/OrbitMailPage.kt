@@ -94,6 +94,7 @@ import com.ai.assistance.operit.data.preferences.OrbitProfile
 import com.ai.assistance.operit.features.orbit.OrbitMailAccounts
 import com.ai.assistance.operit.features.orbit.OrbitMailBox
 import com.ai.assistance.operit.features.orbit.OrbitMailClient
+import com.ai.assistance.operit.features.orbit.OrbitMailContent
 import com.ai.assistance.operit.features.orbit.OrbitMailFolder
 import com.ai.assistance.operit.features.orbit.OrbitMailItem
 import com.ai.assistance.operit.features.orbit.OrbitMailOutbox
@@ -161,6 +162,7 @@ internal fun mailEntry(box: String, composed: OrbitMailBox.Composed? = null, bod
  * The user's mail: every connected mailbox (Gmail, Outlook, IMAP) in one list, a mail to read, and one
  * to write. [start] asks for one mail, a draft or just the list, from a notification or a card in the chat;
  * [onStarted] clears it.
+ * [onAsk] hands a mail over to Orbit in the chat, with true to have it answered; the page then waits as [OrbitMailBall].
  * [onConnect] opens the connectors page, for one mailbox when it has to be signed in to again.
  */
 @Composable
@@ -169,7 +171,7 @@ internal fun OrbitMailPage(
     start: OrbitNavigation.Mail?,
     onStarted: () -> Unit,
     onConnect: (OrbitPostbox?) -> Unit,
-    onDraft: (String) -> Unit,
+    onAsk: (OrbitPostbox, String, OrbitMailContent, Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
     OrbitPageBack(onBack = onBack)
@@ -250,7 +252,6 @@ internal fun OrbitMailPage(
             store.commitMove()
         }
     }
-    DisposableEffect(store) { onDispose { store.forgetSearches() } }
     val failure by store.failure.collectAsState()
     LaunchedEffect(failure) {
         failure?.let {
@@ -267,6 +268,8 @@ internal fun OrbitMailPage(
             entries = routes,
             onPop = ::pop,
             base = {
+                // Under an open mail the list does not read the mailboxes again.
+                val listVisible = visible && LocalOrbitPageActive.current
                 if (known.isNullOrEmpty()) Column(Modifier.fillMaxSize().statusBarsPadding()) {
                     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.Top) {
                         OrbitPageHeader(stringResource(R.string.orbit_mail_title), onBack, Modifier.weight(1f))
@@ -279,7 +282,7 @@ internal fun OrbitMailPage(
                         else -> MailNotice("mail", stringResource(R.string.orbit_mail_connect_title), stringResource(R.string.orbit_mail_connect_text),
                             stringResource(R.string.orbit_mail_connect)) { onConnect(null) }
                     }
-                } else MailList(orbit, store, known, entries.orEmpty(), visible, onBack = onBack, onConnect = onConnect,
+                } else MailList(orbit, store, known, entries.orEmpty(), listVisible, onBack = onBack, onConnect = onConnect,
                     onOpen = { item, role -> routes = routes + MailRoute(MailRoute.Kind.READ, item.box, item.id, role) },
                     onWrite = ::write, onDrafts = { routes = routes + MailRoute(MailRoute.Kind.DRAFTS) },
                     onSettings = ::openSettings)
@@ -290,7 +293,7 @@ internal fun OrbitMailPage(
                 MailRoute.Kind.READ -> {
                     val box = known?.firstOrNull { it.id == route.box }
                     if (box != null) OrbitMailReader(orbit, store, box, known, route.id, route.role, onBack = ::pop, onConnect = { onConnect(box) },
-                        onWrite = ::write, onDraft = onDraft,
+                        onWrite = ::write, onAsk = { mail, reply -> onAsk(box, route.id, mail, reply) },
                         onMove = { item, role -> pop(); store.move(known, listOf(item), role) })
                     else Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
                         OrbitPageHeader(stringResource(R.string.orbit_mail_title), ::pop, Modifier.padding(start = 20.dp, end = 16.dp, top = 8.dp))
@@ -585,7 +588,7 @@ internal fun MailList(
                             // By itself only while each page brings something to see: a filter may hide page after
                             // page, and a search may find nothing in a whole mailbox.
                             if (filter == MailFilter.ALL && slot?.problem == null && slot?.dry != true && box != null) {
-                                LaunchedEffect(place, slot?.next) { store.more(box, place) }
+                                if (visible) LaunchedEffect(place, slot?.next) { store.more(box, place) }
                                 Busy()
                             } else if (busy) Busy()
                             else Column(Modifier.fillMaxWidth().padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {

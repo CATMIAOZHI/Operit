@@ -3,6 +3,7 @@ package com.ai.assistance.operit.integrations.http
 import android.content.Context
 import com.ai.assistance.operit.BuildConfig
 import com.ai.assistance.operit.data.preferences.ExternalHttpApiPreferences
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import com.ai.assistance.operit.integrations.externalchat.ExternalChatAcceptedResponse
 import com.ai.assistance.operit.integrations.externalchat.ExternalChatHealthResponse
 import com.ai.assistance.operit.integrations.externalchat.ExternalChatHttpRequest
@@ -33,7 +34,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
@@ -46,7 +46,7 @@ class ExternalChatHttpServer(
     private val appContext = context.applicationContext
     private val executor = ExternalChatRequestExecutor(appContext)
     private val webChatBridge = WebChatHttpBridge(appContext, preferences, serviceScope)
-    private val callbackClient = OkHttpClient.Builder()
+    private val callbackClient = OrbitNet.builder(OrbitNet.Feature.OTHER)
         .retryOnConnectionFailure(false)
         .build()
     private val running = AtomicBoolean(false)

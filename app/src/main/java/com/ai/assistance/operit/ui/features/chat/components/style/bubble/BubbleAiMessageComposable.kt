@@ -154,12 +154,9 @@ fun BubbleAiMessageComposable(
     val toolCollapseMode = settings.toolMode
     
     // 根据角色名获取头像
-    // A reply Orbit signed shows Orbit's own picture (developer view), whatever role card shares its name.
-    val orbitOwnAvatar = com.ai.assistance.operit.ui.features.chat.components.LocalOrbitOwnAvatar.current
-        ?.takeIf { it.name == message.roleName.trim() }
-    val aiAvatarUri by remember(message.roleName, showIdentity, bubbleShowAvatar, orbitOwnAvatar != null) {
+    val aiAvatarUri by remember(message.roleName, showIdentity, bubbleShowAvatar) {
         kotlinx.coroutines.flow.flow {
-            if (!showIdentity || !bubbleShowAvatar || orbitOwnAvatar != null) { emit(null); return@flow }
+            if (!showIdentity || !bubbleShowAvatar) { emit(null); return@flow }
             val characterCard = characterCardManager.findCharacterCardByName(message.roleName)
             emitAll(if (characterCard != null)
                 preferencesManager.getAiAvatarForCharacterCardFlow(characterCard.id)
@@ -320,9 +317,7 @@ fun BubbleAiMessageComposable(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (bubbleShowAvatar) {
-                        if (orbitOwnAvatar != null) {
-                            Box(avatarModifier) { orbitOwnAvatar.content() }
-                        } else if (!aiAvatarUri.isNullOrEmpty()) {
+                        if (!aiAvatarUri.isNullOrEmpty()) {
                             Image(
                                 painter = rememberAsyncImagePainter(model = Uri.parse(aiAvatarUri)),
                                 contentDescription = "AI Avatar",
@@ -422,7 +417,8 @@ fun BubbleAiMessageComposable(
                                 bottom = if (lastBlock) 12.dp else 0.dp,
                             )) { inlineContent() }
                         } else key(message.timestamp) {
-                            val stream = rememberRevisableTextStream(message.contentStream)
+                            // A slice brings its own part of the reply, also while the reply is being written.
+                            val stream = rememberRevisableTextStream(message.contentStream.takeIf { timelineSlice == null })
                             if (stream != null) {
                                 val charStream = remember(stream) { stream.toCharStream() }
                                 StreamMarkdownRenderer(
@@ -543,9 +539,7 @@ fun BubbleAiMessageComposable(
                     }
                 )
             // Avatar
-            if (orbitOwnAvatar != null) {
-                Box(avatarModifier) { orbitOwnAvatar.content() }
-            } else if (!aiAvatarUri.isNullOrEmpty()) {
+            if (!aiAvatarUri.isNullOrEmpty()) {
                 Image(
                     painter = rememberAsyncImagePainter(model = Uri.parse(aiAvatarUri)),
                     contentDescription = "AI Avatar",
@@ -647,7 +641,7 @@ fun BubbleAiMessageComposable(
                                 bottom = if (lastBlock) 12.dp else 0.dp,
                             )) { inlineContent() }
                         } else key(message.timestamp) {
-                            val stream = rememberRevisableTextStream(message.contentStream)
+                            val stream = rememberRevisableTextStream(message.contentStream.takeIf { timelineSlice == null })
                             if (stream != null) {
                                 val charStream = remember(stream) { stream.toCharStream() }
                                 StreamMarkdownRenderer(

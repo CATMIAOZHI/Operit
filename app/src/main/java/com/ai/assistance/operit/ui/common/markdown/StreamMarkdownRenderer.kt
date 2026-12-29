@@ -798,11 +798,28 @@ private object MarkdownNodeCache {
  * 静态渲染入口与其他需要完整 AST 的场景（如复制为纯文本）复用同一套解析语法。
  */
 internal suspend fun parseMarkdownToNodes(content: String): List<MarkdownNode> {
-    val parsedNodes = mutableListOf<MarkdownNode>()
-    var pendingHtmlBreakCount = 0
+    val builder = MarkdownNodeBuilder()
     stream { emit(content) }.nativeMarkdownSplitByBlock().collect { blockGroup ->
         val blockType = blockGroup.tag ?: MarkdownProcessorType.PLAIN_TEXT
+        // A break or a rule says it all by its kind.
+        if (blockType == MarkdownProcessorType.HTML_BREAK || blockType == MarkdownProcessorType.HORIZONTAL_RULE) {
+            builder.add(blockType, "")
+        } else {
+            val text = StringBuilder()
+            blockGroup.stream.collect { text.append(it) }
+            builder.add(blockType, text.toString())
+        }
+    }
+    return builder.nodes
+}
 
+/** Turns the blocks of a message, added in order, each with its whole text, into its nodes. */
+internal class MarkdownNodeBuilder {
+    private val parsedNodes = mutableListOf<MarkdownNode>()
+    private var pendingHtmlBreakCount = 0
+    val nodes: List<MarkdownNode> get() = parsedNodes
+
+    suspend fun add(blockType: MarkdownProcessorType, blockText: String) {
         if (blockType == MarkdownProcessorType.HTML_BREAK) {
             if (canMergeWithHtmlBreak(parsedNodes.lastOrNull())) {
                 pendingHtmlBreakCount =
@@ -810,7 +827,7 @@ internal suspend fun parseMarkdownToNodes(content: String): List<MarkdownNode> {
             } else {
                 appendHtmlBreakNode(parsedNodes)
             }
-            return@collect
+            return
         }
 
         if (blockType == MarkdownProcessorType.HORIZONTAL_RULE) {
@@ -819,7 +836,7 @@ internal suspend fun parseMarkdownToNodes(content: String): List<MarkdownNode> {
             }
             parsedNodes.add(MarkdownNode(type = blockType, initialContent = "---"))
             pendingHtmlBreakCount = 0
-            return@collect
+            return
         }
 
         val isLatexBlock = blockType == MarkdownProcessorType.BLOCK_LATEX
@@ -851,12 +868,6 @@ internal suspend fun parseMarkdownToNodes(content: String): List<MarkdownNode> {
         val nodeIndex = parsedNodes.lastIndex
 
         if (isInlineContainer) {
-            val blockTextBuilder = StringBuilder()
-            blockGroup.stream.collect { s ->
-                blockTextBuilder.append(s)
-            }
-            val blockText = blockTextBuilder.toString()
-
             var pendingLineBreakState = PendingLineBreakState(count = pendingHtmlBreakCount)
             // A '$' group waits for the next character to know it is a formula ("$20–$30" is not).
             var pendingLatex: MarkdownNode? = null
@@ -912,9 +923,7 @@ internal suspend fun parseMarkdownToNodes(content: String): List<MarkdownNode> {
             }
             pendingLatex?.let { settleInlineLatex(newNode, it, null) }
         } else {
-            blockGroup.stream.collect { contentChunk ->
-                newNode.content + contentChunk
-            }
+            newNode.content + blockText
         }
 
         if (isLatexBlock) {
@@ -926,7 +935,6 @@ internal suspend fun parseMarkdownToNodes(content: String): List<MarkdownNode> {
 
         pendingHtmlBreakCount = 0
     }
-    return parsedNodes
 }
 
 /** 高性能静态Markdown渲染组件 接受一个完整的字符串，一次性解析和渲染，适用于静态内容显示。 */
@@ -952,6 +960,7 @@ fun StreamMarkdownRenderer(
         CompositionLocalProvider(
             LocalMarkdownRenderMode provides MarkdownRenderMode.STATIC,
             LocalDecodeProviderReasoningEntities provides decodeProviderReasoningEntities,
+            LocalLiveTranscript provides slice.document.live,
         ) {
             if (slice.processHeader) {
                 Box(modifier) {
@@ -969,10 +978,11 @@ fun StreamMarkdownRenderer(
                     xmlStreamsByIndex = emptyMap(),
                     nodeGrouper = nodeGrouper,
                     enableDialogs = enableDialogs,
-                    modifier = modifier.then(if (slice.indented) Modifier.padding(start = 24.dp) else Modifier),
+                    modifier = modifier.then(if (slice.indented) Modifier.padding(start = toolGroupIndent()) else Modifier),
                     fillMaxWidth = fillMaxWidth,
                     onlyItems = listOfNotNull(slice.item) + slice.extraItems,
                     preparedInvocationIndices = slice.document.invocationIndices,
+                    preparedToolThinking = { slice.document.toolThinking },
                 )
             }
         }
@@ -1192,9 +1202,19 @@ private fun UnifiedMarkdownCanvas(
     responseDurationMs: Long = 0L,
     onlyItems: List<MarkdownGroupedItem>? = null,
     preparedInvocationIndices: List<Int?>? = null,
+    preparedToolThinking: (() -> ToolThinking)? = null,
 ) {
+    // Orbit's developer view puts a call and the thinking before it on one line.
+    val toolThinking = when {
+        !com.ai.assistance.operit.ui.features.chat.components.LocalShowHiddenChatRows.current -> null
+        preparedToolThinking != null -> preparedToolThinking()
+        else -> {
+            val snapshot = nodes.toList()
+            remember(snapshot) { toolThinking(snapshot) }
+        }
+    }
     // The node list a block's index refers to, for a block that needs to know what came before it.
-    CompositionLocalProvider(LocalMarkdownCanvasNodes provides nodes) {
+    CompositionLocalProvider(LocalMarkdownCanvasNodes provides nodes, LocalToolThinking provides toolThinking) {
         UnifiedMarkdownCanvasBody(
             nodes, rendererId, nodeAnimationStates, textColor, fontSize, onLinkClick, xmlRenderer,
             xmlStreamsByIndex, nodeGrouper, enableDialogs, modifier, fillMaxWidth, collapseCompletedProcess,
@@ -1257,11 +1277,12 @@ private fun UnifiedMarkdownCanvasBody(
                         // A nested renderer (thinking, tool details, etc.) owns different
                         // content and must not reuse its enclosing timeline slice.
                         CompositionLocalProvider(LocalTranscriptMarkdownSlice provides null) {
+                        WithToolLead(index, nodeSnapshot) {
                         AnimatedNode(
                             nodeKey = nodeKey,
                             node = node,
                             index = index,
-                            isVisible = nodeAnimationStates[nodeKey] ?: true,
+                            isVisible = LocalToolLead.current?.takesOver == true || nodeAnimationStates[nodeKey] ?: true,
                             textColor = textColor,
                             fontSize = fontSize,
                             onLinkClick = onLinkClick,
@@ -1275,6 +1296,7 @@ private fun UnifiedMarkdownCanvasBody(
                             fillMaxWidth = fillMaxWidth,
                             isLastNode = index == lastRenderableIndex,
                         )
+                        }
                         }
                     }
                 }

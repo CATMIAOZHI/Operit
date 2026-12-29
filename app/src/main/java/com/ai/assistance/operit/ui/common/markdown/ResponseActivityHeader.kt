@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
+import com.ai.assistance.operit.ui.features.chat.components.LocalShowHiddenChatRows
 
 @Composable
 internal fun ResponseActivityHeader(
@@ -56,7 +57,8 @@ internal fun ResponseActivityHeader(
         animationSpec = tween(200),
         label = "response-activity-arrow",
     )
-    val color = textColor.copy(alpha = 0.55f)
+    // On a reply's card in the developer view the fainter words would be hard to read.
+    val color = if (LocalShowHiddenChatRows.current) MaterialTheme.colorScheme.onSurfaceVariant else textColor.copy(alpha = 0.55f)
     Row(
         modifier = Modifier
             .fillMaxWidth()

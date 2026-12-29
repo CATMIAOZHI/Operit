@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.core.tools.defaultTool.standard
 
 import android.content.Context
+import com.ai.assistance.operit.features.orbit.proxy.OrbitNet
 import com.ai.assistance.operit.util.AppLogger
 import com.ai.assistance.operit.core.tools.ADBResultData
 import com.ai.assistance.operit.core.tools.StringResultData
@@ -94,7 +95,7 @@ open class StandardShellToolExecutor(private val context: Context) {
         return try {
             // Use AdbCommandExecutor to execute the command
             val result = runInterruptible(Dispatchers.IO) {
-                runBlocking { AndroidShellExecutor.executeShellCommand(command) }
+                runBlocking { AndroidShellExecutor.executeShellCommand(OrbitNet.shellCommand(command)) }
             }
 
             if (result.success) {

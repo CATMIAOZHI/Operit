@@ -34,6 +34,7 @@
     <string name="orbit_tasks_group_finished">Finished</string>
     <string name="orbit_tasks_show_all">View all</string>
     <string name="orbit_tasks_group_empty">No tasks in this group right now.</string>
+    <string name="orbit_tasks_search">Search titles, details, chats</string>
     <string name="orbit_tasks_group_system">System tasks</string>
     <string name="orbit_tasks_system_separator">,\u0020</string>
     <plurals name="orbit_activity_scheduled">

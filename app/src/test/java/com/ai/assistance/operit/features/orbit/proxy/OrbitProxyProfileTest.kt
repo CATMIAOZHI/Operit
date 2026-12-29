@@ -90,6 +90,20 @@ class OrbitProxyProfileTest {
     }
 
     @Test
+    fun whatHasNoRouteOfItsOwnGoesWithTheBrowsers() {
+        val everyone = OrbitNet.Feature.entries.associate { it.user to "x".repeat(32) }
+        val plan = OrbitProxyPlan(
+            rules = listOf(OrbitProxyRule("DOMAIN", "a.example.com", "US", feature = OrbitNet.BROWSER)),
+            featureRoutes = mapOf("model" to "US", OrbitNet.BROWSER to "DIRECT"),
+        )
+        val ours = rules(OrbitProxyProfile.build(subscription, plan, 20000, 20001, everyone).overlay)
+        val rest = "OR,((IN-NAME,${OrbitNet.WEB_LISTENER}),(IN-USER,agent/mcp/download/media/voice/update/other))"
+        assertTrue(ours.toString(), "$rest,DIRECT" in ours)
+        assertTrue(ours.toString(), "AND,(($rest),(DOMAIN,a.example.com)),US" in ours)
+        assertTrue("IN-USER,model,US" in ours)
+    }
+
+    @Test
     fun aSubscriptionWithoutGroupsGetsOne() {
         val bare = config("""{"proxies":[{"name":"a","type":"ss"}]}""")
         val built = OrbitProxyProfile.build(bare, OrbitProxyPlan(lanDirect = false), 20000, 20001, users)

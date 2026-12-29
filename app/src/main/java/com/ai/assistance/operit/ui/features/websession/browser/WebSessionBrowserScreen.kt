@@ -342,7 +342,7 @@ internal fun WebSessionBrowserScreen(
         onHostStateChange { it.copy(sheetRoute = route) }
     }
     // The new tab page has its own search box, so the address bar stays away until the user types.
-    val showHome = !hostState.isEditingUrl && isBlankPage(browserState.currentUrl)
+    val showHome = !hostState.isEditingUrl && browserState.showsNewTabPage
     // Kept here for each tab, so cancelling a search or coming back to a tab finds its page where it was.
     val homeKey = browserState.activeSessionId ?: "new-${browserState.incognito}"
     val homeScrolls = remember { HashMap<String, Pair<ScrollState, LazyListState>>() }
@@ -362,7 +362,7 @@ internal fun WebSessionBrowserScreen(
     }
     // With pages open the user is told first what goes.
     val leaveIncognito = {
-        if (browserState.tabs.all { isBlankPage(it.url) }) closeIncognito()
+        if (browserState.tabs.all { it.showsNewTabPage }) closeIncognito()
         else openRoute(WebSessionBrowserSheetRoute.LEAVE_INCOGNITO)
     }
     val devToolsPlaces = rememberSaveableStateHolder()

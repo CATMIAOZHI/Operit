@@ -191,15 +191,20 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     val orbitDevView = com.ai.assistance.operit.ui.features.chat.components.LocalShowHiddenChatRows.current
     // Orbit has its own status at the end of the transcript.
     val showInputProcessingStatus = showInputProcessingStatusPreference && !orbitLook
-    val chatStyle = if (orbitLook) ChatStyle.BUBBLE else chatAppearance.chatStyle
+    // The developer view is a record of its own look: every message full width, under who sent it.
+    val chatStyle = when {
+        orbitLook -> ChatStyle.BUBBLE
+        orbitDevView -> ChatStyle.CURSOR
+        else -> chatAppearance.chatStyle
+    }
     // Orbit keeps its own input box: the default one, whatever input style regular chats use.
     val inputStyle = if (orbitLook) UserPreferencesManager.INPUT_STYLE_CLASSIC else chatAppearance.inputStyle
     val chatInputTransparent = !orbitLook && chatInputTransparentPref
     val chatInputFloating = orbitLook || chatInputFloatingPref
     val chatInputWaterGlass = !orbitLook && chatInputWaterGlassPref
     val chatInputLiquidGlass = !orbitLook && chatInputLiquidGlassRaw && !chatInputWaterGlass
-    val cursorUserBubbleLiquidGlass = !orbitLook && chatAppearance.cursorUserBubbleLiquidGlass
-    val cursorUserBubbleWaterGlass = !orbitLook && chatAppearance.cursorUserBubbleWaterGlass
+    val cursorUserBubbleLiquidGlass = !orbitLook && !orbitDevView && chatAppearance.cursorUserBubbleLiquidGlass
+    val cursorUserBubbleWaterGlass = !orbitLook && !orbitDevView && chatAppearance.cursorUserBubbleWaterGlass
     val bubbleUserBubbleLiquidGlass = !orbitLook && chatAppearance.bubbleUserBubbleLiquidGlass
     val bubbleUserBubbleWaterGlass = !orbitLook && chatAppearance.bubbleUserBubbleWaterGlass
     // Orbit replies are plain gray bubbles, like a messaging app; no glass effects.
@@ -208,22 +213,30 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     // Orbit's bubbles are always round, like a messaging app's.
     val bubbleUserRoundedCornersEnabled = orbitLook || chatAppearance.bubbleUserRoundedCornersEnabled
     val bubbleAiRoundedCornersEnabled = orbitLook || chatAppearance.bubbleAiRoundedCornersEnabled
-    val userMessageColor = if (orbitLook) com.ai.assistance.operit.ui.features.orbit.LocalOrbitBubbleColor.current
-        else chatAppearance.userMessageColor
+    val userMessageColor = when {
+        orbitLook -> com.ai.assistance.operit.ui.features.orbit.LocalOrbitBubbleColor.current
+        orbitDevView -> androidx.compose.material3.MaterialTheme.colorScheme.primaryContainer
+        else -> chatAppearance.userMessageColor
+    }
     val orbitDarkBackground =
         androidx.compose.material3.MaterialTheme.colorScheme.background.luminance() < 0.5f
     val aiMessageColor =
         if (orbitLook) {
             if (orbitDarkBackground) Color(0xFF2C2C2E) else Color(0xFFE9E9EB)
+        } else if (orbitDevView) {
+            orbitReplyCardColor()
         } else {
             chatAppearance.aiMessageColor
         }
     val userTextColor = if (orbitLook) {
         if (userMessageColor.luminance() > 0.5f) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)
-    } else chatAppearance.userTextColor
+    } else if (orbitDevView) androidx.compose.material3.MaterialTheme.colorScheme.onPrimaryContainer
+    else chatAppearance.userTextColor
     val aiTextColor =
         if (orbitLook) {
             if (orbitDarkBackground) Color(0xFFF2F2F7) else Color(0xFF1C1C1E)
+        } else if (orbitDevView) {
+            androidx.compose.material3.MaterialTheme.colorScheme.onSurface
         } else {
             chatAppearance.aiTextColor
         }
@@ -238,7 +251,8 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     val bubbleAiContentPaddingLeft = chatAppearance.bubbleAiContentPaddingLeft
     val bubbleAiContentPaddingRight = chatAppearance.bubbleAiContentPaddingRight
     // Orbit's bubbles sit close to the screen edges, the same on both sides, like a messaging app.
-    val chatAreaHorizontalPadding = if (orbitLook) 12f else chatAppearance.chatAreaHorizontalPadding
+    // The developer view's messages bring their own edge, the same for all of them.
+    val chatAreaHorizontalPadding = if (orbitLook) 12f else if (orbitDevView) 0f else chatAppearance.chatAreaHorizontalPadding
 
     // 添加编辑按钮和编辑状态
     val editingMessageIndex = remember { mutableStateOf<Int?>(null) }
@@ -981,6 +995,8 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     var showCharacterSelector by remember { mutableStateOf(false) }
 
     var bottomBarHeightPx by remember { mutableStateOf(0) }
+    val hostComposerHeight = LocalComposerHeight.current
+    SideEffect { hostComposerHeight?.intValue = bottomBarHeightPx }
     // Orbit's "added" note above its message box; the round button above the box steps over it.
     var orbitNoteHeightPx by remember { mutableStateOf(0) }
     val noteGapPx = with(density) { 8.dp.roundToPx() }

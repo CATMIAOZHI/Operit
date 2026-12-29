@@ -720,7 +720,7 @@ private fun renderNodeContent(
                 com.ai.assistance.operit.ui.common.dynamicui.DynamicUiCard(
                     source = uiSource,
                     closed = codeLines.size > 1 && codeLines.last().trim() == "```",
-                    streaming = LocalMarkdownRenderMode.current == MarkdownRenderMode.STREAMING,
+                    streaming = LocalMarkdownRenderMode.current == MarkdownRenderMode.STREAMING || LocalLiveTranscript.current,
                     blockIndex = pieceIndex ?: orbitIndex ?: index,
                     ink = textColor,
                 )
@@ -1156,7 +1156,8 @@ private fun UnifiedCanvasRenderer(
             }
         ) {
             Canvas(
-                modifier = canvasModifier.pointerInput(layoutResult.instructions, onLinkClick) {
+                // Without anything to do for a link, a tap on one is left to what the text stands in.
+                modifier = if (onLinkClick == null) canvasModifier else canvasModifier.pointerInput(layoutResult.instructions, onLinkClick) {
                     awaitEachGesture {
                         val down = awaitPointerEvent(PointerEventPass.Initial).changes.first()
                         val downTime = System.currentTimeMillis()
@@ -1190,7 +1191,7 @@ private fun UnifiedCanvasRenderer(
 
                                             val spans = text.getSpans(lineOffset, lineOffset, URLSpan::class.java)
                                             spans.firstOrNull()?.let { span ->
-                                                onLinkClick?.invoke(span.url)
+                                                onLinkClick(span.url)
                                                 clickedLink = true
                                             }
                                         }
