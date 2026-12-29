@@ -2405,7 +2405,7 @@ private fun OrbitDevHeader(
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                 shadowElevation = 3.dp,
                 modifier =
-                    Modifier.widthIn(max = 220.dp)
+                    Modifier.widthIn(max = 260.dp)
                         .clip(RoundedCornerShape(50))
                         .clickable(onClickLabel = switchLabel,
                             role = androidx.compose.ui.semantics.Role.DropdownList) {
@@ -2415,8 +2415,9 @@ private fun OrbitDevHeader(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(start = 18.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+                    modifier = Modifier.padding(start = 6.dp, end = 10.dp, top = 3.dp, bottom = 3.dp),
                 ) {
+                    OrbitDevContextRing(currentChatId, Modifier.padding(end = 6.dp))
                     Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = stringResource(R.string.orbit_dev_view_title),

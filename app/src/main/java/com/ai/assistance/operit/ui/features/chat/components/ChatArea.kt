@@ -538,7 +538,8 @@ fun ChatArea(
         onOlder = onLoadOlderDisplayWindow,
         onNewer = onLoadNewerDisplayWindow,
         // An Orbit message stays one piece, so it swipes and carries its reaction as a whole.
-        splitMarkdown = !orbitLook && (chatStyle == ChatStyle.CURSOR ||
+        // The developer view always splits: a whole run is far too long for one piece.
+        splitMarkdown = !orbitLook && (devView || chatStyle == ChatStyle.CURSOR ||
             (bubbleAiImageStyle == null && !bubbleAiBubbleLiquidGlass && !bubbleAiBubbleWaterGlass)),
         skipMessage = if (orbitLook) OrbitSpeech::hidden else null,
         selecting = isMultiSelectMode,
@@ -650,8 +651,9 @@ fun ChatArea(
                             cursorUserBubbleWaterGlass = cursorUserBubbleWaterGlass,
                             bubbleUserBubbleLiquidGlass = bubbleUserBubbleLiquidGlass,
                             bubbleUserBubbleWaterGlass = bubbleUserBubbleWaterGlass,
-                            bubbleAiBubbleLiquidGlass = bubbleAiBubbleLiquidGlass,
-                            bubbleAiBubbleWaterGlass = bubbleAiBubbleWaterGlass,
+                            // A bubble drawn in parts cannot be one pane of glass or one picture.
+                            bubbleAiBubbleLiquidGlass = bubbleAiBubbleLiquidGlass && !devView,
+                            bubbleAiBubbleWaterGlass = bubbleAiBubbleWaterGlass && !devView,
                             isHidden = shouldHideLastAiMessage && renderIndex == lastAiIndex,
                             isWriting = isLoading && renderIndex == lastAiIndex && lastAiWritable,
                             isMultiSelectMode = isMultiSelectMode,
@@ -666,7 +668,7 @@ fun ChatArea(
                             onToggleMultiSelectMode = onToggleMultiSelectMode,
                             messageIndex = renderIndex,
                             bubbleUserImageStyle = bubbleUserImageStyle,
-                            bubbleAiImageStyle = bubbleAiImageStyle,
+                            bubbleAiImageStyle = bubbleAiImageStyle.takeIf { !devView },
                             bubbleUserRoundedCornersEnabled = bubbleUserRoundedCornersEnabled,
                             bubbleAiRoundedCornersEnabled = bubbleAiRoundedCornersEnabled,
                             bubbleUserContentPaddingLeft = bubbleUserContentPaddingLeft,

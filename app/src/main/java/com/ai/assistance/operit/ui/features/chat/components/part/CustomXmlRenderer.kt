@@ -104,7 +104,7 @@ internal fun resolveToolRequestPresentation(
     )
 }
 
-private fun String.decodeToolXmlText(): String =
+internal fun String.decodeToolXmlText(): String =
     replace("&quot;", "\"")
         .replace("&apos;", "'")
         .replace("&lt;", "<")
@@ -378,6 +378,8 @@ class CustomXmlRenderer(
 
         // 如果无法识别为有效的XML标签，则交由默认渲染器处理
         if (tagName == null) {
+            // A block that has only just begun has no text yet.
+            if (trimmedContent.isEmpty()) return
             fallback.RenderXmlContent(trimmedContent, Modifier, textColor, xmlStream, renderInstanceKey)
             return
         }
@@ -567,7 +569,12 @@ class CustomXmlRenderer(
         var expandThinkingProcess by rememberLocal(key = "expand_thinking_process_default", defaultValue = false)
         // 仅在"流仍然存在"且标签未闭合时，才判定为进行中。
         // 这样用户取消后（最终消息 contentStream = null）会自动按完成态折叠。
-        val isThinkingInProgress = (xmlStream != null) && !isXmlFullyClosed(content)
+        val isThinkingInProgress =
+            (xmlStream != null || com.ai.assistance.operit.ui.common.markdown.LocalLiveTranscript.current) && !isXmlFullyClosed(content)
+        if (com.ai.assistance.operit.ui.features.chat.components.LocalShowHiddenChatRows.current) {
+            DevThinkingLine(content, toolTimingScopeId, isThinkingInProgress, textColor, modifier)
+            return
+        }
         val thinkingTitleBaseColor = textColor.copy(alpha = 0.7f)
         val thinkingTitleShimmerShiftPx =
             if (isThinkingInProgress) {
@@ -878,6 +885,25 @@ class CustomXmlRenderer(
         xmlStream: Stream<String>?,
         invocationIndex: Int?,
     ) {
+        val live = xmlStream != null || com.ai.assistance.operit.ui.common.markdown.LocalLiveTranscript.current
+        val devCall = if (!com.ai.assistance.operit.ui.features.chat.components.LocalShowHiddenChatRows.current) null else {
+            val node = com.ai.assistance.operit.ui.common.markdown.LocalDevNode.current
+            remember(content, invocationIndex, node) { devToolCall(content, toolTimingScopeId, invocationIndex, node) }
+        }
+        val devLine: @Composable (DevToolCall) -> Unit = { call ->
+            DevToolLine(
+                call = call,
+                persisted = invocationIndex?.let { persistedToolExecutions[it] },
+                live = live,
+                enableDetails = toolDetailDialogsEnabled,
+                textColor = textColor,
+                modifier = modifier,
+            )
+        }
+        if (devCall != null && devCall.name != "task" && !subagentCallAddressesAnAgent(devCall.name)) {
+            devLine(devCall)
+            return
+        }
         val renderState =
             remember(content) {
                 val nameRegex = "name=\"([^\"]+)\"".toRegex()
@@ -920,7 +946,10 @@ class CustomXmlRenderer(
             }
 
         Column {
-            if (renderState.displayToolName == "task") {
+            if (devCall != null) {
+                // A call to a subagent keeps its card too, the way into that subagent's chat.
+                devLine(devCall)
+            } else if (renderState.displayToolName == "task") {
                 CompactToolDisplay(
                     toolName = renderState.displayToolName,
                     params = renderState.paramText,
@@ -981,7 +1010,7 @@ class CustomXmlRenderer(
                     timingScopeId = toolTimingScopeId,
                     invocationIndex = index,
                     persistedExecution = persistedToolExecutions[index],
-                    allowUnmatchedLiveExecution = xmlStream != null,
+                    allowUnmatchedLiveExecution = live,
                     enableDialogs = toolDetailDialogsEnabled,
                     requestedToolName = renderState.displayToolName,
                     requestedSubagentName = renderState.subagentName,

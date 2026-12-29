@@ -72,4 +72,20 @@
     <string name="orbit_dev_result_cancelled">Stopped</string>
     <string name="orbit_dev_result_log">App log line, as written:</string>
     <string name="orbit_dev_request_unsent_mark">not sent</string>
+
+    <string name="orbit_dev_thinking">Think</string>
+    <string name="orbit_dev_tool_open">Open details</string>
+    <string name="orbit_dev_tool_writing">Writing this call</string>
+    <string name="orbit_dev_tool_no_params">Called without parameters</string>
+    <string name="orbit_dev_tool_no_result">Nothing came back</string>
+    <string name="orbit_dev_tool_pending">Nothing back yet</string>
+    <string name="orbit_dev_tool_raw">Raw</string>
+    <string name="orbit_dev_tool_tidy">Tidy</string>
+    <string name="orbit_dev_tool_changes">Changes: %1$s</string>
+
+    <string name="orbit_dev_context">%1$d%% of the context used</string>
+    <string name="orbit_dev_context_unknown">Context not measured yet</string>
+    <string name="orbit_dev_context_used">About %1$s now, %2$s at most</string>
+    <string name="orbit_dev_context_compact">Compacts by itself at about %1$s (the dot on the ring)</string>
+    <string name="orbit_dev_context_unknown_hint">After a message has been sent, this shows how much is used.</string>
 </resources>

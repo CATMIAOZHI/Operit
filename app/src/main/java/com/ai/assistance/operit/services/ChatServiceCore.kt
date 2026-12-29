@@ -642,6 +642,9 @@ class ChatServiceCore(
     val currentWindowSizeFlow: StateFlow<Long>
         get() = tokenStatisticsDelegate.currentWindowSizeFlow
 
+    /** The context in use in [chatId], whichever chat is open; 0 when it is not known. */
+    fun currentWindowSizeOf(chatId: String): Long = tokenStatisticsDelegate.getLastCurrentWindowSize(chatId)
+
     val perRequestTokenCountFlow: StateFlow<Pair<Int, Int>?>
         get() = tokenStatisticsDelegate.perRequestTokenCountFlow
 

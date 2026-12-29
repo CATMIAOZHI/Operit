@@ -24,10 +24,13 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.preferences.ToolCollapseMode
+import com.ai.assistance.operit.ui.common.markdown.LocalToolLead
 import com.ai.assistance.operit.ui.common.markdown.MarkdownGroupedItem
 import com.ai.assistance.operit.ui.common.markdown.MarkdownNodeGrouper
 import com.ai.assistance.operit.ui.common.markdown.ToolXmlRenderInstanceKey
+import com.ai.assistance.operit.ui.common.markdown.WithToolLead
 import com.ai.assistance.operit.ui.common.markdown.XmlContentRenderer
+import com.ai.assistance.operit.ui.common.markdown.toolGroupIndent
 import com.ai.assistance.operit.util.ChatMarkupRegex
 import com.ai.assistance.operit.util.markdown.MarkdownNodeStable
 import com.ai.assistance.operit.util.markdown.MarkdownProcessorType
@@ -320,14 +323,14 @@ class ThinkToolsXmlNodeGrouper(
                 Box(
                     modifier =
                         Modifier.fillMaxWidth()
-                            .padding(top = 4.dp, bottom = 8.dp, start = 24.dp)
+                            .padding(top = 4.dp, bottom = 8.dp, start = toolGroupIndent())
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         slice.forEachIndexed { idx, node ->
                             val absoluteIndex = group.startIndex + idx
                             val innerKey = "think-tools-$rendererId-${group.stableKey}-$absoluteIndex"
                             androidx.compose.runtime.key(innerKey) {
-                                if (node.type == MarkdownProcessorType.XML_BLOCK) {
+                                if (node.type == MarkdownProcessorType.XML_BLOCK) WithToolLead(absoluteIndex, nodes) {
                                     if (forceExpandGroups) {
                                         xmlRenderer.RenderXmlContent(
                                             xmlContent = node.content,
@@ -344,7 +347,8 @@ class ThinkToolsXmlNodeGrouper(
                                                     } ?: innerKey
                                         )
                                     } else {
-                                        val alreadyAppeared = appearedKeys[innerKey] == true
+                                        val alreadyAppeared =
+                                            appearedKeys[innerKey] == true || LocalToolLead.current?.takesOver == true
                                         var itemVisible by remember(innerKey, alreadyAppeared) {
                                             mutableStateOf(alreadyAppeared)
                                         }
