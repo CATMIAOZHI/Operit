@@ -113,7 +113,7 @@ class DeveloperTranscriptTest {
     @Test fun blocksStayUntilTheFinishedTextIsPrepared() {
         val finished = ChatMessage(timestamp = 20, sender = "ai", content = "short")
         assertSame(document, rows(finished, entry(stream)).first().markdownSlice!!.document)
-        assertEquals(listOf(row), rows(finished, null))
+        assertEquals(listOf(row.copy(reply = ReplyCardEnds.WHOLE)), rows(finished, null))
         // A text prepared since then, and changed again, is not shown for the new one.
         val prepared = TranscriptDocumentEntry("other", document, followedVariant = 0)
         assertTrue(rows(finished, prepared).single().preparingMarkdown)

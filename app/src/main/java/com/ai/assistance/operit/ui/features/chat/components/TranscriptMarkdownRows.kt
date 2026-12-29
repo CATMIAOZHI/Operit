@@ -82,7 +82,23 @@ internal fun transcriptMarkdownRows(
     developer: Boolean = false,
     /** The replies being written whose earlier part is long and still being read. */
     behind: Set<Long> = emptySet(),
-): List<TranscriptRow> = withCardEnds(baseRows.flatMap { row ->
+): List<TranscriptRow> {
+    val rows = markdownRows(baseRows, messages, documents, enabled, collapse, isExpanded, toggle, processExpanded, developer, behind)
+    return withCardEnds(rows, if (developer) replyCardEnds(rows, messages) else null)
+}
+
+private fun markdownRows(
+    baseRows: List<TranscriptRow>,
+    messages: List<ChatMessage>,
+    documents: Map<Long, TranscriptDocumentEntry>,
+    enabled: Boolean,
+    collapse: Boolean,
+    isExpanded: (String) -> Boolean,
+    toggle: (String) -> Unit,
+    processExpanded: (Long) -> Boolean,
+    developer: Boolean,
+    behind: Set<Long>,
+): List<TranscriptRow> = baseRows.flatMap { row ->
     val message = messages.getOrNull(row.messageIndex)
     if (!enabled || message == null || row.section == ResponseMessageSection.HEADER) return@flatMap listOf(row)
     val entry = documents[message.timestamp]
@@ -166,4 +182,4 @@ internal fun transcriptMarkdownRows(
             markdownSlice = slice.copy(first = index == 0, last = index == batches.lastIndex),
         )
     }
-})
+}

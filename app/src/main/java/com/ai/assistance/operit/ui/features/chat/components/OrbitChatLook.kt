@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -477,6 +478,19 @@ fun OrbitDevMark(text: String, modifier: Modifier = Modifier) {
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
         )
     }
+}
+
+/** Behind a reply in the developer view: the other cards' color with a little of the theme's in it. */
+@Composable
+internal fun orbitReplyCardColor(): androidx.compose.ui.graphics.Color = with(MaterialTheme.colorScheme) {
+    primary.copy(alpha = 0.06f).compositeOver(surfaceContainerLow)
+}
+
+/** The developer view's card behind one piece of a reply; see [ReplyCardEnds]. */
+internal fun Modifier.orbitReplyCard(color: androidx.compose.ui.graphics.Color, top: Boolean, bottom: Boolean): Modifier {
+    val upper = if (top) 20.dp else 0.dp
+    val lower = if (bottom) 20.dp else 0.dp
+    return fillMaxWidth().padding(horizontal = 16.dp).background(color, RoundedCornerShape(upper, upper, lower, lower))
 }
 
 /**

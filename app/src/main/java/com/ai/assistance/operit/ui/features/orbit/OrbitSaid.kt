@@ -103,6 +103,9 @@ internal fun OrbitSaidCards(
     original: Boolean = false,
     /** Off where a long press belongs to the message's own menu. */
     selectable: Boolean = true,
+    /** Given for a developer: what the app itself sent is one line, and a tap on it opens the rest with this. */
+    onOpen: ((OrbitSaidDetails) -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val said = remember(message.content, message.roleName, message.displayMode, assigned) { OrbitSaid.of(message, assigned) }
@@ -135,11 +138,16 @@ internal fun OrbitSaidCards(
                 assigned && one.kind == "NEW_TASK" -> stringResource(R.string.orbit_process_subagent_task)
                 else -> stringResource(collaborationKindLabelRes(one.kind))
             }
-            SaidCard(
-                icon, title, listOfNotNull(kind, time).joinToString(" · "), text, selectable,
+            val details = OrbitSaidDetails(
+                icon, title, listOfNotNull(kind, time).joinToString(" · "), text,
                 // The row is one text, so it opens under its last message.
                 message.content.takeIf { original && index == said.lastIndex && (said.size > 1 || it.trim() != text) },
             )
+            if (onOpen != null && one.by != OrbitSaid.By.USER && one.by != OrbitSaid.By.AGENT) {
+                OrbitSaidLine(details, onLongClick) { onOpen(details) }
+            } else {
+                SaidCard(icon, title, details.detail, text, selectable, details.original)
+            }
         }
     }
 }

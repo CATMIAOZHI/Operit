@@ -224,7 +224,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
         if (orbitLook) {
             if (orbitDarkBackground) Color(0xFF2C2C2E) else Color(0xFFE9E9EB)
         } else if (orbitDevView) {
-            androidx.compose.material3.MaterialTheme.colorScheme.surface
+            orbitReplyCardColor()
         } else {
             chatAppearance.aiMessageColor
         }

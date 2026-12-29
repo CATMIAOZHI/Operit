@@ -65,6 +65,8 @@ fun AiMessageComposable(
     val firstBlock = cardEnds.first && timelineSlice?.first != false
     val lastBlock = cardEnds.last && timelineSlice?.last != false
     val section = LocalResponseMessageSection.current
+    // Inside the developer view's card the words stand where the other cards' words do.
+    val side = if (cardEnds.reply != null) 14.dp else 16.dp
     val context = LocalContext.current
     val preferencesManager = remember { UserPreferencesManager.getInstance(context) }
     val displayPreferencesManager = remember { DisplayPreferencesManager.getInstance(context) }
@@ -207,7 +209,7 @@ fun AiMessageComposable(
         // 只要是同一条消息，StreamMarkdownRenderer就不会被销毁和重建。
         // 这可以防止流被不必要地取消，保证了渲染的连续性。
         if (section != ResponseMessageSection.HEADER && inlineContent != null) {
-            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { inlineContent() }
+            Box(Modifier.fillMaxWidth().padding(horizontal = side)) { inlineContent() }
         } else if (section != ResponseMessageSection.HEADER) key(message.timestamp) {
             // A slice brings its own part of the reply, also while the reply is being written.
             val streamToRender = rememberRevisableTextStream((overrideStream ?: message.contentStream).takeIf { timelineSlice == null })
@@ -224,7 +226,7 @@ fun AiMessageComposable(
                     xmlRenderer = xmlRenderer,
                     nodeGrouper = nodeGrouper,
                     enableDialogs = enableDialogs,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = side),
                     state = rendererState,
                 )
             } else {
@@ -240,7 +242,7 @@ fun AiMessageComposable(
                     xmlRenderer = xmlRenderer,
                     nodeGrouper = nodeGrouper,
                     enableDialogs = enableDialogs,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = side),
                     state = rendererState,
                 )
             }

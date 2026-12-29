@@ -490,7 +490,7 @@ internal fun SubagentAgentCard(
             )
             .then(rowSemantics)
             .then(rowModifier)
-            .padding(horizontal = if (devView) 14.dp else 10.dp, vertical = if (devView) 7.dp else 4.dp),
+            .padding(horizontal = if (devView) 14.dp else 10.dp, vertical = if (devView) 9.dp else 4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SubagentAgentAvatar(

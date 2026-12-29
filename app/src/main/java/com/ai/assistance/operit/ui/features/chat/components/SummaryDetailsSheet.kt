@@ -193,8 +193,9 @@ private fun summaryMarkers(context: Context): SummaryMarkers = knownMarkers ?: r
     )
 }.also { knownMarkers = it }
 
+/** A round button at the top of a sheet that shows a record. */
 @Composable
-private fun SummaryAction(
+internal fun SummaryAction(
     icon: String,
     label: String,
     tint: Color = MaterialTheme.colorScheme.onSurface,
