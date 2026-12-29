@@ -69,7 +69,7 @@ internal fun OrbitDevContextRing(chatId: String, modifier: Modifier = Modifier) 
         .takeIf { shown == chatId && it > 0 }
     val percent = used?.takeIf { limit > 0 }?.let { (it * 100 / limit).coerceAtMost(999).toInt() }
     val colors = MaterialTheme.colorScheme
-    // About when a summary starts being written in the background.
+    // Close to where it compacts. The main agent starts its summary about here; a subagent waits for the line.
     val near = used != null && compactAt != null && used >= compactAt * 0.8
     // Orange says a compaction is near, which is no problem; the theme's other colours are all its accent.
     val color = when {
