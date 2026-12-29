@@ -632,6 +632,10 @@ class MainActivity : ComponentActivity(), com.ai.assistance.operit.ui.components
     private fun handleIntent(intent: Intent?): Boolean {
         orbitWidgetLaunch = com.ai.assistance.operit.widget.OrbitWidgetLaunch.from(intent)
         if (orbitWidgetLaunch != null) {
+            // The "downloaded" notification: the installer comes up over the about page.
+            if (orbitWidgetLaunch?.itemId == com.ai.assistance.operit.data.updates.AppUpdateNotification.INSTALL) {
+                com.ai.assistance.operit.data.updates.AppUpdateDownload.install(this)
+            }
             requestMainNavItem(NavItem.Orbit)
             return true
         }

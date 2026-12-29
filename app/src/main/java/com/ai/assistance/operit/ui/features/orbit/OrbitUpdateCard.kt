@@ -37,14 +37,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
+import com.ai.assistance.operit.data.updates.AppUpdateDownload
 import com.ai.assistance.operit.data.updates.AppUpdateOffer
 
 /**
  * "Orbit has a new version" at the end of the main chat [chatId] (see [AppUpdateOffer]). Both
- * buttons put the card away; [onUpdate] also starts the update.
+ * buttons put the card away; updating goes on in the background, so the user stays in the chat.
  */
 @Composable
-internal fun OrbitUpdateCard(chatId: String, bubbleColor: Color, onUpdate: () -> Unit) {
+internal fun OrbitUpdateCard(chatId: String, bubbleColor: Color) {
     val offer by AppUpdateOffer.card.collectAsState()
     val card = offer?.takeIf { it.chatId == chatId } ?: return
     val context = LocalContext.current
@@ -81,7 +82,7 @@ internal fun OrbitUpdateCard(chatId: String, bubbleColor: Color, onUpdate: () ->
                 UpdateCardButton(stringResource(R.string.orbit_update_card_now), colors.primary, colors.onPrimary,
                     Modifier.weight(1f)) {
                     AppUpdateOffer.answered(context)
-                    onUpdate()
+                    AppUpdateDownload.startLatest(context, card.version)
                 }
             }
         }

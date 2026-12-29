@@ -317,7 +317,7 @@ private fun OrbitScreenContent(
     var settingsAfterSetup by remember { mutableStateOf<OrbitWidgetLaunch?>(null) }
     LaunchedEffect(widgetLaunch, activeOrbitId, setupRunning) {
         val noOrbit = activeOrbitId == null || loadedSettings.active?.deleting == true
-        if (widgetLaunch?.action == OrbitWidgetAction.SETTINGS) {
+        if (widgetLaunch?.action == OrbitWidgetAction.SETTINGS || widgetLaunch?.action == OrbitWidgetAction.ABOUT) {
             when {
                 setupRunning -> settingsAfterSetup = widgetLaunch
                 recovering -> consumeWidget(widgetLaunch)
@@ -328,7 +328,7 @@ private fun OrbitScreenContent(
                     consumeWidget(widgetLaunch)
                     // Without a running Orbit its home page holds the settings that work meanwhile.
                     if (settingsAfterSetup !== widgetLaunch) {
-                        homePages = ""
+                        homePages = if (widgetLaunch.action == OrbitWidgetAction.ABOUT) OrbitHomeSubPage.ABOUT.name else ""
                         showSetup = false
                         setupFromHome = true
                     }
@@ -629,8 +629,6 @@ private fun OrbitChatPage(
     val mailPlace = key(orbit.id) { androidx.compose.runtime.saveable.rememberSaveableStateHolder() }
     val mailOpen = OrbitSubPage.MAIL in stack
     LaunchedEffect(mailOpen) { if (mailOpen) mailAside = false }
-    // The about page was opened by "update now" on the chat's update card: it starts the update.
-    var aboutUpdates by remember(orbit.id) { mutableStateOf(false) }
 
     /** The page a shortcut at the top of the menu stands for. The browser has none: its window opens over what shows. */
     fun shortcutPage(shortcut: OrbitShortcut): OrbitSubPage? =
@@ -1059,8 +1057,12 @@ private fun OrbitChatPage(
     val window = androidx.compose.ui.platform.LocalWindowInfo.current
     LaunchedEffect(widgetLaunch, orbit.id) {
         val request = widgetLaunch ?: return@LaunchedEffect
-        val toSettings = request.action == OrbitWidgetAction.SETTINGS && !orbit.deleting
-        if (entryTab == null && !toSettings) { consumeWidget(request); return@LaunchedEffect }
+        val toPage = when (request.action) {
+            OrbitWidgetAction.SETTINGS -> OrbitSubPage.SETTINGS
+            OrbitWidgetAction.ABOUT -> OrbitSubPage.ABOUT
+            else -> null
+        }?.takeUnless { orbit.deleting }
+        if (entryTab == null && toPage == null) { consumeWidget(request); return@LaunchedEffect }
         androidx.compose.runtime.snapshotFlow {
             window.isWindowFocused || leaveGuard.readerWindows.any { it.isWindowFocused }
         }.first { it }
@@ -1076,13 +1078,13 @@ private fun OrbitChatPage(
             sidebarOpen = false
             sidebarSearch = false
         }
-        if (toSettings || entryTab == null) {
+        if (toPage != null || entryTab == null) {
             // A reading sheet is its own window, over every page: the tab it is on closes it.
             if (tab != OrbitTab.CHAT && leaveGuard.readerWindows.isNotEmpty()) {
                 widgetItem = null
                 widgetRoot = pageTab
             }
-            stackNames = OrbitSubPage.SETTINGS.name
+            stackNames = (toPage ?: OrbitSubPage.SETTINGS).name
             consumeWidget(request)
             return@LaunchedEffect
         }
@@ -1248,7 +1250,7 @@ private fun OrbitChatPage(
                 onOpenText = { push(OrbitSubPage.TEXT_SETTINGS) },
                 onOpenAutomation = { push(OrbitSubPage.AUTOMATION_SETTINGS) },
                 onOpenBackup = { push(OrbitSubPage.BACKUP) },
-                onOpenAbout = { aboutUpdates = false; push(OrbitSubPage.ABOUT) },
+                onOpenAbout = { push(OrbitSubPage.ABOUT) },
                 onOpenLanguage = { push(OrbitSubPage.LANGUAGE) },
                 onOpenStorage = { push(OrbitSubPage.STORAGE) },
                 onOpenComponents = { push(OrbitSubPage.COMPONENTS) },
@@ -1312,8 +1314,7 @@ private fun OrbitChatPage(
             OrbitSubPage.TEXT_SETTINGS -> OrbitTextSettingsPage(onBack = back)
             OrbitSubPage.AUTOMATION_SETTINGS -> OrbitAutomationSettingsPage(onBack = back)
             OrbitSubPage.BACKUP -> OrbitBackupSettingsPage(onBack = back)
-            OrbitSubPage.ABOUT -> OrbitAboutPage(onBack = back, startUpdate = aboutUpdates,
-                onUpdateStarted = { aboutUpdates = false },
+            OrbitSubPage.ABOUT -> OrbitAboutPage(onBack = back,
                 onOpenUpdateHistory = { push(OrbitSubPage.UPDATE_HISTORY) })
             OrbitSubPage.UPDATE_HISTORY -> OrbitUpdateHistoryPage(onBack = back)
             OrbitSubPage.LANGUAGE -> OrbitLanguagePage(onBack = back)
@@ -1639,10 +1640,7 @@ private fun OrbitChatPage(
                     com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatEnd provides
                         if (devView || currentChatId != orbit.chatId) null else remember(orbit.id, currentChatId) {
                             { color: androidx.compose.ui.graphics.Color ->
-                                OrbitUpdateCard(currentChatId, color, onUpdate = {
-                                    aboutUpdates = true
-                                    openOver(OrbitSubPage.ABOUT)
-                                })
+                                OrbitUpdateCard(currentChatId, color)
                             }
                         },
                     // In the developer view a subagent row opens that subagent's chat right here.
