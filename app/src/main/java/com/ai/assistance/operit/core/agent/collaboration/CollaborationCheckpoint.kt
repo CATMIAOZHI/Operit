@@ -35,9 +35,14 @@ internal object CollaborationCheckpoint {
         ))
     }
 
-    fun durableHistory(summary: String, currentInputs: List<PromptTurn>): List<PromptTurn> {
+    /** [tail] is what the turn did after the part [summary] covers, kept word for word after its inputs. */
+    fun durableHistory(
+        summary: String,
+        currentInputs: List<PromptTurn>,
+        tail: List<PromptTurn> = emptyList(),
+    ): List<PromptTurn> {
         require(currentInputs.isNotEmpty()) { "Cannot checkpoint an agent without its current task" }
-        return listOf(PromptTurn(PromptTurnKind.SUMMARY, summary)) + currentInputs
+        return listOf(PromptTurn(PromptTurnKind.SUMMARY, summary)) + currentInputs + tail
     }
 
     fun resumeHistory(systems: List<PromptTurn>, durable: List<PromptTurn>): List<PromptTurn> =
