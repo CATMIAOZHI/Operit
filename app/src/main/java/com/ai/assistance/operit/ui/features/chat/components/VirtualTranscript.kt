@@ -91,6 +91,8 @@ internal fun VirtualTranscript(
     reveal: (suspend (Long) -> Boolean)?,
     onFavorite: ((Long, Boolean) -> Unit)?,
     textColor: Color,
+    /** Behind a reply in Orbit's developer view. */
+    replyColor: Color,
     horizontalPadding: Dp,
     topPadding: Dp,
     bottomPadding: Dp,
@@ -977,19 +979,21 @@ internal fun VirtualTranscript(
                         LocalTranscriptCardEnds provides
                             TranscriptCardEnds(row.cardFirst, row.cardLast,
                                 splitStatsSources[row.messageIndex]?.let(messages::getOrNull),
-                                headed = row.section == ResponseMessageSection.BODY && row.group?.headerIndex == row.messageIndex),
+                                headed = row.section == ResponseMessageSection.BODY && row.group?.headerIndex == row.messageIndex,
+                                reply = row.reply, preparing = row.preparingMarkdown),
                         LocalBubbleAiRenderSettings provides bubbleSettings,
                         LocalTranscriptTextMeasurer provides toolLabelTextMeasurer,
                     ) {
-                        if (row.preparingMarkdown) {
+                        // A reply's card in the developer view keeps its top and waits with a spinner inside.
+                        if (row.preparingMarkdown && row.reply == null) {
                             Box(Modifier.fillMaxWidth().height(480.dp)) {
                                 CircularProgressIndicator(Modifier.align(Alignment.Center).size(20.dp))
                             }
                         } else if (row.messageIndex >= 0) renderMessage(row.messageIndex)
                     }
                     if (row.section == ResponseMessageSection.HEADER && row.group != null) {
-                        // In line with the developer view's messages, which bring their own edge.
-                        Box(Modifier.padding(horizontal = if (devView) 16.dp else 0.dp)) {
+                        val card = row.reply?.let { Modifier.orbitReplyCard(replyColor, top = it.top && row.messageIndex < 0, bottom = it.bottom).padding(horizontal = 14.dp) }
+                        Box(card ?: Modifier) {
                             ResponseActivityHeader(row.group.durationMs, process.isExpanded(row.group.key), textColor) {
                                 onFollowingChange?.invoke(false)
                                 process.toggle(row.group.key)
@@ -998,7 +1002,7 @@ internal fun VirtualTranscript(
                     }
                     // Only the end of a reply leaves space outside its background. Orbit's bubbles sit
                     // closer: the edge each one keeps (ORBIT_BUBBLE_EDGE) is all the gap there is.
-                    if (!look && row.cardLast && row.markdownSlice?.last != false) {
+                    if (!look && (row.reply?.bottom ?: (row.cardLast && row.markdownSlice?.last != false))) {
                         Spacer(Modifier.height(8.dp))
                     }
                 }

@@ -63,6 +63,49 @@ class TranscriptRowsTest {
         assertTrue(splitReplyStatsSources(repeatedRows, repeated).isEmpty())
     }
 
+    @Test fun theDeveloperViewDrawsAWholeReplyAsOneCard() {
+        fun reply(timestamp: Long, mode: ChatMessageDisplayMode = ChatMessageDisplayMode.NORMAL, turn: Long = 100) = ChatMessage(
+            timestamp = timestamp, sender = "ai", content = "part", sentAt = turn, completedAt = 200, displayMode = mode)
+        fun mail(timestamp: Long) = message(timestamp, "user").copy(displayMode = ChatMessageDisplayMode.COLLABORATION_EVENT)
+        val step = ChatMessageDisplayMode.ASSISTANT_INTERMEDIATE
+        fun ends(vararg messages: ChatMessage) = replyCardEnds(
+            transcriptRows(messages.toList(), ResponseProcessState(emptyMap(), { true }, {}, {})), messages.toList()).toList()
+
+        // Mail that comes in the middle is inside; mail the reply answers stands before it.
+        assertEquals(listOf(null, ReplyCardEnds.TOP, ReplyCardEnds.MIDDLE, ReplyCardEnds.BOTTOM),
+            ends(message(1, "user"), reply(2, step), mail(3), reply(4)))
+        assertEquals(listOf(null, ReplyCardEnds.WHOLE), ends(mail(1), reply(2)))
+        // The user cutting in ends the card, and the rest of the turn starts another.
+        assertEquals(listOf(ReplyCardEnds.WHOLE, null, ReplyCardEnds.WHOLE),
+            ends(reply(1, step), message(2, "user"), reply(3)))
+        // Two replies in a row are two cards.
+        assertEquals(listOf(ReplyCardEnds.WHOLE, ReplyCardEnds.WHOLE), ends(reply(1), reply(2, turn = 101)))
+    }
+
+    @Test fun aReplysCardGoesOnPastRowsThatDrawNothing() {
+        fun part(timestamp: Long, turn: Long) =
+            ChatMessage(timestamp = timestamp, sender = "ai", content = "part", sentAt = turn, completedAt = 200)
+        val messages = listOf(part(1, 90), part(2, 100), part(3, 100))
+        val body = ResponseMessageSection.BODY
+        // The second part of the folded reply has a key of its own; the page link before the fold is not the first reply's end.
+        assertEquals(
+            listOf(ReplyCardEnds.WHOLE, null, ReplyCardEnds.TOP, null, ReplyCardEnds.MIDDLE, ReplyCardEnds.BOTTOM),
+            replyCardEnds(listOf(
+                TranscriptRow("before", 0, ResponseMessageSection.ALL, cardKey = "turn:90"),
+                TranscriptRow("earlier", -1, body, loadMore = true, cardKey = "group:1"),
+                TranscriptRow("head", 1, ResponseMessageSection.HEADER, cardKey = "group:1"),
+                TranscriptRow("more", -1, body, loadMore = true, cardKey = "group:1"),
+                TranscriptRow("first", 1, body, cardKey = "group:1"),
+                TranscriptRow("second", 2, ResponseMessageSection.ALL, cardKey = "turn:100"),
+            ), messages).toList(),
+        )
+        // The bar of a fold whose reply is not loaded is no part of the reply above it.
+        assertEquals(listOf(ReplyCardEnds.WHOLE, ReplyCardEnds.WHOLE), replyCardEnds(listOf(
+            TranscriptRow("before", 0, ResponseMessageSection.ALL, cardKey = "turn:90"),
+            TranscriptRow("head", -1, ResponseMessageSection.HEADER, cardKey = "group:1"),
+        ), messages).toList())
+    }
+
     @Test fun selectionKeepsIdentityWhenProcessRowsAreInserted() {
         val selected = TranscriptSelection()
         fun message(timestamp: Long) = ChatMessage(timestamp = timestamp, sender = "ai", content = "")

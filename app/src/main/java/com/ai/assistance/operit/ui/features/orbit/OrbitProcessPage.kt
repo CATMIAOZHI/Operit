@@ -411,6 +411,8 @@ private fun ProcessMessages(
     val subagents = record.subagents
     val hasOrigin = record.origin != null || roundSince != null
     val colors = MaterialTheme.colorScheme
+    var openedSaid by remember { mutableStateOf<OrbitSaidDetails?>(null) }
+    openedSaid?.let { OrbitSaidSheet(it) { openedSaid = null } }
     // The record always shows every step, whatever the chat's own display settings are.
     CompositionLocalProvider(LocalOrbitChatLook provides false) {
         com.ai.assistance.operit.ui.theme.ProvideAiMarkdownTextLayoutSettings {
@@ -481,7 +483,8 @@ private fun ProcessMessages(
                 itemsIndexed(messages, key = { index, message -> "${message.timestamp}:$index" }) { index, message ->
                     if (message.sender == "user") {
                         // Developers can also open the text exactly as the model got it.
-                        OrbitSaidCards(message, Modifier.padding(horizontal = 4.dp), assigned = assigned, original = developer)
+                        OrbitSaidCards(message, Modifier.padding(horizontal = 4.dp), assigned = assigned, original = developer,
+                            onOpen = if (developer) { { openedSaid = it } } else null)
                     } else {
                         // Developers see who wrote each reply, when and with which model, and which rows the
                         // chat does not show, and why.
