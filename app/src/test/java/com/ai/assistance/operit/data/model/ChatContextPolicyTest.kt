@@ -25,10 +25,28 @@ class ChatContextPolicyTest {
         assertEquals(500f, resolved.policy.windowK, 0f)
     }
 
-    @Test fun explicitCompactionCanBeEarlierButNeverBeyondSafeWindow() {
+    /** A saved configuration leaves its default out, and older chats without a budget go by it. */
+    @Test fun newChatsStartAt400KAndOlderOnesKeepTheirConfigurations() {
+        assertEquals(400f, ChatContextPolicy().windowK, 0f)
+        val old = kotlinx.serialization.json.Json.decodeFromString(ModelConfigData.serializer(), """{"id":"a","name":"a"}""")
+        assertEquals(500f, ChatContextPolicy.fromLegacy(old).windowK, 0f)
+    }
+
+    @Test fun compactsAtTheBudgetOrEarlierWhenAsked() {
         assertEquals(100f, resolveChatContext(ChatContextPolicy(compactAtK = 100f), model).compactAtK, 0f)
-        assertEquals(360f, resolveChatContext(ChatContextPolicy(windowK = 400f, compactAtK = 900f), model).compactAtK, 0f)
-        assertEquals(300f, resolveChatContext(ChatContextPolicy(windowK = 400f), model.copy(maxTokensEnabled = true,
+        assertEquals(400f, resolveChatContext(ChatContextPolicy(windowK = 400f), model).compactAtK, 0f)
+        assertEquals(400f, resolveChatContext(ChatContextPolicy(windowK = 400f, compactAtK = 900f), model).compactAtK, 0f)
+        // The reply's room is kept in the model's window, which a budget this size leaves free anyway.
+        assertEquals(400f, resolveChatContext(ChatContextPolicy(windowK = 400f), model.copy(maxTokensEnabled = true,
+            maxTokens = 100 * 1024)).compactAtK, 0f)
+    }
+
+    @Test fun aBudgetNearTheModelsWindowStillLeavesRoomForTheReply() {
+        val small = model.copy(maxContextLength = 256f)
+        assertEquals(230.4f, resolveChatContext(ChatContextPolicy(windowK = 400f), small).compactAtK, 0.01f)
+        assertEquals(200f, resolveChatContext(ChatContextPolicy(windowK = 200f), small).compactAtK, 0f)
+        assertEquals(900f, resolveChatContext(ChatContextPolicy(maxMode = true), model).compactAtK, 0.01f)
+        assertEquals(156f, resolveChatContext(ChatContextPolicy(windowK = 200f), small.copy(maxTokensEnabled = true,
             maxTokens = 100 * 1024)).compactAtK, 0f)
     }
 

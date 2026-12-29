@@ -17,8 +17,9 @@ import com.ai.assistance.operit.data.preferences.OrbitPreferences
 import com.ai.assistance.operit.data.preferences.OrbitProfile
 
 /**
- * Orbit's context compaction. The main chat holds the setting, and every side chat gets the same
- * one, so the user sets it once. Sizes are in K tokens and measured against Orbit's main model.
+ * Orbit's context compaction. The main chat holds the setting, every side chat gets the same one,
+ * and subagents and background runs go by it (see OrbitSettings.contextBudgetChatOf), so the user
+ * sets it once. Sizes are in K tokens and measured against Orbit's main model.
  * Only the budget is a choice: Orbit never uses the model's full window, always compacts on its
  * own, and the app picks where compaction starts.
  */
@@ -63,7 +64,7 @@ internal object OrbitContextSettings {
             all.filter { it.setK != null } + all.filter { it.defaultK != null }).distinctBy { it.ref }
 
     /** The budget suggested for DeepSeek Flash models. */
-    const val DEEPSEEK_FLASH_BUDGET_K = 500
+    const val DEEPSEEK_FLASH_BUDGET_K = 400
 
     fun isDeepSeekFlash(modelName: String): Boolean =
         modelName.lowercase().let { "deepseek" in it && "flash" in it }

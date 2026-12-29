@@ -10,6 +10,12 @@ fun isOrbitCompactCommand(text: String, orbitDeveloperMode: Boolean): Boolean =
 fun formatContextK(value: Float): String =
     java.math.BigDecimal(value.toString()).stripTrailingZeros().toPlainString()
 
+/** What a model can read, given in K: 262.144 as "262K"; 976.5625 (a million tokens) and 1000 as "1M". */
+fun formatModelWindow(valueK: Float): String =
+    if (valueK < 950f) "${Math.round(valueK)}K"
+    else java.math.BigDecimal(valueK.toString()).movePointLeft(3).setScale(1, java.math.RoundingMode.HALF_UP)
+        .stripTrailingZeros().toPlainString() + "M"
+
 /** Prefixes discover shortcuts. Only a full /compact in Orbit developer mode also runs on send. */
 fun chatShortcutSuggestions(text: String): List<ChatShortcut> {
     if (!text.startsWith("/") || text.any { it == '\n' || it == '\r' }) return emptyList()

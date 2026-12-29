@@ -29,6 +29,10 @@ class ChatContextPreferences(context: Context) {
 
     fun observe(chatId: String) = dao.observeContextPolicy(chatId)
 
+    /** What is saved for [chatId]; null when it has none yet. */
+    suspend fun stored(chatId: String): ChatContextPolicy? =
+        dao.getChatById(chatId)?.contextPolicyJson?.let(ChatContextPolicy::decode)
+
     suspend fun resolve(chatId: String?, config: ModelConfigData): ChatContextPolicy {
         if (chatId == null) return defaults.first()
         return database.withTransaction {

@@ -2,13 +2,13 @@
 <resources>
     <string name="orbit_context_title">Context compaction</string>
     <string name="orbit_context_row">Summarize earlier messages when a chat gets long; set the budget and each model\'s auto-compaction threshold</string>
-    <string name="orbit_context_note">When a chat with %1$s gets long, earlier messages are summarized so the chat can go on within what the model can read. This applies to the main chat and every side chat. The assistant model writes the summary by default; advanced mode under Models can pick another one.</string>
-    <string name="orbit_context_now">The main model reads up to %1$sK. Compaction now starts at about %2$sK.</string>
+    <string name="orbit_context_note">When a chat with %1$s gets long, earlier messages are summarized so the chat can go on within what the model can read. This applies to the main chat, side chats, subagents and background tasks. The assistant model writes the summary by default; advanced mode under Models can pick another one.</string>
+    <string name="orbit_context_now">The main model reads up to %1$s. Compaction now starts at about %2$sK.</string>
     <string name="orbit_context_budget">Chat context budget</string>
     <string name="orbit_context_recommend_flash">The main model is DeepSeek Flash; %1$dK is recommended.</string>
-    <string name="orbit_context_auto_fixed">Automatic compaction is always on. The budget and the main model\'s “Auto-compaction threshold” below decide where it starts.</string>
+    <string name="orbit_context_auto_fixed">Automatic compaction is always on and starts at the budget, or earlier when the model has a smaller “Auto-compaction threshold” below or is nearly full itself.</string>
     <string name="orbit_context_no_model">First pick a main model for %1$s under Models.</string>
-    <string name="orbit_context_saved">Saved for the main chat and every side chat.</string>
+    <string name="orbit_context_saved">Saved for the main chat, side chats, subagents and background tasks.</string>
     <string name="orbit_context_compact_now">Compact now</string>
     <string name="orbit_context_compact_now_note">Summarize the main chat with %1$s right away. The chat then goes on from the summary.</string>
     <string name="orbit_context_compacting">Compacting…</string>
@@ -16,5 +16,5 @@
     <string name="orbit_context_compact_done">Compacted.</string>
     <string name="orbit_context_compact_failed">Nothing was compacted. The chat may be too short, or something went wrong.</string>
     <string name="orbit_settings_context_window">Chat context budget</string>
-    <string name="orbit_settings_context_scope">Context budget changes apply to the main chat and every side chat.</string>
+    <string name="orbit_settings_context_scope">Context budget changes apply to the main chat, side chats, subagents and background tasks.</string>
 </resources>

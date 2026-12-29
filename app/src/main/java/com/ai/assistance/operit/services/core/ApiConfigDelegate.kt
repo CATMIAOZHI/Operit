@@ -300,11 +300,18 @@ class ApiConfigDelegate(
         else policyOf(chatId)
     }
 
-    /** The policy and whether the chat is an Orbit's; an Orbit's rules apply after any fallback. */
+    /**
+     * The policy and whether the chat is an Orbit's; an Orbit's rules apply after any fallback. Its
+     * subagents and background runs go by the budget of its main chat.
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private fun policyOf(chatId: String): kotlinx.coroutines.flow.Flow<Pair<ChatContextPolicy?, Boolean>> =
-        contextPreferences.observe(chatId).map { it?.let(ChatContextPolicy::decode) }
-            .combine(orbitSettings.map { it.ownerForChat(chatId) != null }.distinctUntilChanged()) { policy, orbit ->
-                policy to orbit
+        orbitSettings.map { it.contextBudgetChatOf(chatId) to (it.ownerForChat(chatId) != null) }.distinctUntilChanged()
+            .flatMapLatest { (budgetChatId, orbit) ->
+                val own = contextPreferences.observe(chatId)
+                val stored = if (budgetChatId == null) own
+                    else contextPreferences.observe(budgetChatId).combine(own) { main, kept -> main ?: kept }
+                stored.map { it?.let(ChatContextPolicy::decode) to orbit }
             }
 
     private val orbitSettings get() =
@@ -312,13 +319,17 @@ class ApiConfigDelegate(
 
     /**
      * An Orbit chat (its main chat, side chats and the chats it owns) never uses the model's full
-     * window, always compacts on its own and lets the app pick where; only the budget is kept.
+     * window, always compacts on its own and lets the app pick where; only the budget is kept, and
+     * its subagents and background runs take that from the main chat.
      */
-    private suspend fun forChat(chatId: String?, policy: ChatContextPolicy): ChatContextPolicy =
-        if (chatId != null && com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(context)
-                .current().ownerForChat(chatId) != null)
+    private suspend fun policyFor(chatId: String?, config: ModelConfigData): ChatContextPolicy {
+        val settings = chatId?.let { com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(context).current() }
+        val policy = settings?.contextBudgetChatOf(chatId)?.let { contextPreferences.stored(it) }
+            ?: contextPreferences.resolve(chatId, config)
+        return if (settings?.ownerForChat(chatId) != null)
             com.ai.assistance.operit.features.orbit.OrbitContextSettings.fixed(policy)
         else policy
+    }
 
     val effectiveResolvedContext = combine(effectiveChatConfig, conversationPolicy, effectiveChatConfigTarget) { config, policy, target ->
         val model = target.takeIf { it.isResolved && it.configId == config.id }
@@ -485,8 +496,7 @@ class ApiConfigDelegate(
         val config = requireNotNull(read?.takeIf { it.id == configId } ?: modelConfigManager.getModelConfig(configId)) {
             "Model config not found: $configId"
         }
-        val resolved = resolveChatContext(forChat(chatId, contextPreferences.resolve(chatId, config)), config,
-            selectedModel(config, modelIndex))
+        val resolved = resolveChatContext(policyFor(chatId, config), config, selectedModel(config, modelIndex))
         return ChatContextSettings(configId, resolved.policy.windowK, resolved.capacityK,
             resolved.policy.maxMode, resolved.windowK, resolved.compactRatio,
             resolved.policy.autoCompact, resolved.policy.compactEveryUserTurns != null,
@@ -504,8 +514,7 @@ class ApiConfigDelegate(
 
     suspend fun loadChatContext(chatId: String, configId: String, modelIndex: Int? = null): com.ai.assistance.operit.data.model.ResolvedChatContext {
         val config = requireNotNull(modelConfigManager.getModelConfig(configId))
-        return resolveChatContext(forChat(chatId, contextPreferences.resolve(chatId, config)), config,
-            selectedModel(config, modelIndex))
+        return resolveChatContext(policyFor(chatId, config), config, selectedModel(config, modelIndex))
     }
 
     private fun updateCurrentPolicy(transform: (ChatContextPolicy) -> ChatContextPolicy) {

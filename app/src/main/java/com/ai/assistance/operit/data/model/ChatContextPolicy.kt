@@ -7,7 +7,7 @@ import kotlin.math.min
 /** User choices belong to a conversation; model capacity remains a model property. */
 @Serializable
 data class ChatContextPolicy(
-    val windowK: Float = ModelConfigDefaults.DEFAULT_CONTEXT_LENGTH,
+    val windowK: Float = ModelConfigDefaults.DEFAULT_CONTEXT_BUDGET,
     val maxMode: Boolean = false,
     val autoCompact: Boolean = true,
     val compactAtK: Float? = null,
@@ -55,8 +55,9 @@ data class ResolvedChatContext(
 
 /**
  * [model] is the model the chat sends to; without it only a configuration listing a single model
- * is held to that model's window and compaction threshold. A threshold the chat sets itself comes
- * before the model's, and neither goes past the room the budget leaves.
+ * is held to that model's window and compaction threshold. The chat compacts at its budget, or
+ * earlier at a threshold of its own, which comes before the model's; never so late that the model
+ * itself has no room left for a reply.
  */
 fun resolveChatContext(
     policy: ChatContextPolicy,
@@ -69,10 +70,11 @@ fun resolveChatContext(
         ?: config.maxContextLength
     require(capacity.isFinite() && capacity > 0f) { "Invalid model context capacity" }
     val window = if (policy.maxMode) capacity else min(policy.windowK, capacity)
-    // Keep room for the next reply; a configured output limit may require earlier compaction.
+    // Room for the next reply is kept in what the model can read, not in the budget: a budget well
+    // inside the model's window is used in full. A configured output limit may need more room.
     val outputReserve = if (config.maxTokensEnabled && config.maxTokens > 0)
-        config.effectiveMaxTokens(model) / 1024f else window * 0.1f
-    val automatic = min(window * 0.9f, (window - outputReserve).coerceAtLeast(window * 0.1f))
+        config.effectiveMaxTokens(model) / 1024f else capacity * 0.1f
+    val automatic = min(window, min(capacity * 0.9f, (capacity - outputReserve).coerceAtLeast(capacity * 0.1f)))
     return ResolvedChatContext(policy, capacity, window,
         min(policy.compactAtK ?: config.compactAtKFor(model) ?: automatic, automatic))
 }

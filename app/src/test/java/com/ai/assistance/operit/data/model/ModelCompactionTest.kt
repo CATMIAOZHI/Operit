@@ -23,17 +23,18 @@ class ModelCompactionTest {
 
     @Test fun eachModelInAConfigurationUsesItsOwn() {
         assertEquals(300f, compactAt(config, "gpt-6.3-astra"), 0f)
-        assertEquals(450f, compactAt(config, "deepseek-v4"), 0f)
+        assertEquals(500f, compactAt(config, "deepseek-v4"), 0f)
         val set = config.copy(modelCompactAtK = mapOf("gpt-6.3-astra" to 400f, "deepseek-v4" to 120f))
         assertEquals(400f, compactAt(set, "gpt-6.3-astra"), 0f)
         assertEquals(120f, compactAt(set, "deepseek-v4"), 0f)
         // Several models and none named: only the budget decides.
-        assertEquals(450f, compactAt(set, null), 0f)
+        assertEquals(500f, compactAt(set, null), 0f)
         assertEquals(300f, compactAt(config.copy(modelName = "gpt-6.3-astra"), null), 0f)
     }
 
     @Test fun theBudgetStillCapsItAndTheChatComesFirst() {
-        assertEquals(180f, compactAt(config, "gpt-6.3-astra", ChatContextPolicy(windowK = 200f)), 0.01f)
+        assertEquals(200f, compactAt(config, "gpt-6.3-astra", ChatContextPolicy(windowK = 200f)), 0f)
+        assertEquals(300f, compactAt(config, "gpt-6.3-astra", ChatContextPolicy(windowK = 300f)), 0f)
         assertEquals(300f, compactAt(config, "gpt-6.3-astra", ChatContextPolicy(maxMode = true)), 0f)
         val chat = ChatContextPolicy(windowK = 500f, compactAtK = 420f)
         assertEquals(420f, compactAt(config, "gpt-6.3-astra", chat), 0f)
@@ -43,7 +44,7 @@ class ModelCompactionTest {
 
     @Test fun aThresholdThatMakesNoSenseIsIgnored() {
         assertEquals(300f, compactAt(config.copy(modelCompactAtK = mapOf("gpt-6.3-astra" to 0f)), "gpt-6.3-astra"), 0f)
-        assertEquals(450f, compactAt(config.copy(modelCompactAtK = mapOf("deepseek-v4" to Float.NaN)), "deepseek-v4"), 0f)
+        assertEquals(500f, compactAt(config.copy(modelCompactAtK = mapOf("deepseek-v4" to Float.NaN)), "deepseek-v4"), 0f)
     }
 
     @Test fun itIsSavedWithTheConfigurationAndLeavesWithTheModel() {
