@@ -170,6 +170,14 @@ data class OrbitSettings(
             it.chatId == id || id in it.ownedChatIds || chatOwners[id] == it.id
         } }
 
+    /**
+     * The chat whose context budget [chatId] is held to: a subagent or background run follows its
+     * Orbit's main chat. Null when it goes by its own, as side chats do (they are saved together
+     * with the main chat) and every chat of the main app.
+     */
+    fun contextBudgetChatOf(chatId: String?): String? =
+        ownerForChat(chatId)?.takeUnless { chatId in it.talkChatIds }?.chatId
+
     companion object {
         const val DEFAULT_CHECK_IN_MINUTE = 9 * 60
         const val DEFAULT_WEB_WAIT_SECONDS = 1

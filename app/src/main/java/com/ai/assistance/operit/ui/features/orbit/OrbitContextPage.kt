@@ -22,6 +22,7 @@ import com.ai.assistance.operit.data.preferences.OrbitModelPreferences
 import com.ai.assistance.operit.data.preferences.OrbitProfile
 import com.ai.assistance.operit.features.orbit.OrbitContextSettings
 import com.ai.assistance.operit.ui.features.chat.util.formatContextK
+import com.ai.assistance.operit.ui.features.chat.util.formatModelWindow
 import com.ai.assistance.operit.ui.features.chat.util.parseContextK
 import com.ai.assistance.operit.ui.features.settings.components.SettingsCard
 import com.ai.assistance.operit.ui.features.settings.components.SettingsNavRow
@@ -40,8 +41,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 private val BUDGET_PRESETS = listOf(200f, 300f, 400f, 500f)
 
 /**
- * The context budget for the main chat and its side chats, the size each model's chats compact at,
- * and a button to compact now. Orbit always compacts on its own.
+ * The context budget for everything Orbit does, the size each model's chats compact at, and a
+ * button to compact now. Orbit always compacts on its own.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -88,7 +89,7 @@ internal fun OrbitContextPage(orbit: OrbitProfile, onBack: () -> Unit) {
         }
         Text(
             stringResource(R.string.orbit_context_now,
-                formatContextK(current.capacityK), formatContextK(current.compactAtK.roundOne())),
+                formatModelWindow(current.capacityK), formatContextK(current.compactAtK.roundOne())),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         SettingsCard(backgroundColor = settingsCardColor(false), contentPadding = PaddingValues(16.dp)) {
