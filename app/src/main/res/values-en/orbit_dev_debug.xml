@@ -84,10 +84,9 @@
     <string name="orbit_dev_tool_changes">Changes: %1$s</string>
 
     <string name="orbit_dev_context">%1$d%% of the context used</string>
-    <string name="orbit_dev_context_to_compact">%1$d%% of the way to compacting</string>
     <string name="orbit_dev_context_now">About %1$s of context now</string>
     <string name="orbit_dev_context_unknown">Context not measured yet</string>
     <string name="orbit_dev_context_used">About %1$s now, %2$s at most</string>
-    <string name="orbit_dev_context_compact">About %1$s now, compacts by itself at %2$s</string>
+    <string name="orbit_dev_context_compact">Compacts by itself at about %1$s (the dot on the ring)</string>
     <string name="orbit_dev_context_unknown_hint">After a message has been sent, this shows how much is used.</string>
 </resources>

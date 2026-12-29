@@ -40,9 +40,11 @@ import com.ai.assistance.operit.R
 import com.ai.assistance.operit.api.chat.ChatRuntimeHolder
 import com.ai.assistance.operit.api.chat.ChatRuntimeSlot
 import java.util.Locale
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
- * How full the context of [chatId], the chat on screen, is: a ring with the percent in it, full
+ * How full the context of [chatId], the chat on screen, is: a ring with the percent in it and a dot
  * where the chat compacts by itself. A tap says it in numbers.
  */
 @Composable
@@ -55,8 +57,8 @@ internal fun OrbitDevContextRing(chatId: String, modifier: Modifier = Modifier) 
     val turn = key(chatId) {
         remember(core) { core.getApiConfigDelegate().observeTurnContext(chatId) }.collectAsState(null).value
     }
-    val compacts = turn?.policy?.autoCompact == true
-    val limit = turn?.let { ((if (compacts) it.compactAtK else it.windowK) * 1024).toLong() } ?: 0L
+    val limit = turn?.let { (it.windowK * 1024).toLong() } ?: 0L
+    val compactAt = turn?.takeIf { it.policy.autoCompact }?.compactRatio
     // Asked for by its chat, so another chat's number is never shown as this one's while the chats
     // switch; the flow says when it changed.
     val used = remember(chatId, shown, window) { core.currentWindowSizeOf(chatId) }
@@ -75,7 +77,6 @@ internal fun OrbitDevContextRing(chatId: String, modifier: Modifier = Modifier) 
     val label = when {
         used == null -> stringResource(R.string.orbit_dev_context_unknown)
         percent == null -> stringResource(R.string.orbit_dev_context_now, tokens(used))
-        compacts -> stringResource(R.string.orbit_dev_context_to_compact, percent)
         else -> stringResource(R.string.orbit_dev_context, percent)
     }
     Box(modifier) {
@@ -92,6 +93,12 @@ internal fun OrbitDevContextRing(chatId: String, modifier: Modifier = Modifier) 
                 drawArc(track, 0f, 360f, useCenter = false, topLeft = corner, size = oval, style = Stroke(width))
                 if (progress > 0f) drawArc(color, -90f, 360f * progress, useCenter = false, topLeft = corner, size = oval,
                     style = Stroke(width, cap = StrokeCap.Round))
+                if (percent != null && compactAt != null) {
+                    val angle = Math.toRadians(360.0 * compactAt - 90)
+                    val radius = oval.width / 2
+                    drawCircle(colors.onSurface, 2.dp.toPx(),
+                        center + Offset((radius * cos(angle)).toFloat(), (radius * sin(angle)).toFloat()))
+                }
             }
             // Kept inside the ring whatever the letter size; the menu has it in full.
             val size = with(LocalDensity.current) { 10.dp.toSp() }
@@ -103,9 +110,11 @@ internal fun OrbitDevContextRing(chatId: String, modifier: Modifier = Modifier) 
                 Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 if (used == null) Text(stringResource(R.string.orbit_dev_context_unknown_hint), style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant)
-                else if (percent != null) Text(stringResource(
-                    if (compacts) R.string.orbit_dev_context_compact else R.string.orbit_dev_context_used,
-                    tokens(used), tokens(limit)), style = MaterialTheme.typography.bodySmall)
+                else if (percent != null) {
+                    Text(stringResource(R.string.orbit_dev_context_used, tokens(used), tokens(limit)), style = MaterialTheme.typography.bodySmall)
+                    if (compactAt != null) Text(stringResource(R.string.orbit_dev_context_compact, tokens((limit * compactAt).toLong())),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
             }
         }
     }
