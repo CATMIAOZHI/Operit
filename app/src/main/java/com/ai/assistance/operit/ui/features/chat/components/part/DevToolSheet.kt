@@ -383,7 +383,7 @@ private fun diffText(text: String, added: Color, removed: Color): AnnotatedStrin
 
 /** A quiet card, or a slice of one that is too long for one item of the list. */
 @Composable
-private fun DevCard(first: Boolean, last: Boolean, failed: Boolean = false, content: @Composable () -> Unit) {
+internal fun DevCard(first: Boolean, last: Boolean, failed: Boolean = false, content: @Composable () -> Unit) {
     val top = if (first) 16.dp else 0.dp
     val bottom = if (last) 16.dp else 0.dp
     Surface(
@@ -402,7 +402,7 @@ private fun DevFieldName(name: String) {
 }
 
 @Composable
-private fun DevCode(text: String) = DevCode(AnnotatedString(text))
+internal fun DevCode(text: String) = DevCode(AnnotatedString(text))
 
 @Composable
 private fun DevCode(text: AnnotatedString) {
@@ -412,7 +412,7 @@ private fun DevCode(text: AnnotatedString) {
 }
 
 @Composable
-private fun DevFold(open: Boolean, onClick: () -> Unit) {
+internal fun DevFold(open: Boolean, onClick: () -> Unit) {
     TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 0.dp)) {
         Text(stringResource(if (open) R.string.common_collapse else R.string.orbit_show_all))
     }
