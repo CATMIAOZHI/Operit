@@ -126,31 +126,110 @@ final class UiTree {
         }
     }
 
+    /** A web page builds its controls only once someone asks for them, so its field is looked for this long. */
+    private static final long WEB_FIELD_MS = 900L;
+    /** Anything else has its focus right away, or a moment after the tap. */
+    private static final long FIELD_MS = 200L;
+    /** Going through the controls for the field ends this long after the window was found, however slow the app answers. */
+    private static final long WALK_MS = 2_500L;
+
+    /** What has the input focus of a display. */
+    private static final class Focus {
+        /** The text field; null when none could be found. */
+        AccessibilityNodeInfo field;
+        /** A web page has it: it may be in a field that does not show here. */
+        boolean page;
+        /** The window went, or another came up, while the field was waited for: what was to go in was not meant for that one. */
+        boolean moved;
+        /** Controls still to be asked for at most, and until when. */
+        private int left = MAX_NODES;
+        private long until;
+    }
+
+    /**
+     * Finds the text field with the cursor on [displayId]. Asked which control has the focus, web
+     * engines (all but the newest Chromium) answer with the whole page, but the page's own controls
+     * do say which of them has it, so they are gone through. [wait]: a field that is not there yet is
+     * waited for a moment, in the same window; else it is looked for once.
+     */
+    private static Focus focus(UiAutomation ua, int displayId, boolean wait) {
+        long start = SystemClock.uptimeMillis();
+        long seen = 0L;
+        Integer in = null;
+        while (true) {
+            // Only what this look finds counts: the page of an earlier one may be gone.
+            Focus found = new Focus();
+            // Only the window that has focus now: a dialog on top must not send the text to a field
+            // still focused in the window below it. Right after connecting the list may still be empty.
+            AccessibilityWindowInfo window = focusedWindow(ua, displayId);
+            if (window != null) {
+                if (in == null) in = window.getId();
+                // Also one that does not show its controls yet.
+                found.moved = in != window.getId();
+                if (found.moved) return found;
+            } else {
+                found.moved = in != null;
+            }
+            AccessibilityNodeInfo root = window == null ? null : window.getRoot();
+            if (root != null) {
+                if (seen == 0L) seen = SystemClock.uptimeMillis();
+                found.until = seen + (wait ? WALK_MS : WEB_FIELD_MS);
+                AccessibilityNodeInfo focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+                if (focused != null && focused.isEditable()) {
+                    found.field = focused;
+                    return found;
+                }
+                found.field = focusedField(focused != null ? focused : root, 0, found);
+                if (found.field != null) return found;
+                // A page that does not have the focus gets no keys either.
+                if (focused == null) found.page = false;
+            }
+            long now = SystemClock.uptimeMillis();
+            if (!wait || (seen == 0L ? now - start > 1_500L : now - seen >= (found.page ? WEB_FIELD_MS : FIELD_MS))) return found;
+            SystemClock.sleep(80L);
+            // What was read a moment ago would be handed out again.
+            if (Build.VERSION.SDK_INT >= 34) ua.clearCache();
+        }
+    }
+
+    /** The text field with the focus in [node]; tells [found] when it comes by a web page (engines name it, or their package, "webview"). */
+    private static AccessibilityNodeInfo focusedField(AccessibilityNodeInfo node, int depth, Focus found) {
+        if (node.isFocused() && node.isEditable() && node.isEnabled() && node.isVisibleToUser()) return node;
+        CharSequence name = node.getClassName();
+        if (name != null && name.toString().toLowerCase(java.util.Locale.ROOT).contains("webview")) found.page = true;
+        if (depth >= MAX_DEPTH) return null;
+        int children = node.getChildCount();
+        for (int i = 0; i < children; i++) {
+            // Each child may be a call to the app, also one that turns out not to be there.
+            if (found.left-- <= 0 || SystemClock.uptimeMillis() >= found.until) return null;
+            AccessibilityNodeInfo child = node.getChild(i);
+            AccessibilityNodeInfo field = child == null ? null : focusedField(child, depth + 1, found);
+            if (field != null) return field;
+        }
+        return null;
+    }
+
+    private static boolean setText(AccessibilityNodeInfo field, String text) {
+        android.os.Bundle arguments = new android.os.Bundle();
+        arguments.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
+        if (field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)) return true;
+        // Web engines also say no when only putting the cursor behind the text failed.
+        return !field.isPassword() && !text.isEmpty() && field.refresh()
+                && field.getText() != null && text.contentEquals(field.getText());
+    }
+
     /**
      * Puts [text] into the focused text field on [displayId], replacing what it holds, without the
-     * clipboard. 1 set, 0 no text field focused, -1 the field refused it, -2 not possible here.
+     * clipboard. 1 set, 0 no text field focused, -1 the field refused it, -2 not possible here, -3 (on
+     * a virtual display) a web page has the focus, but shows no field with it.
      */
     static int setFocusedText(int displayId, String text) {
         if (Build.VERSION.SDK_INT < 30) return -2;
         UiAutomation held = null;
         try {
-            UiAutomation ua = held = acquire();
-            // Only the window that has focus now: a dialog on top must not send the text to a field
-            // still focused in the window below it. Right after connecting the list may still be empty.
-            AccessibilityWindowInfo window = null;
-            long until = SystemClock.uptimeMillis() + 1_500L;
-            while (true) {
-                window = focusedWindow(ua, displayId);
-                if (window != null || SystemClock.uptimeMillis() > until) break;
-                SystemClock.sleep(60L);
-            }
-            AccessibilityNodeInfo root = window == null ? null : window.getRoot();
-            if (root == null) return 0;
-            AccessibilityNodeInfo field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
-            if (field == null || !field.isEditable()) return 0;
-            android.os.Bundle arguments = new android.os.Bundle();
-            arguments.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
-            return field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments) ? 1 : -1;
+            Focus focus = focus(held = acquire(), displayId, true);
+            if (focus.field == null) return focus.page && displayId != 0 ? -3 : 0;
+            return setText(focus.field, text) ? 1 : -1;
         } catch (Throwable t) {
             Main.logToFile("UiTree.setFocusedText failed on display " + displayId + ": " + t, t);
             invalidate(held);
@@ -160,6 +239,56 @@ final class UiTree {
             // On the main display the shell's own `uiautomator dump` needs the system's single UI
             // connection right after typing, so it is let go at once when nothing else uses it.
             finish(held, displayId == 0);
+        }
+    }
+
+    /**
+     * Puts [text] into the text field with the cursor on [displayId] if it is empty: 1 done. 0 nothing
+     * was changed, -1 the same, as the field is for a password (what it holds cannot be told), -2 the
+     * same, as another window came up meanwhile.
+     */
+    static int fillEmptyField(int displayId, String text) {
+        if (Build.VERSION.SDK_INT < 30) return 0;
+        UiAutomation held = null;
+        try {
+            Focus focus = focus(held = acquire(), displayId, true);
+            if (focus.moved) return -2;
+            AccessibilityNodeInfo field = focus.field;
+            if (field == null) return 0;
+            if (field.isPassword()) return -1;
+            CharSequence now = field.getText();
+            boolean empty = now == null || now.length() == 0 || field.isShowingHintText();
+            return empty && setText(field, text) ? 1 : 0;
+        } catch (Throwable t) {
+            Main.logToFile("UiTree.fillEmptyField failed on display " + displayId + ": " + t, t);
+            invalidate(held);
+            return 0;
+        } finally {
+            if (held != null) done(held);
+        }
+    }
+
+    /**
+     * Whether the text field with the cursor on [displayId] is the one at [x], [y] (below 0: wherever
+     * it is), as it is right now: 0 no, 1 yes, 2 yes and it is for a password.
+     */
+    static int fieldAt(int displayId, int x, int y) {
+        if (Build.VERSION.SDK_INT < 30) return 0;
+        UiAutomation held = null;
+        try {
+            held = acquire();
+            if (Build.VERSION.SDK_INT >= 34) held.clearCache();
+            AccessibilityNodeInfo field = focus(held, displayId, false).field;
+            if (field == null) return 0;
+            Rect bounds = new Rect();
+            field.getBoundsInScreen(bounds);
+            return x >= 0 && y >= 0 && !bounds.contains(x, y) ? 0 : field.isPassword() ? 2 : 1;
+        } catch (Throwable t) {
+            Main.logToFile("UiTree.fieldAt failed on display " + displayId + ": " + t, t);
+            invalidate(held);
+            return 0;
+        } finally {
+            if (held != null) done(held);
         }
     }
 

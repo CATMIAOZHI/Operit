@@ -1,25 +1,33 @@
 package com.ai.assistance.operit.ui.features.orbit
 
 import android.graphics.BitmapFactory
+import android.os.Build
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -45,12 +54,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -62,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -71,6 +85,7 @@ import com.ai.assistance.operit.core.tools.phone.PhoneBackgroundControl
 import com.ai.assistance.operit.ui.features.chat.components.LocalOrbitName
 import com.ai.assistance.operit.ui.features.chat.components.ORBIT_BUBBLE_EDGE
 import com.ai.assistance.operit.ui.features.chat.components.OrbitCardSlot
+import com.ai.assistance.operit.ui.features.chat.components.SummaryAction
 import com.ai.assistance.showerclient.ui.ShowerSurfaceView
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -210,7 +225,7 @@ private fun PhoneScreenCard(
  * their touches go to it (a finished screen too), and only "Hand back" returns it to Orbit.
  * Closing the view keeps control with the user: the chat card shows it and opens the view again.
  */
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun OrbitPhoneWatchHost() {
     val watching by PhoneBackgroundControl.watching.collectAsState()
@@ -224,16 +239,27 @@ internal fun OrbitPhoneWatchHost() {
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
     val id = screen.id
     // The user's touches go out one by one, in order, and stop the moment they hand the screen back.
-    val touches = remember(key) { Channel<MotionEvent>(256) }
+    // None is left out: a finger whose lifting got lost would stay down there.
+    val touches = remember(key) { Channel<MotionEvent>(Channel.UNLIMITED) }
+    val app = LocalContext.current.applicationContext
+    val typing = remember(key) { OrbitPhoneTyping(app, scope, id, key) }
+    val filling by PhoneBackgroundControl.filling.collectAsState()
+    LaunchedEffect(key, screen.control) {
+        if (screen.control != PhoneBackgroundControl.Control.USER) typing.reset()
+    }
+    val slop = LocalViewConfiguration.current.touchSlop
+    fun mapX(x: Float, size: IntSize) = ((x / size.width).coerceIn(0f, 1f) * (screen.width - 1)).roundToInt()
+    fun mapY(y: Float, size: IntSize) = ((y / size.height).coerceIn(0f, 1f) * (screen.height - 1)).roundToInt()
     LaunchedEffect(key) {
         withContext(Dispatchers.IO) {
+            var from = Offset.Zero
             for (copied in touches) {
                 try {
                     val action = copied.actionMasked
                     val size = viewSize
                     if (size.width <= 0 || size.height <= 0) continue
-                    fun mapX(x: Float) = ((x / size.width).coerceIn(0f, 1f) * (screen.width - 1)).roundToInt().toFloat()
-                    fun mapY(y: Float) = ((y / size.height).coerceIn(0f, 1f) * (screen.height - 1)).roundToInt().toFloat()
+                    fun mapX(x: Float) = mapX(x, size).toFloat()
+                    fun mapY(y: Float) = mapY(y, size).toFloat()
                     PhoneBackgroundControl.userInput(id) { target ->
                         if (action == MotionEvent.ACTION_MOVE) {
                             for (i in 0 until copied.historySize) {
@@ -248,6 +274,14 @@ internal fun OrbitPhoneWatchHost() {
                             copied.downTime, copied.eventTime, copied.getPressure(0), copied.getSize(0),
                             copied.metaState, 1f, 1f, copied.deviceId, copied.edgeFlags)
                     }
+                    val at = Offset(copied.x, copied.y)
+                    if (action == MotionEvent.ACTION_DOWN) from = at
+                    else if (action == MotionEvent.ACTION_UP && copied.eventTime - copied.downTime < ViewConfiguration.getLongPressTimeout() &&
+                        (at - from).getDistance() < slop) {
+                        val x = mapX(at.x, size)
+                        val y = mapY(at.y, size)
+                        scope.launch { if (control == PhoneBackgroundControl.Control.USER) typing.tapped(x, y) }
+                    }
                 } finally {
                     copied.recycle()
                 }
@@ -259,9 +293,18 @@ internal fun OrbitPhoneWatchHost() {
         onDismissRequest = { PhoneBackgroundControl.watch(null) },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        // The page makes room for the keyboard itself, in one step, so the picture is not laid out anew for every frame of it.
+        DisposableEffect(window) {
+            window?.setSoftInputMode(if (Build.VERSION.SDK_INT >= 30) WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+                else WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            onDispose { }
+        }
+        BackHandler(enabled = typing.open) { typing.close() }
         Surface(Modifier.fillMaxSize(), color = colors.background) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().windowInsetsPadding(WindowInsets.imeAnimationTarget)) {
+                // The keyboard leaves little height: the picture gets what the title had.
+                if (!typing.open) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     val closeLabel = stringResource(R.string.orbit_browser_watch_close)
                     Surface(
                         onClick = { PhoneBackgroundControl.watch(null) },
@@ -292,15 +335,23 @@ internal fun OrbitPhoneWatchHost() {
                 }
                 // Once the user drives the screen, they get its back key, where the browser has its own.
                 if (screen.control == PhoneBackgroundControl.Control.USER) {
-                    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = if (typing.open) 8.dp else 0.dp, bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
                             onClick = { scope.launch { PhoneBackgroundControl.userInput(id) { target -> ShowerController.key(target, KeyEvent.KEYCODE_BACK) } } },
                             modifier = Modifier.size(40.dp),
                         ) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.orbit_phone_watch_back), Modifier.size(22.dp))
                         }
+                        Spacer(Modifier.weight(1f))
+                        val on = typing.open || typing.opening
+                        SummaryAction("keyboard", stringResource(R.string.orbit_phone_watch_keyboard), on = on) {
+                            if (on) typing.close() else typing.open()
+                        }
+                        SummaryAction("clipboard-paste", stringResource(R.string.orbit_phone_watch_paste), enabled = id !in filling) { typing.paste() }
                     }
                 }
+                var skipping by remember { mutableStateOf(false) }
                 Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
                     Box(
                         Modifier.aspectRatio(screen.width.toFloat() / screen.height.toFloat())
@@ -316,6 +367,9 @@ internal fun OrbitPhoneWatchHost() {
                                     action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL) return@pointerInteropFilter true
                                 val size = viewSize
                                 if (size.width <= 0 || size.height <= 0) return@pointerInteropFilter true
+                                // A touch would move the cursor while text is going in; one begun before that is finished.
+                                if (action == MotionEvent.ACTION_DOWN) skipping = id in PhoneBackgroundControl.filling.value
+                                if (skipping) return@pointerInteropFilter true
                                 val copied = MotionEvent.obtain(event)
                                 if (touches.trySend(copied).isFailure) copied.recycle()
                                 true
@@ -326,7 +380,8 @@ internal fun OrbitPhoneWatchHost() {
                         )
                     }
                 }
-                Column(
+                if (typing.open) OrbitPhoneTypingBar(typing, busy = id in filling)
+                else Column(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {

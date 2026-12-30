@@ -231,6 +231,16 @@
     <string name="orbit_phone_watch_take_over">控制后台屏</string>
     <string name="orbit_phone_watch_close_screen">关闭后台屏</string>
     <string name="orbit_phone_watch_taking">正在接管…</string>
+    <string name="orbit_phone_watch_keyboard">键盘</string>
+    <string name="orbit_phone_watch_paste">粘贴</string>
+    <string name="orbit_phone_typing_hint">在这里打字</string>
+    <string name="orbit_phone_typing_looking">正在识别输入框…</string>
+    <string name="orbit_phone_typing_put">输入</string>
+    <string name="orbit_phone_typing_return">在后台屏按回车</string>
+    <string name="orbit_phone_typing_delete">删除后台屏里的字</string>
+    <string name="orbit_phone_typing_failed">没输进去，或没输全。看看画面，点一下要填的框再试</string>
+    <string name="orbit_phone_typing_password">密码里有键盘打不出的字，没输进去</string>
+    <string name="orbit_phone_paste_empty">剪贴板是空的</string>
     <string name="orbit_permission_name_overlay">显示在其他应用上层</string>
     <string name="orbit_permission_name_accessibility">无障碍服务</string>
     <string name="orbit_overlay_card_note">浏览器全屏给你看、或请你接手页面时需要它</string>

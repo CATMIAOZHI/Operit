@@ -738,6 +738,8 @@ internal object PhoneBackgroundControl {
         observations.remove(id)
         var page = prior.page
         var inputAt = android.os.SystemClock.uptimeMillis()
+        // Text went to a page that cannot say whether it arrived: nothing may build on it before a look.
+        var unseen = false
         fun mine() = _screens.value[id]?.let { !it.stopping && it.doneAt == null && it.control == Control.AI } == true
         acting[id] = rows
         // A take-over or stop that came before this act was registered still counts.
@@ -751,6 +753,7 @@ internal object PhoneBackgroundControl {
                 "The user took over the background screen, or it was stopped. Remaining actions were not sent."
             }
             check(allowed(context, screen.orbitId)) { End.PACKAGE.text }
+            check(!unseen) { "Remaining actions were not sent." }
             val step = steps[index]
             val windows = windows()
             closeIfFloating(screen, windows)
@@ -794,7 +797,8 @@ internal object PhoneBackgroundControl {
                 "type" -> PhoneTextInput.type(screen.key, requireNotNull(step.text), ::going).also {
                     // Here the user can also type it themselves from the screen's card.
                     typed = if (it == PhoneTextInput.CANNOT_TYPE) "$it If it must be typed, the user can take over from the screen's card." else it
-                } == null
+                    if (it == PhoneTextInput.UNSEEN) unseen = true
+                }.let { it == null || unseen }
                 "open_app" -> {
                     openApp(context, id, requireNotNull(step.packageName), ::going)
                     page = topActivities()[screen.displayId]
@@ -811,7 +815,8 @@ internal object PhoneBackgroundControl {
         val finalArgs = if (streamed == null) args else streamed.finalArgs ?: return ToolResult(toolName = tool.name,
             success = false, result = StringResultData(""), error = progress.error ?: PhoneActStreams.ABANDONED)
         val postMode = (finalArgs["post_observe"] ?: "auto").takeIf { it in postModes } ?: "auto"
-        val summary = "completed_actions=${progress.completed}; attempted_actions=${progress.attempted}; total_actions=${progress.total}"
+        val summary = "completed_actions=${progress.completed}; attempted_actions=${progress.attempted}; total_actions=${progress.total}" +
+            if (unseen) "\n${PhoneTextInput.UNSEEN}" else ""
         val failure = progress.error?.let { "$summary\n$it\nDo not replay attempted actions; use the fresh observation below if present. Call stop when done." }
         if (postMode != "none" && _screens.value[id]?.let { !it.stopping && it.doneAt == null && it.control == Control.AI } == true) {
             try {
@@ -820,7 +825,7 @@ internal object PhoneBackgroundControl {
                 else settle(screen, inputAt, if (opened) 700L else stepDelay, maxMs = if (opened) 2_500 else 1_500)
                 val vision = ToolExecutionManager.currentToolRuntimeContext()?.parentModelSupportsVision == true
                 val mode = when (postMode) {
-                    "auto" -> if (prior.elements.isEmpty() && vision) "screenshot" else "accessibility"
+                    "auto" -> if (prior.elements.isEmpty() && vision) "screenshot" else if (unseen && vision) "both" else "accessibility"
                     else -> postMode
                 }
                 // observe itself turns to a screenshot when controls cannot be read and the model can see images.
@@ -881,6 +886,36 @@ internal object PhoneBackgroundControl {
             touch(id)
             send(screen.key)
         }
+    }
+
+    /** Screens text of the user's is going into right now: nothing else of theirs may go in between. */
+    private val _filling = MutableStateFlow<Set<String>>(emptySet())
+    val filling: StateFlow<Set<String>> = _filling
+
+    /** Types the user's [text] at the cursor of their screen; [secret]: they are in a password field. Null: they gave the screen up before it was all in. */
+    suspend fun userText(id: String, text: String, secret: Boolean): PhoneTextInput.Put? =
+        userPut(id) { key, going -> PhoneTextInput.insert(key, text, secret, going) }
+
+    /** Puts what the user copied, [text] of it, in at the cursor of their screen; null as for [userText]. */
+    suspend fun userPaste(id: String, text: String?): PhoneTextInput.Put? =
+        userPut(id) { key, going -> PhoneTextInput.paste(key, text, going) }
+
+    private suspend fun userPut(id: String, put: suspend (key: String, going: () -> Unit) -> PhoneTextInput.Put): PhoneTextInput.Put? {
+        var done: PhoneTextInput.Put? = null
+        var free = false
+        _filling.update { free = id !in it; it + id }
+        if (!free) return null
+        try {
+            userInput(id) { key ->
+                done = put(key) {
+                    if (_screens.value[id]?.let { !it.stopping && it.control == Control.USER } != true) throw PhoneActionsCut("The user gave the screen up.")
+                }
+            }
+        } catch (_: PhoneActionsCut) {
+        } finally {
+            _filling.update { it - id }
+        }
+        return done
     }
 
     /** The user gives the screen back; the AI is told to look again before going on. */

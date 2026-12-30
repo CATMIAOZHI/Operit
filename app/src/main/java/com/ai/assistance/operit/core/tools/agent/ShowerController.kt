@@ -55,9 +55,17 @@ object ShowerController {
     suspend fun waitForSettle(agentId: String, quietMs: Int, noChangeMs: Int, timeoutMs: Int): Int? =
         getInstance(agentId).waitForSettle(quietMs, noChangeMs, timeoutMs)
 
-    /** Puts text into the focused field without the clipboard: 1 set, 0 none focused, -1 refused, null if unavailable. */
+    /** Puts text into the focused field without the clipboard: 1 set, 0 none focused, -1 refused, -3 a web page hides it, null if unavailable. */
     suspend fun setFocusedText(agentId: String, text: String): Int? =
         getInstance(agentId).setFocusedText(text)
+
+    /** Puts text the user typed in at the cursor, also text no keyboard has keys for: 1 done, 0 failed, -1 not tried in a password field. */
+    suspend fun insertText(agentId: String, text: String): Int =
+        getInstance(agentId).insertText(text)
+
+    /** Whether the text field with the cursor is the one at [x], [y] (none given: wherever it is): 0 no (or unknown), 1 yes, 2 yes and it is for a password. */
+    suspend fun fieldAt(agentId: String, x: Int = -1, y: Int = -1): Int =
+        getInstance(agentId).fieldAt(x, y)
 
     /**
      * Prepares Shower input for the physical main display (displayId=0) without creating
