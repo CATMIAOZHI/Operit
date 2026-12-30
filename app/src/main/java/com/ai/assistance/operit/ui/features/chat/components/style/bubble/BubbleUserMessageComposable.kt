@@ -51,6 +51,10 @@ import com.ai.assistance.operit.data.model.ChatMessageDisplayMode
 import com.ai.assistance.operit.data.preferences.CharacterCardManager
 import com.ai.assistance.operit.data.preferences.DisplayPreferencesManager
 import com.ai.assistance.operit.data.preferences.UserPreferencesManager
+import com.ai.assistance.operit.ui.features.chat.components.LocalOrbitQuoteOpener
+import com.ai.assistance.operit.ui.features.chat.components.OrbitQuoted
+import com.ai.assistance.operit.ui.features.chat.components.QuoteOpens
+import com.ai.assistance.operit.ui.features.chat.components.opensQuote
 import com.ai.assistance.operit.ui.features.chat.components.attachments.AttachmentViewerDialog
 import com.ai.assistance.operit.ui.features.chat.components.attachments.ChatAttachment
 import com.ai.assistance.operit.ui.features.chat.components.style.common.HiddenUserMessagePlaceholderContent
@@ -265,12 +269,13 @@ fun BubbleUserMessageComposable(
                     shape = RoundedCornerShape(8.dp, 8.dp, 2.dp, 8.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(8.dp),
+                        modifier = Modifier.opensQuote(enableDialogs) { OrbitQuoted(reply.sender, reply.timestamp, reply.content) }.padding(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Reply,
-                            contentDescription = context.getString(R.string.reply),
+                            // Read with the words of a quote that opens, it would take their place.
+                        contentDescription = if (LocalOrbitQuoteOpener.current != null && enableDialogs) null else context.getString(R.string.reply),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(12.dp)
                         )
@@ -285,6 +290,7 @@ fun BubbleUserMessageComposable(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
+                        QuoteOpens(MaterialTheme.colorScheme.onSurfaceVariant, enableDialogs)
                     }
                 }
             }

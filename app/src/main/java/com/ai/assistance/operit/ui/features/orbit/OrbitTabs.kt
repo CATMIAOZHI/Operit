@@ -925,8 +925,7 @@ private fun OrbitFeedPage(
                             onQuote(
                                 com.ai.assistance.operit.data.model.ChatMessage(
                                     sender = "ai",
-                                    content = post.title + "\n\n" +
-                                        com.ai.assistance.operit.features.orbit.OrbitBoardRepository.withoutCardFences(post.body),
+                                    content = boardQuote(post, idea = false),
                                     timestamp = post.createdAt, roleName = quoteSender,
                                 ),
                             )
@@ -1284,7 +1283,7 @@ private fun FeedPostRow(
  * "+N"; tapping that one opens the post ([onMore]).
  */
 @Composable
-private fun FeedImages(files: List<java.io.File>, title: String, folded: Boolean, onMore: () -> Unit) {
+internal fun FeedImages(files: List<java.io.File>, title: String, folded: Boolean, onMore: () -> Unit) {
     if (files.isEmpty()) return
     var viewing by remember(files) { mutableStateOf<java.io.File?>(null) }
     val columns = feedImageColumns(files.size)
@@ -1661,7 +1660,7 @@ private fun OrbitIdeasPage(
                 openedId = null
                 onQuote(
                     com.ai.assistance.operit.data.model.ChatMessage(
-                        sender = "ai", content = opened.title + "\n\n" + opened.body,
+                        sender = "ai", content = boardQuote(opened, idea = true),
                         timestamp = opened.createdAt, roleName = quoteSender,
                     ),
                 )
@@ -3430,13 +3429,14 @@ internal fun artifactPages(text: String, markdown: Boolean): List<ArtifactPage> 
         var i = start
         // Only whole lines inside this page count.
         while (i < text.length) {
-            val newline = text.indexOf('\n', i)
-            val end = if (newline < 0) text.length else newline
-            val next = if (newline < 0) text.length else end + 1
-            if (next > limit) {
+            // Looked for no further than this page: a very long line would be read to its end for every page of it.
+            var end = i
+            while (end < limit && text[end] != '\n') end++
+            if (end == limit && limit < text.length) {
                 full = true
                 break
             }
+            val next = minOf(end + 1, text.length)
             val line = text.substring(i, end).trim()
             val open = fence
             if (open != null) {

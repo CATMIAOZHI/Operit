@@ -61,6 +61,8 @@ import com.ai.assistance.operit.data.model.OrbitDeliveryEntity
 import com.ai.assistance.operit.data.model.OrbitRunEntity
 import com.ai.assistance.operit.features.orbit.OrbitTaskRepository
 import com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatLook
+import com.ai.assistance.operit.ui.features.chat.components.LocalOrbitQuoteOpener
+import com.ai.assistance.operit.ui.features.chat.components.LocalOrbitQuoteOpeners
 import com.ai.assistance.operit.ui.features.chat.components.ReplyModel
 import com.ai.assistance.operit.ui.features.chat.components.style.cursor.CursorStyleChatMessage
 import java.text.DateFormat
@@ -131,17 +133,32 @@ internal fun OrbitProcessPage(
         entries = trail.opened,
         onPop = { trail.opened = trail.opened.dropLast(1) },
         modifier = Modifier.background(MaterialTheme.colorScheme.background),
-        base = { ProcessRecordPage(process, onBack, onOpenTask, developer, open) },
+        base = { QuotesOfChat(process) { ProcessRecordPage(process, onBack, onOpenTask, developer, open) } },
     ) { sub ->
-        ProcessRecordPage(
-            sub,
-            // Leaves only while it is on top, so a late tap cannot pop another page.
-            onBack = { if (trail.opened.lastOrNull() == sub) trail.opened = trail.opened.dropLast(1) },
-            onOpenTask = onOpenTask,
-            developer = developer,
-            onOpen = open,
-        )
+        QuotesOfChat(sub) {
+            ProcessRecordPage(
+                sub,
+                // Leaves only while it is on top, so a late tap cannot pop another page.
+                onBack = { if (trail.opened.lastOrNull() == sub) trail.opened = trail.opened.dropLast(1) },
+                onOpenTask = onOpenTask,
+                developer = developer,
+                onOpen = open,
+            )
+        }
     }
+}
+
+/** A quote in the record of a turn stands in that turn's chat, whatever record it was opened from. */
+@Composable
+private fun QuotesOfChat(process: OrbitProcess, content: @Composable () -> Unit) {
+    val openers = LocalOrbitQuoteOpeners.current
+    val chat = when (process) {
+        is OrbitProcess.ChatTurn -> process.chatId
+        is OrbitProcess.LiveTurn -> process.chatId
+        else -> null
+    }
+    val opener = remember(openers, chat) { chat?.let { openers?.invoke(it) } }
+    CompositionLocalProvider(LocalOrbitQuoteOpener provides opener, content = content)
 }
 
 /** What makes two of these the same record: its hidden chat, or the turn's place in its chat. */

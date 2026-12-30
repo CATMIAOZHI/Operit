@@ -137,6 +137,10 @@ object AIMessageManager {
         return QuoteExcerpt.of(text.replace(anyTag, "")).replace('<', '＜')
     }
 
+    /** The words a reply to [content] quotes of it, as the chat reads them back out of the reply's tag. */
+    fun quotedWords(context: Context, content: String): String =
+        QuoteExcerpt.wordsIn("\"" + replyQuote(content, context.getString(R.string.ai_message_quoted_card)) + "\"")
+
     /**
      * The tag a message replying to [message] starts with: what the model reads, and what the chat
      * draws as the quote above the user's words (also on a bubble shown before its row is saved).

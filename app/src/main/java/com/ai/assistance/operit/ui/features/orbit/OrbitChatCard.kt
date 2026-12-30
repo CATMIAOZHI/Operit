@@ -274,13 +274,14 @@ private fun VaultCardPlaceholder() {
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-internal fun Modifier.orbitCardGestures(onClick: (() -> Unit)? = null, enabled: Boolean = true): Modifier {
+internal fun Modifier.orbitCardGestures(onClick: (() -> Unit)? = null, enabled: Boolean = true, onClickLabel: String? = null): Modifier {
     val gestures = com.ai.assistance.operit.ui.features.chat.components.LocalOrbitMessageGestures.current
     if (gestures == null && onClick == null) return this
     return this.combinedClickable(
         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
         indication = if (onClick != null) androidx.compose.material3.ripple() else null,
         enabled = enabled || gestures != null,
+        onClickLabel = onClickLabel,
         onClick = { if (enabled) onClick?.invoke() },
         onDoubleClick = gestures?.onDoubleTap,
         onLongClick = gestures?.onLongPress,
