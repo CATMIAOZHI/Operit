@@ -34,6 +34,8 @@ data class ChatMessage(
         @Transient val isOrbitBackgroundCard: Boolean = false,
         /** On a display copy: when the cards under this reply were sent, if they show a time of their own; else 0. */
         @Transient val orbitCardsAt: Long = 0L,
+        /** On a display copy: the quote an earlier row of this reply left for its next words (see OrbitSpeech.underQuote). */
+        @Transient val orbitQuote: String? = null,
 ) : Parcelable {
     init {
         ChatMessageTimestampAllocator.observe(timestamp)

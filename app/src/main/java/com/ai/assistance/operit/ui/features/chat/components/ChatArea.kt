@@ -564,7 +564,7 @@ fun ChatArea(
             val live = if (orbitLook && stored.timestamp == LocalOrbitWritingTimestamp.current)
                 LocalOrbitLiveSpeech.current?.value?.takeIf { it.first == stored.timestamp } else null
             val renderedMessage = remember(stored, live) {
-                if (live == null) stored else stored.copy(content = live.second)
+                if (live == null) stored else stored.copy(content = OrbitSpeech.underQuote(stored.orbitQuote, live.second))
             }
             // Once per reply: above its first slice, and above the header when the process fold
             // splits it into a header row and body rows.

@@ -85,7 +85,7 @@ internal object OrbitMessageActions {
     fun partOf(context: Context, message: ChatMessage, pieces: Set<Int>): ChatMessage? {
         val kept = bubblesOf(context, message).filterIndexed { i, _ -> i in pieces }
         if (kept.isEmpty()) return null
-        return message.copy(content = kept.joinToString("\n<message_break/>\n") { it.content }, contentStream = null)
+        return message.copy(content = kept.joinToString("\n<message_break/>\n") { OrbitSpeech.textOf(it) }, contentStream = null)
     }
 
     /** The bubbles of [message], in order (see [bubblesOf]). */

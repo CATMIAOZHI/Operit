@@ -36,9 +36,12 @@ import com.ai.assistance.operit.util.QuoteExcerpt
 /**
  * What a message of the user's replies to, as its quote tells: who said it ([sender]), when, and the words
  * kept of it ([excerpt]). [picked] is there while the quote still waits above the input box.
+ * [byOrbit]: Orbit quoted it, so it is a message of this chat or nothing.
  */
 @Immutable
-internal class OrbitQuoted(val sender: String, val timestamp: Long, val excerpt: String, val picked: ChatMessage? = null)
+internal class OrbitQuoted(
+    val sender: String, val timestamp: Long, val excerpt: String, val picked: ChatMessage? = null, val byOrbit: Boolean = false,
+)
 
 /** Shows in full what a quote is of. Set in Orbit's chats; null elsewhere, where a quote takes no tap. */
 internal val LocalOrbitQuoteOpener = compositionLocalOf<((OrbitQuoted) -> Unit)?> { null }
@@ -81,6 +84,27 @@ internal fun OrbitQuoteLine(content: String, modifier: Modifier = Modifier) {
             Text(quoted.excerpt, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             QuoteOpens(colors.onSurfaceVariant)
+        }
+    }
+}
+
+/** Above one of Orbit's bubbles: the message it replies to, mirroring the quote above the user's own. A tap shows it in full. */
+@Composable
+internal fun OrbitReplyQuote(quote: OrbitPieceQuote, enabled: Boolean, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Surface(modifier.fillMaxWidth(ORBIT_BUBBLE_SHARE), color = colors.surfaceVariant, shape = RoundedCornerShape(8.dp, 8.dp, 8.dp, 2.dp)) {
+        Row(
+            Modifier.opensQuote(enabled) { OrbitQuoted("", quote.timestamp, quote.excerpt, byOrbit = true) }.padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.AutoMirrored.Filled.Reply,
+                // Read with the words of a quote that opens, it would take their place.
+                if (LocalOrbitQuoteOpener.current != null && enabled) null else stringResource(R.string.reply),
+                Modifier.size(12.dp), tint = colors.primary)
+            Spacer(Modifier.width(4.dp))
+            Text(quote.excerpt, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            QuoteOpens(colors.onSurfaceVariant, enabled)
         }
     }
 }

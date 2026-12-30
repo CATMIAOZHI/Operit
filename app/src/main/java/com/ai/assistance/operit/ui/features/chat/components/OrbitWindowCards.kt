@@ -82,6 +82,17 @@ internal suspend fun readEarlierOrbitCards(dao: ChatContentDao, chatId: String, 
     }
 }
 
+/** The quote the rows before [before] left for the words of the same reply (see [OrbitSpeech.openQuote]). */
+internal suspend fun readEarlierOrbitQuote(dao: ChatContentDao, chatId: String, before: Long): String? {
+    for (row in dao.orbitQuoteRows(chatId, before)) {
+        val content = dao.orbitCardContent(chatId, row) ?: continue
+        OrbitSpeech.openQuote(content)?.let { return it }
+        // Words said since stand under any quote before them; a card alone does not.
+        if (OrbitSpeech.splitCards(OrbitSpeech.of(content, remember = false)).first.isNotBlank()) return null
+    }
+    return null
+}
+
 /** A jump naming only a message follows its cards when the source has no words of its own. */
 internal suspend fun orbitJumpTimestamp(dao: ChatContentDao, chatId: String, source: Long, piece: String?): Long {
     if (piece == null) {
@@ -184,11 +195,23 @@ private fun rememberOrbitPageHistory(
             cards
         }
     } else emptyList()
-    return remember(messages, busy, earlier, outside, laterHost, confirmed, metadata) {
+    // Its words can be on this page while the reply goes on, or is still being written.
+    val earlierQuote = if (hasOlder && chatId != null && firstTurnHost != null) {
+        val before = messages.first().timestamp
+        key(chatId, before, reload) {
+            val quote by produceState<String?>(null) {
+                value = withContext(Dispatchers.IO) {
+                    readEarlierOrbitQuote(AppDatabase.getDatabase(context).chatContentDao(), chatId, before)
+                }
+            }
+            quote
+        }
+    } else null
+    return remember(messages, busy, earlier, earlierQuote, outside, laterHost, confirmed, metadata) {
         val prefix = earlier ?: confirmed.prefix(firstTurnHost, messages.first().timestamp, metadata)
         val hosts = mutableMapOf<Long, List<OrbitToolCard>>()
         val rows = OrbitSpeech.windowHistory(messages, busy = busy, earlierCards = prefix,
-            lastReplyOutside = outside,
+            lastReplyOutside = outside, earlierQuote = earlierQuote,
             // Unknown while neither the next page nor its times are read: the cards then show no time
             // of their own yet, rather than one the next page may take back.
             nextTurnAt = if (hasNewer) messages.lastOrNull()?.timestamp?.let { metadata.nextOrbitTurnAfter(it) ?: it } else null,

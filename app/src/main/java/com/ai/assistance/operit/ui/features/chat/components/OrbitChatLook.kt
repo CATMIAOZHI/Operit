@@ -503,6 +503,10 @@ class OrbitUserReactions(val byMessage: Map<String, String>, val toggle: (key: S
 
 val LocalOrbitUserReactions = compositionLocalOf<OrbitUserReactions?> { null }
 
+/** The message one of Orbit's bubbles replies to: when it was sent, and the words kept of it (see OrbitQuoteTools). */
+@androidx.compose.runtime.Immutable
+data class OrbitPieceQuote(val timestamp: Long, val excerpt: String)
+
 /**
  * One bubble of an Orbit reply. Its words share the message's key ([key] is its time); each card
  * and Dynamic UI card is a bubble of its own that can be liked, reacted to and replied to alone.
@@ -521,6 +525,8 @@ data class OrbitPiece(
     val fallbackBadgeKey: String? = null,
     /** Its place in its reply, top to bottom, as [OrbitSpeech.pieceList] gave it (0 for a lone bubble). */
     val index: Int = 0,
+    /** Shown above it: the message it replies to. */
+    val quote: OrbitPieceQuote? = null,
 ) {
     /**
      * The key this bubble's reaction is kept under: the whole message's older reaction while that
@@ -924,15 +930,18 @@ object OrbitSpeech {
     private val successStatus = Regex("\\bstatus=\"success\"", RegexOption.IGNORE_CASE)
     private val errorStatus = Regex("\\bstatus=\"error\"", RegexOption.IGNORE_CASE)
     private val placeholder = Regex("\uE000(\\d+)\uE001")
+    private const val QUOTE_RESULT = "name=\"${com.ai.assistance.operit.core.tools.OrbitQuoteTools.NAME}\""
     // The start of an options token at the very end of a reply still streaming in.
     private val partialOptionsToken = Regex("\\[\\[orbit-options(?::[a-z0-9]{0,10}]?)?$")
     // A token Orbit wrote without making a set (empty or made up) draws nothing, so it is not shown.
     private val strayOptionsToken = Regex("\\[\\[orbit-options(?::[^\\]\\n]{0,40})?]]", RegexOption.IGNORE_CASE)
     // The chat is re-shown as a reply streams in; each stored text is cleaned only once.
-    private val cleaned = java.util.Collections.synchronizedMap(java.util.WeakHashMap<String, String>())
-    // Stored instead of a text that needed no cleaning: a value pointing at its own key would keep
-    // the entry alive forever.
-    private val unchanged = String(charArrayOf('\u0000'))
+    private val cleaned = java.util.Collections.synchronizedMap(java.util.WeakHashMap<String, Cleaned>())
+    /**
+     * What a stored text cleans to: [text] is null when it needed no cleaning (a value pointing at its
+     * own key would keep the entry alive forever); [openQuote] is the quote it ends with, no words under it yet.
+     */
+    private class Cleaned(val text: String?, val openQuote: String?)
     // A real step opens like `<tool_ab12 name="…">`; words that only mention a tag stay.
     private val unclosedStepAtEnd = Regex(
         "<(?:tool|tool_result|status)(?:_[A-Za-z0-9]+)?\\s+(?:name|type)=\"[\\s\\S]*$",
@@ -946,10 +955,13 @@ object OrbitSpeech {
     fun of(content: String, splitSteps: Boolean = true, remember: Boolean = true): String {
         if (!splitSteps) return clean(content, splitSteps = false)
         if (!remember) return clean(content)
-        cleaned[content]?.let { return if (it === unchanged) content else it }
-        val result = clean(content)
-        cleaned[content] = if (result === content) unchanged else result
-        return result
+        return cleanedOf(content).text ?: content
+    }
+
+    private fun cleanedOf(content: String): Cleaned = cleaned[content] ?: run {
+        var open: String? = null
+        val result = clean(content) { open = it }
+        Cleaned(result.takeIf { it !== content }, open).also { cleaned[content] = it }
     }
 
     /**
@@ -969,8 +981,14 @@ object OrbitSpeech {
             .ifEmpty { if (hasFence && shownCard.containsMatchIn(said)) cardOnly else "" }
     }
 
-    /** Orbit puts this between messages it sends one after another (Muse's "separate bubbles"). */
-    internal val messageBreak = Regex("<message_break(?:\\s+auto)?\\s*/?>(?:\\s*</message_break>)?", RegexOption.IGNORE_CASE)
+    // New each time the app starts, so words Orbit writes never read as a quote; only the tool's result makes one.
+    private val quoteMark = java.util.UUID.randomUUID().toString()
+    /**
+     * Orbit puts this between messages it sends one after another (Muse's "separate bubbles"). One
+     * the chat put there can hold the quote its words stand under (group 1, see [quoteBreak]).
+     */
+    internal val messageBreak = Regex(
+        "<message_break(?:\\s+auto)?(?:\\s+quote=$quoteMark(\\{[^<>]*\\}))?\\s*/?>(?:\\s*</message_break>)?", RegexOption.IGNORE_CASE)
 
     /**
      * The break the chat itself puts where Orbit goes on talking after a tool step (see [clean]).
@@ -979,13 +997,54 @@ object OrbitSpeech {
      */
     const val AUTO_BREAK = "\n<message_break auto/>\n"
 
+    /**
+     * An [AUTO_BREAK] whose words reply to [quote]. It also stands before the first words of a reply.
+     * Nothing in it reads as a tag, a link or a code fence of the reply.
+     */
+    private fun quoteBreak(quote: OrbitPieceQuote): String =
+        "\n<message_break auto quote=$quoteMark" + inert(JSONObject().put("time", quote.timestamp).put("words", quote.excerpt).toString())
+            .replace("[", "\\u005b").replace("]", "\\u005d") + "/>\n"
+
+    /** [piece] as text that [pieceList] reads back as it is, with its quote. */
+    fun textOf(piece: OrbitPiece): String = piece.quote?.let { quoteBreak(it) + piece.content } ?: piece.content
+
+    /** The quote [content] ends with while no words stand under it yet, as [underQuote] takes it; else null. */
+    internal fun openQuote(content: String): String? {
+        var open: String? = null
+        clean(content) { open = it }
+        return open
+    }
+
+    /** [shown] under [quote], left open by an earlier row of the same reply; a quote of its own wins. */
+    internal fun underQuote(quote: String?, shown: String): String =
+        if (quote == null || shown.isBlank()) shown else tidyBreaks("$quote\n$shown")
+
+    /** The words of [speech] split at each message break, each with the quote it stands under. */
+    private fun parts(speech: String): List<Pair<OrbitPieceQuote?, String>> {
+        if (!speech.contains("message_break", ignoreCase = true)) return if (speech.isBlank()) emptyList() else listOf(null to speech)
+        val out = mutableListOf<Pair<OrbitPieceQuote?, String>>()
+        var from = 0
+        var quote: OrbitPieceQuote? = null
+        fun add(end: Int) {
+            val words = speech.substring(from, end).trim()
+            if (words.isEmpty()) return
+            out += quote to words
+            quote = null
+        }
+        for (m in messageBreak.findAll(speech)) {
+            add(m.range.first)
+            from = m.range.last + 1
+            m.groupValues[1].takeIf { it.isNotEmpty() }?.let { json -> runCatching { JSONObject(json) }.getOrNull() }
+                ?.let { quote = OrbitPieceQuote(it.optLong("time"), it.optString("words")) }
+        }
+        add(speech.length)
+        return out
+    }
+
     /** One Orbit reply as the bubbles it sends: its words split at each message break, then its cards. */
     fun bubbles(shown: String): Pair<List<String>, List<String>> {
         val (speech, cards) = splitCards(shown)
-        val parts = if (speech.contains("message_break", ignoreCase = true)) {
-            speech.split(messageBreak).map { it.trim() }.filter { it.isNotEmpty() }
-        } else listOf(speech).filter { it.isNotBlank() }
-        return parts to cards
+        return parts(speech).map { it.second } to cards
     }
 
     /**
@@ -1081,10 +1140,11 @@ object OrbitSpeech {
         val whole = timestamp.toString()
         if (!shown.contains("message_break", ignoreCase = true) && !shown.contains("```$ORBIT_CARD_FENCE\n") &&
             !shown.contains("```a2ui") && !(splitVoice && hasVoiceLine(shown))) return listOf(OrbitPiece(shown, whole, null, true))
-        val (parts, cards) = bubbles(shown)
+        val (speech, cards) = splitCards(shown)
         val out = mutableListOf<OrbitPiece>()
         var ui = uiOffset
-        parts.forEach { part ->
+        parts(speech).forEach { (quote, part) ->
+            val first = out.size
             var at = 0
             // A voice message on a line of its own is a bubble of its own, as in a messenger.
             fun words(text: String) {
@@ -1106,6 +1166,7 @@ object OrbitSpeech {
                 at = m.range.last + 1
             }
             words(part.substring(at))
+            if (quote != null && first < out.size) out[first] = out[first].copy(quote = quote)
         }
         // The message's own reaction sits under its last words.
         out.indexOfLast { it.summary == null }.takeIf { it >= 0 }?.let { out[it] = out[it].copy(showsBadge = true) }
@@ -1165,11 +1226,12 @@ object OrbitSpeech {
         return m.value.substringAfter("![").substringBefore("](").trim()
     }
 
-    private fun clean(content: String, splitSteps: Boolean = true): String {
+    private fun clean(content: String, splitSteps: Boolean = true, onOpenQuote: ((String) -> Unit)? = null): String {
         // A card a tool put in the chat (a secure entry card, a picture or file Orbit sent) stays
         // where the tool ran; every other step and result goes.
         val cards = mutableListOf<String>()
-        var text = withoutThinkingOrSteps(content, cards, splitSteps)
+        val quotes = mutableListOf<OrbitPieceQuote>()
+        var text = withoutThinkingOrSteps(content, cards, quotes, splitSteps)
         if (text.indexOf('<') >= 0) {
             text = ChatMarkupRegex.removeGeminiThoughtSignatureMeta(text)
             text = ChatMarkupRegex.removeOpenAiResponsesReasoningMeta(text)
@@ -1201,36 +1263,44 @@ object OrbitSpeech {
         }
         // A reply cut off mid-step (cancelled, interrupted) can end in a step that never closed.
         if (text.indexOf('<') >= 0) text = text.replace(unclosedStepAtEnd, "")
-        if (text.indexOf(STEP_MARK) >= 0) text = withStepBreaks(text)
+        if (text.indexOf(STEP_MARK) >= 0) text = withStepBreaks(text, quotes)
         if (text.contains("\n\n\n")) text = text.replace(blank, "\n\n")
-        return tidyBreaks(text.trim())
+        return tidyBreaks(text.trim(), onOpenQuote)
     }
 
     // Where words follow a tool step, until [clean] turns it into a break. The card mark's opening
     // character, already kept out of the text; once the card marks are replaced, a lone one can
-    // only be this.
+    // only be this. Words under a quote have its number after it, between two [QUOTE_MARK]s.
     private const val STEP_MARK = '\uE000'
+    private const val QUOTE_MARK = '\uE001'
 
     /**
-     * [text] with each [STEP_MARK] made an [AUTO_BREAK], except one inside code (a block or an
-     * inline span), where a step was only written as an example. Code is found in the text without
-     * the marks, so a mark right before a fence line cannot hide the fence.
+     * [text] with each [STEP_MARK] made an [AUTO_BREAK], or the [quoteBreak] of its quote, except one
+     * inside code (a block or an inline span), where a step was only written as an example. Code is
+     * found in the text without the marks, so a mark right before a fence line cannot hide the fence.
      */
-    private fun withStepBreaks(text: String): String {
+    private fun withStepBreaks(text: String, quotes: List<OrbitPieceQuote>): String {
         val plain = StringBuilder(text.length)
-        val marks = mutableListOf<Int>() // positions in [plain]
-        for (c in text) if (c == STEP_MARK) marks += plain.length else plain.append(c)
+        val marks = mutableListOf<Pair<Int, OrbitPieceQuote?>>() // positions in [plain]
+        var i = 0
+        while (i < text.length) {
+            val c = text[i++]
+            if (c != STEP_MARK) { plain.append(c); continue }
+            val end = if (text.getOrNull(i) == QUOTE_MARK) text.indexOf(QUOTE_MARK, i + 1) else -1
+            marks += plain.length to if (end < 0) null else text.substring(i + 1, end).toIntOrNull()?.let(quotes::getOrNull)
+            if (end >= 0) i = end + 1
+        }
         val words = plain.toString()
         val code = codeRanges(words)
         val out = StringBuilder(words.length + marks.size * AUTO_BREAK.length)
         var copied = 0
         var block = 0
-        for (at in marks) {
+        for ((at, quote) in marks) {
             while (block < code.size && code[block].last < at) block++
             // Between two characters of the same code span or block.
             val inCode = block < code.size && code[block].first < at
             if (inCode) continue
-            out.append(words, copied, at).append(AUTO_BREAK)
+            out.append(words, copied, at).append(quote?.let(::quoteBreak) ?: AUTO_BREAK)
             copied = at
         }
         return out.append(words, copied, words.length).toString()
@@ -1286,28 +1356,33 @@ object OrbitSpeech {
      * step before words that turned out to be only markup, before a step still being written, or
      * between two cards moved out of the words. Without this a row could look visible while
      * drawing no bubble, and a streaming reply would change text without changing what shows.
-     * Every other part, and each break kept, stays exactly as written.
+     * Every other part, and each break kept, stays exactly as written. A break that holds a quote
+     * goes with the next words, also when they are the first; [onOpen] is given one no words follow.
      */
-    internal fun tidyBreaks(text: String): String {
+    internal fun tidyBreaks(text: String, onOpen: ((String) -> Unit)? = null): String {
         if (!text.contains("message_break", ignoreCase = true)) return text
         val out = StringBuilder(text.length)
         var from = 0
         var pending: String? = null
+        var quote: String? = null
         fun part(end: Int): Boolean {
             val words = text.substring(from, end)
             if (words.isBlank()) return false
-            if (out.isNotEmpty()) pending?.let(out::append)
+            (quote ?: pending?.takeIf { out.isNotEmpty() })?.let(out::append)
+            quote = null
             out.append(words)
             return true
         }
         for (m in messageBreak.findAll(text)) {
             val kept = part(m.range.first)
+            if (m.groupValues[1].isNotEmpty()) quote = m.value
             // Two breaks with nothing between are one; Orbit's own wins over the chat's.
             val previous = pending
             pending = if (!kept && previous != null && !previous.contains("auto", ignoreCase = true)) previous else m.value
             from = m.range.last + 1
         }
         part(text.length)
+        quote?.let { onOpen?.invoke(it) }
         return out.toString().trim()
     }
 
@@ -1380,9 +1455,12 @@ object OrbitSpeech {
      * [content] without its thinking and without its tool calls and results, read in one pass
      * (see [ChatUtils.visitOutsideThinking]), so a `<think>` in a tool's input or output (a log
      * Orbit read, an old message) cannot hide the rest of the reply. A tool result carrying a card
-     * leaves a mark for it in [cards]; the marks' own characters in the text itself are dropped.
+     * leaves a mark for it in [cards], and one that quotes a message leaves it in [quotes] for the
+     * next words; the marks' own characters in the text itself are dropped.
      */
-    private fun withoutThinkingOrSteps(content: String, cards: MutableList<String>, splitSteps: Boolean): String {
+    private fun withoutThinkingOrSteps(
+        content: String, cards: MutableList<String>, quotes: MutableList<OrbitPieceQuote>, splitSteps: Boolean,
+    ): String {
         val hasAngle = content.indexOf('<') >= 0
         val marks = content.indexOf('\uE000') >= 0 || content.indexOf('\uE001') >= 0
         if (!hasAngle && !marks) return content.trim()
@@ -1390,6 +1468,8 @@ object OrbitSpeech {
         var whole = false
         // Where the card key comes next; a step without it holds no card and is not copied.
         var nextKey = -2
+        var nextQuote = if (splitSteps) -2 else -1
+        var quoted = false
         // Words after a tool step start a new bubble, as if Orbit had sent them as a new message.
         var spoke = false
         var stepped = false
@@ -1398,9 +1478,11 @@ object OrbitSpeech {
                 // A part that turns out to hold only markup cleaned away later is an empty bubble,
                 // which [bubbles] drops, so blank is the only check needed here.
                 val words = (start until end).any { !content[it].isWhitespace() }
-                if (stepped && words) {
+                if ((stepped || quoted) && words) {
                     out.append(STEP_MARK)
+                    if (quoted) out.append(QUOTE_MARK).append(quotes.size - 1).append(QUOTE_MARK)
                     stepped = false
+                    quoted = false
                 }
                 if (words) spoke = true
                 when {
@@ -1416,6 +1498,11 @@ object OrbitSpeech {
 
             override fun toolBlock(start: Int, end: Int) {
                 if (spoke && splitSteps) stepped = true
+                if (nextQuote != -1 && nextQuote < start) nextQuote = content.indexOf(QUOTE_RESULT, start)
+                if (nextQuote in start until end) quoteIn(content.substring(start, end))?.let {
+                    quotes += it
+                    quoted = true
+                }
                 if (nextKey != -1 && nextKey < start) {
                     nextKey = content.indexOf(com.ai.assistance.operit.features.orbit.OrbitChatCards.KEY, start)
                 }
@@ -1426,6 +1513,7 @@ object OrbitSpeech {
                 }
             }
         })
+        if (quoted) out.append(STEP_MARK).append(QUOTE_MARK).append(quotes.size - 1).append(QUOTE_MARK)
         return if (whole) content.trim() else out.trim().toString()
     }
 
@@ -1444,6 +1532,19 @@ object OrbitSpeech {
             }
         }
         return out.toString()
+    }
+
+    /** The message the quoting tool's result [block] names; null for its call, or when it found none. */
+    private fun quoteIn(block: String): OrbitPieceQuote? {
+        val opening = toolResultOpening.find(block) ?: return null
+        val attributes = block.substring(opening.range.last, block.indexOf('>').let { if (it < 0) block.length else it })
+        if (!attributes.contains(QUOTE_RESULT) || !successStatus.containsMatchIn(attributes)) return null
+        val body = block.substringAfter("<content>", "").substringBeforeLast("</content>", "")
+        val quoted = runCatching { JSONObject(body.trim()) }.getOrNull()
+            ?.optJSONObject(com.ai.assistance.operit.core.tools.OrbitQuoteTools.QUOTED) ?: return null
+        val words = quoted.optString(com.ai.assistance.operit.core.tools.OrbitQuoteTools.EXCERPT)
+        return OrbitPieceQuote(quoted.optLong(com.ai.assistance.operit.core.tools.OrbitQuoteTools.MESSAGE_ID), words)
+            .takeIf { it.timestamp > 0 && words.isNotBlank() }
     }
 
     /** A task mutation can also carry a vault approval. Both belong after this turn. */
@@ -1506,12 +1607,16 @@ object OrbitSpeech {
     internal fun windowHistory(
         messages: List<ChatMessage>, busy: Boolean = false, splitSteps: Boolean = true,
         earlierCards: List<OrbitToolCard> = emptyList(), lastReplyOutside: Boolean = false,
+        /** [openQuote] of the row before [messages], in the same reply. */
+        earlierQuote: String? = null,
         nextTurnAt: Long? = null,
         onTurnCards: ((Long, List<OrbitToolCard>) -> Unit)? = null,
     ): List<ChatMessage> {
         val out = ArrayList<ChatMessage>(messages.size)
         val pending = earlierCards.associateByTo(linkedMapOf()) { it.key }
         var lastAi = -1
+        // A message slipped in right after Orbit quoted one: the words come in the next row.
+        var quote = earlierQuote
         fun flush(nextTurn: Long?) {
             if (lastAi >= 0 && pending.isNotEmpty()) {
                 val row = out[lastAi]
@@ -1538,16 +1643,18 @@ object OrbitSpeech {
             if (message.startsOrbitTurn()) {
                 flush(message.timestamp)
                 lastAi = -1
+                quote = null
             }
             if (message.sender != "ai" || message.displayMode.isCollaborationEvent ||
                 message.displayMode == ChatMessageDisplayMode.HIDDEN_PLACEHOLDER) {
                 out += message
                 continue
             }
-            val (speech, cards) = splitCards(of(message.content, splitSteps))
+            val (speech, cards) = splitCards(underQuote(quote, of(message.content, splitSteps)))
             keyedCards(message.timestamp, cards).associateByTo(pending) { it.key }
             lastAi = out.size
-            out += message.copy(content = speech, contentStream = null)
+            out += message.copy(content = speech, contentStream = null, orbitQuote = quote)
+            if (splitSteps) quote = cleanedOf(message.content).openQuote ?: quote.takeIf { speech.isBlank() }
         }
         if (!busy && !lastReplyOutside) flush(nextTurnAt)
         return out
@@ -1582,7 +1689,10 @@ object OrbitSpeech {
         if (live == null) return shown
         val index = messages.indexOfLast { it.timestamp == live.first && it.contentStream != null }
         if (index < 0 || index >= shown.size) return shown
-        return shown.toMutableList().also { it[index] = messages[index].copy(content = live.second, contentStream = null) }
+        val quote = shown[index].orbitQuote
+        return shown.toMutableList().also {
+            it[index] = messages[index].copy(content = underQuote(quote, live.second), contentStream = null, orbitQuote = quote)
+        }
     }
 
     private val openTagAtEnd = Regex(
