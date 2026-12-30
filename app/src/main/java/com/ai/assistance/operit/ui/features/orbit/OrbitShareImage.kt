@@ -206,7 +206,9 @@ internal object OrbitShareImage {
                     // bubble left out only adds its Dynamic UI card to the count.
                     OrbitMessageActions.bubbles(context, original).forEachIndexed { i, piece ->
                         ensureActive()
-                        if (i in kept) pieces(original.copy(content = piece.content, contentStream = null)).forEach { emit(it, true) }
+                        if (i in kept) pieces(original.copy(
+                            content = com.ai.assistance.operit.ui.features.chat.components.OrbitSpeech.textOf(piece), contentStream = null,
+                        )).forEach { emit(it, true) }
                         else if (piece.uiIndex != null) count(
                             com.ai.assistance.operit.ui.features.chat.components.OrbitSpeech.uiSources(piece.content))
                     }

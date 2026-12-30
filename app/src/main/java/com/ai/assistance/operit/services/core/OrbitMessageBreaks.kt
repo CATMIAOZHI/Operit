@@ -1,7 +1,9 @@
 package com.ai.assistance.operit.services.core
 
+import com.ai.assistance.operit.core.tools.OrbitQuoteTools
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.ChatMessageDisplayMode
+import com.ai.assistance.operit.ui.features.chat.components.OrbitSpeech
 import com.ai.assistance.operit.util.ChatMarkupRegex
 import com.ai.assistance.operit.util.ChatUtils
 import kotlinx.coroutines.Dispatchers
@@ -77,7 +79,18 @@ internal object OrbitMessageBreaks {
         if (found.isEmpty()) return null
         // A break inside thinking is not one Orbit sent.
         val outside = ChatUtils.displayOnlyBoundaryVisibility(raw, found.map { it.range.first }.toIntArray(), IntArray(0))
+        // Words saved apart from the quote they reply to would lose it: a break between the two is no cut.
+        var waiting = raw.contains("name=\"${OrbitQuoteTools.NAME}\"")
+        var from = 0
         val cuts = found.filterIndexed { i, _ -> outside.getOrElse(i) { false } }
+            .dropWhile { cut ->
+                if (waiting) {
+                    val before = raw.substring(from, cut.range.first)
+                    waiting = if (from == 0) OrbitSpeech.openQuote(before) != null else OrbitSpeech.of(before, remember = false).isBlank()
+                    from = cut.range.last + 1
+                }
+                waiting
+            }
         if (cuts.isEmpty()) return null
         val first = raw.substring(0, cuts.first().range.first).trimEnd()
         val rest = cuts.mapIndexed { i, cut ->

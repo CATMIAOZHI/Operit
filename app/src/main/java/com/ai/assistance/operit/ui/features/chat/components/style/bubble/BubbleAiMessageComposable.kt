@@ -115,6 +115,8 @@ fun BubbleAiMessageComposable(
     onAvatarLongPressMention: ((String) -> Unit)? = null,
     showHeader: Boolean = true,
     inlineContent: (@Composable () -> Unit)? = null,
+    /** In Orbit's chat: the message this bubble replies to, shown above it. */
+    quote: com.ai.assistance.operit.ui.features.chat.components.OrbitPieceQuote? = null,
 ) {
     val section = LocalResponseMessageSection.current
     val timelineSlice = com.ai.assistance.operit.ui.common.markdown.LocalTranscriptMarkdownSlice.current
@@ -361,6 +363,10 @@ fun BubbleAiMessageComposable(
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
+            }
+
+            if (quote != null) {
+                com.ai.assistance.operit.ui.features.chat.components.OrbitReplyQuote(quote, enableDialogs, Modifier.padding(bottom = 4.dp))
             }
 
             if (section != ResponseMessageSection.HEADER) Box(modifier = Modifier.fillMaxWidth()) {

@@ -61,6 +61,12 @@ Do not put the marker in tool arguments, code, or content that must remain uncha
 When explaining the marker to the user, escape it or display it as code to avoid unintentionally splitting a message.
 Make each segment natural to read; do not split every sentence merely to imitate chat.
 
+## Quoting messages
+
+The user quotes a message by holding it and tapping Reply, or by swiping it to the right, and then sends their own.
+You can use `orbit_quote` to quote one message of theirs or yours in the current chat; the quote shows above the next bubble you write, and a tap opens the full message and the way back to it.
+The WeChat channel cannot show quotes.
+
 ## Reactions and visible status
 
 The user can react to individual visible message segments with emoji.

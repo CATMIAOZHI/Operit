@@ -241,6 +241,29 @@ abstract class ChatContentDao {
     """)
     abstract suspend fun orbitCardSources(chatId: String, from: Long, through: Long): List<OrbitCardSourceRow>
 
+    /**
+     * The rows before [before] of the reply it is in, newest first, back to the first that quotes a message;
+     * none when no row does. Only a row closed by a message slipped into the reply can leave its quote open.
+     */
+    @Query("""
+        SELECT m.timestamp, CASE WHEN m.selectedVariantIndex=0 THEN NULL ELSE m.selectedVariantIndex END AS variantIndex, 0 AS wakeCard
+        FROM messages m WHERE m.chatId=:chatId AND m.sender='ai'
+        AND m.displayMode NOT IN ('HIDDEN_PLACEHOLDER','COLLABORATION_EVENT','COLLABORATION_TASK')
+        AND m.timestamp<:before AND m.timestamp>=(
+            SELECT MIN(q.timestamp) FROM messages q
+            LEFT JOIN message_variants v ON v.chatId=q.chatId AND v.messageTimestamp=q.timestamp
+                AND v.variantIndex=q.selectedVariantIndex AND q.selectedVariantIndex!=0
+            WHERE q.chatId=:chatId AND q.sender='ai' AND q.displayMode='ASSISTANT_INTERMEDIATE'
+            AND q.timestamp<:before AND q.timestamp>COALESCE(
+                (SELECT MAX(timestamp) FROM messages WHERE chatId=:chatId AND sender='user' AND timestamp<:before
+                    AND displayMode NOT IN ('COLLABORATION_EVENT','COLLABORATION_TASK')
+                    AND NOT (displayMode='NORMAL' AND sentAt=0 AND completedAt>0)),
+                -9223372036854775808)
+            AND INSTR(CASE WHEN q.selectedVariantIndex=0 THEN q.content ELSE v.content END,'name="orbit_quote"')>0)
+        ORDER BY m.timestamp DESC
+    """)
+    abstract suspend fun orbitQuoteRows(chatId: String, before: Long): List<OrbitCardSourceRow>
+
     @Query("""
         SELECT SUBSTR(CAST(COALESCE(v.content,m.content) AS BLOB),:byteOffset+1,32768)
         FROM messages m JOIN chats c ON c.id=m.chatId

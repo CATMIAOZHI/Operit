@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.chat.AIMessageManager
+import com.ai.assistance.operit.core.tools.OrbitQuoteTools
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.preferences.OrbitProfile
 import com.ai.assistance.operit.data.repository.ChatHistoryManager
@@ -77,16 +78,19 @@ internal sealed interface OrbitQuoteSource {
 
 internal suspend fun findQuoted(context: Context, orbitId: String, chatId: String, quoted: OrbitQuoted): OrbitQuoteSource = withContext(Dispatchers.IO) {
     val picked = quoted.picked?.let { OrbitMessageActions.shownText(context, asShown(it)).ifBlank { null } }
-    OrbitMailQuotes.behind(context, orbitId, quoted.timestamp)?.let { return@withContext OrbitQuoteSource.Mail(it, picked ?: quoted.excerpt) }
+    if (!quoted.byOrbit) OrbitMailQuotes.behind(context, orbitId, quoted.timestamp)
+        ?.let { return@withContext OrbitQuoteSource.Mail(it, picked ?: quoted.excerpt) }
     val words = quoted.picked?.let { AIMessageManager.quotedWords(context, it.content) } ?: quoted.excerpt
     val said = orNull {
         ChatHistoryManager.getInstance(context).loadChatMessagesByTimestamps(chatId, listOf(quoted.timestamp))
-            .filter { it.sender == "ai" || it.sender == "user" }.map(::asShown)
+            .filter { if (quoted.byOrbit) OrbitQuoteTools.shows(it) else it.sender == "ai" || it.sender == "user" }.map(::asShown)
     }.orEmpty()
     // Two rows of a restored chat can carry one time: only what says these words is what was quoted.
     said.forEach { message ->
         quotedPart(context, message, words)?.let { return@withContext OrbitQuoteSource.Message(picked ?: it, message.sender == "user", message.timestamp) }
     }
+    // Words no message says, only Orbit's quote: never shown as what the user said.
+    if (quoted.byOrbit) return@withContext OrbitQuoteSource.Words(quoted.excerpt, markdown = false, whole = false)
     board(context, orbitId, OrbitBoardRepository.Board.FEED, quoted.timestamp, words)?.let { return@withContext it }
     board(context, orbitId, OrbitBoardRepository.Board.IDEAS, quoted.timestamp, words)?.let { return@withContext it }
     // The message says something else now (it was changed, or a card has moved on): the quote has what was answered.
@@ -103,8 +107,9 @@ internal fun quotedPart(context: Context, message: ChatMessage, excerpt: String)
     fun words(piece: OrbitPiece?): String? = buildOrbitReplyTarget(context, message, orbitLook = true, piece = piece)
         .takeIf { AIMessageManager.quotedWords(context, it.content) == excerpt }
         ?.let { OrbitMessageActions.shownText(context, it) }
-    return words(null)
-        ?: if (message.sender == "ai") OrbitMessageActions.bubbles(context, message).firstNotNullOfOrNull { words(it) } else null
+    return words(null) ?: if (message.sender == "ai") OrbitMessageActions.bubbles(context, message).firstNotNullOfOrNull { words(it) }
+        // Orbit quotes of the user's message what the chat shows, not the files sent with it.
+        else OrbitMessageActions.shownText(context, message).takeIf { it.isNotBlank() && AIMessageManager.quotedWords(context, it) == excerpt }
 }
 
 /** What a reply to a post or an [idea] quotes. */
