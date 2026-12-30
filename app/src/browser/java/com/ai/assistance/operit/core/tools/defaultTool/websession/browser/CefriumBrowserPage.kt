@@ -142,7 +142,18 @@ internal class CefriumBrowserPage private constructor(
         // Playing media keeps the page from being put to rest in the background.
         browser.setMediaSessionListener(object : CefriumMediaSessionListener {
             override fun onStateChanged(controllable: Boolean, paused: Boolean) =
-                onMain { mediaPlaying = controllable && !paused }
+                onMain {
+                    mediaPlaying = controllable && !paused
+                    val asleep = this@CefriumBrowserPage.paused
+                    if (!controllable || (mediaPlaying && !asleep)) {
+                        // Gone with its page, or playing on: nothing is held any more.
+                        mediaHeld = false
+                    } else if (mediaPlaying && !mediaHeld && !closed) {
+                        // It started as the page was paused, which came too early to hold it.
+                        mediaHeld = true
+                        browser.suspendMedia()
+                    }
+                }
         })
         // No request interceptor until the tab has request rules (interceptsRequests).
         browser.setDevToolsEventListener { method, params -> devTools.eventListener?.invoke(method, params) }
@@ -679,6 +690,13 @@ internal class CefriumBrowserPage private constructor(
     @Volatile override var backgroundRest = false
         private set
     private var mediaPlaying = false
+    /**
+     * Media was playing when the page was paused, for [onResume] to play on; kept until the engine
+     * says it plays. Without any, the engine must not be told to resume: it takes the phone's sound
+     * for the tab before it looks for media, so other apps play quieter until the tab closes, and
+     * it starts media the user paused.
+     */
+    private var mediaHeld = false
     private var mediaCapture = false
     override val keepsRunning get() = mediaPlaying || mediaCapture || engineDownloads.isNotEmpty()
 
@@ -706,20 +724,26 @@ internal class CefriumBrowserPage private constructor(
     override fun refreshFrameVisibility() = view.refreshFrameVisibility()
 
     // Hides the page and holds its media without touching the tab's mute, as WebView's onPause does.
+    // A short sound (the engine does not call it controllable) plays to its end: paused, it would
+    // keep other apps quiet, while its end gives the phone's sound back.
     override fun onPause() {
         if (closed) return
         paused = true
         if (screenshotUsers == 0) browser.setPageVisible(false)
-        browser.suspendMedia()
+        if (mediaPlaying || mediaHeld) {
+            mediaHeld = true
+            browser.suspendMedia()
+        }
     }
 
     override fun onResume() {
         if (closed) return
-        val wasAsleep = paused || backgroundRest
+        val wasPaused = paused
+        val wasAsleep = wasPaused || backgroundRest
         paused = false
         backgroundRest = false
         browser.setPageVisible(true)
-        browser.resumeMedia()
+        if (wasPaused && mediaHeld) browser.resumeMedia()
         if (wasAsleep) view.requestVisibleFrame()
     }
 
