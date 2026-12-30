@@ -1966,10 +1966,8 @@ class ChatHistoryDelegate(
     }
 
     /** 更新聊天标题 */
-    fun updateChatTitle(chatId: String, title: String) {
-        coroutineScope.launch {
-            updateChatTitleAndWait(chatId, title)
-        }
+    fun updateChatTitle(chatId: String, title: String): kotlinx.coroutines.Job = coroutineScope.launch {
+        updateChatTitleAndWait(chatId, title)
     }
 
     suspend fun updateChatTitleAndWait(chatId: String, title: String) {
@@ -2104,6 +2102,28 @@ class ChatHistoryDelegate(
         }
     }
 
+    /** See [ChatHistoryManager.recallUserMessage]. */
+    internal suspend fun recallUserMessage(chatId: String, timestamp: Long): ChatHistoryManager.Recall =
+        historyUpdateMutex.withLock {
+            chatHistoryManager.recallUserMessage(chatId, timestamp, context.getString(R.string.orbit_recalled_message))
+                .also { if (it == ChatHistoryManager.Recall.DONE) refreshAfterRecall(chatId) }
+        }
+
+    /** See [ChatHistoryManager.clearAfterRecall]. */
+    internal suspend fun clearAfterRecall(chatId: String, timestamp: Long, replyFrom: Long?) = historyUpdateMutex.withLock {
+        if (chatHistoryManager.clearAfterRecall(chatId, timestamp, replyFrom)) refreshAfterRecall(chatId)
+    }
+
+    private suspend fun refreshAfterRecall(chatId: String) = afterSaved("recall window refresh") {
+        if (_currentChatId.value == chatId) {
+            currentChatWindow.invalidateLoads()
+            reloadCurrentChatDisplayHistory(chatId)
+        }
+    }
+
+    /** Whether anything from [from] on still asks for an answer (see [ChatHistoryManager.asksFrom]). */
+    internal suspend fun asksFrom(chatId: String, from: Long): Boolean = chatHistoryManager.asksFrom(chatId, from)
+
     internal suspend fun replaceEditedUserMessage(
         chatId: String, edit: EditedUserMessage, replacement: ChatMessage?, admission: ComposerAdmission? = null,
     ): Boolean = historyUpdateMutex.withLock {
@@ -2152,11 +2172,18 @@ class ChatHistoryDelegate(
         chatHistoryManager.anyMessageFrom(chatId, timestamp, test = test)
 
     internal suspend fun addMessageIfAllowed(
-        message: ChatMessage, chatId: String?, clearTodosAfterUpdate: Boolean = false, admission: ComposerAdmission? = null,
+        given: ChatMessage, chatId: String?, clearTodosAfterUpdate: Boolean = false, admission: ComposerAdmission? = null,
     ): Boolean {
         historyUpdateMutex.withLock {
             val targetChatId = chatId ?: _currentChatId.value ?: return false
             if (admission?.admit() == false) return false
+            // A turn saves its own user message again with its counts; one taken back meanwhile stays gone.
+            if (given.sender == "user" &&
+                given.displayMode == com.ai.assistance.operit.data.model.ChatMessageDisplayMode.NORMAL &&
+                com.ai.assistance.operit.features.orbit.OrbitRecall.find(targetChatId, given.timestamp) != null) return true
+            // Nor does it show the words of one it quotes again.
+            val message = com.ai.assistance.operit.features.orbit.OrbitRecall.withoutQuotes(context, targetChatId, given.content)
+                .let { if (it == given.content) given else given.copy(content = it) }
             liveStreams.update(targetChatId, message)
 
             val isCurrentChat = (targetChatId == _currentChatId.value)

@@ -312,6 +312,17 @@ object MediaPoolManager {
         }
     }
 
+    /** The type of a clip without loading it, or null when it is gone. */
+    fun mimeTypeOf(id: String): String? {
+        val dir: File
+        synchronized(this) {
+            mediaPool[id]?.let { return it.mimeType }
+            dir = cacheDir ?: return null
+        }
+        if (!isSimplePoolCacheId(id)) return null
+        return runCatching { File(dir, "$id.meta").readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }
+
     /** Base64 length of a clip without loading it, or null when it is gone. */
     fun base64Length(id: String): Long? {
         val dir: File

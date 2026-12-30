@@ -65,7 +65,7 @@ internal object OrbitSearchIndex {
     /** Given instead of a placeholder ("sent a card"), whose words depend on the app's language. */
     private const val PLACEHOLDER = "\uE00F"
     private const val SHOWN = "sender IN ('user','ai')" +
-        " AND displayMode NOT IN ('HIDDEN_PLACEHOLDER','COLLABORATION_EVENT','COLLABORATION_TASK')"
+        " AND displayMode NOT IN ('HIDDEN_PLACEHOLDER','RECALLED','COLLABORATION_EVENT','COLLABORATION_TASK')"
 
     /**
      * What the index is stored under: [WORDS_VERSION], the Android version and its Unicode

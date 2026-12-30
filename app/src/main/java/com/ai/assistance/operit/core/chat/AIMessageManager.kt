@@ -432,6 +432,8 @@ object AIMessageManager {
         systemPromptOverride: String? = null,
         collaborationHistory: List<com.ai.assistance.operit.core.chat.hooks.PromptTurn> = emptyList(),
         collaborationInput: Boolean = false,
+        /** When the message was sent, as its row says; 0 when it has no row. */
+        messageSentAt: Long = 0L,
         perfStart: LlmPerfStart? = null,
     ): SharedStream<String> {
         val totalStartTime = messageTimingNow()
@@ -528,6 +530,7 @@ object AIMessageManager {
                     chatId = chatId,
                     chatHistory = collaborationHistory + memoryForRequest,
                     collaborationInput = collaborationInput,
+                    messageSentAt = messageSentAt,
                     perfStart = perfStart,
                     workspacePath = workspacePath,
                     workspaceEnv = workspaceEnv,
@@ -1559,7 +1562,9 @@ object AIMessageManager {
     }
 
     private fun processUserMessage(message: ChatMessage): PromptTurn {
-        val baseContent = message.content
+        val baseContent = if (message.displayMode == com.ai.assistance.operit.data.model.ChatMessageDisplayMode.RECALLED) {
+            com.ai.assistance.operit.features.orbit.OrbitRecall.NOTE
+        } else message.content
         if (message.displayMode.isCollaborationEvent) {
             return PromptTurn(
                 kind = PromptTurnKind.USER, content = baseContent,

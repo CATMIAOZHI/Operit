@@ -24,7 +24,7 @@ internal val LocalOrbitWindowCardsReady = compositionLocalOf { true }
  * Keep this boundary in sync with ChatContentDao.orbitCardHost and orbitCardSources. */
 internal fun startsOrbitTurn(sender: String, mode: String, sentAt: Long, completedAt: Long): Boolean =
     sender == "user" && mode != "COLLABORATION_EVENT" && mode != "COLLABORATION_TASK" &&
-        !(mode == "NORMAL" && sentAt == 0L && completedAt > 0L)
+        !((mode == "NORMAL" || mode == "RECALLED") && sentAt == 0L && completedAt > 0L)
 
 internal fun ChatMessage.startsOrbitTurn() = startsOrbitTurn(sender, displayMode.name, sentAt, completedAt)
 

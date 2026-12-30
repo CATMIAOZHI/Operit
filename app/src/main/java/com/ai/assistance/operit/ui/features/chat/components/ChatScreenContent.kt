@@ -263,6 +263,7 @@ fun ChatScreenContent(
         }
     }
     fun selectable(message: ChatMessage) = (message.sender == "user" || message.sender == "ai") &&
+        message.displayMode != com.ai.assistance.operit.data.model.ChatMessageDisplayMode.RECALLED &&
         (orbitMessageHost == null || !OrbitSpeech.hidden(message))
     // Only the plain chat's "select all" needs every selectable message, and only while selecting.
     val selectableMessageIndices = remember(chatHistory, orbitMessageHost != null, isMultiSelectMode) {
@@ -573,6 +574,14 @@ fun ChatScreenContent(
                 actualViewModel.sendOrbitOption(id, text, waiting, onLost, admissionAllowed)
             },
         LocalOrbitUnsentMessages provides unsentInChat,
+        LocalOrbitRecall provides if (orbitMessageHost == null || transcriptLocked || LocalOrbitReadOnlyChannel.current != null) null
+            else remember(actualViewModel, currentChatId) {
+                OrbitRecallActions(
+                    currentChatId,
+                    recall = { message -> actualViewModel.recallMessage(currentChatId, message) },
+                    editAgain = { timestamp -> actualViewModel.editRecalledMessage(currentChatId, timestamp) },
+                )
+            },
         LocalTranscriptPreparing provides transcriptPreparing,
     ) {
     Box(modifier = modifier.fillMaxSize().padding(paddingValues)) {

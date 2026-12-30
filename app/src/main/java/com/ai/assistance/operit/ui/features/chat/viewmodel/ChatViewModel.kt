@@ -1840,6 +1840,75 @@ class ChatViewModel(private val context: Context) : ViewModel() {
         if (restored != draft) messageProcessingDelegate.setDraftForChat(chatId, TextFieldValue(restored, TextRange(restored.length)))
     }
 
+    /**
+     * Takes back a message the user sent in an Orbit chat up to two minutes ago. Its line stays, its
+     * text goes; a reply Orbit was writing to it stops, and other work goes on without it.
+     */
+    internal fun recallMessage(chatId: String, message: ChatMessage) {
+        invalidateCurrentComposerPrediction(chatId)
+        viewModelScope.launch {
+            // Seen through once begun, also when the page goes away meanwhile.
+            withContext(kotlinx.coroutines.NonCancellable) {
+                val recall = try {
+                    chatHistoryDelegate.recallUserMessage(chatId, message.timestamp)
+                } catch (e: Exception) {
+                    AppLogger.e(TAG, "撤回消息失败", e)
+                    null
+                }
+                if (recall != com.ai.assistance.operit.data.repository.ChatHistoryManager.Recall.DONE) {
+                    val tooLate = recall == com.ai.assistance.operit.data.repository.ChatHistoryManager.Recall.TOO_LATE
+                    showToast(context.getString(if (tooLate) R.string.orbit_recall_too_late else R.string.orbit_recall_failed))
+                    return@withContext
+                }
+                if (replyFor(chatId)?.timestamp == message.timestamp) setReplyFor(chatId, null)
+                try {
+                    withContext(Dispatchers.IO) {
+                        com.ai.assistance.operit.core.chat.ChatSendFailures.clear(context, chatId, message.timestamp)
+                        com.ai.assistance.operit.features.orbit.OrbitRecall.takeTitle(chatId, message.timestamp)?.let {
+                            com.ai.assistance.operit.features.orbit.OrbitCompanion.dropGeneratedTitle(context, chatId, it)
+                        }
+                    }
+                    messageCoordinationDelegate.settleRecall(chatId, message.timestamp)
+                    // The turn may run in the floating window's runtime instead; both windows then show what is left.
+                    chatRuntimeHolder.floatingCore.value?.let { floating ->
+                        floating.getMessageCoordinationDelegate().settleRecall(chatId, message.timestamp)
+                        refreshFloatingHistory(chatId)
+                        chatHistoryDelegate.reloadAfterDeveloperEdit(chatId)
+                    }
+                    withContext(Dispatchers.Default) { messageCoordinationDelegate.refreshStableContextWindow(chatId) }
+                } catch (e: Exception) {
+                    AppLogger.e(TAG, "撤回后的收尾失败", e)
+                }
+            }
+        }
+    }
+
+    /** Puts a message taken back in the input box again, with its files and what it replied to. */
+    internal fun editRecalledMessage(chatId: String, timestamp: Long) {
+        val message = com.ai.assistance.operit.features.orbit.OrbitRecall.find(chatId, timestamp) ?: return
+        viewModelScope.launch {
+            val draft = withContext(Dispatchers.IO) {
+                com.ai.assistance.operit.features.orbit.OrbitRecall.draftOf(context, message)
+            }
+            if (draft.text.isEmpty() && draft.attachments.isEmpty()) {
+                showToast(context.getString(R.string.orbit_recall_nothing_to_edit))
+                return@launch
+            }
+            // Recalled since, what it replied to is quoted no more.
+            val reply = draft.reply?.takeIf { com.ai.assistance.operit.features.orbit.OrbitRecall.find(chatId, it.timestamp) == null }
+            val quoted = replyFor(chatId)
+            if (reply != null && quoted != null && quoted.timestamp != reply.timestamp) {
+                showToast(context.getString(R.string.orbit_recall_other_quote))
+                return@launch
+            }
+            // Tapped twice, it is not written twice.
+            val written = messageProcessingDelegate.draftForChat(chatId)
+            if (written != draft.text && !written.endsWith("\n\n" + draft.text)) keepEditDraft(chatId, draft.text)
+            attachmentDelegate.addAttachments(draft.attachments, chatId)
+            if (reply != null && quoted == null) setReplyToMessage(reply, chatId)
+        }
+    }
+
     /** What an edit-and-resend confirmation shows, and the history it was read from. */
     class EditResendCheck(
         val removesToolCalls: Boolean,

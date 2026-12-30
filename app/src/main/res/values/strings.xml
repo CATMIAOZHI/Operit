@@ -7892,6 +7892,7 @@
     <string name="orbit_dev_mode_intermediate">中间回复</string>
     <string name="orbit_dev_mode_delivered">工具送达</string>
     <string name="orbit_dev_mode_subagent">子代理事件</string>
+    <string name="orbit_dev_mode_recalled">已撤回</string>
     <string name="orbit_dev_mode_other">其他</string>
     <string name="orbit_dev_view_title">开发者视图</string>
     <string name="orbit_dev_view_exit">退出开发者视图</string>

@@ -195,6 +195,13 @@
     <string name="orbit_link_confirm_message">会离开 Orbit，用浏览器打开：\n%1$s</string>
     <string name="orbit_link_confirm_open">打开</string>
     <string name="orbit_send_lost_restored">消息没发出去，已放回输入框</string>
+    <string name="orbit_recall">撤回</string>
+    <string name="orbit_recalled_message">用户撤回了一条消息</string>
+    <string name="orbit_recall_edit_again">重新编辑</string>
+    <string name="orbit_recall_too_late">发出超过 2 分钟，不能撤回了</string>
+    <string name="orbit_recall_failed">没撤回成功，请再试一次</string>
+    <string name="orbit_recall_nothing_to_edit">这条消息里没有能重新编辑的内容</string>
+    <string name="orbit_recall_other_quote">输入框里已经引用了别的消息，先取消那个引用再重新编辑</string>
     <string name="orbit_send_lost">消息没发出去：%1$s</string>
     <string name="orbit_resend">重发</string>
     <string name="orbit_send_failed_mark">没发出去，点一下重发</string>

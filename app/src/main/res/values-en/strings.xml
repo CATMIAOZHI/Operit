@@ -7919,6 +7919,7 @@
     <string name="orbit_dev_mode_intermediate">Intermediate reply</string>
     <string name="orbit_dev_mode_delivered">Delivered by a tool</string>
     <string name="orbit_dev_mode_subagent">Subagent event</string>
+    <string name="orbit_dev_mode_recalled">Recalled</string>
     <string name="orbit_dev_mode_other">Other</string>
     <string name="orbit_dev_view_title">Developer view</string>
     <string name="orbit_dev_view_exit">Leave developer view</string>

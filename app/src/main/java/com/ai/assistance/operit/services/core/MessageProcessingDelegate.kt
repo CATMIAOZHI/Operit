@@ -122,7 +122,7 @@ class MessageProcessingDelegate(
         private val removeResentOriginal: suspend (String, Long) -> Unit,
         private val saveCurrentChat: suspend () -> Unit,
         private val showErrorMessage: (String) -> Unit,
-        private val updateChatTitle: (chatId: String, title: String) -> Unit,
+        private val updateChatTitle: (chatId: String, title: String) -> Job,
         private val getChatTitle: (chatId: String) -> String?,
         private val onTurnComplete:
             suspend (chatId: String?, service: EnhancedAIService, nextWindowSize: Int?, turnOptions: ChatTurnOptions) -> Unit,
@@ -156,10 +156,13 @@ class MessageProcessingDelegate(
 
     private fun launchConversationTitleGeneration(
         chatId: String,
+        messageAt: Long,
         userText: String,
         attachments: List<AttachmentInfo>,
         fallbackTitle: String
     ) {
+        // The stand-in title can be a file's name, which goes with the message too.
+        com.ai.assistance.operit.features.orbit.OrbitRecall.titled(chatId, messageAt, fallbackTitle)
         coroutineScope.launch(Dispatchers.IO) {
             try {
                 val generatedTitle = EnhancedAIService.getChatInstance(context, chatId)
@@ -168,10 +171,16 @@ class MessageProcessingDelegate(
                         attachmentFileNames = attachments.map { it.fileName }
                     )
                     .trim()
-                if (generatedTitle.isNotBlank() && getChatTitle(chatId) == fallbackTitle) {
-                    updateChatTitle(chatId, generatedTitle)
+                val recall = com.ai.assistance.operit.features.orbit.OrbitRecall
+                if (generatedTitle.isNotBlank() && getChatTitle(chatId) == fallbackTitle && recall.find(chatId, messageAt) == null) {
+                    updateChatTitle(chatId, generatedTitle).join()
                     // An Orbit side chat opened without a title is listed under this one too.
                     com.ai.assistance.operit.features.orbit.OrbitCompanion.adoptGeneratedTitle(context, chatId, generatedTitle)
+                    recall.titled(chatId, messageAt, generatedTitle)
+                    // Taken back meanwhile, the message was asked only for the stand-in title.
+                    if (recall.find(chatId, messageAt) != null) recall.takeTitle(chatId, messageAt)?.let {
+                        com.ai.assistance.operit.features.orbit.OrbitCompanion.dropGeneratedTitle(context, chatId, it)
+                    }
                 }
             } catch (e: Exception) {
                 AppLogger.e(TAG, "生成对话标题失败", e)
@@ -305,6 +314,8 @@ class MessageProcessingDelegate(
         var requestStartElapsed: Long = 0L,
         @Volatile var runStartedElapsed: Long = 0L,
         @Volatile var userWaiting: Boolean = false,
+        /** The time of the chat row this turn answers; 0 until it is saved, or when none was. */
+        @Volatile var questionAt: Long = 0L,
         var firstResponseElapsed: Long? = null,
         val isLoading: MutableStateFlow<Boolean> = MutableStateFlow(false)
     )
@@ -675,11 +686,14 @@ class MessageProcessingDelegate(
         }
     }
 
-    private suspend fun cancelMessageInternal(chatId: String, keepPartialResponse: Boolean, onlyTurnId: String? = null) {
+    /** False when the turn [stillWanted] asks about is no longer the one running here: nothing was stopped. */
+    private suspend fun cancelMessageInternal(
+        chatId: String, keepPartialResponse: Boolean, stillWanted: (ChatRuntime) -> Boolean = { true },
+    ): Boolean {
         val chatRuntime = runtimeFor(chatId)
         synchronized(chatRuntime) {
             // A stop meant for one turn: once another turn runs here, there is nothing of it left to stop.
-            if (onlyTurnId != null && chatRuntime.currentTurnOptions.turnId != onlyTurnId) return
+            if (!stillWanted(chatRuntime)) return false
             // From here until this stop is done no turn starts here, so all it touches is the stopped turn's.
             chatRuntime.stopsInProgress++
         }
@@ -699,6 +713,7 @@ class MessageProcessingDelegate(
             }
             updateGlobalLoadingState()
         }
+        return true
     }
 
     private suspend fun stopCurrentTurn(chatId: String, chatRuntime: ChatRuntime, keepPartialResponse: Boolean) {
@@ -799,8 +814,38 @@ class MessageProcessingDelegate(
                     chatId,
                     stillWanted = { runtime.currentTurnOptions.turnId == turnId },
                 ) {
-                    cancelMessageInternal(chatId, keepPartialResponse = true, onlyTurnId = turnId)
+                    cancelMessageInternal(chatId, keepPartialResponse = true, stillWanted = { it.currentTurnOptions.turnId == turnId })
                 }
+        }
+    }
+
+    /**
+     * After the user took back a message: stops the turn running in [chatId], as the stop button does,
+     * when nothing is left for it to answer. [asksFrom] tells whether anything from a time on still
+     * asks for an answer. Returns the time of the question whose turn was stopped; null when the
+     * turn goes on, or none runs.
+     */
+    internal suspend fun stopTurnWithoutQuestion(chatId: String, asksFrom: suspend (Long) -> Boolean): Long? {
+        invalidateComposerPrediction(chatId)
+        val runtime = chatRuntimes[chatId] ?: return null
+        val question = runtime.questionAt
+        val inbox = runtime.inputInbox
+        while (true) {
+            val inputs = inbox?.changes?.value
+            fun running() = runtime.isLoading.value && runtime.questionAt == question && runtime.inputInbox === inbox
+            // What is on its way into the turn first: once it is not there any more, its row is saved.
+            if (question <= 0L || !running() || inbox?.holdsUserInput() == true || asksFrom(question)) return null
+            fun unanswered() = running() && inbox?.changes?.value == inputs
+            var stopped = false
+            withContext(Dispatchers.IO) {
+                com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator
+                    .getInstance(context).stopTreeForUser(chatId, stillWanted = ::unanswered) {
+                        stopped = cancelMessageInternal(chatId, keepPartialResponse = true, stillWanted = { unanswered() })
+                    }
+            }
+            if (stopped) return question
+            // Something came in meanwhile: look again.
+            if (inbox?.changes?.value == inputs) return null
         }
     }
 
@@ -1042,6 +1087,7 @@ class MessageProcessingDelegate(
         if (!isAutoContinuation) {
             chatRuntime.userWaiting = turnOptions.persistTurn && !turnOptions.hideUserMessage &&
                 !turnOptions.deliveredByTool && !turnOptions.isSubTask
+            chatRuntime.questionAt = 0L
         }
         chatRuntime.inputInbox = TurnInputInbox()
         chatRuntime.canSteer = false
@@ -1321,6 +1367,8 @@ class MessageProcessingDelegate(
             // 等待消息添加到聊天历史完成，确保getChatHistory()包含新消息
             val addUserMessageStartTime = messageTimingNow()
             val edit = turnOptions.replacedUserMessage
+            // Before it shows, so taking it back finds the turn that answers it.
+            chatRuntime.questionAt = userMessage.timestamp
             if (edit == null) addMessageToChat(chatId, userMessage)
             else check(replaceEditedUserMessage(chatId, edit, userMessage)) { "The edited message has changed" }
             userMessageAdded = true
@@ -1340,6 +1388,7 @@ class MessageProcessingDelegate(
                 if (edit != null) updateChatTitle(chatId, fallbackTitle)
                 launchConversationTitleGeneration(
                     chatId = chatId,
+                    messageAt = userMessage.timestamp,
                     userText = originalMessageText,
                     attachments = attachments,
                     fallbackTitle = fallbackTitle
@@ -1647,6 +1696,7 @@ class MessageProcessingDelegate(
             systemPromptOverride = turnOptions.systemPromptOverride,
             collaborationHistory = turnOptions.collaborationHistory,
             collaborationInput = turnOptions.isCollaborationAgent,
+            messageSentAt = if (userMessageAdded) userMessage.timestamp else 0L,
             perfStart = perfStart,
         )
         } catch (error: Throwable) {
@@ -2357,6 +2407,7 @@ class MessageProcessingDelegate(
         chatRuntime.runStartedElapsed = android.os.SystemClock.elapsedRealtime()
         // Regenerating is the user asking again.
         chatRuntime.userWaiting = true
+        chatRuntime.questionAt = 0L
         chatRuntime.isLoading.value = true
         updateGlobalLoadingState()
         setChatInputProcessingState(
@@ -2645,6 +2696,8 @@ class MessageProcessingDelegate(
                     )
                 withContext(Dispatchers.Main) {
                     if (turnOptions.persistTurn && chatId != null) {
+                        // Answered in full: taking the question back now stops nothing and keeps the answer.
+                        if (!dropWhenEmpty) runtimeFor(chatId).questionAt = 0L
                         persistAssistantMessage(chatId, finalMessage)
                     }
                     AppLogger.d(

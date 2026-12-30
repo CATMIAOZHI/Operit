@@ -950,6 +950,11 @@ private fun MessageItem(
     bubbleAiContentPaddingLeft: Float = 12f,
     bubbleAiContentPaddingRight: Float = 12f,
 ) {
+    // A message taken back is a line for reading only; the developer view shows its row like any other.
+    if (message.displayMode == ChatMessageDisplayMode.RECALLED && !LocalShowHiddenChatRows.current) {
+        OrbitRecallLine(message, canEdit = !isMultiSelectMode)
+        return
+    }
     val developer = LocalOrbitDeveloperActions.current?.takeIf {
         (message.sender == "user" || message.sender == "ai") && !message.isOrbitBackgroundCard && !message.isVariantPreview
     }
@@ -982,7 +987,8 @@ private fun MessageItem(
     // There, what the app sent (a background task's prompt, a notice the chat hides) shows as the app's,
     // not as typed by the user.
     val sentByApp = showHiddenRows && message.sender == "user" &&
-        (message.displayMode == ChatMessageDisplayMode.TOOL_DELIVERED || isHiddenUserMessage)
+        (message.displayMode == ChatMessageDisplayMode.TOOL_DELIVERED || message.displayMode == ChatMessageDisplayMode.RECALLED ||
+            isHiddenUserMessage)
     val quietOrbitReply = showHiddenRows && message.sender == "ai" && message.contentStream == null &&
         !message.displayMode.isCollaborationEvent && !LocalTranscriptCardEnds.current.preparing &&
         com.ai.assistance.operit.ui.common.markdown.LocalTranscriptMarkdownSlice.current?.first != false &&
@@ -1827,6 +1833,23 @@ private fun MessageItem(
                         },
                         leadingIcon = {
                             Icon(Icons.Default.CheckCircle, null, Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        },
+                        modifier = Modifier.heightIn(min = 44.dp),
+                    )
+                }
+                // Offered for two minutes, as in a messenger.
+                LocalOrbitRecall.current?.takeIf {
+                    com.ai.assistance.operit.features.orbit.OrbitRecall.canRecall(message, System.currentTimeMillis())
+                }?.let { actions ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.orbit_recall), style = MaterialTheme.typography.bodyMedium) },
+                        onClick = {
+                            showContextMenu = false
+                            actions.recall(message)
+                        },
+                        leadingIcon = {
+                            Icon(com.ai.assistance.operit.ui.features.orbit.orbitIcon("undo-2"), null, Modifier.size(20.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         },
                         modifier = Modifier.heightIn(min = 44.dp),

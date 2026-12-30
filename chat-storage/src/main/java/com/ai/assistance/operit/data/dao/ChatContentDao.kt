@@ -135,7 +135,7 @@ abstract class ChatContentDao {
         FROM messages m JOIN chats c ON c.id=m.chatId
         WHERE c.id=:chatId AND c.isHidden=0 AND c.chatKind='NORMAL' AND c.parentChatId IS NULL
         AND m.sender IN ('user','ai') AND m.messageId>=:fromId AND m.messageId<=:horizon
-        AND m.displayMode!='HIDDEN_PLACEHOLDER'
+        AND m.displayMode NOT IN ('HIDDEN_PLACEHOLDER','RECALLED')
         ORDER BY m.messageId LIMIT 1
     """)
     abstract suspend fun nextLearningSource(chatId: String, fromId: Long, horizon: Long): ChatRecallPart?
@@ -161,6 +161,46 @@ abstract class ChatContentDao {
             AND (timestamp >= :timestamp OR completedAt >= :timestamp OR completedAt <= 0)
     """)
     protected abstract suspend fun firstAffectedSummary(chatId: String, timestamp: Long): Long?
+
+    /**
+     * As [invalidateSummariesCovering], for a message only just sent: a summary without a coverage
+     * end was written by an old version, long before it, and stays. Read from the newest back, each
+     * covering no more than the one after it, so rows before the last summary are not looked at.
+     */
+    @Transaction
+    open suspend fun invalidateSummariesOfRecent(chatId: String, timestamp: Long): Boolean {
+        var first: Long? = null
+        while (true) {
+            val summary = lastSummaryBefore(chatId, first ?: Long.MAX_VALUE) ?: break
+            if (summary.timestamp < timestamp && summary.completedAt < timestamp) break
+            first = summary.timestamp
+        }
+        if (first == null) return false
+        deleteSummaryVariantsFrom(chatId, first)
+        return deleteSummariesFrom(chatId, first) > 0
+    }
+
+    data class SummarySpan(val timestamp: Long, val completedAt: Long)
+
+    @Query("""
+        SELECT timestamp, completedAt FROM messages WHERE chatId = :chatId AND sender = 'summary' AND timestamp < :before
+        ORDER BY timestamp DESC LIMIT 1
+    """)
+    protected abstract suspend fun lastSummaryBefore(chatId: String, before: Long): SummarySpan?
+
+    /** The later messages of [chatId] that quote the one at [timestamp]: the user's replies to it, and Orbit's quoting tool. */
+    @Query("""
+        SELECT timestamp FROM messages WHERE chatId = :chatId AND timestamp > :timestamp AND sender IN ('user','ai')
+            AND (INSTR(content, 'timestamp="' || :timestamp || '"') > 0 OR INSTR(content, '"message_id":' || :timestamp || ',') > 0)
+    """)
+    abstract suspend fun quotersOf(chatId: String, timestamp: Long): List<Long>
+
+    /** Whether anything from [from] on still asks for an answer: the user's words, or a turn the app began. */
+    @Query("""
+        SELECT EXISTS(SELECT 1 FROM messages WHERE chatId = :chatId AND sender = 'user' AND timestamp >= :from
+            AND displayMode NOT IN ('RECALLED','COLLABORATION_EVENT','COLLABORATION_TASK'))
+    """)
+    abstract suspend fun asksFrom(chatId: String, from: Long): Boolean
 
     @Query("""
         DELETE FROM message_variants WHERE chatId = :chatId AND messageTimestamp IN (
@@ -219,7 +259,7 @@ abstract class ChatContentDao {
         AND timestamp>=:source AND timestamp<=COALESCE(
             (SELECT MIN(timestamp) FROM messages WHERE chatId=:chatId AND sender='user' AND timestamp>:source
                 AND displayMode NOT IN ('COLLABORATION_EVENT','COLLABORATION_TASK')
-                AND NOT (displayMode='NORMAL' AND sentAt=0 AND completedAt>0)),
+                AND NOT (displayMode IN ('NORMAL','RECALLED') AND sentAt=0 AND completedAt>0)),
             9223372036854775807)
     """)
     abstract suspend fun orbitCardHost(chatId: String, source: Long): Long?
@@ -234,7 +274,7 @@ abstract class ChatContentDao {
         AND m.timestamp BETWEEN MAX(:from,COALESCE(
             (SELECT MAX(timestamp) FROM messages WHERE chatId=:chatId AND sender='user' AND timestamp<=:through
                 AND displayMode NOT IN ('COLLABORATION_EVENT','COLLABORATION_TASK')
-                AND NOT (displayMode='NORMAL' AND sentAt=0 AND completedAt>0)),
+                AND NOT (displayMode IN ('NORMAL','RECALLED') AND sentAt=0 AND completedAt>0)),
             -9223372036854775808)) AND :through
         AND (m.sender='orbit_wake_task_card' OR INSTR(CASE WHEN m.selectedVariantIndex=0 THEN m.content ELSE v.content END,'orbit_card')>0)
         ORDER BY m.timestamp
@@ -257,7 +297,7 @@ abstract class ChatContentDao {
             AND q.timestamp<:before AND q.timestamp>COALESCE(
                 (SELECT MAX(timestamp) FROM messages WHERE chatId=:chatId AND sender='user' AND timestamp<:before
                     AND displayMode NOT IN ('COLLABORATION_EVENT','COLLABORATION_TASK')
-                    AND NOT (displayMode='NORMAL' AND sentAt=0 AND completedAt>0)),
+                    AND NOT (displayMode IN ('NORMAL','RECALLED') AND sentAt=0 AND completedAt>0)),
                 -9223372036854775808)
             AND INSTR(CASE WHEN q.selectedVariantIndex=0 THEN q.content ELSE v.content END,'name="orbit_quote"')>0)
         ORDER BY m.timestamp DESC
@@ -278,7 +318,7 @@ abstract class ChatContentDao {
         AND (m.displayMode='NORMAL' OR (m.sender='ai' AND m.displayMode='ASSISTANT_INTERMEDIATE'))
         AND (m.sender='user' OR m.timestamp<(SELECT MAX(timestamp) FROM messages WHERE chatId=:chatId AND sender='user'
             AND displayMode NOT IN ('COLLABORATION_EVENT','COLLABORATION_TASK')
-            AND NOT (displayMode='NORMAL' AND sentAt=0 AND completedAt>0)))
+            AND NOT (displayMode IN ('NORMAL','RECALLED') AND sentAt=0 AND completedAt>0)))
         AND COALESCE(v.content,m.content) LIKE :parts ESCAPE '\'
         AND (:words='' OR INSTR(LOWER(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(
             COALESCE(v.content,m.content),' ',''),CHAR(10),''),CHAR(13),''),CHAR(9),''),CHAR(160),''),CHAR(8239),''),CHAR(12288),''),
@@ -808,6 +848,10 @@ abstract class ChatContentDao {
     open suspend fun getMessageByTimestamp(chatId: String, timestamp: Long): MessageEntity? =
         queryMessageByTimestamp(chatId, timestamp)?.let { materializeMessage(it) }
 
+    /** Runs [work], of this and other DAOs, as one transaction. */
+    @Transaction
+    open suspend fun inTransaction(work: suspend () -> Unit) = work()
+
     @Transaction
     open suspend fun replaceUserMessageIfCurrent(
         chatId: String,
@@ -855,10 +899,15 @@ abstract class ChatContentDao {
     abstract suspend fun getTailMark(chatId: String, timestamp: Long): TailMark
 
     /** Where a stored message sits, without its text: what saving a newer copy of it needs. */
-    data class MessageSlot(val messageId: Long, val orderIndex: Int, val contentEmpty: Boolean)
+    data class MessageSlot(
+        val messageId: Long, val orderIndex: Int, val contentEmpty: Boolean,
+        /** The user took it back: no copy of it from before may be saved over the note. */
+        val recalled: Boolean,
+    )
 
     @Query(
-        "SELECT messageId, orderIndex, (content IS NULL OR content = '') AS contentEmpty FROM messages " +
+        "SELECT messageId, orderIndex, (content IS NULL OR content = '') AS contentEmpty, " +
+            "(displayMode = 'RECALLED') AS recalled FROM messages " +
             "WHERE chatId = :chatId AND timestamp = :timestamp LIMIT 1"
     )
     abstract suspend fun getMessageSlotByTimestamp(chatId: String, timestamp: Long): MessageSlot?

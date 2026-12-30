@@ -384,13 +384,14 @@ interface MessageDao {
         upToTimestampInclusive: Long,
     ): Long?
 
+    /** Whether the user wrote something in [chatId]; what they took back is as never written. */
     @Query(
-        "SELECT EXISTS(SELECT 1 FROM messages WHERE chatId = :chatId AND sender = 'user' LIMIT 1)"
+        "SELECT EXISTS(SELECT 1 FROM messages WHERE chatId = :chatId AND sender = 'user' AND displayMode != 'RECALLED' LIMIT 1)"
     )
     suspend fun existsUserMessage(chatId: String): Boolean
 
     @Query(
-        "SELECT EXISTS(SELECT 1 FROM messages WHERE chatId = :chatId AND sender = 'user' AND timestamp < :beforeTimestamp LIMIT 1)"
+        "SELECT EXISTS(SELECT 1 FROM messages WHERE chatId = :chatId AND sender = 'user' AND displayMode != 'RECALLED' AND timestamp < :beforeTimestamp LIMIT 1)"
     )
     suspend fun existsUserMessageBefore(chatId: String, beforeTimestamp: Long): Boolean
 

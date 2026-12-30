@@ -15,6 +15,7 @@ import com.ai.assistance.operit.data.model.MessageVariantEntity
 import com.ai.assistance.operit.data.model.SubagentRunEntity
 import com.ai.assistance.operit.data.model.SYSTEM_UNGROUPED_FOLDER_ID
 import com.ai.assistance.operit.data.stats.JdbcSQLiteDriver
+import com.ai.assistance.operit.features.orbit.OrbitRecall
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -131,6 +132,69 @@ class ChatHistoryManagerPersistenceTest {
         db.messageDao().insertMessages(rows)
         db.messageVariantDao().insertVariant(MessageVariantEntity(chatId = CURRENT_CHAT_ID, messageTimestamp = 3, variantIndex = 1, content = "alternative"))
         return rows
+    }
+
+    @Test
+    fun `a recalled message keeps its place and leaves its words nowhere in the chat`() = withDatabase { db ->
+        insertFolderedCurrentChat(db)
+        val chat = CURRENT_CHAT_ID
+        suspend fun row(time: Long, sender: String, text: String, covered: Long = 0, mode: String = "NORMAL") =
+            db.messageDao().insertMessage(MessageEntity(chatId = chat, sender = sender, timestamp = time, content = text,
+                orderIndex = time.toInt(), completedAt = covered, displayMode = mode, isFavorite = sender == "user"))
+        row(1, "summary", "old summary")
+        row(2, "user", "earlier")
+        row(3, "summary", "read the secret", 5)
+        row(4, "ai", "answer")
+        row(5, "user", "secret")
+        row(6, "user", "a wake", mode = "HIDDEN_PLACEHOLDER")
+        fun reply(words: String) = "so? <reply_to sender=\"User\" timestamp=\"5\">Replying:\"$words\"</reply_to>"
+        row(7, "user", reply("secret"))
+        db.messageVariantDao().insertVariant(MessageVariantEntity(chatId = chat, messageTimestamp = 5, variantIndex = 1, content = "secret too"))
+        suspend fun recall(at: Long, now: Long = at) = db.recallUserMessage(chat, at, "recalled") { now }
+        assertEquals(ChatHistoryManager.Recall.TOO_LATE, recall(5, OrbitRecall.WINDOW_MS + 6))
+        assertEquals(null, OrbitRecall.find(chat, 5))
+        for (other in listOf(4L, 6L, 99L)) assertEquals(ChatHistoryManager.Recall.GONE, recall(other))
+
+        assertEquals(ChatHistoryManager.Recall.DONE, recall(5))
+        val rows = db.chatContentDao().getMessagesForChat(chat)
+        assertEquals(listOf("old summary", "earlier", "answer", "recalled", "a wake", reply("recalled")), rows.map { it.content })
+        val note = rows.single { it.timestamp == 5L }
+        assertEquals("RECALLED" to false, note.displayMode to note.isFavorite)
+        assertEquals(0, db.messageVariantDao().countForMessage(chat, 5))
+        // The turn that answered it saves it again with its counts: it stays gone.
+        assertEquals("secret", OrbitRecall.find(chat, 5)?.content)
+        assertEquals(true, db.chatContentDao().getMessageSlotByTimestamp(chat, 5)?.recalled)
+        assertEquals(ChatHistoryManager.Recall.GONE, recall(5))
+        db.messageDao().deleteMessageByTimestamp(chat, 7)
+        assertEquals(null, db.messageDao().latestReplayableQuestion(chat))
+        OrbitRecall.forget(chat, 5)
+    }
+
+    @Test
+    fun `the reply begun to a recalled message goes unless it did something or answers something else too`() = withDatabase { db ->
+        insertFolderedCurrentChat(db)
+        val chat = CURRENT_CHAT_ID
+        val dao = db.messageDao()
+        suspend fun row(time: Long, sender: String, text: String, mode: String = "NORMAL") =
+            dao.insertMessage(MessageEntity(chatId = chat, sender = sender, timestamp = time, content = text,
+                orderIndex = time.toInt(), displayMode = mode))
+        fun call(tool: String) = "<tool name=\"$tool\"><param name=\"text\">secret</param></tool>\n" +
+            "<tool_result name=\"$tool\" status=\"success\"><content>ok</content></tool_result>"
+        suspend fun texts() = db.chatContentDao().getMessagesForChat(chat).map { it.content }
+        row(1, "ai", "before")
+        row(2, "user", "recalled", "RECALLED")
+        row(3, "ai", call("orbit_quote") + "you said")
+        row(4, "user", "one more thing")
+        assertTrue(db.chatContentDao().asksFrom(chat, 2))
+        assertEquals(false, db.clearAfterRecall(chat, 2, replyFrom = 2))
+        dao.deleteMessageByTimestamp(chat, 4)
+        assertEquals(false, db.clearAfterRecall(chat, 2, replyFrom = null))
+        assertEquals(true, db.clearAfterRecall(chat, 2, replyFrom = 2))
+        assertEquals(listOf("before", "recalled"), texts())
+        row(5, "ai", call("send_sms") + "sent")
+        assertEquals(false, db.clearAfterRecall(chat, 2, replyFrom = 2))
+        assertEquals(3, texts().size)
+        assertEquals(false, dao.existsUserMessage(chat))
     }
 
     @Test

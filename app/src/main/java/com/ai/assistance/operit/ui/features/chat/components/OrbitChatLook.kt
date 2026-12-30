@@ -670,9 +670,11 @@ val ORBIT_TURN_GAP = 8.dp
 /**
  * Whether [next], shown right after [previous], is said by the other side, so it sits further away. A time line
  * between the two already keeps them apart. [cardsBetween]: cards, which are Orbit's, sit after [previous].
+ * The line of a message taken back is nobody's, and keeps its own distance.
  */
 internal fun orbitTurnPasses(previous: ChatMessage, next: ChatMessage, cardsBetween: Boolean = false): Boolean =
-    (next.sender == "user") != (previous.sender == "user" && !cardsBetween) && !next.startsOrbitTime(previous.orbitShownUntil)
+    previous.displayMode != ChatMessageDisplayMode.RECALLED && next.displayMode != ChatMessageDisplayMode.RECALLED &&
+        (next.sender == "user") != (previous.sender == "user" && !cardsBetween) && !next.startsOrbitTime(previous.orbitShownUntil)
 
 /** The widest the empty side next to a picked message or bubble is used for its mark. */
 val ORBIT_PICK_SIDE = 76.dp
