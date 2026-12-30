@@ -75,10 +75,25 @@ public interface IShowerService extends IInterface {
     /**
      * Puts [text] into the focused text field on the display, replacing what it holds, without the
      * clipboard. Returns 1 when set, 0 when no text field is focused, -1 when the field refused it,
-     * -2 when it cannot be done here. A server without this call makes the proxy throw
-     * {@link UnsupportedOperationException}.
+     * -2 when it cannot be done here, -3 when a web page has the focus but shows no field with it. A
+     * server without this call makes the proxy throw {@link UnsupportedOperationException}.
      */
     int setFocusedText(int displayId, String text) throws RemoteException;
+
+    /**
+     * Puts [text] the user typed in at the cursor on the display, also text no keyboard has keys for:
+     * into an empty field directly, else through the clipboard, which then gets back what it held.
+     * Returns 1 when done, 0 when it could not, -1 when it was not tried as the field is for a
+     * password. A server without this call makes the proxy throw {@link UnsupportedOperationException}.
+     */
+    int insertText(int displayId, String text) throws RemoteException;
+
+    /**
+     * Whether the text field with the cursor on the display is the one at [x], [y] (below 0: wherever
+     * it is): 0 no, 1 yes, 2 yes and it is for a password. A server without this call makes the proxy throw
+     * {@link UnsupportedOperationException}.
+     */
+    int fieldAt(int displayId, int x, int y) throws RemoteException;
 
     abstract class Stub extends Binder implements IShowerService {
 
@@ -100,6 +115,8 @@ public interface IShowerService extends IInterface {
         static final int TRANSACTION_dumpHierarchyFd = IBinder.FIRST_CALL_TRANSACTION + 14;
         static final int TRANSACTION_waitForSettle = IBinder.FIRST_CALL_TRANSACTION + 15;
         static final int TRANSACTION_setFocusedText = IBinder.FIRST_CALL_TRANSACTION + 16;
+        static final int TRANSACTION_insertText = IBinder.FIRST_CALL_TRANSACTION + 17;
+        static final int TRANSACTION_fieldAt = IBinder.FIRST_CALL_TRANSACTION + 18;
 
         public Stub() {
             attachInterface(this, DESCRIPTOR);
@@ -271,6 +288,25 @@ public interface IShowerService extends IInterface {
                     int displayId = data.readInt();
                     String text = data.readString();
                     int result = setFocusedText(displayId, text);
+                    reply.writeNoException();
+                    reply.writeInt(result);
+                    return true;
+                }
+                case TRANSACTION_insertText: {
+                    data.enforceInterface(DESCRIPTOR);
+                    int displayId = data.readInt();
+                    String text = data.readString();
+                    int result = insertText(displayId, text);
+                    reply.writeNoException();
+                    reply.writeInt(result);
+                    return true;
+                }
+                case TRANSACTION_fieldAt: {
+                    data.enforceInterface(DESCRIPTOR);
+                    int displayId = data.readInt();
+                    int x = data.readInt();
+                    int y = data.readInt();
+                    int result = fieldAt(displayId, x, y);
                     reply.writeNoException();
                     reply.writeInt(result);
                     return true;
@@ -645,6 +681,45 @@ public interface IShowerService extends IInterface {
                     data.writeString(text);
                     if (!remote.transact(TRANSACTION_setFocusedText, data, reply, 0)) {
                         throw new UnsupportedOperationException("setFocusedText is not supported by this server");
+                    }
+                    reply.readException();
+                    return reply.readInt();
+                } finally {
+                    reply.recycle();
+                    data.recycle();
+                }
+            }
+
+            @Override
+            public int insertText(int displayId, String text) throws RemoteException {
+                Parcel data = Parcel.obtain();
+                Parcel reply = Parcel.obtain();
+                try {
+                    data.writeInterfaceToken(DESCRIPTOR);
+                    data.writeInt(displayId);
+                    data.writeString(text);
+                    if (!remote.transact(TRANSACTION_insertText, data, reply, 0)) {
+                        throw new UnsupportedOperationException("insertText is not supported by this server");
+                    }
+                    reply.readException();
+                    return reply.readInt();
+                } finally {
+                    reply.recycle();
+                    data.recycle();
+                }
+            }
+
+            @Override
+            public int fieldAt(int displayId, int x, int y) throws RemoteException {
+                Parcel data = Parcel.obtain();
+                Parcel reply = Parcel.obtain();
+                try {
+                    data.writeInterfaceToken(DESCRIPTOR);
+                    data.writeInt(displayId);
+                    data.writeInt(x);
+                    data.writeInt(y);
+                    if (!remote.transact(TRANSACTION_fieldAt, data, reply, 0)) {
+                        throw new UnsupportedOperationException("fieldAt is not supported by this server");
                     }
                     reply.readException();
                     return reply.readInt();

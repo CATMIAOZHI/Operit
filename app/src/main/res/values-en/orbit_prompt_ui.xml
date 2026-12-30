@@ -231,6 +231,16 @@
     <string name="orbit_phone_watch_take_over">Control the screen</string>
     <string name="orbit_phone_watch_close_screen">Close background screen</string>
     <string name="orbit_phone_watch_taking">Taking control…</string>
+    <string name="orbit_phone_watch_keyboard">Keyboard</string>
+    <string name="orbit_phone_watch_paste">Paste</string>
+    <string name="orbit_phone_typing_hint">Type here</string>
+    <string name="orbit_phone_typing_looking">Checking the field…</string>
+    <string name="orbit_phone_typing_put">Insert</string>
+    <string name="orbit_phone_typing_return">Press Enter on the background screen</string>
+    <string name="orbit_phone_typing_delete">Delete text on the background screen</string>
+    <string name="orbit_phone_typing_failed">Not entered, or not all of it. Check the screen, tap the field and try again</string>
+    <string name="orbit_phone_typing_password">This password has characters a keyboard cannot type, so it was not entered</string>
+    <string name="orbit_phone_paste_empty">Nothing has been copied</string>
     <string name="orbit_permission_name_overlay">Display over other apps</string>
     <string name="orbit_permission_name_accessibility">Accessibility service</string>
     <string name="orbit_overlay_card_note">Needed to show you the browser full screen or let you take over a page</string>

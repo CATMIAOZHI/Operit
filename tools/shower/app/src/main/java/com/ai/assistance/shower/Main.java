@@ -676,6 +676,32 @@ public class Main {
                     markClientActive();
                     return result;
                 }
+
+                @Override
+                public int insertText(int displayId, String text) {
+                    markClientActive();
+                    if (text == null || text.isEmpty()) return 0;
+                    int done = UiTree.fillEmptyField(displayId, text);
+                    // A password never goes through the clipboard, where other apps could read it, and
+                    // nothing is pasted into a window that only just came up.
+                    if (done == 0) {
+                        try {
+                            done = Paste.paste(requireInputController(displayId), text) ? 1 : 0;
+                        } catch (RuntimeException e) {
+                            logToFile("insertText failed on display " + displayId + ": " + e.getClass().getSimpleName(), null);
+                        }
+                    }
+                    markClientActive();
+                    return done == -2 ? 0 : done;
+                }
+
+                @Override
+                public int fieldAt(int displayId, int x, int y) {
+                    markClientActive();
+                    int result = UiTree.fieldAt(displayId, x, y);
+                    markClientActive();
+                    return result;
+                }
             };
             logToFile("Skip ServiceManager.addService by design (Shizuku-style binder handoff)", null);
 

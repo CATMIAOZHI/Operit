@@ -30,6 +30,9 @@ import kotlinx.coroutines.withTimeout
 class ShowerController {
 
     companion object {
+        /** [setFocusedText]: a web page has the focus, but shows no text field with it; it may still be in one. */
+        const val FIELD_UNSEEN = -3
+
         private const val TAG = "ShowerController"
         private const val CODEC_SIZE_ALIGNMENT = 16
         private const val MAX_SCREENSHOT_BYTES = 32 * 1024 * 1024
@@ -372,8 +375,8 @@ class ShowerController {
 
     /**
      * Puts [text] into the focused text field on the display, replacing what it holds, without
-     * touching the clipboard. 1 set, 0 no text field focused, -1 the field refused it; null when the
-     * server cannot do it (or is too old).
+     * touching the clipboard. 1 set, 0 no text field focused, -1 the field refused it, [FIELD_UNSEEN];
+     * null when the server cannot do it (or is too old).
      */
     suspend fun setFocusedText(text: String): Int? = withContext(Dispatchers.IO) {
         val service = getBinder() ?: return@withContext null
@@ -381,7 +384,7 @@ class ShowerController {
         val binder = service.asBinder()
         if (setTextUnsupportedBinder === binder) return@withContext null
         try {
-            service.setFocusedText(id, text).takeIf { it >= -1 }
+            service.setFocusedText(id, text).takeIf { it >= -1 || it == FIELD_UNSEEN }
         } catch (e: UnsupportedOperationException) {
             setTextUnsupportedBinder = binder
             null
@@ -390,6 +393,36 @@ class ShowerController {
         } catch (e: Exception) {
             ShowerLog.e(TAG, "setFocusedText failed for $id", e)
             null
+        }
+    }
+
+    /**
+     * Puts text the user typed in at the cursor, also text no keyboard has keys for. 1 done, 0 it could
+     * not, -1 not tried: the field is for a password, and this may need the clipboard.
+     */
+    suspend fun insertText(text: String): Int = withContext(Dispatchers.IO) {
+        val service = getBinder() ?: return@withContext 0
+        val id = virtualDisplayId ?: return@withContext 0
+        try {
+            service.insertText(id, text)
+        } catch (e: Exception) {
+            ShowerLog.e(TAG, "insertText failed for $id", e)
+            0
+        }
+    }
+
+    /**
+     * Whether the text field with the cursor is the one at [x], [y] (below 0: wherever it is): 0 no (or
+     * unknown), 1 yes, 2 yes and it is for a password.
+     */
+    suspend fun fieldAt(x: Int, y: Int): Int = withContext(Dispatchers.IO) {
+        val service = getBinder() ?: return@withContext 0
+        val id = virtualDisplayId ?: return@withContext 0
+        try {
+            service.fieldAt(id, x, y)
+        } catch (e: Exception) {
+            ShowerLog.e(TAG, "fieldAt failed for $id", e)
+            0
         }
     }
 

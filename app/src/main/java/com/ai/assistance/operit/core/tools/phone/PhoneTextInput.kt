@@ -7,6 +7,7 @@ import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import com.ai.assistance.operit.core.tools.agent.ShowerController
 import com.ai.assistance.showerclient.ShowerBinderRegistry
+import com.ai.assistance.showerclient.ShowerController.Companion.FIELD_UNSEEN
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
@@ -18,6 +19,10 @@ internal object PhoneTextInput {
         "characters a keyboard cannot type such as Chinese, line breaks or tabs, or it is too long), so nothing was " +
         "typed. Do not retry it as it is; use another way, and ask the user only if there is none."
     const val NOT_SENT = "Typing could not be sent; part of the text may have been typed. Observe again."
+    /** The keys went out, but a web page that hides its fields cannot be asked what arrived. */
+    const val UNSEEN = "A web page has the focus but shows no text field to accessibility, so the text was sent as key presses " +
+        "to wherever its cursor is, after clearing that line. Whether it arrived is not known: check on a screenshot. " +
+        "Type it again only if the field is still empty there."
     const val BAD_DISPLAY = "The display must be a display number, so nothing was typed."
     /** Typed, but this Android version cannot select all, so the old text may still be there. */
     const val UNCONFIRMED = "The text was sent, but this Android version cannot surely clear the field first, so old " +
@@ -37,27 +42,81 @@ internal object PhoneTextInput {
     /**
      * Replaces the focused field's text on display [key] with [text]: set directly, or, where the
      * field refuses that, typed key by key (only characters a keyboard has). [ready] runs before
-     * every change to the field (each key too); it throws to stop there. Null when typed, else why not.
+     * every change to the field (each key too); it throws to stop there. Null when typed, [UNSEEN] when
+     * only sent, else why not.
      */
     suspend fun type(key: String, text: String, ready: () -> Unit = {}): String? {
         ready()
         when (ShowerController.setFocusedText(key, text)) {
             1 -> return null
             0 -> return NO_FIELD
+            FIELD_UNSEEN -> return typeUnseen(key, text, ready)
         }
         // Refused, or this server cannot set text: key by key.
         val keys = keys(text) ?: return CANNOT_TYPE
         ready()
         if (!ShowerController.keyWithMeta(key, KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON)) return NOT_SENT
         delay(80)
-        ready()
+        val going = begun(ready)
+        going()
         if (!ShowerController.key(key, KeyEvent.KEYCODE_DEL)) return NOT_SENT
-        for ((code, meta) in keys) {
+        return if (press(key, keys, going)) null else NOT_SENT
+    }
+
+    private suspend fun typeUnseen(key: String, text: String, ready: () -> Unit): String {
+        val keys = keys(text) ?: return CANNOT_TYPE
+        // Only the cursor's own line: should no field have it after all, "select all" would take in the whole page.
+        ready()
+        if (!ShowerController.key(key, KeyEvent.KEYCODE_MOVE_END)) return NOT_SENT
+        val going = begun(ready)
+        going()
+        if (!ShowerController.keyWithMeta(key, KeyEvent.KEYCODE_MOVE_HOME, KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON)) return NOT_SENT
+        going()
+        if (!ShowerController.key(key, KeyEvent.KEYCODE_DEL)) return NOT_SENT
+        return if (press(key, keys, going)) UNSEEN else NOT_SENT
+    }
+
+    /** [ready] once keys have gone out: stopped from then on, the text counts as tried, and the field may be half changed. */
+    internal fun begun(ready: () -> Unit): () -> Unit = {
+        try {
             ready()
-            val sent = if (meta == 0) ShowerController.key(key, code) else ShowerController.keyWithMeta(key, code, meta)
-            if (!sent) return NOT_SENT
+        } catch (cut: PhoneActionsCut) {
+            throw IllegalStateException("${cut.message} It stopped while typing: the field may be cleared or hold part of the text.", cut)
         }
-        return null
+    }
+
+    private suspend fun press(key: String, keys: List<Pair<Int, Int>>, ready: () -> Unit): Boolean = keys.all { (code, meta) ->
+        ready()
+        if (meta == 0) ShowerController.key(key, code) else ShowerController.keyWithMeta(key, code, meta)
+    }
+
+    /** What became of text the user typed or pasted. */
+    enum class Put { DONE, FAILED, NOT_FOR_PASSWORD }
+
+    /**
+     * Puts [text] the user typed for display [key] in at its cursor, as a keyboard there would: key by
+     * key where keys can write it, else in one piece. That may take the clipboard, so it is not done for
+     * a password ([secret]: known to be one). [ready] runs before each key; it throws to stop there.
+     */
+    suspend fun insert(key: String, text: String, secret: Boolean, ready: () -> Unit): Put {
+        val keys = keys(text)
+        if (keys != null) return if (press(key, keys, ready)) Put.DONE else Put.FAILED
+        if (secret) return Put.NOT_FOR_PASSWORD
+        ready()
+        return when (ShowerController.insertText(key, text)) {
+            1 -> Put.DONE
+            -1 -> Put.NOT_FOR_PASSWORD
+            else -> Put.FAILED
+        }
+    }
+
+    /** Puts what the clipboard holds in at the cursor of display [key]; [text]: the words of it, if it has any. */
+    suspend fun paste(key: String, text: String?, ready: () -> Unit): Put {
+        // Keys always arrive; pasting, the app has to be let at the clipboard first.
+        val keys = text?.let(::keys)
+        ready()
+        val sent = if (keys.isNullOrEmpty()) ShowerController.key(key, KeyEvent.KEYCODE_PASTE) else press(key, keys, ready)
+        return if (sent) Put.DONE else Put.FAILED
     }
 
     /**
@@ -145,7 +204,7 @@ internal object PhoneTextInput {
      * all, or it should not be typed key by key: a line break or tab would press Enter or Tab (send a
      * message, run a search, move to another field) and the rest would land elsewhere.
      */
-    private fun keys(text: String): List<Pair<Int, Int>>? {
+    internal fun keys(text: String): List<Pair<Int, Int>>? {
         if (text.isEmpty()) return emptyList()
         if (text.length > MAX_KEYED || text.any { it == '\n' || it == '\r' || it == '\t' }) return null
         val events = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(text.toCharArray()) ?: return null
