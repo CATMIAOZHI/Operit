@@ -280,7 +280,7 @@ internal fun rememberMailScroll(): ScrollState {
 
 /** Subject, sender and time; a tap on the sender shows every address in full. */
 @Composable
-private fun MailHead(mail: OrbitMailContent?, item: OrbitMailItem?, box: OrbitPostbox) {
+internal fun MailHead(mail: OrbitMailContent?, item: OrbitMailItem?, box: OrbitPostbox) {
     val context = LocalContext.current
     val subject = mail?.subject ?: item?.subject ?: ""
     val from = mail?.from ?: item?.from ?: ""
@@ -396,7 +396,7 @@ private fun MailContent(orbit: OrbitProfile, box: OrbitPostbox, mail: OrbitMailC
 
 /** A tapped link says where it leads; a mail's words can claim another site. */
 @Composable
-private fun LinkDialog(url: String, masked: Map<String, String>, onDismiss: () -> Unit) {
+internal fun LinkDialog(url: String, masked: Map<String, String>, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val opener = LocalUriHandler.current
     val phone = url.startsWith("tel:", true)
@@ -445,7 +445,7 @@ private val WEB_ADDRESS = Regex("https?://[^\\s<>\"'，。；！？（）【】�
 
 /** A mail without a page of its own, or one whose page cannot be drawn: its words, with web addresses to tap. */
 @Composable
-private fun MailText(text: String, onLink: (String) -> Unit) {
+internal fun MailText(text: String, onLink: (String) -> Unit) {
     var upTo by rememberSaveable { mutableIntStateOf(TEXT_STEP) }
     val colors = MaterialTheme.colorScheme
     val handler = remember(onLink) { object : UriHandler { override fun openUri(uri: String) = onLink(uri) } }
@@ -455,14 +455,26 @@ private fun MailText(text: String, onLink: (String) -> Unit) {
         SelectionContainer {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
                 if (text.isBlank()) Text(stringResource(R.string.orbit_mail_no_text), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                else pieces.forEach { piece ->
-                    Text(remember(piece, colors.primary, colors.onSurfaceVariant) { mailText(piece, colors.primary, colors.onSurfaceVariant) },
-                        style = MaterialTheme.typography.bodyLarge)
-                }
+                else pieces.forEach { MailPieceText(it) }
             }
         }
     }
     if (text.length > upTo) TextButton(onClick = { upTo += 2 * TEXT_STEP }, Modifier.padding(horizontal = 12.dp)) { Text(stringResource(R.string.orbit_mail_read_on)) }
+}
+
+@Composable
+private fun MailPieceText(piece: String) {
+    val colors = MaterialTheme.colorScheme
+    Text(remember(piece, colors.primary, colors.onSurfaceVariant) { mailText(piece, colors.primary, colors.onSurfaceVariant) }, style = MaterialTheme.typography.bodyLarge)
+}
+
+/** One of the [mailPieces] of a mail, for a list that lays them out as they show. */
+@Composable
+internal fun MailPiece(piece: String, onLink: (String) -> Unit) {
+    val handler = remember { object : UriHandler { override fun openUri(uri: String) = onLink(uri) } }
+    CompositionLocalProvider(LocalUriHandler provides handler) {
+        SelectionContainer(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) { MailPieceText(piece) }
+    }
 }
 
 internal fun mailPieces(text: String, size: Int = 3_000): List<String> {

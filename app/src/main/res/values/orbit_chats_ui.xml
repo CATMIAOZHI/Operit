@@ -32,4 +32,15 @@
     <string name="orbit_search_yesterday">昨天</string>
     <string name="orbit_search_more_failed">没能加载更多结果</string>
     <string name="orbit_search_retry">重试</string>
+
+    <!-- What a message replies to, opened from its quote -->
+    <string name="orbit_quote_show">查看回复的内容</string>
+    <string name="orbit_quote_message">回复的消息</string>
+    <string name="orbit_quote_mail">回复的邮件</string>
+    <string name="orbit_quote_post">回复的动态</string>
+    <string name="orbit_quote_idea">回复的点子</string>
+    <string name="orbit_quote_in_chat">在聊天里查看</string>
+    <string name="orbit_quote_in_feed">去动态里看</string>
+    <string name="orbit_quote_in_ideas">去点子里看</string>
+    <string name="orbit_quote_cut">原来的内容改过了，或已经删除。下面是引用里留下的开头和结尾。</string>
 </resources>

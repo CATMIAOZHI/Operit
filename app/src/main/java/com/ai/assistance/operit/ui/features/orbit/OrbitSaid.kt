@@ -40,6 +40,7 @@ import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.ChatMessageDisplayMode
 import com.ai.assistance.operit.features.orbit.OrbitTaskRunner
+import com.ai.assistance.operit.ui.features.chat.components.OrbitQuoteLine
 import com.ai.assistance.operit.ui.features.chat.components.collaborationDisplayMessages
 import com.ai.assistance.operit.ui.features.chat.components.collaborationKindLabelRes
 import com.ai.assistance.operit.ui.features.chat.components.collaborationReportedStatusText
@@ -146,7 +147,7 @@ internal fun OrbitSaidCards(
             if (onOpen != null && one.by != OrbitSaid.By.USER && one.by != OrbitSaid.By.AGENT) {
                 OrbitSaidLine(details, onLongClick) { onOpen(details) }
             } else {
-                SaidCard(icon, title, details.detail, text, selectable, details.original)
+                SaidCard(icon, title, details.detail, text, selectable, details.original, quoteIn = one.text.takeIf { one.by == OrbitSaid.By.USER })
             }
         }
     }
@@ -211,11 +212,12 @@ internal fun OrbitReplyHeader(message: ChatMessage, hidden: String?, modifier: M
 }
 
 @Composable
-private fun SaidCard(icon: String, title: String, detail: String, text: String, selectable: Boolean, original: String?) {
+private fun SaidCard(icon: String, title: String, detail: String, text: String, selectable: Boolean, original: String?, quoteIn: String?) {
     val colors = MaterialTheme.colorScheme
     Surface(shape = OrbitSaidShape, color = colors.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(OrbitSaidPadding)) {
             OrbitSaidHeader(icon, title, detail)
+            quoteIn?.let { OrbitQuoteLine(it, Modifier.padding(top = 10.dp)) }
             OrbitFoldableText(text.ifBlank { "…" }, style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 10.dp), selectable = selectable, foldedLines = 8)
             if (original != null) {

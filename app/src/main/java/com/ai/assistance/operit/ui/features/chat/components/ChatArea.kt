@@ -1228,7 +1228,12 @@ private fun MessageItem(
         } else null
     val messageGestures: OrbitMessageGestures? =
         if (!orbitLook) {
-            null
+            // A developer's view: a quote takes taps itself, so holding it has to reach the menu from there.
+            if (message.sender != "user" || LocalOrbitQuoteOpener.current == null) null
+            else {
+                val latestMessageMenu = androidx.compose.runtime.rememberUpdatedState(openMessageMenu)
+                remember { OrbitMessageGestures(null) { latestMessageMenu.value() } }
+            }
         } else if (message.sender == "ai" && !cardHasMenu) {
             remember { OrbitMessageGestures(null, null) }
         } else {
@@ -1324,12 +1329,15 @@ private fun MessageItem(
         // While picking, a message that did not go out hides its resend mark (no tap reaches it
         // then): the pick mark has that empty side to itself. The bubble keeps its place on the right.
         val unsentMessages = LocalOrbitUnsentMessages.current
+        val quoteOpener = LocalOrbitQuoteOpener.current
         androidx.compose.runtime.CompositionLocalProvider(
             LocalOrbitMessageGestures provides messageGestures,
             LocalOrbitPieceActions provides pieceActions,
             LocalOrbitPiecePick provides piecePick,
             com.ai.assistance.operit.ui.common.markdown.LocalVoiceMenu provides voiceHost,
             LocalOrbitUnsentMessages provides unsentMessages.takeUnless { isMultiSelectMode && orbitMessageHost != null },
+            // While picking, a tap on a quote picks its message like any other.
+            LocalOrbitQuoteOpener provides quoteOpener.takeUnless { isMultiSelectMode },
         ) {
         OrbitSwipeToReply(
             enabled = orbitLook && isActionable && !isHiddenUserMessage && !isMultiSelectMode &&
@@ -2559,7 +2567,7 @@ private fun quickLikeOrbit(
     }
 }
 
-private fun buildOrbitReplyTarget(
+internal fun buildOrbitReplyTarget(
     context: Context,
     message: ChatMessage,
     orbitLook: Boolean,

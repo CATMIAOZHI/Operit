@@ -659,6 +659,8 @@ private fun OrbitChatPage(
                 null
             }
         }
+    // The quote whose original is shown over everything, and the chat it stands in.
+    var openQuote by remember(orbit.id) { mutableStateOf<Pair<String, com.ai.assistance.operit.ui.features.chat.components.OrbitQuoted>?>(null) }
     var openVaultEntryId by rememberSaveable(orbit.id) { mutableStateOf<String?>(null) }
     // One check of the vault holds for its pages and entries until the user leaves them all.
     val vaultLock = rememberVaultLockSession(
@@ -1036,7 +1038,33 @@ private fun OrbitChatPage(
         stackNames = ""
         showChats = false
         chatSearchOpen = false
+        openQuote = null
         if (editingFile != null) { editingFile = null; filesVersion++ }
+    }
+    /** Goes to where what is quoted in [chatId] is: its message there, its mail, or its place in a tab. */
+    fun goToQuoted(chatId: String, source: OrbitQuoteSource) {
+        openQuote = null
+        when (source) {
+            is OrbitQuoteSource.Message -> {
+                com.ai.assistance.operit.ui.features.chat.components.TranscriptJumpHost.requestMessage(chatId, source.time)
+                // From the record of a turn: its chat comes first. The chat on screen, a developer's view of it too, stays.
+                if (subPage != null) {
+                    closeChatOverlays()
+                    talkChatId = chatId
+                    tab = OrbitTab.CHAT
+                }
+            }
+            is OrbitQuoteSource.Mail -> com.ai.assistance.operit.features.orbit.OrbitNavigation.openMail(
+                com.ai.assistance.operit.features.orbit.OrbitNavigation.Mail(orbit.id, source.quoted.box, source.quoted.id))
+            is OrbitQuoteSource.Board -> {
+                closeChatOverlays()
+                pageTab = if (source.idea) OrbitTab.IDEAS else OrbitTab.FEED
+                widgetRoot = pageTab
+                widgetItem = source.item.id
+                tab = pageTab
+            }
+            is OrbitQuoteSource.Words -> Unit
+        }
     }
     // A mail to answer or to ask about waits above the main chat's input box, as a post from the feed does,
     // and the mail page shrinks to its ball.
@@ -1407,10 +1435,13 @@ private fun OrbitChatPage(
                 val level = LocalOrbitPushLevel.current
                 val trail = openRecords[level]
                 if (trail != null) {
-                    OrbitProcessPage(trail, onBack = back, onOpenTask = { taskId ->
-                        recordTasks = recordTasks + (stack.size to taskId)
-                        push(OrbitSubPage.TASK)
-                    }, developer = settings.developerMode)
+                    CompositionLocalProvider(com.ai.assistance.operit.ui.features.chat.components.LocalOrbitQuoteOpeners provides
+                        remember(orbit.talkChatIds) { { chat -> if (chat in orbit.talkChatIds) { quoted -> openQuote = chat to quoted } else null } }) {
+                        OrbitProcessPage(trail, onBack = back, onOpenTask = { taskId ->
+                            recordTasks = recordTasks + (stack.size to taskId)
+                            push(OrbitSubPage.TASK)
+                        }, developer = settings.developerMode)
+                    }
                 } else {
                     // Under a task restored over it, it waits for its turn to close.
                     val onTop = level == stack.lastIndex
@@ -1585,6 +1616,8 @@ private fun OrbitChatPage(
                                 }) { orbitNow.value }
                             }
                         },
+                    com.ai.assistance.operit.ui.features.chat.components.LocalOrbitQuoteOpener provides
+                        (if (devView) devSubChatId ?: currentChatId else currentChatId).let { chat -> remember(chat) { { quoted -> openQuote = chat to quoted } } },
                     LocalOrbitForkMessage provides if (forkingMessage) null else forkAction,
                     com.ai.assistance.operit.ui.features.chat.components.LocalShowHiddenChatRows provides devView,
                     // A rollback in the developer view goes back to the chat, where its text waits in the
@@ -1774,6 +1807,13 @@ private fun OrbitChatPage(
                 openOver(OrbitSubPage.MAIL)
             },
             onClose = { mailAside = false })
+        openQuote?.let { (chatId, quoted) ->
+            key(quoted) {
+                CompositionLocalProvider(LocalOrbitLeaveGuard provides leaveGuard) {
+                    OrbitQuoteSheet(orbit, chatId, quoted, onOpen = { goToQuoted(chatId, it) }, onDismiss = { openQuote = null })
+                }
+            }
+        }
         // Orbit's own menu, opened only by the round button at the top left.
         OrbitSideMenu(
             visible = showChats,

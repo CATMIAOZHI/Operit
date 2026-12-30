@@ -34,7 +34,6 @@ import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material3.*
@@ -89,6 +88,7 @@ import com.ai.assistance.operit.ui.features.chat.components.AttachmentChip
 import com.ai.assistance.operit.ui.features.chat.components.editAttachmentAt
 import com.ai.assistance.operit.ui.features.chat.components.AttachmentSelectorPanel
 import com.ai.assistance.operit.ui.features.chat.components.FullscreenInputDialog
+import com.ai.assistance.operit.ui.features.chat.components.ReplyQuoteBar
 import com.ai.assistance.operit.ui.features.chat.components.style.input.common.rememberMentionVisualTransformation
 import com.ai.assistance.operit.ui.features.chat.components.SimpleLinearProgressIndicator
 import com.ai.assistance.operit.ui.features.chat.components.style.input.common.PendingMessageQueuePanel
@@ -112,7 +112,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import com.ai.assistance.operit.data.preferences.ApiPreferences
 import com.ai.assistance.operit.data.preferences.OrbitPreferences
-import com.ai.assistance.operit.features.orbit.OrbitMailQuotes
 import com.ai.assistance.operit.ui.features.chat.viewmodel.ChatViewModel
 import com.ai.assistance.operit.ui.theme.isLiquidGlassSupported
 import com.ai.assistance.operit.ui.theme.isWaterGlassSupported
@@ -466,55 +465,7 @@ fun ClassicChatInputSection(
         Column {
             // Reply preview section
             replyToMessage?.let { message ->
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .padding(8.dp)
-                            .fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Reply,
-                            contentDescription = context.getString(R.string.reply_message),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        
-                        Spacer(modifier = Modifier.width(8.dp))
-                        
-                        val previewText = message.content
-                            .replace(Regex("<[^>]*>"), "") // 移除XML标签
-                            .trim()
-                            .let { if (it.length > 50) it.take(50) + "..." else it }
-                        Text(
-                            text = (if (message.sender == OrbitMailQuotes.SENDER) message.roleName else stringResource(R.string.reply_message)) +
-                                ": $previewText",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        
-                        IconButton(
-                            onClick = { onClearReply?.invoke() },
-                            modifier = Modifier.size(24.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = context.getString(R.string.cancel_reply),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
+                ReplyQuoteBar(message, onClear = { onClearReply?.invoke() }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
 
             PendingMessageQueuePanel(
