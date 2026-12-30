@@ -102,6 +102,40 @@ class ChatContentDaoTest {
         assertEquals("hi", quoted("hello", readEarlierOrbitQuote(dao, chat, 18)))
     }
 
+    @Test fun `what someone last said is found however it was spaced or marked`() = runBlocking {
+        val dao = database.chatContentDao()
+        listOf("said", "said-elsewhere").forEach { database.chatDao().insertChat(ChatEntity(id = it, title = it)) }
+        suspend fun row(time: Int, sender: String, text: String, mode: String = "NORMAL", chat: String = "said", variant: Int = 0, completed: Long = 0) =
+            database.messageDao().insertMessage(MessageEntity(chatId = chat, sender = sender, content = text,
+                timestamp = time.toLong(), orderIndex = time, displayMode = mode, selectedVariantIndex = variant, completedAt = completed))
+        suspend fun said(sender: String, text: String, before: Long = 99) =
+            with(com.ai.assistance.operit.core.tools.OrbitQuoteTools) { dao.lastSaidAt("said", sender, bare(text), parts(text), before) }
+        row(1, "user", "用 Codex\n**搜索**\u3000一\u202F下，10\u202F000 time_out 100%_好\\😀")
+        row(2, "ai", "用 codex 搜索", mode = "ASSISTANT_INTERMEDIATE")
+        row(3, "user", "用 codex 搜索", mode = "HIDDEN_PLACEHOLDER")
+        row(4, "ai", "old", variant = 1)
+        database.messageVariantDao().insertVariant(MessageVariantEntity(chatId = "said", messageTimestamp = 4,
+            variantIndex = 1, content = "new words"))
+        row(5, "user", "用 codex 搜索", chat = "said-elsewhere")
+        row(6, "user", "next")
+        row(7, "ai", "new words, being written", mode = "ASSISTANT_INTERMEDIATE")
+        row(8, "user", "slipped in", completed = 8)
+        row(9, "ai", "new words, being written")
+
+        assertEquals(1L, said("user", "用Codex搜索一下"))
+        assertEquals(1L, said("user", "用 **codex** 搜索"))
+        assertEquals(1L, said("user", "100%_好\\😀"))
+        assertEquals(1L, said("user", "10000 time_out"))
+        assertEquals(null, said("user", "100好"))
+        assertEquals(2L, said("ai", "用Codex搜索"))
+        assertEquals(null, said("ai", "用Codex搜索", before = 2))
+        // The version shown, not the one behind it, and not the reply being written.
+        assertEquals(4L, said("ai", "new words"))
+        assertEquals(null, said("ai", "old"))
+        assertEquals(8L, said("user", ""))
+        assertEquals(6L, said("user", "", before = 8))
+    }
+
     @Test fun `Orbit cards across physical pages keep their source key and final reply`() = runBlocking {
         val chat = "window-cards"
         database.chatDao().insertChat(ChatEntity(id = chat, title = chat))

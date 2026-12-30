@@ -264,6 +264,29 @@ abstract class ChatContentDao {
     """)
     abstract suspend fun orbitQuoteRows(chatId: String, before: Long): List<OrbitCardSourceRow>
 
+    /**
+     * When the newest message of [sender] in [chatId] before [before] whose text has [words] was written, of
+     * those the chat shows, and of the replies only those before the turn going on. A reply's tool calls and
+     * thinking are part of its text here. The text is read without the spaces and marks that OrbitQuoteTools
+     * takes out of [words], once it is LIKE [parts], theirs in order: that costs a long text far less.
+     */
+    @Query("""
+        SELECT m.timestamp FROM messages m
+        LEFT JOIN message_variants v ON v.chatId=m.chatId AND v.messageTimestamp=m.timestamp
+            AND v.variantIndex=m.selectedVariantIndex AND m.selectedVariantIndex!=0
+        WHERE m.chatId=:chatId AND m.timestamp<:before AND m.sender=:sender
+        AND (m.displayMode='NORMAL' OR (m.sender='ai' AND m.displayMode='ASSISTANT_INTERMEDIATE'))
+        AND (m.sender='user' OR m.timestamp<(SELECT MAX(timestamp) FROM messages WHERE chatId=:chatId AND sender='user'
+            AND displayMode NOT IN ('COLLABORATION_EVENT','COLLABORATION_TASK')
+            AND NOT (displayMode='NORMAL' AND sentAt=0 AND completedAt>0)))
+        AND COALESCE(v.content,m.content) LIKE :parts ESCAPE '\'
+        AND (:words='' OR INSTR(LOWER(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(
+            COALESCE(v.content,m.content),' ',''),CHAR(10),''),CHAR(13),''),CHAR(9),''),CHAR(160),''),CHAR(8239),''),CHAR(12288),''),
+            '*',''),'_',''),'`',''),'~','')),LOWER(:words))>0)
+        ORDER BY m.timestamp DESC LIMIT 1
+    """)
+    abstract suspend fun lastSaidAt(chatId: String, sender: String, words: String, parts: String, before: Long): Long?
+
     @Query("""
         SELECT SUBSTR(CAST(COALESCE(v.content,m.content) AS BLOB),:byteOffset+1,32768)
         FROM messages m JOIN chats c ON c.id=m.chatId
