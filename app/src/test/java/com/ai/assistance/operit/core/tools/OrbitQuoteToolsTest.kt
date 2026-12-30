@@ -37,7 +37,12 @@ class OrbitQuoteToolsTest {
     private fun orbit(text: String, time: Long) = ChatMessage(sender = "ai", content = text, timestamp = time)
 
     private fun find(text: String?, own: Boolean, vararg newestFirst: ChatMessage) = runBlocking {
-        OrbitQuoteTools.find(text, own, { before -> newestFirst.filter { before == null || it.timestamp < before }.take(80) }) { m, words ->
+        val sender = if (own) "ai" else "user"
+        OrbitQuoteTools.find("chat", text, own, newestFirst.take(80), { before ->
+            newestFirst.firstOrNull { it.timestamp < before && it.sender == sender && OrbitQuoteTools.shows(it) &&
+                OrbitQuoteTools.bare(text.orEmpty()) in OrbitQuoteTools.bare(it.content) }
+                ?.let { it.timestamp to listOf(it) }
+        }) { m, words ->
             OrbitQuoteTools.excerptOf(context, m, words)
         }
     }
@@ -109,6 +114,23 @@ class OrbitQuoteToolsTest {
     @Test fun whatOrbitSaidBeforeAMessageSlippedInIsFound() {
         val before = orbit("先查一下天气。", 5).copy(displayMode = ChatMessageDisplayMode.ASSISTANT_INTERMEDIATE)
         assertEquals(5L, find("查一下天气", true, user("好", 9), orbit("有雨。", 7), before, user("天气？", 4)).first.timestamp)
+    }
+
+    @Test fun aMessageFarBackIsFound() {
+        val since = (1_000L downTo 100L).map { if (it % 2 == 0L) user("嗯", it) else orbit("好。", it) }
+        val chat = (since + listOf(orbit("<think>明天有雨吗</think>不说这个。", 9), orbit("明天有雨。", 8), user("**明天有雨吗**", 7),
+            user("明天有雨吗", 6))).toTypedArray()
+        assertEquals(7L, find("明天有雨吗", false, *chat).first.timestamp)
+        // Not one that only thought it.
+        assertEquals(8L, find("明天有雨", true, *chat).first.timestamp)
+        assertTrue(runCatching { find("没说过", false, *chat) }.isFailure)
+        // The user's newest, behind many notices.
+        val quiet = (1_000L downTo 100L).map { user("到点了", it, ChatMessageDisplayMode.HIDDEN_PLACEHOLDER) } + user("早", 5)
+        assertEquals(5L, find(null, false, *quiet.toTypedArray()).first.timestamp)
+        // Words only in its tools and thinking, over and over: it says so, not that nobody said them.
+        val hidden = (1_000L downTo 100L).map { orbit("<think>明天有雨吗</think>好。", it) } + orbit("明天有雨吗", 5)
+        val gaveUp = runCatching { find("明天有雨吗", true, user("嗯", 2_000), *hidden.toTypedArray()) }.exceptionOrNull()?.message.orEmpty()
+        assertTrue(gaveUp, "none shows them" in gaveUp && "session_id=chat" in gaveUp)
     }
 
     @Test fun aMessageSlippedInRightAfterTheQuoteDoesNotTakeIt() {

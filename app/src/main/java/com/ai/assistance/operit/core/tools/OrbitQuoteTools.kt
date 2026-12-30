@@ -3,6 +3,7 @@ package com.ai.assistance.operit.core.tools
 import android.content.Context
 import com.ai.assistance.operit.api.chat.enhance.ToolExecutionManager
 import com.ai.assistance.operit.core.chat.AIMessageManager
+import com.ai.assistance.operit.data.db.AppDatabase
 import com.ai.assistance.operit.data.model.AITool
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.ChatMessageDisplayMode
@@ -32,22 +33,27 @@ internal object OrbitQuoteTools {
     const val EXCERPT = "excerpt"
 
     private const val PAGE = 80
-    private const val PAGES = 5
+    /** How many older messages with the words, maybe only in a tool's output or in thinking, are looked into. */
+    private const val TRIES = 100
+    /** Spaces and Markdown marks, which Orbit copies or leaves out: words are compared without them. ChatContentDao.lastSaidAt has the same. */
+    private const val PASSED = " \n\r\t\u00A0\u202F\u3000*_`~"
+    private val PARTS = Regex("[A-Za-z]+|[^A-Za-z]")
 
     val prompt = ToolPrompt(
         name = NAME,
         description = "引用当前聊天里的一条消息来回复，就像用户长按消息点「回复」：你接下来写的第一段话，上方会显示被引用的原话，用户点一下能看全文。",
         parametersStructured = listOf(
-            ToolParameterSchema("text", description = "要引用的消息里的一小段原话，照抄，不用抄全；会找最近一条包含它的消息", required = false),
+            ToolParameterSchema("text", description = "要引用的消息里的一小段原话，照抄，不用抄全；会在整个聊天里找最近一条包含它的消息", required = false),
             ToolParameterSchema("from", description = "配合 text：user（默认）找用户说的，you 找你自己说过的", required = false),
-            ToolParameterSchema(MESSAGE_ID, description = "orbit_chat read 返回的 message_id；填了就不用填 text", required = false),
+            ToolParameterSchema(MESSAGE_ID, description = "orbit_chat read 或 search_chat_history 返回的 message_id，指定就引用这一条；可以再填 text 核对是不是那条，你自己的消息分成几个气泡时，会只引用有这句话的气泡", required = false),
         ),
         details = """
   - 都不填，就引用用户最新的一条消息。
   - 先调用它，再写回复。引用只挂在后面的第一个气泡上；要分别回几条消息，就引用、写回复，再引用、再写回复。还没写话就又调用一次，以最后一次为准。
   - 什么时候用：用户一连发了好几条，你在回其中一条；回头接前面聊过的事；用户要你引用。正常一问一答不用引用，不要每条都引用。
   - 被引用的话会自动显示，回复里不要再抄一遍。
-  - 只能引用当前聊天里看得见的消息。
+  - 很早的、已经不在你上下文里的消息也能引用：先用 search_chat_history 搜到它，再填 message_id。text 找的是最近一条：用户这次的话里也有那几个字、或者说过好几次时，会找成别的那条，要用 message_id。
+  - 只能引用当前聊天里看得见的消息，别的聊天里的不行。
 """,
     )
 
@@ -64,19 +70,34 @@ internal object OrbitQuoteTools {
             val args = tool.parameters.associate { it.name to it.value.trim() }.filterValues { it.isNotEmpty() }
             val history = ChatHistoryManager.getInstance(context)
             val id = args[MESSAGE_ID]
+            val text = args["text"]
             val (message, excerpt) = if (id != null) {
-                val stamp = id.toLongOrNull() ?: error("$MESSAGE_ID must be the whole number orbit_chat read returned, got \"${id.take(40)}\"")
-                val said = history.loadChatMessagesByTimestamps(chatId, listOf(stamp)).filter(::shows)
-                require(said.isNotEmpty()) { "No visible message $id in this chat; use orbit_chat read with this chat's chat_id for current ids" }
-                said.firstNotNullOfOrNull { m -> excerptOf(context, m, null)?.let { m to it } } ?: error(NO_WORDS)
+                val number = id.toLongOrNull()
+                    ?: error("$MESSAGE_ID must be the whole number orbit_chat read or search_chat_history returned, got \"${id.take(40)}\"")
+                // orbit_chat numbers a message by its time, search_chat_history by its row, which never gets as large.
+                val said = history.loadChatMessagesByTimestamps(chatId, listOf(number))
+                    .ifEmpty { listOfNotNull(history.loadChatMessageByRow(chatId, number)) }.filter(::shows)
+                require(said.isNotEmpty()) {
+                    "No visible message $id in this chat, and one of another chat cannot be quoted here. For this chat's ids use " +
+                        "orbit_chat read with chat_id=$chatId, or search_chat_history with session_id=$chatId"
+                }
+                val words = text?.let(::plain)?.ifEmpty { null }
+                said.firstNotNullOfOrNull { m -> excerptOf(context, m, words)?.let { m to it } }
+                    ?: error(if (words == null) NO_WORDS else "Message $id does not show those words; leave text out to quote it from its start")
             } else {
                 val own = when (args["from"]?.lowercase()) {
                     null, "user" -> false
                     "you" -> true
                     else -> error("from must be user or you, got \"${args["from"]?.take(40)}\"")
                 }
-                require(!own || args["text"] != null) { "from=you needs text: some words of your own message" }
-                find(args["text"], own, { before -> history.loadChatMessagesDesc(chatId, PAGE, before) }) { m, words -> excerptOf(context, m, words) }
+                require(!own || text != null) { "from=you needs text: some words of your own message" }
+                val dao = AppDatabase.getDatabase(context).chatContentDao()
+                val bare = bare(text.orEmpty())
+                val parts = parts(text.orEmpty())
+                find(chatId, text, own, history.loadChatMessagesDesc(chatId, PAGE), { before ->
+                    dao.lastSaidAt(chatId, if (own) "ai" else "user", bare, parts, before)
+                        ?.let { it to history.loadChatMessagesByTimestamps(chatId, listOf(it)) }
+                }) { m, words -> excerptOf(context, m, words) }
             }
             ToolResult(NAME, true, StringResultData(JSONObject()
                 .put(QUOTED, JSONObject().put(MESSAGE_ID, message.timestamp)
@@ -99,35 +120,46 @@ internal object OrbitQuoteTools {
     }
 
     /**
-     * The newest message saying [text], the user's or Orbit's [own]; without [text], the user's newest.
-     * [page] reads the chat newest first, from before a time.
+     * The newest message saying [text], the user's or Orbit's [own]; without [text], the user's newest. It is
+     * among the [latest] rows of the chat, newest first, or, however old, one [older] finds: from before
+     * a time, the next with the words anywhere in its text, with its time.
      */
     internal suspend fun find(
-        text: String?, own: Boolean,
-        page: suspend (before: Long?) -> List<ChatMessage>,
+        chatId: String, text: String?, own: Boolean,
+        latest: List<ChatMessage>,
+        older: suspend (before: Long) -> Pair<Long, List<ChatMessage>>?,
         excerpt: (ChatMessage, words: String?) -> String?,
     ): Pair<ChatMessage, String> {
         val words = text?.let(::plain)
         require(words == null || words.isNotEmpty()) { "text needs some words of the message" }
-        var before: Long? = null
+        val search = "search_chat_history with session_id=$chatId and pass its $MESSAGE_ID"
+        fun said(m: ChatMessage): Pair<ChatMessage, String>? {
+            if (!shows(m) || m.sender != if (own) "ai" else "user") return null
+            val found = excerpt(m, words)
+            if (found == null && words == null) error(NO_WORDS)
+            return found?.let { m to it }
+        }
         // What Orbit said since this turn began is the reply being written.
-        var said = false
-        for (n in 1..PAGES) {
-            val rows = page(before)
-            for (m in rows) {
-                if (shows(m) && if (own) said && m.sender == "ai" else m.sender == "user") {
-                    val found = excerpt(m, words)
-                    if (found != null) return m to found
-                    if (words == null) error(NO_WORDS)
-                }
-                if (m.startsOrbitTurn()) said = true
+        var past = !own
+        for (m in latest) {
+            if (past) said(m)?.let { return it }
+            if (m.startsOrbitTurn()) past = true
+        }
+        if (latest.size >= PAGE) {
+            // A row written at the very time of the last one may be outside the page.
+            var before = latest.last().timestamp + 1
+            var tries = 0
+            while (true) {
+                val (time, rows) = older(before) ?: break
+                rows.firstNotNullOfOrNull(::said)?.let { return it }
+                if (++tries == TRIES) error("Looked into $TRIES older messages with these words and none shows them to the user, " +
+                    "so there may be an older one. Find it by its time with $search")
+                before = time
             }
-            if (rows.size < PAGE) break
-            before = rows.last().timestamp
         }
         if (words == null) error("No message of the user's to quote")
-        error("No recent message of ${if (own) "yours" else "the user's"} says that. Copy its words exactly, set from=${if (own) "user" else "you"} " +
-            "if ${if (own) "the user" else "you"} said it, or get its $MESSAGE_ID with orbit_chat read")
+        error("No message of ${if (own) "yours" else "the user's"} in this chat was found with those words. Copy fewer of them exactly, set " +
+            "from=${if (own) "user" else "you"} if ${if (own) "the user" else "you"} said it, or find it with $search")
     }
 
     /**
@@ -151,6 +183,14 @@ internal object OrbitQuoteTools {
     }
 
     /** [text] to compare by: Orbit copies words with or without their line breaks and Markdown marks. */
-    private fun plain(text: String): String =
-        buildString(text.length) { text.forEach { if (!it.isWhitespace() && it !in "*_`~") append(it.lowercaseChar()) } }
+    private fun plain(text: String): String = bare(text).lowercase()
+
+    internal fun bare(text: String): String = text.filterNot { it in PASSED }
+
+    /**
+     * What a message saying [text] is LIKE: its characters in order, whatever stands between them, but English
+     * words whole, or any long log would do. The first ones are enough.
+     */
+    internal fun parts(text: String): String = PARTS.findAll(text).map { it.value }.filter { it[0] !in PASSED }.take(40)
+        .joinToString("%", "%", "%") { it.replace("\\", "\\\\").replace("%", "\\%") }
 }

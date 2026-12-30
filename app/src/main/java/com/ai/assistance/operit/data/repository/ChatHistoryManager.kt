@@ -4403,6 +4403,12 @@ class ChatHistoryManager private constructor(private val context: Context) {
             }.sortedBy { it.timestamp }
         }
 
+    /** The message of [chatId] stored as row [messageId], the number a search of the history gives; null when it has none. */
+    suspend fun loadChatMessageByRow(chatId: String, messageId: Long): ChatMessage? =
+        withContext(Dispatchers.IO) {
+            hydrateMessages(chatId, chatContentDao.getMessagesByIds(listOf(messageId)).filter { it.chatId == chatId }).firstOrNull()
+        }
+
     /**
      * Hands a chat to [onPage] oldest first, [pageSize] messages at a time, so a caller that has to
      * look at every message never holds the whole chat. The pages are read in one transaction, so
