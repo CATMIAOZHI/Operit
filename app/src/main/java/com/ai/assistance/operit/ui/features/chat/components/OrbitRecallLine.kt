@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,7 +40,8 @@ internal fun OrbitRecallLine(message: ChatMessage, canEdit: Boolean = true) {
     val recalled by OrbitRecall.recalled.collectAsState()
     val known = actions != null && recalled[actions.chatId].orEmpty().any { it.timestamp == message.timestamp }
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        // As high with the button as without: several taken back in a row stay close together.
+        Modifier.fillMaxWidth().padding(vertical = ORBIT_BUBBLE_EDGE).heightIn(min = 20.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -55,8 +55,9 @@ internal fun OrbitRecallLine(message: ChatMessage, canEdit: Boolean = true) {
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.clip(RoundedCornerShape(12.dp))
+                // A touch a little above or below it still counts, without the line taking that room.
                 .clickable(role = Role.Button) { actions?.editAgain?.invoke(message.timestamp) }
-                .heightIn(min = 40.dp).wrapContentHeight().padding(horizontal = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 1.dp),
         )
     }
 }
