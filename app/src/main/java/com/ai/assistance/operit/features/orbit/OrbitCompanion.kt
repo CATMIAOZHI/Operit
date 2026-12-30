@@ -289,12 +289,24 @@ object OrbitCompanion {
      */
     suspend fun adoptGeneratedTitle(context: Context, chatId: String, title: String) {
         val appContext = context.applicationContext
-        val clean = title.replace(Regex("\\s+"), " ").trim().take(OrbitSettings.MAX_SIDE_CHAT_TITLE)
+        val clean = sideChatTitle(title)
         if (clean.isEmpty()) return
         val preferences = OrbitPreferences.getInstance(appContext)
         if (preferences.current().orbitForChat(chatId)?.sideChats?.none { it.chatId == chatId } != false) return
         preferences.renameSideChatIfTitled(chatId, appContext.getString(R.string.new_conversation), clean)
     }
+
+    /** The user took back the message [title] was made from: a chat still named so takes its next message's. */
+    suspend fun dropGeneratedTitle(context: Context, chatId: String, title: String) {
+        val appContext = context.applicationContext
+        val placeholder = appContext.getString(R.string.new_conversation)
+        OrbitPreferences.getInstance(appContext).renameSideChatIfTitled(chatId, sideChatTitle(title), placeholder)
+        if (com.ai.assistance.operit.data.repository.ChatHistoryManager.getInstance(appContext).getChatTitle(chatId) == title) {
+            core(appContext).getChatHistoryDelegate().updateChatTitleAndWait(chatId, placeholder)
+        }
+    }
+
+    private fun sideChatTitle(title: String) = title.replace(Regex("\\s+"), " ").trim().take(OrbitSettings.MAX_SIDE_CHAT_TITLE)
 
     /**
      * Deletes a side chat and its history. Tasks made there report to the main chat from now on,

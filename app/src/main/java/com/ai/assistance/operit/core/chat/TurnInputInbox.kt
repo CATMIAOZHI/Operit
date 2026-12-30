@@ -39,6 +39,8 @@ class TurnInputInbox {
     }
     fun hasPending(): Boolean = synchronized(lock) { pending.isNotEmpty() }
     fun hasPendingUserInput(): Boolean = synchronized(lock) { pending.any { it.agentPath == null } }
+    /** As [hasPendingUserInput], or some is on its way into the turn, its row maybe not saved yet. */
+    fun holdsUserInput(): Boolean = synchronized(lock) { (pending + delivering).any { it.agentPath == null } }
 
     /** StateFlow replays the current version, including input offered before subscription. */
     suspend fun awaitInput(userOnly: Boolean = false) {

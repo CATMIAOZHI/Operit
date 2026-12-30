@@ -107,7 +107,7 @@ internal object OrbitTalkSearch {
         if (trimmed.isEmpty()) return OrbitMatchStream(context, emptyList(), "0")
         val (condition, patterns) = buildSqlCondition(trimmed)
         val test = "sender IN ('user','ai')" +
-            " AND displayMode NOT IN ('HIDDEN_PLACEHOLDER','COLLABORATION_EVENT','COLLABORATION_TASK')" +
+            " AND displayMode NOT IN ('HIDDEN_PLACEHOLDER','RECALLED','COLLABORATION_EVENT','COLLABORATION_TASK')" +
             " AND $condition"
         OrbitSearchIndex.warm(context)
         val index = OrbitSearchIndex.filter(context, trimmed.replace(spaces, " "))

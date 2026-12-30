@@ -66,6 +66,9 @@ internal object OrbitMailQuotes {
     /** The mail behind the quote of [time] in a chat of [orbitId]; null when no mail was quoted then, or too long ago. */
     fun behind(context: Context, orbitId: String, time: Long): Quoted? = at(context, time)?.takeIf { it.orbitId == orbitId }
 
+    /** Whether the quote of [time] is of a mail. */
+    fun isQuote(context: Context, time: Long): Boolean = at(context, time) != null
+
     /** What stands before a mail's quote for Orbit: whose words these are, and how to read the mail. */
     fun guide(context: Context, time: Long): String =
         context.getString(R.string.orbit_mail_quote_guide, at(context, time)?.pack ?: "orbit_gmail/orbit_outlook/orbit_imap", time.toString())

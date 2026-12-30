@@ -60,6 +60,10 @@ fun BubbleStyleChatMessage(
     showAssistantHeader: Boolean = true,
     onEditSummary: ((ChatMessage) -> Unit)? = null,
 ) {
+    if (message.displayMode == com.ai.assistance.operit.data.model.ChatMessageDisplayMode.RECALLED) {
+        com.ai.assistance.operit.ui.features.chat.components.OrbitRecallLine(message, canEdit = false)
+        return
+    }
     when (if (message.displayMode.isCollaborationEvent) "ai" else message.sender) {
         "user" -> {
             com.ai.assistance.operit.ui.features.chat.components.OrbitReactedUserMessage(message.timestamp) {

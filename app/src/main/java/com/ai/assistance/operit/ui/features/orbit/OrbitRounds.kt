@@ -239,7 +239,8 @@ internal object OrbitRounds {
                     agents = calls.count { it.success && it.toolName.substringAfterLast(':') in SENDS_AGENT },
                 )
             }
-            message.sender == "user" && message.displayMode != ChatMessageDisplayMode.HIDDEN_PLACEHOLDER ->
+            message.sender == "user" && message.displayMode != ChatMessageDisplayMode.HIDDEN_PLACEHOLDER &&
+                message.displayMode != ChatMessageDisplayMode.RECALLED ->
                 Brief(asked = OrbitSubagents.oneLine(OrbitSubagents.payload(message.content)))
             else -> Brief()
         }
