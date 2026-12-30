@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.shape.CircleShape
@@ -79,6 +80,8 @@ import kotlinx.coroutines.launch
 
 private val BALL = 48.dp
 private val CROSS = 60.dp
+/** Left free around both. What fades is drawn as a picture as large as itself: a shadow, or the cross grown larger, that reached past it was cut off to a dark square. */
+private val AROUND = 24.dp
 
 /** Where the ball rests: at the [right] edge or the left one, [height] of the way down the page (0 to 1). */
 @Stable
@@ -206,16 +209,18 @@ internal fun OrbitMailBall(state: OrbitMailBallState, shown: Boolean, covered: B
     Box(Modifier.fillMaxSize().onSizeChanged { page = it }.then(if (covered) Modifier.clearAndSetSemantics { } else Modifier),
         contentAlignment = AbsoluteAlignment.TopLeft) {
         if (page == IntSize.Zero) return@Box
+        // Closed, they are gone before the ball is, which takes them all away.
+        val leave = fadeOut(tween(120))
         // Over the keyboard, as the cross is.
         AnimatedVisibility(dragging, Modifier.align(Alignment.BottomCenter).absoluteOffset { IntOffset(0, -keyboard.getBottom(this)) },
-            enter = fadeIn(tween(160)), exit = fadeOut(tween(160))) {
+            enter = fadeIn(tween(160)), exit = leave) {
             Box(Modifier.fillMaxWidth().height(220.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.32f)))))
         }
-        AnimatedVisibility(dragging, Modifier.absoluteOffset { (area().cross - Offset(CROSS.toPx() / 2, CROSS.toPx() / 2)).round() },
-            enter = fadeIn(tween(160)), exit = fadeOut(tween(160))) {
+        AnimatedVisibility(dragging, Modifier.absoluteOffset { (CROSS / 2 + AROUND).toPx().let { area().cross - Offset(it, it) }.round() },
+            enter = fadeIn(tween(160)), exit = leave) {
             Surface(shape = CircleShape, color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.inverseSurface,
                 contentColor = if (over) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.inverseOnSurface, shadowElevation = 4.dp,
-                modifier = Modifier.size(CROSS).graphicsLayer { scaleX = 1f + 0.25f * pull; scaleY = scaleX }.clearAndSetSemantics { }) {
+                modifier = Modifier.padding(AROUND).size(CROSS).graphicsLayer { scaleX = 1f + 0.25f * pull; scaleY = scaleX }.clearAndSetSemantics { }) {
                 Box(contentAlignment = Alignment.Center) { Icon(orbitIcon("x"), null, Modifier.size(26.dp)) }
             }
         }
@@ -223,7 +228,7 @@ internal fun OrbitMailBall(state: OrbitMailBallState, shown: Boolean, covered: B
         val closeLabel = stringResource(R.string.orbit_mail_ball_close)
         Surface(
             shape = CircleShape, color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier.absoluteOffset { place().round() }.size(BALL)
+            modifier = Modifier.absoluteOffset { (place() - Offset(AROUND.toPx(), AROUND.toPx())).round() }
                 .graphicsLayer {
                     // Smaller on the cross, which stays visible around it.
                     val scale = (0.4f + 0.6f * look.value) * (1f - 0.35f * pull)
@@ -231,6 +236,7 @@ internal fun OrbitMailBall(state: OrbitMailBallState, shown: Boolean, covered: B
                     scaleY = scale
                     alpha = look.value
                 }
+                .padding(AROUND).size(BALL)
                 .shadow(6.dp, CircleShape, clip = false)
                 .pointerInput(density) {
                     detectDragGestures(
