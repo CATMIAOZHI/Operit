@@ -2802,12 +2802,7 @@
     <string name="no_memory_folder">Ainda não há pasta de memória\nPor favor, crie primeiro uma pasta no gerenciamento de memória</string>
     <string name="confirm_with_count">OK (%1$d)</string>
     <string name="uncategorized">Sem categoria</string>
-    <string name="link_preview">Visualização do link</string>
-    <string name="link_address">Endereço do link:</string>
     <string name="no_app_found">Nenhum aplicativo encontrado para abrir este link</string>
-    <string name="open_link_failed">Falha ao abrir o link: %1$s</string>
-    <string name="visit">acesso</string>
-    <string name="confirm_link_safety">Por favor, confirme se o link é seguro antes de acessar</string>
     <string name="exporting">Exportador</string>
     <string name="token_limit_warning">Aviso de token acima do limite</string>
     <string name="token_limit_warning_message">A mensagem excedeu o limite de token. Continuar a enviar pode fazer com que o contexto se perca ou que a IA não consiga entendê-lo. Continuar?</string>

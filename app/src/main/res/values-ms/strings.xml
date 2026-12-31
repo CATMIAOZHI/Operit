@@ -2919,12 +2919,7 @@
     <string name="no_memory_folder">Tiada folder ingatan buat masa ini\nSila buat folder dahulu dalam pengurusan ingatan</string>
     <string name="confirm_with_count">Sahkan (%1$d)</string>
     <string name="uncategorized">Tidak dikategorikan</string>
-    <string name="link_preview">Pratonton pautan</string>
-    <string name="link_address">Alamat pautan:</string>
     <string name="no_app_found">Tiada aplikasi ditemui untuk membuka pautan ini</string>
-    <string name="open_link_failed">Gagal membuka pautan: %1$s</string>
-    <string name="visit">Lawati</string>
-    <string name="confirm_link_safety">Sila sahkan keselamatan pautan sebelum melawat</string>
     <string name="exporting">Sedang mengeksport</string>
 
     <string name="voice_interaction_service_name">Pembantu AI Operit</string>

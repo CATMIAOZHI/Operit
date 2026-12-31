@@ -284,7 +284,7 @@ internal fun OrbitQuoteSheet(orbit: OrbitProfile, chatId: String, quoted: OrbitQ
                 }
             }
         }
-        link?.let { LinkDialog(it, emptyMap()) { link = null } }
+        link?.let { OrbitLinkDialog(it, onDismiss = { link = null }) }
     }
 }
 

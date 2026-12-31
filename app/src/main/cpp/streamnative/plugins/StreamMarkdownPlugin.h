@@ -97,6 +97,9 @@ public:
 private:
     PluginState state_;
     int phase_;
+    char16_t lastChar_;
+    bool inPicture_;
+    int openParens_;
 };
 
 class StreamMarkdownBlockQuotePlugin final : public StreamPlugin {

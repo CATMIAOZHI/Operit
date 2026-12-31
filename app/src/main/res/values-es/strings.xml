@@ -2914,9 +2914,6 @@
     <string name="message_limit_reached_message">El número actual de mensajes ha alcanzado el límite de %1$d.\nPara mantener la calidad y el rendimiento de la conversación, borra el historial y continúa.</string>
     <string name="go_clear">Ir a borrar</string>
 
-    <string name="open_link_failed">Error al abrir el enlace: %1$s</string>
-    <string name="visit">Visitar</string>
-    <string name="confirm_link_safety">Confirme que el enlace es seguro antes de visitarlo</string>
     <string name="exporting">Exportando</string>
     <string name="token_limit_warning">Advertencia de límite de tokens</string>
     <string name="token_limit_warning_message">El mensaje ha superado el límite de tokens. Continuar podría causar pérdida de contexto o que la IA no entienda. ¿Desea continuar?</string>
@@ -3100,8 +3097,6 @@
     <string name="no_memory_folder">No hay carpetas de memoria\nCree una carpeta primero en la gestión de memoria.</string>
     <string name="confirm_with_count">Confirmar (%1$d)</string>
     <string name="uncategorized">Sin categoría</string>
-    <string name="link_preview">Vista previa del enlace</string>
-    <string name="link_address">Dirección del enlace:</string>
     <string name="no_app_found">No se encontró ninguna aplicación para abrir este enlace.</string>
 
     <string name="please_select_chats_first">Selecciona primero los chats.</string>

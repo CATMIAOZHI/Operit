@@ -109,9 +109,7 @@
     <string name="orbit_mail_file_saved">附件已保存</string>
     <string name="orbit_mail_copy">复制</string>
     <string name="orbit_mail_copied">已复制</string>
-    <string name="orbit_mail_link_title">打开这个网站？</string>
     <string name="orbit_mail_link_masked">小心：邮件里写的是 %1$s，点开的却是 %2$s。</string>
-    <string name="orbit_mail_link_open">打开</string>
     <string name="orbit_mail_link_call">拨打这个号码？</string>
     <string name="orbit_mail_link_dial">去拨号</string>
     <string name="orbit_mail_reply">回复</string>

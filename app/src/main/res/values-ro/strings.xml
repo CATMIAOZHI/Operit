@@ -3429,12 +3429,7 @@
     <string name="no_memory_folder">Nu există încă un dosar „Memorie”\nVă rugăm să creați mai întâi un dosar în secțiunea „Gestionarea memoriei”</string>
     <string name="confirm_with_count">Confirmare (%1$d)</string>
     <string name="uncategorized">Neclasificat</string>
-    <string name="link_preview">Previzualizare link</string>
-    <string name="link_address">Adresa linkului:</string>
     <string name="no_app_found">Nu s-a găsit nicio aplicație care să poată deschide acest link</string>
-    <string name="open_link_failed">Nu s-a putut deschide linkul: %1$s</string>
-    <string name="visit">Acces</string>
-    <string name="confirm_link_safety">Vă rugăm să vă asigurați că linkul este sigur înainte de a-l accesa</string>
 
     <string name="exporting">Se exportă</string>
     <string name="token_limit_warning">Token Avertisment privind depășirea limitelor</string>

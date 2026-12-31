@@ -2980,12 +2980,7 @@
     <string name="no_memory_folder">사용 가능한 메모리 폴더가 없습니다\n먼저 메모리 관리에서 폴더를 생성하세요</string>
     <string name="confirm_with_count">확인(%1$d)</string>
     <string name="uncategorized">분류되지 않음</string>
-    <string name="link_preview">링크 미리보기</string>
-    <string name="link_address">링크 주소:</string>
     <string name="no_app_found">이 링크를 열 수 있는 앱을 찾을 수 없습니다.</string>
-    <string name="open_link_failed">링크 열기 실패: %1$s</string>
-    <string name="visit">방문</string>
-    <string name="confirm_link_safety">방문하기 전에 링크가 안전한지 확인하세요.</string>
     <string name="exporting">내보내는 중</string>
     <string name="token_limit_warning">토큰 제한 경고</string>
     <string name="token_limit_warning_message">메시지가 토큰 제한을 초과했습니다. 계속 보내면 컨텍스트가 손실되거나 AI가 내용을 이해하지 못할 수 있습니다. 계속하시겠습니까?</string>

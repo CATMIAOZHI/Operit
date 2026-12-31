@@ -2888,12 +2888,7 @@
     <string name="no_memory_folder">Belum ada folder memori\nSilakan buat folder terlebih dahulu di Manajemen Memori</string>
     <string name="confirm_with_count">Konfirmasi (%1$d)</string>
     <string name="uncategorized">Belum Dikategorikan</string>
-    <string name="link_preview">Pratinjau Tautan</string>
-    <string name="link_address">Alamat tautan:</string>
     <string name="no_app_found">Tidak ditemukan aplikasi yang dapat membuka tautan ini</string>
-    <string name="open_link_failed">Gagal membuka tautan: %1$s</string>
-    <string name="visit">Kunjungi</string>
-    <string name="confirm_link_safety">Harap konfirmasi keamanan tautan sebelum mengunjungi</string>
     <string name="exporting">Sedang Mengekspor</string>
     <string name="token_limit_warning">Peringatan Batas Token</string>
     <string name="token_limit_warning_message">Pesan telah melebihi batas Token, melanjutkan pengiriman dapat menyebabkan kehilangan konteks atau AI tidak dapat memahami. Lanjutkan?</string>

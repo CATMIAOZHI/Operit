@@ -212,7 +212,6 @@ internal object OrbitTextPreview {
         // Links ask before leaving for the browser, as in the feed.
         var pendingLink by remember { mutableStateOf<String?>(null) }
         var confirmDelete by remember { mutableStateOf(false) }
-        val systemUriHandler = LocalUriHandler.current
         val askingUriHandler = remember {
             object : UriHandler {
                 override fun openUri(uri: String) { pendingLink = uri }
@@ -317,18 +316,7 @@ internal object OrbitTextPreview {
                 LoadNearEnd(if (markdown && !showSource) formattedList else sourceList, current, loadMore)
             }
             }
-            pendingLink?.let { link ->
-                OrbitConfirmDialog(
-                    title = stringResource(R.string.orbit_link_confirm_title),
-                    message = stringResource(R.string.orbit_link_confirm_message, link),
-                    confirmLabel = stringResource(R.string.orbit_link_confirm_open),
-                    onConfirm = {
-                        pendingLink = null
-                        runCatching { systemUriHandler.openUri(link) }
-                    },
-                    onDismiss = { pendingLink = null },
-                )
-            }
+            pendingLink?.let { link -> OrbitLinkDialog(link, onDismiss = { pendingLink = null }) }
             if (confirmDelete && onDelete != null) {
                 OrbitConfirmDialog(
                     title = stringResource(R.string.orbit_file_delete_title),
