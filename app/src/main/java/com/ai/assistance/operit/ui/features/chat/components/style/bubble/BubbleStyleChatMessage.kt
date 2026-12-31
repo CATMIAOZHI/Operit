@@ -60,6 +60,10 @@ fun BubbleStyleChatMessage(
     showAssistantHeader: Boolean = true,
     onEditSummary: ((ChatMessage) -> Unit)? = null,
 ) {
+    if (message.displayMode == com.ai.assistance.operit.data.model.ChatMessageDisplayMode.RECALLED) {
+        com.ai.assistance.operit.ui.features.chat.components.OrbitRecallLine(message, canEdit = false)
+        return
+    }
     when (if (message.displayMode.isCollaborationEvent) "ai" else message.sender) {
         "user" -> {
             com.ai.assistance.operit.ui.features.chat.components.OrbitReactedUserMessage(message.timestamp) {
@@ -96,9 +100,12 @@ fun BubbleStyleChatMessage(
                     )
                 else null
             }
-            val bubble: @Composable (ChatMessage, ChatMessageHeightMemory?) -> Unit = { shown, memory ->
+            val bubble: @Composable (
+                ChatMessage, ChatMessageHeightMemory?, com.ai.assistance.operit.ui.features.chat.components.OrbitPieceQuote?,
+            ) -> Unit = { shown, memory, quote ->
             BubbleAiMessageComposable(
                 message = shown,
+                quote = quote,
                 showHeader = showAssistantHeader && !message.displayMode.isCollaborationEvent,
                 inlineContent = if (message.displayMode.isCollaborationEvent) {
                     { com.ai.assistance.operit.ui.features.chat.components.CollaborationMessageCard(message, horizontalPadding = 0.dp) }
@@ -124,7 +131,7 @@ fun BubbleStyleChatMessage(
             }
             if (pieces == null) {
                 com.ai.assistance.operit.ui.features.chat.components.OrbitReactedAiMessage(message.timestamp) {
-                    bubble(message, heightMemory)
+                    bubble(message, heightMemory, null)
                 }
             } else {
                     // Always the same stack, even for one bubble: a reply that grows a second bubble
@@ -151,7 +158,7 @@ fun BubbleStyleChatMessage(
                             }
                             key(i) {
                                 com.ai.assistance.operit.ui.features.chat.components.OrbitPieceFrame(piece, i) {
-                                    bubble(message.copy(content = piece.content), null)
+                                    bubble(message.copy(content = piece.content), null, piece.quote)
                                 }
                             }
                         }

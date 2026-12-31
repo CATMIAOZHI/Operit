@@ -344,11 +344,39 @@ internal fun resolveNestedInlineChildren(node: MarkdownNodeStable): List<Markdow
     return parsedChildren
 }
 
+/** How many links of one text that lack their ")" have the rest of their line read again; after more it stays plain. */
+private const val MAX_OPEN_LINKS = 8
+
+/** A link whose own ")" was left out took the rest of its line: the link alone, then that rest as it reads. */
+private fun List<MarkdownNodeStable>.splitOpenLinks(): List<MarkdownNodeStable> {
+    if (none { it.type == MarkdownProcessorType.LINK && splitOpenLink(it.content) != null }) return this
+    val out = ArrayList<MarkdownNodeStable>(size)
+    val todo = ArrayDeque(this)
+    var reads = 0
+    while (todo.isNotEmpty()) {
+        val node = todo.removeFirst()
+        val parts = if (node.type == MarkdownProcessorType.LINK) splitOpenLink(node.content) else null
+        if (parts == null) {
+            out += node
+            continue
+        }
+        val (link, rest) = parts
+        out += node.copy(content = link)
+        if (rest.isEmpty()) continue
+        // Not cached: while the line is written, every tick has another rest.
+        if (reads++ < MAX_OPEN_LINKS) NativeMarkdownSplitter.parseInlineToStableNodes(rest).asReversed().forEach(todo::addFirst)
+        else out += MarkdownNodeStable(MarkdownProcessorType.PLAIN_TEXT, rest, emptyList())
+    }
+    return out
+}
+
 /**
  * Joins neighbouring plain-text nodes. The streaming parser may cut a run of text where a
  * link attempt failed (`[已完成]{…}`), which would otherwise split an inline badge in two.
  */
-internal fun List<MarkdownNodeStable>.coalescePlainText(): List<MarkdownNodeStable> {
+internal fun List<MarkdownNodeStable>.coalescePlainText(): List<MarkdownNodeStable> = splitOpenLinks().joinPlainText()
+
+private fun List<MarkdownNodeStable>.joinPlainText(): List<MarkdownNodeStable> {
     if (count { it.type == MarkdownProcessorType.PLAIN_TEXT } < 2) return this
     val out = ArrayList<MarkdownNodeStable>(size)
     // A run of plain text is joined once, when it ends, so a long run is copied once.
@@ -437,7 +465,7 @@ private fun appendInlineNode(
             }
             val end = builder.length
             if (start < end) {
-                builder.setSpan(URLSpan(linkUrl), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                if (linkUrl.isNotBlank()) builder.setSpan(URLSpan(linkUrl), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 builder.setSpan(UnderlineSpan(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 builder.setSpan(
                     ForegroundColorSpan(primaryColor.toArgb()),
@@ -590,12 +618,27 @@ internal fun buildMarkdownInlineSpannableFromChildren(
     density: Density? = null,
     fontSize: TextUnit? = null,
     iconStyle: TonedIconStyle = TonedIconStyle.Plain,
+    looks: FileLooks? = null,
 ): SpannableStringBuilder {
     val builder = SpannableStringBuilder()
     children.coalescePlainText().forEach { child ->
         appendInlineNode(builder, child, textColor, primaryColor, density, fontSize, iconStyle = iconStyle)
     }
+    if (looks != null) builder.linkPlainAddresses(looks, primaryColor)
     return builder
+}
+
+/** Web addresses and paths written as plain words or inline code become links too, where links can be opened. */
+private fun SpannableStringBuilder.linkPlainAddresses(looks: FileLooks, primaryColor: Color) {
+    if ('/' !in this) return
+    val codes = getSpans(0, length, InlineCodeMarkerSpan::class.java)
+        .map { getSpanStart(it) until getSpanEnd(it) }.sortedBy { it.first }
+    for (found in PlainAddresses.find(toString(), codes, looks)) {
+        // The words of a link keep the address the link gives, whatever address they look like.
+        if (getSpans(found.start, found.end, URLSpan::class.java).isNotEmpty()) continue
+        listOf(URLSpan(found.address), UnderlineSpan(), ForegroundColorSpan(primaryColor.toArgb()))
+            .forEach { setSpan(it, found.start, found.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+    }
 }
 
 internal fun buildMarkdownInlineSpannableFromText(
@@ -605,6 +648,7 @@ internal fun buildMarkdownInlineSpannableFromText(
     density: Density? = null,
     fontSize: TextUnit? = null,
     iconStyle: TonedIconStyle = TonedIconStyle.Plain,
+    looks: FileLooks? = null,
 ): SpannableStringBuilder {
     if (text.isEmpty()) return SpannableStringBuilder()
 
@@ -620,5 +664,6 @@ internal fun buildMarkdownInlineSpannableFromText(
         density = density,
         fontSize = fontSize,
         iconStyle = iconStyle,
+        looks = looks,
     )
 }

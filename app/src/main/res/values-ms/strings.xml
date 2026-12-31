@@ -740,11 +740,8 @@
     <string name="update_via_browser_desc">Lompat ke muat turun pelayar (sama seperti proses asal)</string>
     <string name="update_in_app">Kemas kini dalam aplikasi</string>
     <string name="update_in_app_desc">Muat turun APK dalam aplikasi, pasang secara automatik selepas selesai</string>
-    <string name="full_update">Kemas kini penuh</string>
     <string name="full_update_preparing">Bersedia untuk kemas kini ke %1$s, sedang memuat turun pakej pemasangan</string>
     <string name="full_update_downloading">Sedang memuat turun pakej pemasangan</string>
-    <string name="full_update_ready_to_install">Bersedia untuk memasang</string>
-    <string name="full_update_failed">Kemas kini penuh gagal: %1$s</string>
     <string name="auto_select">Pilih automatik</string>
     <string name="mirror_download">Muat turun cermin %1$s</string>
     <string name="china_mirror">Cermin pecutan domestik</string>
@@ -858,17 +855,14 @@
     <string name="prepare_patch_update">Menyediakan kemas kini tambahan...</string>
     <string name="patch_update_failed">Kemas kini tambahan gagal: %1$s</string>
     <string name="patch_update_success">Kemas kini tambahan telah siap disediakan</string>
-    <string name="patch_update_failed_simple">Kemas kini tambahan gagal</string>
     <string name="patch_update_prepare_downloading">Bersedia untuk kemas kini ke %1$s, sedang memuat turun tambahan</string>
     <string name="patch_update_prepare_testing_mirrors">Bersedia untuk kemas kini ke %1$s, sedang menguji kelajuan cermin</string>
     <string name="patch_update_testing_mirrors">Sedang menguji kelajuan cermin</string>
     <string name="patch_update_selected_mirror">Cermin dipilih: %1$s</string>
     <string name="patch_update_mirror_progress">Kemajuan ujian kelajuan: %1$d/%2$d</string>
-    <string name="patch_update_selected_short">Dipilih: %1$s</string>
     <string name="patch_update_mirror_available">Tersedia</string>
     <string name="patch_update_mirror_unavailable">Tidak tersedia</string>
     <string name="patch_update_mirror_test_failed">Ujian kelajuan gagal</string>
-    <string name="patch_update_launching_installer">Sedang melancarkan pemasangan...</string>
     <string name="patch_update_stage_selecting_mirror">Sedang memilih cermin</string>
     <string name="patch_update_stage_downloading_meta">Sedang memuat turun maklumat meta tambahan</string>
     <string name="patch_update_stage_resolving_chain">Sedang menyelesaikan rangkaian tambahan</string>
@@ -2925,12 +2919,7 @@
     <string name="no_memory_folder">Tiada folder ingatan buat masa ini\nSila buat folder dahulu dalam pengurusan ingatan</string>
     <string name="confirm_with_count">Sahkan (%1$d)</string>
     <string name="uncategorized">Tidak dikategorikan</string>
-    <string name="link_preview">Pratonton pautan</string>
-    <string name="link_address">Alamat pautan:</string>
     <string name="no_app_found">Tiada aplikasi ditemui untuk membuka pautan ini</string>
-    <string name="open_link_failed">Gagal membuka pautan: %1$s</string>
-    <string name="visit">Lawati</string>
-    <string name="confirm_link_safety">Sila sahkan keselamatan pautan sebelum melawat</string>
     <string name="exporting">Sedang mengeksport</string>
 
     <string name="voice_interaction_service_name">Pembantu AI Operit</string>

@@ -564,7 +564,7 @@ fun ChatArea(
             val live = if (orbitLook && stored.timestamp == LocalOrbitWritingTimestamp.current)
                 LocalOrbitLiveSpeech.current?.value?.takeIf { it.first == stored.timestamp } else null
             val renderedMessage = remember(stored, live) {
-                if (live == null) stored else stored.copy(content = live.second)
+                if (live == null) stored else stored.copy(content = OrbitSpeech.underQuote(stored.orbitQuote, live.second))
             }
             // Once per reply: above its first slice, and above the header when the process fold
             // splits it into a header row and body rows.
@@ -950,6 +950,11 @@ private fun MessageItem(
     bubbleAiContentPaddingLeft: Float = 12f,
     bubbleAiContentPaddingRight: Float = 12f,
 ) {
+    // A message taken back is a line for reading only; the developer view shows its row like any other.
+    if (message.displayMode == ChatMessageDisplayMode.RECALLED && !LocalShowHiddenChatRows.current) {
+        OrbitRecallLine(message, canEdit = !isMultiSelectMode)
+        return
+    }
     val developer = LocalOrbitDeveloperActions.current?.takeIf {
         (message.sender == "user" || message.sender == "ai") && !message.isOrbitBackgroundCard && !message.isVariantPreview
     }
@@ -982,7 +987,8 @@ private fun MessageItem(
     // There, what the app sent (a background task's prompt, a notice the chat hides) shows as the app's,
     // not as typed by the user.
     val sentByApp = showHiddenRows && message.sender == "user" &&
-        (message.displayMode == ChatMessageDisplayMode.TOOL_DELIVERED || isHiddenUserMessage)
+        (message.displayMode == ChatMessageDisplayMode.TOOL_DELIVERED || message.displayMode == ChatMessageDisplayMode.RECALLED ||
+            isHiddenUserMessage)
     val quietOrbitReply = showHiddenRows && message.sender == "ai" && message.contentStream == null &&
         !message.displayMode.isCollaborationEvent && !LocalTranscriptCardEnds.current.preparing &&
         com.ai.assistance.operit.ui.common.markdown.LocalTranscriptMarkdownSlice.current?.first != false &&
@@ -1228,7 +1234,12 @@ private fun MessageItem(
         } else null
     val messageGestures: OrbitMessageGestures? =
         if (!orbitLook) {
-            null
+            // A developer's view: a quote takes taps itself, so holding it has to reach the menu from there.
+            if (message.sender != "user" || LocalOrbitQuoteOpener.current == null) null
+            else {
+                val latestMessageMenu = androidx.compose.runtime.rememberUpdatedState(openMessageMenu)
+                remember { OrbitMessageGestures(null) { latestMessageMenu.value() } }
+            }
         } else if (message.sender == "ai" && !cardHasMenu) {
             remember { OrbitMessageGestures(null, null) }
         } else {
@@ -1324,12 +1335,15 @@ private fun MessageItem(
         // While picking, a message that did not go out hides its resend mark (no tap reaches it
         // then): the pick mark has that empty side to itself. The bubble keeps its place on the right.
         val unsentMessages = LocalOrbitUnsentMessages.current
+        val quoteOpener = LocalOrbitQuoteOpener.current
         androidx.compose.runtime.CompositionLocalProvider(
             LocalOrbitMessageGestures provides messageGestures,
             LocalOrbitPieceActions provides pieceActions,
             LocalOrbitPiecePick provides piecePick,
             com.ai.assistance.operit.ui.common.markdown.LocalVoiceMenu provides voiceHost,
             LocalOrbitUnsentMessages provides unsentMessages.takeUnless { isMultiSelectMode && orbitMessageHost != null },
+            // While picking, a tap on a quote picks its message like any other.
+            LocalOrbitQuoteOpener provides quoteOpener.takeUnless { isMultiSelectMode },
         ) {
         OrbitSwipeToReply(
             enabled = orbitLook && isActionable && !isHiddenUserMessage && !isMultiSelectMode &&
@@ -1819,6 +1833,23 @@ private fun MessageItem(
                         },
                         leadingIcon = {
                             Icon(Icons.Default.CheckCircle, null, Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        },
+                        modifier = Modifier.heightIn(min = 44.dp),
+                    )
+                }
+                // Offered for two minutes, as in a messenger.
+                LocalOrbitRecall.current?.takeIf {
+                    com.ai.assistance.operit.features.orbit.OrbitRecall.canRecall(message, System.currentTimeMillis())
+                }?.let { actions ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.orbit_recall), style = MaterialTheme.typography.bodyMedium) },
+                        onClick = {
+                            showContextMenu = false
+                            actions.recall(message)
+                        },
+                        leadingIcon = {
+                            Icon(com.ai.assistance.operit.ui.features.orbit.orbitIcon("undo-2"), null, Modifier.size(20.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         },
                         modifier = Modifier.heightIn(min = 44.dp),
@@ -2559,7 +2590,7 @@ private fun quickLikeOrbit(
     }
 }
 
-private fun buildOrbitReplyTarget(
+internal fun buildOrbitReplyTarget(
     context: Context,
     message: ChatMessage,
     orbitLook: Boolean,

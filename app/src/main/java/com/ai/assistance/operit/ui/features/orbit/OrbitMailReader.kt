@@ -1,11 +1,6 @@
 package com.ai.assistance.operit.ui.features.orbit
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
 import android.net.MailTo
-import android.net.Uri
 import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -280,7 +275,7 @@ internal fun rememberMailScroll(): ScrollState {
 
 /** Subject, sender and time; a tap on the sender shows every address in full. */
 @Composable
-private fun MailHead(mail: OrbitMailContent?, item: OrbitMailItem?, box: OrbitPostbox) {
+internal fun MailHead(mail: OrbitMailContent?, item: OrbitMailItem?, box: OrbitPostbox) {
     val context = LocalContext.current
     val subject = mail?.subject ?: item?.subject ?: ""
     val from = mail?.from ?: item?.from ?: ""
@@ -394,58 +389,23 @@ private fun MailContent(orbit: OrbitProfile, box: OrbitPostbox, mail: OrbitMailC
     link?.let { url -> LinkDialog(url, shown?.masked.orEmpty()) { link = null } }
 }
 
-/** A tapped link says where it leads; a mail's words can claim another site. */
+/** [OrbitLinkDialog] for a mail, whose words can claim another site; only websites and phone numbers open from one. */
 @Composable
 private fun LinkDialog(url: String, masked: Map<String, String>, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val opener = LocalUriHandler.current
-    val phone = url.startsWith("tel:", true)
-    val site = if (phone) Uri.decode(url.substring(4)) else OrbitMailHtml.hostOf(url)
-    if (site == null) {
+    if (!url.startsWith("tel:", true) && OrbitMailHtml.hostOf(url) == null) {
         LaunchedEffect(url) { onDismiss() }
         return
     }
     // The web view writes an address its own way; both are compared as addresses.
     val claims = remember(url, masked) { masked.entries.firstOrNull { it.key == url || (it.key.toHttpUrlOrNull() ?: 0) == url.toHttpUrlOrNull() }?.value }
-    OrbitDialog(
-        onDismissRequest = onDismiss,
-        title = stringResource(if (phone) R.string.orbit_mail_link_call else R.string.orbit_mail_link_title),
-        text = {
-            if (claims != null) {
-                Text(stringResource(R.string.orbit_mail_link_masked, claims, site), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Medium)
-                Spacer(Modifier.height(10.dp))
-            }
-            Text(site, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-            if (!phone) {
-                Spacer(Modifier.height(4.dp))
-                Text(url.take(600), style = MaterialTheme.typography.bodySmall, maxLines = 6, overflow = TextOverflow.Ellipsis)
-            }
-        },
-        confirmButton = {
-            OrbitDialogAction(onClick = {
-                onDismiss()
-                val opened = runCatching { if (phone) context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse(url))) else opener.openUri(url) }.isSuccess
-                if (!opened) Toast.makeText(context, R.string.orbit_file_no_app, Toast.LENGTH_SHORT).show()
-            }, destructive = claims != null) { Text(stringResource(if (phone) R.string.orbit_mail_link_dial else R.string.orbit_mail_link_open)) }
-        },
-        dismissButton = {
-            OrbitDialogAction(onClick = { onDismiss(); copyMailText(context, if (phone) site else url) }, secondary = true) { Text(stringResource(R.string.orbit_mail_copy)) }
-            OrbitDialogAction(onClick = onDismiss, secondary = true) { Text(stringResource(R.string.cancel)) }
-        },
-    )
-}
-
-private fun copyMailText(context: Context, text: String) {
-    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("", text))
-    // Android 13 says it itself.
-    if (android.os.Build.VERSION.SDK_INT < 33) Toast.makeText(context, R.string.orbit_mail_copied, Toast.LENGTH_SHORT).show()
+    OrbitLinkDialog(url, onDismiss, claims)
 }
 
 private val WEB_ADDRESS = Regex("https?://[^\\s<>\"'，。；！？（）【】《》「」、]+", RegexOption.IGNORE_CASE)
 
 /** A mail without a page of its own, or one whose page cannot be drawn: its words, with web addresses to tap. */
 @Composable
-private fun MailText(text: String, onLink: (String) -> Unit) {
+internal fun MailText(text: String, onLink: (String) -> Unit) {
     var upTo by rememberSaveable { mutableIntStateOf(TEXT_STEP) }
     val colors = MaterialTheme.colorScheme
     val handler = remember(onLink) { object : UriHandler { override fun openUri(uri: String) = onLink(uri) } }
@@ -455,14 +415,26 @@ private fun MailText(text: String, onLink: (String) -> Unit) {
         SelectionContainer {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
                 if (text.isBlank()) Text(stringResource(R.string.orbit_mail_no_text), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                else pieces.forEach { piece ->
-                    Text(remember(piece, colors.primary, colors.onSurfaceVariant) { mailText(piece, colors.primary, colors.onSurfaceVariant) },
-                        style = MaterialTheme.typography.bodyLarge)
-                }
+                else pieces.forEach { MailPieceText(it) }
             }
         }
     }
     if (text.length > upTo) TextButton(onClick = { upTo += 2 * TEXT_STEP }, Modifier.padding(horizontal = 12.dp)) { Text(stringResource(R.string.orbit_mail_read_on)) }
+}
+
+@Composable
+private fun MailPieceText(piece: String) {
+    val colors = MaterialTheme.colorScheme
+    Text(remember(piece, colors.primary, colors.onSurfaceVariant) { mailText(piece, colors.primary, colors.onSurfaceVariant) }, style = MaterialTheme.typography.bodyLarge)
+}
+
+/** One of the [mailPieces] of a mail, for a list that lays them out as they show. */
+@Composable
+internal fun MailPiece(piece: String, onLink: (String) -> Unit) {
+    val handler = remember { object : UriHandler { override fun openUri(uri: String) = onLink(uri) } }
+    CompositionLocalProvider(LocalUriHandler provides handler) {
+        SelectionContainer(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) { MailPieceText(piece) }
+    }
 }
 
 internal fun mailPieces(text: String, size: Int = 3_000): List<String> {
@@ -625,7 +597,7 @@ private fun Assist(store: OrbitMailStore, mail: OrbitMailContent, onAsk: (Boolea
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row {
                         TextButton(onClick = { run(what, anew = true) }) { Text(stringResource(R.string.orbit_mail_ai_again)) }
-                        TextButton(onClick = { copyMailText(context, said) }) { Text(stringResource(R.string.orbit_mail_copy)) }
+                        TextButton(onClick = { copyOrbitText(context, said) }) { Text(stringResource(R.string.orbit_mail_copy)) }
                     }
                 }
                 // It failed, or the page went away before the answer came. A model costs money: only the user asks it again.

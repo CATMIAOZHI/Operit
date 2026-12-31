@@ -2695,6 +2695,9 @@ class ChatHistoryManager private constructor(private val context: Context) {
     internal suspend fun editTailMark(chatId: String, timestamp: Long): ChatContentDao.TailMark =
         chatContentDao.getTailMark(chatId, timestamp)
 
+    /** Whether anything from [from] on still asks for an answer: the user's words, or a turn the app began. */
+    internal suspend fun asksFrom(chatId: String, from: Long): Boolean = chatContentDao.asksFrom(chatId, from)
+
     // 添加单条消息，并返回最终持久化的消息
     suspend fun addMessage(chatId: String, message: ChatMessage): ChatMessage {
         chatMutex(chatId).withLock {
@@ -2916,6 +2919,24 @@ class ChatHistoryManager private constructor(private val context: Context) {
         }
     }
 
+    /** What came of taking back a message. */
+    enum class Recall {
+        DONE,
+        /** Sent more than two minutes ago. */
+        TOO_LATE,
+        /** Not stored any more, or not the user's own words. */
+        GONE,
+    }
+
+    /** See [AppDatabase.recallUserMessage]. */
+    internal suspend fun recallUserMessage(chatId: String, timestamp: Long, note: String): Recall = chatMutex(chatId).withLock {
+        database.recallUserMessage(chatId, timestamp, note, System::currentTimeMillis)
+    }
+
+    /** See [AppDatabase.clearAfterRecall]. */
+    internal suspend fun clearAfterRecall(chatId: String, timestamp: Long, replyFrom: Long?): Boolean =
+        chatMutex(chatId).withLock { database.clearAfterRecall(chatId, timestamp, replyFrom) }
+
     /**
      * Writes [message] inside a running transaction; false when it is not stored and may not be
      * added. [slot] is the stored place when already read; [touchChat] false leaves marking the
@@ -2923,18 +2944,23 @@ class ChatHistoryManager private constructor(private val context: Context) {
      */
     private suspend fun writeMessage(
         chatId: String,
-        message: ChatMessage,
+        given: ChatMessage,
         clearTodosAfterUpdate: Boolean,
         insertIfMissing: Boolean,
         slot: ChatContentDao.MessageSlot? = null,
         touchChat: Boolean = true,
     ): Boolean {
+        // Nor does a running turn bring back the words of a recalled message that it quotes.
+        val message = com.ai.assistance.operit.features.orbit.OrbitRecall.withoutQuotes(context, chatId, given.content)
+            .let { if (it == given.content) given else given.copy(content = it) }
         // Only the stored row's place and whether it was empty are needed; a reply being
         // written is saved about once a second, and reading back its whole text each
         // time grew with the reply.
         val existingMessage = slot ?: chatContentDao.getMessageSlotByTimestamp(chatId, message.timestamp)
 
         if (existingMessage == null && !insertIfMissing) return false
+        // A turn still holds the message as it was sent, and saves it again with its counts.
+        if (existingMessage?.recalled == true && message.displayMode != ChatMessageDisplayMode.RECALLED) return true
         if (existingMessage != null) {
             if (message.selectedVariantIndex > 0) {
                 val existingVariant =
@@ -4403,6 +4429,12 @@ class ChatHistoryManager private constructor(private val context: Context) {
             }.sortedBy { it.timestamp }
         }
 
+    /** The message of [chatId] stored as row [messageId], the number a search of the history gives; null when it has none. */
+    suspend fun loadChatMessageByRow(chatId: String, messageId: Long): ChatMessage? =
+        withContext(Dispatchers.IO) {
+            hydrateMessages(chatId, chatContentDao.getMessagesByIds(listOf(messageId)).filter { it.chatId == chatId }).firstOrNull()
+        }
+
     /**
      * Hands a chat to [onPage] oldest first, [pageSize] messages at a time, so a caller that has to
      * look at every message never holds the whole chat. The pages are read in one transaction, so
@@ -4919,4 +4951,79 @@ data class ChatImportResult(
 ) {
     val total: Int
         get() = new + updated
+}
+
+/**
+ * Takes back the user's message at [timestamp]: the row stays where it is with [note] for its text,
+ * and the summaries that read it go. What it said is only in memory from then on (see OrbitRecall).
+ */
+internal suspend fun AppDatabase.recallUserMessage(
+    chatId: String, timestamp: Long, note: String, now: () -> Long,
+): ChatHistoryManager.Recall {
+    val recall = com.ai.assistance.operit.features.orbit.OrbitRecall
+    var result = ChatHistoryManager.Recall.GONE
+    var kept = false
+    var done = false
+    try {
+        chatContentDao().inTransaction {
+            // Imported rows can share a millisecond; a time then does not say which one is meant.
+            val stored = chatContentDao().getMessageByTimestamp(chatId, timestamp)
+                ?.takeIf { chatContentDao().getMessageRolesAt(chatId, timestamp).size == 1 }
+                ?: return@inTransaction
+            val message = stored.toChatMessage()
+            if (message.sender != "user" || message.displayMode != ChatMessageDisplayMode.NORMAL) return@inTransaction
+            if (!recall.canRecall(message, now())) {
+                result = ChatHistoryManager.Recall.TOO_LATE
+                return@inTransaction
+            }
+            // Before it is gone from the chat, so a turn reading the chat now finds it there.
+            recall.keep(chatId, message)
+            kept = true
+            messageVariantDao().deleteVariantsForMessage(chatId, timestamp)
+            messageDao().updateMessage(stored.copy(
+                content = note, displayMode = ChatMessageDisplayMode.RECALLED.name, selectedVariantIndex = 0, isFavorite = false,
+            ))
+            for (at in chatContentDao().quotersOf(chatId, timestamp)) {
+                val quoter = chatContentDao().getMessageByTimestamp(chatId, at) ?: continue
+                messageDao().updateMessage(quoter.copy(content = recall.withoutQuotes(quoter.content, listOf(message), note)))
+            }
+            if (chatContentDao().invalidateSummariesOfRecent(chatId, timestamp)) chatDao().recalculateLastMessageAt(chatId)
+            chatDao().touchChat(chatId, now())
+        }
+        done = kept
+    } finally {
+        if (kept && !done) recall.forget(chatId, timestamp)
+    }
+    return if (done) ChatHistoryManager.Recall.DONE else result
+}
+
+/**
+ * What a turn still running when the message at [timestamp] was taken back saved after that: a
+ * summary that read it goes and, with [replyFrom] (the time of the question whose turn was stopped),
+ * so does the reply begun to it. A reply that used tools stays: what was done is done (quoting the
+ * message does nothing). True when something was deleted.
+ */
+internal suspend fun AppDatabase.clearAfterRecall(chatId: String, timestamp: Long, replyFrom: Long?): Boolean {
+    var changed = false
+    chatContentDao().inTransaction {
+        changed = chatContentDao().invalidateSummariesOfRecent(chatId, timestamp)
+        if (replyFrom != null && !chatContentDao().asksFrom(chatId, replyFrom)) {
+            val reply = chatContentDao().getMessagesForChatFromTimestampAsc(chatId, replyFrom).filter { it.sender == "ai" }
+            if (reply.none { row ->
+                    com.ai.assistance.operit.api.chat.protocol.ExecutableToolProtocolParser.parse(row.content)
+                        .any { it.tool.name != com.ai.assistance.operit.core.tools.OrbitQuoteTools.NAME }
+                }) {
+                reply.forEach {
+                    messageVariantDao().deleteVariantsForMessage(chatId, it.timestamp)
+                    messageDao().deleteMessageByTimestamp(chatId, it.timestamp)
+                    changed = true
+                }
+            }
+        }
+        if (changed) {
+            chatDao().recalculateLastMessageAt(chatId)
+            chatDao().touchChat(chatId, System.currentTimeMillis())
+        }
+    }
+    return changed
 }

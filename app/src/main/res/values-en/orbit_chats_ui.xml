@@ -32,4 +32,15 @@
     <string name="orbit_search_yesterday">Yesterday</string>
     <string name="orbit_search_more_failed">Couldn\'t load more results</string>
     <string name="orbit_search_retry">Retry</string>
+
+    <!-- What a message replies to, opened from its quote -->
+    <string name="orbit_quote_show">Show what this replies to</string>
+    <string name="orbit_quote_message">Message replied to</string>
+    <string name="orbit_quote_mail">Mail replied to</string>
+    <string name="orbit_quote_post">Post replied to</string>
+    <string name="orbit_quote_idea">Idea replied to</string>
+    <string name="orbit_quote_in_chat">Show in chat</string>
+    <string name="orbit_quote_in_feed">Open in Feed</string>
+    <string name="orbit_quote_in_ideas">Open in Ideas</string>
+    <string name="orbit_quote_cut">The original was changed or deleted. This is the start and end kept in the quote.</string>
 </resources>

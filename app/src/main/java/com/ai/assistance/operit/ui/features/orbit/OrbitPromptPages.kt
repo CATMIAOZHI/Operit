@@ -305,6 +305,7 @@ internal fun OrbitFilePage(
                     StreamMarkdownRenderer(
                         content = shown,
                         backgroundColor = MaterialTheme.colorScheme.background,
+                        onLinkClick = rememberLinkAsk(),
                         fillMaxWidth = true,
                     )
                 }

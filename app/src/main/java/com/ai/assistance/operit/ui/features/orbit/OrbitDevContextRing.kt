@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -24,8 +25,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -38,13 +41,15 @@ import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.api.chat.ChatRuntimeHolder
 import com.ai.assistance.operit.api.chat.ChatRuntimeSlot
+import com.ai.assistance.operit.ui.features.chat.util.formatModelWindow
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * How full the context of [chatId], the chat on screen, is: a ring with the percent in it and a dot
- * where the chat compacts by itself. A tap says it in numbers.
+ * How full the context of [chatId], the chat on screen, is: a ring that is full at what the chat's
+ * model can read, with the percent in it and a dot where the chat compacts by itself. A tap says it
+ * in numbers.
  */
 @Composable
 internal fun OrbitDevContextRing(chatId: String, modifier: Modifier = Modifier) {
@@ -52,27 +57,37 @@ internal fun OrbitDevContextRing(chatId: String, modifier: Modifier = Modifier) 
     val core = remember(context) { ChatRuntimeHolder.getInstance(context.applicationContext).getCore(ChatRuntimeSlot.MAIN) }
     val shown by core.currentChatId.collectAsState()
     val window by core.currentWindowSizeFlow.collectAsState()
-    val limitK by core.contextLength.collectAsState()
-    val threshold by core.summaryTokenThreshold.collectAsState()
-    val compacts by core.enableSummary.collectAsState()
-    val limit = (limitK * 1024).toLong()
-    val compactAt = threshold.takeIf { compacts && it in 0.05f..0.99f }
+    // Kept per chat, so another chat's limit is never shown as this one's while the chats switch.
+    val turn = key(chatId) {
+        remember(core) { core.getApiConfigDelegate().observeTurnContext(chatId) }.collectAsState(null).value
+    }
+    val limit = turn?.let { (it.capacityK * 1024).toLong() } ?: 0L
+    val compactAt = turn?.takeIf { it.policy.autoCompact && limit > 0 }?.let { (it.compactAtK * 1024).toLong() }
     // Asked for by its chat, so another chat's number is never shown as this one's while the chats
     // switch; the flow says when it changed.
     val used = remember(chatId, shown, window) { core.currentWindowSizeOf(chatId) }
-        .takeIf { shown == chatId && it > 0 && limit > 0 }
-    val percent = used?.let { (it * 100 / limit).coerceAtMost(999).toInt() }
+        .takeIf { shown == chatId && it > 0 }
+    val percent = used?.takeIf { limit > 0 }?.let { (it * 100 / limit).coerceAtMost(999).toInt() }
     val colors = MaterialTheme.colorScheme
-    // The same colours as the ring of other chats.
+    // Close to where it compacts. The main agent starts its summary about here; a subagent waits for the line.
+    val near = used != null && compactAt != null && used >= compactAt * 0.8
+    // Orange says a compaction is near, which is no problem; the theme's other colours are all its accent.
     val color = when {
         percent == null -> colors.onSurfaceVariant
         percent > 90 -> colors.error
-        percent > 75 -> colors.tertiary
+        percent > 75 || near -> if (colors.background.luminance() < 0.5f) Color(0xFFFFB35C) else Color(0xFFC2570C)
         else -> colors.primary
     }
     val progress by animateFloatAsState((percent ?: 0).coerceAtMost(100) / 100f, label = "devContext")
     var open by remember { mutableStateOf(false) }
-    val label = if (percent == null) stringResource(R.string.orbit_dev_context_unknown) else stringResource(R.string.orbit_dev_context, percent)
+    val label = when {
+        used == null -> stringResource(R.string.orbit_dev_context_unknown)
+        percent == null -> stringResource(R.string.orbit_dev_context_now, tokens(used))
+        // Also after the budget was made smaller than what the chat already uses.
+        compactAt != null && used >= compactAt -> stringResource(R.string.orbit_dev_context_reached, percent)
+        near -> stringResource(R.string.orbit_dev_context_near, percent)
+        else -> stringResource(R.string.orbit_dev_context, percent)
+    }
     Box(modifier) {
         Box(
             Modifier.size(38.dp).clip(CircleShape).clickable(role = Role.Button) { open = true }
@@ -88,7 +103,7 @@ internal fun OrbitDevContextRing(chatId: String, modifier: Modifier = Modifier) 
                 if (progress > 0f) drawArc(color, -90f, 360f * progress, useCenter = false, topLeft = corner, size = oval,
                     style = Stroke(width, cap = StrokeCap.Round))
                 if (percent != null && compactAt != null) {
-                    val angle = Math.toRadians(360.0 * compactAt - 90)
+                    val angle = Math.toRadians(360.0 * compactAt / limit - 90)
                     val radius = oval.width / 2
                     drawCircle(colors.onSurface, 2.dp.toPx(),
                         center + Offset((radius * cos(angle)).toFloat(), (radius * sin(angle)).toFloat()))
@@ -104,9 +119,10 @@ internal fun OrbitDevContextRing(chatId: String, modifier: Modifier = Modifier) 
                 Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 if (used == null) Text(stringResource(R.string.orbit_dev_context_unknown_hint), style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant)
-                else {
-                    Text(stringResource(R.string.orbit_dev_context_used, tokens(used), tokens(limit)), style = MaterialTheme.typography.bodySmall)
-                    if (compactAt != null) Text(stringResource(R.string.orbit_dev_context_compact, tokens((limit * compactAt).toLong())),
+                else if (percent != null) {
+                    Text(stringResource(R.string.orbit_dev_context_used, tokens(used), formatModelWindow(limit / 1024f)),
+                        style = MaterialTheme.typography.bodySmall)
+                    if (compactAt != null) Text(stringResource(R.string.orbit_dev_context_compact, tokens(compactAt)),
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
             }

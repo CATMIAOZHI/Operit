@@ -217,16 +217,12 @@ internal fun OrbitBackupSettingsPage(onBack: () -> Unit) {
 @Composable
 internal fun OrbitAboutPage(
     onBack: () -> Unit,
-    startUpdate: Boolean,
-    onUpdateStarted: () -> Unit,
     onOpenUpdateHistory: () -> Unit,
 ) {
     OrbitEmbeddedSettingsPage(stringResource(R.string.nav_about), onBack) {
         com.ai.assistance.operit.ui.features.about.screens.AboutScreen(
             navigateToUpdateHistory = onOpenUpdateHistory,
             dialogStyle = SettingsDialogStyle.ORBIT,
-            startUpdate = startUpdate,
-            onUpdateStarted = onUpdateStarted,
         )
     }
 }

@@ -1100,11 +1100,8 @@
     <string name="update_via_browser_desc">Redirecționare către browser pentru descărcare (în conformitate cu procedura inițială)</string>
     <string name="update_in_app">Actualizare din cadrul aplicației</string>
     <string name="update_in_app_desc">Descărcare din aplicație APK, iar după finalizare, instalarea se va lansa automat</string>
-    <string name="full_update">Actualizare completă</string>
     <string name="full_update_preparing">Pregătiri pentru actualizarea la %1$s, se descarcă pachetul de instalare</string>
     <string name="full_update_downloading">Se descarcă pachetul de instalare</string>
-    <string name="full_update_ready_to_install">Pregătirea instalării</string>
-    <string name="full_update_failed">Actualizarea completă a eșuat: %1$s</string>
     <string name="auto_select">Selectare automată</string>
     <string name="mirror_download">%1$s Descărcare oglindă</string>
     <string name="china_mirror">Oglindă de accelerare națională</string>
@@ -1124,17 +1121,14 @@
     <string name="prepare_patch_update">Pregătirea actualizării prin patch-uri...</string>
     <string name="patch_update_failed">Eșecul actualizării patch-ului: %1$s</string>
     <string name="patch_update_success">Actualizarea patch-ului este gata</string>
-    <string name="patch_update_failed_simple">Eșecul actualizării patch-ului</string>
     <string name="patch_update_prepare_downloading">Pregătiri pentru actualizarea la %1$s, se descarcă patch-ul</string>
     <string name="patch_update_prepare_testing_mirrors">Pregătiri pentru actualizarea la %1$s, se testează imaginea oglindă</string>
     <string name="patch_update_testing_mirrors">Se testează viteza imaginii oglindite</string>
     <string name="patch_update_selected_mirror">Imagine selectată:%1$s</string>
     <string name="patch_update_mirror_progress">Progresul măsurării vitezei:%1$d/%2$d</string>
-    <string name="patch_update_selected_short">Sunt selectate:%1$s</string>
     <string name="patch_update_mirror_available">Disponibil</string>
     <string name="patch_update_mirror_unavailable">Indisponibil</string>
     <string name="patch_update_mirror_test_failed">Eșecul măsurării vitezei</string>
-    <string name="patch_update_launching_installer">Se instalează acum...</string>
     <string name="patch_update_stage_selecting_mirror">Se selectează imaginea</string>
     <string name="patch_update_stage_downloading_meta">Se descarcă metadatele patch-ului</string>
     <string name="patch_update_stage_resolving_chain">Se analizează linkul către patch</string>
@@ -3435,12 +3429,7 @@
     <string name="no_memory_folder">Nu există încă un dosar „Memorie”\nVă rugăm să creați mai întâi un dosar în secțiunea „Gestionarea memoriei”</string>
     <string name="confirm_with_count">Confirmare (%1$d)</string>
     <string name="uncategorized">Neclasificat</string>
-    <string name="link_preview">Previzualizare link</string>
-    <string name="link_address">Adresa linkului:</string>
     <string name="no_app_found">Nu s-a găsit nicio aplicație care să poată deschide acest link</string>
-    <string name="open_link_failed">Nu s-a putut deschide linkul: %1$s</string>
-    <string name="visit">Acces</string>
-    <string name="confirm_link_safety">Vă rugăm să vă asigurați că linkul este sigur înainte de a-l accesa</string>
 
     <string name="exporting">Se exportă</string>
     <string name="token_limit_warning">Token Avertisment privind depășirea limitelor</string>

@@ -229,6 +229,11 @@ internal fun OrbitMailPage(
     val started by rememberUpdatedState(onStarted)
     LaunchedEffect(start) {
         val asked = start ?: return@LaunchedEffect
+        // The mail already open stays as it was left, with the list under it.
+        if (asked.id != null && routes.lastOrNull()?.let { it.kind == MailRoute.Kind.READ && it.box == asked.box && it.id == asked.id } == true) {
+            started()
+            return@LaunchedEffect
+        }
         // A mail being written is kept as a draft and makes way.
         val written = routes.filter { it.kind == MailRoute.Kind.WRITE && it.id != asked.draft }
         routes = when {

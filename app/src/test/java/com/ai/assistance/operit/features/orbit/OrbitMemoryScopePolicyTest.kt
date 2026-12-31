@@ -33,4 +33,13 @@ class OrbitMemoryScopePolicyTest {
         assertNull(settings.copy(orbits = listOf(b)).ownerForChat("branch"))
         assertEquals("a", settings.copy(orbits = listOf(b)).chatOwners["branch"])
     }
+
+    @Test fun subagentsAndTasksGoByTheMainChatsBudget() {
+        val orbit = OrbitProfile("a", "card-a", "main", "A", ownedChatIds = setOf("side", "agent"),
+            sideChats = listOf(com.ai.assistance.operit.data.preferences.OrbitSideChat("side", "Trip", 1)))
+        val settings = OrbitSettings(orbits = listOf(orbit), chatOwners = mapOf("task" to "a"))
+        assertEquals("main", settings.contextBudgetChatOf("agent"))
+        assertEquals("main", settings.contextBudgetChatOf("task"))
+        listOf("main", "side", "ordinary", null).forEach { assertNull(it, settings.contextBudgetChatOf(it)) }
+    }
 }

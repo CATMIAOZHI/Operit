@@ -1285,11 +1285,8 @@
     <string name="update_via_browser_desc">Abrir navegador para descargar (como antes)</string>
     <string name="update_in_app">Actualizar dentro de la aplicación</string>
     <string name="update_in_app_desc">Descargar APK dentro de la aplicación e iniciar la instalación automáticamente</string>
-    <string name="full_update">Actualización completa</string>
     <string name="full_update_preparing">Preparando actualización a %1$s, descargando paquete de instalación</string>
     <string name="full_update_downloading">Descargando paquete de instalación</string>
-    <string name="full_update_ready_to_install">Listo para instalar</string>
-    <string name="full_update_failed">Error en actualización completa: %1$s</string>
     <string name="auto_select">Selección automática</string>
     <string name="mirror_download">Descarga desde espejo %1$s</string>
     <string name="china_mirror">Espejo de aceleración nacional</string>
@@ -1309,17 +1306,14 @@
     <string name="prepare_patch_update">Preparando actualización de parche...</string>
     <string name="patch_update_failed">Error en actualización de parche: %1$s</string>
     <string name="patch_update_success">Actualización de parche preparada</string>
-    <string name="patch_update_failed_simple">Error en actualización de parche</string>
     <string name="patch_update_prepare_downloading">Preparando actualización a %1$s, descargando parche</string>
     <string name="patch_update_prepare_testing_mirrors">Preparando actualización a %1$s, probando velocidad de espejos</string>
     <string name="patch_update_testing_mirrors">Probando velocidad de espejos</string>
     <string name="patch_update_selected_mirror">Espejo seleccionado: %1$s</string>
     <string name="patch_update_mirror_progress">Progreso de prueba: %1$d/%2$d</string>
-    <string name="patch_update_selected_short">Seleccionado: %1$s</string>
     <string name="patch_update_mirror_available">Disponible</string>
     <string name="patch_update_mirror_unavailable">No disponible</string>
     <string name="patch_update_mirror_test_failed">Error en prueba de velocidad</string>
-    <string name="patch_update_launching_installer">Iniciando instalador...</string>
     <string name="patch_update_stage_selecting_mirror">Seleccionando espejo</string>
     <string name="patch_update_stage_downloading_meta">Descargando metadatos del parche</string>
     <string name="patch_update_stage_resolving_chain">Resolviendo cadena de parches</string>
@@ -2920,9 +2914,6 @@
     <string name="message_limit_reached_message">El número actual de mensajes ha alcanzado el límite de %1$d.\nPara mantener la calidad y el rendimiento de la conversación, borra el historial y continúa.</string>
     <string name="go_clear">Ir a borrar</string>
 
-    <string name="open_link_failed">Error al abrir el enlace: %1$s</string>
-    <string name="visit">Visitar</string>
-    <string name="confirm_link_safety">Confirme que el enlace es seguro antes de visitarlo</string>
     <string name="exporting">Exportando</string>
     <string name="token_limit_warning">Advertencia de límite de tokens</string>
     <string name="token_limit_warning_message">El mensaje ha superado el límite de tokens. Continuar podría causar pérdida de contexto o que la IA no entienda. ¿Desea continuar?</string>
@@ -3106,8 +3097,6 @@
     <string name="no_memory_folder">No hay carpetas de memoria\nCree una carpeta primero en la gestión de memoria.</string>
     <string name="confirm_with_count">Confirmar (%1$d)</string>
     <string name="uncategorized">Sin categoría</string>
-    <string name="link_preview">Vista previa del enlace</string>
-    <string name="link_address">Dirección del enlace:</string>
     <string name="no_app_found">No se encontró ninguna aplicación para abrir este enlace.</string>
 
     <string name="please_select_chats_first">Selecciona primero los chats.</string>

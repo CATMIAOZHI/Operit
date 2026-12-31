@@ -21,6 +21,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -36,7 +38,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -49,6 +53,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -57,6 +62,7 @@ import androidx.compose.ui.unit.TextUnit.Companion.Unspecified
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.ai.assistance.operit.R
 import com.ai.assistance.operit.ui.common.displays.LatexCache
 import com.ai.assistance.operit.ui.theme.LocalAiMarkdownTextLayoutSettings
 import com.ai.assistance.operit.ui.theme.TonedIconStyle
@@ -265,6 +271,7 @@ private fun createSafeInlineStaticLayout(
     lineSpacingMultiplier: Float,
     contextLabel: String,
     iconStyle: TonedIconStyle = TonedIconStyle.Plain,
+    looks: FileLooks? = null,
 ): StaticLayout {
     return try {
         val spannable = buildSpannableFromChildren(
@@ -274,6 +281,7 @@ private fun createSafeInlineStaticLayout(
             density = density,
             fontSize = fontSize,
             iconStyle = iconStyle,
+            looks = looks,
         )
         createStaticLayout(spannable, textPaint, width, lineSpacingMultiplier)
     } catch (t: Throwable) {
@@ -402,6 +410,7 @@ private data class MarkdownLayoutKey(
     val letterSpacing: Float,
     val paragraphSpacing: Float,
     val iconStyle: TonedIconStyle,
+    val paths: LocalFilePaths?,
 )
 
 private object CompletedMarkdownLayoutCache {
@@ -423,6 +432,8 @@ private object CompletedMarkdownLayoutCache {
                 val text = instruction.layout.text
                 // Drawable spans have separate lifetimes and potentially large native allocations.
                 if (text is Spanned && text.getSpans(0, text.length, ReplacementSpan::class.java).isNotEmpty()) return
+                // Shown again later, its file may have come: then the path is a link.
+                if (key.paths != null && PlainAddresses.changesWithFiles(text)) return
                 bytes += text.length * 2L + instruction.layout.lineCount * 48L
             }
         }
@@ -457,6 +468,69 @@ private fun extractAccessibleText(instructions: List<DrawInstruction>): String {
             }
         }
     }.trim()
+}
+
+/** Compose throws once one piece of the screen has 32 actions for a screen reader; more links go by pages. */
+private const val LINK_ACTIONS_PAGE = 30
+
+/** Each link in the drawn [texts], its words and its address, in reading order; words that name several links tell theirs. */
+private fun linksIn(texts: List<CharSequence?>): List<Pair<String, String>> =
+    texts.filterIsInstance<Spanned>().flatMap { text ->
+        text.getSpans(0, text.length, URLSpan::class.java).sortedBy(text::getSpanStart)
+            .map { text.substring(text.getSpanStart(it), text.getSpanEnd(it)) to it.url }
+    }.distinct().let { links ->
+        val named = links.groupingBy { it.first }.eachCount()
+        links.map { (words, url) -> (if (named.getValue(words) > 1) "$words $url" else words) to url }
+    }
+
+/** The address of the link drawn at [x], [y] of this text, or null; past the end of a line there is none. */
+internal fun StaticLayout.linkAt(x: Float, y: Float): String? {
+    if (y < 0 || y >= height) return null
+    val line = getLineForVertical(y.toInt())
+    if (x < getLineLeft(line) || x > getLineRight(line)) return null
+    val at = getOffsetForHorizontal(line, x)
+    return (text as? Spanned)?.getSpans(at, at, URLSpan::class.java)?.firstOrNull()?.url
+}
+
+/**
+ * Opens the link [linkAt] finds where text that is one drawing is tapped, before what the text stands in takes the tap.
+ * A drag, a long press and a tap beside the links are left to that; without [onLinkClick] every tap is.
+ */
+@Composable
+internal fun Modifier.opensLinks(onLinkClick: ((String) -> Unit)?, linkAt: (Offset) -> String?): Modifier {
+    val open by rememberUpdatedState(onLinkClick)
+    val find by rememberUpdatedState(linkAt)
+    if (onLinkClick == null) return this
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val up = waitForUpOrCancellation(PointerEventPass.Initial) ?: return@awaitEachGesture
+            if ((up.position - down.position).getDistance() > viewConfiguration.touchSlop ||
+                up.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) return@awaitEachGesture
+            find(up.position)?.let { up.consume(); open?.invoke(it) }
+        }
+    }
+}
+
+/** The links of text that is one drawing, which a screen reader reaches as actions of it; [texts] gives them, read again when [key] changes. */
+@Composable
+internal fun rememberLinkActions(key: Any, onLinkClick: ((String) -> Unit)?, texts: () -> List<CharSequence?>): List<CustomAccessibilityAction> {
+    val links = remember(key) { linksIn(texts()) }
+    var linkPage by remember(links) { mutableIntStateOf(0) }
+    val linkLabel = stringResource(R.string.orbit_link_action)
+    val moreLinksLabel = stringResource(R.string.orbit_link_action_more)
+    val openLink by rememberUpdatedState(onLinkClick)
+    return remember(links, linkPage, onLinkClick == null, linkLabel, moreLinksLabel) {
+        if (onLinkClick == null) return@remember emptyList()
+        val pages = links.chunked(LINK_ACTIONS_PAGE)
+        val shown = pages.getOrNull(linkPage).orEmpty().map { (words, url) ->
+            CustomAccessibilityAction(linkLabel.format(words)) { openLink?.invoke(url); true }
+        }
+        if (pages.size < 2) return@remember shown
+        val next = (linkPage + 1) % pages.size
+        val from = next * LINK_ACTIONS_PAGE + 1
+        shown + CustomAccessibilityAction(moreLinksLabel.format(from, from + pages[next].size - 1, links.size)) { linkPage = next; true }
+    }
 }
 
 /**
@@ -632,6 +706,7 @@ private fun renderNodeContent(
                 density = density,
                 modifier = modifier,
                 onLinkClick = onLinkClick,
+                enableDialogs = enableDialogs,
                 fillMaxWidth = fillMaxWidth,
                 isLastNode = isLastNode
             )
@@ -652,6 +727,7 @@ private fun renderNodeContent(
                 density = density,
                 modifier = modifier,
                 onLinkClick = onLinkClick,
+                enableDialogs = enableDialogs,
                 fillMaxWidth = fillMaxWidth,
                 isLastNode = isLastNode
             )
@@ -723,6 +799,7 @@ private fun renderNodeContent(
                     streaming = LocalMarkdownRenderMode.current == MarkdownRenderMode.STREAMING || LocalLiveTranscript.current,
                     blockIndex = pieceIndex ?: orbitIndex ?: index,
                     ink = textColor,
+                    onOpenUrl = onLinkClick,
                 )
             } else if (firstLine == "```" + com.ai.assistance.operit.ui.features.chat.components.ORBIT_CARD_FENCE &&
                 com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatLook.current
@@ -743,18 +820,26 @@ private fun renderNodeContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 2.dp),
                 )
-            } else if (language.trim().lowercase() in com.ai.assistance.operit.ui.features.orbit.ORBIT_COPY_BLOCK_LANGUAGES &&
-                com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatLook.current
-            ) {
-                // Plain text Orbit hands over for copying, e.g. a prompt to paste into another AI.
-                com.ai.assistance.operit.ui.features.orbit.OrbitCopyBlock(codeContent, textColor)
-            } else EnhancedCodeBlock(
-                code = codeContent,
-                language = language,
-                modifier = Modifier.fillMaxWidth(),
-                preparedLines = bodyLines,
-                enableDialogs = enableDialogs
-            )
+            } else {
+                // A block that is nothing but a path or a web address can open it.
+                val paths = rememberLocalFilePaths()
+                val opens = onLinkClick != null && enableDialogs
+                val address = remember(codeContent, paths, opens) { if (opens) PlainAddresses.only(codeContent, paths) else null }
+                val onOpen: (() -> Unit)? = if (address == null || onLinkClick == null) null else ({ onLinkClick(address) })
+                if (language.trim().lowercase() in com.ai.assistance.operit.ui.features.orbit.ORBIT_COPY_BLOCK_LANGUAGES &&
+                    com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatLook.current
+                ) {
+                    // Plain text Orbit hands over for copying, e.g. a prompt to paste into another AI.
+                    com.ai.assistance.operit.ui.features.orbit.OrbitCopyBlock(codeContent, textColor, onOpen)
+                } else EnhancedCodeBlock(
+                    code = codeContent,
+                    language = language,
+                    modifier = Modifier.fillMaxWidth(),
+                    preparedLines = bodyLines,
+                    enableDialogs = enableDialogs,
+                    onOpen = onOpen,
+                )
+            }
         }
         
         // ========== 表格：保留原组件 ==========
@@ -763,7 +848,9 @@ private fun renderNodeContent(
             EnhancedTableBlock(
                 tableContent = content,
                 textColor = textColor,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                onLinkClick = onLinkClick,
+                enableDialogs = enableDialogs,
             )
         }
         
@@ -1007,11 +1094,14 @@ private fun UnifiedCanvasRenderer(
     density: Density,
     modifier: Modifier = Modifier,
     onLinkClick: ((String) -> Unit)?,
+    // Without dialogs there is nowhere to show a file, so only the links the text spells out are links.
+    enableDialogs: Boolean,
     fillMaxWidth: Boolean = true,
     isLastNode: Boolean = false
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
     val textLayoutSettings = LocalAiMarkdownTextLayoutSettings.current
+    val paths = rememberLocalFilePaths().takeIf { onLinkClick != null && enableDialogs }
 
     val fontFamily = MaterialTheme.typography.bodyMedium.fontFamily
     val resolver = LocalFontFamilyResolver.current
@@ -1043,7 +1133,7 @@ private fun UnifiedCanvasRenderer(
             normalTypeface, boldTypeface, localDensity.density, localDensity.fontScale,
             availableWidthPx, isLastNode, textLayoutSettings.lineHeightMultiplier,
             textLayoutSettings.letterSpacingSp, textLayoutSettings.paragraphSpacingDp,
-            textLayoutSettings.tonedIconStyle,
+            textLayoutSettings.tonedIconStyle, paths,
         )
         // A collapsed body leaves composition. Keep completed text layouts across re-expansion;
         // live tail versions remain local so token updates cannot evict the transcript cache.
@@ -1070,6 +1160,7 @@ private fun UnifiedCanvasRenderer(
                     globalLetterSpacingSp = textLayoutSettings.letterSpacingSp,
                     globalParagraphSpacingDp = textLayoutSettings.paragraphSpacingDp,
                     inlineIconStyle = textLayoutSettings.tonedIconStyle,
+                    paths = paths,
                 ).also { if (useCache) CompletedMarkdownLayoutCache.put(layoutKey, it) }
         }
 
@@ -1123,6 +1214,10 @@ private fun UnifiedCanvasRenderer(
                 accessibleText
             }
         }
+        // The text is one drawing: a screen reader reaches each of its links as an action of it.
+        val linkActions = rememberLinkActions(layoutResult.instructions, onLinkClick) {
+            layoutResult.instructions.filterIsInstance<DrawInstruction.TextLayout>().map { it.text }
+        }
         val maxHeightPx = minOf(MAX_CANVAS_HEIGHT_PX, MAX_COMPOSE_CONSTRAINT_HEIGHT_PX)
         val clampedHeightDp = with(localDensity) {
             layoutResult.height.coerceIn(0f, maxHeightPx).toDp()
@@ -1141,6 +1236,7 @@ private fun UnifiedCanvasRenderer(
                 .height(clampedHeightDp)
                 .semantics {
                     contentDescription = safeAccessibleText
+                    if (linkActions.isNotEmpty()) customActions = linkActions
                 }
         
         // 使用单个 Canvas 绘制所有内容
@@ -1156,53 +1252,9 @@ private fun UnifiedCanvasRenderer(
             }
         ) {
             Canvas(
-                // Without anything to do for a link, a tap on one is left to what the text stands in.
-                modifier = if (onLinkClick == null) canvasModifier else canvasModifier.pointerInput(layoutResult.instructions, onLinkClick) {
-                    awaitEachGesture {
-                        val down = awaitPointerEvent(PointerEventPass.Initial).changes.first()
-                        val downTime = System.currentTimeMillis()
-                        val downPosition = down.position
-
-                        val up = awaitPointerEvent(PointerEventPass.Initial).changes.first()
-                        val upTime = System.currentTimeMillis()
-                        val upPosition = up.position
-
-                        val isTap = (upTime - downTime) < 500 &&
-                            (upPosition - downPosition).getDistance() < 10f
-
-                        if (isTap) {
-                            var clickedLink = false
-                            layoutResult.instructions.forEach { instruction ->
-                                if (instruction is DrawInstruction.TextLayout) {
-                                    val layout = instruction.layout
-                                    val text = instruction.text
-                                    if (text is Spanned) {
-                                        val bounds = android.graphics.RectF(
-                                            instruction.x,
-                                            instruction.y,
-                                            instruction.x + layout.width,
-                                            instruction.y + layout.height
-                                        )
-                                        if (bounds.contains(upPosition.x, upPosition.y)) {
-                                            val relativeX = upPosition.x - instruction.x
-                                            val relativeY = upPosition.y - instruction.y
-                                            val line = layout.getLineForVertical(relativeY.toInt())
-                                            val lineOffset = layout.getOffsetForHorizontal(line, relativeX)
-
-                                            val spans = text.getSpans(lineOffset, lineOffset, URLSpan::class.java)
-                                            spans.firstOrNull()?.let { span ->
-                                                onLinkClick(span.url)
-                                                clickedLink = true
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (clickedLink) {
-                                up.consume()
-                            }
-                        }
+                modifier = canvasModifier.opensLinks(onLinkClick) { tap ->
+                    layoutResult.instructions.firstNotNullOfOrNull { instruction ->
+                        (instruction as? DrawInstruction.TextLayout)?.layout?.linkAt(tap.x - instruction.x, tap.y - instruction.y)
                     }
                 }
             ) {
@@ -1387,10 +1439,12 @@ private fun calculateLayout(
     globalLetterSpacingSp: Float = 0f,
     globalParagraphSpacingDp: Float = 0f,
     inlineIconStyle: TonedIconStyle = TonedIconStyle.Plain,
+    paths: LocalFilePaths? = null,
 ): LayoutResult {
     if (availableWidthPx <= 0) return LayoutResult(0f, 0f, emptyList())
 
     val safeAvailableWidthPx = safeLayoutWidth(availableWidthPx)
+    val looks = paths?.let(::FileLooks)
     val lineSpacingMultiplier = calculateCanvasLineSpacingMultiplier(globalLineHeightMultiplier)
     val content = node.content
     val instructions = mutableListOf<DrawInstruction>()
@@ -1456,6 +1510,7 @@ private fun calculateLayout(
                     lineSpacingMultiplier = lineSpacingMultiplier,
                     contextLabel = "header",
                     iconStyle = inlineIconStyle,
+                    looks = looks,
                 )
             } else {
                 LayoutCache.getLayout(
@@ -1540,6 +1595,7 @@ private fun calculateLayout(
                     lineSpacingMultiplier = lineSpacingMultiplier,
                     contextLabel = "ordered-list",
                     iconStyle = inlineIconStyle,
+                    looks = looks,
                 )
             } else {
                 LayoutCache.getLayout(
@@ -1618,6 +1674,7 @@ private fun calculateLayout(
                     lineSpacingMultiplier = lineSpacingMultiplier,
                     contextLabel = "unordered-list",
                     iconStyle = inlineIconStyle,
+                    looks = looks,
                 )
             } else {
                 LayoutCache.getLayout(
@@ -1678,6 +1735,7 @@ private fun calculateLayout(
                             density = density,
                             fontSize = bodyMediumSize,
                             iconStyle = inlineIconStyle,
+                            looks = looks,
                         ).trimAllPreservingSpans()
                     } catch (t: Throwable) {
                         AppLogger.w(TAG, "Inline markdown layout failed in plain-text, fallback to raw text", t)
@@ -1758,6 +1816,7 @@ private fun buildSpannableFromChildren(
     density: Density? = null,
     fontSize: TextUnit? = null,
     iconStyle: TonedIconStyle = TonedIconStyle.Plain,
+    looks: FileLooks? = null,
 ): SpannableStringBuilder {
     return buildMarkdownInlineSpannableFromChildren(
         children = children,
@@ -1766,6 +1825,7 @@ private fun buildSpannableFromChildren(
         density = density,
         fontSize = fontSize,
         iconStyle = iconStyle,
+        looks = looks,
     )
 }
 

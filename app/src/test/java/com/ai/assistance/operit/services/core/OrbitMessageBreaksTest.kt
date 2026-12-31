@@ -21,6 +21,19 @@ class OrbitMessageBreaksTest {
         assertEquals(100L, joined[1].timestamp)
     }
 
+    @Test fun aBreakRightAfterAQuoteKeepsTheQuoteWithItsWords() = runBlocking {
+        suspend fun rows(content: String) = OrbitMessageBreaks.split(reply(content)) { emptyMap() }.map { it.content }
+        fun quote(status: String) = "<tool name=\"orbit_quote\"></tool><tool_result name=\"orbit_quote\" status=\"$status\">" +
+            "<content>{\"quoted\":{\"message_id\":5,\"excerpt\":\"几点了\"}}</content></tool_result>\n"
+        val made = quote("success")
+        assertEquals(listOf("$made<message_break/>一", "二"), rows("$made<message_break/>一<message_break/>二"))
+        val thought = "$made<think>想</think><message_break/><message_break/>一"
+        assertEquals(listOf(thought), rows(thought))
+        // With nothing quoted, or words already under it, a break is a cut as ever.
+        assertEquals(listOf("甲${quote("error").trimEnd()}", "乙"), rows("甲${quote("error")}<message_break/>乙"))
+        assertEquals(listOf("${made}一", "二"), rows("${made}一<message_break/>二"))
+    }
+
     @Test fun separateRepliesStaySeparate() {
         val first = reply("早上好")
         val second = reply("还在吗", timestamp = 200L).copy(sentAt = 190L, completedAt = 199L)

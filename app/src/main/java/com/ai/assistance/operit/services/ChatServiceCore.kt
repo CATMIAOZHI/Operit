@@ -112,7 +112,9 @@ class ChatServiceCore(
             selectionMode = selectionMode,
             onTokenStatisticsLoaded = { chatId, inputTokens, outputTokens, windowSize ->
                 tokenStatisticsDelegate.setActiveChatId(chatId)
-                tokenStatisticsDelegate.setTokenCounts(chatId, inputTokens, outputTokens, windowSize)
+                val running = ::messageProcessingDelegate.isInitialized && messageProcessingDelegate.isChatLoading(chatId)
+                tokenStatisticsDelegate.loadTokenCounts(chatId, inputTokens, outputTokens, windowSize,
+                    if (running) EnhancedAIService.getChatInstance(context, chatId) else null)
             },
             getEnhancedAiService = { enhancedAiService },
             ensureAiServiceAvailable = {

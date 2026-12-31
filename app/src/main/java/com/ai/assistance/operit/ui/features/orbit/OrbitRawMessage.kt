@@ -62,6 +62,8 @@ internal fun OrbitFoldableText(
 /** "Hidden in chat · kind" for a developer looking at a row the chat does not show. */
 @Composable
 internal fun orbitHiddenLabel(mode: ChatMessageDisplayMode): String =
+    // The chat does show this one, as a line.
+    if (mode == ChatMessageDisplayMode.RECALLED) stringResource(R.string.orbit_dev_mode_recalled) else
     stringResource(R.string.orbit_dev_raw_hidden, stringResource(when (mode) {
         ChatMessageDisplayMode.HIDDEN_PLACEHOLDER -> R.string.orbit_dev_mode_placeholder
         ChatMessageDisplayMode.ASSISTANT_INTERMEDIATE -> R.string.orbit_dev_mode_intermediate

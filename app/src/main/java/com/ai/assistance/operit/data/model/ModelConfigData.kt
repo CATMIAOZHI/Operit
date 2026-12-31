@@ -94,7 +94,13 @@ enum class ApiProviderType {
 }
 
 object ModelConfigDefaults {
+        /**
+         * Of a configuration. A saved one leaves this value out, so another number here would move
+         * every older chat that still goes by its configuration; see [DEFAULT_CONTEXT_BUDGET].
+         */
         const val DEFAULT_CONTEXT_LENGTH = 500.0f
+        /** The budget a new chat starts with. */
+        const val DEFAULT_CONTEXT_BUDGET = 400.0f
         const val DEFAULT_MAX_CONTEXT_LENGTH = 1000.0f
         const val DEFAULT_ENABLE_MAX_CONTEXT_MODE = false
         const val DEFAULT_SUMMARY_TOKEN_THRESHOLD = 0.90f

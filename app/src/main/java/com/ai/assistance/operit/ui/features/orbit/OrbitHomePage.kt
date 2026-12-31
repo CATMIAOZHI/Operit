@@ -83,7 +83,7 @@ import kotlinx.coroutines.withContext
 private const val TAG = "OrbitHomePage"
 
 /** The pages that open over [OrbitHomePage]; none of them needs a running Orbit. */
-private enum class OrbitHomeSubPage { MODEL_CONFIG, ROLE_CARDS, BACKUP, HELP, ABOUT, UPDATE_HISTORY }
+internal enum class OrbitHomeSubPage { MODEL_CONFIG, ROLE_CARDS, BACKUP, HELP, ABOUT, UPDATE_HISTORY }
 
 /** While every Orbit is paused, the one shown and started again: the one that ran last, else the newest. */
 internal val OrbitSettings.pausedOrbit: OrbitProfile?
@@ -280,8 +280,8 @@ internal fun OrbitHomePage(
                             OrbitHomeSubPage.ROLE_CARDS -> OrbitRoleCardsPage(onBack = ::pop)
                             OrbitHomeSubPage.BACKUP -> OrbitBackupSettingsPage(onBack = ::pop)
                             OrbitHomeSubPage.HELP -> OrbitHelpPage(onBack = ::pop)
-                            OrbitHomeSubPage.ABOUT -> OrbitAboutPage(onBack = ::pop, startUpdate = false,
-                                onUpdateStarted = {}, onOpenUpdateHistory = { push(OrbitHomeSubPage.UPDATE_HISTORY) })
+                            OrbitHomeSubPage.ABOUT -> OrbitAboutPage(onBack = ::pop,
+                                onOpenUpdateHistory = { push(OrbitHomeSubPage.UPDATE_HISTORY) })
                             OrbitHomeSubPage.UPDATE_HISTORY -> OrbitUpdateHistoryPage(onBack = ::pop)
                         }
                     }

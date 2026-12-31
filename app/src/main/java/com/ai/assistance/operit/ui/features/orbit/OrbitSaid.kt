@@ -40,6 +40,7 @@ import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.ChatMessageDisplayMode
 import com.ai.assistance.operit.features.orbit.OrbitTaskRunner
+import com.ai.assistance.operit.ui.features.chat.components.OrbitQuoteLine
 import com.ai.assistance.operit.ui.features.chat.components.collaborationDisplayMessages
 import com.ai.assistance.operit.ui.features.chat.components.collaborationKindLabelRes
 import com.ai.assistance.operit.ui.features.chat.components.collaborationReportedStatusText
@@ -78,7 +79,8 @@ internal data class OrbitSaid(
         fun of(message: ChatMessage, assigned: Boolean): List<OrbitSaid> = when {
             message.displayMode.isCollaborationEvent -> collaborationDisplayMessages(message.content, "")
                 .map { OrbitSaid(By.AGENT, it.sender.ifBlank { message.roleName }, it.kind, it.body.trim()) }
-            message.displayMode == ChatMessageDisplayMode.HIDDEN_PLACEHOLDER ->
+            message.displayMode == ChatMessageDisplayMode.HIDDEN_PLACEHOLDER ||
+                message.displayMode == ChatMessageDisplayMode.RECALLED ->
                 listOf(OrbitSaid(By.NOTICE, "", "", message.content.trim()))
             assigned -> listOf(OrbitSaid(By.AGENT, "", "NEW_TASK", OrbitSubagents.payload(message.content).trim()))
             message.displayMode == ChatMessageDisplayMode.TOOL_DELIVERED -> listOf(
@@ -111,6 +113,7 @@ internal fun OrbitSaidCards(
     val said = remember(message.content, message.roleName, message.displayMode, assigned) { OrbitSaid.of(message, assigned) }
     val time = remember(message.timestamp) { orbitSaidTime(message.timestamp) }
     val attachmentOnly = stringResource(R.string.orbit_user_sent_attachment)
+    val recalled = message.displayMode == ChatMessageDisplayMode.RECALLED
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         said.forEachIndexed { index, one ->
             val text = remember(one, attachmentOnly, context) {
@@ -123,7 +126,9 @@ internal fun OrbitSaidCards(
             val (icon, title) = when (one.by) {
                 OrbitSaid.By.USER -> "user" to stringResource(R.string.orbit_process_you_said)
                 OrbitSaid.By.TASK -> "hourglass" to stringResource(R.string.orbit_said_task, one.name)
-                OrbitSaid.By.NOTICE -> "bell" to stringResource(R.string.orbit_dev_mode_placeholder)
+                // The chat shows a recalled message's line; every other notice it hides.
+                OrbitSaid.By.NOTICE -> if (recalled) "undo-2" to stringResource(R.string.orbit_dev_mode_recalled)
+                    else "bell" to stringResource(R.string.orbit_dev_mode_placeholder)
                 OrbitSaid.By.APP -> "cog" to stringResource(R.string.orbit_said_app)
                 OrbitSaid.By.AGENT -> when {
                     one.name == OrbitTaskRunner.CHAT_SENDER -> "messages-square" to currentOrbitName()
@@ -133,7 +138,7 @@ internal fun OrbitSaidCards(
             }
             val kind = when {
                 one.by == OrbitSaid.By.TASK -> stringResource(R.string.orbit_said_by_app)
-                one.by == OrbitSaid.By.NOTICE && original -> stringResource(R.string.orbit_dev_hidden_badge)
+                one.by == OrbitSaid.By.NOTICE && original && !recalled -> stringResource(R.string.orbit_dev_hidden_badge)
                 one.by != OrbitSaid.By.AGENT -> null
                 assigned && one.kind == "NEW_TASK" -> stringResource(R.string.orbit_process_subagent_task)
                 else -> stringResource(collaborationKindLabelRes(one.kind))
@@ -146,7 +151,7 @@ internal fun OrbitSaidCards(
             if (onOpen != null && one.by != OrbitSaid.By.USER && one.by != OrbitSaid.By.AGENT) {
                 OrbitSaidLine(details, onLongClick) { onOpen(details) }
             } else {
-                SaidCard(icon, title, details.detail, text, selectable, details.original)
+                SaidCard(icon, title, details.detail, text, selectable, details.original, quoteIn = one.text.takeIf { one.by == OrbitSaid.By.USER })
             }
         }
     }
@@ -211,11 +216,12 @@ internal fun OrbitReplyHeader(message: ChatMessage, hidden: String?, modifier: M
 }
 
 @Composable
-private fun SaidCard(icon: String, title: String, detail: String, text: String, selectable: Boolean, original: String?) {
+private fun SaidCard(icon: String, title: String, detail: String, text: String, selectable: Boolean, original: String?, quoteIn: String?) {
     val colors = MaterialTheme.colorScheme
     Surface(shape = OrbitSaidShape, color = colors.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(OrbitSaidPadding)) {
             OrbitSaidHeader(icon, title, detail)
+            quoteIn?.let { OrbitQuoteLine(it, Modifier.padding(top = 10.dp)) }
             OrbitFoldableText(text.ifBlank { "…" }, style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 10.dp), selectable = selectable, foldedLines = 8)
             if (original != null) {

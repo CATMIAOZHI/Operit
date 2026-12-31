@@ -168,7 +168,7 @@ internal object OrbitChatFind {
     private val urlPattern = Regex("https?://[^\\s<>\"'`)\\]）】」，。、；！？]+", RegexOption.IGNORE_CASE)
     private val uiFence = Regex("```a2ui(?:-ref)?[^\\n]*\\n")
     private const val SHOWN = " AND sender IN ('user','ai')" +
-        " AND displayMode NOT IN ('HIDDEN_PLACEHOLDER','COLLABORATION_EVENT','COLLABORATION_TASK')"
+        " AND displayMode NOT IN ('HIDDEN_PLACEHOLDER','RECALLED','COLLABORATION_EVENT','COLLABORATION_TASK')"
 
     private fun condition(kind: OrbitFindKind): String = when (kind) {
         OrbitFindKind.MEDIA, OrbitFindKind.FILE, OrbitFindKind.MUSIC ->

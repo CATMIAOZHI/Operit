@@ -34,6 +34,7 @@ internal object OrbitExtraTools {
             Spec(OrbitChannelTools.prompt, true, OrbitChannelTools::execute),
             Spec(OrbitChatTools.chatPrompt, false, OrbitChatTools::executeChat),
             Spec(OrbitChatTools.reactPrompt, false, OrbitChatTools::executeReact),
+            Spec(OrbitQuoteTools.prompt, false, OrbitQuoteTools::execute),
             Spec(OrbitChatTools.nothingToDoPrompt, false, OrbitChatTools::executeNothingToDo),
             Spec(OrbitProactivityTools.prompt, false, OrbitProactivityTools::execute),
             // Subagents use what is saved; asking the user and deleting stay with the main chat.

@@ -6,10 +6,10 @@ import android.net.Uri
 import androidx.compose.runtime.staticCompositionLocalOf
 
 /**
- * Where a launch goes. SETTINGS is not on a widget: the app icon's own shortcut asks for it, for
- * whichever Orbit is running (it names none).
+ * Where a launch goes. SETTINGS and ABOUT are not on a widget: the app icon's own shortcut and the
+ * notifications of an update ask for them, for whichever Orbit is running (they name none).
  */
-internal enum class OrbitWidgetAction { OPEN, CHAT, FEED, IDEAS, GOALS, BUILDS, DICTATE, WRITE, SETTINGS }
+internal enum class OrbitWidgetAction { OPEN, CHAT, FEED, IDEAS, GOALS, BUILDS, DICTATE, WRITE, SETTINGS, ABOUT }
 
 /** The identity of each tap matters, including two consecutive taps on the same shortcut. */
 internal class OrbitWidgetLaunch(val action: OrbitWidgetAction, val orbitId: String?, val itemId: String? = null) {

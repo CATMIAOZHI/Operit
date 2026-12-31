@@ -16,6 +16,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -46,6 +48,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -59,11 +62,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.EventListener
@@ -81,6 +87,7 @@ import com.ai.assistance.operit.ui.features.chat.components.OrbitChatTimeLine
 import com.ai.assistance.operit.ui.features.chat.components.orbitShownFrom
 import com.ai.assistance.operit.ui.features.chat.components.orbitShownUntil
 import com.ai.assistance.operit.ui.features.chat.components.startsOrbitTime
+import com.ai.assistance.operit.ui.features.settings.components.SettingsSwitchRow
 import com.ai.assistance.operit.util.AppLogger
 import java.io.BufferedOutputStream
 import java.io.Closeable
@@ -95,9 +102,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -206,7 +216,9 @@ internal object OrbitShareImage {
                     // bubble left out only adds its Dynamic UI card to the count.
                     OrbitMessageActions.bubbles(context, original).forEachIndexed { i, piece ->
                         ensureActive()
-                        if (i in kept) pieces(original.copy(content = piece.content, contentStream = null)).forEach { emit(it, true) }
+                        if (i in kept) pieces(original.copy(
+                            content = com.ai.assistance.operit.ui.features.chat.components.OrbitSpeech.textOf(piece), contentStream = null,
+                        )).forEach { emit(it, true) }
                         else if (piece.uiIndex != null) count(
                             com.ai.assistance.operit.ui.features.chat.components.OrbitSpeech.uiSources(piece.content))
                     }
@@ -632,11 +644,27 @@ private class IdatChunks(private val out: OutputStream) : OutputStream() {
     }
 }
 
-/** One part of the picture: Orbit on top of the first, the mark under the last. */
+/** What a chat picture shows of whose chat it is. The user's choice holds for every picture after it. */
+internal data class OrbitShareMarks(val avatar: Boolean = true, val name: Boolean = true, val logo: Boolean = true) {
+    fun save(context: Context) = prefs(context).edit()
+        .putBoolean("avatar", avatar).putBoolean("name", name).putBoolean("logo", logo).apply()
+
+    companion object {
+        private fun prefs(context: Context) =
+            context.applicationContext.getSharedPreferences("orbit_share_picture", Context.MODE_PRIVATE)
+
+        fun of(context: Context): OrbitShareMarks = prefs(context).let {
+            OrbitShareMarks(it.getBoolean("avatar", true), it.getBoolean("name", true), it.getBoolean("logo", true))
+        }
+    }
+}
+
+/** One part of the picture: Orbit on top of the first, the mark under the last, each as [marks] has it. */
 @Composable
 private fun OrbitSharePage(
     host: OrbitMessageHost,
     group: OrbitShareImage.Group,
+    marks: OrbitShareMarks,
     before: Long?,
     first: Boolean,
     last: Boolean,
@@ -648,11 +676,11 @@ private fun OrbitSharePage(
         Modifier.fillMaxWidth().background(colors.background)
             .padding(top = if (first) 24.dp else 0.dp, bottom = if (last) 16.dp else 0.dp),
     ) {
-        if (first) {
+        if (first && (marks.avatar || marks.name)) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                OrbitAvatar(host.orbit(), 64, petVisible = false)
-                Spacer(Modifier.height(8.dp))
-                Text(host.orbitName, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+                if (marks.avatar) OrbitAvatar(host.orbit(), 64, petVisible = false)
+                if (marks.avatar && marks.name) Spacer(Modifier.height(8.dp))
+                if (marks.name) Text(host.orbitName, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
             }
             Spacer(Modifier.height(8.dp))
         }
@@ -672,7 +700,7 @@ private fun OrbitSharePage(
                 ) { row(message.copy(contentStream = null)) }
             }
         }
-        if (last) {
+        if (last && marks.logo) {
             Row(
                 Modifier.fillMaxWidth().padding(top = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
@@ -688,7 +716,8 @@ private fun OrbitSharePage(
 
 /**
  * Sharing picked messages as a picture. Returns what starts it; while it runs a progress bar
- * shows, then a full-screen preview with share, open in another app and save.
+ * shows, then a full-screen preview with share, open in another app and save. What the picture
+ * shows of Orbit can be changed there, which makes it again.
  */
 @Composable
 internal fun rememberOrbitPictureShare(
@@ -705,18 +734,25 @@ internal fun rememberOrbitPictureShare(
     var open by remember { mutableStateOf(false) }
     var file by remember { mutableStateOf<OrbitShareImage.Result?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
+    var picked by remember { mutableStateOf(emptyList<OrbitShareImage.Pick>()) }
+    var marks by remember { mutableStateOf<OrbitShareMarks?>(null) }
     val job = remember { arrayOfNulls<Job>(1) }
+    // One picture at a time: a stopped one may still be saving its last rows.
+    val drawing = remember { Mutex() }
 
-    if (open) {
-        OrbitSharePreview(file, { progress }) {
-            job[0]?.cancel()
+    val close: () -> Unit = remember {
+        {
             open = false
             file = null
+            picked = emptyList()
         }
     }
-    return remember {
-        { picks ->
+    // [chosen]: what it is to show; null for what was chosen last.
+    val make: (List<OrbitShareImage.Pick>, OrbitShareMarks?) -> Unit = remember {
+        { picks, chosen ->
             job[0]?.cancel()
+            picked = picks
+            marks = chosen
             file = null
             progress = 0f
             open = true
@@ -724,31 +760,53 @@ internal fun rememberOrbitPictureShare(
             val padding = currentPadding
             job[0] = scope.launch {
                 try {
-                    val groups = OrbitShareImage.groups(context, picks)
-                    // Every picked bubble is gone (the replies changed): nothing to draw.
-                    if (groups.isEmpty()) {
-                        open = false
-                        return@launch
-                    }
-                    file = OrbitShareImage.render(context, parent, groups, onProgress = { progress = it }) { index ->
-                        OrbitSharePage(
-                            host = shown,
-                            group = groups[index],
-                            before = groups.getOrNull(index - 1)?.messages?.lastOrNull()?.orbitShownUntil,
-                            first = index == 0,
-                            last = index == groups.lastIndex,
-                            horizontalPadding = padding,
-                        ) { currentRow(it) }
+                    val shows = chosen ?: withContext(Dispatchers.IO) { OrbitShareMarks.of(context) }
+                    marks = shows
+                    drawing.withLock {
+                        val groups = OrbitShareImage.groups(context, picks)
+                        // Every picked bubble is gone (the replies changed): nothing to draw.
+                        if (groups.isEmpty()) {
+                            close()
+                            return@launch
+                        }
+                        val made = OrbitShareImage.render(context, parent, groups, onProgress = { progress = it }) { index ->
+                            OrbitSharePage(
+                                host = shown,
+                                group = groups[index],
+                                marks = shows,
+                                before = groups.getOrNull(index - 1)?.messages?.lastOrNull()?.orbitShownUntil,
+                                first = index == 0,
+                                last = index == groups.lastIndex,
+                                horizontalPadding = padding,
+                            ) { currentRow(it) }
+                        }
+                        ensureActive()
+                        file = made
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
-                    open = false
+                    // A stopped one says nothing: the preview is the next one's by now.
+                    currentCoroutineContext().ensureActive()
+                    close()
                     OrbitShareImage.failed(context, e)
                 }
             }
         }
     }
+    if (open) {
+        OrbitSharePreview(
+            file, { progress }, marks,
+            onMarks = {
+                it.save(context)
+                make(picked, it)
+            },
+        ) {
+            job[0]?.cancel()
+            close()
+        }
+    }
+    return remember { { picks -> make(picks, null) } }
 }
 
 /** Preview tiles kept decoded while the preview is open; about 25 MB at most. */
@@ -823,12 +881,21 @@ private fun OrbitTallPicture(result: OrbitShareImage.Result, contentPadding: Pad
     }
 }
 
-/** The picture full screen; a tall one scrolls. Share and open at the top, save at the bottom. */
+/** The picture full screen; a tall one scrolls. Share and open at the top, what it shows and save at the bottom. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun OrbitSharePreview(file: OrbitShareImage.Result?, progress: () -> Float, onDismiss: () -> Unit) {
+private fun OrbitSharePreview(
+    file: OrbitShareImage.Result?,
+    progress: () -> Float,
+    marks: OrbitShareMarks?,
+    onMarks: (OrbitShareMarks) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
+    var choosing by remember { mutableStateOf(false) }
+    var buttonsHeight by remember { mutableIntStateOf(0) }
     OrbitModalWindow(onDismissRequest = onDismiss, dismissEnabled = !saving) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             if (file == null) {
@@ -849,7 +916,9 @@ private fun OrbitSharePreview(file: OrbitShareImage.Result?, progress: () -> Flo
                 }
             } else {
                 Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                    OrbitTallPicture(file, PaddingValues(top = 76.dp, bottom = 84.dp))
+                    // Scrolled to its end, the picture stands clear of the buttons.
+                    val below = with(LocalDensity.current) { buttonsHeight.toDp() }.coerceAtLeast(84.dp)
+                    OrbitTallPicture(file, PaddingValues(top = 76.dp, bottom = below))
                 }
                 Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp)) {
                     OrbitViewerButton(orbitIcon("share-2"), stringResource(R.string.orbit_file_share)) { shareOrbitFile(context) { file.file } }
@@ -858,27 +927,25 @@ private fun OrbitSharePreview(file: OrbitShareImage.Result?, progress: () -> Flo
                         openOrbitFile(context) { file.file }
                     }
                 }
-                Surface(
-                    onClick = {
-                        saving = true
-                        scope.launch {
-                            val ok = saveToGallery(context, file.file)
-                            saving = false
-                            Toast.makeText(context, if (ok) R.string.orbit_chat_image_saved else R.string.orbit_chat_image_save_failed,
-                                Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    enabled = !saving,
-                    shape = RoundedCornerShape(50),
-                    color = Color.Black.copy(alpha = 0.5f),
-                    modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(20.dp).heightIn(min = 44.dp),
+            }
+            // Large words on a small phone take a line each.
+            FlowRow(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()
+                    .onSizeChanged { buttonsHeight = it.height }.padding(20.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (marks != null) ViewerPill("settings-2", stringResource(R.string.orbit_share_image_options), !saving) { choosing = true }
+                if (file != null) ViewerPill(
+                    "download", stringResource(if (saving) R.string.orbit_chat_image_saving else R.string.orbit_chat_image_save_short), !saving,
+                    busy = saving,
                 ) {
-                    Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
-                        else Icon(orbitIcon("download"), null, Modifier.size(18.dp), tint = Color.White)
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(if (saving) R.string.orbit_chat_image_saving else R.string.orbit_chat_image_save_short),
-                            style = MaterialTheme.typography.labelLarge, color = Color.White)
+                    saving = true
+                    scope.launch {
+                        val ok = saveToGallery(context, file.file)
+                        saving = false
+                        Toast.makeText(context, if (ok) R.string.orbit_chat_image_saved else R.string.orbit_chat_image_save_failed,
+                            Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -888,6 +955,45 @@ private fun OrbitSharePreview(file: OrbitShareImage.Result?, progress: () -> Flo
                 enabled = !saving,
                 onClick = onDismiss,
             )
+        }
+        if (choosing && marks != null) OrbitShareMarksDialog(marks) {
+            choosing = false
+            if (it != marks) onMarks(it)
+        }
+    }
+}
+
+/** What the picture shows; it is made again once, when this closes. */
+@Composable
+private fun OrbitShareMarksDialog(marks: OrbitShareMarks, onDone: (OrbitShareMarks) -> Unit) {
+    var chosen by remember { mutableStateOf(marks) }
+    OrbitDialog(
+        onDismissRequest = { onDone(chosen) },
+        title = stringResource(R.string.orbit_share_image_shows),
+        text = {
+            SettingsSwitchRow(stringResource(R.string.orbit_share_image_avatar), chosen.avatar, { chosen = chosen.copy(avatar = it) },
+                searchable = false, horizontalPadding = 0.dp)
+            SettingsSwitchRow(stringResource(R.string.orbit_share_image_name), chosen.name, { chosen = chosen.copy(name = it) },
+                searchable = false, horizontalPadding = 0.dp)
+            SettingsSwitchRow(stringResource(R.string.orbit_share_image_logo), chosen.logo, { chosen = chosen.copy(logo = it) },
+                searchable = false, horizontalPadding = 0.dp)
+        },
+        confirmButton = { OrbitDialogAction(onClick = { onDone(chosen) }) { Text(stringResource(R.string.orbit_share_image_done)) } },
+    )
+}
+
+/** A see-through button with words on a dark full-screen viewer. */
+@Composable
+private fun ViewerPill(icon: String, label: String, enabled: Boolean, busy: Boolean = false, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick, enabled = enabled, shape = RoundedCornerShape(50), color = Color.Black.copy(alpha = 0.5f),
+        modifier = Modifier.heightIn(min = 44.dp),
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+            else Icon(orbitIcon(icon), null, Modifier.size(18.dp), tint = Color.White)
+            Spacer(Modifier.width(8.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

@@ -1,7 +1,6 @@
 package com.ai.assistance.operit.ui.features.chat.components.style.bubble
 
 import android.annotation.SuppressLint
-import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -38,7 +37,7 @@ import com.ai.assistance.operit.ui.features.chat.components.rememberRevisableTex
 import com.ai.assistance.operit.ui.features.chat.components.part.CustomXmlRenderer
 import com.ai.assistance.operit.ui.features.chat.components.part.ThinkToolsXmlNodeGrouper
 import com.ai.assistance.operit.ui.features.chat.components.part.rememberPersistedToolExecutions
-import com.ai.assistance.operit.ui.features.chat.components.LinkPreviewDialog
+import com.ai.assistance.operit.ui.features.orbit.rememberLinkAsk
 import com.ai.assistance.operit.util.markdown.toCharStream
 import com.ai.assistance.operit.data.preferences.UserPreferencesManager
 import com.ai.assistance.operit.data.preferences.DisplayPreferencesManager
@@ -115,6 +114,8 @@ fun BubbleAiMessageComposable(
     onAvatarLongPressMention: ((String) -> Unit)? = null,
     showHeader: Boolean = true,
     inlineContent: (@Composable () -> Unit)? = null,
+    /** In Orbit's chat: the message this bubble replies to, shown above it. */
+    quote: com.ai.assistance.operit.ui.features.chat.components.OrbitPieceQuote? = null,
 ) {
     val section = LocalResponseMessageSection.current
     val timelineSlice = com.ai.assistance.operit.ui.common.markdown.LocalTranscriptMarkdownSlice.current
@@ -187,10 +188,6 @@ fun BubbleAiMessageComposable(
         }
     }
 
-    // 链接预览弹窗状态
-    var showLinkDialog by remember { mutableStateOf(false) }
-    var linkToPreview by remember { mutableStateOf("") }
-    
     // 创建并保存StreamMarkdownRenderer的状态，使用message.timestamp作为key确保同一条消息共享状态
     val rendererState = remember(message.timestamp) { StreamMarkdownRendererState(message.timestamp.toString()) }
     val persistedToolExecutions =
@@ -225,16 +222,7 @@ fun BubbleAiMessageComposable(
             toolCollapseMode = toolCollapseMode
         )
     }
-    val rememberedOnLinkClick = remember(context, onLinkClick, enableDialogs) {
-        if (!enableDialogs) {
-            { _: String -> }
-        } else {
-            onLinkClick ?: { url ->
-                linkToPreview = url
-                showLinkDialog = true
-            }
-        }
-    }
+    val rememberedOnLinkClick = onLinkClick ?: rememberLinkAsk(enableDialogs)
 
     val targetAlpha = if (isHidden) 0f else 1f
     val targetOffsetY = if (isHidden) 100f else 0f
@@ -361,6 +349,10 @@ fun BubbleAiMessageComposable(
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
+            }
+
+            if (quote != null) {
+                com.ai.assistance.operit.ui.features.chat.components.OrbitReplyQuote(quote, enableDialogs, Modifier.padding(bottom = 4.dp))
             }
 
             if (section != ResponseMessageSection.HEADER) Box(modifier = Modifier.fillMaxWidth()) {
@@ -744,16 +736,5 @@ fun BubbleAiMessageComposable(
         }
     }
     }
-    }
-
-    // 链接预览弹窗
-    if (showLinkDialog && linkToPreview.isNotEmpty() && enableDialogs) {
-        LinkPreviewDialog(
-            url = linkToPreview,
-            onDismiss = {
-                showLinkDialog = false
-                linkToPreview = ""
-            }
-        )
     }
 }

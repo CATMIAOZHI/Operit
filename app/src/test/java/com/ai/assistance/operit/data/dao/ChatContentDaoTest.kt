@@ -17,6 +17,7 @@ import com.ai.assistance.operit.ui.features.chat.components.OrbitToolCard
 import com.ai.assistance.operit.ui.features.chat.components.orbitContiguousPages
 import com.ai.assistance.operit.ui.features.chat.components.orbitJumpTimestamp
 import com.ai.assistance.operit.ui.features.chat.components.readEarlierOrbitCards
+import com.ai.assistance.operit.ui.features.chat.components.readEarlierOrbitQuote
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -58,6 +59,81 @@ class ChatContentDaoTest {
         row(9, "ai", "renamed")
         assertEquals(9L, orbitJumpTimestamp(dao, chat, 8, null))
         assertEquals(8L, readEarlierOrbitCards(dao, chat, 9).single().source)
+    }
+
+    @Test fun `a quote left by the row before the page is read for the words of the same reply only`() = runBlocking {
+        val chat = "window-quote"
+        database.chatDao().insertChat(ChatEntity(id = chat, title = chat))
+        val dao = database.chatContentDao()
+        val quote = """<tool_result_ab12 name="orbit_quote" status="success"><content>{"quoted":{"message_id":1,"excerpt":"hi"}}</content></tool_result_ab12>"""
+        suspend fun row(time: Int, sender: String, text: String, mode: String = "NORMAL", completed: Long = 0) {
+            database.messageDao().insertMessage(MessageEntity(chatId = chat, sender = sender, content = text,
+                timestamp = time.toLong(), orderIndex = time, displayMode = mode, completedAt = completed))
+        }
+        row(1, "user", "hi")
+        row(2, "ai", quote, mode = "ASSISTANT_INTERMEDIATE")
+        row(3, "user", "slipped in", completed = 3)
+        row(4, "ai", "hello", mode = "ASSISTANT_INTERMEDIATE")
+        row(5, "user", "also", completed = 5)
+        row(6, "ai", quote, mode = "ASSISTANT_INTERMEDIATE")
+        row(7, "user", "next")
+        row(8, "ai", "words")
+
+        fun quoted(words: String, earlier: String?) = OrbitSpeech.pieceList(OrbitSpeech.windowHistory(
+            listOf(ChatMessage("ai", words, timestamp = 4)), earlierQuote = earlier).single().content, 4, true).single().quote?.excerpt
+        assertEquals("hi", quoted("hello", readEarlierOrbitQuote(dao, chat, 3)))
+        assertEquals("hi", quoted("hello", readEarlierOrbitQuote(dao, chat, 4)))
+        // Words already stood under it, or a new turn began.
+        assertEquals(null, readEarlierOrbitQuote(dao, chat, 6))
+        assertEquals(null, readEarlierOrbitQuote(dao, chat, 8))
+        // Work without a word between two messages slipped in leaves it open.
+        row(9, "user", "third")
+        row(10, "ai", quote, mode = "ASSISTANT_INTERMEDIATE")
+        row(11, "user", "slipped in", completed = 11)
+        row(12, "ai", "<think>work</think>", mode = "ASSISTANT_INTERMEDIATE")
+        row(13, "user", "again", completed = 13)
+        assertEquals("hi", quoted("hello", readEarlierOrbitQuote(dao, chat, 14)))
+        // So does a card alone, or a quote that found nothing.
+        row(14, "ai", """<tool_result_ab12 name="orbit_file" status="success"><content>{"orbit_card":{"kind":"file","name":"a.md"}}</content></tool_result_ab12>""",
+            mode = "ASSISTANT_INTERMEDIATE")
+        row(15, "user", "more", completed = 15)
+        row(16, "ai", quote.replace("success", "error"), mode = "ASSISTANT_INTERMEDIATE")
+        row(17, "user", "and more", completed = 17)
+        assertEquals("hi", quoted("hello", readEarlierOrbitQuote(dao, chat, 18)))
+    }
+
+    @Test fun `what someone last said is found however it was spaced or marked`() = runBlocking {
+        val dao = database.chatContentDao()
+        listOf("said", "said-elsewhere").forEach { database.chatDao().insertChat(ChatEntity(id = it, title = it)) }
+        suspend fun row(time: Int, sender: String, text: String, mode: String = "NORMAL", chat: String = "said", variant: Int = 0, completed: Long = 0) =
+            database.messageDao().insertMessage(MessageEntity(chatId = chat, sender = sender, content = text,
+                timestamp = time.toLong(), orderIndex = time, displayMode = mode, selectedVariantIndex = variant, completedAt = completed))
+        suspend fun said(sender: String, text: String, before: Long = 99) =
+            with(com.ai.assistance.operit.core.tools.OrbitQuoteTools) { dao.lastSaidAt("said", sender, bare(text), parts(text), before) }
+        row(1, "user", "用 Codex\n**搜索**\u3000一\u202F下，10\u202F000 time_out 100%_好\\😀")
+        row(2, "ai", "用 codex 搜索", mode = "ASSISTANT_INTERMEDIATE")
+        row(3, "user", "用 codex 搜索", mode = "HIDDEN_PLACEHOLDER")
+        row(4, "ai", "old", variant = 1)
+        database.messageVariantDao().insertVariant(MessageVariantEntity(chatId = "said", messageTimestamp = 4,
+            variantIndex = 1, content = "new words"))
+        row(5, "user", "用 codex 搜索", chat = "said-elsewhere")
+        row(6, "user", "next")
+        row(7, "ai", "new words, being written", mode = "ASSISTANT_INTERMEDIATE")
+        row(8, "user", "slipped in", completed = 8)
+        row(9, "ai", "new words, being written")
+
+        assertEquals(1L, said("user", "用Codex搜索一下"))
+        assertEquals(1L, said("user", "用 **codex** 搜索"))
+        assertEquals(1L, said("user", "100%_好\\😀"))
+        assertEquals(1L, said("user", "10000 time_out"))
+        assertEquals(null, said("user", "100好"))
+        assertEquals(2L, said("ai", "用Codex搜索"))
+        assertEquals(null, said("ai", "用Codex搜索", before = 2))
+        // The version shown, not the one behind it, and not the reply being written.
+        assertEquals(4L, said("ai", "new words"))
+        assertEquals(null, said("ai", "old"))
+        assertEquals(8L, said("user", ""))
+        assertEquals(6L, said("user", "", before = 8))
     }
 
     @Test fun `Orbit cards across physical pages keep their source key and final reply`() = runBlocking {

@@ -137,6 +137,10 @@ object AIMessageManager {
         return QuoteExcerpt.of(text.replace(anyTag, "")).replace('<', '＜')
     }
 
+    /** The words a reply to [content] quotes of it, as the chat reads them back out of the reply's tag. */
+    fun quotedWords(context: Context, content: String): String =
+        QuoteExcerpt.wordsIn("\"" + replyQuote(content, context.getString(R.string.ai_message_quoted_card)) + "\"")
+
     /**
      * The tag a message replying to [message] starts with: what the model reads, and what the chat
      * draws as the quote above the user's words (also on a bubble shown before its row is saved).
@@ -428,6 +432,8 @@ object AIMessageManager {
         systemPromptOverride: String? = null,
         collaborationHistory: List<com.ai.assistance.operit.core.chat.hooks.PromptTurn> = emptyList(),
         collaborationInput: Boolean = false,
+        /** When the message was sent, as its row says; 0 when it has no row. */
+        messageSentAt: Long = 0L,
         perfStart: LlmPerfStart? = null,
     ): SharedStream<String> {
         val totalStartTime = messageTimingNow()
@@ -524,6 +530,7 @@ object AIMessageManager {
                     chatId = chatId,
                     chatHistory = collaborationHistory + memoryForRequest,
                     collaborationInput = collaborationInput,
+                    messageSentAt = messageSentAt,
                     perfStart = perfStart,
                     workspacePath = workspacePath,
                     workspaceEnv = workspaceEnv,
@@ -1555,7 +1562,9 @@ object AIMessageManager {
     }
 
     private fun processUserMessage(message: ChatMessage): PromptTurn {
-        val baseContent = message.content
+        val baseContent = if (message.displayMode == com.ai.assistance.operit.data.model.ChatMessageDisplayMode.RECALLED) {
+            com.ai.assistance.operit.features.orbit.OrbitRecall.NOTE
+        } else message.content
         if (message.displayMode.isCollaborationEvent) {
             return PromptTurn(
                 kind = PromptTurnKind.USER, content = baseContent,

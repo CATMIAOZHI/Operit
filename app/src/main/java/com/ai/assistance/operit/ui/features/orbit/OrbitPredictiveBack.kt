@@ -286,6 +286,8 @@ private fun OrbitWindowBackScope(content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalOnBackPressedDispatcherOwner provides owner,
         LocalOrbitHostedBack provides false,
+        // The page a path leads to would come up under this window; here it opens on top.
+        LocalOrbitPathOpener provides null,
         content = content,
     )
 }

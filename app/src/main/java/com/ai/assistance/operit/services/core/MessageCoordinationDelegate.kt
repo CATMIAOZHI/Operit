@@ -1800,6 +1800,20 @@ class MessageCoordinationDelegate(
         }
     }
 
+    /**
+     * After the user took back the message at [timestamp] in [chatId]: no summary that read it is
+     * kept or still being written, and the reply to it stops. A turn that has something else to
+     * answer goes on, without the message (see OrbitRecall.scrub).
+     */
+    internal suspend fun settleRecall(chatId: String, timestamp: Long) {
+        // A summary written inside a running turn is only dropped: the turn itself may go on.
+        if (wholeSummaryRunning(chatId)) cancelSummaryInternal(chatId)
+        discardHeldSummary(chatId)
+        val stopped = messageProcessingDelegate.stopTurnWithoutQuestion(chatId) { chatHistoryDelegate.asksFrom(chatId, it) }
+        chatHistoryDelegate.clearAfterRecall(chatId, timestamp, stopped)
+        com.ai.assistance.operit.api.chat.compaction.CompactionSnapshots.clear(chatId)
+    }
+
     /** The held message went to its turn: hide the waiting copy once the turn is over (its real message is in by then). */
     private fun releaseHeldSendWhenShown(chatId: String, held: SummaryHeldSend, newestBefore: Long) {
         _summaryHeldSends.update { sends ->

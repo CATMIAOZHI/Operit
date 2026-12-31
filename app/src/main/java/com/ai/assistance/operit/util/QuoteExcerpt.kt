@@ -21,6 +21,9 @@ object QuoteExcerpt {
         return flat.substring(0, headEnd).trimEnd() + " … " + flat.substring(tailStart).trimStart()
     }
 
+    /** Whether [excerpt], as [of] made it, leaves out the middle of what it quotes. */
+    fun isCut(excerpt: String): Boolean = excerpt.codePointCount(0, excerpt.length) > MAX_CHARS
+
     /** The quoted words of a reply tag's text, without the line for the model that stands before their quotation marks. */
     fun wordsIn(tagText: String): String = tagText.substringAfter('"').trim().removeSuffix("\"")
 }

@@ -196,6 +196,7 @@ class UpdateManager private constructor(private val context: Context) {
                 withContext(Dispatchers.IO) { AppUpdateOffer.onChecked(context, result) }
                 if (channel == channelChanges) {
                     _updateStatus.value = result
+                    AppUpdateDownload.onChecked(context, result)
                     return result
                 }
                 // 刚写下就换了渠道：写下的也不算。

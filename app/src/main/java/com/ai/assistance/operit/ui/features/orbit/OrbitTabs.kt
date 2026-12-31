@@ -326,7 +326,7 @@ internal fun OrbitTabPage(
                                 OrbitTab.GOALS -> OrbitGoalsPage(orbit, data, onOpenTask = { openTaskId = it },
                                     onDraft = onDraft, openRoot = openRoot, itemId = itemId)
                                 OrbitTab.BUILDS -> OrbitBuildsPage(orbit, data, filesVersion, onOpenTask = { openTaskId = it }, onOpenFile = onOpenFile,
-                                    onDraft = onDraft, onQuoteFiles = onQuoteFiles, openRoot = openRoot)
+                                    onDraft = onDraft, onQuoteFiles = onQuoteFiles, openRoot = openRoot, place = itemId)
                             }
                         }
                     }
@@ -844,7 +844,6 @@ private fun OrbitFeedPage(
     val quoteSender = stringResource(R.string.orbit_feed_quote_sender)
     // Links in posts and their cards ask before leaving for the browser.
     var pendingLink by remember { mutableStateOf<String?>(null) }
-    val systemUriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val askingUriHandler = remember {
         object : androidx.compose.ui.platform.UriHandler {
             override fun openUri(uri: String) { pendingLink = uri }
@@ -925,8 +924,7 @@ private fun OrbitFeedPage(
                             onQuote(
                                 com.ai.assistance.operit.data.model.ChatMessage(
                                     sender = "ai",
-                                    content = post.title + "\n\n" +
-                                        com.ai.assistance.operit.features.orbit.OrbitBoardRepository.withoutCardFences(post.body),
+                                    content = boardQuote(post, idea = false),
                                     timestamp = post.createdAt, roleName = quoteSender,
                                 ),
                             )
@@ -948,18 +946,7 @@ private fun OrbitFeedPage(
         }
     }
 
-    pendingLink?.let { link ->
-        OrbitConfirmDialog(
-            title = stringResource(R.string.orbit_link_confirm_title),
-            message = stringResource(R.string.orbit_link_confirm_message, link),
-            confirmLabel = stringResource(R.string.orbit_link_confirm_open),
-            onConfirm = {
-                pendingLink = null
-                runCatching { systemUriHandler.openUri(link) }
-            },
-            onDismiss = { pendingLink = null },
-        )
-    }
+    pendingLink?.let { link -> OrbitLinkDialog(link, onDismiss = { pendingLink = null }) }
 
     if (showIntro) {
         TabIntroSheet(
@@ -1284,7 +1271,7 @@ private fun FeedPostRow(
  * "+N"; tapping that one opens the post ([onMore]).
  */
 @Composable
-private fun FeedImages(files: List<java.io.File>, title: String, folded: Boolean, onMore: () -> Unit) {
+internal fun FeedImages(files: List<java.io.File>, title: String, folded: Boolean, onMore: () -> Unit) {
     if (files.isEmpty()) return
     var viewing by remember(files) { mutableStateOf<java.io.File?>(null) }
     val columns = feedImageColumns(files.size)
@@ -1661,7 +1648,7 @@ private fun OrbitIdeasPage(
                 openedId = null
                 onQuote(
                     com.ai.assistance.operit.data.model.ChatMessage(
-                        sender = "ai", content = opened.title + "\n\n" + opened.body,
+                        sender = "ai", content = boardQuote(opened, idea = true),
                         timestamp = opened.createdAt, roleName = quoteSender,
                     ),
                 )
@@ -2334,6 +2321,8 @@ private fun OrbitBuildsPage(
     onDraft: (String) -> Unit,
     onQuoteFiles: (List<java.io.File>) -> Unit,
     openRoot: Boolean,
+    /** With [openRoot]: what to open under System files, as OrbitNavigation.SystemFile names it; null for the page's own top. */
+    place: String?,
 ) {
     val who = orbitName(orbit)
     val context = LocalContext.current
@@ -2349,15 +2338,30 @@ private fun OrbitBuildsPage(
     val sortPreferences = remember(context) { BuildSortPreferences.getInstance(context) }
     val sorts by remember(sortPreferences) { sortPreferences.observeAll() }
         .collectAsState(BuildSortPreferences.defaults)
-    val sort = sorts[section]
     // The folder shown in section 2, relative to Orbit's folder; "" is the top.
     var folder by rememberSaveable(orbit.id) { mutableStateOf("") }
-    if (openRoot) androidx.compose.runtime.SideEffect {
+    // Every file opens in Orbit first: its own viewer, or a page to open it in another app or share it.
+    var previewFile by remember { mutableStateOf<java.io.File?>(null) }
+    // The folder a path in the chat led to: back leaves it for the chat instead of going up. Only until the tab is left.
+    var cameTo by remember(orbit.id) { mutableStateOf<String?>(null) }
+    // Set before anything below reads it, so the page starts there: no other part shows, loads or slides away first.
+    if (openRoot) {
         openArtifact = null
         madeFolder = ""
-        folder = ""
-        section = 0
+        if (place == null) {
+            folder = ""
+            section = 0
+            cameTo = null
+        } else {
+            // A folder's place ends with "/", so this is the folder itself, or the one the file is in.
+            folder = place.substringBeforeLast('/', "")
+            section = 2
+            cameTo = folder
+            previewFile = if (place.endsWith('/')) null
+                else java.io.File(OrbitPreferences.getInstance(context).orbitDir(orbit.id), place)
+        }
     }
+    val sort = sorts[section]
     var folderReload by remember { mutableIntStateOf(0) }
     // The task copies in tasks/ change in the background; the top folder and tasks/ follow them.
     val taskCopies by remember(orbit.id) {
@@ -2407,6 +2411,7 @@ private fun OrbitBuildsPage(
             },
         ),
     ) { data.folderPlaces }
+    if (openRoot && place != null) SideEffect { folderPlaces[folder] = 0 to 0 }
     fun openFolder(next: String) {
         if (next == folder) return
         // A folder entered fresh starts at the top; one gone back up to keeps its own place.
@@ -2429,7 +2434,9 @@ private fun OrbitBuildsPage(
     val orbitFiles = remember(orbit.id) { com.ai.assistance.operit.features.orbit.OrbitFiles.of(context, orbit.id) }
     var filesReload by remember { mutableIntStateOf(0) }
     // Chat can change these files while another tab is open. Keep their rows during the refresh.
-    val madeFiles by produceState(data.madeFiles, orbit.id, filesReload, filesVersion) {
+    val madeShown = section == 0
+    val madeFiles by produceState(data.madeFiles, orbit.id, filesReload, filesVersion, madeShown) {
+        if (!madeShown) return@produceState
         value = try {
             Result.success(orbitFiles.list().filter { it.path.startsWith("files/") })
         } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
@@ -2455,12 +2462,13 @@ private fun OrbitBuildsPage(
     }
     OrbitBackHandler(
         folderBack,
-        enabled = (section == 2 && folder.isNotEmpty()) || (section == 0 && madeFolder.isNotEmpty()),
+        enabled = (section == 2 && folder.isNotEmpty() && folder != cameTo) || (section == 0 && madeFolder.isNotEmpty()),
     ) {
         if (section == 0) openMadeFolder(madeFolder.substringBeforeLast('/', ""))
         else openFolder(folder.substringBeforeLast('/', ""))
     }
-    val pins by produceState(data.pins, orbit.id, filesReload, filesVersion) {
+    val pins by produceState(data.pins, orbit.id, filesReload, filesVersion, madeShown) {
+        if (!madeShown) return@produceState
         value = try { orbitFiles.pins() } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
             .also { data.pins = it }
     }
@@ -2476,8 +2484,6 @@ private fun OrbitBuildsPage(
     var deletingUpload by remember { mutableStateOf<com.ai.assistance.operit.features.orbit.OrbitUploads.Upload?>(null) }
     // Deleting a made file is permanent, so it asks first.
     var deletingMade by remember { mutableStateOf<String?>(null) }
-    // Every file opens in Orbit first: its own viewer, or a page to open it in another app or share it.
-    var previewFile by remember { mutableStateOf<java.io.File?>(null) }
     fun viewFile(fileOf: () -> java.io.File) {
         val file = runCatching(fileOf).getOrNull()
         if (file != null && file.isFile) previewFile = file
@@ -2493,7 +2499,8 @@ private fun OrbitBuildsPage(
     // then folders; then works and files in the chosen order.
     val made = madeFiles?.getOrNull()
     val madeSort = sorts[0]
-    val entries = remember(versions, made, pins, madeFolder, madeSort) {
+    val entries = remember(versions, made, pins, madeFolder, madeSort, madeShown) {
+        if (!madeShown) return@remember emptyList<BuildEntry>()
         val fileList = made.orEmpty()
         val (folders, own) = madeFolderView(fileList, madeFolder)
         val order = buildOrder<BuildEntry>(madeSort, { it.name }, { it.time }, { it.size }, { it is BuildEntry.Folder })
@@ -2510,7 +2517,7 @@ private fun OrbitBuildsPage(
         }
     }
     // A folder emptied meanwhile (its last file deleted) is left at once for the nearest one still there.
-    val madeGone = madeFolder.isNotEmpty() && made != null && entries.isEmpty()
+    val madeGone = madeShown && madeFolder.isNotEmpty() && made != null && entries.isEmpty()
     LaunchedEffect(madeGone) {
         if (madeGone && made != null) openMadeFolder(nearestMadeFolder(made, madeFolder))
     }
@@ -3214,7 +3221,6 @@ private fun BuildDetail(
     var page by rememberSaveable(version.id, showSource) { mutableIntStateOf(0) }
     // Links ask before leaving for the browser, as in the feed.
     var pendingLink by remember { mutableStateOf<String?>(null) }
-    val systemUriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val askingUriHandler = remember {
         object : androidx.compose.ui.platform.UriHandler {
             override fun openUri(uri: String) { pendingLink = uri }
@@ -3341,18 +3347,7 @@ private fun BuildDetail(
     }
     }
     previewPage?.let { file -> OrbitWebPreview.Screen(file) { previewPage = null } }
-    pendingLink?.let { link ->
-        OrbitConfirmDialog(
-            title = stringResource(R.string.orbit_link_confirm_title),
-            message = stringResource(R.string.orbit_link_confirm_message, link),
-            confirmLabel = stringResource(R.string.orbit_link_confirm_open),
-            onConfirm = {
-                pendingLink = null
-                runCatching { systemUriHandler.openUri(link) }
-            },
-            onDismiss = { pendingLink = null },
-        )
-    }
+    pendingLink?.let { link -> OrbitLinkDialog(link, onDismiss = { pendingLink = null }) }
 }
 
 /** Splits a leading `---` YAML block off a Markdown file: (the block, the rest); null when there is none. */
@@ -3430,13 +3425,14 @@ internal fun artifactPages(text: String, markdown: Boolean): List<ArtifactPage> 
         var i = start
         // Only whole lines inside this page count.
         while (i < text.length) {
-            val newline = text.indexOf('\n', i)
-            val end = if (newline < 0) text.length else newline
-            val next = if (newline < 0) text.length else end + 1
-            if (next > limit) {
+            // Looked for no further than this page: a very long line would be read to its end for every page of it.
+            var end = i
+            while (end < limit && text[end] != '\n') end++
+            if (end == limit && limit < text.length) {
                 full = true
                 break
             }
+            val next = minOf(end + 1, text.length)
             val line = text.substring(i, end).trim()
             val open = fence
             if (open != null) {

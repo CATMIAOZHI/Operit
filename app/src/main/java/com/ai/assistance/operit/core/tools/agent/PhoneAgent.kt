@@ -1054,7 +1054,8 @@ class ActionHandler(
                         try {
                             // Straight into the field, never through the clipboard (the user's copied text stays).
                             val problem = PhoneTextInput.type(agentId, text)
-                            if (problem == null) ok() else fail(message = problem)
+                            // Sent to a page that cannot say what arrived: its next screenshot shows it.
+                            if (problem == null || problem == PhoneTextInput.UNSEEN) ok() else fail(message = problem)
                         } catch (e: Exception) {
                             if (e is CancellationException) throw e
                             fail(message = "Error typing via Shower: ${e.message}")

@@ -69,7 +69,6 @@ internal fun OrbitStyledText(
     onTextLayout: (TextLayoutResult) -> Unit = {},
 ) {
     var pendingLink by remember { mutableStateOf<String?>(null) }
-    val systemUriHandler = LocalUriHandler.current
     val askingUriHandler = remember {
         object : UriHandler {
             override fun openUri(uri: String) { pendingLink = uri }
@@ -84,18 +83,7 @@ internal fun OrbitStyledText(
                 overflow = TextOverflow.Ellipsis, onTextLayout = onTextLayout)
         }
     }
-    pendingLink?.let { link ->
-        OrbitConfirmDialog(
-            title = stringResource(R.string.orbit_link_confirm_title),
-            message = stringResource(R.string.orbit_link_confirm_message, link),
-            confirmLabel = stringResource(R.string.orbit_link_confirm_open),
-            onConfirm = {
-                pendingLink = null
-                runCatching { systemUriHandler.openUri(link) }
-            },
-            onDismiss = { pendingLink = null },
-        )
-    }
+    pendingLink?.let { link -> OrbitLinkDialog(link, onDismiss = { pendingLink = null }) }
 }
 
 /**

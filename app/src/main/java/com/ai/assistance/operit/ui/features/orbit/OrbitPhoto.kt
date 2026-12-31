@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
+import com.ai.assistance.operit.ui.common.markdown.LocalMarkdownSnapshot
 import java.lang.ref.WeakReference
 
 /**
@@ -44,8 +45,13 @@ internal fun OrbitPhoto(
 ) {
     val context = LocalContext.current
     val pixels = with(LocalDensity.current) { size.dp.roundToPx() }
+    // Photos read for the screen can live on the graphics chip, and a chat picture is drawn without it: one of
+    // them there makes the whole picture fail. So a chat picture reads its own, through its own loader.
+    val onScreen = LocalMarkdownSnapshot.current == null
     // One in memory that is large enough is all there is to show: every new avatar gets a new file.
-    val held = remember(uri, pixels) { photos[uri]?.get()?.takeIf { minOf(it.width, it.height) >= pixels } }
+    val held = remember(uri, pixels, onScreen) {
+        if (onScreen) photos[uri]?.get()?.takeIf { minOf(it.width, it.height) >= pixels } else null
+    }
     if (held != null) {
         Image(remember(held) { BitmapPainter(held.asImageBitmap()) }, contentDescription = null, modifier = modifier,
             contentScale = contentScale)
@@ -58,10 +64,10 @@ internal fun OrbitPhoto(
     }
     val own = rememberAsyncImagePainter(
         model = request,
-        onSuccess = { keepPhoto(uri, it.result.drawable) },
+        onSuccess = { if (onScreen) keepPhoto(uri, it.result.drawable) },
         contentScale = contentScale,
     )
-    val known = photos[uri]?.get()
+    val known = if (onScreen) photos[uri]?.get() else null
     val shared = remember(known) { known?.let { BitmapPainter(it.asImageBitmap()) } }
     val state = own.state
     val painter = if (state is AsyncImagePainter.State.Success) own else shared ?: own

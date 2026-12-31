@@ -415,7 +415,12 @@ bool StreamMarkdownHeaderPlugin::processChar(char16_t c, bool atStartOfLine) {
 }
 
 // --- Link ---
-StreamMarkdownLinkPlugin::StreamMarkdownLinkPlugin() : state_(PluginState::IDLE), phase_(0) {
+StreamMarkdownLinkPlugin::StreamMarkdownLinkPlugin()
+        : state_(PluginState::IDLE),
+          phase_(0),
+          lastChar_(0),
+          inPicture_(false),
+          openParens_(0) {
     reset();
 }
 
@@ -429,6 +434,9 @@ bool StreamMarkdownLinkPlugin::initPlugin() {
 void StreamMarkdownLinkPlugin::reset() {
     state_ = PluginState::IDLE;
     phase_ = 0;
+    lastChar_ = 0;
+    inPicture_ = false;
+    openParens_ = 0;
 }
 
 bool StreamMarkdownLinkPlugin::processChar(char16_t c, bool /*atStartOfLine*/) {
@@ -443,13 +451,22 @@ bool StreamMarkdownLinkPlugin::processChar(char16_t c, bool /*atStartOfLine*/) {
     // phase: 1=inside [text], 2=after ] expecting '(', 3=inside url.
     // Stay TRYING until '(' arrives: "[x] note" or "[label]{...}" are plain text, not links.
     if (state_ == PluginState::TRYING || state_ == PluginState::PROCESSING) {
+        const char16_t previous = lastChar_;
+        lastChar_ = c;
         if (c == u'\n') {
             reset();
             return true;
         }
         if (phase_ == 1) {
-            if (c == u']') {
-                phase_ = 2;
+            // "[![alt](picture)](url)": the first ']' ends the picture's words, not the link's.
+            if (c == u'[' && previous == u'!') {
+                inPicture_ = true;
+            } else if (c == u']') {
+                if (inPicture_) {
+                    inPicture_ = false;
+                } else {
+                    phase_ = 2;
+                }
             }
             return true;
         }
@@ -463,9 +480,16 @@ bool StreamMarkdownLinkPlugin::processChar(char16_t c, bool /*atStartOfLine*/) {
             return true;
         }
         if (phase_ == 3) {
-            if (c == u')') {
-                reset();
-                return true;
+            // ".../Foo_(bar)": a ')' that closes a '(' of the address is part of it. A link whose own ')' was left
+            // out takes the rest of its line; splitOpenLink() in Kotlin gives that back once it is drawn.
+            if (c == u'(') {
+                openParens_ += 1;
+            } else if (c == u')') {
+                if (openParens_ > 0) {
+                    openParens_ -= 1;
+                } else {
+                    reset();
+                }
             }
             return true;
         }

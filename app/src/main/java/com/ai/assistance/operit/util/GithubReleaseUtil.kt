@@ -93,6 +93,19 @@ class GithubReleaseUtil(private val context: Context) {
             urls.entries.map { (name, url) -> async { name to probeUrl(url) } }.awaitAll().toMap()
         }
 
+        /** The source that answered fastest, or null when none could be reached. */
+        fun fastest(results: Map<String, ProbeResult>): String? =
+            results.entries.filter { it.value.ok }.maxWithOrNull(
+                compareBy<Map.Entry<String, ProbeResult>> { it.value.bytesPerSec ?: -1L }
+                    .thenByDescending { it.value.latencyMs ?: Long.MAX_VALUE }
+            )?.key
+
+        /** [originalUrl] through the source that answers fastest; GitHub itself when none could be reached. */
+        suspend fun fastestUrl(originalUrl: String): String {
+            val sources = getMirroredUrls(originalUrl) + ("GitHub" to originalUrl)
+            return fastest(probeMirrorUrls(sources))?.let(sources::get) ?: originalUrl
+        }
+
         private const val SPEED_TEST_BYTES = 256 * 1024L
         /** A source still sending after this long is measured by what it has brought. */
         private const val SPEED_TEST_MS = 6_000L
