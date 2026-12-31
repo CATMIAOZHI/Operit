@@ -64,6 +64,8 @@ fun EnhancedCodeBlock(
     // The fullscreen preview is a dialog, and a dialog cannot be added to a service-hosted window.
     enableDialogs: Boolean = true,
     preparedLines: List<String>? = null,
+    // Set when the code is nothing but one path or web address.
+    onOpen: (() -> Unit)? = null,
 ) {
     val clipboardManager = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -253,6 +255,17 @@ fun EnhancedCodeBlock(
                             tint = Color(0xFFAAAAAA),
                             modifier = Modifier.size(16.dp)
                         )
+                    }
+
+                    if (onOpen != null) {
+                        IconButton(onClick = onOpen, modifier = Modifier.size(28.dp)) {
+                            Icon(
+                                imageVector = com.ai.assistance.operit.ui.features.orbit.orbitIcon("external-link"),
+                                contentDescription = stringResource(R.string.orbit_link_confirm_open),
+                                tint = Color(0xFFAAAAAA),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
             }

@@ -618,12 +618,27 @@ internal fun buildMarkdownInlineSpannableFromChildren(
     density: Density? = null,
     fontSize: TextUnit? = null,
     iconStyle: TonedIconStyle = TonedIconStyle.Plain,
+    looks: FileLooks? = null,
 ): SpannableStringBuilder {
     val builder = SpannableStringBuilder()
     children.coalescePlainText().forEach { child ->
         appendInlineNode(builder, child, textColor, primaryColor, density, fontSize, iconStyle = iconStyle)
     }
+    if (looks != null) builder.linkPlainAddresses(looks, primaryColor)
     return builder
+}
+
+/** Web addresses and paths written as plain words or inline code become links too, where links can be opened. */
+private fun SpannableStringBuilder.linkPlainAddresses(looks: FileLooks, primaryColor: Color) {
+    if ('/' !in this) return
+    val codes = getSpans(0, length, InlineCodeMarkerSpan::class.java)
+        .map { getSpanStart(it) until getSpanEnd(it) }.sortedBy { it.first }
+    for (found in PlainAddresses.find(toString(), codes, looks)) {
+        // The words of a link keep the address the link gives, whatever address they look like.
+        if (getSpans(found.start, found.end, URLSpan::class.java).isNotEmpty()) continue
+        listOf(URLSpan(found.address), UnderlineSpan(), ForegroundColorSpan(primaryColor.toArgb()))
+            .forEach { setSpan(it, found.start, found.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+    }
 }
 
 internal fun buildMarkdownInlineSpannableFromText(
@@ -633,6 +648,7 @@ internal fun buildMarkdownInlineSpannableFromText(
     density: Density? = null,
     fontSize: TextUnit? = null,
     iconStyle: TonedIconStyle = TonedIconStyle.Plain,
+    looks: FileLooks? = null,
 ): SpannableStringBuilder {
     if (text.isEmpty()) return SpannableStringBuilder()
 
@@ -648,5 +664,6 @@ internal fun buildMarkdownInlineSpannableFromText(
         density = density,
         fontSize = fontSize,
         iconStyle = iconStyle,
+        looks = looks,
     )
 }

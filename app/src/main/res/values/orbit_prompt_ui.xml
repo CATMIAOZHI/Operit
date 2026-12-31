@@ -195,6 +195,12 @@
     <string name="orbit_link_confirm_open">打开</string>
     <string name="orbit_link_action">打开链接：%1$s</string>
     <string name="orbit_link_action_more">换到第 %1$d 到 %2$d 个链接，共 %3$d 个</string>
+    <string name="orbit_path_missing_title">手机上没有找到它</string>
+    <string name="orbit_path_missing_text">它可能已经删除或移走了，也可能在别的设备上，或者 Orbit 没有读取它的权限。</string>
+    <string name="orbit_path_copy">复制路径</string>
+    <string name="orbit_path_folder">文件夹</string>
+    <string name="orbit_path_folder_empty">这个文件夹是空的</string>
+    <string name="orbit_path_folder_failed">打不开这个文件夹，可能没有读取它的权限</string>
     <string name="orbit_send_lost_restored">消息没发出去，已放回输入框</string>
     <string name="orbit_recall">撤回</string>
     <string name="orbit_recalled_message">用户撤回了一条消息</string>
