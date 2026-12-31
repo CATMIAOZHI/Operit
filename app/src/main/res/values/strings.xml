@@ -8106,6 +8106,12 @@
     <string name="orbit_selection_range_here">选到这里</string>
     <string name="orbit_share_image_failed">聊天图片没能生成，请再试一次</string>
     <string name="orbit_share_image_title">聊天图片</string>
+    <string name="orbit_share_image_options">显示内容</string>
+    <string name="orbit_share_image_shows">图片里显示</string>
+    <string name="orbit_share_image_avatar">头像</string>
+    <string name="orbit_share_image_name">名字</string>
+    <string name="orbit_share_image_logo">底部的 Orbit 标志</string>
+    <string name="orbit_share_image_done">完成</string>
     <string name="orbit_export_card_title">导出 %1$s 的数据</string>
     <string name="orbit_export_card_sub">文件、记忆、任务和聊天打成一个压缩包</string>
     <string name="orbit_export_card_button">导出并分享</string>

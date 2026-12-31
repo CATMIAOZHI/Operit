@@ -8133,6 +8133,12 @@
     <string name="orbit_selection_range_here">To here</string>
     <string name="orbit_share_image_failed">Couldn\'t make the chat picture. Try again.</string>
     <string name="orbit_share_image_title">Chat picture</string>
+    <string name="orbit_share_image_options">Options</string>
+    <string name="orbit_share_image_shows">Show in the picture</string>
+    <string name="orbit_share_image_avatar">Avatar</string>
+    <string name="orbit_share_image_name">Name</string>
+    <string name="orbit_share_image_logo">Orbit mark at the bottom</string>
+    <string name="orbit_share_image_done">Done</string>
     <string name="orbit_export_card_title">Export %1$s\'s data</string>
     <string name="orbit_export_card_sub">Files, memory, tasks and chats in one zip</string>
     <string name="orbit_export_card_button">Export and share</string>
