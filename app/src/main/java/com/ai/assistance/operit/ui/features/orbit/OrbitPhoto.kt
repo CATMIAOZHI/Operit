@@ -17,9 +17,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
+import coil.decode.BitmapFactoryDecoder
 import coil.request.ImageRequest
 import com.ai.assistance.operit.ui.common.markdown.LocalMarkdownSnapshot
+import kotlinx.coroutines.Dispatchers
 import java.lang.ref.WeakReference
+
+/** Avatars are read on threads of their own, never in line behind the tools and downloads of a busy Orbit. */
+private val reading = Dispatchers.IO.limitedParallelism(2)
 
 /**
  * The still photos read so far, each in the widest size shown. The places that show a photo keep it
@@ -28,12 +33,19 @@ import java.lang.ref.WeakReference
  */
 private val photos = mutableStateMapOf<String, WeakReference<Bitmap>>()
 
+/** The pictures read so far that move, such as a GIF, or that could not be read: the logo in their place moves too. */
+private val animated = mutableStateMapOf<String, Unit>()
+
 /** Whether [uri] has been read and does not move. A GIF never counts: only one place may play it. */
 internal fun isStillPhoto(uri: String): Boolean = uri in photos
 
+/** Whether [uri] has been read and moves, or the logo stands in for it. */
+internal fun isAnimatedPhoto(uri: String): Boolean = uri in animated
+
 /**
  * An avatar's photo, [size] dp wide. As soon as one place has read it, all others show it too, also
- * those still reading it themselves. [fallback] shows when it cannot be read.
+ * those still reading it themselves. [still] shows only the first picture of one that moves.
+ * [fallback] shows when it cannot be read.
  */
 @Composable
 internal fun OrbitPhoto(
@@ -41,6 +53,7 @@ internal fun OrbitPhoto(
     size: Int,
     contentScale: ContentScale,
     modifier: Modifier = Modifier,
+    still: Boolean = false,
     fallback: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -57,14 +70,18 @@ internal fun OrbitPhoto(
             contentScale = contentScale)
         return
     }
-    val request = remember(context, uri, pixels) {
+    val request = remember(context, uri, pixels, still) {
         // With its size given it is read at once, not only when first drawn: the copy that moves
         // between the chat and the profile is ready before it is needed.
-        ImageRequest.Builder(context).data(Uri.parse(uri)).size(pixels).crossfade(false).build()
+        ImageRequest.Builder(context).data(Uri.parse(uri)).size(pixels).crossfade(false).dispatcher(reading).apply {
+            // Under a name of its own in the memory cache: the place that plays the picture reads it from there too.
+            if (still) decoderFactory(BitmapFactoryDecoder.Factory()).memoryCacheKey("$uri#still")
+        }.build()
     }
     val own = rememberAsyncImagePainter(
         model = request,
-        onSuccess = { if (onScreen) keepPhoto(uri, it.result.drawable) },
+        onSuccess = { if (onScreen && !still) keepPhoto(uri, it.result.drawable) },
+        onError = { if (onScreen && !still) animated[uri] = Unit },
         contentScale = contentScale,
     )
     val known = if (onScreen) photos[uri]?.get() else null
@@ -76,7 +93,12 @@ internal fun OrbitPhoto(
 }
 
 private fun keepPhoto(uri: String, drawable: Drawable) {
-    val photo = (drawable as? BitmapDrawable)?.bitmap ?: return
+    val photo = (drawable as? BitmapDrawable)?.bitmap
+    if (photo == null) {
+        animated[uri] = Unit
+        return
+    }
+    animated.remove(uri)
     val known = photos[uri]?.get()
     if (known == null || known.width < photo.width) photos[uri] = WeakReference(photo)
 }
