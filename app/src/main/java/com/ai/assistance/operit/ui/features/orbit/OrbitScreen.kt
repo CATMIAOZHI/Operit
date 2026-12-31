@@ -2159,8 +2159,9 @@ private fun OrbitChatPage(
                 .map { it?.takeIf { req -> req.orbitId == orbit.id } }
                 .distinctUntilChanged()
         }.collectAsState(
-            initial = com.ai.assistance.operit.features.orbit.OrbitVault.request.value
-                ?.takeIf { it.orbitId == orbit.id }
+            initial = remember(orbit.id) {
+                com.ai.assistance.operit.features.orbit.OrbitVault.request.value?.takeIf { it.orbitId == orbit.id }
+            }
         )
     }
     vaultRequest?.let { OrbitVaultEntrySheet(orbit = orbit, request = it) }

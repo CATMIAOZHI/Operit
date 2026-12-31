@@ -423,7 +423,8 @@
             android:exported="true"
             android:label="@string/orbit_credential_service_label"
             android:icon="@mipmap/ic_launcher"
-            android:permission="android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE">
+            android:permission="android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE"
+            tools:targetApi="34">
             <intent-filter>
                 <action android:name="android.service.credentials.CredentialProviderService" />
             </intent-filter>
@@ -435,7 +436,8 @@
             android:name=".features.orbit.credentials.OrbitCredentialActivity"
             android:exported="false"
             android:excludeFromRecents="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            tools:targetApi="34" />
         <!-- A page in Orbit's own browser asks for a passkey; opens over the browser. -->
         <activity
             android:name=".features.orbit.credentials.OrbitPagePasskeyActivity"

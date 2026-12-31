@@ -491,7 +491,9 @@ private fun VaultSettingsTab(
         }
     }
     // Locked again (the app left the screen): the sheets wait for the check.
-    if (choosingPreferred && !locked) VaultPreferredSheet(orbit.name) { choosingPreferred = false }
+    if (android.os.Build.VERSION.SDK_INT >= 34 && choosingPreferred && !locked) {
+        VaultPreferredSheet(orbit.name) { choosingPreferred = false }
+    }
     if (!locked) untrusting?.let { (label, name) ->
         TaskConfirmSheet(
             icon = "globe",
