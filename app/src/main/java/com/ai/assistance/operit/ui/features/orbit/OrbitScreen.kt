@@ -2546,6 +2546,8 @@ internal fun OrbitAvatar(
     petVisible: Boolean = true,
     /** The width of the edge around the picture. */
     ring: androidx.compose.ui.unit.Dp = 2.dp,
+    /** Shows only the first picture of one that moves (a GIF), under the place that plays it. */
+    firstPicture: Boolean = false,
     /** Its video avatar; a caller drawing the same picture many times reads it once for all of them. */
     videoSet: com.ai.assistance.operit.features.orbit.OrbitVideoAvatar.AvatarSet? =
         orbit?.let { rememberOrbitVideoAvatar(it.id, it.avatarVideoId) },
@@ -2624,7 +2626,7 @@ internal fun OrbitAvatar(
             if (uri.isNullOrBlank()) noPhoto()
             else OrbitPhoto(
                 uri, size, if (fitsWhole) ContentScale.Fit else ContentScale.Crop,
-                Modifier.fillMaxSize(), fallback = noPhoto,
+                Modifier.fillMaxSize(), still = firstPicture, fallback = noPhoto,
             )
         }
         if (live2dId != null && live2dUsable && animatePet) {
