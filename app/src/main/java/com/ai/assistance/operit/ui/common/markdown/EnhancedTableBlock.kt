@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -91,11 +92,15 @@ private data class TableRenderLayout(
 fun EnhancedTableBlock(
     tableContent: String,
     modifier: Modifier = Modifier,
-    textColor: Color = MaterialTheme.colorScheme.onSurface
+    textColor: Color = MaterialTheme.colorScheme.onSurface,
+    onLinkClick: ((String) -> Unit)? = null,
+    // Without dialogs there is nowhere to show a file, so only the links the table spells out are links.
+    enableDialogs: Boolean = true,
 ) {
     val density = LocalDensity.current
     val typography = MaterialTheme.typography
     val textLayoutSettings = LocalAiMarkdownTextLayoutSettings.current
+    val paths = rememberLocalFilePaths().takeIf { onLinkClick != null && enableDialogs }
     val fontFamily = typography.bodyMedium.fontFamily
     val resolver = LocalFontFamilyResolver.current
     val normalTypeface = remember(resolver, fontFamily) {
@@ -125,7 +130,6 @@ fun EnhancedTableBlock(
         modifier =
             modifier
                 .fillMaxWidth()
-                .semantics { contentDescription = tableBlockDesc }
     ) {
         val availableWidthPx = with(density) { maxWidth.toPx() }.toInt()
         if (availableWidthPx <= 0) return@BoxWithConstraints
@@ -145,6 +149,7 @@ fun EnhancedTableBlock(
             textLayoutSettings.tonedIconStyle,
             normalTypeface,
             boldTypeface,
+            paths,
         ) {
             measureTableLayout(
                 tableData = tableData,
@@ -158,6 +163,7 @@ fun EnhancedTableBlock(
                 globalLetterSpacingSp = textLayoutSettings.letterSpacingSp,
                 iconStyle = textLayoutSettings.tonedIconStyle,
                 fitWidthPx = fitWidthPx,
+                paths = paths,
             )
         }
 
@@ -172,6 +178,18 @@ fun EnhancedTableBlock(
         val cellHorizontalPaddingPx = with(density) { TABLE_CELL_HORIZONTAL_PADDING.toPx() }
         val cellVerticalPaddingPx = with(density) { TABLE_CELL_VERTICAL_PADDING.toPx() }
         val maxScrollPx = (renderLayout.totalWidthPx - availableWidthPx).coerceAtLeast(0).toFloat()
+        val linkActions = rememberLinkActions(renderLayout, onLinkClick) { renderLayout.cells.flatten().map { it.layout.text } }
+
+        /** The address of the link drawn at [tap], or null. */
+        fun linkAt(tap: Offset): String? {
+            var x = tap.x / drawScale + scrollOffsetPx
+            var y = tap.y / drawScale
+            val row = renderLayout.rowHeightsPx.indices.firstOrNull { y -= renderLayout.rowHeightsPx[it]; y < 0 } ?: return null
+            val column = renderLayout.columnWidthsPx.indices.firstOrNull { x -= renderLayout.columnWidthsPx[it]; x < 0 } ?: return null
+            val inX = x + renderLayout.columnWidthsPx[column] - (renderLayout.paddingXPx?.toFloat() ?: cellHorizontalPaddingPx)
+            val inY = y + renderLayout.rowHeightsPx[row] - cellVerticalPaddingPx
+            return renderLayout.cells[row][column].layout.linkAt(inX, inY)
+        }
 
         fun cancelFling() {
             flingJob?.cancel()
@@ -229,6 +247,11 @@ fun EnhancedTableBlock(
                     .fillMaxWidth()
                     .padding(vertical = TABLE_OUTER_VERTICAL_PADDING)
                     .height(totalHeightDp)
+                    .semantics {
+                        contentDescription = tableBlockDesc
+                        if (linkActions.isNotEmpty()) customActions = linkActions
+                    }
+                    .opensLinks(onLinkClick, ::linkAt)
                     .pointerInput(maxScrollPx) {
                         if (maxScrollPx <= 0f) return@pointerInput
                         detectHorizontalDragGestures(
@@ -337,6 +360,7 @@ private fun measureTableLayout(
     globalLetterSpacingSp: Float,
     iconStyle: com.ai.assistance.operit.ui.theme.TonedIconStyle,
     fitWidthPx: Int? = null,
+    paths: LocalFilePaths? = null,
 ): TableRenderLayout {
     val rowCount = tableData.rows.size
     val columnCount = tableData.rows.maxOfOrNull { it.size } ?: 0
@@ -344,6 +368,7 @@ private fun measureTableLayout(
     if (rowCount == 0 || columnCount == 0) {
         return TableRenderLayout(emptyList(), emptyList(), emptyList(), 0, 0, 0, 0, 0, 0, 0)
     }
+    val looks = paths?.let(::FileLooks)
 
     val minColumnWidthPx = with(density) { TABLE_MIN_COLUMN_WIDTH.roundToPx() }
     val maxColumnWidthPx = with(density) { TABLE_MAX_COLUMN_WIDTH.roundToPx() }
@@ -388,6 +413,7 @@ private fun measureTableLayout(
                     density = density,
                     fontSize = bodyTextStyle.fontSize,
                     iconStyle = iconStyle,
+                    looks = looks,
                 ) as CharSequence
             }
         }

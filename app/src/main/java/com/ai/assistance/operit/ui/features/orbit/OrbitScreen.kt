@@ -437,7 +437,11 @@ private fun OrbitScreenContent(
             }
     }
     // The name the user gave it, for words about the companion inside its chat and pages.
-    CompositionLocalProvider(com.ai.assistance.operit.ui.features.chat.components.LocalOrbitName provides orbitName(orbit)) {
+    val orbitFolder = remember(orbit.id) { OrbitPreferences.getInstance(context).orbitDir(orbit.id) }
+    CompositionLocalProvider(
+        com.ai.assistance.operit.ui.features.chat.components.LocalOrbitName provides orbitName(orbit),
+        com.ai.assistance.operit.ui.common.markdown.LocalOrbitFolder provides orbitFolder,
+    ) {
         OrbitAppearanceTheme(orbit) {
             // Keep the background phone view inside this Orbit's colors and name.
             OrbitPhoneWatchHost()

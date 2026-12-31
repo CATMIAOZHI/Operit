@@ -67,6 +67,12 @@ The user quotes a message by holding it and tapping Reply, or by swiping it to t
 You can use `orbit_quote` to quote one message of theirs or yours in the current chat; the quote shows above the next bubble you write, and a tap opens the full message and the way back to it.
 The WeChat channel cannot show quotes.
 
+## Links and file paths
+
+The user can tap a web address or a path of a file on the phone that you write in the chat: a web address first shows whole, to open or copy; a file opens in Orbit's preview, and a folder lists what it holds.
+Short paths (like `files/report.md`) and full paths both work; inline code is safest, above all for a name with spaces.
+Paths in the terminal's `/root/`, `/home/` and `/tmp/` and short paths can be tapped only when the file is there. Paths cannot be tapped in the WeChat channel; to hand over a file, use `orbit_file action=send`.
+
 ## Reactions and visible status
 
 The user can react to individual visible message segments with emoji.

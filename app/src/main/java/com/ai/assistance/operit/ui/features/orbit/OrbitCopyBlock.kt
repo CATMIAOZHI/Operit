@@ -71,9 +71,9 @@ internal fun orbitCopyBlockPieces(body: String): List<String> {
     return out
 }
 
-/** Plain text Orbit hands over to copy: a soft card with a copy button at the bottom right. */
+/** Plain text Orbit hands over to copy: a soft card with a copy button at the bottom right; [onOpen] opens the address it is. */
 @Composable
-internal fun OrbitCopyBlock(text: String, textColor: Color) {
+internal fun OrbitCopyBlock(text: String, textColor: Color, onOpen: (() -> Unit)? = null) {
     val clipboard = LocalClipboardManager.current
     val colors = MaterialTheme.colorScheme
     val body = remember(text) { text.trimEnd('\n') }
@@ -115,33 +115,27 @@ internal fun OrbitCopyBlock(text: String, textColor: Color) {
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1f))
-                Surface(
-                    onClick = {
-                        clipboard.setText(AnnotatedString(body))
-                        copied = true
-                    },
-                    shape = RoundedCornerShape(50),
-                    color = Color.Transparent,
+                if (onOpen != null) BlockAction(orbitIcon("external-link"), stringResource(R.string.orbit_link_confirm_open), onOpen)
+                BlockAction(
+                    if (copied) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                    stringResource(if (copied) R.string.orbit_copy_block_copied else R.string.orbit_copy_block_copy),
                 ) {
-                    Row(
-                        Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            if (copied) Icons.Filled.Check else Icons.Filled.ContentCopy,
-                            contentDescription = null,
-                            tint = colors.primary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            stringResource(if (copied) R.string.orbit_copy_block_copied else R.string.orbit_copy_block_copy),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.primary,
-                        )
-                    }
+                    clipboard.setText(AnnotatedString(body))
+                    copied = true
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun BlockAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    val primary = MaterialTheme.colorScheme.primary
+    Surface(onClick = onClick, shape = RoundedCornerShape(50), color = Color.Transparent) {
+        Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, tint = primary, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, color = primary)
         }
     }
 }

@@ -27,14 +27,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.features.orbit.OrbitMailHtml
+import com.ai.assistance.operit.ui.common.markdown.rememberLocalFilePaths
 
 /**
  * A tapped link says where it leads before it leaves the page: open it, or copy its address. The
  * one dialog for links in chats, posts, files, notes and mail; a phone number is dialed instead.
+ * A path of this phone leaves nothing, so its file or folder opens at once.
  * [claims] is another site the link's words named, which is warned about.
  */
 @Composable
 internal fun OrbitLinkDialog(url: String, onDismiss: () -> Unit, claims: String? = null) {
+    if (rememberLocalFilePaths().isPath(url)) {
+        OrbitPathScreen(url, onDismiss)
+        return
+    }
     val context = LocalContext.current
     val phone = remember(url) { phoneOf(url) }
     // The site's name stands out from a long address; other kinds of links show the address alone. No real name
