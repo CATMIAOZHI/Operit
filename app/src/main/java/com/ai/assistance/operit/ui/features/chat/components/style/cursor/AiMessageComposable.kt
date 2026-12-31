@@ -1,7 +1,5 @@
 package com.ai.assistance.operit.ui.features.chat.components.style.cursor
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -26,7 +24,7 @@ import com.ai.assistance.operit.ui.features.chat.components.rememberRevisableTex
 import com.ai.assistance.operit.ui.features.chat.components.part.CustomXmlRenderer
 import com.ai.assistance.operit.ui.features.chat.components.part.ThinkToolsXmlNodeGrouper
 import com.ai.assistance.operit.ui.features.chat.components.part.rememberPersistedToolExecutions
-import com.ai.assistance.operit.ui.features.chat.components.LinkPreviewDialog
+import com.ai.assistance.operit.ui.features.orbit.rememberLinkAsk
 import com.ai.assistance.operit.util.markdown.toCharStream
 import com.ai.assistance.operit.util.stream.Stream
 import com.ai.assistance.operit.data.preferences.UserPreferencesManager
@@ -87,10 +85,6 @@ fun AiMessageComposable(
     val collapseCompletedProcess = shared?.collapse ?: displayPreferencesManager.collapseCompletedProcess.collectAsState(initial = true).value
     val toolCollapseMode = shared?.toolMode ?: displayPreferencesManager.toolCollapseMode.collectAsState(initial = ToolCollapseMode.FULL).value
 
-    // 链接预览弹窗状态
-    var showLinkDialog by remember { mutableStateOf(false) }
-    var linkToPreview by remember { mutableStateOf("") }
-    
     // 创建并保存StreamMarkdownRenderer的状态，使用message.timestamp作为key确保同一条消息共享状态
     val rendererState = remember(message.timestamp) { StreamMarkdownRendererState(message.timestamp.toString()) }
     val persistedToolExecutions =
@@ -126,24 +120,7 @@ fun AiMessageComposable(
             toolCollapseMode = toolCollapseMode
         )
     }
-    val rememberedOnLinkClick = remember(context, onLinkClick, enableDialogs) {
-        onLinkClick ?: { url ->
-            // 如果启用了弹窗，显示链接预览；否则使用系统浏览器打开
-            if (enableDialogs) {
-                linkToPreview = url
-                showLinkDialog = true
-            } else {
-                // 在Service层，直接使用系统浏览器打开链接
-                try {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(intent)
-                } catch (e: Exception) {
-                    // 忽略打开失败
-                }
-            }
-        }
-    }
+    val rememberedOnLinkClick = onLinkClick ?: rememberLinkAsk(enableDialogs)
 
     ProvideAiMarkdownTextLayoutSettings {
         Column(
@@ -248,16 +225,5 @@ fun AiMessageComposable(
             }
         }
     }
-
-        // 链接预览弹窗 - 仅在启用弹窗时显示
-        if (showLinkDialog && linkToPreview.isNotEmpty() && enableDialogs) {
-            LinkPreviewDialog(
-                url = linkToPreview,
-                onDismiss = {
-                    showLinkDialog = false
-                    linkToPreview = ""
-                }
-            )
-        }
     }
 }

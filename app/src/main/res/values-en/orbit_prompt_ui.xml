@@ -192,8 +192,9 @@
     <string name="orbit_feed_expand_card">Show more and the card</string>
     <string name="orbit_feed_collapse">Show less</string>
     <string name="orbit_link_confirm_title">Open this link?</string>
-    <string name="orbit_link_confirm_message">This leaves Orbit and opens in your browser:\n%1$s</string>
     <string name="orbit_link_confirm_open">Open</string>
+    <string name="orbit_link_action">Open link: %1$s</string>
+    <string name="orbit_link_action_more">Go to links %1$d to %2$d of %3$d</string>
     <string name="orbit_send_lost_restored">Message not sent; it\'s back in the input box</string>
     <string name="orbit_recall">Recall</string>
     <string name="orbit_recalled_message">The user recalled a message</string>

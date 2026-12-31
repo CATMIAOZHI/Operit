@@ -4051,12 +4051,7 @@
     <string name="no_memory_folder">No memory folders available\nPlease create folders in memory management first</string>
     <string name="confirm_with_count">Confirm (%1$d)</string>
     <string name="uncategorized">Uncategorized</string>
-    <string name="link_preview">Link Preview</string>
-    <string name="link_address">Link Address:</string>
     <string name="no_app_found">No app found to open this link</string>
-    <string name="open_link_failed">Failed to open link: %1$s</string>
-    <string name="visit">Visit</string>
-    <string name="confirm_link_safety">Please confirm the link is safe before visiting</string>
     <string name="exporting">Exporting</string>
     <string name="token_limit_warning">Token Limit Warning</string>
     <string name="token_limit_warning_message">The message has exceeded the token limit. Continuing to send may result in context loss or AI being unable to understand. Continue?</string>

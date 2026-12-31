@@ -192,8 +192,9 @@
     <string name="orbit_feed_expand_card">展开，查看卡片</string>
     <string name="orbit_feed_collapse">收起</string>
     <string name="orbit_link_confirm_title">打开这个链接？</string>
-    <string name="orbit_link_confirm_message">会离开 Orbit，用浏览器打开：\n%1$s</string>
     <string name="orbit_link_confirm_open">打开</string>
+    <string name="orbit_link_action">打开链接：%1$s</string>
+    <string name="orbit_link_action_more">换到第 %1$d 到 %2$d 个链接，共 %3$d 个</string>
     <string name="orbit_send_lost_restored">消息没发出去，已放回输入框</string>
     <string name="orbit_recall">撤回</string>
     <string name="orbit_recalled_message">用户撤回了一条消息</string>

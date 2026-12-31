@@ -1527,29 +1527,102 @@ private fun synchronizeRenderNodes(
     }
 }
 
-/** 从链接Markdown中提取链接文本 例如：从 [链接文本](https://example.com) 中提取 "链接文本" */
-internal fun extractLinkText(linkContent: String): String {
-    val startBracket = linkContent.indexOf('[')
-    val endBracket = linkContent.indexOf(']')
-    val result =
-            if (startBracket != -1 && endBracket != -1 && startBracket < endBracket) {
-                linkContent.substring(startBracket + 1, endBracket)
-            } else {
-                linkContent
-            }
-    return result
+/** 链接文字结束的 "]" 在哪，没有就是 -1；文字里的图片自己的 "]" 不算：[![图](图片地址)](https://example.com)。和 StreamMarkdownLinkPlugin 的切法一致 */
+private fun linkTextEnd(linkContent: String): Int {
+    var inPicture = false
+    for (at in linkContent.indexOf('[') + 1 until linkContent.length) {
+        when {
+            linkContent[at] == '[' && at > 0 && linkContent[at - 1] == '!' -> inPicture = true
+            linkContent[at] != ']' -> Unit
+            inPicture -> inPicture = false
+            else -> return at
+        }
+    }
+    return -1
 }
 
-/** 从链接Markdown中提取链接URL 例如：从 [链接文本](https://example.com) 中提取 "https://example.com" */
+/** 链接文字里的图片换成它的说明：![图](图片地址) -> 图；图片地址里可以有成对的括号 */
+private fun picturesAsWords(text: String): String {
+    val closes = IntArray(text.length) { -1 }
+    val open = ArrayDeque<Int>()
+    text.forEachIndexed { at, c ->
+        if (c == '(') open.addLast(at) else if (c == ')') open.removeLastOrNull()?.let { closes[it] = at }
+    }
+    val out = StringBuilder()
+    var at = 0
+    while (at < text.length) {
+        val wordsEnd = if (text.startsWith("![", at)) text.indexOfAny(charArrayOf('[', ']'), at + 2) else -1
+        val end = if (wordsEnd != -1 && text[wordsEnd] == ']' && text.getOrNull(wordsEnd + 1) == '(') closes[wordsEnd + 1] else -1
+        if (end == -1) {
+            out.append(text[at++])
+        } else {
+            out.append(text, at + 2, wordsEnd)
+            at = end + 1
+        }
+    }
+    return out.toString()
+}
+
+/** 从链接Markdown中提取链接文本 例如：从 [链接文本](https://example.com) 中提取 "链接文本"；文字里的图片用它的说明代替 */
+internal fun extractLinkText(linkContent: String): String {
+    val start = linkContent.indexOf('[')
+    val end = linkTextEnd(linkContent)
+    if (start == -1 || end == -1) return linkContent
+    val text = linkContent.substring(start + 1, end)
+    if ("![" !in text) return text
+    return picturesAsWords(text).ifBlank { extractLinkUrl(linkContent) }
+}
+
+/** 从链接Markdown中提取链接URL 例如：从 [链接文本](https://example.com) 中提取 "https://example.com"；文字和地址里都可以有括号 */
 internal fun extractLinkUrl(linkContent: String): String {
-    val startParenthesis = linkContent.indexOf('(')
-    val endParenthesis = linkContent.indexOf(')')
-    val result =
-            if (startParenthesis != -1 && endParenthesis != -1 && startParenthesis < endParenthesis
-            ) {
-                linkContent.substring(startParenthesis + 1, endParenthesis)
-            } else {
-                ""
+    val textEnd = linkTextEnd(linkContent)
+    val end = linkContent.lastIndexOf(')')
+    if (textEnd == -1 || linkContent.getOrNull(textEnd + 1) != '(' || end < textEnd) return ""
+    val inside = linkContent.substring(textEnd + 2, end).trim()
+    // 地址后面可以带标题：(https://example.com "标题")
+    val title = inside.indices.firstOrNull { it > 0 && (inside[it] == '"' || inside[it] == '\'') && inside[it - 1].isWhitespace() }
+    return if (title == null) inside else inside.substring(0, title).trimEnd()
+}
+
+/**
+ * 地址带括号时，链接自己的右括号常被漏写，后面的字就算进了链接：[Foo](https://example.com/Foo_(bar) 后面的字。
+ * 拆成补上右括号的链接，和后面的字；链接是完整的，或地址还没写到括号，返回 null
+ */
+internal fun splitOpenLink(linkContent: String): Pair<String, String>? {
+    val textEnd = linkTextEnd(linkContent)
+    if (textEnd == -1 || linkContent.getOrNull(textEnd + 1) != '(') return null
+    val start = textEnd + 2
+    // 网址里没有空白，空白后面再有右括号（比如 ":)"）也是正文的；本机文件的路径里可以有
+    val web = linkContent.startsWith("http", start, ignoreCase = true)
+    var open = 0
+    // 地址里配好对的右括号之后，和到这里还差几个右括号
+    var paired = -1
+    var missing = 0
+    // 地址到这里为止
+    var end = -1
+    var title = false
+    for (at in start until linkContent.length) {
+        val c = linkContent[at]
+        if (c == '(') {
+            open++
+        } else if (c == ')') {
+            if (open == 0) return null
+            open--
+            if (end == -1 && (paired == -1 || open == 0)) {
+                paired = at + 1
+                missing = open
             }
-    return result
+        } else if (paired != -1 && open == 0 && c.code !in 0x21..0x7E) {
+            if (end == -1) end = at
+            if (!web || title || !c.isWhitespace() || linkContent[at - 1].isWhitespace()) continue
+            // 空白后面是标题（(https://example.com "标题")）或链接自己的右括号，才还在链接里
+            val next = (at + 1 until linkContent.length).firstOrNull { !linkContent[it].isWhitespace() }?.let { linkContent[it] }
+            if (next == '"' || next == '\'') title = true else if (next != ')') break
+        }
+    }
+    if (paired == -1) return null
+    if (end == -1) end = if (open == 0) linkContent.length else paired
+    // 地址后面的标点是正文的："…/Foo_(bar), 后面"
+    while (end > paired && linkContent[end - 1] in ".,;:!?") end--
+    return linkContent.substring(0, end) + ")".repeat(missing + 1) to linkContent.substring(end)
 }

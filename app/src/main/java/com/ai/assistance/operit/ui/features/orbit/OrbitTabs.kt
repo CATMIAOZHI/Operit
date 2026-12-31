@@ -844,7 +844,6 @@ private fun OrbitFeedPage(
     val quoteSender = stringResource(R.string.orbit_feed_quote_sender)
     // Links in posts and their cards ask before leaving for the browser.
     var pendingLink by remember { mutableStateOf<String?>(null) }
-    val systemUriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val askingUriHandler = remember {
         object : androidx.compose.ui.platform.UriHandler {
             override fun openUri(uri: String) { pendingLink = uri }
@@ -947,18 +946,7 @@ private fun OrbitFeedPage(
         }
     }
 
-    pendingLink?.let { link ->
-        OrbitConfirmDialog(
-            title = stringResource(R.string.orbit_link_confirm_title),
-            message = stringResource(R.string.orbit_link_confirm_message, link),
-            confirmLabel = stringResource(R.string.orbit_link_confirm_open),
-            onConfirm = {
-                pendingLink = null
-                runCatching { systemUriHandler.openUri(link) }
-            },
-            onDismiss = { pendingLink = null },
-        )
-    }
+    pendingLink?.let { link -> OrbitLinkDialog(link, onDismiss = { pendingLink = null }) }
 
     if (showIntro) {
         TabIntroSheet(
@@ -3213,7 +3201,6 @@ private fun BuildDetail(
     var page by rememberSaveable(version.id, showSource) { mutableIntStateOf(0) }
     // Links ask before leaving for the browser, as in the feed.
     var pendingLink by remember { mutableStateOf<String?>(null) }
-    val systemUriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val askingUriHandler = remember {
         object : androidx.compose.ui.platform.UriHandler {
             override fun openUri(uri: String) { pendingLink = uri }
@@ -3340,18 +3327,7 @@ private fun BuildDetail(
     }
     }
     previewPage?.let { file -> OrbitWebPreview.Screen(file) { previewPage = null } }
-    pendingLink?.let { link ->
-        OrbitConfirmDialog(
-            title = stringResource(R.string.orbit_link_confirm_title),
-            message = stringResource(R.string.orbit_link_confirm_message, link),
-            confirmLabel = stringResource(R.string.orbit_link_confirm_open),
-            onConfirm = {
-                pendingLink = null
-                runCatching { systemUriHandler.openUri(link) }
-            },
-            onDismiss = { pendingLink = null },
-        )
-    }
+    pendingLink?.let { link -> OrbitLinkDialog(link, onDismiss = { pendingLink = null }) }
 }
 
 /** Splits a leading `---` YAML block off a Markdown file: (the block, the rest); null when there is none. */

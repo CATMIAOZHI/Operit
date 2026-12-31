@@ -4074,12 +4074,7 @@
     <string name="no_memory_folder">暂无记忆文件夹\n请先在记忆管理中创建文件夹</string>
     <string name="confirm_with_count">确定 (%1$d)</string>
     <string name="uncategorized">未分类</string>
-    <string name="link_preview">链接预览</string>
-    <string name="link_address">链接地址:</string>
     <string name="no_app_found">没有找到可以打开此链接的应用</string>
-    <string name="open_link_failed">打开链接失败: %1$s</string>
-    <string name="visit">访问</string>
-    <string name="confirm_link_safety">请确认链接安全后再访问</string>
 
     <string name="exporting">导出中</string>
     <string name="token_limit_warning">Token 超限警告</string>

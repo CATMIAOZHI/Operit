@@ -36,7 +36,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -49,6 +51,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -57,6 +60,7 @@ import androidx.compose.ui.unit.TextUnit.Companion.Unspecified
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.ai.assistance.operit.R
 import com.ai.assistance.operit.ui.common.displays.LatexCache
 import com.ai.assistance.operit.ui.theme.LocalAiMarkdownTextLayoutSettings
 import com.ai.assistance.operit.ui.theme.TonedIconStyle
@@ -459,6 +463,20 @@ private fun extractAccessibleText(instructions: List<DrawInstruction>): String {
     }.trim()
 }
 
+/** Compose throws once one piece of the screen has 32 actions for a screen reader; more links go by pages. */
+private const val LINK_ACTIONS_PAGE = 30
+
+/** Each link in the drawn text, its words and its address, in reading order; words that name several links tell theirs. */
+private fun linksIn(instructions: List<DrawInstruction>): List<Pair<String, String>> =
+    instructions.filterIsInstance<DrawInstruction.TextLayout>().flatMap { instruction ->
+        val text = instruction.text as? Spanned ?: return@flatMap emptyList()
+        text.getSpans(0, text.length, URLSpan::class.java).sortedBy(text::getSpanStart)
+            .map { text.substring(text.getSpanStart(it), text.getSpanEnd(it)) to it.url }
+    }.distinct().let { links ->
+        val named = links.groupingBy { it.first }.eachCount()
+        links.map { (words, url) -> (if (named.getValue(words) > 1) "$words $url" else words) to url }
+    }
+
 /**
  * Canvas 版本的 Markdown 节点渲染器
  * 
@@ -723,6 +741,7 @@ private fun renderNodeContent(
                     streaming = LocalMarkdownRenderMode.current == MarkdownRenderMode.STREAMING || LocalLiveTranscript.current,
                     blockIndex = pieceIndex ?: orbitIndex ?: index,
                     ink = textColor,
+                    onOpenUrl = onLinkClick,
                 )
             } else if (firstLine == "```" + com.ai.assistance.operit.ui.features.chat.components.ORBIT_CARD_FENCE &&
                 com.ai.assistance.operit.ui.features.chat.components.LocalOrbitChatLook.current
@@ -1123,6 +1142,23 @@ private fun UnifiedCanvasRenderer(
                 accessibleText
             }
         }
+        // The text is one drawing: a screen reader reaches each of its links as an action of it.
+        val links = remember(layoutResult.instructions) { linksIn(layoutResult.instructions) }
+        var linkPage by remember(links) { mutableIntStateOf(0) }
+        val linkLabel = stringResource(R.string.orbit_link_action)
+        val moreLinksLabel = stringResource(R.string.orbit_link_action_more)
+        val openLink by rememberUpdatedState(onLinkClick)
+        val linkActions = remember(links, linkPage, onLinkClick == null, linkLabel, moreLinksLabel) {
+            if (onLinkClick == null) return@remember emptyList()
+            val pages = links.chunked(LINK_ACTIONS_PAGE)
+            val shown = pages.getOrNull(linkPage).orEmpty().map { (words, url) ->
+                CustomAccessibilityAction(linkLabel.format(words)) { openLink?.invoke(url); true }
+            }
+            if (pages.size < 2) return@remember shown
+            val next = (linkPage + 1) % pages.size
+            val from = next * LINK_ACTIONS_PAGE + 1
+            shown + CustomAccessibilityAction(moreLinksLabel.format(from, from + pages[next].size - 1, links.size)) { linkPage = next; true }
+        }
         val maxHeightPx = minOf(MAX_CANVAS_HEIGHT_PX, MAX_COMPOSE_CONSTRAINT_HEIGHT_PX)
         val clampedHeightDp = with(localDensity) {
             layoutResult.height.coerceIn(0f, maxHeightPx).toDp()
@@ -1141,6 +1177,7 @@ private fun UnifiedCanvasRenderer(
                 .height(clampedHeightDp)
                 .semantics {
                     contentDescription = safeAccessibleText
+                    if (linkActions.isNotEmpty()) customActions = linkActions
                 }
         
         // 使用单个 Canvas 绘制所有内容

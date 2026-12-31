@@ -45,7 +45,7 @@ val LocalDynamicUiOwner = staticCompositionLocalOf<DynamicUiOwner?> { null }
 /** True where an Orbit reply shows outside its chat (its work record): cards are numbered as in the chat. */
 val LocalDynamicUiOrbitNumbering = staticCompositionLocalOf { false }
 val LocalDynamicUiSubmit = staticCompositionLocalOf<((DynamicUiOwner, String) -> Boolean)?> { null }
-/** Opens a card's web link; null opens it right away. A page can ask the user first. */
+/** Opens a card's web link, asking the user first; null opens it as the text around the card opens its links. */
 val LocalDynamicUiOpenUrl = staticCompositionLocalOf<((String) -> Unit)?> { null }
 /** Solid color the card is drawn on (a plain chat bubble); unspecified for images, glass or no bubble. */
 val LocalDynamicUiBackdrop = staticCompositionLocalOf { Color.Unspecified }
@@ -69,22 +69,28 @@ val LocalDynamicUiPartOffset = staticCompositionLocalOf<DynamicUiPartOffset?> { 
  */
 val LocalDynamicUiPeek = compositionLocalOf { false }
 
+/** [onOpenUrl] opens a web link where the page set no [LocalDynamicUiOpenUrl]; without either it opens right away. */
 @Composable
-fun DynamicUiCard(source: String, closed: Boolean, streaming: Boolean, blockIndex: Int, ink: Color = Color.Unspecified) {
+fun DynamicUiCard(
+    source: String, closed: Boolean, streaming: Boolean, blockIndex: Int, ink: Color = Color.Unspecified,
+    onOpenUrl: ((String) -> Unit)? = null,
+) {
     val owner = LocalDynamicUiOwner.current
     // A completed revision owns independent state. Streaming cards are display-only.
     val revision = remember(source, closed) { if (closed) DynamicUiProtocol.fingerprint(source) else "streaming" }
     key(owner?.chatId, owner?.timestamp, owner?.variant, revision, blockIndex) {
-        DynamicUiCardContent(source, closed, streaming, owner, blockIndex, ink)
+        DynamicUiCardContent(source, closed, streaming, owner, blockIndex, ink, onOpenUrl)
     }
 }
 
 @Composable
-private fun DynamicUiCardContent(source: String, closed: Boolean, streaming: Boolean, owner: DynamicUiOwner?, blockIndex: Int, ink: Color) {
+private fun DynamicUiCardContent(
+    source: String, closed: Boolean, streaming: Boolean, owner: DynamicUiOwner?, blockIndex: Int, ink: Color, onOpenUrl: ((String) -> Unit)?,
+) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val submit by rememberUpdatedState(LocalDynamicUiSubmit.current)
-    val openUrl by rememberUpdatedState(LocalDynamicUiOpenUrl.current)
+    val openUrl by rememberUpdatedState(LocalDynamicUiOpenUrl.current ?: onOpenUrl)
     val currentOwner by rememberUpdatedState(owner)
     val storageSource = "$blockIndex:$source"
     val storageFiles = remember(owner?.chatId, owner?.timestamp, owner?.variant, storageSource) {

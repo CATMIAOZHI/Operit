@@ -113,9 +113,7 @@
     <string name="orbit_mail_file_saved">File saved</string>
     <string name="orbit_mail_copy">Copy</string>
     <string name="orbit_mail_copied">Copied</string>
-    <string name="orbit_mail_link_title">Open this website?</string>
     <string name="orbit_mail_link_masked">Careful: the mail says %1$s, but this opens %2$s.</string>
-    <string name="orbit_mail_link_open">Open</string>
     <string name="orbit_mail_link_call">Call this number?</string>
     <string name="orbit_mail_link_dial">Dial</string>
     <string name="orbit_mail_reply">Reply</string>

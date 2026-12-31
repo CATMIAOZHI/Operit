@@ -2199,6 +2199,9 @@ internal fun renderMarkdownNode(
 
     if (markdownStream != null) {
         val streamRenderKey = explicitNodeKey ?: "$nodePath:stream:$streamTagName"
+        // The package's own prop says what its content wants; the host still decides whether
+        // this window can show a dialog at all.
+        val enableDialogs = props.bool("enableDialogs", true) && LocalComposeDslDialogsAllowed.current
         key(streamRenderKey) {
             StreamMarkdownRenderer(
                 markdownStream = markdownStream,
@@ -2206,10 +2209,8 @@ internal fun renderMarkdownNode(
                 textColor = textColor,
                 fontSize = fontSize,
                 xmlRenderer = remember { DefaultXmlRenderer() },
-                // The package's own prop says what its content wants; the host still decides whether
-                // this window can show a dialog at all.
-                enableDialogs =
-                    props.bool("enableDialogs", true) && LocalComposeDslDialogsAllowed.current,
+                enableDialogs = enableDialogs,
+                onLinkClick = com.ai.assistance.operit.ui.features.orbit.rememberLinkAsk(enableDialogs),
                 fillMaxWidth = props.bool("fillMaxWidth", true)
             )
         }
