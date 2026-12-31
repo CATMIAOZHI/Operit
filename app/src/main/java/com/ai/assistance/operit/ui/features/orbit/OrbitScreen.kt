@@ -438,9 +438,16 @@ private fun OrbitScreenContent(
     }
     // The name the user gave it, for words about the companion inside its chat and pages.
     val orbitFolder = remember(orbit.id) { OrbitPreferences.getInstance(context).orbitDir(orbit.id) }
+    val openPath = remember(orbit.id) {
+        { path: String ->
+            com.ai.assistance.operit.features.orbit.OrbitNavigation.openSystemFile(
+                com.ai.assistance.operit.features.orbit.OrbitNavigation.SystemFile(orbit.id, path))
+        }
+    }
     CompositionLocalProvider(
         com.ai.assistance.operit.ui.features.chat.components.LocalOrbitName provides orbitName(orbit),
         com.ai.assistance.operit.ui.common.markdown.LocalOrbitFolder provides orbitFolder,
+        LocalOrbitPathOpener provides openPath,
     ) {
         OrbitAppearanceTheme(orbit) {
             // Keep the background phone view inside this Orbit's colors and name.
@@ -1162,6 +1169,25 @@ private fun OrbitChatPage(
         }
         com.ai.assistance.operit.features.orbit.OrbitNavigation.consume(request)
     }
+    // A tapped path of a file in Orbit's own folder goes to it under System files.
+    val pageFocus = androidx.compose.ui.platform.LocalFocusManager.current
+    val systemFileRequest by com.ai.assistance.operit.features.orbit.OrbitNavigation.pendingSystemFile.collectAsState()
+    LaunchedEffect(systemFileRequest) {
+        val request = systemFileRequest ?: return@LaunchedEffect
+        if (request.orbitId == orbit.id) {
+            if (cardLeaveGuard.tryLeave() && leaveGuard.tryLeave()) {
+                // The keyboard belongs to the chat's input box, which goes out of sight.
+                pageFocus.clearFocus(force = true)
+                closeChatOverlays()
+                pageTab = OrbitTab.BUILDS
+                widgetRoot = OrbitTab.BUILDS
+                widgetItem = request.path
+                tab = OrbitTab.BUILDS
+            } else android.widget.Toast.makeText(context, context.getString(R.string.orbit_path_blocked_unsaved),
+                android.widget.Toast.LENGTH_LONG).show()
+        }
+        com.ai.assistance.operit.features.orbit.OrbitNavigation.consume(request)
+    }
     // A report counts as seen only while its chat is really on screen: chat tab, app in front.
     val pageLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val lifecycleState by pageLifecycle.currentStateFlow.collectAsState()
@@ -1490,7 +1516,6 @@ private fun OrbitChatPage(
         if (cardLeaveGuard.tryLeave()) stackNames = pageStack.joinToString(",") { it.name }
     }
     // The chat's text box sits under the card: drop its focus so typing never goes there.
-    val pageFocus = androidx.compose.ui.platform.LocalFocusManager.current
     LaunchedEffect(settingsModal) { if (settingsModal) pageFocus.clearFocus(force = true) }
     // A review's details here point to Orbit's own per-tool rules, which its chats follow (Operit's
     // do not apply); that page is in developer mode, so without it they say how to get there.

@@ -199,6 +199,7 @@
     <string name="orbit_path_missing_text">它可能已经删除或移走了，也可能在别的设备上，或者 Orbit 没有读取它的权限。</string>
     <string name="orbit_path_copy">复制路径</string>
     <string name="orbit_path_folder">文件夹</string>
+    <string name="orbit_path_blocked_unsaved">有修改还没保存。先保存或放弃，再点一次路径</string>
     <string name="orbit_path_folder_empty">这个文件夹是空的</string>
     <string name="orbit_path_folder_failed">打不开这个文件夹，可能没有读取它的权限</string>
     <string name="orbit_send_lost_restored">消息没发出去，已放回输入框</string>
