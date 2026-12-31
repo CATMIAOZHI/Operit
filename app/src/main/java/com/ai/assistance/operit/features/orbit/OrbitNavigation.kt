@@ -27,4 +27,14 @@ internal object OrbitNavigation {
     fun openMail(request: Mail) { mail.value = request }
 
     fun consume(request: Mail) { mail.compareAndSet(request, null) }
+
+    /** [path] in [orbitId]'s own folder, shown under System files; a folder's ends with "/", and "/" is the whole of it. */
+    data class SystemFile(val orbitId: String, val path: String)
+
+    private val systemFile = MutableStateFlow<SystemFile?>(null)
+    val pendingSystemFile: StateFlow<SystemFile?> = systemFile
+
+    fun openSystemFile(request: SystemFile) { systemFile.value = request }
+
+    fun consume(request: SystemFile) { systemFile.compareAndSet(request, null) }
 }

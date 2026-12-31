@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -47,23 +48,49 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-private class PathTarget(val file: File?, val isFolder: Boolean)
+/**
+ * Goes to a place in the Orbit's own folder on its System files page, as OrbitNavigation.SystemFile names it. Null where
+ * that page cannot come to the front: outside Orbit, and in a window over its pages.
+ */
+internal val LocalOrbitPathOpener = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
-/** What a tapped [path] shows: its file in Orbit's own viewer, what its folder holds, or that nothing is there. */
+/** [own]: its place in the Orbit's own folder, as [LocalOrbitPathOpener] takes it; null outside of it. */
+private class PathTarget(val file: File?, val isFolder: Boolean, val own: String?)
+
+private fun placeOf(file: File, isFolder: Boolean, orbitFolder: File?): String? {
+    val root = orbitFolder?.canonicalFile ?: return null
+    val real = file.canonicalFile
+    if (!real.startsWith(root)) return null
+    return real.relativeTo(root).invariantSeparatorsPath + if (isFolder) "/" else ""
+}
+
+/**
+ * What a tapped [path] shows. One in the Orbit's own folder opens on its System files page; another right here: its file
+ * in Orbit's own viewer, what its folder holds, or that nothing is there.
+ */
 @Composable
 internal fun OrbitPathScreen(path: String, onDismiss: () -> Unit) {
     val paths = rememberLocalFilePaths()
+    val opener = LocalOrbitPathOpener.current
     // Read off the main thread; back gives up on it.
     val target by produceState<PathTarget?>(null, path, paths) {
         value = withContext(Dispatchers.IO) {
             val file = runCatching { paths.find(path) }.getOrNull()
-            PathTarget(file, file?.isDirectory == true)
+            val isFolder = file?.isDirectory == true
+            PathTarget(file, isFolder, file?.let { runCatching { placeOf(it, isFolder, paths.orbitFolder) }.getOrNull() })
         }
     }
     val found = target
     if (found == null) {
         BackHandler(onBack = onDismiss)
         if (rememberLate()) OrbitModalWindow(onDismissRequest = onDismiss) { Reading(Modifier.fillMaxSize()) }
+        return
+    }
+    if (opener != null && found.own != null) {
+        LaunchedEffect(found) {
+            onDismiss()
+            opener(found.own)
+        }
         return
     }
     when {

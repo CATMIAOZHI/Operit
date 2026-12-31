@@ -69,7 +69,7 @@ The WeChat channel cannot show quotes.
 
 ## Links and file paths
 
-The user can tap a web address or a path of a file on the phone that you write in the chat: a web address first shows whole, to open or copy; a file opens in Orbit's preview, and a folder lists what it holds.
+The user can tap a web address or a path of a file on the phone that you write in the chat: a web address first shows whole, to open or copy; a file or folder in your own folder opens under System files on the Builds page; one elsewhere opens in a preview, and a folder there lists what it holds.
 Short paths (like `files/report.md`) and full paths both work; inline code is safest, above all for a name with spaces.
 Paths in the terminal's `/root/`, `/home/` and `/tmp/` and short paths can be tapped only when the file is there. Paths cannot be tapped in the WeChat channel; to hand over a file, use `orbit_file action=send`.
 

@@ -199,6 +199,7 @@
     <string name="orbit_path_missing_text">It may have been deleted or moved, it may be on another device, or Orbit may not be allowed to read it.</string>
     <string name="orbit_path_copy">Copy path</string>
     <string name="orbit_path_folder">Folder</string>
+    <string name="orbit_path_blocked_unsaved">You have unsaved changes. Save or discard them, then tap the path again</string>
     <string name="orbit_path_folder_empty">This folder is empty</string>
     <string name="orbit_path_folder_failed">Can\'t open this folder. Orbit may not be allowed to read it.</string>
     <string name="orbit_send_lost_restored">Message not sent; it\'s back in the input box</string>
