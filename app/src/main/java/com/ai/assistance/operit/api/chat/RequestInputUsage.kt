@@ -10,11 +10,25 @@ import com.ai.assistance.operit.util.ContentFingerprint
 /**
  * Only an unchanged request prefix can reuse the server's input count. Each provider keeps its
  * last tracker for the life of the process, so the history is kept as fingerprints, not text.
+ * [estimate] is the app's own count of the whole request.
  */
 internal class RequestInputUsage(
     history: List<PromptTurn>,
     private val tools: List<ToolPrompt>?,
+    val estimate: Int? = null,
 ) {
+    companion object {
+        /**
+         * What to multiply an estimate by to get what the server counts: [actual] tokens for a request
+         * estimated at [estimate]. Null when one is unknown, or when they are too far apart to be counts
+         * of the same request (a server that leaves out its cached part, say).
+         */
+        fun scale(actual: Long?, estimate: Int?): Double? {
+            if (actual == null || actual <= 0 || estimate == null || estimate <= 0) return null
+            return (actual.toDouble() / estimate).takeIf { it in 0.3..3.0 }
+        }
+    }
+
     private data class TurnKey(
         val kind: Any,
         val toolName: String?,
@@ -28,6 +42,9 @@ internal class RequestInputUsage(
 
     @Synchronized
     fun actualInput(): Long? = input
+
+    @Synchronized
+    fun scale(): Double? = scale(input, estimate)
 
     @Synchronized
     fun report(usage: ProviderUsageSnapshot, attemptNumber: Int) {

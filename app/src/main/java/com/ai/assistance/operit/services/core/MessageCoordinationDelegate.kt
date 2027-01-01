@@ -305,6 +305,7 @@ class MessageCoordinationDelegate(
         chatModelIndexOverride: Int? = null,
         memorySpaceIdOverride: String? = null
     ): Int {
+        val measuredBefore = service.turnMeasurements
         val currentChat = chatHistoryDelegate.chatHistories.value.firstOrNull { it.id == chatId }
         val currentRoleName =
             roleCardId?.let {
@@ -313,6 +314,7 @@ class MessageCoordinationDelegate(
             }
         return AIMessageManager.calculateStableContextWindow(
             enhancedAiService = service,
+            measuredBefore = measuredBefore,
             chatId = chatId,
             chatHistory = chatId?.let { chatHistoryDelegate.getRuntimeChatHistory(it) }.orEmpty(),
             workspacePath = currentChat?.workspace,
@@ -323,8 +325,7 @@ class MessageCoordinationDelegate(
             splitHistoryByRole = true,
             chatModelConfigIdOverride = chatModelConfigIdOverride,
             chatModelIndexOverride = chatModelIndexOverride,
-            memorySpaceIdOverride = memorySpaceIdOverride,
-            publishEstimate = false
+            memorySpaceIdOverride = memorySpaceIdOverride
         )
     }
 
