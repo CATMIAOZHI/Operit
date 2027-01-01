@@ -18,8 +18,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.ui.features.orbit.OrbitAwareDialog
 import androidx.compose.ui.window.DialogProperties
-import com.ai.assistance.operit.ui.features.chat.components.style.input.common.ComposerPredictionTextField
 import com.ai.assistance.operit.ui.features.chat.components.style.input.common.AcceptPastedAttachments
+import com.ai.assistance.operit.ui.features.chat.components.style.input.common.AddingAttachmentBar
+import com.ai.assistance.operit.ui.features.chat.components.style.input.common.ComposerPredictionTextField
 import com.ai.assistance.operit.ui.features.chat.components.style.input.common.rememberComposerPredictionTransformation
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.ui.features.chat.components.style.input.common.rememberMentionVisualTransformation
@@ -98,6 +99,9 @@ fun FullscreenInputDialog(
                 }
 
                 HorizontalDivider()
+
+                // This editor covers the chat, where a file still coming in would show.
+                if (onAttach != null) AddingAttachmentBar(chatId(), Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 
                 // Input Area
                 AcceptPastedAttachments(

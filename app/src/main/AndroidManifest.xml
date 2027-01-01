@@ -130,6 +130,12 @@
             android:name="com.google.firebase.ml.kit.analytics.collection.enabled"
             android:value="false" />
 
+        <!-- Xiaomi phones hand over pictures and files copied on a linked computer only to apps that
+             say they take them; without it, reading such a paste fails as "file not found". -->
+        <meta-data
+            android:name="is_support_miui_super_clipboard"
+            android:value="true" />
+
         <activity 
             android:name="live.pw.renderX.LatexView"
             tools:node="remove" />
