@@ -66,23 +66,26 @@ class StandardHttpTools(private val context: Context) {
         private const val USER_AGENT =
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
 
-        private val cookieStore = ConcurrentHashMap<String, List<Cookie>>()
+        /** 按主机保存的 Cookie。 */
+        private class HostCookies : CookieJar {
+            val byHost = ConcurrentHashMap<String, List<Cookie>>()
 
-        internal fun clearSharedCookies() {
-            cookieStore.clear()
+            override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+                byHost[url.host] = cookies
+            }
+
+            override fun loadForRequest(url: HttpUrl): List<Cookie> = byHost[url.host] ?: emptyList()
         }
 
-        // 自定义CookieJar实现
-        private val cookieJar =
-                object : CookieJar {
-                    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-                        cookieStore[url.host] = cookies
-                    }
+        private val sharedCookies = HostCookies()
 
-                    override fun loadForRequest(url: HttpUrl): List<Cookie> {
-                        return cookieStore[url.host] ?: emptyList()
-                    }
-                }
+        // 不校验证书时对方可能是冒充的，Cookie 单独存：正常登录不会发过去，收到的也不会混进正常请求。
+        private val unverifiedCookies = HostCookies()
+
+        internal fun clearSharedCookies() {
+            sharedCookies.byHost.clear()
+            unverifiedCookies.byHost.clear()
+        }
 
         // 所有请求从同一个基础客户端派生：TLS 配置和线程只有一份，连接才能复用。
         private val baseClient by lazy { OkHttpClient() }
@@ -151,7 +154,7 @@ class StandardHttpTools(private val context: Context) {
 
         // 配置Cookie支持
         if (useCookies) {
-            builder.cookieJar(cookieJar)
+            builder.cookieJar(if (ignoreSsl) unverifiedCookies else sharedCookies)
         }
 
         // 配置代理。Orbit 代理开启时一律走它，工具自己指定的代理会绕开它，不用。
@@ -206,6 +209,7 @@ class StandardHttpTools(private val context: Context) {
 
     private fun buildHttpResponseData(
             url: String,
+            client: OkHttpClient,
             response: okhttp3.Response,
             content: String,
             contentBase64: String,
@@ -218,7 +222,7 @@ class StandardHttpTools(private val context: Context) {
                 }
         val responseCookieUrl =
                 url.toHttpUrlOrNull() ?: throw IllegalArgumentException("Invalid URL: $url")
-        val responseCookies = cookieJar.loadForRequest(responseCookieUrl)
+        val responseCookies = client.cookieJar.loadForRequest(responseCookieUrl)
         val cookiesMap = responseCookies.associate { it.name to it.value }
         return HttpResponseData(
                 url = url,
@@ -281,8 +285,8 @@ class StandardHttpTools(private val context: Context) {
 
         if (customCookies != null) {
             val requestCookieUrl = url.toHttpUrlOrNull()
-            if (requestCookieUrl != null && useCookies) {
-                cookieStore[requestCookieUrl.host] = customCookies
+            if (requestCookieUrl != null) {
+                client.cookieJar.saveFromResponse(requestCookieUrl, customCookies)
             }
         }
 
@@ -378,6 +382,7 @@ class StandardHttpTools(private val context: Context) {
                     val httpResponseData =
                         buildHttpResponseData(
                             url = spec.url,
+                            client = spec.client,
                             response = response,
                             content = responseBodyString,
                             contentBase64 = android.util.Base64.encodeToString(bodyBytes, android.util.Base64.NO_WRAP),
@@ -459,6 +464,7 @@ class StandardHttpTools(private val context: Context) {
                     val finalBytes = finalText.toByteArray(charset)
                     val finalResponseData = buildHttpResponseData(
                             url = spec.url,
+                            client = spec.client,
                             response = response,
                             content = finalText,
                             contentBase64 = android.util.Base64.encodeToString(finalBytes, android.util.Base64.NO_WRAP),
@@ -570,36 +576,38 @@ class StandardHttpTools(private val context: Context) {
         return try {
             when (action) {
                 "get" -> {
-                    // 获取指定域名的Cookie
-                    val cookies =
-                            if (domain.isNotBlank()) {
-                                cookieStore[domain] ?: emptyList()
-                            } else {
-                                // 获取所有域名的Cookie
-                                cookieStore.values.flatten()
-                            }
+                    // 取指定域名（没指定就取全部）的Cookie，转换为可读格式
+                    fun describe(jar: HostCookies): String {
+                        val cookies =
+                                if (domain.isNotBlank()) jar.byHost[domain] ?: emptyList()
+                                else jar.byHost.values.flatten()
+                        val cookiesMap =
+                                cookies.associate {
+                                    it.name to
+                                            mapOf(
+                                                    "value" to it.value,
+                                                    "domain" to it.domain,
+                                                    "path" to it.path,
+                                                    "expires" to
+                                                            (if (it.expiresAt != 0L) it.expiresAt
+                                                            else null),
+                                                    "secure" to it.secure,
+                                                    "httpOnly" to it.httpOnly
+                                            )
+                                }
+                        return JSONObject(cookiesMap as Map<*, *>).toString(2)
+                    }
 
-                    // 转换为可读格式
-                    val cookiesMap =
-                            cookies.associate {
-                                it.name to
-                                        mapOf(
-                                                "value" to it.value,
-                                                "domain" to it.domain,
-                                                "path" to it.path,
-                                                "expires" to
-                                                        (if (it.expiresAt != 0L) it.expiresAt
-                                                        else null),
-                                                "secure" to it.secure,
-                                                "httpOnly" to it.httpOnly
-                                        )
-                            }
-
-                    val jsonResult = JSONObject(cookiesMap as Map<*, *>).toString(2)
+                    val unverified =
+                            if (domain.isNotBlank()) unverifiedCookies.byHost.containsKey(domain)
+                            else unverifiedCookies.byHost.isNotEmpty()
                     ToolResult(
                             toolName = tool.name,
                             success = true,
-                            result = StringResultData("Current cookie status:\n$jsonResult")
+                            result = StringResultData(
+                                    "Current cookie status:\n${describe(sharedCookies)}" +
+                                            if (unverified) "\nKept apart, for ignore_ssl=true requests only:\n${describe(unverifiedCookies)}" else ""
+                            )
                     )
                 }
                 "set" -> {
@@ -615,11 +623,14 @@ class StandardHttpTools(private val context: Context) {
                     // 解析Cookie数据
                     val cookies = parseCookies(cookiesJson, "https://$domain")
                     if (cookies != null) {
-                        cookieStore[domain] = cookies
+                        sharedCookies.byHost[domain] = cookies
                         ToolResult(
                                 toolName = tool.name,
                                 success = true,
-                                result = StringResultData("Successfully set ${cookies.size} cookies to domain $domain")
+                                result = StringResultData(
+                                        "Successfully set ${cookies.size} cookies to domain $domain. " +
+                                                "Requests with ignore_ssl=true keep their own cookies and do not send these."
+                                )
                         )
                     } else {
                         ToolResult(
@@ -641,7 +652,8 @@ class StandardHttpTools(private val context: Context) {
                         )
                     } else {
                         // 清除指定域名的Cookie
-                        cookieStore.remove(domain)
+                        sharedCookies.byHost.remove(domain)
+                        unverifiedCookies.byHost.remove(domain)
                         ToolResult(
                                 toolName = tool.name,
                                 success = true,
@@ -743,11 +755,11 @@ class StandardHttpTools(private val context: Context) {
                             ignoreSsl = ignoreSslParam?.lowercase() == "true"
                     )
 
-            // 如果有自定义Cookie，添加到cookieStore
+            // 如果有自定义Cookie，存进这次请求用的Cookie
             if (customCookies != null) {
                 val requestCookieUrl = url.toHttpUrlOrNull()
-                if (requestCookieUrl != null && useCookiesParam?.lowercase() != "false") {
-                    cookieStore[requestCookieUrl.host] = customCookies
+                if (requestCookieUrl != null) {
+                    client.cookieJar.saveFromResponse(requestCookieUrl, customCookies)
                 }
             }
 
@@ -832,6 +844,7 @@ class StandardHttpTools(private val context: Context) {
                         }
                     val httpResponseData = buildHttpResponseData(
                         url = url,
+                        client = client,
                         response = response,
                         content = content,
                         contentBase64 = android.util.Base64.encodeToString(bodyBytes, android.util.Base64.NO_WRAP),

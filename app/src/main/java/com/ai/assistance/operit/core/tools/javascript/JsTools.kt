@@ -165,7 +165,7 @@ fun getJsToolsDefinition(): String {
                 // package calls open and see only the tabs that use the Orbit's own logins.
                 httpGet: (url, ignoreSsl) => {
                     const params = { url, method: "GET" };
-                    if (ignoreSsl !== undefined) params.ignore_ssl = ignoreSsl ? "true" : "false";
+                    if (ignoreSsl !== undefined) params.ignore_ssl = String(ignoreSsl);
                     return toolCall("http_request", params);
                 },
                 httpPost: (url, body, ignoreSsl) => {
@@ -173,7 +173,7 @@ fun getJsToolsDefinition(): String {
                     if (typeof body === 'object') {
                         params.body = JSON.stringify(body);
                     }
-                    if (ignoreSsl !== undefined) params.ignore_ssl = ignoreSsl ? "true" : "false";
+                    if (ignoreSsl !== undefined) params.ignore_ssl = String(ignoreSsl);
                     return toolCall("http_request", params);
                 },
                 visit: (params) => {
