@@ -117,7 +117,7 @@ import com.ai.assistance.operit.ui.theme.isLiquidGlassSupported
 import com.ai.assistance.operit.ui.theme.isWaterGlassSupported
 import com.ai.assistance.operit.ui.theme.liquidGlass
 import com.ai.assistance.operit.ui.theme.waterGlass
-import com.ai.assistance.operit.util.ChatUtils
+import com.ai.assistance.operit.api.chat.compaction.ContextCompaction
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import android.net.Uri
@@ -245,7 +245,7 @@ fun ClassicChatInputSection(
     val currentWindowSize by actualViewModel.currentWindowSize.collectAsState()
     val maxWindowSizeInK by actualViewModel.maxWindowSizeInK.collectAsState()
     val maxTokens = (maxWindowSizeInK * 1024).toLong().coerceAtLeast(0L)
-    val userMessageTokens = remember(userMessage.text) { ChatUtils.estimateTokenCount(userMessage.text) }
+    val userMessageTokens = remember(userMessage.text) { ContextCompaction.estimateTokens(userMessage.text) }
     val projectedTokens = userMessageTokens.toLong() + currentWindowSize
     // An Orbit chat compacts before every request, and a summary written while idle waits for the
     // next send, so its window may stand over the limit between turns without any request going

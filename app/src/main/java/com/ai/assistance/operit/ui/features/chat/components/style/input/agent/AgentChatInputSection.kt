@@ -175,7 +175,7 @@ import com.ai.assistance.operit.ui.theme.isLiquidGlassSupported
 import com.ai.assistance.operit.ui.theme.isWaterGlassSupported
 import com.ai.assistance.operit.ui.theme.liquidGlass
 import com.ai.assistance.operit.ui.theme.waterGlass
-import com.ai.assistance.operit.util.ChatUtils
+import com.ai.assistance.operit.api.chat.compaction.ContextCompaction
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -470,7 +470,7 @@ fun AgentChatInputSection(
     val baseContextLengthInK by actualViewModel.baseContextLengthInK.collectAsState()
     val maxContextLengthInK by actualViewModel.maxContextLengthInK.collectAsState()
     val maxTokens = (maxWindowSizeInK * 1024).toLong().coerceAtLeast(0L)
-    val userMessageTokens = remember(userMessage.text) { ChatUtils.estimateTokenCount(userMessage.text) }
+    val userMessageTokens = remember(userMessage.text) { ContextCompaction.estimateTokens(userMessage.text) }
     val projectedTokens = userMessageTokens.toLong() + currentWindowSize
     val orbitPreferences = remember { com.ai.assistance.operit.data.preferences.OrbitPreferences.getInstance(context) }
     val orbitSettings by orbitPreferences.settingsFlow.collectAsState(initial = orbitPreferences.snapshot)

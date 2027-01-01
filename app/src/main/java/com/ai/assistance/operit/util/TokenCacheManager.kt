@@ -1,7 +1,7 @@
 package com.ai.assistance.operit.util
 
+import com.ai.assistance.operit.api.chat.compaction.ContextCompaction
 import com.ai.assistance.operit.util.AppLogger
-import com.ai.assistance.operit.util.ChatUtils
 
 /**
  * Token缓存管理器，用于优化重复对话历史的token计算
@@ -215,11 +215,12 @@ class TokenCacheManager {
     }
     
     /**
-     * 计算聊天历史的token数量
+     * 计算聊天历史的token数量。中文和英文的权重都要接近服务器的实际计数：压缩会改变两者的比例，
+     * 权重不准的话，按压缩前那次请求校准的估算在压缩后就会偏离实际。
      */
     private fun calculateTokensForHistory(history: List<Pair<String, String>>): Int {
         val total = history.fold(0L) { acc, (_, content) ->
-            acc + ChatUtils.estimateTokenCount(content).toLong().coerceAtLeast(0L)
+            acc + ContextCompaction.estimateTokens(content)
         }
         return total.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
