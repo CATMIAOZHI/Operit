@@ -42,6 +42,8 @@ import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -220,7 +222,7 @@ internal fun AcceptPastedAttachments(
                             }
                             // The keyboard's permission ends with this input, so the picture is copied first.
                             val startChat = liveChat()
-                            pasteScope.launch {
+                            AttachmentsInFlight.launch(pasteScope, startChat) {
                                 try {
                                     val mimeType = info.description.takeIf { it.mimeTypeCount > 0 }?.getMimeType(0)
                                     val staged = stage(context, info.contentUri, mimeType)
@@ -313,14 +315,16 @@ private fun failed(context: Context, uri: Uri) {
  * for so the chat still knows a picture for one; null when it cannot be read. The chat takes the
  * copy over and deletes it (see [releaseStagedPaste]).
  */
-private suspend fun stage(context: Context, uri: Uri, mimeType: String?): File? =
-    withContext(Dispatchers.IO) {
-        val root = File(context.cacheDir, STAGED_DIR)
-        // Each paste in its own folder keeps the original name without clashing.
-        val folder = File(root, System.nanoTime().toString())
-        try {
+private suspend fun stage(context: Context, uri: Uri, mimeType: String?): File? {
+    // Known here so a cancelled copy can still be removed, as in [stageLongPaste].
+    var folder: File? = null
+    return try {
+        withContext(AttachmentsInFlight.reading) {
+            val job = coroutineContext.job
+            // Each paste in its own folder keeps the original name without clashing.
+            val own = File(File(context.cacheDir, STAGED_DIR), System.nanoTime().toString()).also { folder = it }
             sweepStaged(context)
-            folder.mkdirs()
+            own.mkdirs()
             val type = mimeType ?: context.contentResolver.getType(uri)
             val extension = type?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
             var name = (displayName(context, uri) ?: defaultName()).replace('/', '_').replace('\\', '_')
@@ -329,17 +333,24 @@ private suspend fun stage(context: Context, uri: Uri, mimeType: String?): File? 
             ) {
                 name = "$name.$extension"
             }
-            val target = File(folder, fitName(name))
+            val target = File(own, fitName(name))
+            // Asking for the name may have taken long enough for the user to give it up.
+            job.ensureActive()
             val input = context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("no stream")
-            input.use { source -> target.outputStream().use { source.copyTo(it) } }
+            input.use { source -> target.outputStream().use { source.stoppedWith(job).copyTo(it) } }
             if (target.length() == 0L) throw java.io.IOException("empty")
             target
-        } catch (e: Exception) {
-            AppLogger.w(TAG, "Could not copy the pasted content: ${e.message}")
-            folder.deleteRecursively()
-            null
         }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        // Cancelled, even just after copying: the caller never gets the file to delete.
+        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { folder?.deleteRecursively() }
+        throw e
+    } catch (e: Exception) {
+        AppLogger.w(TAG, "Could not copy the pasted content: ${e.message}")
+        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { folder?.deleteRecursively() }
+        null
     }
+}
 
 /**
  * Shortens a name to what a file system takes (255 bytes, less a margin), keeping its extension.

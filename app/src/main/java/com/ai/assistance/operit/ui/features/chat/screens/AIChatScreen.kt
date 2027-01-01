@@ -56,6 +56,7 @@ import com.ai.assistance.operit.ui.components.ErrorDialog
 import com.ai.assistance.operit.ui.features.chat.components.*
 import com.ai.assistance.operit.ui.features.chat.components.style.input.agent.AgentChatInputSection
 import com.ai.assistance.operit.ui.features.chat.components.style.input.classic.ClassicChatInputSection
+import com.ai.assistance.operit.ui.features.chat.components.style.input.common.AddingAttachmentBar
 import com.ai.assistance.operit.ui.features.chat.components.style.input.common.ChatInputEvents
 import com.ai.assistance.operit.ui.features.chat.components.style.input.common.ChatInputHookContext
 import com.ai.assistance.operit.ui.features.chat.components.style.input.common.ChatInputHookResult
@@ -1988,6 +1989,13 @@ private fun ChatInputBottomBar(
         ) {
             if (!orbitChat) SystemPromptRebuildNotice(chatId = currentChatId, busy = isQueueBlocked)
         }
+
+        // As wide as the quote bar each input style shows below it.
+        val barInset = if (inputStyle == UserPreferencesManager.INPUT_STYLE_AGENT) 12.dp else 16.dp
+        AddingAttachmentBar(
+            currentChatId,
+            Modifier.padding(horizontal = if (chatInputFloating) barInset + 8.dp else barInset, vertical = 4.dp),
+        )
 
         if (inputStyle == UserPreferencesManager.INPUT_STYLE_AGENT) {
             AgentChatInputSection(
