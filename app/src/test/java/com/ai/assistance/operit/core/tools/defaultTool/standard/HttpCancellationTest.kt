@@ -19,6 +19,49 @@ import org.junit.Test
 import org.mockito.Mockito
 
 class HttpCancellationTest {
+    /** With ignore_ssl anyone may be answering: it gets no cookies of normal requests, and its own stay out of those. */
+    @Test
+    fun requestsThatSkipCertificateChecksKeepTheirOwnCookies() = runBlocking {
+        StandardHttpTools.clearSharedCookies()
+        val received = java.util.Collections.synchronizedList(mutableListOf<String?>())
+        ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).use { server ->
+            thread(isDaemon = true) {
+                runCatching {
+                    while (true) {
+                        server.accept().use { socket ->
+                            val input = socket.getInputStream().bufferedReader()
+                            var cookie: String? = null
+                            var line = input.readLine().orEmpty()
+                            while (line.isNotEmpty()) {
+                                if (line.startsWith("Cookie:", ignoreCase = true)) cookie = line.substringAfter(':').trim()
+                                line = input.readLine().orEmpty()
+                            }
+                            received += cookie
+                            socket.getOutputStream().apply {
+                                write("HTTP/1.1 200 OK\r\nSet-Cookie: n=${received.size}\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".toByteArray())
+                                flush()
+                            }
+                        }
+                    }
+                }
+            }
+            for (ignoreSsl in listOf("false", "true", "true", "false")) {
+                val tool = AITool(
+                    name = "http_request",
+                    parameters = listOf(
+                        ToolParameter("url", "http://127.0.0.1:${server.localPort}/"),
+                        ToolParameter("ignore_ssl", ignoreSsl),
+                    )
+                )
+                withTimeout(5000) {
+                    runCatching { StandardHttpTools(Mockito.mock(Context::class.java)).httpRequest(tool) }
+                }
+            }
+        }
+        StandardHttpTools.clearSharedCookies()
+        org.junit.Assert.assertEquals(listOf(null, null, "n=2", "n=1"), received.toList())
+    }
+
     /** GETs of one site share a connection; a POST gets its own, so OkHttp never sends it twice. */
     @Test
     fun repeatableRequestsShareAConnectionAndPostsDoNot() = runBlocking {
