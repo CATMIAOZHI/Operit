@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
+import androidx.annotation.RequiresApi
 import com.ai.assistance.operit.util.LogcatExportHelper
 import com.ai.assistance.operit.util.AppLogger
 import java.io.Writer
@@ -83,7 +84,10 @@ internal object AnrExitRecorder {
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.R)
     private fun idOf(exit: ApplicationExitInfo) = "${exit.timestamp}_${exit.pid}"
+
+    @RequiresApi(Build.VERSION_CODES.R)
     private fun writeReport(out: Writer, exit: ApplicationExitInfo, logKept: Boolean) {
         out.write("Orbit was stopped by the system as not responding (ANR).\n")
         out.write("time=" + java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.US)

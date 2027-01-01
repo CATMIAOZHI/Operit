@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.ui.features.orbit
 
 import android.widget.Toast
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -49,6 +50,7 @@ import kotlinx.coroutines.withContext
  * Root, for phones such as Xiaomi's that keep their own service first. Without either, it shows the
  * steps that turn one on. A change keeps running when the sheet closes and says how it ended.
  */
+@RequiresApi(34)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun VaultPreferredSheet(orbitName: String, onDismiss: () -> Unit) {

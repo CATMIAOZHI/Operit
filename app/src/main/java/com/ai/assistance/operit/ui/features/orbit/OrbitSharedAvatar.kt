@@ -4,6 +4,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
@@ -28,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.scale
@@ -49,8 +53,9 @@ import com.ai.assistance.operit.data.preferences.OrbitProfile
  * Orbit's one picture. It is drawn once into a layer; the chat header, the profile and the moving copy
  * between them all show that same layer, so an avatar that moves never restarts, never loads again
  * and never jumps a frame. A still photo, once read, is drawn by each of them instead: it is in memory
- * already ([OrbitPhoto]), and does not count on a shared layer that nothing would draw again. While
- * the profile opens or closes, the moving copy is drawn above both, so the picture always stays on top.
+ * already ([OrbitPhoto]). Under a picture that moves, each place draws a still one of its own, as the
+ * shared layer can come back empty with nothing to draw it again. While the profile opens or closes,
+ * the moving copy is drawn above both, so the picture always stays on top.
  */
 @Stable
 internal class OrbitSharedAvatar(
@@ -127,6 +132,10 @@ internal val LocalOrbitSharedAvatar = staticCompositionLocalOf<OrbitSharedAvatar
 private fun isPhoto(orbit: OrbitProfile) = orbitPictureUri(orbit)?.let(::isStillPhoto) == true &&
     orbit.avatarPetId == null && orbit.avatarVideoId == null && orbit.avatarLive2dId == null
 
+/** Shown as something that moves: a pet, a video, a Live2D model, a GIF, or the logo of an Orbit without a picture. */
+private fun isAnimated(orbit: OrbitProfile) = orbitPictureUri(orbit)?.let(::isAnimatedPhoto) != false ||
+    orbit.avatarPetId != null || orbit.avatarVideoId != null || orbit.avatarLive2dId != null
+
 /** How wide the one picture is drawn; the places that show it scale it down. */
 private fun pictureSize(orbit: OrbitProfile) = maxOf(orbit.appearance.avatarSize.dp, ORBIT_PROFILE_AVATAR_DP)
 
@@ -148,6 +157,8 @@ internal fun OrbitAvatarSlot(
     val pressed by interaction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(if (pressed) 0.93f else 1f, tween(140), label = "orbitAvatarSlotPress")
     val photo = isPhoto(orbit)
+    // Its edge is as wide as the moving copy's is when that arrives.
+    val ring = 2.dp * (size.toFloat() / pictureSize(orbit))
     Box(
         modifier.size(size.dp)
             .onGloballyPositioned(report)
@@ -156,18 +167,19 @@ internal fun OrbitAvatarSlot(
             .clickable(interactionSource = interaction, indication = null, onClickLabel = onClickLabel, onClick = onClick)
             .drawWithContent {
                 if (shared.isMoving.value) return@drawWithContent
-                if (photo) {
-                    drawContent()
-                    return@drawWithContent
-                }
+                drawContent()
+                if (photo) return@drawWithContent
                 val picture = shared.picture ?: return@drawWithContent
                 if (shared.pictureSide <= 0f) return@drawWithContent
                 val k = this.size.width / shared.pictureSide
                 scale(k, k, pivot = Offset.Zero) { drawLayer(picture) }
             }
     ) {
-        // Its edge is as wide as the moving copy's is when that arrives.
-        if (photo) OrbitAvatar(orbit, size, ring = 2.dp * (size.toFloat() / pictureSize(orbit)))
+        val animated = isAnimated(orbit)
+        if (photo || animated) OrbitAvatar(orbit, size, ring = ring, firstPicture = animated)
+        // The shared picture is still reading the photo; a second read here would only slow it down.
+        else Box(Modifier.fillMaxSize().background(Color.White)
+            .border(ring, MaterialTheme.colorScheme.surface, CircleShape))
     }
 }
 

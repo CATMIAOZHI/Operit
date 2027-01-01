@@ -10,7 +10,10 @@
     <color name="orbit_widget_surface">#FFFFFF</color>
     <color name="orbit_widget_avatar_plate">#F0EAF8</color>
     <color name="orbit_widget_control">#F0F0F2</color>
-    <color name="orbit_widget_ink">#28282C</color>
+    <!-- By name too: a Glance text takes both shades and the launcher switches between them. -->
+    <color name="orbit_widget_ink_day">#28282C</color>
+    <color name="orbit_widget_ink_night">#F4F4F6</color>
+    <color name="orbit_widget_ink">@color/orbit_widget_ink_day</color>
     <color name="orbit_widget_secondary">#626269</color>
     <string name="orbit_widget_ideas">Orbit 点子</string>
     <string name="orbit_widget_feed">Orbit 动态</string>

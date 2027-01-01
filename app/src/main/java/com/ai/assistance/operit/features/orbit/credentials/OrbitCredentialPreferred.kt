@@ -2,6 +2,7 @@ package com.ai.assistance.operit.features.orbit.credentials
 
 import android.content.ComponentName
 import android.content.Context
+import androidx.annotation.RequiresApi
 import com.ai.assistance.operit.core.tools.system.AndroidPermissionLevel
 import com.ai.assistance.operit.core.tools.system.shell.ShellExecutor
 import com.ai.assistance.operit.core.tools.system.shell.ShellExecutorFactory
@@ -25,6 +26,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * that the system's own "preferred service" page does, after keeping what was there so the user
  * can go back. A change that fails halfway is put back as it was.
  */
+@RequiresApi(34)
 internal object OrbitCredentialPreferred {
     private const val CREDENTIAL = "credential_service"
     private const val PRIMARY = "credential_service_primary"

@@ -981,18 +981,38 @@ class EnhancedAIService private constructor(
         }
     }
 
-    private fun publishRequestWindowEstimate(windowSize: Int) {
+    private val windowSizeLock = Any()
+
+    /** How many sizes the chat's turns have published, see [estimateRequestWindowFromMemory]. */
+    @Volatile
+    internal var turnMeasurements = 0L
+        private set
+
+    private fun publishRequestWindowEstimate(windowSize: Int) = synchronized(windowSizeLock) {
+        turnMeasurements++
         _requestWindowEstimate.value = windowSize
     }
 
     private val requestInputUsages =
         java.util.Collections.synchronizedMap(java.util.WeakHashMap<AIService, RequestInputUsage>())
 
-    private fun beginInputUsage(
-        service: AIService, history: List<PromptTurn>, tools: List<ToolPrompt>?
-    ): RequestInputUsage = RequestInputUsage(mediaUsageHistory(history).toList(), tools?.toList()).also {
-        requestInputUsages[service] = it
+    /** The history measured last to be sent, and the app's own count of it, not scaled. */
+    private class MeasuredRequest(history: List<PromptTurn>, val estimate: Int?) {
+        private val history = java.lang.ref.WeakReference(history)
+
+        /** Any change since, such as a message the user took back, makes another list. */
+        fun of(sending: List<PromptTurn>) = history.get() === sending
     }
+
+    private val measuredRequests =
+        java.util.Collections.synchronizedMap(java.util.WeakHashMap<AIService, MeasuredRequest>())
+
+    /** [sent] is [prepared], the history the turn measured, as the provider sends it. */
+    private fun beginInputUsage(
+        service: AIService, prepared: List<PromptTurn>, sent: List<PromptTurn>, tools: List<ToolPrompt>?
+    ): RequestInputUsage = RequestInputUsage(
+        mediaUsageHistory(sent).toList(), tools?.toList(), measuredRequests[service]?.takeIf { it.of(prepared) }?.estimate,
+    ).also { requestInputUsages[service] = it }
 
     private fun mediaUsageHistory(history: List<PromptTurn>) =
         (history as? com.ai.assistance.operit.api.chat.llmprovider.MediaRequestBudget.Prepared)?.measuredHistory ?: history
@@ -1010,6 +1030,7 @@ class EnhancedAIService private constructor(
     }
 
     private suspend fun estimatePreparedRequestWindow(
+        chatId: String?,
         serviceForFunction: AIService,
         preparedHistory: List<PromptTurn>,
         availableTools: List<ToolPrompt>?,
@@ -1017,20 +1038,28 @@ class EnhancedAIService private constructor(
     ): Int {
         val sent = serviceForFunction.prepareInputHistory(preparedHistory)
         val measured = mediaUsageHistory(sent)
-        val baseline = requestInputUsages[serviceForFunction]?.baseline(measured, availableTools)
+        val answered = requestInputUsages[serviceForFunction]
+        val model = serviceForFunction.providerModel
+        val scale = answered?.scale()?.also { InputCountScales.learn(context, chatId, model, it) }
+            ?: InputCountScales.of(context, chatId, model) ?: 1.0
+        val baseline = answered?.baseline(measured, availableTools)
+        val estimate: Int?
         val windowSize = if (baseline != null) {
             val addedHistory = measured.drop(baseline.second)
             val addedTokens = if (addedHistory.isEmpty()) 0 else
                 serviceForFunction.calculateInputTokens(addedHistory, null)
-            (baseline.first + addedTokens.toLong()).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+            estimate = answered.estimate?.let { (it.toLong() + addedTokens).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt() }
+            (baseline.first + addedTokens * scale).coerceIn(0.0, Int.MAX_VALUE.toDouble()).toInt()
         } else {
-            serviceForFunction.calculateInputTokens(
+            estimate = serviceForFunction.calculateInputTokens(
                 chatHistory = sent,
                 availableTools = availableTools
             )
+            (estimate * scale).coerceIn(0.0, Int.MAX_VALUE.toDouble()).toInt()
         }
-        AppLogger.d(TAG, "Context window: source=${if (baseline != null) "server_usage+new_content" else "estimate"}, tokens=$windowSize")
+        AppLogger.d(TAG, "Context window: source=${if (baseline != null) "server_usage+new_content" else "estimate"}, tokens=$windowSize, unscaled=$estimate")
         if (publishEstimate) {
+            measuredRequests[serviceForFunction] = MeasuredRequest(preparedHistory, estimate)
             publishRequestWindowEstimate(windowSize)
         }
         return windowSize
@@ -1065,7 +1094,7 @@ class EnhancedAIService private constructor(
                 execution.collaborationInputs.toList())
         val compacted = com.ai.assistance.operit.core.agent.collaboration.CollaborationCheckpoint
             .resumeHistory(history.filter { it.kind == PromptTurnKind.SYSTEM }, durable)
-        val compactedTokens = estimatePreparedRequestWindow(service, compacted, tools, true)
+        val compactedTokens = estimatePreparedRequestWindow(chatId, service, compacted, tools, true)
         check(compactedTokens < maxTokens) {
             "Agent context remains larger than the configured capacity after compaction"
         }
@@ -1135,11 +1164,11 @@ class EnhancedAIService private constructor(
             listOfNotNull(request)
         val room = maxTokens * threshold * IN_PLACE_ROOM
         var compacted = withRequest(task)
-        var window = estimatePreparedRequestWindow(service, compacted, tools, false)
+        var window = estimatePreparedRequestWindow(chatId, service, compacted, tools, false)
         if (window >= room && inHistory == null && task != null) {
             // The request a step summary took in does not fit word for word: the checkpoint carries it.
             compacted = withRequest(null)
-            window = estimatePreparedRequestWindow(service, compacted, tools, false)
+            window = estimatePreparedRequestWindow(chatId, service, compacted, tools, false)
         }
         publishRequestWindowEstimate(window)
         // The checkpoint must leave room for the next pages; one that does not would be compacted again
@@ -1518,9 +1547,15 @@ class EnhancedAIService private constructor(
         return left
     }
 
+    /**
+     * The chat's context size as of its saved messages, published too. [measuredBefore] is
+     * [turnMeasurements] from before those were read: when a turn has measured its own since (the next
+     * one can start before the last one's size is worked out), its number stays and is the one returned.
+     */
     suspend fun estimateRequestWindowFromMemory(
         message: String,
         chatHistory: List<PromptTurn>,
+        measuredBefore: Long,
         chatId: String? = null,
         workspacePath: String? = null,
         workspaceEnv: String? = null,
@@ -1534,8 +1569,7 @@ class EnhancedAIService private constructor(
         chatModelConfigIdOverride: String? = null,
         chatModelIndexOverride: Int? = null,
         memorySpaceIdOverride: String? = null,
-        stream: Boolean = true,
-        publishEstimate: Boolean = true
+        stream: Boolean = true
     ): Int {
         val modelConfig =
             getModelConfigForFunction(
@@ -1582,7 +1616,8 @@ class EnhancedAIService private constructor(
                 promptFunctionType = promptFunctionType,
                 roleCardId = roleCardId,
                 modelConfig = modelConfig,
-                isSubTask = isSubTask
+                isSubTask = isSubTask,
+                toolResultAudio = serviceForFunction.acceptsToolResultAudio
             )
 
         var finalProcessedInput = message
@@ -1650,12 +1685,17 @@ class EnhancedAIService private constructor(
                 com.ai.assistance.operit.core.agent.collaboration.CollaborationPromptHistory.canMergeUserTurns(previous, current)
             }
 
-        return estimatePreparedRequestWindow(
+        val window = estimatePreparedRequestWindow(
+            chatId = chatId,
             serviceForFunction = serviceForFunction,
             preparedHistory = requestHistory,
             availableTools = availableTools,
-            publishEstimate = publishEstimate
+            publishEstimate = false
         )
+        return synchronized(windowSizeLock) {
+            if (turnMeasurements == measuredBefore) _requestWindowEstimate.value = window
+            _requestWindowEstimate.value ?: window
+        }
     }
 
     /** Send a message to the AI service */
@@ -2024,6 +2064,7 @@ class EnhancedAIService private constructor(
                         }
                     execContext.turnMergedEarlier = currentMergedWithEarlier && execContext.turnStart >= 0
                     val initialWindow = estimatePreparedRequestWindow(
+                        chatId = chatId,
                         serviceForFunction = serviceForFunction,
                         preparedHistory = requestHistory,
                         availableTools = availableTools,
@@ -2043,6 +2084,7 @@ class EnhancedAIService private constructor(
                         // Same as between tool calls: held from the precompute share on, swapped in at the line.
                         val measureRequest: suspend (List<PromptTurn>) -> Double = { prepared ->
                             estimatePreparedRequestWindow(
+                                chatId = chatId,
                                 serviceForFunction = serviceForFunction,
                                 preparedHistory = prepared,
                                 availableTools = availableTools,
@@ -2055,6 +2097,7 @@ class EnhancedAIService private constructor(
                         )?.let { compacted ->
                             requestHistory = compacted
                             estimatePreparedRequestWindow(
+                                chatId = chatId,
                                 serviceForFunction = serviceForFunction,
                                 preparedHistory = requestHistory,
                                 availableTools = availableTools,
@@ -2108,7 +2151,7 @@ class EnhancedAIService private constructor(
                     // Again: counting and compacting take a while.
                     requestHistory = withoutRecalled(execContext, chatId, requestHistory)
                     val sentHistory = serviceForFunction.prepareInputHistory(requestHistory)
-                    val inputUsage = beginInputUsage(serviceForFunction, sentHistory, availableTools)
+                    val inputUsage = beginInputUsage(serviceForFunction, requestHistory, sentHistory, availableTools)
                     perf.lap("计入用量")
                     var requestReportedTokens = false
                     startAssistantResponseRound(execContext, responseCollector)
@@ -3645,6 +3688,7 @@ class EnhancedAIService private constructor(
 
             do {
                 val currentTokens = estimatePreparedRequestWindow(
+                    chatId = chatId,
                     serviceForFunction = serviceForFunction,
                     preparedHistory = currentChatHistory,
                     availableTools = availableTools,
@@ -3670,6 +3714,7 @@ class EnhancedAIService private constructor(
                             context, chatId, turnCompactor, currentChatHistory, usageRatio, tokenUsageThreshold, maxTokens,
                         ) { prepared ->
                             estimatePreparedRequestWindow(
+                                chatId = chatId,
                                 serviceForFunction = serviceForFunction,
                                 preparedHistory = prepared,
                                 availableTools = availableTools,
@@ -3679,6 +3724,7 @@ class EnhancedAIService private constructor(
                         if (compacted != null) {
                             currentChatHistory = compacted
                             usageRatio = estimatePreparedRequestWindow(
+                                chatId = chatId,
                                 serviceForFunction = serviceForFunction,
                                 preparedHistory = currentChatHistory,
                                 availableTools = availableTools,
@@ -3737,7 +3783,7 @@ class EnhancedAIService private constructor(
                     val aiStartTime = messageTimingNow()
                     notifyModelRequestStarted(chatId, isSubTask, modelSnapshot)
                     val sentHistory = serviceForFunction.prepareInputHistory(currentChatHistory)
-                    val inputUsage = beginInputUsage(serviceForFunction, sentHistory, availableTools)
+                    val inputUsage = beginInputUsage(serviceForFunction, currentChatHistory, sentHistory, availableTools)
                     perf.lap("计入用量")
                     var requestReportedTokens = false
                     context.samplingSavepoint = "sampling_${java.util.UUID.randomUUID()}"

@@ -64,7 +64,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -97,6 +96,7 @@ import com.ai.assistance.operit.services.core.submitEditedQuestion
 import com.ai.assistance.operit.services.ChatServiceUiBridge
 import com.ai.assistance.operit.services.EmptyChatServiceUiBridge
 import com.ai.assistance.operit.ui.features.chat.util.MessageImageGenerator
+import com.ai.assistance.operit.ui.features.chat.components.style.input.common.AttachmentsInFlight
 import com.ai.assistance.operit.ui.features.chat.components.style.input.common.PendingQueueMessageItem
 enum class ChatHistoryDisplayMode {
     BY_CHARACTER_CARD,
@@ -2635,20 +2635,11 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     }
 
     // 附件相关方法
-    /** Attachments still being added, per chat: sending or queueing holds off meanwhile (see [attachmentsPending]). */
-    private val attachmentsInFlight = MutableStateFlow<Map<String?, Int>>(emptyMap())
-
-    private fun countInFlight(chatId: String?, delta: Int) =
-        attachmentsInFlight.update { all ->
-            val next = (all[chatId] ?: 0) + delta
-            if (next > 0) all + (chatId to next) else all - chatId
-        }
-
     /**
      * True while an attachment added to [chatId] (a long paste turned into a file, say) is not in
      * its list yet: sending now would leave it for the next message.
      */
-    fun attachmentsPending(chatId: String?): Boolean = chatId in attachmentsInFlight.value
+    fun attachmentsPending(chatId: String?): Boolean = AttachmentsInFlight.pending(chatId)
 
     /**
      * A long paste left the input box ([shown] is what it shows now) to become a .txt attachment.
@@ -2661,11 +2652,10 @@ class ChatViewModel(private val context: Context) : ViewModel() {
             updateUserMessage(next, chatId)
             return
         }
-        countInFlight(chatId, 1)
         // A toast of its own, so the text leaving the box is not a mystery. The chat's processing
         // state stays the reply's: it would offer a cancel meant for the model.
         showToast(context.getString(R.string.chat_processing_attachment))
-        viewModelScope.launch {
+        AttachmentsInFlight.launch(viewModelScope, chatId, cancellable = false) {
             var staged: java.io.File? = null
             try {
                 staged = com.ai.assistance.operit.ui.features.chat.components.style.input.common
@@ -2682,7 +2672,6 @@ class ChatViewModel(private val context: Context) : ViewModel() {
                     messageProcessingDelegate.setDraftForChat(chatId, restored)
                 }
             } finally {
-                countInFlight(chatId, -1)
                 staged?.let {
                     com.ai.assistance.operit.ui.features.chat.components.style.input.common
                         .releaseStagedPasteLater(context, it.absolutePath)
@@ -2694,32 +2683,19 @@ class ChatViewModel(private val context: Context) : ViewModel() {
     /** Handles a file or image attachment selected by the user */
     fun handleAttachment(filePath: String, targetChatId: String? = currentChatId.value) {
         if (!composerReady(targetChatId)) return
-        // Counted right away, before anything can be sent.
-        countInFlight(targetChatId, 1)
-        viewModelScope.launch {
+        // Counted right away, before anything can be sent; the input box shows it if it takes a while.
+        AttachmentsInFlight.launch(viewModelScope, targetChatId) {
             try {
-                // 显示附件处理进度
-                if (targetChatId != null) messageProcessingDelegate.setInputProcessingStateForChat(
-                    targetChatId,
-                    InputProcessingState.Processing(context.getString(R.string.chat_processing_attachment))
-                )
-
                 // To the chat it was added in, even if the user switches while it copies.
                 attachmentDelegate.handleAttachment(filePath, targetChatId)
-
-                // 清除附件处理进度显示
-                if (targetChatId != null) messageProcessingDelegate.setInputProcessingStateForChat(targetChatId, InputProcessingState.Idle)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 AppLogger.e(TAG, "处理附件失败", e)
                 // 修改: 使用错误弹窗而不是 Toast 显示附件处理错误
                 uiStateDelegate.showErrorMessage(context.getString(R.string.chat_attachment_processing_failed, e.message ?: ""))
-                // 发生错误时也需要清除进度显示
-                if (targetChatId != null) {
-                    messageProcessingDelegate.setInputProcessingStateForChat(targetChatId, InputProcessingState.Idle)
-                }
             }
         }.invokeOnCompletion {
-            countInFlight(targetChatId, -1)
             // A picture pasted from the keyboard waits in a cache copy; it goes however this ended.
             com.ai.assistance.operit.ui.features.chat.components.style.input.common
                 .releaseStagedPasteLater(context, filePath)

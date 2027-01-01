@@ -32,6 +32,7 @@ import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
+import androidx.glance.color.ColorProvider
 import androidx.glance.layout.*
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
@@ -178,6 +179,12 @@ private enum class Shortcut(val action: OrbitWidgetAction, val icon: Int, val la
     Builds(OrbitWidgetAction.BUILDS, R.drawable.orbit_widget_builds, R.string.orbit_tab_builds),
 }
 
+/** The same ink as the widget's XML parts, by day and by night: the launcher switches between them itself. */
+private fun widgetInk(context: Context): ColorProvider {
+    fun shade(id: Int) = androidx.compose.ui.graphics.Color(context.getColor(id))
+    return ColorProvider(day = shade(R.color.orbit_widget_ink_day), night = shade(R.color.orbit_widget_ink_night))
+}
+
 @OptIn(ExperimentalGlanceApi::class)
 @Composable
 internal fun WidgetContent(context: Context, layout: OrbitShortcutLayout, profile: OrbitWidgetIdentity, avatar: Bitmap) {
@@ -196,7 +203,7 @@ internal fun WidgetContent(context: Context, layout: OrbitShortcutLayout, profil
     }
     val tallPanel = dashboard && height >= 176.dp && size.width >= 320.dp
     val nameSize = if (roomy) 20 else 17
-    val style = TextStyle(color = ColorProvider(R.color.orbit_widget_ink), fontSize = nameSize.sp,
+    val style = TextStyle(color = widgetInk(context), fontSize = nameSize.sp,
         fontWeight = FontWeight.Bold)
     if (layout == OrbitShortcutLayout.PORTRAIT || profile.id == null) {
         if (layout == OrbitShortcutLayout.SHORTCUTS) {

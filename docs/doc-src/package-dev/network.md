@@ -51,6 +51,8 @@ http({
 
 这是更通用的 HTTP 请求入口。
 
+`ignore_ssl` 为 `true` 时不校验证书，用于自签名服务器。这类请求（包括 `uploadFile()`）的 Cookie 单独保存，不会自动带上正常请求或 `Tools.Net.cookies.set()` 保存的 Cookie。你自己写进 `headers` 的登录信息仍会发出去。
+
 #### `uploadFile(options)`
 
 通过 `multipart/form-data` 上传文件，支持：

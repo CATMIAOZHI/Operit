@@ -1682,28 +1682,29 @@ private fun MessageItem(
                 )
 
                 // 朗读消息选项
-                if (!isHiddenUserMessage && isActionable)
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            stringResource(R.string.read_message),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    },
-                    onClick = {
-                        onSpeakMessage?.invoke(message.content)
-                        showContextMenu = false
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-                            contentDescription = stringResource(R.string.read_message),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    },
-                    modifier = Modifier.heightIn(min = 44.dp)
-                )
+                if (!isHiddenUserMessage && isActionable) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                stringResource(R.string.read_message),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        },
+                        onClick = {
+                            onSpeakMessage?.invoke(message.content)
+                            showContextMenu = false
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                                contentDescription = stringResource(R.string.read_message),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        },
+                        modifier = Modifier.heightIn(min = 44.dp)
+                    )
+                }
             }
 
             if (allowTranscriptMutation && isActionable && !isHiddenUserMessage && !orbitLook && pluginMenuItems.isNotEmpty()) {
@@ -1908,29 +1909,30 @@ private fun MessageItem(
                     modifier = Modifier.heightIn(min = 44.dp)
                 )
                 } else if (message.sender == "ai" && isActionable) {
-                if (developer == null || developer.lastReply == message.timestamp)
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            stringResource(if (developer == null) R.string.chat_regenerate_single else R.string.orbit_dev_regenerate),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    },
-                    onClick = {
-                        if (developer != null) developer.revert(message, MessageRevertMode.REGENERATE)
-                        else onRegenerateMessage?.invoke(index)
-                        showContextMenu = false
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    },
-                    modifier = Modifier.heightIn(min = 44.dp)
-                )
+                if (developer == null || developer.lastReply == message.timestamp) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                stringResource(if (developer == null) R.string.chat_regenerate_single else R.string.orbit_dev_regenerate),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        },
+                        onClick = {
+                            if (developer != null) developer.revert(message, MessageRevertMode.REGENERATE)
+                            else onRegenerateMessage?.invoke(index)
+                            showContextMenu = false
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        },
+                        modifier = Modifier.heightIn(min = 44.dp)
+                    )
+                }
                 // 修改记忆选项
                 DropdownMenuItem(
                     text = {

@@ -17,11 +17,17 @@ import com.ai.assistance.operit.data.model.AttachmentCapture
 import com.ai.assistance.operit.data.model.AttachmentInfo
 import com.ai.assistance.operit.data.model.ToolParameter
 import com.ai.assistance.operit.data.skill.SkillRepository
+import com.ai.assistance.operit.ui.features.chat.components.style.input.common.AttachmentsInFlight
+import com.ai.assistance.operit.ui.features.chat.components.style.input.common.stoppedWith
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import android.webkit.MimeTypeMap
@@ -279,7 +285,7 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
 
     /** Handles a file or image attachment selected by the user 确保在IO线程执行所有文件操作 */
     suspend fun handleAttachment(filePath: String, targetChatId: String? = targetChat()): Boolean =
-            withContext(Dispatchers.IO) {
+            withContext(if (filePath.startsWith("content://")) AttachmentsInFlight.reading else Dispatchers.IO) {
                 // Copying can take a while; the file goes to the chat it was picked in.
                 val target = targetChatId
                 try {
@@ -307,14 +313,17 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
                     var mimeType: String? = null
                     // A picture pasted from the keyboard waits in a cache copy until it is copied below.
                     var pastedCopy: java.io.File? = null
+                    var nameFound = true
 
                     if (filePath.startsWith("content://")) {
                         val uri = Uri.parse(filePath)
                         AppLogger.d(TAG, "Handling content URI: $uri")
 
                         sourceUri = uri
-                        fileName = getFileNameFromUri(uri)
-                        mimeType = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                        val name = getFileNameFromUri(uri)
+                        nameFound = name != null
+                        fileName = name ?: context.getString(R.string.attachment_unknown_file)
+                        mimeType = mimeTypeOf(context.contentResolver.getType(uri), name)
                     } else {
                         val localPath = if (filePath.startsWith("file://")) Uri.parse(filePath).path else filePath
                         if (localPath.isNullOrBlank()) {
@@ -343,13 +352,19 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
                     }
 
                     AppLogger.d(TAG, "Copying attachment source to a local temporary file: $resolvedUri")
-                    val tempFile = createTempFileFromUri(resolvedUri, resolvedFileName, chatId = target)
+                    // Room for it is made only once it is in the box, so a file given up costs no older upload.
+                    val tempFile = createTempFileFromUri(resolvedUri, resolvedFileName, deferTrim = true, chatId = target)
                     pastedCopy?.let {
                         com.ai.assistance.operit.ui.features.chat.components.style.input.common.releaseStagedPaste(context, it)
                     }
                     if (tempFile == null || !tempFile.exists()) {
+                        // Given up while its app was still fetching it: that it failed is no news.
+                        ensureActive()
                         AppLogger.e(TAG, "Failed to create temp file from source: $resolvedUri")
-                        _toastEvent.emit(context.getString(R.string.attachment_cannot_attach, resolvedFileName))
+                        _toastEvent.emit(
+                            if (nameFound) context.getString(R.string.attachment_cannot_attach, resolvedFileName)
+                            else context.getString(R.string.attachment_unreadable)
+                        )
                         return@withContext false
                     }
 
@@ -360,11 +375,23 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
                                     mimeType = resolvedMimeType,
                                     fileSize = tempFile.length()
                             )
-                    val addedAttachment = appendAttachment(attachmentInfo, target)
-
-                    _toastEvent.emit(context.getString(R.string.attachment_added, addedAttachment.fileName))
+                    var placed = false
+                    try {
+                        // On the main thread, where the user gives a file up: it is either given up by now,
+                        // and not put in the box, or there.
+                        val addedAttachment = withContext(Dispatchers.Main.immediate) {
+                            appendAttachment(attachmentInfo, target).also { placed = true }
+                        }
+                        _toastEvent.emit(context.getString(R.string.attachment_added, addedAttachment.fileName))
+                    } finally {
+                        if (placed) makeRoomFor(tempFile, target) else discardStoredCopy(tempFile)
+                    }
                     true
+                } catch (e: CancellationException) {
+                    // Given up by the user, or its screen is gone: nothing went wrong.
+                    throw e
                 } catch (e: Exception) {
+                    ensureActive()
                     _toastEvent.emit(context.getString(R.string.attachment_add_failed, e.message ?: ""))
                     AppLogger.e(TAG, "Error adding attachment", e)
                     false
@@ -380,61 +407,66 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
             null
         }
 
-    /** 从URI创建临时文件 */
+    /** 从URI创建临时文件. Blocking IO: call off the main thread. */
     private suspend fun createTempFileFromUri(
             uri: Uri,
             fileName: String,
             deferTrim: Boolean = false,
             /** The chat the file is for; its Orbit, if any, keeps the copy. */
             chatId: String?,
-    ): java.io.File? =
-            withContext(Dispatchers.IO) {
-                // In an Orbit chat the file goes to that Orbit's own folder, so it lasts.
-                val orbitId = orbitForCurrentChat(chatId)
-                if (orbitId != null) {
-                    return@withContext try {
-                        context.contentResolver.openInputStream(uri)?.use { input ->
-                            com.ai.assistance.operit.features.orbit.OrbitUploads.save(context, orbitId, fileName, input, deferTrim)
-                        }
-                    } catch (e: Exception) {
-                        AppLogger.e(TAG, "Failed to keep an Orbit upload", e)
-                        null
-                    }
+    ): java.io.File? {
+        // Another app may take long to hand its file over; a copy no longer wanted stops there.
+        val job = currentCoroutineContext().job
+        // In an Orbit chat the file goes to that Orbit's own folder, so it lasts.
+        val orbitId = orbitForCurrentChat(chatId)
+        job.ensureActive()
+        if (orbitId != null) {
+            return try {
+                context.contentResolver.openInputStream(uri)?.stoppedWith(job)?.use { input ->
+                    com.ai.assistance.operit.features.orbit.OrbitUploads.save(context, orbitId, fileName, input, deferTrim)
                 }
-                try {
-                    val fileExtension = fileName.substringAfterLast('.', "jpg")
-
-                    // 使用外部存储Download/Operit/cleanOnExit目录，而不是缓存目录
-                    val externalDir = OperitPaths.cleanOnExitDir()
-
-                    // 确保目录存在
-                    if (!externalDir.exists()) {
-                        externalDir.mkdirs()
-                    }
-
-                    // 确保.nomedia文件存在，防止媒体扫描
-                    val noMediaFile = java.io.File(externalDir, ".nomedia")
-                    if (!noMediaFile.exists()) {
-                        noMediaFile.createNewFile()
-                    }
-
-                    val tempFile = java.io.File.createTempFile("attachment_", ".$fileExtension", externalDir)
-
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        tempFile.outputStream().use { output -> input.copyTo(output) }
-                    }
-
-                    if (tempFile.exists() && tempFile.length() > 0) {
-                        AppLogger.d(TAG, "Successfully created temp image file: ${tempFile.absolutePath}")
-                        return@withContext tempFile
-                    }
-
-                    return@withContext null
-                } catch (e: Exception) {
-                    AppLogger.e(TAG, "Failed to create temp file", e)
-                    return@withContext null
-                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.e(TAG, "Failed to keep an Orbit upload", e)
+                null
             }
+        }
+        try {
+            val fileExtension = fileName.substringAfterLast('.', "jpg")
+
+            // 使用外部存储Download/Operit/cleanOnExit目录，而不是缓存目录
+            val externalDir = OperitPaths.cleanOnExitDir()
+
+            // 确保目录存在
+            if (!externalDir.exists()) {
+                externalDir.mkdirs()
+            }
+
+            // 确保.nomedia文件存在，防止媒体扫描
+            val noMediaFile = java.io.File(externalDir, ".nomedia")
+            if (!noMediaFile.exists()) {
+                noMediaFile.createNewFile()
+            }
+
+            val tempFile = java.io.File.createTempFile("attachment_", ".$fileExtension", externalDir)
+            var copied = false
+            try {
+                context.contentResolver.openInputStream(uri)?.stoppedWith(job)?.use { input ->
+                    tempFile.outputStream().use { output -> input.copyTo(output) }
+                }
+                copied = tempFile.length() > 0
+            } finally {
+                if (!copied) tempFile.delete()
+            }
+            return tempFile.takeIf { copied }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLogger.e(TAG, "Failed to create temp file", e)
+            return null
+        }
+    }
 
     private suspend fun attachPackageInternal(packageName: String, chatId: String?) {
         if (packageName.isBlank()) {
@@ -817,7 +849,17 @@ class AttachmentDelegate(private val context: Context, private val toolHandler: 
             com.ai.assistance.operit.features.orbit.OrbitUploads.discard(context, stored.absolutePath)
             if (stored.absoluteFile.startsWith(OperitPaths.cleanOnExitDir().absoluteFile)) stored.delete()
         } catch (e: Exception) {
-            AppLogger.w(TAG, "Could not remove an unused edited picture: ${e.message}")
+            AppLogger.w(TAG, "Could not remove a copy not put in the box: ${e.message}")
+        }
+    }
+
+    /** Keeps an Orbit chat's uploads under their limit now that [stored], saved without doing so, is in its box. */
+    private fun makeRoomFor(stored: java.io.File, chatId: String?) {
+        val orbitId = orbitForCurrentChat(chatId) ?: return
+        try {
+            com.ai.assistance.operit.features.orbit.OrbitUploads.makeRoom(context, orbitId, stored)
+        } catch (e: Exception) {
+            AppLogger.w(TAG, "Could not make room after an attachment: ${e.message}")
         }
     }
 
@@ -1091,28 +1133,28 @@ $foldersText
 </memory_context>""".trimIndent()
     }
 
-    /** Get file name from content URI */
-    private suspend fun getFileNameFromUri(uri: Uri): String =
-            withContext(Dispatchers.IO) {
-                val contentResolver = context.contentResolver
-                var fileName = context.getString(R.string.attachment_unknown_file)
+    /** Get file name from content URI; null when its provider does not tell. Blocking IO. */
+    private fun getFileNameFromUri(uri: Uri): String? =
+        try {
+            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (column != -1 && cursor.moveToFirst()) cursor.getString(column) else null
+            }?.takeIf { it.isNotBlank() }
+        } catch (e: Exception) {
+            AppLogger.e(TAG, "Error getting file name from URI", e)
+            null
+        }
 
-                try {
-                    contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                        if (cursor.moveToFirst()) {
-                            val displayNameIndex =
-                                    cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                            if (displayNameIndex != -1) {
-                                fileName = cursor.getString(displayNameIndex)
-                            }
-                        }
-                    }
-                } catch (e: Exception) {
-                    AppLogger.e(TAG, "Error getting file name from URI", e)
-                }
-
-                return@withContext fileName
-            }
+    /**
+     * The type [declared] by a file's provider, unless it says nothing about the file: none, plain
+     * bytes, or a made-up one (a picture copied on a computer linked to a Xiaomi phone comes as
+     * "image/universal-bmp"). Then the file's [name] tells it, when it can.
+     */
+    private fun mimeTypeOf(declared: String?, name: String?): String {
+        val type = declared?.takeIf { it.isNotBlank() && it != "application/octet-stream" }
+        if (type != null && MimeTypeMap.getSingleton().hasMimeType(type)) return type
+        return name?.let { getMimeTypeFromPath(it) } ?: type ?: "application/octet-stream"
+    }
 
     /** Get MIME type from file path */
     private fun getMimeTypeFromPath(filePath: String): String? {
@@ -1128,8 +1170,10 @@ $foldersText
             "json" -> "application/json"
             "xml" -> "application/xml"
             "pdf" -> "application/pdf"
-            "doc", "docx" -> "application/msword"
-            "xls", "xlsx" -> "application/vnd.ms-excel"
+            "doc" -> "application/msword"
+            "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            "xls" -> "application/vnd.ms-excel"
+            "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             "zip" -> "application/zip"
             "mp3" -> "audio/mpeg"
             "wav" -> "audio/wav"

@@ -593,8 +593,10 @@ object AIMessageManager {
         }
     }
 
+    /** [measuredBefore]: see [EnhancedAIService.estimateRequestWindowFromMemory]; taken before [chatHistory] was read. */
     suspend fun calculateStableContextWindow(
         enhancedAiService: EnhancedAIService,
+        measuredBefore: Long,
         chatId: String? = null,
         messageContent: String = "",
         chatHistory: List<ChatMessage>,
@@ -607,13 +609,12 @@ object AIMessageManager {
         proxySenderName: String? = null,
         chatModelConfigIdOverride: String? = null,
         chatModelIndexOverride: Int? = null,
-        memorySpaceIdOverride: String? = null,
-        publishEstimate: Boolean = true
+        memorySpaceIdOverride: String? = null
     ): Int {
         // Compaction preserves the visible transcript. Estimate the latest request checkpoint,
         // not the full display history or the checkpoint captured when the turn started.
-        val collaboration = com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator
-            .getInstance(context).contextSnapshot(chatId)
+        val coordinator = com.ai.assistance.operit.core.agent.collaboration.CollaborationCoordinator.getInstance(context)
+        val collaboration = coordinator.contextSnapshot(chatId)
         val memory =
             getMemoryFromMessages(
                 messages = orbitHistoryForModel(chatId, collaboration?.historyCutoff?.let { cutoff ->
@@ -628,18 +629,18 @@ object AIMessageManager {
             enhancedAiService.estimateRequestWindowFromMemory(
                 message = messageContent,
                 chatHistory = collaboration?.inheritedHistory.orEmpty().map { it.toPromptTurn() } + memoryForRequest,
+                measuredBefore = measuredBefore,
                 chatId = chatId,
                 workspacePath = workspacePath,
                 workspaceEnv = workspaceEnv,
                 promptFunctionType = promptFunctionType,
                 roleCardId = collaboration?.roleCardId ?: roleCardId,
-                customSystemPromptTemplate = collaboration?.systemPrompt,
+                customSystemPromptTemplate = collaboration?.let { coordinator.sentSystemPrompt(it) },
                 isSubTask = collaboration != null,
                 proxySenderName = proxySenderName,
                 chatModelConfigIdOverride = collaboration?.modelConfigId ?: chatModelConfigIdOverride,
                 chatModelIndexOverride = collaboration?.modelIndex ?: chatModelIndexOverride,
-                memorySpaceIdOverride = memorySpaceIdOverride,
-                publishEstimate = publishEstimate
+                memorySpaceIdOverride = memorySpaceIdOverride
             )
         return windowSize
     }

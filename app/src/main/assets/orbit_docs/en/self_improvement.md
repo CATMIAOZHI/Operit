@@ -69,7 +69,7 @@ The existence of a review record does not mean the problem it identified has bee
 ## Idle skills
 
 The app checks for long-idle self-learned skills approximately every 6 hours.
-Self-learned skills that have not been loaded for 28 consecutive days are archived and hidden.
+Self-learned skills that have not been loaded for 14 consecutive days are archived and hidden.
 The check interval and idle threshold are different: skills are not deleted after 6 unused hours.
 
 Archiving preserves the skill files, and the user can re-enable them.
