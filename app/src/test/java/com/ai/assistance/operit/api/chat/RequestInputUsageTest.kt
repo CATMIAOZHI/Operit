@@ -32,4 +32,18 @@ class RequestInputUsageTest {
         tracker.report(usage(complete = true), 2)
         assertNull(tracker.baseline(history, null))
     }
+
+    /** Counts from a log: the next turn's estimate, scaled, is what the server then answered. */
+    @Test fun anEstimateScaledByTheLastAnswerMatchesTheServersCount() {
+        val tracker = RequestInputUsage(history, null, estimate = 247_579)
+        assertNull(tracker.scale())
+        tracker.report(usage(206_683), 1)
+        assertEquals(206_792.0, 247_686 * tracker.scale()!!, 100.0)
+    }
+
+    @Test fun countsTooFarApartOrUnknownGiveNoScale() {
+        assertNull(RequestInputUsage.scale(900, 100_000))
+        assertNull(RequestInputUsage.scale(0, 100_000))
+        assertNull(RequestInputUsage.scale(100_000, null))
+    }
 }

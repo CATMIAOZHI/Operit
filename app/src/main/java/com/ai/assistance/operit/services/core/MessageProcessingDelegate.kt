@@ -1252,6 +1252,7 @@ class MessageProcessingDelegate(
         var turnOutputTokens = 0
         var turnCachedInputTokens = 0
         var calculateNextWindowSize: (suspend () -> Int?)? = null
+        var measuredByTurnEnd = 0L
         var cancellationToPropagate: kotlinx.coroutines.CancellationException? = null
         var terminalFailureMessage: String? = null
         var assistantMessageTimestampForTurn: Long? = null
@@ -1494,10 +1495,14 @@ class MessageProcessingDelegate(
             startTimeMs = loadRoleInfoStartTime,
             details = "chatId=$activeChatId, roleCardId=$effectiveRoleCardId, roleName=$currentRoleName"
         )
+        // The estimate is made with the chat's usual tools. A turn with tools of its own (or none)
+        // keeps what its last request measured.
         calculateNextWindowSize = {
-            runCatching {
+            if (!turnOptions.toolsEnabled || turnOptions.isolatedToolPrompts != null) service.requestWindowEstimateFlow.value
+            else runCatching {
                 AIMessageManager.calculateStableContextWindow(
                     enhancedAiService = service,
+                    measuredBefore = measuredByTurnEnd,
                     chatId = activeChatId,
                     messageContent = "",
                     // The estimate keeps only what follows the subagent's latest checkpoint, so only that is read.
@@ -1514,8 +1519,7 @@ class MessageProcessingDelegate(
                     splitHistoryByRole = true,
                     chatModelConfigIdOverride = chatModelConfigIdOverride,
                     chatModelIndexOverride = chatModelIndexOverride,
-                    memorySpaceIdOverride = memorySpaceIdOverride,
-                    publishEstimate = false
+                    memorySpaceIdOverride = memorySpaceIdOverride
                 )
             }.onFailure {
                 AppLogger.w(TAG, "回合结束后重算上下文窗口失败", it)
@@ -2249,6 +2253,8 @@ class MessageProcessingDelegate(
             chatRuntime.steeredTranscript.finalTimestamp(it)
         }
         val cleanupRuntimeStartTime = messageTimingNow()
+        // From here on the next turn may start and measure its own size.
+        serviceForTurnComplete?.let { measuredByTurnEnd = it.turnMeasurements }
         // A stopped turn still saves its partial reply after this (cancelMessageInternal),
         // so its text is let go there instead.
         cleanupRuntimeAfterSend(chatId, chatRuntime, releaseTranscript = cancellationToPropagate == null)

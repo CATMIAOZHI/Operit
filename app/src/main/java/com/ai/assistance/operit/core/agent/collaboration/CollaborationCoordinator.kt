@@ -137,6 +137,16 @@ class CollaborationCoordinator private constructor(context: Context) {
         agentIndex(chatId)?.let(store::context)
     }
 
+    /** The system prompt the next turn of [agent], from [contextSnapshot], is sent with: its parent's part and its own. */
+    internal suspend fun sentSystemPrompt(agent: CollaborationAgent): String = sentSystemPrompt(
+        agent, com.ai.assistance.operit.features.orbit.OrbitMemoryScope.owner(appContext, agent.rootChatId) != null,
+    )
+
+    private fun sentSystemPrompt(agent: CollaborationAgent, orbitEnvelope: Boolean): String =
+        currentCollaborationRules(CollaborationPromptHistory.mapOwnSystem(agent.fullSystemPrompt()) {
+            collaborationSystemPromptForScope(it, orbitEnvelope)
+        })
+
     /** See [CollaborationAgent.workSince]; null for chats that are not live subagents. */
     fun workSince(chatId: String): Long? = synchronized(lock) {
         state.agents.firstOrNull { it.chatId == chatId && !it.archived && it.path != AgentPath.ROOT }?.workSince
@@ -605,9 +615,7 @@ class CollaborationCoordinator private constructor(context: Context) {
                             inputs.joinToString("\n\n") { it.render(orbitEnvelope) },
                     subagentType = agent.profileId, taskId = agent.runId,
                     parentModelConfigId = agent.modelConfigId, parentModelIndex = agent.modelIndex,
-                    collaborationSystemPrompt = currentCollaborationRules(CollaborationPromptHistory.mapOwnSystem(agent.fullSystemPrompt()) {
-                        collaborationSystemPromptForScope(it, orbitEnvelope)
-                    }),
+                    collaborationSystemPrompt = sentSystemPrompt(agent, orbitEnvelope),
                     providerSessionId = agent.rootChatId,
                     collaborationHistory = agent.inheritedHistory.map { it.toPromptTurn() },
                     collaborationHistoryCutoff = agent.historyCutoff,
