@@ -1041,6 +1041,7 @@ class EnhancedAIService private constructor(
         val answered = requestInputUsages[serviceForFunction]
         val model = serviceForFunction.providerModel
         val scale = answered?.scale()?.also { InputCountScales.learn(context, chatId, model, it) }
+            ?: InputCountScales.of(context, chatId, model) ?: 1.0
         val baseline = answered?.baseline(measured, availableTools)
         val estimate: Int?
         val windowSize = if (baseline != null) {
@@ -1048,13 +1049,13 @@ class EnhancedAIService private constructor(
             val addedTokens = if (addedHistory.isEmpty()) 0 else
                 serviceForFunction.calculateInputTokens(addedHistory, null)
             estimate = answered.estimate?.let { (it.toLong() + addedTokens).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt() }
-            (baseline.first + addedTokens.toLong()).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+            (baseline.first + addedTokens * scale).coerceIn(0.0, Int.MAX_VALUE.toDouble()).toInt()
         } else {
             estimate = serviceForFunction.calculateInputTokens(
                 chatHistory = sent,
                 availableTools = availableTools
             )
-            (estimate * (scale ?: InputCountScales.of(context, chatId, model) ?: 1.0)).coerceIn(0.0, Int.MAX_VALUE.toDouble()).toInt()
+            (estimate * scale).coerceIn(0.0, Int.MAX_VALUE.toDouble()).toInt()
         }
         AppLogger.d(TAG, "Context window: source=${if (baseline != null) "server_usage+new_content" else "estimate"}, tokens=$windowSize, unscaled=$estimate")
         if (publishEstimate) {
