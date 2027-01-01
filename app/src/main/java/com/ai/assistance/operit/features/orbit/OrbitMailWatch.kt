@@ -9,6 +9,8 @@ import android.net.Uri
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toBitmap
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -183,8 +185,10 @@ internal object OrbitMailWatch {
     private fun hides(context: Context): Boolean =
         runCatching { OrbitPreferences.getInstance(context).loadedSettingsBlocking() }.getOrNull()?.appLock != false
 
+    /** Mail is the user's own, not something Orbit says: an envelope stands for it, not Orbit's picture. */
     private fun builder(context: Context, title: String, text: String, open: PendingIntent) = NotificationCompat.Builder(context, CHANNEL)
-        .setSmallIcon(R.drawable.ic_stat_orbit).setContentTitle(title).setContentText(text)
+        .setSmallIcon(R.drawable.ic_stat_mail).setContentTitle(title).setContentText(text)
+        .setLargeIcon(ContextCompat.getDrawable(context, R.drawable.ic_mail_notice)?.toBitmap(192, 192))
         .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
         .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true).setCategory(NotificationCompat.CATEGORY_EMAIL)
 
