@@ -33,7 +33,7 @@ class LearnedSkillRepository(private val context: Context, private val memorySpa
         /** Failed scorer runs before a waiting skill is given up on and left archived. */
         const val MAX_SCORE_ATTEMPTS = 3
         /** A learned skill nobody loaded for this long is archived: hidden from the AI, kept on disk. */
-        const val IDLE_ARCHIVE_MS = 28L * 24 * 60 * 60 * 1000
+        const val IDLE_ARCHIVE_MS = 14L * 24 * 60 * 60 * 1000
         /** Archiving counts in weeks, so a use only needs writing down a few times a day. */
         private const val TOUCH_EVERY_MS = 6L * 60 * 60 * 1000
         private val lastTouchAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
